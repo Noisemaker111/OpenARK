@@ -1,0 +1,402 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_68".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_68_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPrimalShipAbility::Deactivate_Implementation" => {
+            let this = UPrimalShipAbility { b_is_ability_active: f.bool(["this.bIsAbilityActive"]), fuel_consumption_accumulator: f.f32(["this.FuelConsumptionAccumulator"]), b_enable_ability_logging: f.bool(["this.bEnableAbilityLogging"]), owning_ability_comp: f.thing(["this.OwningAbilityComp"]), on_ability_deactivated_invocation_list_count: f.number(["this.OnAbilityDeactivated.InvocationList#num"]).to_i32() }
+            let n1_3 = UPrimalShipAbilityComponent {}
+            let n18_22 = AActor {}
+            u_primal_ship_ability_deactivate_implementation(mut this, n1_3, n18_22, mut f.heard)
+            f.put(["this.FuelConsumptionAccumulator"], f.heard.f32(this.fuel_consumption_accumulator))
+            f.put(["this.bIsAbilityActive"], if this.b_is_ability_active { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::UPrimalShipAbilityComponent" => {
+            let this = UPrimalShipAbilityComponent { primary_component_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryComponentTick.bUseFastPathTickAfter"]), b_render_state_created: f.bool(["this.bRenderStateCreated"]), b_physics_state_created: f.bool(["this.bPhysicsStateCreated"]), b_registered: f.bool(["this.bRegistered"]), b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_is_active: f.bool(["this.bIsActive"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_has_been_initialized: f.bool(["this.bHasBeenInitialized"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]) }
+            let arg1 = f.thing(["arg0"])
+            u_primal_ship_ability_component_u_primal_ship_ability_component(mut this, arg1, mut f.heard)
+            f.put(["this.PrimaryComponentTick.TickGroup"], "${this.primary_component_tick_tick_group}")
+            f.put(["this.PrimaryComponentTick.bTickEvenWhenPaused"], if this.primary_component_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bCanEverTick"], if this.primary_component_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bStartWithTickEnabled"], if this.primary_component_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bAllowTickOnDedicatedServer"], if this.primary_component_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bRunOnAnyThread"], if this.primary_component_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bUseFastPath"], if this.primary_component_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bRegistered"], if this.primary_component_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bTickEnabled"], if this.primary_component_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.TickVisitedGFrameCounter"], "${this.primary_component_tick_tick_visited_g_frame_counter}")
+            f.put(["this.PrimaryComponentTick.TickQueuedGFrameCounter"], "${this.primary_component_tick_tick_queued_g_frame_counter}")
+            f.put(["this.PrimaryComponentTick.ActualTickGroup"], "${this.primary_component_tick_actual_tick_group}")
+            f.put(["this.PrimaryComponentTick.CompletionHandle.Reference"], f.heard.thing(this.primary_component_tick_completion_handle_reference))
+            f.put(["this.PrimaryComponentTick.Prerequisites#data"], f.heard.thing(this.primary_component_tick_prerequisites_data))
+            f.put(["this.PrimaryComponentTick.Prerequisites#num"], "${this.primary_component_tick_prerequisites_count}")
+            f.put(["this.PrimaryComponentTick.Prerequisites#max"], "${this.primary_component_tick_prerequisites_room}")
+            f.put(["this.PrimaryComponentTick.EnableParent"], f.heard.thing(this.primary_component_tick_enable_parent))
+            f.put(["this.PrimaryComponentTick.TickTaskLevel"], f.heard.thing(this.primary_component_tick_tick_task_level))
+            f.put(["this.ComponentTags#data"], f.heard.thing(this.component_tags_data))
+            f.put(["this.ComponentTags#num"], "${this.component_tags_count}")
+            f.put(["this.ComponentTags#max"], "${this.component_tags_room}")
+            f.put(["this.AssetUserData#data"], f.heard.thing(this.asset_user_data_data))
+            f.put(["this.AssetUserData#num"], "${this.asset_user_data_count}")
+            f.put(["this.AssetUserData#max"], "${this.asset_user_data_room}")
+            f.put(["this.bAutoRegister"], if this.b_auto_register { "T" } else { "F" })
+            f.put(["this.bAutoActivate"], if this.b_auto_activate { "T" } else { "F" })
+            f.put(["this.bWantsInitializeComponent"], if this.b_wants_initialize_component { "T" } else { "F" })
+            f.put(["this.bOnlyInitialReplication"], if this.b_only_initial_replication { "T" } else { "F" })
+            f.put(["this.CustomTag"], f.heard.name(this.custom_tag))
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.put(["this.CachedOwner"], f.heard.thing(this.cached_owner))
+            f.put(["this.bReplicates"], if this.b_replicates { "T" } else { "F" })
+            f.put(["this.bNetAddressable"], if this.b_net_addressable { "T" } else { "F" })
+            f.put(["this.CooldownCheckInterval"], f.heard.f32(this.cooldown_check_interval))
+            f.put(["this.DefaultAbilityAClass.Class"], f.heard.thing(this.default_ability_a_class_class))
+            f.put(["this.DefaultAbilityBClass.Class"], f.heard.thing(this.default_ability_b_class_class))
+            f.put(["this.DefaultAbilityCClass.Class"], f.heard.thing(this.default_ability_c_class_class))
+            f.put(["this.DefaultAbilityDClass.Class"], f.heard.thing(this.default_ability_d_class_class))
+            f.put(["this.ActiveAbilities#data"], f.heard.thing(this.active_abilities_data))
+            f.put(["this.ActiveAbilities#num"], "${this.active_abilities_count}")
+            f.put(["this.ActiveAbilities#max"], "${this.active_abilities_room}")
+            f.put(["this.OnAbilityAActivated.InvocationList#data"], f.heard.thing(this.on_ability_a_activated_invocation_list_data))
+            f.put(["this.OnAbilityAActivated.InvocationList#num"], "${this.on_ability_a_activated_invocation_list_count}")
+            f.put(["this.OnAbilityAActivated.InvocationList#max"], "${this.on_ability_a_activated_invocation_list_room}")
+            f.put(["this.OnAbilityADeactivated.InvocationList#data"], f.heard.thing(this.on_ability_a_deactivated_invocation_list_data))
+            f.put(["this.OnAbilityADeactivated.InvocationList#num"], "${this.on_ability_a_deactivated_invocation_list_count}")
+            f.put(["this.OnAbilityADeactivated.InvocationList#max"], "${this.on_ability_a_deactivated_invocation_list_room}")
+            f.put(["this.OnAbilityBActivated.InvocationList#data"], f.heard.thing(this.on_ability_b_activated_invocation_list_data))
+            f.put(["this.OnAbilityBActivated.InvocationList#num"], "${this.on_ability_b_activated_invocation_list_count}")
+            f.put(["this.OnAbilityBActivated.InvocationList#max"], "${this.on_ability_b_activated_invocation_list_room}")
+            f.put(["this.OnAbilityBDeactivated.InvocationList#data"], f.heard.thing(this.on_ability_b_deactivated_invocation_list_data))
+            f.put(["this.OnAbilityBDeactivated.InvocationList#num"], "${this.on_ability_b_deactivated_invocation_list_count}")
+            f.put(["this.OnAbilityBDeactivated.InvocationList#max"], "${this.on_ability_b_deactivated_invocation_list_room}")
+            f.put(["this.OnCooldownAStarted.InvocationList#data"], f.heard.thing(this.on_cooldown_a_started_invocation_list_data))
+            f.put(["this.OnCooldownAStarted.InvocationList#num"], "${this.on_cooldown_a_started_invocation_list_count}")
+            f.put(["this.OnCooldownAStarted.InvocationList#max"], "${this.on_cooldown_a_started_invocation_list_room}")
+            f.put(["this.OnCooldownAEnded.InvocationList#data"], f.heard.thing(this.on_cooldown_a_ended_invocation_list_data))
+            f.put(["this.OnCooldownAEnded.InvocationList#num"], "${this.on_cooldown_a_ended_invocation_list_count}")
+            f.put(["this.OnCooldownAEnded.InvocationList#max"], "${this.on_cooldown_a_ended_invocation_list_room}")
+            f.put(["this.OnCooldownATick.InvocationList#data"], f.heard.thing(this.on_cooldown_a_tick_invocation_list_data))
+            f.put(["this.OnCooldownATick.InvocationList#num"], "${this.on_cooldown_a_tick_invocation_list_count}")
+            f.put(["this.OnCooldownATick.InvocationList#max"], "${this.on_cooldown_a_tick_invocation_list_room}")
+            f.put(["this.OnCooldownBStarted.InvocationList#data"], f.heard.thing(this.on_cooldown_b_started_invocation_list_data))
+            f.put(["this.OnCooldownBStarted.InvocationList#num"], "${this.on_cooldown_b_started_invocation_list_count}")
+            f.put(["this.OnCooldownBStarted.InvocationList#max"], "${this.on_cooldown_b_started_invocation_list_room}")
+            f.put(["this.OnCooldownBEnded.InvocationList#data"], f.heard.thing(this.on_cooldown_b_ended_invocation_list_data))
+            f.put(["this.OnCooldownBEnded.InvocationList#num"], "${this.on_cooldown_b_ended_invocation_list_count}")
+            f.put(["this.OnCooldownBEnded.InvocationList#max"], "${this.on_cooldown_b_ended_invocation_list_room}")
+            f.put(["this.OnCooldownBTick.InvocationList#data"], f.heard.thing(this.on_cooldown_b_tick_invocation_list_data))
+            f.put(["this.OnCooldownBTick.InvocationList#num"], "${this.on_cooldown_b_tick_invocation_list_count}")
+            f.put(["this.OnCooldownBTick.InvocationList#max"], "${this.on_cooldown_b_tick_invocation_list_room}")
+            f.put(["this.OnAbilityCActivated.InvocationList#data"], f.heard.thing(this.on_ability_c_activated_invocation_list_data))
+            f.put(["this.OnAbilityCActivated.InvocationList#num"], "${this.on_ability_c_activated_invocation_list_count}")
+            f.put(["this.OnAbilityCActivated.InvocationList#max"], "${this.on_ability_c_activated_invocation_list_room}")
+            f.put(["this.OnAbilityCDeactivated.InvocationList#data"], f.heard.thing(this.on_ability_c_deactivated_invocation_list_data))
+            f.put(["this.OnAbilityCDeactivated.InvocationList#num"], "${this.on_ability_c_deactivated_invocation_list_count}")
+            f.put(["this.OnAbilityCDeactivated.InvocationList#max"], "${this.on_ability_c_deactivated_invocation_list_room}")
+            f.put(["this.OnCooldownCStarted.InvocationList#data"], f.heard.thing(this.on_cooldown_c_started_invocation_list_data))
+            f.put(["this.OnCooldownCStarted.InvocationList#num"], "${this.on_cooldown_c_started_invocation_list_count}")
+            f.put(["this.OnCooldownCStarted.InvocationList#max"], "${this.on_cooldown_c_started_invocation_list_room}")
+            f.put(["this.OnCooldownCEnded.InvocationList#data"], f.heard.thing(this.on_cooldown_c_ended_invocation_list_data))
+            f.put(["this.OnCooldownCEnded.InvocationList#num"], "${this.on_cooldown_c_ended_invocation_list_count}")
+            f.put(["this.OnCooldownCEnded.InvocationList#max"], "${this.on_cooldown_c_ended_invocation_list_room}")
+            f.put(["this.OnCooldownCTick.InvocationList#data"], f.heard.thing(this.on_cooldown_c_tick_invocation_list_data))
+            f.put(["this.OnCooldownCTick.InvocationList#num"], "${this.on_cooldown_c_tick_invocation_list_count}")
+            f.put(["this.OnCooldownCTick.InvocationList#max"], "${this.on_cooldown_c_tick_invocation_list_room}")
+            f.put(["this.OnAbilityDActivated.InvocationList#data"], f.heard.thing(this.on_ability_d_activated_invocation_list_data))
+            f.put(["this.OnAbilityDActivated.InvocationList#num"], "${this.on_ability_d_activated_invocation_list_count}")
+            f.put(["this.OnAbilityDActivated.InvocationList#max"], "${this.on_ability_d_activated_invocation_list_room}")
+            f.put(["this.OnAbilityDDeactivated.InvocationList#data"], f.heard.thing(this.on_ability_d_deactivated_invocation_list_data))
+            f.put(["this.OnAbilityDDeactivated.InvocationList#num"], "${this.on_ability_d_deactivated_invocation_list_count}")
+            f.put(["this.OnAbilityDDeactivated.InvocationList#max"], "${this.on_ability_d_deactivated_invocation_list_room}")
+            f.put(["this.OnCooldownDStarted.InvocationList#data"], f.heard.thing(this.on_cooldown_d_started_invocation_list_data))
+            f.put(["this.OnCooldownDStarted.InvocationList#num"], "${this.on_cooldown_d_started_invocation_list_count}")
+            f.put(["this.OnCooldownDStarted.InvocationList#max"], "${this.on_cooldown_d_started_invocation_list_room}")
+            f.put(["this.OnCooldownDEnded.InvocationList#data"], f.heard.thing(this.on_cooldown_d_ended_invocation_list_data))
+            f.put(["this.OnCooldownDEnded.InvocationList#num"], "${this.on_cooldown_d_ended_invocation_list_count}")
+            f.put(["this.OnCooldownDEnded.InvocationList#max"], "${this.on_cooldown_d_ended_invocation_list_room}")
+            f.put(["this.OnCooldownDTick.InvocationList#data"], f.heard.thing(this.on_cooldown_d_tick_invocation_list_data))
+            f.put(["this.OnCooldownDTick.InvocationList#num"], "${this.on_cooldown_d_tick_invocation_list_count}")
+            f.put(["this.OnCooldownDTick.InvocationList#max"], "${this.on_cooldown_d_tick_invocation_list_room}")
+            f.put(["this.bAbilityAActive"], if this.b_ability_a_active { "T" } else { "F" })
+            f.put(["this.bAbilityBActive"], if this.b_ability_b_active { "T" } else { "F" })
+            f.put(["this.bAbilityAOnCooldown"], if this.b_ability_a_on_cooldown { "T" } else { "F" })
+            f.put(["this.bAbilityBOnCooldown"], if this.b_ability_b_on_cooldown { "T" } else { "F" })
+            f.put(["this.bAbilityCActive"], if this.b_ability_c_active { "T" } else { "F" })
+            f.put(["this.bAbilityCOnCooldown"], if this.b_ability_c_on_cooldown { "T" } else { "F" })
+            f.put(["this.bAbilityCForceExited"], if this.b_ability_c_force_exited { "T" } else { "F" })
+            f.put(["this.bAbilityDActive"], if this.b_ability_d_active { "T" } else { "F" })
+            f.put(["this.bAbilityDOnCooldown"], if this.b_ability_d_on_cooldown { "T" } else { "F" })
+            f.put(["this.bAbilityDForceExited"], if this.b_ability_d_force_exited { "T" } else { "F" })
+            f.put(["this.bAbilityAForceExited"], if this.b_ability_a_force_exited { "T" } else { "F" })
+            f.put(["this.bAbilityBForceExited"], if this.b_ability_b_force_exited { "T" } else { "F" })
+            f.put(["this.CooldownEntries#data"], f.heard.thing(this.cooldown_entries_data))
+            f.put(["this.CooldownEntries#num"], "${this.cooldown_entries_count}")
+            f.put(["this.CooldownEntries#max"], "${this.cooldown_entries_room}")
+            f.put(["this.CachedAbilityInfo#data"], f.heard.thing(this.cached_ability_info_data))
+            f.put(["this.CachedAbilityInfo#num"], "${this.cached_ability_info_count}")
+            f.put(["this.CachedAbilityInfo#max"], "${this.cached_ability_info_room}")
+            f.put(["this.CooldownUpdateTimer.Handle"], "${this.cooldown_update_timer_handle}")
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::`scalar deleting destructor'" => {
+            let this = UPrimalShipAbilityComponent { primary_component_tick_b_registered: f.bool(["this.PrimaryComponentTick.bRegistered"]), primary_component_tick_b_tick_even_when_paused: f.bool(["this.PrimaryComponentTick.bTickEvenWhenPaused"]), primary_component_tick_b_can_ever_tick: f.bool(["this.PrimaryComponentTick.bCanEverTick"]), primary_component_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryComponentTick.bStartWithTickEnabled"]), primary_component_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryComponentTick.bAllowTickOnDedicatedServer"]), primary_component_tick_b_run_on_any_thread: f.bool(["this.PrimaryComponentTick.bRunOnAnyThread"]), primary_component_tick_b_use_fast_path: f.bool(["this.PrimaryComponentTick.bUseFastPath"]), primary_component_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryComponentTick.bUseFastPathTickAfter"]), primary_component_tick_b_tick_enabled: f.bool(["this.PrimaryComponentTick.bTickEnabled"]), cached_ability_info_data: f.thing(["this.CachedAbilityInfo#data"]), cooldown_entries_data: f.thing(["this.CooldownEntries#data"]), on_cooldown_d_tick_invocation_list_data: f.thing(["this.OnCooldownDTick.InvocationList#data"]), on_cooldown_d_ended_invocation_list_data: f.thing(["this.OnCooldownDEnded.InvocationList#data"]), on_cooldown_d_started_invocation_list_data: f.thing(["this.OnCooldownDStarted.InvocationList#data"]), on_ability_d_deactivated_invocation_list_data: f.thing(["this.OnAbilityDDeactivated.InvocationList#data"]), on_ability_d_activated_invocation_list_data: f.thing(["this.OnAbilityDActivated.InvocationList#data"]), on_cooldown_c_tick_invocation_list_data: f.thing(["this.OnCooldownCTick.InvocationList#data"]), on_cooldown_c_ended_invocation_list_data: f.thing(["this.OnCooldownCEnded.InvocationList#data"]), on_cooldown_c_started_invocation_list_data: f.thing(["this.OnCooldownCStarted.InvocationList#data"]), on_ability_c_deactivated_invocation_list_data: f.thing(["this.OnAbilityCDeactivated.InvocationList#data"]), on_ability_c_activated_invocation_list_data: f.thing(["this.OnAbilityCActivated.InvocationList#data"]), on_cooldown_b_tick_invocation_list_data: f.thing(["this.OnCooldownBTick.InvocationList#data"]), on_cooldown_b_ended_invocation_list_data: f.thing(["this.OnCooldownBEnded.InvocationList#data"]), on_cooldown_b_started_invocation_list_data: f.thing(["this.OnCooldownBStarted.InvocationList#data"]), on_cooldown_a_tick_invocation_list_data: f.thing(["this.OnCooldownATick.InvocationList#data"]), on_cooldown_a_ended_invocation_list_data: f.thing(["this.OnCooldownAEnded.InvocationList#data"]), on_cooldown_a_started_invocation_list_data: f.thing(["this.OnCooldownAStarted.InvocationList#data"]), on_ability_b_deactivated_invocation_list_data: f.thing(["this.OnAbilityBDeactivated.InvocationList#data"]), on_ability_b_activated_invocation_list_data: f.thing(["this.OnAbilityBActivated.InvocationList#data"]), on_ability_a_deactivated_invocation_list_data: f.thing(["this.OnAbilityADeactivated.InvocationList#data"]), on_ability_a_activated_invocation_list_data: f.thing(["this.OnAbilityAActivated.InvocationList#data"]), active_abilities_data: f.thing(["this.ActiveAbilities#data"]), asset_user_data_data: f.thing(["this.AssetUserData#data"]), component_tags_data: f.thing(["this.ComponentTags#data"]), primary_component_tick_tick_task_level: f.thing(["this.PrimaryComponentTick.TickTaskLevel"]) }
+            let arr_1847 = TSetElement_FTickFunction {}
+            let arr_1848 = TSetElement_FTickFunction {}
+            let arr_1850 = TSetElement_FTickFunction {}
+            let arr_1852 = TSetElement_FTickFunction {}
+            let n1_34 = FTickTaskLevel {}
+            let arr_1147_u32: Vec<u32> = []
+            let arr_1228_u32: Vec<u32> = []
+            let arr_1229_u32: Vec<u32> = []
+            let arr_1231_u32: Vec<u32> = []
+            let arr_1233_u32: Vec<u32> = []
+            let given = u_primal_ship_ability_component_scalar_deleting_destructor(mut this, arr_1847, arr_1848, arr_1850, arr_1852, n1_34, arr_1147_u32, arr_1228_u32, arr_1229_u32, arr_1231_u32, arr_1233_u32, mut f.heard)
+            f.put(["this.PrimaryComponentTick.bTickEvenWhenPaused"], if this.primary_component_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bCanEverTick"], if this.primary_component_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bStartWithTickEnabled"], if this.primary_component_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bAllowTickOnDedicatedServer"], if this.primary_component_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bRunOnAnyThread"], if this.primary_component_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bUseFastPath"], if this.primary_component_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bUseFastPathTickAfter"], if this.primary_component_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bRegistered"], if this.primary_component_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bTickEnabled"], if this.primary_component_tick_b_tick_enabled { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalShipAbilityComponent::`vector deleting destructor'" => {
+            let this = UPrimalShipAbilityComponent { primary_component_tick_b_registered: f.bool(["this.PrimaryComponentTick.bRegistered"]), primary_component_tick_b_tick_even_when_paused: f.bool(["this.PrimaryComponentTick.bTickEvenWhenPaused"]), primary_component_tick_b_can_ever_tick: f.bool(["this.PrimaryComponentTick.bCanEverTick"]), primary_component_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryComponentTick.bStartWithTickEnabled"]), primary_component_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryComponentTick.bAllowTickOnDedicatedServer"]), primary_component_tick_b_run_on_any_thread: f.bool(["this.PrimaryComponentTick.bRunOnAnyThread"]), primary_component_tick_b_use_fast_path: f.bool(["this.PrimaryComponentTick.bUseFastPath"]), primary_component_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryComponentTick.bUseFastPathTickAfter"]), primary_component_tick_b_tick_enabled: f.bool(["this.PrimaryComponentTick.bTickEnabled"]), cached_ability_info_data: f.thing(["this.CachedAbilityInfo#data"]), cooldown_entries_data: f.thing(["this.CooldownEntries#data"]), on_cooldown_d_tick_invocation_list_data: f.thing(["this.OnCooldownDTick.InvocationList#data"]), on_cooldown_d_ended_invocation_list_data: f.thing(["this.OnCooldownDEnded.InvocationList#data"]), on_cooldown_d_started_invocation_list_data: f.thing(["this.OnCooldownDStarted.InvocationList#data"]), on_ability_d_deactivated_invocation_list_data: f.thing(["this.OnAbilityDDeactivated.InvocationList#data"]), on_ability_d_activated_invocation_list_data: f.thing(["this.OnAbilityDActivated.InvocationList#data"]), on_cooldown_c_tick_invocation_list_data: f.thing(["this.OnCooldownCTick.InvocationList#data"]), on_cooldown_c_ended_invocation_list_data: f.thing(["this.OnCooldownCEnded.InvocationList#data"]), on_cooldown_c_started_invocation_list_data: f.thing(["this.OnCooldownCStarted.InvocationList#data"]), on_ability_c_deactivated_invocation_list_data: f.thing(["this.OnAbilityCDeactivated.InvocationList#data"]), on_ability_c_activated_invocation_list_data: f.thing(["this.OnAbilityCActivated.InvocationList#data"]), on_cooldown_b_tick_invocation_list_data: f.thing(["this.OnCooldownBTick.InvocationList#data"]), on_cooldown_b_ended_invocation_list_data: f.thing(["this.OnCooldownBEnded.InvocationList#data"]), on_cooldown_b_started_invocation_list_data: f.thing(["this.OnCooldownBStarted.InvocationList#data"]), on_cooldown_a_tick_invocation_list_data: f.thing(["this.OnCooldownATick.InvocationList#data"]), on_cooldown_a_ended_invocation_list_data: f.thing(["this.OnCooldownAEnded.InvocationList#data"]), on_cooldown_a_started_invocation_list_data: f.thing(["this.OnCooldownAStarted.InvocationList#data"]), on_ability_b_deactivated_invocation_list_data: f.thing(["this.OnAbilityBDeactivated.InvocationList#data"]), on_ability_b_activated_invocation_list_data: f.thing(["this.OnAbilityBActivated.InvocationList#data"]), on_ability_a_deactivated_invocation_list_data: f.thing(["this.OnAbilityADeactivated.InvocationList#data"]), on_ability_a_activated_invocation_list_data: f.thing(["this.OnAbilityAActivated.InvocationList#data"]), active_abilities_data: f.thing(["this.ActiveAbilities#data"]), asset_user_data_data: f.thing(["this.AssetUserData#data"]), component_tags_data: f.thing(["this.ComponentTags#data"]), primary_component_tick_tick_task_level: f.thing(["this.PrimaryComponentTick.TickTaskLevel"]) }
+            let arr_1847 = TSetElement_FTickFunction {}
+            let arr_1848 = TSetElement_FTickFunction {}
+            let arr_1850 = TSetElement_FTickFunction {}
+            let arr_1852 = TSetElement_FTickFunction {}
+            let n1_34 = FTickTaskLevel {}
+            let arr_1147_u32: Vec<u32> = []
+            let arr_1228_u32: Vec<u32> = []
+            let arr_1229_u32: Vec<u32> = []
+            let arr_1231_u32: Vec<u32> = []
+            let arr_1233_u32: Vec<u32> = []
+            let given = u_primal_ship_ability_component_vector_deleting_destructor(mut this, arr_1847, arr_1848, arr_1850, arr_1852, n1_34, arr_1147_u32, arr_1228_u32, arr_1229_u32, arr_1231_u32, arr_1233_u32, mut f.heard)
+            f.put(["this.PrimaryComponentTick.bTickEvenWhenPaused"], if this.primary_component_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bCanEverTick"], if this.primary_component_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bStartWithTickEnabled"], if this.primary_component_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bAllowTickOnDedicatedServer"], if this.primary_component_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bRunOnAnyThread"], if this.primary_component_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bUseFastPath"], if this.primary_component_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bUseFastPathTickAfter"], if this.primary_component_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bRegistered"], if this.primary_component_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bTickEnabled"], if this.primary_component_tick_b_tick_enabled { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalShipAbilityComponent::~UPrimalShipAbilityComponent" => {
+            let this = UPrimalShipAbilityComponent { primary_component_tick_b_registered: f.bool(["this.PrimaryComponentTick.bRegistered"]), primary_component_tick_b_tick_even_when_paused: f.bool(["this.PrimaryComponentTick.bTickEvenWhenPaused"]), primary_component_tick_b_can_ever_tick: f.bool(["this.PrimaryComponentTick.bCanEverTick"]), primary_component_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryComponentTick.bStartWithTickEnabled"]), primary_component_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryComponentTick.bAllowTickOnDedicatedServer"]), primary_component_tick_b_run_on_any_thread: f.bool(["this.PrimaryComponentTick.bRunOnAnyThread"]), primary_component_tick_b_use_fast_path: f.bool(["this.PrimaryComponentTick.bUseFastPath"]), primary_component_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryComponentTick.bUseFastPathTickAfter"]), primary_component_tick_b_tick_enabled: f.bool(["this.PrimaryComponentTick.bTickEnabled"]), cached_ability_info_data: f.thing(["this.CachedAbilityInfo#data"]), cooldown_entries_data: f.thing(["this.CooldownEntries#data"]), on_cooldown_d_tick_invocation_list_data: f.thing(["this.OnCooldownDTick.InvocationList#data"]), on_cooldown_d_ended_invocation_list_data: f.thing(["this.OnCooldownDEnded.InvocationList#data"]), on_cooldown_d_started_invocation_list_data: f.thing(["this.OnCooldownDStarted.InvocationList#data"]), on_ability_d_deactivated_invocation_list_data: f.thing(["this.OnAbilityDDeactivated.InvocationList#data"]), on_ability_d_activated_invocation_list_data: f.thing(["this.OnAbilityDActivated.InvocationList#data"]), on_cooldown_c_tick_invocation_list_data: f.thing(["this.OnCooldownCTick.InvocationList#data"]), on_cooldown_c_ended_invocation_list_data: f.thing(["this.OnCooldownCEnded.InvocationList#data"]), on_cooldown_c_started_invocation_list_data: f.thing(["this.OnCooldownCStarted.InvocationList#data"]), on_ability_c_deactivated_invocation_list_data: f.thing(["this.OnAbilityCDeactivated.InvocationList#data"]), on_ability_c_activated_invocation_list_data: f.thing(["this.OnAbilityCActivated.InvocationList#data"]), on_cooldown_b_tick_invocation_list_data: f.thing(["this.OnCooldownBTick.InvocationList#data"]), on_cooldown_b_ended_invocation_list_data: f.thing(["this.OnCooldownBEnded.InvocationList#data"]), on_cooldown_b_started_invocation_list_data: f.thing(["this.OnCooldownBStarted.InvocationList#data"]), on_cooldown_a_tick_invocation_list_data: f.thing(["this.OnCooldownATick.InvocationList#data"]), on_cooldown_a_ended_invocation_list_data: f.thing(["this.OnCooldownAEnded.InvocationList#data"]), on_cooldown_a_started_invocation_list_data: f.thing(["this.OnCooldownAStarted.InvocationList#data"]), on_ability_b_deactivated_invocation_list_data: f.thing(["this.OnAbilityBDeactivated.InvocationList#data"]), on_ability_b_activated_invocation_list_data: f.thing(["this.OnAbilityBActivated.InvocationList#data"]), on_ability_a_deactivated_invocation_list_data: f.thing(["this.OnAbilityADeactivated.InvocationList#data"]), on_ability_a_activated_invocation_list_data: f.thing(["this.OnAbilityAActivated.InvocationList#data"]), active_abilities_data: f.thing(["this.ActiveAbilities#data"]), asset_user_data_data: f.thing(["this.AssetUserData#data"]), component_tags_data: f.thing(["this.ComponentTags#data"]), primary_component_tick_tick_task_level: f.thing(["this.PrimaryComponentTick.TickTaskLevel"]) }
+            let arr_1838 = TSetElement_FTickFunction {}
+            let arr_1839 = TSetElement_FTickFunction {}
+            let arr_1841 = TSetElement_FTickFunction {}
+            let arr_1843 = TSetElement_FTickFunction {}
+            let n1_34 = FTickTaskLevel {}
+            let arr_1138_u32: Vec<u32> = []
+            let arr_1219_u32: Vec<u32> = []
+            let arr_1220_u32: Vec<u32> = []
+            let arr_1222_u32: Vec<u32> = []
+            let arr_1224_u32: Vec<u32> = []
+            let arr_2647_u32: Vec<u32> = []
+            u_primal_ship_ability_component_u_primal_ship_ability_component_ov2(mut this, arr_1838, arr_1839, arr_1841, arr_1843, n1_34, arr_1138_u32, arr_1219_u32, arr_1220_u32, arr_1222_u32, arr_1224_u32, arr_2647_u32, mut f.heard)
+            f.put(["this.PrimaryComponentTick.bTickEvenWhenPaused"], if this.primary_component_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bCanEverTick"], if this.primary_component_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bStartWithTickEnabled"], if this.primary_component_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bAllowTickOnDedicatedServer"], if this.primary_component_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bRunOnAnyThread"], if this.primary_component_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bUseFastPath"], if this.primary_component_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bUseFastPathTickAfter"], if this.primary_component_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bRegistered"], if this.primary_component_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bTickEnabled"], if this.primary_component_tick_b_tick_enabled { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::InitializeComponent" => {
+            let this = UPrimalShipAbilityComponent { b_registered: f.bool(["this.bRegistered"]), b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_is_active: f.bool(["this.bIsActive"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), default_ability_d_class_class: f.thing(["this.DefaultAbilityDClass.Class"]), default_ability_c_class_class: f.thing(["this.DefaultAbilityCClass.Class"]), default_ability_b_class_class: f.thing(["this.DefaultAbilityBClass.Class"]), default_ability_a_class_class: f.thing(["this.DefaultAbilityAClass.Class"]), cached_ability_info_room: f.number(["this.CachedAbilityInfo#max"]).to_i32(), cached_ability_info_data: f.number(["this.CachedAbilityInfo#data"]), primary_component_tick_tick_visited_g_frame_counter: f.number(["this.PrimaryComponentTick.TickVisitedGFrameCounter"]).to_i32(), primary_component_tick_tick_group: f.number(["this.PrimaryComponentTick.TickGroup"]).to_u8(), primary_component_tick_b_tick_enabled: f.bool(["this.PrimaryComponentTick.bTickEnabled"]), primary_component_tick_actual_tick_group: f.number(["this.PrimaryComponentTick.ActualTickGroup"]).to_u8(), cached_owner: f.thing(["this.CachedOwner"]) }
+            let heap3 = FAbilityData {}
+            let heap8 = FAbilityData {}
+            let heap13 = FAbilityData {}
+            let heap18 = FAbilityData {}
+            u_primal_ship_ability_component_initialize_component(mut this, heap3, heap8, heap13, heap18, mut f.heard)
+            f.put(["this.bHasBeenInitialized"], if this.b_has_been_initialized { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::TickComponent" => {
+            let this = UPrimalShipAbilityComponent { b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), class: f.thing(["this.Class"]), b_is_active: f.bool(["this.bIsActive"]) }
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            u_primal_ship_ability_component_tick_component(this, arg2, arg3, xmm1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::GetLifetimeReplicatedProps" => {
+            let this = UPrimalShipAbilityComponent {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let prop_0 = UProperty {}
+            u_primal_ship_ability_component_get_lifetime_replicated_props(this, arg1, arg2, prop_0, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::RemoveAbilityOfClass" => {
+            let this = UPrimalShipAbilityComponent {  }
+            u_primal_ship_ability_component_remove_ability_of_class(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::UpdateAbilityState" => {
+            let this = UPrimalShipAbilityComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = AActor {}
+            u_primal_ship_ability_component_update_ability_state(this, arg1, arg2, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::OnRep_AbilityAActive" => {
+            let this = UPrimalShipAbilityComponent { b_ability_a_active: f.bool(["this.bAbilityAActive"]), active_abilities_count: f.number(["this.ActiveAbilities#num"]).to_i32(), active_abilities_room: f.number(["this.ActiveAbilities#max"]).to_i32(), active_abilities_data: f.number(["this.ActiveAbilities#data"]), default_ability_a_class_class: f.thing(["this.DefaultAbilityAClass.Class"]), cached_owner: f.thing(["this.CachedOwner"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let obj_0 = UPrimalShipAbility {}
+            u_primal_ship_ability_component_on_rep_ability_a_active(mut this, obj_0, mut f.heard)
+            f.put(["this.ActiveAbilities#data"], f.heard.thing(this.active_abilities_data))
+            f.put(["this.ActiveAbilities#num"], "${this.active_abilities_count}")
+            f.put(["this.ActiveAbilities#max"], "${this.active_abilities_room}")
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::OnRep_AbilityBActive" => {
+            let this = UPrimalShipAbilityComponent { b_ability_b_active: f.bool(["this.bAbilityBActive"]), active_abilities_count: f.number(["this.ActiveAbilities#num"]).to_i32(), active_abilities_room: f.number(["this.ActiveAbilities#max"]).to_i32(), active_abilities_data: f.number(["this.ActiveAbilities#data"]), default_ability_b_class_class: f.thing(["this.DefaultAbilityBClass.Class"]), cached_owner: f.thing(["this.CachedOwner"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let obj_0 = UPrimalShipAbility {}
+            u_primal_ship_ability_component_on_rep_ability_b_active(mut this, obj_0, mut f.heard)
+            f.put(["this.ActiveAbilities#data"], f.heard.thing(this.active_abilities_data))
+            f.put(["this.ActiveAbilities#num"], "${this.active_abilities_count}")
+            f.put(["this.ActiveAbilities#max"], "${this.active_abilities_room}")
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::OnRep_AbilityCActive" => {
+            let this = UPrimalShipAbilityComponent { b_ability_c_active: f.bool(["this.bAbilityCActive"]), active_abilities_count: f.number(["this.ActiveAbilities#num"]).to_i32(), active_abilities_room: f.number(["this.ActiveAbilities#max"]).to_i32(), active_abilities_data: f.number(["this.ActiveAbilities#data"]), default_ability_c_class_class: f.thing(["this.DefaultAbilityCClass.Class"]), cached_owner: f.thing(["this.CachedOwner"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let obj_0 = UPrimalShipAbility {}
+            u_primal_ship_ability_component_on_rep_ability_c_active(mut this, obj_0, mut f.heard)
+            f.put(["this.ActiveAbilities#data"], f.heard.thing(this.active_abilities_data))
+            f.put(["this.ActiveAbilities#num"], "${this.active_abilities_count}")
+            f.put(["this.ActiveAbilities#max"], "${this.active_abilities_room}")
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::OnRep_AbilityDActive" => {
+            let this = UPrimalShipAbilityComponent { b_ability_d_active: f.bool(["this.bAbilityDActive"]), active_abilities_count: f.number(["this.ActiveAbilities#num"]).to_i32(), active_abilities_room: f.number(["this.ActiveAbilities#max"]).to_i32(), active_abilities_data: f.number(["this.ActiveAbilities#data"]), default_ability_d_class_class: f.thing(["this.DefaultAbilityDClass.Class"]), cached_owner: f.thing(["this.CachedOwner"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let obj_0 = UPrimalShipAbility {}
+            u_primal_ship_ability_component_on_rep_ability_d_active(mut this, obj_0, mut f.heard)
+            f.put(["this.ActiveAbilities#data"], f.heard.thing(this.active_abilities_data))
+            f.put(["this.ActiveAbilities#num"], "${this.active_abilities_count}")
+            f.put(["this.ActiveAbilities#max"], "${this.active_abilities_room}")
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::OnRep_AbilityAOnCooldown" => {
+            let this = UPrimalShipAbilityComponent { b_ability_a_on_cooldown: f.bool(["this.bAbilityAOnCooldown"]), on_cooldown_a_ended_invocation_list_count: f.number(["this.OnCooldownAEnded.InvocationList#num"]).to_i32(), on_cooldown_a_started_invocation_list_count: f.number(["this.OnCooldownAStarted.InvocationList#num"]).to_i32() }
+            u_primal_ship_ability_component_on_rep_ability_a_on_cooldown(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::OnRep_AbilityBOnCooldown" => {
+            let this = UPrimalShipAbilityComponent { b_ability_b_on_cooldown: f.bool(["this.bAbilityBOnCooldown"]), on_cooldown_b_ended_invocation_list_count: f.number(["this.OnCooldownBEnded.InvocationList#num"]).to_i32(), on_cooldown_b_started_invocation_list_count: f.number(["this.OnCooldownBStarted.InvocationList#num"]).to_i32() }
+            u_primal_ship_ability_component_on_rep_ability_b_on_cooldown(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::OnRep_AbilityCOnCooldown" => {
+            let this = UPrimalShipAbilityComponent { b_ability_c_on_cooldown: f.bool(["this.bAbilityCOnCooldown"]), on_cooldown_c_ended_invocation_list_count: f.number(["this.OnCooldownCEnded.InvocationList#num"]).to_i32(), on_cooldown_c_started_invocation_list_count: f.number(["this.OnCooldownCStarted.InvocationList#num"]).to_i32() }
+            u_primal_ship_ability_component_on_rep_ability_c_on_cooldown(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::OnRep_AbilityDOnCooldown" => {
+            let this = UPrimalShipAbilityComponent { b_ability_d_on_cooldown: f.bool(["this.bAbilityDOnCooldown"]), on_cooldown_d_ended_invocation_list_count: f.number(["this.OnCooldownDEnded.InvocationList#num"]).to_i32(), on_cooldown_d_started_invocation_list_count: f.number(["this.OnCooldownDStarted.InvocationList#num"]).to_i32() }
+            u_primal_ship_ability_component_on_rep_ability_d_on_cooldown(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::GetCurrentFuelAmount" => {
+            let this = UPrimalShipAbilityComponent { cached_owner: f.thing(["this.CachedOwner"]), default_ability_a_class_class: f.thing(["this.DefaultAbilityAClass.Class"]), default_ability_b_class_class: f.thing(["this.DefaultAbilityBClass.Class"]), default_ability_c_class_class: f.thing(["this.DefaultAbilityCClass.Class"]), default_ability_d_class_class: f.thing(["this.DefaultAbilityDClass.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let cdo_u_object = UPrimalAbility {}
+            let n21_8 = APrimalCharacter {}
+            let n22_27 = UCharacterMovementComponent {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            let n26_47 = APhysicsVolume {}
+            let n24_45 = UPrimitiveComponent {}
+            let n25_46 = APhysicsVolume {}
+            let n24_122 = ACharacter {}
+            let n31_123 = UCapsuleComponent {}
+            let n28_157 = UBrushComponent {}
+            let n27_158 = UBrushComponent {}
+            let given = u_primal_ship_ability_component_get_current_fuel_amount(this, arg1, cdo_u_object, n21_8, n22_27, world, n26_47, n24_45, n25_46, n24_122, n31_123, n28_157, n27_158, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalShipAbilityComponent::Server_SetDefaultAbility_Implementation" => {
+            let this = UPrimalShipAbilityComponent {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            u_primal_ship_ability_component_server_set_default_ability_implementation(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility_Implementation" => {
+            let this = UPrimalShipAbilityComponent { cached_owner: f.thing(["this.CachedOwner"]), default_ability_a_class_class: f.number(["this.DefaultAbilityAClass.Class"]), default_ability_b_class_class: f.number(["this.DefaultAbilityBClass.Class"]), default_ability_c_class_class: f.number(["this.DefaultAbilityCClass.Class"]), default_ability_d_class_class: f.number(["this.DefaultAbilityDClass.Class"]), cached_ability_info_count: f.number(["this.CachedAbilityInfo#num"]).to_i32(), cached_ability_info_room: f.number(["this.CachedAbilityInfo#max"]).to_i32(), cached_ability_info_data: f.number(["this.CachedAbilityInfo#data"]), primary_component_tick_tick_visited_g_frame_counter: f.number(["this.PrimaryComponentTick.TickVisitedGFrameCounter"]).to_i32(), primary_component_tick_tick_group: f.number(["this.PrimaryComponentTick.TickGroup"]).to_u8(), primary_component_tick_b_tick_enabled: f.bool(["this.PrimaryComponentTick.bTickEnabled"]), primary_component_tick_actual_tick_group: f.number(["this.PrimaryComponentTick.ActualTickGroup"]).to_u8() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let heap3 = FAbilityData {}
+            let heap8 = FAbilityData {}
+            let heap13 = FAbilityData {}
+            let heap18 = FAbilityData {}
+            u_primal_ship_ability_component_mutlicast_set_default_ability_implementation(mut this, arg1, arg2, heap3, heap8, heap13, heap18, mut f.heard)
+            f.put(["this.DefaultAbilityAClass.Class"], f.heard.thing(this.default_ability_a_class_class))
+            f.put(["this.DefaultAbilityBClass.Class"], f.heard.thing(this.default_ability_b_class_class))
+            f.put(["this.DefaultAbilityCClass.Class"], f.heard.thing(this.default_ability_c_class_class))
+            f.put(["this.DefaultAbilityDClass.Class"], f.heard.thing(this.default_ability_d_class_class))
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::UpdateCooldowns" => {
+            let this = UPrimalShipAbilityComponent {  }
+            u_primal_ship_ability_component_update_cooldowns(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::ActivateAbilityA" => {
+            let this = UPrimalShipAbilityComponent { default_ability_a_class_class: f.thing(["this.DefaultAbilityAClass.Class"]), active_abilities_count: f.number(["this.ActiveAbilities#num"]).to_i32(), primary_component_tick_target: f.number(["this.PrimaryComponentTick.Target"]), b_ability_a_active: f.bool(["this.bAbilityAActive"]), b_ability_a_on_cooldown: f.bool(["this.bAbilityAOnCooldown"]), cached_owner: f.thing(["this.CachedOwner"]), active_abilities_room: f.number(["this.ActiveAbilities#max"]).to_i32(), active_abilities_data: f.number(["this.ActiveAbilities#data"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), on_ability_a_activated_invocation_list_count: f.number(["this.OnAbilityAActivated.InvocationList#num"]).to_i32() }
+            let n1_1 = AActor {}
+            let cdo_u_object = UPrimalAbility {}
+            let n16_12 = FAbilityFuel {}
+            let n16_13 = FAbilityFuel {}
+            let obj_2 = UPrimalShipAbility {}
+            let n1_1_a_player_controller = APlayerController {}
+            u_primal_ship_ability_component_activate_ability_a(mut this, n1_1, cdo_u_object, n16_12, n16_13, obj_2, n1_1_a_player_controller, mut f.heard)
+            f.put(["this.ActiveAbilities#data"], f.heard.thing(this.active_abilities_data))
+            f.put(["this.ActiveAbilities#num"], "${this.active_abilities_count}")
+            f.put(["this.ActiveAbilities#max"], "${this.active_abilities_room}")
+            f.put(["this.bAbilityAActive"], if this.b_ability_a_active { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::ActivateAbilityB" => {
+            let this = UPrimalShipAbilityComponent { default_ability_b_class_class: f.thing(["this.DefaultAbilityBClass.Class"]), active_abilities_count: f.number(["this.ActiveAbilities#num"]).to_i32(), primary_component_tick_target: f.number(["this.PrimaryComponentTick.Target"]), b_ability_b_active: f.bool(["this.bAbilityBActive"]), b_ability_b_on_cooldown: f.bool(["this.bAbilityBOnCooldown"]), cached_owner: f.thing(["this.CachedOwner"]), active_abilities_room: f.number(["this.ActiveAbilities#max"]).to_i32(), active_abilities_data: f.number(["this.ActiveAbilities#data"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), on_ability_b_activated_invocation_list_count: f.number(["this.OnAbilityBActivated.InvocationList#num"]).to_i32() }
+            let n1_1 = AActor {}
+            let cdo_u_object = UPrimalAbility {}
+            let n16_12 = FAbilityFuel {}
+            let n16_13 = FAbilityFuel {}
+            let obj_2 = UPrimalShipAbility {}
+            let n1_1_a_player_controller = APlayerController {}
+            u_primal_ship_ability_component_activate_ability_b(mut this, n1_1, cdo_u_object, n16_12, n16_13, obj_2, n1_1_a_player_controller, mut f.heard)
+            f.put(["this.ActiveAbilities#data"], f.heard.thing(this.active_abilities_data))
+            f.put(["this.ActiveAbilities#num"], "${this.active_abilities_count}")
+            f.put(["this.ActiveAbilities#max"], "${this.active_abilities_room}")
+            f.put(["this.bAbilityBActive"], if this.b_ability_b_active { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::ActivateAbilityC" => {
+            let this = UPrimalShipAbilityComponent { default_ability_c_class_class: f.thing(["this.DefaultAbilityCClass.Class"]), active_abilities_count: f.number(["this.ActiveAbilities#num"]).to_i32(), primary_component_tick_target: f.number(["this.PrimaryComponentTick.Target"]), b_ability_c_active: f.bool(["this.bAbilityCActive"]), b_ability_c_on_cooldown: f.bool(["this.bAbilityCOnCooldown"]), cached_owner: f.thing(["this.CachedOwner"]), active_abilities_room: f.number(["this.ActiveAbilities#max"]).to_i32(), active_abilities_data: f.number(["this.ActiveAbilities#data"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), on_ability_c_activated_invocation_list_count: f.number(["this.OnAbilityCActivated.InvocationList#num"]).to_i32() }
+            let n1_1 = AActor {}
+            let cdo_u_object = UPrimalAbility {}
+            let n16_12 = FAbilityFuel {}
+            let n16_13 = FAbilityFuel {}
+            let obj_2 = UPrimalShipAbility {}
+            let n1_1_a_player_controller = APlayerController {}
+            u_primal_ship_ability_component_activate_ability_c(mut this, n1_1, cdo_u_object, n16_12, n16_13, obj_2, n1_1_a_player_controller, mut f.heard)
+            f.put(["this.ActiveAbilities#data"], f.heard.thing(this.active_abilities_data))
+            f.put(["this.ActiveAbilities#num"], "${this.active_abilities_count}")
+            f.put(["this.ActiveAbilities#max"], "${this.active_abilities_room}")
+            f.put(["this.bAbilityCActive"], if this.b_ability_c_active { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

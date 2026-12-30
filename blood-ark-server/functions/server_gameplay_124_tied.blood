@@ -1,0 +1,240 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_124".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_124_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterCharacter::ServerCallNeutral_Implementation" => {
+            let this = AShooterCharacter { b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), controller: f.thing(["this.Controller"]), b_force_prevent_all_input: f.bool(["this.bForcePreventAllInput"]), b_is_playing_low_health_anim: f.bool(["this.bIsPlayingLowHealthAnim"]), b_prevent_targeting_and_movement: f.bool(["this.bPreventTargetingAndMovement"]), animations_prevent_input_count: f.number(["this.AnimationsPreventInput#num"]).to_i32(), current_frame_anim_prevent_input: f.number(["this.CurrentFrameAnimPreventInput"]).to_i32(), b_disable_pawn_tick: f.bool(["this.bDisablePawnTick"]), b_set_death: f.bool(["this.bSetDeath"]), b_ticks_on_client: f.bool(["this.bTicksOnClient"]), b_playing_run_sound: f.bool(["this.bPlayingRunSound"]), b_is_respawn: f.bool(["this.bIsRespawn"]), b_created_dynamic_materials: f.bool(["this.bCreatedDynamicMaterials"]), b_dragged_from_extremities_only: f.bool(["this.bDraggedFromExtremitiesOnly"]), synced_montage: f.number(["this.SyncedMontage"]), call_stay_anim: f.thing(["this.CallStayAnim"]), role: f.number(["this.Role"]).to_u8(), last_montage_sync_time: f.f64(["this.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.SyncedMontageDuration"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.Mesh.Object"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_is_female: f.bool(["this.bIsFemale"]), voice_talking_anim: f.number(["this.VoiceTalkingAnim"]), death_anim: f.thing(["this.DeathAnim"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), tamed_dino_call_out_range: f.f32(["this.TamedDinoCallOutRange"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let n1_42 = USkeletalMeshComponent {}
+            let world = UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), time_seconds: f.f64(["world.TimeSeconds"]), internal_specialized_primitive_octree_1: f.thing(["world.InternalSpecializedPrimitiveOctree.1"]) }
+            let n1_53 = UAnimMontage {}
+            let n1_183 = USceneComponent {}
+            let n15_207 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n28_220 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_223 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_226 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_229 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_232 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_235 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_238 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_241 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n37_254 = UPrimitiveComponent {}
+            a_shooter_character_server_call_neutral_implementation(mut this, n1_42, world, n1_53, n1_183, n15_207, n28_220, n28_223, n28_226, n28_229, n28_232, n28_235, n28_238, n28_241, n37_254, mut f.heard)
+            f.put(["this.bDisablePawnTick"], if this.b_disable_pawn_tick { "T" } else { "F" })
+            f.put(["this.bSetDeath"], if this.b_set_death { "T" } else { "F" })
+            f.put(["this.bTicksOnClient"], if this.b_ticks_on_client { "T" } else { "F" })
+            f.put(["this.bPlayingRunSound"], if this.b_playing_run_sound { "T" } else { "F" })
+            f.put(["this.bIsRespawn"], if this.b_is_respawn { "T" } else { "F" })
+            f.put(["this.bCreatedDynamicMaterials"], if this.b_created_dynamic_materials { "T" } else { "F" })
+            f.put(["this.bCurrentFrameAnimPreventInput"], if this.b_current_frame_anim_prevent_input { "T" } else { "F" })
+            f.put(["this.bDraggedFromExtremitiesOnly"], if this.b_dragged_from_extremities_only { "T" } else { "F" })
+            f.put(["this.CurrentFrameAnimPreventInput"], "${this.current_frame_anim_prevent_input}")
+            f.put(["this.LastIkUpdateTime"], f.heard.f64(this.last_ik_update_time))
+            f.put(["this.SyncedMontage"], f.heard.thing(this.synced_montage))
+            f.put(["this.LastMontageSyncTime"], f.heard.f64(this.last_montage_sync_time))
+            f.put(["this.SyncedMontageDuration"], f.heard.f32(this.synced_montage_duration))
+            f.put(["this.MeshStopForceUpdatingAtTime"], f.heard.f64(this.mesh_stop_force_updating_at_time))
+            f.give("-")
+        }
+        "AShooterCharacter::ServerCallPassive_Implementation" => {
+            let this = AShooterCharacter { b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), controller: f.thing(["this.Controller"]), b_force_prevent_all_input: f.bool(["this.bForcePreventAllInput"]), b_is_playing_low_health_anim: f.bool(["this.bIsPlayingLowHealthAnim"]), b_prevent_targeting_and_movement: f.bool(["this.bPreventTargetingAndMovement"]), animations_prevent_input_count: f.number(["this.AnimationsPreventInput#num"]).to_i32(), current_frame_anim_prevent_input: f.number(["this.CurrentFrameAnimPreventInput"]).to_i32(), b_disable_pawn_tick: f.bool(["this.bDisablePawnTick"]), b_set_death: f.bool(["this.bSetDeath"]), b_ticks_on_client: f.bool(["this.bTicksOnClient"]), b_playing_run_sound: f.bool(["this.bPlayingRunSound"]), b_is_respawn: f.bool(["this.bIsRespawn"]), b_created_dynamic_materials: f.bool(["this.bCreatedDynamicMaterials"]), b_dragged_from_extremities_only: f.bool(["this.bDraggedFromExtremitiesOnly"]), synced_montage: f.number(["this.SyncedMontage"]), call_stay_anim: f.thing(["this.CallStayAnim"]), role: f.number(["this.Role"]).to_u8(), last_montage_sync_time: f.f64(["this.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.SyncedMontageDuration"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.Mesh.Object"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_is_female: f.bool(["this.bIsFemale"]), voice_talking_anim: f.number(["this.VoiceTalkingAnim"]), death_anim: f.thing(["this.DeathAnim"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), tamed_dino_call_out_range: f.f32(["this.TamedDinoCallOutRange"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let n1_42 = USkeletalMeshComponent {}
+            let world = UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), time_seconds: f.f64(["world.TimeSeconds"]), internal_specialized_primitive_octree_1: f.thing(["world.InternalSpecializedPrimitiveOctree.1"]) }
+            let n1_53 = UAnimMontage {}
+            let n1_183 = USceneComponent {}
+            let n15_207 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n28_220 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_223 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_226 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_229 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_232 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_235 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_238 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_241 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n37_254 = UPrimitiveComponent {}
+            a_shooter_character_server_call_passive_implementation(mut this, n1_42, world, n1_53, n1_183, n15_207, n28_220, n28_223, n28_226, n28_229, n28_232, n28_235, n28_238, n28_241, n37_254, mut f.heard)
+            f.put(["this.bDisablePawnTick"], if this.b_disable_pawn_tick { "T" } else { "F" })
+            f.put(["this.bSetDeath"], if this.b_set_death { "T" } else { "F" })
+            f.put(["this.bTicksOnClient"], if this.b_ticks_on_client { "T" } else { "F" })
+            f.put(["this.bPlayingRunSound"], if this.b_playing_run_sound { "T" } else { "F" })
+            f.put(["this.bIsRespawn"], if this.b_is_respawn { "T" } else { "F" })
+            f.put(["this.bCreatedDynamicMaterials"], if this.b_created_dynamic_materials { "T" } else { "F" })
+            f.put(["this.bCurrentFrameAnimPreventInput"], if this.b_current_frame_anim_prevent_input { "T" } else { "F" })
+            f.put(["this.bDraggedFromExtremitiesOnly"], if this.b_dragged_from_extremities_only { "T" } else { "F" })
+            f.put(["this.CurrentFrameAnimPreventInput"], "${this.current_frame_anim_prevent_input}")
+            f.put(["this.LastIkUpdateTime"], f.heard.f64(this.last_ik_update_time))
+            f.put(["this.SyncedMontage"], f.heard.thing(this.synced_montage))
+            f.put(["this.LastMontageSyncTime"], f.heard.f64(this.last_montage_sync_time))
+            f.put(["this.SyncedMontageDuration"], f.heard.f32(this.synced_montage_duration))
+            f.put(["this.MeshStopForceUpdatingAtTime"], f.heard.f64(this.mesh_stop_force_updating_at_time))
+            f.give("-")
+        }
+        "AShooterCharacter::ServerCallPassiveFlee_Implementation" => {
+            let this = AShooterCharacter { b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), controller: f.thing(["this.Controller"]), b_force_prevent_all_input: f.bool(["this.bForcePreventAllInput"]), b_is_playing_low_health_anim: f.bool(["this.bIsPlayingLowHealthAnim"]), b_prevent_targeting_and_movement: f.bool(["this.bPreventTargetingAndMovement"]), animations_prevent_input_count: f.number(["this.AnimationsPreventInput#num"]).to_i32(), current_frame_anim_prevent_input: f.number(["this.CurrentFrameAnimPreventInput"]).to_i32(), b_disable_pawn_tick: f.bool(["this.bDisablePawnTick"]), b_set_death: f.bool(["this.bSetDeath"]), b_ticks_on_client: f.bool(["this.bTicksOnClient"]), b_playing_run_sound: f.bool(["this.bPlayingRunSound"]), b_is_respawn: f.bool(["this.bIsRespawn"]), b_created_dynamic_materials: f.bool(["this.bCreatedDynamicMaterials"]), b_dragged_from_extremities_only: f.bool(["this.bDraggedFromExtremitiesOnly"]), synced_montage: f.number(["this.SyncedMontage"]), call_stay_anim: f.thing(["this.CallStayAnim"]), role: f.number(["this.Role"]).to_u8(), last_montage_sync_time: f.f64(["this.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.SyncedMontageDuration"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.Mesh.Object"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_is_female: f.bool(["this.bIsFemale"]), voice_talking_anim: f.number(["this.VoiceTalkingAnim"]), death_anim: f.thing(["this.DeathAnim"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), tamed_dino_call_out_range: f.f32(["this.TamedDinoCallOutRange"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let n1_42 = USkeletalMeshComponent {}
+            let world = UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), time_seconds: f.f64(["world.TimeSeconds"]), internal_specialized_primitive_octree_1: f.thing(["world.InternalSpecializedPrimitiveOctree.1"]) }
+            let n1_53 = UAnimMontage {}
+            let n1_183 = USceneComponent {}
+            let n15_207 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n28_220 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_223 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_226 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_229 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_232 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_235 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_238 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_241 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n37_254 = UPrimitiveComponent {}
+            a_shooter_character_server_call_passive_flee_implementation(mut this, n1_42, world, n1_53, n1_183, n15_207, n28_220, n28_223, n28_226, n28_229, n28_232, n28_235, n28_238, n28_241, n37_254, mut f.heard)
+            f.put(["this.bDisablePawnTick"], if this.b_disable_pawn_tick { "T" } else { "F" })
+            f.put(["this.bSetDeath"], if this.b_set_death { "T" } else { "F" })
+            f.put(["this.bTicksOnClient"], if this.b_ticks_on_client { "T" } else { "F" })
+            f.put(["this.bPlayingRunSound"], if this.b_playing_run_sound { "T" } else { "F" })
+            f.put(["this.bIsRespawn"], if this.b_is_respawn { "T" } else { "F" })
+            f.put(["this.bCreatedDynamicMaterials"], if this.b_created_dynamic_materials { "T" } else { "F" })
+            f.put(["this.bCurrentFrameAnimPreventInput"], if this.b_current_frame_anim_prevent_input { "T" } else { "F" })
+            f.put(["this.bDraggedFromExtremitiesOnly"], if this.b_dragged_from_extremities_only { "T" } else { "F" })
+            f.put(["this.CurrentFrameAnimPreventInput"], "${this.current_frame_anim_prevent_input}")
+            f.put(["this.LastIkUpdateTime"], f.heard.f64(this.last_ik_update_time))
+            f.put(["this.SyncedMontage"], f.heard.thing(this.synced_montage))
+            f.put(["this.LastMontageSyncTime"], f.heard.f64(this.last_montage_sync_time))
+            f.put(["this.SyncedMontageDuration"], f.heard.f32(this.synced_montage_duration))
+            f.put(["this.MeshStopForceUpdatingAtTime"], f.heard.f64(this.mesh_stop_force_updating_at_time))
+            f.give("-")
+        }
+        "AShooterCharacter::ServerCallSetAggressive_Implementation" => {
+            let this = AShooterCharacter { b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), controller: f.thing(["this.Controller"]), b_force_prevent_all_input: f.bool(["this.bForcePreventAllInput"]), b_is_playing_low_health_anim: f.bool(["this.bIsPlayingLowHealthAnim"]), b_prevent_targeting_and_movement: f.bool(["this.bPreventTargetingAndMovement"]), animations_prevent_input_count: f.number(["this.AnimationsPreventInput#num"]).to_i32(), current_frame_anim_prevent_input: f.number(["this.CurrentFrameAnimPreventInput"]).to_i32(), b_disable_pawn_tick: f.bool(["this.bDisablePawnTick"]), b_set_death: f.bool(["this.bSetDeath"]), b_ticks_on_client: f.bool(["this.bTicksOnClient"]), b_playing_run_sound: f.bool(["this.bPlayingRunSound"]), b_is_respawn: f.bool(["this.bIsRespawn"]), b_created_dynamic_materials: f.bool(["this.bCreatedDynamicMaterials"]), b_dragged_from_extremities_only: f.bool(["this.bDraggedFromExtremitiesOnly"]), synced_montage: f.number(["this.SyncedMontage"]), call_attack_anim: f.thing(["this.CallAttackAnim"]), role: f.number(["this.Role"]).to_u8(), last_montage_sync_time: f.f64(["this.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.SyncedMontageDuration"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.Mesh.Object"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_is_female: f.bool(["this.bIsFemale"]), voice_talking_anim: f.number(["this.VoiceTalkingAnim"]), death_anim: f.thing(["this.DeathAnim"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), tamed_dino_call_out_range: f.f32(["this.TamedDinoCallOutRange"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let n1_42 = USkeletalMeshComponent {}
+            let world = UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), time_seconds: f.f64(["world.TimeSeconds"]), internal_specialized_primitive_octree_1: f.thing(["world.InternalSpecializedPrimitiveOctree.1"]) }
+            let n1_53 = UAnimMontage {}
+            let n1_183 = USceneComponent {}
+            let n15_207 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n28_220 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_223 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_226 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_229 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_232 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_235 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_238 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_241 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n37_254 = UPrimitiveComponent {}
+            a_shooter_character_server_call_set_aggressive_implementation(mut this, n1_42, world, n1_53, n1_183, n15_207, n28_220, n28_223, n28_226, n28_229, n28_232, n28_235, n28_238, n28_241, n37_254, mut f.heard)
+            f.put(["this.bDisablePawnTick"], if this.b_disable_pawn_tick { "T" } else { "F" })
+            f.put(["this.bSetDeath"], if this.b_set_death { "T" } else { "F" })
+            f.put(["this.bTicksOnClient"], if this.b_ticks_on_client { "T" } else { "F" })
+            f.put(["this.bPlayingRunSound"], if this.b_playing_run_sound { "T" } else { "F" })
+            f.put(["this.bIsRespawn"], if this.b_is_respawn { "T" } else { "F" })
+            f.put(["this.bCreatedDynamicMaterials"], if this.b_created_dynamic_materials { "T" } else { "F" })
+            f.put(["this.bCurrentFrameAnimPreventInput"], if this.b_current_frame_anim_prevent_input { "T" } else { "F" })
+            f.put(["this.bDraggedFromExtremitiesOnly"], if this.b_dragged_from_extremities_only { "T" } else { "F" })
+            f.put(["this.CurrentFrameAnimPreventInput"], "${this.current_frame_anim_prevent_input}")
+            f.put(["this.LastIkUpdateTime"], f.heard.f64(this.last_ik_update_time))
+            f.put(["this.SyncedMontage"], f.heard.thing(this.synced_montage))
+            f.put(["this.LastMontageSyncTime"], f.heard.f64(this.last_montage_sync_time))
+            f.put(["this.SyncedMontageDuration"], f.heard.f32(this.synced_montage_duration))
+            f.put(["this.MeshStopForceUpdatingAtTime"], f.heard.f64(this.mesh_stop_force_updating_at_time))
+            f.give("-")
+        }
+        "AShooterCharacter::ServerCallAttackTarget_Implementation" => {
+            let this = AShooterCharacter {  }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_character_server_call_attack_target_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ServerCallMoveTo_Implementation" => {
+            let this = AShooterCharacter { b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), controller: f.thing(["this.Controller"]), b_force_prevent_all_input: f.bool(["this.bForcePreventAllInput"]), b_is_playing_low_health_anim: f.bool(["this.bIsPlayingLowHealthAnim"]), b_prevent_targeting_and_movement: f.bool(["this.bPreventTargetingAndMovement"]), animations_prevent_input_count: f.number(["this.AnimationsPreventInput#num"]).to_i32(), current_frame_anim_prevent_input: f.number(["this.CurrentFrameAnimPreventInput"]).to_i32(), b_disable_pawn_tick: f.bool(["this.bDisablePawnTick"]), b_set_death: f.bool(["this.bSetDeath"]), b_ticks_on_client: f.bool(["this.bTicksOnClient"]), b_playing_run_sound: f.bool(["this.bPlayingRunSound"]), b_is_respawn: f.bool(["this.bIsRespawn"]), b_created_dynamic_materials: f.bool(["this.bCreatedDynamicMaterials"]), b_dragged_from_extremities_only: f.bool(["this.bDraggedFromExtremitiesOnly"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), synced_montage: f.number(["this.SyncedMontage"]), call_move_to_anim: f.thing(["this.CallMoveToAnim"]), role: f.number(["this.Role"]).to_u8(), last_montage_sync_time: f.f64(["this.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.SyncedMontageDuration"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.Mesh.Object"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_is_female: f.bool(["this.bIsFemale"]), voice_talking_anim: f.number(["this.VoiceTalkingAnim"]), death_anim: f.thing(["this.DeathAnim"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), tamed_dino_call_out_range: f.f32(["this.TamedDinoCallOutRange"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let n1_42 = USkeletalMeshComponent {}
+            let world = UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), time_seconds: f.f64(["world.TimeSeconds"]), internal_specialized_primitive_octree_1: f.thing(["world.InternalSpecializedPrimitiveOctree.1"]) }
+            let n1_53 = USceneComponent {}
+            let arg1_obj = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let n1_80 = UAnimMontage {}
+            let n15_210 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n28_223 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_226 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_229 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_232 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_235 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_238 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_241 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_244 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n37_257 = UPrimitiveComponent {}
+            a_shooter_character_server_call_move_to_implementation(mut this, n1_42, world, n1_53, arg1_obj, n1_80, n15_210, n28_223, n28_226, n28_229, n28_232, n28_235, n28_238, n28_241, n28_244, n37_257, mut f.heard)
+            f.put(["this.bDisablePawnTick"], if this.b_disable_pawn_tick { "T" } else { "F" })
+            f.put(["this.bSetDeath"], if this.b_set_death { "T" } else { "F" })
+            f.put(["this.bTicksOnClient"], if this.b_ticks_on_client { "T" } else { "F" })
+            f.put(["this.bPlayingRunSound"], if this.b_playing_run_sound { "T" } else { "F" })
+            f.put(["this.bIsRespawn"], if this.b_is_respawn { "T" } else { "F" })
+            f.put(["this.bCreatedDynamicMaterials"], if this.b_created_dynamic_materials { "T" } else { "F" })
+            f.put(["this.bCurrentFrameAnimPreventInput"], if this.b_current_frame_anim_prevent_input { "T" } else { "F" })
+            f.put(["this.bDraggedFromExtremitiesOnly"], if this.b_dragged_from_extremities_only { "T" } else { "F" })
+            f.put(["this.CurrentFrameAnimPreventInput"], "${this.current_frame_anim_prevent_input}")
+            f.put(["this.LastIkUpdateTime"], f.heard.f64(this.last_ik_update_time))
+            f.put(["this.SyncedMontage"], f.heard.thing(this.synced_montage))
+            f.put(["this.LastMontageSyncTime"], f.heard.f64(this.last_montage_sync_time))
+            f.put(["this.SyncedMontageDuration"], f.heard.f32(this.synced_montage_duration))
+            f.put(["this.MeshStopForceUpdatingAtTime"], f.heard.f64(this.mesh_stop_force_updating_at_time))
+            f.give("-")
+        }
+        "AShooterCharacter::ServerCallLandFlyerOne_Implementation" => {
+            let this = AShooterCharacter { b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), controller: f.thing(["this.Controller"]), b_force_prevent_all_input: f.bool(["this.bForcePreventAllInput"]), b_is_playing_low_health_anim: f.bool(["this.bIsPlayingLowHealthAnim"]), b_prevent_targeting_and_movement: f.bool(["this.bPreventTargetingAndMovement"]), animations_prevent_input_count: f.number(["this.AnimationsPreventInput#num"]).to_i32(), current_frame_anim_prevent_input: f.number(["this.CurrentFrameAnimPreventInput"]).to_i32(), b_disable_pawn_tick: f.bool(["this.bDisablePawnTick"]), b_set_death: f.bool(["this.bSetDeath"]), b_ticks_on_client: f.bool(["this.bTicksOnClient"]), b_playing_run_sound: f.bool(["this.bPlayingRunSound"]), b_is_respawn: f.bool(["this.bIsRespawn"]), b_created_dynamic_materials: f.bool(["this.bCreatedDynamicMaterials"]), b_dragged_from_extremities_only: f.bool(["this.bDraggedFromExtremitiesOnly"]), synced_montage: f.number(["this.SyncedMontage"]), call_follow_anim_single: f.thing(["this.CallFollowAnimSingle"]), role: f.number(["this.Role"]).to_u8(), last_montage_sync_time: f.f64(["this.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.SyncedMontageDuration"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.Mesh.Object"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_is_female: f.bool(["this.bIsFemale"]), voice_talking_anim: f.number(["this.VoiceTalkingAnim"]), death_anim: f.thing(["this.DeathAnim"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_42 = USkeletalMeshComponent {}
+            let world = UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_53 = UAnimMontage {}
+            let arg1_obj = APrimalDinoCharacter { b_is_flying: f.bool(["arg0*.bIsFlying"]), targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32() }
+            a_shooter_character_server_call_land_flyer_one_implementation(mut this, arg1, n1_42, world, n1_53, arg1_obj, mut f.heard)
+            f.put(["this.bDisablePawnTick"], if this.b_disable_pawn_tick { "T" } else { "F" })
+            f.put(["this.bSetDeath"], if this.b_set_death { "T" } else { "F" })
+            f.put(["this.bTicksOnClient"], if this.b_ticks_on_client { "T" } else { "F" })
+            f.put(["this.bPlayingRunSound"], if this.b_playing_run_sound { "T" } else { "F" })
+            f.put(["this.bIsRespawn"], if this.b_is_respawn { "T" } else { "F" })
+            f.put(["this.bCreatedDynamicMaterials"], if this.b_created_dynamic_materials { "T" } else { "F" })
+            f.put(["this.bCurrentFrameAnimPreventInput"], if this.b_current_frame_anim_prevent_input { "T" } else { "F" })
+            f.put(["this.bDraggedFromExtremitiesOnly"], if this.b_dragged_from_extremities_only { "T" } else { "F" })
+            f.put(["this.CurrentFrameAnimPreventInput"], "${this.current_frame_anim_prevent_input}")
+            f.put(["this.LastIkUpdateTime"], f.heard.f64(this.last_ik_update_time))
+            f.put(["this.SyncedMontage"], f.heard.thing(this.synced_montage))
+            f.put(["this.LastMontageSyncTime"], f.heard.f64(this.last_montage_sync_time))
+            f.put(["this.SyncedMontageDuration"], f.heard.f32(this.synced_montage_duration))
+            f.put(["this.MeshStopForceUpdatingAtTime"], f.heard.f64(this.mesh_stop_force_updating_at_time))
+            f.give("-")
+        }
+        "AShooterCharacter::TryLaunchMountedDino" => {
+            let this = AShooterCharacter { controller: f.thing(["this.Controller"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n15_11 = USceneComponent {}
+            a_shooter_character_try_launch_mounted_dino(this, n1_0, n15_11, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::PlayEmoteAnimation_Implementation" => {
+            let this = AShooterCharacter { last_emote_try_play_time: f.f64(["this.LastEmoteTryPlayTime"]), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), controller: f.thing(["this.Controller"]), b_force_prevent_all_input: f.bool(["this.bForcePreventAllInput"]), b_is_playing_low_health_anim: f.bool(["this.bIsPlayingLowHealthAnim"]), b_prevent_targeting_and_movement: f.bool(["this.bPreventTargetingAndMovement"]), animations_prevent_input_count: f.number(["this.AnimationsPreventInput#num"]).to_i32(), current_frame_anim_prevent_input: f.number(["this.CurrentFrameAnimPreventInput"]).to_i32(), emote_anims_count: f.number(["this.EmoteAnims#num"]).to_i32(), buffs_count: f.number(["this.Buffs#num"]).to_i32(), b_dont_actually_emit_poop: f.bool(["this.bDontActuallyEmitPoop"]), b_bphud_overide_buff_progress_bar: f.bool(["this.bBPHUDOverideBuffProgressBar"]), b_allow_running_while_swimming: f.bool(["this.bAllowRunningWhileSwimming"]), mesh_object: f.thing(["this.Mesh.Object"]), last_emote_play_time: f.f64(["this.LastEmotePlayTime"]), b_disable_pawn_tick: f.bool(["this.bDisablePawnTick"]), b_set_death: f.bool(["this.bSetDeath"]), b_ticks_on_client: f.bool(["this.bTicksOnClient"]), b_playing_run_sound: f.bool(["this.bPlayingRunSound"]), b_is_respawn: f.bool(["this.bIsRespawn"]), b_created_dynamic_materials: f.bool(["this.bCreatedDynamicMaterials"]), b_dragged_from_extremities_only: f.bool(["this.bDraggedFromExtremitiesOnly"]), synced_montage: f.number(["this.SyncedMontage"]), role: f.number(["this.Role"]).to_u8(), last_montage_sync_time: f.f64(["this.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.SyncedMontageDuration"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_hat_hidden: f.bool(["this.bHatHidden"]), b_began_play: f.bool(["this.bBeganPlay"]), b_allow_dpc: f.bool(["this.bAllowDPC"]), b_had_weapon_when_started_climbing_ladder: f.bool(["this.bHadWeaponWhenStartedClimbingLadder"]), b_is_connected: f.bool(["this.bIsConnected"]), b_refresh_default_attachments_had_equipped_items: f.bool(["this.bRefreshDefaultAttachmentsHadEquippedItems"]), b_has_shooter_character_ticked: f.bool(["this.bHasShooterCharacterTicked"]), b_locked_to_seating_structure: f.bool(["this.bLockedToSeatingStructure"]), b_is_female: f.bool(["this.bIsFemale"]), voice_talking_anim: f.number(["this.VoiceTalkingAnim"]), death_anim: f.thing(["this.DeathAnim"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), frame_counter: f.number(["world.FrameCounter"]).to_i32() }
+            let n1_52 = USkeletalMeshComponent {}
+            let n1_26 = AShooterPlayerController {}
+            let e_38_211 = UAnimMontage {}
+            let e_20_4294967295 = UAnimMontage {}
+            let e_21_4294967295 = UAnimMontage {}
+            let n24_94 = APrimalBuff {}
+            let n1_93 = APrimalBuff {}
+            let arr_1460_u32: Vec<u32> = []
+            let arr_1469_u32: Vec<u32> = []
+            let arr_12791_u64: Vec<u64> = []
+            let arr_1460_u64: Vec<u64> = []
+            let arr_1469_u64: Vec<u64> = []
+            a_shooter_character_play_emote_animation_implementation(mut this, arg1, world, n1_52, n1_26, e_38_211, e_20_4294967295, e_21_4294967295, n24_94, n1_93, arr_1460_u32, arr_1469_u32, arr_12791_u64, arr_1460_u64, arr_1469_u64, mut f.heard)
+            f.put(["this.bDisablePawnTick"], if this.b_disable_pawn_tick { "T" } else { "F" })
+            f.put(["this.bSetDeath"], if this.b_set_death { "T" } else { "F" })
+            f.put(["this.bTicksOnClient"], if this.b_ticks_on_client { "T" } else { "F" })
+            f.put(["this.bPlayingRunSound"], if this.b_playing_run_sound { "T" } else { "F" })
+            f.put(["this.bIsRespawn"], if this.b_is_respawn { "T" } else { "F" })
+            f.put(["this.bCreatedDynamicMaterials"], if this.b_created_dynamic_materials { "T" } else { "F" })
+            f.put(["this.bCurrentFrameAnimPreventInput"], if this.b_current_frame_anim_prevent_input { "T" } else { "F" })
+            f.put(["this.bDraggedFromExtremitiesOnly"], if this.b_dragged_from_extremities_only { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

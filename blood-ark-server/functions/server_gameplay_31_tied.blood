@@ -1,0 +1,853 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_31".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_31_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPrimalColorSet::`vector deleting destructor'" => {
+            let this = UPrimalColorSet { color_set_definitions_5_cached_game_data_color_indices_data: f.thing(["this.ColorSetDefinitions.5.CachedGameDataColorIndices#data"]), color_set_definitions_5_max_level_data: f.thing(["this.ColorSetDefinitions.5.MaxLevel#data"]), color_set_definitions_5_min_level_data: f.thing(["this.ColorSetDefinitions.5.MinLevel#data"]), color_set_definitions_5_random_weights_data: f.thing(["this.ColorSetDefinitions.5.RandomWeights#data"]), color_set_definitions_5_color_entry_names_data: f.thing(["this.ColorSetDefinitions.5.ColorEntryNames#data"]), color_set_definitions_5_region_name_data: f.thing(["this.ColorSetDefinitions.5.RegionName#data"]), color_set_definitions_4_cached_game_data_color_indices_data: f.thing(["this.ColorSetDefinitions.4.CachedGameDataColorIndices#data"]), color_set_definitions_4_max_level_data: f.thing(["this.ColorSetDefinitions.4.MaxLevel#data"]), color_set_definitions_4_min_level_data: f.thing(["this.ColorSetDefinitions.4.MinLevel#data"]), color_set_definitions_4_random_weights_data: f.thing(["this.ColorSetDefinitions.4.RandomWeights#data"]), color_set_definitions_4_color_entry_names_data: f.thing(["this.ColorSetDefinitions.4.ColorEntryNames#data"]), color_set_definitions_4_region_name_data: f.thing(["this.ColorSetDefinitions.4.RegionName#data"]), color_set_definitions_3_cached_game_data_color_indices_data: f.thing(["this.ColorSetDefinitions.3.CachedGameDataColorIndices#data"]), color_set_definitions_3_max_level_data: f.thing(["this.ColorSetDefinitions.3.MaxLevel#data"]), color_set_definitions_3_min_level_data: f.thing(["this.ColorSetDefinitions.3.MinLevel#data"]), color_set_definitions_3_random_weights_data: f.thing(["this.ColorSetDefinitions.3.RandomWeights#data"]), color_set_definitions_3_color_entry_names_data: f.thing(["this.ColorSetDefinitions.3.ColorEntryNames#data"]), color_set_definitions_3_region_name_data: f.thing(["this.ColorSetDefinitions.3.RegionName#data"]), color_set_definitions_2_cached_game_data_color_indices_data: f.thing(["this.ColorSetDefinitions.2.CachedGameDataColorIndices#data"]), color_set_definitions_2_max_level_data: f.thing(["this.ColorSetDefinitions.2.MaxLevel#data"]), color_set_definitions_2_min_level_data: f.thing(["this.ColorSetDefinitions.2.MinLevel#data"]), color_set_definitions_2_random_weights_data: f.thing(["this.ColorSetDefinitions.2.RandomWeights#data"]), color_set_definitions_2_color_entry_names_data: f.thing(["this.ColorSetDefinitions.2.ColorEntryNames#data"]), color_set_definitions_2_region_name_data: f.thing(["this.ColorSetDefinitions.2.RegionName#data"]), color_set_definitions_1_cached_game_data_color_indices_data: f.thing(["this.ColorSetDefinitions.1.CachedGameDataColorIndices#data"]), color_set_definitions_1_max_level_data: f.thing(["this.ColorSetDefinitions.1.MaxLevel#data"]), color_set_definitions_1_min_level_data: f.thing(["this.ColorSetDefinitions.1.MinLevel#data"]), color_set_definitions_1_random_weights_data: f.thing(["this.ColorSetDefinitions.1.RandomWeights#data"]), color_set_definitions_1_color_entry_names_data: f.thing(["this.ColorSetDefinitions.1.ColorEntryNames#data"]), color_set_definitions_1_region_name_data: f.thing(["this.ColorSetDefinitions.1.RegionName#data"]), color_set_definitions_0_cached_game_data_color_indices_data: f.thing(["this.ColorSetDefinitions.0.CachedGameDataColorIndices#data"]), color_set_definitions_0_max_level_data: f.thing(["this.ColorSetDefinitions.0.MaxLevel#data"]), color_set_definitions_0_min_level_data: f.thing(["this.ColorSetDefinitions.0.MinLevel#data"]), color_set_definitions_0_random_weights_data: f.thing(["this.ColorSetDefinitions.0.RandomWeights#data"]), color_set_definitions_0_color_entry_names_data: f.thing(["this.ColorSetDefinitions.0.ColorEntryNames#data"]), color_set_definitions_0_region_name_data: f.thing(["this.ColorSetDefinitions.0.RegionName#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_color_set_vector_deleting_destructor(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalColorSet::GetRandomColorDefinitionIndex" => {
+            let this = UPrimalColorSet {  }
+            let arg1 = f.number(["arg0"])
+            let arr_3_u32: Vec<u32> = []
+            let given = u_primal_color_set_get_random_color_definition_index(this, arg1, arr_3_u32, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalCryopodTooltipWidget::UPrimalCryopodTooltipWidget" => {
+            let this = UPrimalCryopodTooltipWidget {  }
+            let arg1 = f.thing(["arg0"])
+            u_primal_cryopod_tooltip_widget_u_primal_cryopod_tooltip_widget(mut this, arg1, mut f.heard)
+            f.put(["this.bIsVariable"], if this.b_is_variable { "T" } else { "F" })
+            f.put(["this.bIsEnabled"], if this.b_is_enabled { "T" } else { "F" })
+            f.put(["this.CustomData#data"], f.heard.thing(this.custom_data_data))
+            f.put(["this.CustomData#num"], "${this.custom_data_count}")
+            f.put(["this.CustomData#max"], "${this.custom_data_room}")
+            f.put(["this.bIsEnabledDelegate.Object.ObjectIndex"], "${this.b_is_enabled_delegate_object_object_index}")
+            f.put(["this.bIsEnabledDelegate.Object.ObjectSerialNumber"], "${this.b_is_enabled_delegate_object_object_serial_number}")
+            f.put(["this.bIsEnabledDelegate.FunctionName"], f.heard.name(this.b_is_enabled_delegate_function_name))
+            f.put(["this.ToolTipText.History.Object"], f.heard.thing(this.tool_tip_text_history_object))
+            f.put(["this.ToolTipText.History.SharedReferenceCount.ReferenceController"], f.heard.thing(this.tool_tip_text_history_shared_reference_count_reference_controller))
+            f.put(["this.ToolTipText.Flags"], "${this.tool_tip_text_flags}")
+            f.put(["this.ToolTipText.DisplayString.Object"], f.heard.thing(this.tool_tip_text_display_string_object))
+            f.put(["this.ToolTipText.DisplayString.SharedReferenceCount.ReferenceController"], f.heard.thing(this.tool_tip_text_display_string_shared_reference_count_reference_controller))
+            f.put(["this.ToolTipTextDelegate.Object.ObjectIndex"], "${this.tool_tip_text_delegate_object_object_index}")
+            f.put(["this.ToolTipTextDelegate.Object.ObjectSerialNumber"], "${this.tool_tip_text_delegate_object_object_serial_number}")
+            f.put(["this.ToolTipTextDelegate.FunctionName"], f.heard.name(this.tool_tip_text_delegate_function_name))
+            f.put(["this.CustomToolTipHorizontalAlignment"], "${this.custom_tool_tip_horizontal_alignment}")
+            f.put(["this.CustomToolTipVerticalAlignment"], "${this.custom_tool_tip_vertical_alignment}")
+            f.put(["this.GamepadSelectClosestDistanceMultiplier"], f.heard.f32(this.gamepad_select_closest_distance_multiplier))
+            f.put(["this.CustomToolTipBlueprintOverride.Class"], f.heard.thing(this.custom_tool_tip_blueprint_override_class))
+            f.put(["this.CustomToolTipString#data"], f.heard.thing(this.custom_tool_tip_string_data))
+            f.put(["this.CustomToolTipString#num"], "${this.custom_tool_tip_string_count}")
+            f.put(["this.CustomToolTipString#max"], "${this.custom_tool_tip_string_room}")
+            f.put(["this.PrimalUIPointer.ObjectIndex"], "${this.primal_ui_pointer_object_index}")
+            f.put(["this.PrimalUIPointer.ObjectSerialNumber"], "${this.primal_ui_pointer_object_serial_number}")
+            f.put(["this.Visiblity"], "${this.visiblity}")
+            f.put(["this.VisiblityDelegate.Object.ObjectIndex"], "${this.visiblity_delegate_object_object_index}")
+            f.put(["this.VisiblityDelegate.Object.ObjectSerialNumber"], "${this.visiblity_delegate_object_object_serial_number}")
+            f.put(["this.VisiblityDelegate.FunctionName"], f.heard.name(this.visiblity_delegate_function_name))
+            f.put(["this.CursorDelegate.Object.ObjectIndex"], "${this.cursor_delegate_object_object_index}")
+            f.put(["this.CursorDelegate.Object.ObjectSerialNumber"], "${this.cursor_delegate_object_object_serial_number}")
+            f.put(["this.CursorDelegate.FunctionName"], f.heard.name(this.cursor_delegate_function_name))
+            f.put(["this.RenderTransform.Translation.X"], f.heard.f32(this.render_transform_translation_x))
+            f.put(["this.RenderTransform.Translation.Y"], f.heard.f32(this.render_transform_translation_y))
+            f.put(["this.RenderTransform.Scale.X"], f.heard.f32(this.render_transform_scale_x))
+            f.put(["this.RenderTransform.Scale.Y"], f.heard.f32(this.render_transform_scale_y))
+            f.put(["this.RenderTransform.Shear.X"], f.heard.f32(this.render_transform_shear_x))
+            f.put(["this.RenderTransform.Shear.Y"], f.heard.f32(this.render_transform_shear_y))
+            f.put(["this.RenderTransform.Angle"], f.heard.f32(this.render_transform_angle))
+            f.put(["this.RenderTransformPivot.X"], f.heard.f32(this.render_transform_pivot_x))
+            f.put(["this.RenderTransformPivot.Y"], f.heard.f32(this.render_transform_pivot_y))
+            f.put(["this.Highlightable"], if this.highlightable { "T" } else { "F" })
+            f.put(["this.bPrimalSetupSpecialAdjacents"], if this.b_primal_setup_special_adjacents { "T" } else { "F" })
+            f.put(["this.AdjacentUpName"], f.heard.name(this.adjacent_up_name))
+            f.put(["this.AdjacentDownName"], f.heard.name(this.adjacent_down_name))
+            f.put(["this.AdjacentRightName"], f.heard.name(this.adjacent_right_name))
+            f.put(["this.AdjacentLeftName"], f.heard.name(this.adjacent_left_name))
+            f.put(["this.AdjacentUp.ObjectIndex"], "${this.adjacent_up_object_index}")
+            f.put(["this.AdjacentUp.ObjectSerialNumber"], "${this.adjacent_up_object_serial_number}")
+            f.put(["this.AdjacentDown.ObjectIndex"], "${this.adjacent_down_object_index}")
+            f.put(["this.AdjacentDown.ObjectSerialNumber"], "${this.adjacent_down_object_serial_number}")
+            f.put(["this.AdjacentRight.ObjectIndex"], "${this.adjacent_right_object_index}")
+            f.put(["this.AdjacentRight.ObjectSerialNumber"], "${this.adjacent_right_object_serial_number}")
+            f.put(["this.AdjacentLeft.ObjectIndex"], "${this.adjacent_left_object_index}")
+            f.put(["this.AdjacentLeft.ObjectSerialNumber"], "${this.adjacent_left_object_serial_number}")
+            f.put(["this.MyWidget.Object"], f.heard.thing(this.my_widget_object))
+            f.put(["this.MyWidget.WeakReferenceCount.ReferenceController"], f.heard.thing(this.my_widget_weak_reference_count_reference_controller))
+            f.put(["this.MyGCWidget.Object"], f.heard.thing(this.my_gc_widget_object))
+            f.put(["this.MyGCWidget.WeakReferenceCount.ReferenceController"], f.heard.thing(this.my_gc_widget_weak_reference_count_reference_controller))
+            f.put(["this.bDesignTime"], if this.b_design_time { "T" } else { "F" })
+            f.put(["this.bSupportsKeyboardFocus"], if this.b_supports_keyboard_focus { "T" } else { "F" })
+            f.put(["this.DPIScaler"], f.heard.f32(this.dpi_scaler))
+            f.put(["this.Components#data"], f.heard.thing(this.components_data))
+            f.put(["this.Components#num"], "${this.components_count}")
+            f.put(["this.Components#max"], "${this.components_room}")
+            f.put(["this.ActiveSequencePlayers#data"], f.heard.thing(this.active_sequence_players_data))
+            f.put(["this.ActiveSequencePlayers#num"], "${this.active_sequence_players_count}")
+            f.put(["this.ActiveSequencePlayers#max"], "${this.active_sequence_players_room}")
+            f.put(["this.StoppedSequencePlayers#data"], f.heard.thing(this.stopped_sequence_players_data))
+            f.put(["this.StoppedSequencePlayers#num"], "${this.stopped_sequence_players_count}")
+            f.put(["this.StoppedSequencePlayers#max"], "${this.stopped_sequence_players_room}")
+            f.put(["this.SplitscreenScale.X"], f.heard.f32(this.splitscreen_scale_x))
+            f.put(["this.SplitscreenScale.Y"], f.heard.f32(this.splitscreen_scale_y))
+            f.put(["this.ViewportAnchors.Minimum.X"], f.heard.f32(this.viewport_anchors_minimum_x))
+            f.put(["this.ViewportAnchors.Minimum.Y"], f.heard.f32(this.viewport_anchors_minimum_y))
+            f.put(["this.ViewportAnchors.Maximum.X"], f.heard.f32(this.viewport_anchors_maximum_x))
+            f.put(["this.ViewportAnchors.Maximum.Y"], f.heard.f32(this.viewport_anchors_maximum_y))
+            f.put(["this.ViewportOffsets.Left"], f.heard.f32(this.viewport_offsets_left))
+            f.put(["this.ViewportOffsets.Top"], f.heard.f32(this.viewport_offsets_top))
+            f.put(["this.ViewportOffsets.Right"], f.heard.f32(this.viewport_offsets_right))
+            f.put(["this.ViewportOffsets.Bottom"], f.heard.f32(this.viewport_offsets_bottom))
+            f.put(["this.FullScreenWidget.Object"], f.heard.thing(this.full_screen_widget_object))
+            f.put(["this.FullScreenWidget.WeakReferenceCount.ReferenceController"], f.heard.thing(this.full_screen_widget_weak_reference_count_reference_controller))
+            f.put(["this.DPIScaleWidget.Object"], f.heard.thing(this.dpi_scale_widget_object))
+            f.put(["this.DPIScaleWidget.WeakReferenceCount.ReferenceController"], f.heard.thing(this.dpi_scale_widget_weak_reference_count_reference_controller))
+            f.put(["this.PlayerContext.LocalPlayer.ObjectIndex"], "${this.player_context_local_player_object_index}")
+            f.put(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"], "${this.player_context_local_player_object_serial_number}")
+            f.put(["this.bInitialized"], if this.b_initialized { "T" } else { "F" })
+            f.put(["this.CachedWorld"], f.heard.thing(this.cached_world))
+            f.put(["this.ToolTipLabelName#data"], f.heard.thing(this.tool_tip_label_name_data))
+            f.put(["this.ToolTipLabelName#num"], "${this.tool_tip_label_name_count}")
+            f.put(["this.ToolTipLabelName#max"], "${this.tool_tip_label_name_room}")
+            f.put(["this.bDoOverlayFade"], if this.b_do_overlay_fade { "T" } else { "F" })
+            f.put(["this.bUseBPInitToolTip"], if this.b_use_bp_init_tool_tip { "T" } else { "F" })
+            f.put(["this.bUseBPUpdateToolTip"], if this.b_use_bp_update_tool_tip { "T" } else { "F" })
+            f.put(["this.SponsorWidget.ObjectIndex"], "${this.sponsor_widget_object_index}")
+            f.put(["this.SponsorWidget.ObjectSerialNumber"], "${this.sponsor_widget_object_serial_number}")
+            f.put(["this.MyDataListEntryObject.ObjectIndex"], "${this.my_data_list_entry_object_object_index}")
+            f.put(["this.MyDataListEntryObject.ObjectSerialNumber"], "${this.my_data_list_entry_object_object_serial_number}")
+            f.put(["this.MyCanvasSlotPanel.ObjectIndex"], "${this.my_canvas_slot_panel_object_index}")
+            f.put(["this.MyCanvasSlotPanel.ObjectSerialNumber"], "${this.my_canvas_slot_panel_object_serial_number}")
+            f.put(["this.LastDisplayFrameCounter"], "${this.last_display_frame_counter}")
+            f.put(["this.OverlayRetainScreenProjectionFromWorld"], if this.overlay_retain_screen_projection_from_world { "T" } else { "F" })
+            f.put(["this.OverlayScreenProjectionWorldPosition.X"], f.heard.f32(this.overlay_screen_projection_world_position_x))
+            f.put(["this.OverlayScreenProjectionWorldPosition.Y"], f.heard.f32(this.overlay_screen_projection_world_position_y))
+            f.put(["this.OverlayScreenProjectionWorldPosition.Z"], f.heard.f32(this.overlay_screen_projection_world_position_z))
+            f.put(["this.OverlayScreenProjectionPositionOffset.X"], f.heard.f32(this.overlay_screen_projection_position_offset_x))
+            f.put(["this.OverlayScreenProjectionPositionOffset.Y"], f.heard.f32(this.overlay_screen_projection_position_offset_y))
+            f.put(["this.ToolTipLabel"], f.heard.thing(this.tool_tip_label))
+            f.put(["this.MyItem.ObjectIndex"], "${this.my_item_object_index}")
+            f.put(["this.MyItem.ObjectSerialNumber"], "${this.my_item_object_serial_number}")
+            f.put(["this.ColorIndexBlocks#data"], f.heard.thing(this.color_index_blocks_data))
+            f.put(["this.ColorIndexBlocks#num"], "${this.color_index_blocks_count}")
+            f.put(["this.ColorIndexBlocks#max"], "${this.color_index_blocks_room}")
+            f.put(["this.ColorIndexLabels#data"], f.heard.thing(this.color_index_labels_data))
+            f.put(["this.ColorIndexLabels#num"], "${this.color_index_labels_count}")
+            f.put(["this.ColorIndexLabels#max"], "${this.color_index_labels_room}")
+            f.put(["this.OwningPlayer"], f.heard.thing(this.owning_player))
+            f.give("-")
+        }
+        "UPrimalCryopodTooltipWidget::`scalar deleting destructor'" => {
+            let this = UPrimalCryopodTooltipWidget { color_index_labels_data: f.thing(["this.ColorIndexLabels#data"]), color_index_blocks_data: f.thing(["this.ColorIndexBlocks#data"]), tool_tip_label_name_data: f.thing(["this.ToolTipLabelName#data"]), dpi_scale_widget_weak_reference_count_reference_controller: f.thing(["this.DPIScaleWidget.WeakReferenceCount.ReferenceController"]), full_screen_widget_weak_reference_count_reference_controller: f.thing(["this.FullScreenWidget.WeakReferenceCount.ReferenceController"]), stopped_sequence_players_data: f.thing(["this.StoppedSequencePlayers#data"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), components_data: f.thing(["this.Components#data"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), custom_tool_tip_string_data: f.thing(["this.CustomToolTipString#data"]), custom_data_data: f.thing(["this.CustomData#data"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_3 = SharedPointerInternals_FReferenceControllerState {}
+            let n1_5 = SharedPointerInternals_FReferenceControllerState {}
+            let n1_10 = SharedPointerInternals_FReferenceControllerState {}
+            let n1_12 = SharedPointerInternals_FReferenceControllerState {}
+            let given = u_primal_cryopod_tooltip_widget_scalar_deleting_destructor(this, arg1, n1_3, n1_5, n1_10, n1_12, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalCryopodTooltipWidget::`vector deleting destructor'" => {
+            let this = UPrimalCryopodTooltipWidget { color_index_labels_data: f.thing(["this.ColorIndexLabels#data"]), color_index_blocks_data: f.thing(["this.ColorIndexBlocks#data"]), tool_tip_label_name_data: f.thing(["this.ToolTipLabelName#data"]), dpi_scale_widget_weak_reference_count_reference_controller: f.thing(["this.DPIScaleWidget.WeakReferenceCount.ReferenceController"]), full_screen_widget_weak_reference_count_reference_controller: f.thing(["this.FullScreenWidget.WeakReferenceCount.ReferenceController"]), stopped_sequence_players_data: f.thing(["this.StoppedSequencePlayers#data"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), components_data: f.thing(["this.Components#data"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), custom_tool_tip_string_data: f.thing(["this.CustomToolTipString#data"]), custom_data_data: f.thing(["this.CustomData#data"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_3 = SharedPointerInternals_FReferenceControllerState {}
+            let n1_5 = SharedPointerInternals_FReferenceControllerState {}
+            let n1_10 = SharedPointerInternals_FReferenceControllerState {}
+            let n1_12 = SharedPointerInternals_FReferenceControllerState {}
+            let given = u_primal_cryopod_tooltip_widget_vector_deleting_destructor(this, arg1, n1_3, n1_5, n1_10, n1_12, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalCryopodTooltipWidget::~UPrimalCryopodTooltipWidget" => {
+            let this = UPrimalCryopodTooltipWidget { color_index_labels_data: f.thing(["this.ColorIndexLabels#data"]), color_index_blocks_data: f.thing(["this.ColorIndexBlocks#data"]), tool_tip_label_name_data: f.thing(["this.ToolTipLabelName#data"]), dpi_scale_widget_weak_reference_count_reference_controller: f.thing(["this.DPIScaleWidget.WeakReferenceCount.ReferenceController"]), full_screen_widget_weak_reference_count_reference_controller: f.thing(["this.FullScreenWidget.WeakReferenceCount.ReferenceController"]), stopped_sequence_players_data: f.thing(["this.StoppedSequencePlayers#data"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), components_data: f.thing(["this.Components#data"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), custom_tool_tip_string_data: f.thing(["this.CustomToolTipString#data"]), custom_data_data: f.thing(["this.CustomData#data"]) }
+            let n1_3 = SharedPointerInternals_FReferenceControllerState {}
+            let n1_5 = SharedPointerInternals_FReferenceControllerState {}
+            let n1_10 = SharedPointerInternals_FReferenceControllerState {}
+            let n1_12 = SharedPointerInternals_FReferenceControllerState {}
+            u_primal_cryopod_tooltip_widget_u_primal_cryopod_tooltip_widget_ov2(this, n1_3, n1_5, n1_10, n1_12, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalCryopodTooltipWidget::InitToolTip" => {
+            let this = UPrimalCryopodTooltipWidget { my_item_object_index: f.number(["this.MyItem.ObjectIndex"]).to_i32(), my_item_object_serial_number: f.number(["this.MyItem.ObjectSerialNumber"]).to_i32() }
+            let arg3 = f.thing(["arg2"])
+            u_primal_cryopod_tooltip_widget_init_tool_tip(mut this, arg3, mut f.heard)
+            f.put(["this.MyItem.ObjectIndex"], "${this.my_item_object_index}")
+            f.put(["this.MyItem.ObjectSerialNumber"], "${this.my_item_object_serial_number}")
+            f.give("-")
+        }
+        "UPrimalCryopodTooltipWidget::UpdateToolTip" => {
+            let this = UPrimalCryopodTooltipWidget { b_use_bp_update_tool_tip: f.bool(["this.bUseBPUpdateToolTip"]), empty_cryopod_tooltip: f.thing(["this.EmptyCryopodTooltip"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_1 = UPrimalItemInventoryToolTipWidget {}
+            u_primal_cryopod_tooltip_widget_update_tool_tip(this, xmm1, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalCryopodTooltipWidget::GetMaxValueIndexForStat" => {
+            let this = UPrimalCryopodTooltipWidget {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_cryopod_tooltip_widget_get_max_value_index_for_stat(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "APrimalDinoAIController::APrimalDinoAIController" => {
+            let this = APrimalDinoAIController { primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), b_wants_performance_throttled_tick: f.bool(["this.bWantsPerformanceThrottledTick"]), b_force_infinite_draw_distance: f.bool(["this.bForceInfiniteDrawDistance"]), b_use_bp_check_for_errors: f.bool(["this.bUseBPCheckForErrors"]), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), b_use_bp_override_targeting_location: f.bool(["this.bUseBPOverrideTargetingLocation"]), b_use_bp_get_hud_draw_location_offset: f.bool(["this.bUseBPGetHUDDrawLocationOffset"]), b_prevent_npc_spawn_floor: f.bool(["this.bPreventNPCSpawnFloor"]), b_net_critical: f.bool(["this.bNetCritical"]), b_use_bp_custom_is_relevant_for_client: f.bool(["this.bUseBPCustomIsRelevantForClient"]), b_use_stasis_grid: f.bool(["this.bUseStasisGrid"]), b_prevent_cliff_platforms: f.bool(["this.bPreventCliffPlatforms"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_replicate_instigator: f.bool(["this.bReplicateInstigator"]), b_suppress_destroyed_event: f.bool(["this.bSuppressDestroyedEvent"]), b_use_only_point_for_level_bounds: f.bool(["this.bUseOnlyPointForLevelBounds"]), b_replicate_movement: f.bool(["this.bReplicateMovement"]), b_tear_off: f.bool(["this.bTearOff"]), b_exchanged_roles: f.bool(["this.bExchangedRoles"]), b_stasised: f.bool(["this.bStasised"]), b_pending_unstasis: f.bool(["this.bPendingUnstasis"]), b_pending_net_update: f.bool(["this.bPendingNetUpdate"]), b_net_use_owner_relevancy: f.bool(["this.bNetUseOwnerRelevancy"]), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_do_not_cook: f.bool(["this.bDoNotCook"]), b_hibernate_change: f.bool(["this.bHibernateChange"]), b_auto_stasis: f.bool(["this.bAutoStasis"]), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]), b_enable_multi_use: f.bool(["this.bEnableMultiUse"]), b_use_bp_get_multi_use_center_text: f.bool(["this.bUseBPGetMultiUseCenterText"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), b_multi_use_center_hud: f.bool(["this.bMultiUseCenterHUD"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_network_spatialization_force_relevancy_check: f.bool(["this.bNetworkSpatializationForceRelevancyCheck"]), b_running_user_construction_script: f.bool(["this.bRunningUserConstructionScript"]), b_has_finished_spawning: f.bool(["this.bHasFinishedSpawning"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), b_only_damage_components: f.bool(["this.bOnlyDamageComponents"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), b_collide_when_placing: f.bool(["this.bCollideWhenPlacing"]), b_prevent_on_dedicated_server: f.bool(["this.bPreventOnDedicatedServer"]), b_prevent_level_bounds_relevant: f.bool(["this.bPreventLevelBoundsRelevant"]), b_force_replicate_dormant_children_without_spatial_relevancy: f.bool(["this.bForceReplicateDormantChildrenWithoutSpatialRelevancy"]), b_bp_pre_initialize_components: f.bool(["this.bBPPreInitializeComponents"]), b_bp_post_initialize_components: f.bool(["this.bBPPostInitializeComponents"]), b_force_network_spatialization: f.bool(["this.bForceNetworkSpatialization"]), b_stasis_component_radius_force_distance_check: f.bool(["this.bStasisComponentRadiusForceDistanceCheck"]), b_use_bp_inventory_item_used: f.bool(["this.bUseBPInventoryItemUsed"]), b_use_bp_inventory_item_dropped: f.bool(["this.bUseBPInventoryItemDropped"]), b_bp_inventory_item_used_handles_durability: f.bool(["this.bBPInventoryItemUsedHandlesDurability"]), b_use_bp_force_allows_inventory_use: f.bool(["this.bUseBPForceAllowsInventoryUse"]), b_always_create_physics_state: f.bool(["this.bAlwaysCreatePhysicsState"]), b_replicate_rotation_high_quality: f.bool(["this.bReplicateRotationHighQuality"]), b_replicate_velocity_high_quality: f.bool(["this.bReplicateVelocityHighQuality"]), b_only_replicate_on_net_forced_update: f.bool(["this.bOnlyReplicateOnNetForcedUpdate"]), b_actor_initialized: f.bool(["this.bActorInitialized"]), b_ignores_origin_shifting: f.bool(["this.bIgnoresOriginShifting"]), b_lo_sflag: f.bool(["this.bLOSflag"]), b_allow_strafe: f.bool(["this.bAllowStrafe"]), b_use3_d_goal_radius: f.bool(["this.bUse3DGoalRadius"]), b_use_flying_target_offsets: f.bool(["this.bUseFlyingTargetOffsets"]), b_riding_dino_target_player: f.bool(["this.bRidingDinoTargetPlayer"]), b_riding_player_target_dino: f.bool(["this.bRidingPlayerTargetDino"]), b_ignore_water_or_amphibious_targets: f.bool(["this.bIgnoreWaterOrAmphibiousTargets"]), b_use_bp_targeting_desire: f.bool(["this.bUseBPTargetingDesire"]), b_use_combat_move_towards_target_offset: f.bool(["this.bUseCombatMoveTowardsTargetOffset"]), b_use_bp_override_ignored_by_wild_dino: f.bool(["this.bUseBPOverrideIgnoredByWildDino"]), b_force_only_targeting_player_or_tamed: f.bool(["this.bForceOnlyTargetingPlayerOrTamed"]), b_force_targeting_all_structures: f.bool(["this.bForceTargetingAllStructures"]), b_force_target_dino_rider: f.bool(["this.bForceTargetDinoRider"]), b_flyer_allow_water_targeting: f.bool(["this.bFlyerAllowWaterTargeting"]), b_use_bp_force_target_dino_rider: f.bool(["this.bUseBPForceTargetDinoRider"]), b_always_startled_when_aggroed_by_neighbor: f.bool(["this.bAlwaysStartledWhenAggroedByNeighbor"]), b_force_only_targeting_players: f.bool(["this.bForceOnlyTargetingPlayers"]), b_is_mission_dino: f.bool(["this.bIsMissionDino"]), b_use_improved_aggro_falloff_behavior: f.bool(["this.bUseImprovedAggroFalloffBehavior"]), b_use_bp_tamed_override_horizontal_landing_range: f.bool(["this.bUseBP_TamedOverrideHorizontalLandingRange"]), b_check_buff_targeting_desire_override: f.bool(["this.bCheckBuffTargetingDesireOverride"]), b_allow_swim_wandering_for_land_dinos: f.bool(["this.bAllowSwimWanderingForLandDinos"]), b_use_bp_override_landing_location: f.bool(["this.bUse_BPOverrideLandingLocation"]) }
+            let arg1 = f.thing(["arg0"])
+            a_primal_dino_ai_controller_a_primal_dino_ai_controller_ov2(mut this, arg1, mut f.heard)
+            f.put(["this.PrimaryActorTick.TickGroup"], "${this.primary_actor_tick_tick_group}")
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.TickVisitedGFrameCounter"], "${this.primary_actor_tick_tick_visited_g_frame_counter}")
+            f.put(["this.PrimaryActorTick.TickQueuedGFrameCounter"], "${this.primary_actor_tick_tick_queued_g_frame_counter}")
+            f.put(["this.PrimaryActorTick.ActualTickGroup"], "${this.primary_actor_tick_actual_tick_group}")
+            f.put(["this.PrimaryActorTick.CompletionHandle.Reference"], f.heard.thing(this.primary_actor_tick_completion_handle_reference))
+            f.put(["this.PrimaryActorTick.Prerequisites#data"], f.heard.thing(this.primary_actor_tick_prerequisites_data))
+            f.put(["this.PrimaryActorTick.Prerequisites#num"], "${this.primary_actor_tick_prerequisites_count}")
+            f.put(["this.PrimaryActorTick.Prerequisites#max"], "${this.primary_actor_tick_prerequisites_room}")
+            f.put(["this.PrimaryActorTick.EnableParent"], f.heard.thing(this.primary_actor_tick_enable_parent))
+            f.put(["this.PrimaryActorTick.TickTaskLevel"], f.heard.thing(this.primary_actor_tick_tick_task_level))
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.CustomTimeDilation"], f.heard.f32(this.custom_time_dilation))
+            f.put(["this.bAddedPerformanceThrottledTick"], if this.b_added_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.ClientReplicationSendNowThreshold"], f.heard.f32(this.client_replication_send_now_threshold))
+            f.put(["this.bNetLoadOnClient"], if this.b_net_load_on_client { "T" } else { "F" })
+            f.put(["this.bBlockInput"], if this.b_block_input { "T" } else { "F" })
+            f.put(["this.bUseAttachmentReplication"], if this.b_use_attachment_replication { "T" } else { "F" })
+            f.put(["this.bReplicates"], if this.b_replicates { "T" } else { "F" })
+            f.put(["this.bDeferredBeginPlay"], if this.b_deferred_begin_play { "T" } else { "F" })
+            f.put(["this.bHasReplicatedProperties"], if this.b_has_replicated_properties { "T" } else { "F" })
+            f.put(["this.bActorEnableCollision"], if this.b_actor_enable_collision { "T" } else { "F" })
+            f.put(["this.RemoteRole"], "${this.remote_role}")
+            f.put(["this.TimerStasisStore#data"], f.heard.thing(this.timer_stasis_store_data))
+            f.put(["this.TimerStasisStore#num"], "${this.timer_stasis_store_count}")
+            f.put(["this.TimerStasisStore#max"], "${this.timer_stasis_store_room}")
+            f.put(["this.LastReplicatedMovement"], f.heard.f64(this.last_replicated_movement))
+            f.put(["this.LastFrameForceNetUpdate"], "${this.last_frame_force_net_update}")
+            f.put(["this.ReplicatedMovement.LinearVelocity.X"], f.heard.f32(this.replicated_movement_linear_velocity_x))
+            f.put(["this.ReplicatedMovement.LinearVelocity.Y"], f.heard.f32(this.replicated_movement_linear_velocity_y))
+            f.put(["this.ReplicatedMovement.LinearVelocity.Z"], f.heard.f32(this.replicated_movement_linear_velocity_z))
+            f.put(["this.ReplicatedMovement.AngularVelocity.X"], f.heard.f32(this.replicated_movement_angular_velocity_x))
+            f.put(["this.ReplicatedMovement.AngularVelocity.Y"], f.heard.f32(this.replicated_movement_angular_velocity_y))
+            f.put(["this.ReplicatedMovement.AngularVelocity.Z"], f.heard.f32(this.replicated_movement_angular_velocity_z))
+            f.put(["this.ReplicatedMovement.Location.X"], f.heard.f32(this.replicated_movement_location_x))
+            f.put(["this.ReplicatedMovement.Location.Y"], f.heard.f32(this.replicated_movement_location_y))
+            f.put(["this.ReplicatedMovement.Location.Z"], f.heard.f32(this.replicated_movement_location_z))
+            f.put(["this.ReplicatedMovement.Rotation.Pitch"], f.heard.f32(this.replicated_movement_rotation_pitch))
+            f.put(["this.ReplicatedMovement.Rotation.Yaw"], f.heard.f32(this.replicated_movement_rotation_yaw))
+            f.put(["this.ReplicatedMovement.Rotation.Roll"], f.heard.f32(this.replicated_movement_rotation_roll))
+            f.put(["this.ReplicatedMovement.bSimulatedPhysicSleep"], if this.replicated_movement_b_simulated_physic_sleep { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepPhysics"], if this.replicated_movement_b_rep_physics { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepCompressedRotation"], if this.replicated_movement_b_rep_compressed_rotation { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepCompressedRotationPitch"], if this.replicated_movement_b_rep_compressed_rotation_pitch { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepLinearVelocityHQ"], if this.replicated_movement_b_rep_linear_velocity_hq { "T" } else { "F" })
+            f.put(["this.AttachmentReplication.AttachParent"], f.heard.thing(this.attachment_replication_attach_parent))
+            f.put(["this.AttachmentReplication.LocationOffset.X"], f.heard.f32(this.attachment_replication_location_offset_x))
+            f.put(["this.AttachmentReplication.LocationOffset.Y"], f.heard.f32(this.attachment_replication_location_offset_y))
+            f.put(["this.AttachmentReplication.LocationOffset.Z"], f.heard.f32(this.attachment_replication_location_offset_z))
+            f.put(["this.AttachmentReplication.RelativeScale3D.X"], f.heard.f32(this.attachment_replication_relative_scale3_d_x))
+            f.put(["this.AttachmentReplication.RelativeScale3D.Y"], f.heard.f32(this.attachment_replication_relative_scale3_d_y))
+            f.put(["this.AttachmentReplication.RelativeScale3D.Z"], f.heard.f32(this.attachment_replication_relative_scale3_d_z))
+            f.put(["this.AttachmentReplication.RotationOffset.Pitch"], f.heard.f32(this.attachment_replication_rotation_offset_pitch))
+            f.put(["this.AttachmentReplication.RotationOffset.Yaw"], f.heard.f32(this.attachment_replication_rotation_offset_yaw))
+            f.put(["this.AttachmentReplication.RotationOffset.Roll"], f.heard.f32(this.attachment_replication_rotation_offset_roll))
+            f.put(["this.AttachmentReplication.AttachSocket"], f.heard.name(this.attachment_replication_attach_socket))
+            f.put(["this.AttachmentReplication.AttachComponent"], f.heard.thing(this.attachment_replication_attach_component))
+            f.put(["this.Role"], "${this.role}")
+            f.put(["this.NetDormancy"], "${this.net_dormancy}")
+            f.put(["this.ReplicatedComponents#data"], f.heard.thing(this.replicated_components_data))
+            f.put(["this.ReplicatedComponents#num"], "${this.replicated_components_count}")
+            f.put(["this.ReplicatedComponents#max"], "${this.replicated_components_room}")
+            f.put(["this.LastPostProcessVolumeSound.ObjectIndex"], "${this.last_post_process_volume_sound_object_index}")
+            f.put(["this.LastPostProcessVolumeSound.ObjectSerialNumber"], "${this.last_post_process_volume_sound_object_serial_number}")
+            f.put(["this.NetworkSpatializationChildren#data"], f.heard.thing(this.network_spatialization_children_data))
+            f.put(["this.NetworkSpatializationChildren#num"], "${this.network_spatialization_children_count}")
+            f.put(["this.NetworkSpatializationChildren#max"], "${this.network_spatialization_children_room}")
+            f.put(["this.LastEnterStasisTime"], f.heard.f64(this.last_enter_stasis_time))
+            f.put(["this.LastExitStasisTime"], f.heard.f64(this.last_exit_stasis_time))
+            f.put(["this.CustomTag"], f.heard.name(this.custom_tag))
+            f.put(["this.ReplicationIntervalMultiplier"], f.heard.f32(this.replication_interval_multiplier))
+            f.put(["this.ForceImmediateReplicationFrame"], "${this.force_immediate_replication_frame}")
+            f.put(["this.StasisSetIndex"], "${this.stasis_set_index}")
+            f.put(["this.LastFrameUnStasis"], "${this.last_frame_un_stasis}")
+            f.put(["this.StasisUnRegisteredComponents#data"], f.heard.thing(this.stasis_un_registered_components_data))
+            f.put(["this.StasisUnRegisteredComponents#num"], "${this.stasis_un_registered_components_count}")
+            f.put(["this.StasisUnRegisteredComponents#max"], "${this.stasis_un_registered_components_room}")
+            f.put(["this.InputConsumeOption_DEPRECATED"], "${this.input_consume_option_deprecated}")
+            f.put(["this.NetCullDistanceSquared"], f.heard.f32(this.net_cull_distance_squared))
+            f.put(["this.NetCullDistanceSquaredDormant"], f.heard.f32(this.net_cull_distance_squared_dormant))
+            f.put(["this.NetUpdateFrequency"], f.heard.f32(this.net_update_frequency))
+            f.put(["this.NetPriority"], f.heard.f32(this.net_priority))
+            f.put(["this.NetDriverName"], f.heard.name(this.net_driver_name))
+            f.put(["this.bCanBeDamaged"], if this.b_can_be_damaged { "T" } else { "F" })
+            f.put(["this.bNetMulticasting"], if this.b_net_multicasting { "T" } else { "F" })
+            f.put(["this.bNetConnectionDidInitialSort"], if this.b_net_connection_did_initial_sort { "T" } else { "F" })
+            f.put(["this.bDormantNetMulticastForceFullReplication"], if this.b_dormant_net_multicast_force_full_replication { "T" } else { "F" })
+            f.put(["this.bDoOverrideHiddenShadow"], if this.b_do_override_hidden_shadow { "T" } else { "F" })
+            f.put(["this.bOverrideHiddenShadowValue"], if this.b_override_hidden_shadow_value { "T" } else { "F" })
+            f.put(["this.bAllowReceiveTickEventOnDedicatedServer"], if this.b_allow_receive_tick_event_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.bLoadedFromSaveGame"], if this.b_loaded_from_save_game { "T" } else { "F" })
+            f.put(["this.bFindCameraComponentWhenViewTarget"], if this.b_find_camera_component_when_view_target { "T" } else { "F" })
+            f.put(["this.bActorSeamlessTraveled"], if this.b_actor_seamless_traveled { "T" } else { "F" })
+            f.put(["this.bReplicateHidden"], if this.b_replicate_hidden { "T" } else { "F" })
+            f.put(["this.Children#data"], f.heard.thing(this.children_data))
+            f.put(["this.Children#num"], "${this.children_count}")
+            f.put(["this.Children#max"], "${this.children_room}")
+            f.put(["this.AnimUpdateRateShiftTag"], "${this.anim_update_rate_shift_tag}")
+            f.put(["this.AnimUpdateRateFrameCount"], "${this.anim_update_rate_frame_count}")
+            f.put(["this.ControllingMatineeActors#data"], f.heard.thing(this.controlling_matinee_actors_data))
+            f.put(["this.ControllingMatineeActors#num"], "${this.controlling_matinee_actors_count}")
+            f.put(["this.ControllingMatineeActors#max"], "${this.controlling_matinee_actors_room}")
+            f.put(["this.Layers#data"], f.heard.thing(this.layers_data))
+            f.put(["this.Layers#num"], "${this.layers_count}")
+            f.put(["this.Layers#max"], "${this.layers_room}")
+            f.put(["this.ParentComponentActor.ObjectIndex"], "${this.parent_component_actor_object_index}")
+            f.put(["this.ParentComponentActor.ObjectSerialNumber"], "${this.parent_component_actor_object_serial_number}")
+            f.put(["this.LastRenderTime"], f.heard.f64(this.last_render_time))
+            f.put(["this.LastRenderTimeIgnoreShadow"], f.heard.f64(this.last_render_time_ignore_shadow))
+            f.put(["this.Tags#data"], f.heard.thing(this.tags_data))
+            f.put(["this.Tags#num"], "${this.tags_count}")
+            f.put(["this.Tags#max"], "${this.tags_room}")
+            f.put(["this.OnTakeAnyDamage.InvocationList#data"], f.heard.thing(this.on_take_any_damage_invocation_list_data))
+            f.put(["this.OnTakeAnyDamage.InvocationList#num"], "${this.on_take_any_damage_invocation_list_count}")
+            f.put(["this.OnTakeAnyDamage.InvocationList#max"], "${this.on_take_any_damage_invocation_list_room}")
+            f.put(["this.OnTakePointDamage.InvocationList#data"], f.heard.thing(this.on_take_point_damage_invocation_list_data))
+            f.put(["this.OnTakePointDamage.InvocationList#num"], "${this.on_take_point_damage_invocation_list_count}")
+            f.put(["this.OnTakePointDamage.InvocationList#max"], "${this.on_take_point_damage_invocation_list_room}")
+            f.put(["this.OnActorBeginOverlap.InvocationList#data"], f.heard.thing(this.on_actor_begin_overlap_invocation_list_data))
+            f.put(["this.OnActorBeginOverlap.InvocationList#num"], "${this.on_actor_begin_overlap_invocation_list_count}")
+            f.put(["this.OnActorBeginOverlap.InvocationList#max"], "${this.on_actor_begin_overlap_invocation_list_room}")
+            f.put(["this.OnActorEndOverlap.InvocationList#data"], f.heard.thing(this.on_actor_end_overlap_invocation_list_data))
+            f.put(["this.OnActorEndOverlap.InvocationList#num"], "${this.on_actor_end_overlap_invocation_list_count}")
+            f.put(["this.OnActorEndOverlap.InvocationList#max"], "${this.on_actor_end_overlap_invocation_list_room}")
+            f.put(["this.OnBeginCursorOver.InvocationList#data"], f.heard.thing(this.on_begin_cursor_over_invocation_list_data))
+            f.put(["this.OnBeginCursorOver.InvocationList#num"], "${this.on_begin_cursor_over_invocation_list_count}")
+            f.put(["this.OnBeginCursorOver.InvocationList#max"], "${this.on_begin_cursor_over_invocation_list_room}")
+            f.put(["this.OnEndCursorOver.InvocationList#data"], f.heard.thing(this.on_end_cursor_over_invocation_list_data))
+            f.put(["this.OnEndCursorOver.InvocationList#num"], "${this.on_end_cursor_over_invocation_list_count}")
+            f.put(["this.OnEndCursorOver.InvocationList#max"], "${this.on_end_cursor_over_invocation_list_room}")
+            f.put(["this.OnClicked.InvocationList#data"], f.heard.thing(this.on_clicked_invocation_list_data))
+            f.put(["this.OnClicked.InvocationList#num"], "${this.on_clicked_invocation_list_count}")
+            f.put(["this.OnClicked.InvocationList#max"], "${this.on_clicked_invocation_list_room}")
+            f.put(["this.OnReleased.InvocationList#data"], f.heard.thing(this.on_released_invocation_list_data))
+            f.put(["this.OnReleased.InvocationList#num"], "${this.on_released_invocation_list_count}")
+            f.put(["this.OnReleased.InvocationList#max"], "${this.on_released_invocation_list_room}")
+            f.put(["this.OnInputTouchBegin.InvocationList#data"], f.heard.thing(this.on_input_touch_begin_invocation_list_data))
+            f.put(["this.OnInputTouchBegin.InvocationList#num"], "${this.on_input_touch_begin_invocation_list_count}")
+            f.put(["this.OnInputTouchBegin.InvocationList#max"], "${this.on_input_touch_begin_invocation_list_room}")
+            f.put(["this.OnInputTouchEnd.InvocationList#data"], f.heard.thing(this.on_input_touch_end_invocation_list_data))
+            f.put(["this.OnInputTouchEnd.InvocationList#num"], "${this.on_input_touch_end_invocation_list_count}")
+            f.put(["this.OnInputTouchEnd.InvocationList#max"], "${this.on_input_touch_end_invocation_list_room}")
+            f.put(["this.OnInputTouchEnter.InvocationList#data"], f.heard.thing(this.on_input_touch_enter_invocation_list_data))
+            f.put(["this.OnInputTouchEnter.InvocationList#num"], "${this.on_input_touch_enter_invocation_list_count}")
+            f.put(["this.OnInputTouchEnter.InvocationList#max"], "${this.on_input_touch_enter_invocation_list_room}")
+            f.put(["this.OnInputTouchLeave.InvocationList#data"], f.heard.thing(this.on_input_touch_leave_invocation_list_data))
+            f.put(["this.OnInputTouchLeave.InvocationList#num"], "${this.on_input_touch_leave_invocation_list_count}")
+            f.put(["this.OnInputTouchLeave.InvocationList#max"], "${this.on_input_touch_leave_invocation_list_room}")
+            f.put(["this.OnActorHit.InvocationList#data"], f.heard.thing(this.on_actor_hit_invocation_list_data))
+            f.put(["this.OnActorHit.InvocationList#num"], "${this.on_actor_hit_invocation_list_count}")
+            f.put(["this.OnActorHit.InvocationList#max"], "${this.on_actor_hit_invocation_list_room}")
+            f.put(["this.OnTargetingTeamChanged.InvocationList#data"], f.heard.thing(this.on_targeting_team_changed_invocation_list_data))
+            f.put(["this.OnTargetingTeamChanged.InvocationList#num"], "${this.on_targeting_team_changed_invocation_list_count}")
+            f.put(["this.OnTargetingTeamChanged.InvocationList#max"], "${this.on_targeting_team_changed_invocation_list_room}")
+            f.put(["this.UniqueGuidId.A"], "${this.unique_guid_id_a}")
+            f.put(["this.UniqueGuidId.B"], "${this.unique_guid_id_b}")
+            f.put(["this.UniqueGuidId.C"], "${this.unique_guid_id_c}")
+            f.put(["this.UniqueGuidId.D"], "${this.unique_guid_id_d}")
+            f.put(["this.OnDestroyed.InvocationList#data"], f.heard.thing(this.on_destroyed_invocation_list_data))
+            f.put(["this.OnDestroyed.InvocationList#num"], "${this.on_destroyed_invocation_list_count}")
+            f.put(["this.OnDestroyed.InvocationList#max"], "${this.on_destroyed_invocation_list_room}")
+            f.put(["this.OnActorCustomEvent.InvocationList#data"], f.heard.thing(this.on_actor_custom_event_invocation_list_data))
+            f.put(["this.OnActorCustomEvent.InvocationList#num"], "${this.on_actor_custom_event_invocation_list_count}")
+            f.put(["this.OnActorCustomEvent.InvocationList#max"], "${this.on_actor_custom_event_invocation_list_room}")
+            f.put(["this.OnEndPlay.InvocationList#data"], f.heard.thing(this.on_end_play_invocation_list_data))
+            f.put(["this.OnEndPlay.InvocationList#num"], "${this.on_end_play_invocation_list_count}")
+            f.put(["this.OnEndPlay.InvocationList#max"], "${this.on_end_play_invocation_list_room}")
+            f.put(["this.CachedStasisGridIndex"], "${this.cached_stasis_grid_index}")
+            f.put(["this.OnMatineeUpdated.InvocationList#data"], f.heard.thing(this.on_matinee_updated_invocation_list_data))
+            f.put(["this.OnMatineeUpdated.InvocationList#num"], "${this.on_matinee_updated_invocation_list_count}")
+            f.put(["this.OnMatineeUpdated.InvocationList#max"], "${this.on_matinee_updated_invocation_list_room}")
+            f.put(["this.OnMatineeUpdatedRaw.CompactionThreshold"], "${this.on_matinee_updated_raw_compaction_threshold}")
+            f.put(["this.OnMatineeUpdatedRaw.InvocationList#data"], f.heard.thing(this.on_matinee_updated_raw_invocation_list_data))
+            f.put(["this.OnMatineeUpdatedRaw.InvocationList#num"], "${this.on_matinee_updated_raw_invocation_list_count}")
+            f.put(["this.OnMatineeUpdatedRaw.InvocationList#max"], "${this.on_matinee_updated_raw_invocation_list_room}")
+            f.put(["this.OnMatineeUpdatedRaw.InvocationListLockCount"], "${this.on_matinee_updated_raw_invocation_list_lock_count}")
+            f.put(["this.OnSemaphoreTaken.InvocationList#data"], f.heard.thing(this.on_semaphore_taken_invocation_list_data))
+            f.put(["this.OnSemaphoreTaken.InvocationList#num"], "${this.on_semaphore_taken_invocation_list_count}")
+            f.put(["this.OnSemaphoreTaken.InvocationList#max"], "${this.on_semaphore_taken_invocation_list_room}")
+            f.put(["this.OwnedComponents#data"], f.heard.thing(this.owned_components_data))
+            f.put(["this.OwnedComponents#num"], "${this.owned_components_count}")
+            f.put(["this.OwnedComponents#max"], "${this.owned_components_room}")
+            f.put(["this.SerializedComponents#data"], f.heard.thing(this.serialized_components_data))
+            f.put(["this.SerializedComponents#num"], "${this.serialized_components_count}")
+            f.put(["this.SerializedComponents#max"], "${this.serialized_components_room}")
+            f.put(["this.DetachFence.CompletionEvent.Reference"], f.heard.thing(this.detach_fence_completion_event_reference))
+            f.put(["this.LastFrameCalculcatedNetworkRangeMultiplier"], "${this.last_frame_calculcated_network_range_multiplier}")
+            f.put(["this.OldPawn.ObjectIndex"], "${this.old_pawn_object_index}")
+            f.put(["this.OldPawn.ObjectSerialNumber"], "${this.old_pawn_object_serial_number}")
+            f.put(["this.bAttachToPawn"], if this.b_attach_to_pawn { "T" } else { "F" })
+            f.put(["this.StartSpot.ObjectIndex"], "${this.start_spot_object_index}")
+            f.put(["this.StartSpot.ObjectSerialNumber"], "${this.start_spot_object_serial_number}")
+            f.put(["this.StateName"], f.heard.name(this.state_name))
+            f.put(["this.OnInstigatedAnyDamage.InvocationList#data"], f.heard.thing(this.on_instigated_any_damage_invocation_list_data))
+            f.put(["this.OnInstigatedAnyDamage.InvocationList#num"], "${this.on_instigated_any_damage_invocation_list_count}")
+            f.put(["this.OnInstigatedAnyDamage.InvocationList#max"], "${this.on_instigated_any_damage_invocation_list_room}")
+            f.put(["this.FocusInformation.Priorities#data"], f.heard.thing(this.focus_information_priorities_data))
+            f.put(["this.FocusInformation.Priorities#num"], "${this.focus_information_priorities_count}")
+            f.put(["this.FocusInformation.Priorities#max"], "${this.focus_information_priorities_room}")
+            f.put(["this.bSkipExtraLOSChecks"], if this.b_skip_extra_los_checks { "T" } else { "F" })
+            f.put(["this.bWantsPlayerState"], if this.b_wants_player_state { "T" } else { "F" })
+            f.put(["this.bForceInputAcceptanceRadius"], if this.b_force_input_acceptance_radius { "T" } else { "F" })
+            f.put(["this.MovementGoalHeight"], f.heard.f32(this.movement_goal_height))
+            f.put(["this.ReceiveMoveCompleted.InvocationList#data"], f.heard.thing(this.receive_move_completed_invocation_list_data))
+            f.put(["this.ReceiveMoveCompleted.InvocationList#num"], "${this.receive_move_completed_invocation_list_count}")
+            f.put(["this.ReceiveMoveCompleted.InvocationList#max"], "${this.receive_move_completed_invocation_list_room}")
+            f.put(["this.RequestMoveID"], "${this.request_move_id}")
+            f.put(["this.CurrentGoal.ObjectIndex"], "${this.current_goal_object_index}")
+            f.put(["this.CurrentGoal.ObjectSerialNumber"], "${this.current_goal_object_serial_number}")
+            f.put(["this.CurrentDestination.Base"], f.heard.thing(this.current_destination_base))
+            f.put(["this.CurrentDestination.Position.X"], f.heard.f32(this.current_destination_position_x))
+            f.put(["this.CurrentDestination.Position.Y"], f.heard.f32(this.current_destination_position_y))
+            f.put(["this.CurrentDestination.Position.Z"], f.heard.f32(this.current_destination_position_z))
+            f.put(["this.CurrentDestination.CachedBaseLocation.X"], f.heard.f32(this.current_destination_cached_base_location_x))
+            f.put(["this.CurrentDestination.CachedBaseLocation.Y"], f.heard.f32(this.current_destination_cached_base_location_y))
+            f.put(["this.CurrentDestination.CachedBaseLocation.Z"], f.heard.f32(this.current_destination_cached_base_location_z))
+            f.put(["this.CurrentDestination.CachedBaseRotation.Pitch"], f.heard.f32(this.current_destination_cached_base_rotation_pitch))
+            f.put(["this.CurrentDestination.CachedBaseRotation.Yaw"], f.heard.f32(this.current_destination_cached_base_rotation_yaw))
+            f.put(["this.CurrentDestination.CachedBaseRotation.Roll"], f.heard.f32(this.current_destination_cached_base_rotation_roll))
+            f.put(["this.CurrentDestination.CachedTransPosition.X"], f.heard.f32(this.current_destination_cached_trans_position_x))
+            f.put(["this.CurrentDestination.CachedTransPosition.Y"], f.heard.f32(this.current_destination_cached_trans_position_y))
+            f.put(["this.CurrentDestination.CachedTransPosition.Z"], f.heard.f32(this.current_destination_cached_trans_position_z))
+            f.put(["this.CurrentPath.Object"], f.heard.thing(this.current_path_object))
+            f.put(["this.CurrentPath.SharedReferenceCount.ReferenceController"], f.heard.thing(this.current_path_shared_reference_count_reference_controller))
+            f.put(["this.DieIfLeftWaterWanderMinimumWaterHeightMultiplier"], f.heard.f32(this.die_if_left_water_wander_minimum_water_height_multiplier))
+            f.put(["this.DieIfLeftWaterReachedRadiusDistanceCheckMultiplier"], f.heard.f32(this.die_if_left_water_reached_radius_distance_check_multiplier))
+            f.put(["this.DieIfLeftWaterTargetUnsubmergedTimeout"], f.heard.f32(this.die_if_left_water_target_unsubmerged_timeout))
+            f.put(["this.LandDinoMaxWaterTargetDepthCapsuleMultiplier"], f.heard.f32(this.land_dino_max_water_target_depth_capsule_multiplier))
+            f.put(["this.FleeFromAttackCoolDownTime"], f.heard.f32(this.flee_from_attack_cool_down_time))
+            f.put(["this.FleeFromAttackTimeLimit"], f.heard.f32(this.flee_from_attack_time_limit))
+            f.put(["this.bFleeOnCriticalHealth"], if this.b_flee_on_critical_health { "T" } else { "F" })
+            f.put(["this.MovingAroundBlockadeDirection"], f.heard.f32(this.moving_around_blockade_direction))
+            f.put(["this.Target"], f.heard.thing(this.target))
+            f.put(["this.AttackDestinationOffset"], f.heard.f32(this.attack_destination_offset))
+            f.put(["this.bUseOverlapTargetCheck"], if this.b_use_overlap_target_check { "T" } else { "F" })
+            f.put(["this.WildAboveDeltaZTargetingRange"], f.heard.f32(this.wild_above_delta_z_targeting_range))
+            f.put(["this.WildBelowDeltaZTargetingRange"], f.heard.f32(this.wild_below_delta_z_targeting_range))
+            f.put(["this.AggroEntries#data"], f.heard.thing(this.aggro_entries_data))
+            f.put(["this.AggroEntries#num"], "${this.aggro_entries_count}")
+            f.put(["this.AggroEntries#max"], "${this.aggro_entries_room}")
+            f.put(["this.NaturalTargetingRange"], f.heard.f32(this.natural_targeting_range))
+            f.put(["this.TamedTargetingRange"], f.heard.f32(this.tamed_targeting_range))
+            f.put(["this.TamedCorpseFoodTargetingRange"], f.heard.f32(this.tamed_corpse_food_targeting_range))
+            f.put(["this.WanderRandomDistanceAmount"], f.heard.f32(this.wander_random_distance_amount))
+            f.put(["this.FlyingWanderFixedDistanceAmount"], f.heard.f32(this.flying_wander_fixed_distance_amount))
+            f.put(["this.FlyingWanderRandomDistanceAmount"], f.heard.f32(this.flying_wander_random_distance_amount))
+            f.put(["this.MaxFlyingTargetDeltaZ"], f.heard.f32(this.max_flying_target_delta_z))
+            f.put(["this.WanderFlyingZScaler"], f.heard.f32(this.wander_flying_z_scaler))
+            f.put(["this.WanderFixedDistanceAmount"], f.heard.f32(this.wander_fixed_distance_amount))
+            f.put(["this.bUseAggro"], if this.b_use_aggro { "T" } else { "F" })
+            f.put(["this.MinAggroValue"], f.heard.f32(this.min_aggro_value))
+            f.put(["this.AggroToAddUponRemovingTarget"], f.heard.f32(this.aggro_to_add_upon_removing_target))
+            f.put(["this.AggroToAddUponAcquiringTarget"], f.heard.f32(this.aggro_to_add_upon_acquiring_target))
+            f.put(["this.AggroFactorDecreaseSpeed"], f.heard.f32(this.aggro_factor_decrease_speed))
+            f.put(["this.AggroFactorDecreaseGracePeriod"], f.heard.f32(this.aggro_factor_decrease_grace_period))
+            f.put(["this.AggroFactorDamagePercentageMultiplier"], f.heard.f32(this.aggro_factor_damage_percentage_multiplier))
+            f.put(["this.AggroNotifyNeighborsMultiplier"], f.heard.f32(this.aggro_notify_neighbors_multiplier))
+            f.put(["this.AggroNotifyNeighborsRange"], f.heard.f32(this.aggro_notify_neighbors_range))
+            f.put(["this.AggroNotifyNeighborsRangeFalloff"], f.heard.f32(this.aggro_notify_neighbors_range_falloff))
+            f.put(["this.TargetingDistanceReductionFactorLinear"], f.heard.f32(this.targeting_distance_reduction_factor_linear))
+            f.put(["this.TargetingDistanceReductionFactorExponent"], f.heard.f32(this.targeting_distance_reduction_factor_exponent))
+            f.put(["this.BeyondTargetingRangeAggroAddition"], f.heard.f32(this.beyond_targeting_range_aggro_addition))
+            f.put(["this.AggroFactorDesirabilityMultiplier"], f.heard.f32(this.aggro_factor_desirability_multiplier))
+            f.put(["this.RangeTargetWildDinosMultiplier"], f.heard.f32(this.range_target_wild_dinos_multiplier))
+            f.put(["this.bFocusOnTargetDuringAttack"], if this.b_focus_on_target_during_attack { "T" } else { "F" })
+            f.put(["this.FlyingMoveTowardsTargetOffset.X"], f.heard.f32(this.flying_move_towards_target_offset_x))
+            f.put(["this.FlyingMoveTowardsTargetOffset.Y"], f.heard.f32(this.flying_move_towards_target_offset_y))
+            f.put(["this.FlyingMoveTowardsTargetOffset.Z"], f.heard.f32(this.flying_move_towards_target_offset_z))
+            f.put(["this.FlyingTargetFocalPositionOffset.X"], f.heard.f32(this.flying_target_focal_position_offset_x))
+            f.put(["this.FlyingTargetFocalPositionOffset.Y"], f.heard.f32(this.flying_target_focal_position_offset_y))
+            f.put(["this.FlyingTargetFocalPositionOffset.Z"], f.heard.f32(this.flying_target_focal_position_offset_z))
+            f.put(["this.FlyingReachedDestinationThresholdOffset"], f.heard.f32(this.flying_reached_destination_threshold_offset))
+            f.put(["this.SeekingIntervalCheckToFly"], f.heard.f32(this.seeking_interval_check_to_fly))
+            f.put(["this.SeekingPercentChanceToFly"], f.heard.f32(this.seeking_percent_chance_to_fly))
+            f.put(["this.SeekingIntervalCheckToLand"], f.heard.f32(this.seeking_interval_check_to_land))
+            f.put(["this.SeekingPercentChanceToLand"], f.heard.f32(this.seeking_percent_chance_to_land))
+            f.put(["this.MinimumWanderGroundNormalZ"], f.heard.f32(this.minimum_wander_ground_normal_z))
+            f.put(["this.FollowStoppingDistance"], f.heard.f32(this.follow_stopping_distance))
+            f.put(["this.bUseOverlapTargetCheckTraces"], if this.b_use_overlap_target_check_traces { "T" } else { "F" })
+            f.put(["this.HasAttackPriority"], if this.has_attack_priority { "T" } else { "F" })
+            f.put(["this.TamedAITargetingRangeMultipliers#data"], f.heard.thing(this.tamed_ai_targeting_range_multipliers_data))
+            f.put(["this.TamedAITargetingRangeMultipliers#num"], "${this.tamed_ai_targeting_range_multipliers_count}")
+            f.put(["this.TamedAITargetingRangeMultipliers#max"], "${this.tamed_ai_targeting_range_multipliers_room}")
+            f.put(["this.MateBoostAggroNotifyNeighborsMultiplier"], f.heard.f32(this.mate_boost_aggro_notify_neighbors_multiplier))
+            f.put(["this.AggroNotifyNeighborsClasses#data"], f.heard.thing(this.aggro_notify_neighbors_classes_data))
+            f.put(["this.AggroNotifyNeighborsClasses#num"], "${this.aggro_notify_neighbors_classes_count}")
+            f.put(["this.AggroNotifyNeighborsClasses#max"], "${this.aggro_notify_neighbors_classes_room}")
+            f.put(["this.MoveAroundBlockadeAdditionalWidth"], f.heard.f32(this.move_around_blockade_additional_width))
+            f.put(["this.MoveAroundObjectMaxVelocity"], f.heard.f32(this.move_around_object_max_velocity))
+            f.put(["this.TamedMaxFollowDistance"], f.heard.f32(this.tamed_max_follow_distance))
+            f.put(["this.bTargetChanged"], if this.b_target_changed { "T" } else { "F" })
+            f.put(["this.bAttackForcesRunning"], if this.b_attack_forces_running { "T" } else { "F" })
+            f.put(["this.bDisableForceFlee"], if this.b_disable_force_flee { "T" } else { "F" })
+            f.put(["this.bCanUseAttackStateOnTargetChange"], if this.b_can_use_attack_state_on_target_change { "T" } else { "F" })
+            f.put(["this.bModifiedWanderRadius"], if this.b_modified_wander_radius { "T" } else { "F" })
+            f.put(["this.LandDinoMaxFlyerTargetDeltaZ"], f.heard.f32(this.land_dino_max_flyer_target_delta_z))
+            f.put(["this.ForcedAttackTarget.ObjectIndex"], "${this.forced_attack_target_object_index}")
+            f.put(["this.ForcedAttackTarget.ObjectSerialNumber"], "${this.forced_attack_target_object_serial_number}")
+            f.put(["this.ForcedAttackEnemyTeam"], "${this.forced_attack_enemy_team}")
+            f.put(["this.LastForcedAttackEnemyTeamTime"], f.heard.f64(this.last_forced_attack_enemy_team_time))
+            f.put(["this.LastCharacterTargetTeam"], "${this.last_character_target_team}")
+            f.put(["this.ForcedFleeDuration"], f.heard.f32(this.forced_flee_duration))
+            f.put(["this.MinAttackIntervalForFleeing"], f.heard.f32(this.min_attack_interval_for_fleeing))
+            f.put(["this.MinLocChangeIntervalForFleeing"], f.heard.f32(this.min_loc_change_interval_for_fleeing))
+            f.put(["this.PercentageTorporForFleeing"], f.heard.f32(this.percentage_torpor_for_fleeing))
+            f.put(["this.ForceAggroUntilTime"], f.heard.f64(this.force_aggro_until_time))
+            f.put(["this.LastExecutedAttackTime"], f.heard.f64(this.last_executed_attack_time))
+            f.put(["this.LastForcedFleeTime"], f.heard.f64(this.last_forced_flee_time))
+            f.put(["this.LastFleeLocCheckTime"], f.heard.f64(this.last_flee_loc_check_time))
+            f.put(["this.LastFleeLocCheck.X"], f.heard.f32(this.last_flee_loc_check_x))
+            f.put(["this.LastFleeLocCheck.Y"], f.heard.f32(this.last_flee_loc_check_y))
+            f.put(["this.LastFleeLocCheck.Z"], f.heard.f32(this.last_flee_loc_check_z))
+            f.put(["this.NumAlliesToAttack"], "${this.num_allies_to_attack}")
+            f.put(["this.FindLandingPositionZOffset"], f.heard.f32(this.find_landing_position_z_offset))
+            f.put(["this.AIFlightMaxLandingZDistance"], f.heard.f32(this.ai_flight_max_landing_z_distance))
+            f.put(["this.ForcedMoveToUntilTime"], f.heard.f64(this.forced_move_to_until_time))
+            f.put(["this.LastHadAggroEntriesTime"], f.heard.f64(this.last_had_aggro_entries_time))
+            f.put(["this.bFlyerWanderDefaultToOrigin"], if this.b_flyer_wander_default_to_origin { "T" } else { "F" })
+            f.put(["this.WildTargetingDesireMultiplierClasses#data"], f.heard.thing(this.wild_targeting_desire_multiplier_classes_data))
+            f.put(["this.WildTargetingDesireMultiplierClasses#num"], "${this.wild_targeting_desire_multiplier_classes_count}")
+            f.put(["this.WildTargetingDesireMultiplierClasses#max"], "${this.wild_targeting_desire_multiplier_classes_room}")
+            f.put(["this.WildTargetingDesireMultiplierValues#data"], f.heard.thing(this.wild_targeting_desire_multiplier_values_data))
+            f.put(["this.WildTargetingDesireMultiplierValues#num"], "${this.wild_targeting_desire_multiplier_values_count}")
+            f.put(["this.WildTargetingDesireMultiplierValues#max"], "${this.wild_targeting_desire_multiplier_values_room}")
+            f.put(["this.TamedTargetingDesireMultiplierClasses#data"], f.heard.thing(this.tamed_targeting_desire_multiplier_classes_data))
+            f.put(["this.TamedTargetingDesireMultiplierClasses#num"], "${this.tamed_targeting_desire_multiplier_classes_count}")
+            f.put(["this.TamedTargetingDesireMultiplierClasses#max"], "${this.tamed_targeting_desire_multiplier_classes_room}")
+            f.put(["this.TamedTargetingDesireMultiplierValues#data"], f.heard.thing(this.tamed_targeting_desire_multiplier_values_data))
+            f.put(["this.TamedTargetingDesireMultiplierValues#num"], "${this.tamed_targeting_desire_multiplier_values_count}")
+            f.put(["this.TamedTargetingDesireMultiplierValues#max"], "${this.tamed_targeting_desire_multiplier_values_room}")
+            f.give("-")
+        }
+        "APrimalDinoAIController::BeginPlay" => {
+            let this = APrimalDinoAIController { b_prevent_on_dedicated_server: f.bool(["this.bPreventOnDedicatedServer"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), b_wants_performance_throttled_tick: f.bool(["this.bWantsPerformanceThrottledTick"]), b_added_performance_throttled_tick: f.bool(["this.bAddedPerformanceThrottledTick"]), random_start_byte: f.number(["this.RandomStartByte"]).to_u8(), initial_life_span: f.f32(["this.InitialLifeSpan"]), b_hidden: f.bool(["this.bHidden"]), b_can_use_attack_state_on_target_change: f.bool(["this.bCanUseAttackStateOnTargetChange"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_modified_wander_radius: f.bool(["this.bModifiedWanderRadius"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_force_only_targeting_player_or_tamed: f.bool(["this.bForceOnlyTargetingPlayerOrTamed"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_force_targeting_all_structures: f.bool(["this.bForceTargetingAllStructures"]), b_force_only_targeting_players: f.bool(["this.bForceOnlyTargetingPlayers"]), b_force_infinite_draw_distance: f.bool(["this.bForceInfiniteDrawDistance"]), b_use_bp_check_for_errors: f.bool(["this.bUseBPCheckForErrors"]), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), b_use_bp_override_targeting_location: f.bool(["this.bUseBPOverrideTargetingLocation"]), b_use_bp_get_hud_draw_location_offset: f.bool(["this.bUseBPGetHUDDrawLocationOffset"]), b_prevent_npc_spawn_floor: f.bool(["this.bPreventNPCSpawnFloor"]), b_net_critical: f.bool(["this.bNetCritical"]), b_is_mission_dino: f.bool(["this.bIsMissionDino"]), b_use_bp_custom_is_relevant_for_client: f.bool(["this.bUseBPCustomIsRelevantForClient"]), b_use_stasis_grid: f.bool(["this.bUseStasisGrid"]), b_prevent_cliff_platforms: f.bool(["this.bPreventCliffPlatforms"]), b_use_improved_aggro_falloff_behavior: f.bool(["this.bUseImprovedAggroFalloffBehavior"]), pawn: f.thing(["this.Pawn"]), b_target_changed: f.bool(["this.bTargetChanged"]), b_attack_forces_running: f.bool(["this.bAttackForcesRunning"]), b_use_flying_target_offsets: f.bool(["this.bUseFlyingTargetOffsets"]), b_riding_dino_target_player: f.bool(["this.bRidingDinoTargetPlayer"]), b_riding_player_target_dino: f.bool(["this.bRidingPlayerTargetDino"]), b_ignore_water_or_amphibious_targets: f.bool(["this.bIgnoreWaterOrAmphibiousTargets"]), b_use_bp_targeting_desire: f.bool(["this.bUseBPTargetingDesire"]), b_disable_force_flee: f.bool(["this.bDisableForceFlee"]), b_use_combat_move_towards_target_offset: f.bool(["this.bUseCombatMoveTowardsTargetOffset"]), b_use_bp_override_ignored_by_wild_dino: f.bool(["this.bUseBPOverrideIgnoredByWildDino"]), b_force_target_dino_rider: f.bool(["this.bForceTargetDinoRider"]), b_flyer_allow_water_targeting: f.bool(["this.bFlyerAllowWaterTargeting"]), b_use_bp_force_target_dino_rider: f.bool(["this.bUseBPForceTargetDinoRider"]), b_always_startled_when_aggroed_by_neighbor: f.bool(["this.bAlwaysStartledWhenAggroedByNeighbor"]), role: f.number(["this.Role"]).to_u8(), b_tear_off: f.bool(["this.bTearOff"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), class: f.thing(["this.Class"]), net_dormancy: f.number(["this.NetDormancy"]).to_u8() }
+            let n1_100 = APrimalDinoCharacter {}
+            let world = UWorld { b_startup: f.bool(["world.bStartup"]), timer_manager: f.thing(["world.TimerManager"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n22_81 = AWorldSettings {}
+            let n21_80 = AActor {}
+            a_primal_dino_ai_controller_begin_play(mut this, n1_100, world, n22_81, n21_80, mut f.heard)
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bWantsPerformanceThrottledTick"], if this.b_wants_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedPerformanceThrottledTick"], if this.b_added_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bForceInfiniteDrawDistance"], if this.b_force_infinite_draw_distance { "T" } else { "F" })
+            f.put(["this.bUseBPCheckForErrors"], if this.b_use_bp_check_for_errors { "T" } else { "F" })
+            f.put(["this.bPreventRegularForceNetUpdate"], if this.b_prevent_regular_force_net_update { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideTargetingLocation"], if this.b_use_bp_override_targeting_location { "T" } else { "F" })
+            f.put(["this.bUseBPGetHUDDrawLocationOffset"], if this.b_use_bp_get_hud_draw_location_offset { "T" } else { "F" })
+            f.put(["this.bPreventNPCSpawnFloor"], if this.b_prevent_npc_spawn_floor { "T" } else { "F" })
+            f.put(["this.bNetCritical"], if this.b_net_critical { "T" } else { "F" })
+            f.put(["this.bUseBPCustomIsRelevantForClient"], if this.b_use_bp_custom_is_relevant_for_client { "T" } else { "F" })
+            f.put(["this.bUseStasisGrid"], if this.b_use_stasis_grid { "T" } else { "F" })
+            f.put(["this.bPreventCliffPlatforms"], if this.b_prevent_cliff_platforms { "T" } else { "F" })
+            f.put(["this.RandomStartByte"], "${this.random_start_byte}")
+            f.put(["this.InitialLifeSpan"], f.heard.f32(this.initial_life_span))
+            f.put(["this.bTargetChanged"], if this.b_target_changed { "T" } else { "F" })
+            f.put(["this.bAttackForcesRunning"], if this.b_attack_forces_running { "T" } else { "F" })
+            f.put(["this.bUseFlyingTargetOffsets"], if this.b_use_flying_target_offsets { "T" } else { "F" })
+            f.put(["this.bRidingDinoTargetPlayer"], if this.b_riding_dino_target_player { "T" } else { "F" })
+            f.put(["this.bRidingPlayerTargetDino"], if this.b_riding_player_target_dino { "T" } else { "F" })
+            f.put(["this.bIgnoreWaterOrAmphibiousTargets"], if this.b_ignore_water_or_amphibious_targets { "T" } else { "F" })
+            f.put(["this.bUseBPTargetingDesire"], if this.b_use_bp_targeting_desire { "T" } else { "F" })
+            f.put(["this.bDisableForceFlee"], if this.b_disable_force_flee { "T" } else { "F" })
+            f.put(["this.bUseCombatMoveTowardsTargetOffset"], if this.b_use_combat_move_towards_target_offset { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideIgnoredByWildDino"], if this.b_use_bp_override_ignored_by_wild_dino { "T" } else { "F" })
+            f.put(["this.bCanUseAttackStateOnTargetChange"], if this.b_can_use_attack_state_on_target_change { "T" } else { "F" })
+            f.put(["this.bModifiedWanderRadius"], if this.b_modified_wander_radius { "T" } else { "F" })
+            f.put(["this.bForceOnlyTargetingPlayerOrTamed"], if this.b_force_only_targeting_player_or_tamed { "T" } else { "F" })
+            f.put(["this.bForceTargetingAllStructures"], if this.b_force_targeting_all_structures { "T" } else { "F" })
+            f.put(["this.bForceTargetDinoRider"], if this.b_force_target_dino_rider { "T" } else { "F" })
+            f.put(["this.bFlyerAllowWaterTargeting"], if this.b_flyer_allow_water_targeting { "T" } else { "F" })
+            f.put(["this.bUseBPForceTargetDinoRider"], if this.b_use_bp_force_target_dino_rider { "T" } else { "F" })
+            f.put(["this.bAlwaysStartledWhenAggroedByNeighbor"], if this.b_always_startled_when_aggroed_by_neighbor { "T" } else { "F" })
+            f.put(["this.bForceOnlyTargetingPlayers"], if this.b_force_only_targeting_players { "T" } else { "F" })
+            f.put(["this.bIsMissionDino"], if this.b_is_mission_dino { "T" } else { "F" })
+            f.put(["this.bUseImprovedAggroFalloffBehavior"], if this.b_use_improved_aggro_falloff_behavior { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalDinoAIController::ForceLand" => {
+            let this = APrimalDinoAIController { brain_component: f.thing(["this.BrainComponent"]), replicated_movement_rotation_pitch: f.f32(["this.ReplicatedMovement.Rotation.Pitch"]), replicated_movement_rotation_yaw: f.f32(["this.ReplicatedMovement.Rotation.Yaw"]), primary_actor_tick_actual_tick_group: f.number(["this.PrimaryActorTick.ActualTickGroup"]).to_u8(), primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), class: f.number(["this.Class"]), attachment_replication_attach_parent: f.number(["this.AttachmentReplication.AttachParent"]), attachment_replication_location_offset_z: f.f32(["this.AttachmentReplication.LocationOffset.Z"]), replicated_movement_rotation_roll: f.f32(["this.ReplicatedMovement.Rotation.Roll"]) }
+            let n1_0 = UBrainComponent {}
+            let n13_1 = UBlackboardComponent {}
+            let n14_2 = UBlackboardData {}
+            let n15_4 = FBlackboardEntry {}
+            let n15_6 = UBlackboardData {}
+            let n17_8 = UBlackboardData {}
+            let n17_9 = FBlackboardEntry {}
+            let e_38_15 = UBlackboardKeyType {}
+            let arr_2536 = Unsigned_short {}
+            let arr_2696 = Unsigned_char {}
+            let arr_2536_u16: Vec<u16> = []
+            let arr_916_u16: Vec<u16> = []
+            let arr_2550_u16: Vec<u16> = []
+            let arr_2696_u8: Vec<u8> = []
+            let arr_916_u8: Vec<u8> = []
+            let arr_2710_u8: Vec<u8> = []
+            a_primal_dino_ai_controller_force_land(this, n1_0, n13_1, n14_2, n15_4, n15_6, n17_8, n17_9, e_38_15, arr_2536, arr_2696, arr_2536_u16, arr_916_u16, arr_2550_u16, arr_2696_u8, arr_916_u8, arr_2710_u8, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoAIController::GetRandomWanderDestination" => {
+            let this = APrimalDinoAIController { pawn: f.thing(["this.Pawn"]), b_dont_wander: f.bool(["this.bDontWander"]), wander_flying_z_scaler: f.f32(["this.WanderFlyingZScaler"]), flying_wander_fixed_distance_amount: f.f32(["this.FlyingWanderFixedDistanceAmount"]), flying_wander_random_distance_amount: f.f32(["this.FlyingWanderRandomDistanceAmount"]), natural_max_depth_z: f.f32(["this.NaturalMaxDepthZ"]), die_if_left_water_wander_minimum_water_height_multiplier: f.f32(["this.DieIfLeftWaterWanderMinimumWaterHeightMultiplier"]), wander_flying_clamp_z_height_above_ground: f.f32(["this.WanderFlyingClampZHeightAboveGround"]), b_modified_wander_radius: f.bool(["this.bModifiedWanderRadius"]), b_flyer_wander_default_to_origin: f.bool(["this.bFlyerWanderDefaultToOrigin"]) }
+            let arg1 = f.number(["arg0"])
+            let xmm3 = f.number(["xmm3"])
+            let n1_0 = APawn {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n14_47 = UCharacterMovementComponent {}
+            let n1_0_a_primal_dino_character = APrimalDinoCharacter {}
+            let n23_49 = UPrimitiveComponent {}
+            let n21_158 = APhysicsVolume {}
+            let n32_157 = APhysicsVolume {}
+            let arg2_obj = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let n14_6 = USceneComponent {}
+            let arg5 = f.number(["arg4"])
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            let arg6_obj = FRotator {}
+            let n34_220 = UBrushComponent {}
+            let n33_221 = UBrushComponent {}
+            let n14_30 = UCapsuleComponent {}
+            let arg6 = f.number(["arg5"])
+            let n14_101 = AMissionType {}
+            let arr_2388_f32: Vec<f32> = []
+            let given = a_primal_dino_ai_controller_get_random_wander_destination(this, arg1, xmm3, n1_0, world, n14_47, n1_0_a_primal_dino_character, n23_49, n21_158, n32_157, arg2_obj, n14_6, arg5, arg4, arg6_obj, n34_220, n33_221, n14_30, arg6, n14_101, arr_2388_f32, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalDinoAIController::StaticGetRandomWanderDestination" => {
+            let this = APrimalDinoAIController {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"])
+            let arg2_obj = APrimalDinoAIController {}
+            let arg1_obj = APrimalDinoCharacter {}
+            let n2_47 = UCharacterMovementComponent {}
+            let world = UWorld { default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n20_49 = UPrimitiveComponent {}
+            let n25_150 = APhysicsVolume {}
+            let n30_149 = APhysicsVolume {}
+            let arg3_obj = FVector {}
+            let n2_7 = USceneComponent {}
+            let arg6 = f.number(["arg6"])
+            let arg5 = f.number(["arg5"])
+            let arg4 = f.number(["arg4"])
+            let arg7_obj = FRotator {}
+            let n32_207 = UBrushComponent {}
+            let n31_208 = UBrushComponent {}
+            let n2_31 = UCapsuleComponent {}
+            let arg7 = f.number(["arg7"])
+            let n2_93 = AMissionType {}
+            let arr_2261_f32: Vec<f32> = []
+            let given = a_primal_dino_ai_controller_static_get_random_wander_destination(this, arg1, arg2, arg2_obj, arg1_obj, n2_47, world, n20_49, n25_150, n30_149, arg3_obj, n2_7, arg6, arg5, arg4, arg7_obj, n32_207, n31_208, n2_31, arg7, n2_93, arr_2261_f32, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalDinoAIController::GetCorpseFoodTarget" => {
+            let this = APrimalDinoAIController { pawn: f.thing(["this.Pawn"]), tamed_corpse_food_targeting_range: f.f32(["this.TamedCorpseFoodTargetingRange"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = APrimalDinoCharacter {}
+            let n14_2 = USceneComponent {}
+            let n17_26 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n18_39 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_42 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_45 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_48 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_51 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_54 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_57 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_60 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n27_73 = UPrimitiveComponent {}
+            let world = UWorld { internal_specialized_primitive_octree_11: f.thing(["world.InternalSpecializedPrimitiveOctree.11"]) }
+            let given = a_primal_dino_ai_controller_get_corpse_food_target(this, arg1, n1_0, n14_2, n17_26, n18_39, n18_42, n18_45, n18_48, n18_51, n18_54, n18_57, n18_60, n27_73, world, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalDinoAIController::GetTargetingDesire" => {
+            let this = APrimalDinoAIController { force_target_actor: f.thing(["this.ForceTargetActor"]) }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_dino_ai_controller_get_targeting_desire(this, arg1, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalDinoAIController::SetTarget" => {
+            let this = APrimalDinoAIController { force_target_actor: f.thing(["this.ForceTargetActor"]), target: f.thing(["this.Target"]), pawn: f.thing(["this.Pawn"]), last_executed_attack_time: f.f64(["this.LastExecutedAttackTime"]), b_riding_dino_target_player: f.bool(["this.bRidingDinoTargetPlayer"]), b_riding_player_target_dino: f.bool(["this.bRidingPlayerTargetDino"]), b_can_use_attack_state_on_target_change: f.bool(["this.bCanUseAttackStateOnTargetChange"]), role: f.number(["this.Role"]).to_u8(), b_notify_bp_target_set: f.bool(["this.bNotifyBPTargetSet"]), last_flee_loc_check_time: f.f64(["this.LastFleeLocCheckTime"]), b_attack_forces_running: f.bool(["this.bAttackForcesRunning"]), b_use_flying_target_offsets: f.bool(["this.bUseFlyingTargetOffsets"]), b_ignore_water_or_amphibious_targets: f.bool(["this.bIgnoreWaterOrAmphibiousTargets"]), b_use_bp_targeting_desire: f.bool(["this.bUseBPTargetingDesire"]), b_disable_force_flee: f.bool(["this.bDisableForceFlee"]), b_use_combat_move_towards_target_offset: f.bool(["this.bUseCombatMoveTowardsTargetOffset"]), b_use_bp_override_ignored_by_wild_dino: f.bool(["this.bUseBPOverrideIgnoredByWildDino"]), b_modified_wander_radius: f.bool(["this.bModifiedWanderRadius"]), b_force_only_targeting_player_or_tamed: f.bool(["this.bForceOnlyTargetingPlayerOrTamed"]), b_force_targeting_all_structures: f.bool(["this.bForceTargetingAllStructures"]), b_force_target_dino_rider: f.bool(["this.bForceTargetDinoRider"]), b_flyer_allow_water_targeting: f.bool(["this.bFlyerAllowWaterTargeting"]), b_use_bp_force_target_dino_rider: f.bool(["this.bUseBPForceTargetDinoRider"]), b_always_startled_when_aggroed_by_neighbor: f.bool(["this.bAlwaysStartledWhenAggroedByNeighbor"]), b_force_only_targeting_players: f.bool(["this.bForceOnlyTargetingPlayers"]), b_is_mission_dino: f.bool(["this.bIsMissionDino"]), b_use_improved_aggro_falloff_behavior: f.bool(["this.bUseImprovedAggroFalloffBehavior"]), control_rotation_pitch: f.f32(["this.ControlRotation.Pitch"]), control_rotation_yaw: f.f32(["this.ControlRotation.Yaw"]), control_rotation_roll: f.f32(["this.ControlRotation.Roll"]), aggro_to_add_upon_removing_target: f.f32(["this.AggroToAddUponRemovingTarget"]), b_use_aggro: f.bool(["this.bUseAggro"]), focus_information_priorities_data: f.thing(["this.FocusInformation.Priorities#data"]), root_component: f.thing(["this.RootComponent"]), focus_information_priorities_count: f.number(["this.FocusInformation.Priorities#num"]).to_i32(), aggro_to_add_upon_acquiring_target: f.f32(["this.AggroToAddUponAcquiringTarget"]), brain_component: f.thing(["this.BrainComponent"]), replicated_movement_rotation_pitch: f.f32(["this.ReplicatedMovement.Rotation.Pitch"]), replicated_movement_rotation_yaw: f.f32(["this.ReplicatedMovement.Rotation.Yaw"]), b_target_changed: f.bool(["this.bTargetChanged"]), attachment_replication_attach_parent: f.number(["this.AttachmentReplication.AttachParent"]), attachment_replication_location_offset_z: f.f32(["this.AttachmentReplication.LocationOffset.Z"]), replicated_movement_rotation_roll: f.f32(["this.ReplicatedMovement.Rotation.Roll"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg1_obj = AActor { targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32(), internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let n1_2 = APawn {}
+            let n1_1 = AActor {}
+            let n1_2_a_primal_dino_character = APrimalDinoCharacter {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let n13_49 = USceneComponent {}
+            let n1_54 = USceneComponent {}
+            let n17_40 = UPrimalGameData {}
+            let n17_48 = UPrimalGameData {}
+            let n1_66 = UBrainComponent {}
+            let n32_67 = UBlackboardComponent {}
+            let n33_68 = UBlackboardData {}
+            let n34_70 = FBlackboardEntry {}
+            let n34_72 = UBlackboardData {}
+            let n36_75 = FBlackboardEntry {}
+            let n36_74 = UBlackboardData {}
+            let engine = UEngine { game_singleton: f.thing(["engine.GameSingleton"]) }
+            let n43_0 = AActor {}
+            let arr_904 = FNamedTeamDefinition {}
+            let e_61_92 = UBlackboardKeyType {}
+            let arr_903 = FNamedTeamDefinition {}
+            let arr_903_u32: Vec<u32> = []
+            let arr_904_u32: Vec<u32> = []
+            let arr_12150_u16: Vec<u16> = []
+            let arr_9929_u16: Vec<u16> = []
+            let arr_12168_u16: Vec<u16> = []
+            let arr_12179_u16: Vec<u16> = []
+            let arr_12188_u16: Vec<u16> = []
+            let arr_13501_u32: Vec<u32> = []
+            let arr_12460_u8: Vec<u8> = []
+            let arr_9929_u32: Vec<u32> = []
+            let arr_12478_u32: Vec<u32> = []
+            let arr_12489_u32: Vec<u32> = []
+            let arr_12498_u32: Vec<u32> = []
+            let arr_12521_u32: Vec<u32> = []
+            let arr_12544_u32: Vec<u32> = []
+            a_primal_dino_ai_controller_set_target(this, arg1, arg2, arg3, arg1_obj, n1_2, n1_1, n1_2_a_primal_dino_character, world, n13_49, n1_54, n17_40, n17_48, n1_66, n32_67, n33_68, n34_70, n34_72, n36_75, n36_74, engine, n43_0, arr_904, e_61_92, arr_903, arr_903_u32, arr_904_u32, arr_12150_u16, arr_9929_u16, arr_12168_u16, arr_12179_u16, arr_12188_u16, arr_13501_u32, arr_12460_u8, arr_9929_u32, arr_12478_u32, arr_12489_u32, arr_12498_u32, arr_12521_u32, arr_12544_u32, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoAIController::GetTarget" => {
+            let this = APrimalDinoAIController { target: f.thing(["this.Target"]) }
+            let given = a_primal_dino_ai_controller_get_target(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalDinoAIController::IsWithinAttackRange" => {
+            let this = APrimalDinoAIController { pawn: f.thing(["this.Pawn"]), tamed_targeting_desire_multiplier_classes_data: f.number(["this.TamedTargetingDesireMultiplierClasses#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg1_obj = AActor { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let arr_412_u32: Vec<u32> = []
+            let given = a_primal_dino_ai_controller_is_within_attack_range(this, arg1, arg2, arg1_obj, arr_412_u32, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoAIController::GetAttackRange" => {
+            let this = APrimalDinoAIController { pawn: f.thing(["this.Pawn"]) }
+            let arr_149_u32: Vec<u32> = []
+            let given = a_primal_dino_ai_controller_get_attack_range(this, arr_149_u32, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalDinoAIController::GetMinAttackRange" => {
+            let this = APrimalDinoAIController { pawn: f.thing(["this.Pawn"]) }
+            let arr_149_u32: Vec<u32> = []
+            let given = a_primal_dino_ai_controller_get_min_attack_range(this, arr_149_u32, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalDinoAIController::GetAttackInterval" => {
+            let this = APrimalDinoAIController { pawn: f.thing(["this.Pawn"]) }
+            let arr_149_u32: Vec<u32> = []
+            let given = a_primal_dino_ai_controller_get_attack_interval(this, arr_149_u32, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalDinoAIController::GetAttackRotationRangeDegrees" => {
+            let this = APrimalDinoAIController { pawn: f.thing(["this.Pawn"]) }
+            let arr_149_u32: Vec<u32> = []
+            let given = a_primal_dino_ai_controller_get_attack_rotation_range_degrees(this, arr_149_u32, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalDinoAIController::GetAttackRotationGroundSpeedMultiplier" => {
+            let this = APrimalDinoAIController { pawn: f.thing(["this.Pawn"]) }
+            let arr_149_u32: Vec<u32> = []
+            let given = a_primal_dino_ai_controller_get_attack_rotation_ground_speed_multiplier(this, arr_149_u32, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalDinoAIController::GetAttackRotationRate" => {
+            let this = APrimalDinoAIController {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_dino_ai_controller_get_attack_rotation_rate(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "APrimalDinoAIController::GetWanderAroundActorDestination" => {
+            let this = APrimalDinoAIController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let given = a_primal_dino_ai_controller_get_wander_around_actor_destination(this, arg1, arg2, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalDinoAIController::GetCurrentAttackIndex" => {
+            let this = APrimalDinoAIController { pawn: f.thing(["this.Pawn"]) }
+            let given = a_primal_dino_ai_controller_get_current_attack_index(this, f.heard)
+            f.give("${given}")
+        }
+        "APrimalDinoAIController::IsWithinAttackRangeAndCalculateBestAttack" => {
+            let this = APrimalDinoAIController { pawn: f.thing(["this.Pawn"]) }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_dino_ai_controller_is_within_attack_range_and_calculate_best_attack(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoAIController::CalculateAndSetWonderingAIState" => {
+            let this = APrimalDinoAIController {  }
+            let arg1_obj = Bool { value: f.bool(["arg0*"]) }
+            let given = a_primal_dino_ai_controller_calculate_and_set_wondering_ai_state(this, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoAIController::GetControlledDino" => {
+            let this = APrimalDinoAIController { pawn: f.thing(["this.Pawn"]) }
+            let given = a_primal_dino_ai_controller_get_controlled_dino(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalDinoAIController::GetAggroDesirability" => {
+            let this = APrimalDinoAIController {  }
+            let given = a_primal_dino_ai_controller_get_aggro_desirability(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalDinoAIController::RecoverMovement" => {
+            let this = APrimalDinoAIController { pawn: f.thing(["this.Pawn"]) }
+            let n13_1 = UClass {}
+            a_primal_dino_ai_controller_recover_movement(this, n13_1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoAIController::PlayStartledAnim" => {
+            let this = APrimalDinoAIController { target: f.thing(["this.Target"]), unstasis_last_in_range_time: f.f64(["this.UnstasisLastInRangeTime"]), pawn: f.thing(["this.Pawn"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let n1_1 = AActor {}
+            let n17_27 = USceneComponent {}
+            let n1_0 = APawn {}
+            let n14_3 = USceneComponent {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let arr_4735_u64: Vec<u64> = []
+            a_primal_dino_ai_controller_play_startled_anim(this, n1_1, n17_27, n1_0, n14_3, world, arr_4735_u64, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

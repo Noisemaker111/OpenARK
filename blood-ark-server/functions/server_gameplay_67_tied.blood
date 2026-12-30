@@ -1,0 +1,203 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_67".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_67_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalShip::Server_ToggleHeadlights_Implementation" => {
+            let this = APrimalShip { role: f.number(["this.Role"]).to_u8(), ship_head_light_01_object: f.thing(["this.ShipHeadLight_01.Object"]), ship_head_light_02_object: f.thing(["this.ShipHeadLight_02.Object"]), ship_head_light_03_object: f.thing(["this.ShipHeadLight_03.Object"]), ship_head_light_04_object: f.thing(["this.ShipHeadLight_04.Object"]), b_cur_light_state: f.bool(["this.bCurLightState"]), network_spatialization_children_count: f.number(["this.NetworkSpatializationChildren#num"]).to_i32(), network_spatialization_children_room: f.number(["this.NetworkSpatializationChildren#max"]).to_i32(), auto_receive_input: f.number(["this.AutoReceiveInput"]).to_u8() }
+            let n1_2 = USpotLightComponent {}
+            let n1_23 = USpotLightComponent {}
+            let n16_53 = FTickTaskLevel {}
+            let n112_257 = FTickTaskLevel {}
+            let arr_58346 = TSetElement_FTickFunction {}
+            let arr_58347 = TSetElement_FTickFunction {}
+            let arr_58349 = TSetElement_FTickFunction {}
+            let n1_227 = USpotLightComponent {}
+            let arr_29651 = TSetElement_FTickFunction {}
+            let arr_29652 = TSetElement_FTickFunction {}
+            let arr_29654 = TSetElement_FTickFunction {}
+            let arr_7649 = FSetElementId {}
+            let n65_155 = FTickTaskLevel {}
+            let arr_7650 = FSetElementId {}
+            let n1_125 = USpotLightComponent {}
+            let arr_2064 = TSetElement_FTickFunction {}
+            let arr_2066 = TSetElement_FTickFunction {}
+            let arr_2063 = TSetElement_FTickFunction {}
+            let arr_35565 = FSetElementId {}
+            let arr_35566 = FSetElementId {}
+            let arr_35568 = FSetElementId {}
+            let arr_1284 = TSetElement_FTickFunction {}
+            let arr_840_u32: Vec<u32> = []
+            let arr_7649_u32: Vec<u32> = []
+            let arr_7650_u32: Vec<u32> = []
+            let arr_7652_u32: Vec<u32> = []
+            let arr_1529_u32: Vec<u32> = []
+            let arr_874_u32: Vec<u32> = []
+            a_primal_ship_server_toggle_headlights_implementation(mut this, n1_2, n1_23, n16_53, n112_257, arr_58346, arr_58347, arr_58349, n1_227, arr_29651, arr_29652, arr_29654, arr_7649, n65_155, arr_7650, n1_125, arr_2064, arr_2066, arr_2063, arr_35565, arr_35566, arr_35568, arr_1284, arr_840_u32, arr_7649_u32, arr_7650_u32, arr_7652_u32, arr_1529_u32, arr_874_u32, mut f.heard)
+            f.put(["this.bCurLightState"], if this.b_cur_light_state { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalShip::OnRep_ShieldState" => {
+            let this = APrimalShip { ship_shield_fins_sk_object: f.thing(["this.ShipShieldFins_SK.Object"]), b_cur_shield_state: f.bool(["this.bCurShieldState"]), ship_shield_hull_sk_object: f.thing(["this.ShipShieldHull_SK.Object"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]) }
+            let n1_0 = USkeletalMeshComponent {}
+            let n18_129 = FTickTaskLevel {}
+            let n13_31 = AActor {}
+            let n13_97 = UWorld {}
+            let n1_99 = USkeletalMeshComponent {}
+            let arr_8721 = FSetElementId {}
+            let n18_210 = AActor {}
+            let arr_2427 = TSetElement_FTickFunction {}
+            let arr_2000 = FSetElementId {}
+            let arr_3198 = TSetElement_FTickFunction {}
+            let n18_203 = FBodyInstance {}
+            let arr_8718 = FSetElementId {}
+            let arr_8719 = FSetElementId {}
+            let arr_2746 = TSetElement_FTickFunction {}
+            let arr_2663 = FSetElementId {}
+            let arr_1968_u32: Vec<u32> = []
+            let arr_8718_u32: Vec<u32> = []
+            let arr_8719_u32: Vec<u32> = []
+            let arr_8721_u32: Vec<u32> = []
+            let arr_2663_u32: Vec<u32> = []
+            let arr_2000_u32: Vec<u32> = []
+            a_primal_ship_on_rep_shield_state(this, n1_0, n18_129, n13_31, n13_97, n1_99, arr_8721, n18_210, arr_2427, arr_2000, arr_3198, n18_203, arr_8718, arr_8719, arr_2746, arr_2663, arr_1968_u32, arr_8718_u32, arr_8719_u32, arr_8721_u32, arr_2663_u32, arr_2000_u32, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::ActivateShield" => {
+            let this = APrimalShip { b_bp_override_activate_shields: f.bool(["this.bBPOverrideActivateShields"]), role: f.number(["this.Role"]).to_u8(), ship_shield_fins_sk_object: f.thing(["this.ShipShieldFins_SK.Object"]), ship_shield_hull_sk_object: f.thing(["this.ShipShieldHull_SK.Object"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_2 = USkeletalMeshComponent {}
+            let n19_131 = FTickTaskLevel {}
+            let n15_33 = AActor {}
+            let n15_99 = UWorld {}
+            let n1_101 = USkeletalMeshComponent {}
+            let arr_9196 = FSetElementId {}
+            let arr_9197 = FSetElementId {}
+            let arr_9199 = FSetElementId {}
+            let n19_212 = AActor {}
+            let arr_2907 = TSetElement_FTickFunction {}
+            let arr_3675 = TSetElement_FTickFunction {}
+            let arr_3676 = TSetElement_FTickFunction {}
+            let arr_3678 = TSetElement_FTickFunction {}
+            let n19_205 = FBodyInstance {}
+            let arr_3226 = TSetElement_FTickFunction {}
+            let arr_2451_u32: Vec<u32> = []
+            let arr_9196_u32: Vec<u32> = []
+            let arr_9197_u32: Vec<u32> = []
+            let arr_9199_u32: Vec<u32> = []
+            let arr_3143_u32: Vec<u32> = []
+            let arr_2483_u32: Vec<u32> = []
+            a_primal_ship_activate_shield(mut this, arg1, n1_2, n19_131, n15_33, n15_99, n1_101, arr_9196, arr_9197, arr_9199, n19_212, arr_2907, arr_3675, arr_3676, arr_3678, n19_205, arr_3226, arr_2451_u32, arr_9196_u32, arr_9197_u32, arr_9199_u32, arr_3143_u32, arr_2483_u32, mut f.heard)
+            f.put(["this.bCurShieldState"], if this.b_cur_shield_state { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalShip::Server_ActivateShield_Implementation" => {
+            let this = APrimalShip { role: f.number(["this.Role"]).to_u8(), b_cur_shield_state: f.bool(["this.bCurShieldState"]), b_bp_override_activate_shields: f.bool(["this.bBPOverrideActivateShields"]), ship_shield_fins_sk_object: f.thing(["this.ShipShieldFins_SK.Object"]), ship_shield_hull_sk_object: f.thing(["this.ShipShieldHull_SK.Object"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_2 = USkeletalMeshComponent {}
+            let n19_131 = FTickTaskLevel {}
+            let n15_33 = AActor {}
+            let n15_99 = UWorld {}
+            let n1_101 = USkeletalMeshComponent {}
+            let arr_9175 = FSetElementId {}
+            let arr_9176 = FSetElementId {}
+            let arr_9178 = FSetElementId {}
+            let n19_212 = AActor {}
+            let arr_2887 = TSetElement_FTickFunction {}
+            let arr_3654 = TSetElement_FTickFunction {}
+            let arr_3655 = TSetElement_FTickFunction {}
+            let arr_3657 = TSetElement_FTickFunction {}
+            let n19_205 = FBodyInstance {}
+            let arr_3205 = TSetElement_FTickFunction {}
+            let arr_2431_u32: Vec<u32> = []
+            let arr_9175_u32: Vec<u32> = []
+            let arr_9176_u32: Vec<u32> = []
+            let arr_9178_u32: Vec<u32> = []
+            let arr_3122_u32: Vec<u32> = []
+            let arr_2463_u32: Vec<u32> = []
+            a_primal_ship_server_activate_shield_implementation(mut this, arg1, n1_2, n19_131, n15_33, n15_99, n1_101, arr_9175, arr_9176, arr_9178, n19_212, arr_2887, arr_3654, arr_3655, arr_3657, n19_205, arr_3205, arr_2431_u32, arr_9175_u32, arr_9176_u32, arr_9178_u32, arr_3122_u32, arr_2463_u32, mut f.heard)
+            f.put(["this.bCurShieldState"], if this.b_cur_shield_state { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalShip::IsShieldActive" => {
+            let this = APrimalShip { b_cur_shield_state: f.bool(["this.bCurShieldState"]) }
+            let given = a_primal_ship_is_shield_active(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalShip::ChangeFOV" => {
+            let this = APrimalShip { last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]), last_post_process_volume_sound_object_index: f.number(["this.LastPostProcessVolumeSound.ObjectIndex"]).to_i32(), attached_driver_seat: f.thing(["this.AttachedDriverSeat"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            a_primal_ship_change_fov(mut this, engine, mut f.heard)
+            f.put(["this.bIsInFPV"], if this.b_is_in_fpv { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::StaticClass" => {
+            let this = UPrimalShipAbilityComponent {  }
+            let given = u_primal_ship_ability_component_static_class(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalStructureSeating_DriverSeat::StaticClass" => {
+            let this = APrimalStructureSeating_DriverSeat {  }
+            let given = a_primal_structure_seating_driver_seat_static_class(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalShipAbility::UPrimalShipAbility" => {
+            let this = UPrimalShipAbility {  }
+            let arg1 = f.thing(["arg0"])
+            u_primal_ship_ability_u_primal_ship_ability(mut this, arg1, mut f.heard)
+            f.put(["this.AbilityName"], f.heard.name(this.ability_name))
+            f.put(["this.EffectDescription#data"], f.heard.thing(this.effect_description_data))
+            f.put(["this.EffectDescription#num"], "${this.effect_description_count}")
+            f.put(["this.EffectDescription#max"], "${this.effect_description_room}")
+            f.put(["this.AbilityDuration"], f.heard.f32(this.ability_duration))
+            f.put(["this.CooldownDuration"], f.heard.f32(this.cooldown_duration))
+            f.put(["this.LastActivationTime"], f.heard.f32(this.last_activation_time))
+            f.put(["this.DamageType.Class"], f.heard.thing(this.damage_type_class))
+            f.put(["this.bCanExitOnInput"], if this.b_can_exit_on_input { "T" } else { "F" })
+            f.put(["this.bCanExitOnReleaseInput"], if this.b_can_exit_on_release_input { "T" } else { "F" })
+            f.put(["this.bEnableAbilityLogging"], if this.b_enable_ability_logging { "T" } else { "F" })
+            f.put(["this.OnAbilityActivated.InvocationList#data"], f.heard.thing(this.on_ability_activated_invocation_list_data))
+            f.put(["this.OnAbilityActivated.InvocationList#num"], "${this.on_ability_activated_invocation_list_count}")
+            f.put(["this.OnAbilityActivated.InvocationList#max"], "${this.on_ability_activated_invocation_list_room}")
+            f.put(["this.OnAbilityDeactivated.InvocationList#data"], f.heard.thing(this.on_ability_deactivated_invocation_list_data))
+            f.put(["this.OnAbilityDeactivated.InvocationList#num"], "${this.on_ability_deactivated_invocation_list_count}")
+            f.put(["this.OnAbilityDeactivated.InvocationList#max"], "${this.on_ability_deactivated_invocation_list_room}")
+            f.put(["this.bIsOnCooldown"], if this.b_is_on_cooldown { "T" } else { "F" })
+            f.put(["this.bConsumesFuel"], if this.b_consumes_fuel { "T" } else { "F" })
+            f.put(["this.bUseAlternateFuelWhenUnderwater"], if this.b_use_alternate_fuel_when_underwater { "T" } else { "F" })
+            f.put(["this.PrimaryFuels#data"], f.heard.thing(this.primary_fuels_data))
+            f.put(["this.PrimaryFuels#num"], "${this.primary_fuels_count}")
+            f.put(["this.PrimaryFuels#max"], "${this.primary_fuels_room}")
+            f.put(["this.AlternateFuels#data"], f.heard.thing(this.alternate_fuels_data))
+            f.put(["this.AlternateFuels#num"], "${this.alternate_fuels_count}")
+            f.put(["this.AlternateFuels#max"], "${this.alternate_fuels_room}")
+            f.put(["this.bIsUnderwater"], if this.b_is_underwater { "T" } else { "F" })
+            f.put(["this.FuelConsumptionAccumulator"], f.heard.f32(this.fuel_consumption_accumulator))
+            f.put(["this.bIsAbilityActive"], if this.b_is_ability_active { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalShipAbility::InitializeAbility_Implementation" => {
+            let this = UPrimalShipAbility { b_enable_ability_logging: f.bool(["this.bEnableAbilityLogging"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            u_primal_ship_ability_initialize_ability_implementation(mut this, arg1, arg2, mut f.heard)
+            f.put(["this.OwnerActor"], f.heard.thing(this.owner_actor))
+            f.put(["this.OwningAbilityComp"], f.heard.thing(this.owning_ability_comp))
+            f.give("-")
+        }
+        "UPrimalShipAbility::Activate_Implementation" => {
+            let this = UPrimalShipAbility { b_consumes_fuel: f.bool(["this.bConsumesFuel"]), owner_actor: f.thing(["this.OwnerActor"]), b_use_alternate_fuel_when_underwater: f.bool(["this.bUseAlternateFuelWhenUnderwater"]), b_is_underwater: f.bool(["this.bIsUnderwater"]), alternate_fuels_count: f.number(["this.AlternateFuels#num"]).to_i32(), primary_fuels_count: f.number(["this.PrimaryFuels#num"]).to_i32(), inventory_component: f.number(["this.InventoryComponent"]), b_is_ability_active: f.bool(["this.bIsAbilityActive"]), fuel_consumption_accumulator: f.f32(["this.FuelConsumptionAccumulator"]), ability_duration: f.f32(["this.AbilityDuration"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_enable_ability_logging: f.bool(["this.bEnableAbilityLogging"]), on_ability_activated_invocation_list_count: f.number(["this.OnAbilityActivated.InvocationList#num"]).to_i32() }
+            let n1_8 = FAbilityFuel {}
+            let n1_9 = FAbilityFuel {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            u_primal_ship_ability_activate_implementation(mut this, n1_8, n1_9, world, mut f.heard)
+            f.put(["this.FuelConsumptionAccumulator"], f.heard.f32(this.fuel_consumption_accumulator))
+            f.put(["this.bIsAbilityActive"], if this.b_is_ability_active { "T" } else { "F" })
+            f.put(["this.InventoryComponent"], f.heard.thing(this.inventory_component))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

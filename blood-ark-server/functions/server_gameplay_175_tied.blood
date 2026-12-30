@@ -1,0 +1,340 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_175".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_175_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterWeapon_Activated::`vector deleting destructor'" => {
+            let this = AShooterWeapon_Activated { melee_swing_harvestable_component_list_elements_data_room: f.number(["this.MeleeSwingHarvestableComponentList.Elements.Data#max"]).to_i32(), melee_swing_harvestable_component_list_elements_data_data: f.number(["this.MeleeSwingHarvestableComponentList.Elements.Data#data"]), melee_swing_harvestable_component_list_elements_allocation_flags_max_bits: f.number(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.MaxBits"]).to_i32(), melee_swing_harvestable_component_list_elements_allocation_flags_secondary_data_data: f.number(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.SecondaryData.Data"]), primary_actor_tick_b_registered: f.bool(["this.PrimaryActorTick.bRegistered"]), primary_actor_tick_b_tick_even_when_paused: f.bool(["this.PrimaryActorTick.bTickEvenWhenPaused"]), on_actor_end_overlap_invocation_list_data: f.thing(["this.OnActorEndOverlap.InvocationList#data"]), primary_actor_tick_b_can_ever_tick: f.bool(["this.PrimaryActorTick.bCanEverTick"]), primary_actor_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryActorTick.bStartWithTickEnabled"]), primary_actor_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"]), primary_actor_tick_b_run_on_any_thread: f.bool(["this.PrimaryActorTick.bRunOnAnyThread"]), primary_actor_tick_b_use_fast_path: f.bool(["this.PrimaryActorTick.bUseFastPath"]), primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), on_actor_begin_overlap_invocation_list_data: f.thing(["this.OnActorBeginOverlap.InvocationList#data"]), on_take_point_damage_invocation_list_data: f.thing(["this.OnTakePointDamage.InvocationList#data"]), on_take_any_damage_invocation_list_data: f.thing(["this.OnTakeAnyDamage.InvocationList#data"]), deactivate_anim_data: f.thing(["this.DeactivateAnim#data"]), activate_anim_data: f.thing(["this.ActivateAnim#data"]), cached_shots_data: f.thing(["this.CachedShots#data"]), damage_impact_points_data: f.thing(["this.DamageImpactPoints#data"]), melee_swing_harvestable_component_list_hash_secondary_data_data: f.thing(["this.MeleeSwingHarvestableComponentList.Hash.SecondaryData.Data"]), melee_with_hit_anim_list_data: f.thing(["this.MeleeWithHitAnimList#data"]), melee_anim_list_data: f.thing(["this.MeleeAnimList#data"]), melee_swing_hurt_list_data: f.thing(["this.MeleeSwingHurtList#data"]), last_socket_positions_data: f.thing(["this.LastSocketPositions#data"]), associated_item_net_info_egg_dino_ancestors_male_data: f.thing(["this.AssociatedItemNetInfo.EggDinoAncestorsMale#data"]), associated_item_net_info_egg_dino_ancestors_data: f.thing(["this.AssociatedItemNetInfo.EggDinoAncestors#data"]), associated_item_net_info_custom_resource_requirements_data: f.thing(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"]), associated_item_net_info_custom_item_colors_data: f.thing(["this.AssociatedItemNetInfo.CustomItemColors#data"]), associated_item_net_info_custom_item_datas_data: f.thing(["this.AssociatedItemNetInfo.CustomItemDatas#data"]), associated_item_net_info_crafter_tribe_name_data: f.thing(["this.AssociatedItemNetInfo.CrafterTribeName#data"]), associated_item_net_info_crafter_character_name_data: f.thing(["this.AssociatedItemNetInfo.CrafterCharacterName#data"]), associated_item_net_info_steam_user_item_id_data: f.thing(["this.AssociatedItemNetInfo.SteamUserItemID#data"]), associated_item_net_info_custom_item_description_data: f.thing(["this.AssociatedItemNetInfo.CustomItemDescription#data"]), associated_item_net_info_custom_item_name_data: f.thing(["this.AssociatedItemNetInfo.CustomItemName#data"]), melee_swing_sockets_data: f.thing(["this.MeleeSwingSockets#data"]), override_rider_anim_sequence_to_data: f.thing(["this.OverrideRiderAnimSequenceTo#data"]), override_rider_anim_sequence_from_data: f.thing(["this.OverrideRiderAnimSequenceFrom#data"]), detach_fence_completion_event_reference: f.thing(["this.DetachFence.CompletionEvent.Reference"]), serialized_components_data: f.thing(["this.SerializedComponents#data"]), owned_components_data: f.thing(["this.OwnedComponents#data"]), on_semaphore_taken_invocation_list_data: f.thing(["this.OnSemaphoreTaken.InvocationList#data"]), on_matinee_updated_raw_invocation_list_data: f.thing(["this.OnMatineeUpdatedRaw.InvocationList#data"]), on_matinee_updated_invocation_list_data: f.thing(["this.OnMatineeUpdated.InvocationList#data"]), on_end_play_invocation_list_data: f.thing(["this.OnEndPlay.InvocationList#data"]) }
+            let arg3 = f.number(["arg2"])
+            let n1_29 = FGraphEvent {}
+            let given = a_shooter_weapon_activated_vector_deleting_destructor(mut this, arg3, n1_29, mut f.heard)
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPathTickAfter"], if this.primary_actor_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.Data#data"], f.heard.thing(this.melee_swing_harvestable_component_list_elements_data_data))
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.Data#num"], "${this.melee_swing_harvestable_component_list_elements_data_count}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.Data#max"], "${this.melee_swing_harvestable_component_list_elements_data_room}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.melee_swing_harvestable_component_list_elements_allocation_flags_secondary_data_data))
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.NumBits"], "${this.melee_swing_harvestable_component_list_elements_allocation_flags_num_bits}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.MaxBits"], "${this.melee_swing_harvestable_component_list_elements_allocation_flags_max_bits}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.FirstFreeIndex"], "${this.melee_swing_harvestable_component_list_elements_first_free_index}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.NumFreeIndices"], "${this.melee_swing_harvestable_component_list_elements_num_free_indices}")
+            f.put(["this.MeleeSwingHarvestableComponentList.HashSize"], "${this.melee_swing_harvestable_component_list_hash_size}")
+            f.give(f.heard.thing(given))
+        }
+        "AShooterWeapon_FlameThrower::~AShooterWeapon_FlameThrower" => {
+            let this = AShooterWeapon_FlameThrower { melee_swing_harvestable_component_list_elements_data_room: f.number(["this.MeleeSwingHarvestableComponentList.Elements.Data#max"]).to_i32(), melee_swing_harvestable_component_list_elements_data_data: f.number(["this.MeleeSwingHarvestableComponentList.Elements.Data#data"]), melee_swing_harvestable_component_list_elements_allocation_flags_max_bits: f.number(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.MaxBits"]).to_i32(), melee_swing_harvestable_component_list_elements_allocation_flags_secondary_data_data: f.number(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.SecondaryData.Data"]), primary_actor_tick_b_registered: f.bool(["this.PrimaryActorTick.bRegistered"]), primary_actor_tick_b_tick_even_when_paused: f.bool(["this.PrimaryActorTick.bTickEvenWhenPaused"]), on_take_point_damage_invocation_list_data: f.thing(["this.OnTakePointDamage.InvocationList#data"]), primary_actor_tick_b_can_ever_tick: f.bool(["this.PrimaryActorTick.bCanEverTick"]), primary_actor_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryActorTick.bStartWithTickEnabled"]), primary_actor_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"]), primary_actor_tick_b_run_on_any_thread: f.bool(["this.PrimaryActorTick.bRunOnAnyThread"]), primary_actor_tick_b_use_fast_path: f.bool(["this.PrimaryActorTick.bUseFastPath"]), primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), on_take_any_damage_invocation_list_data: f.thing(["this.OnTakeAnyDamage.InvocationList#data"]), tags_data: f.thing(["this.Tags#data"]), layers_data: f.thing(["this.Layers#data"]), cached_shots_data: f.thing(["this.CachedShots#data"]), damage_impact_points_data: f.thing(["this.DamageImpactPoints#data"]), melee_swing_harvestable_component_list_hash_secondary_data_data: f.thing(["this.MeleeSwingHarvestableComponentList.Hash.SecondaryData.Data"]), melee_with_hit_anim_list_data: f.thing(["this.MeleeWithHitAnimList#data"]), melee_anim_list_data: f.thing(["this.MeleeAnimList#data"]), melee_swing_hurt_list_data: f.thing(["this.MeleeSwingHurtList#data"]), last_socket_positions_data: f.thing(["this.LastSocketPositions#data"]), associated_item_net_info_egg_dino_ancestors_male_data: f.thing(["this.AssociatedItemNetInfo.EggDinoAncestorsMale#data"]), associated_item_net_info_egg_dino_ancestors_data: f.thing(["this.AssociatedItemNetInfo.EggDinoAncestors#data"]), associated_item_net_info_custom_resource_requirements_data: f.thing(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"]), associated_item_net_info_custom_item_colors_data: f.thing(["this.AssociatedItemNetInfo.CustomItemColors#data"]), associated_item_net_info_custom_item_datas_data: f.thing(["this.AssociatedItemNetInfo.CustomItemDatas#data"]), associated_item_net_info_crafter_tribe_name_data: f.thing(["this.AssociatedItemNetInfo.CrafterTribeName#data"]), associated_item_net_info_crafter_character_name_data: f.thing(["this.AssociatedItemNetInfo.CrafterCharacterName#data"]), associated_item_net_info_steam_user_item_id_data: f.thing(["this.AssociatedItemNetInfo.SteamUserItemID#data"]), associated_item_net_info_custom_item_description_data: f.thing(["this.AssociatedItemNetInfo.CustomItemDescription#data"]), associated_item_net_info_custom_item_name_data: f.thing(["this.AssociatedItemNetInfo.CustomItemName#data"]), melee_swing_sockets_data: f.thing(["this.MeleeSwingSockets#data"]), override_rider_anim_sequence_to_data: f.thing(["this.OverrideRiderAnimSequenceTo#data"]), override_rider_anim_sequence_from_data: f.thing(["this.OverrideRiderAnimSequenceFrom#data"]), detach_fence_completion_event_reference: f.thing(["this.DetachFence.CompletionEvent.Reference"]), serialized_components_data: f.thing(["this.SerializedComponents#data"]), owned_components_data: f.thing(["this.OwnedComponents#data"]), on_semaphore_taken_invocation_list_data: f.thing(["this.OnSemaphoreTaken.InvocationList#data"]), on_matinee_updated_raw_invocation_list_data: f.thing(["this.OnMatineeUpdatedRaw.InvocationList#data"]), on_matinee_updated_invocation_list_data: f.thing(["this.OnMatineeUpdated.InvocationList#data"]), on_end_play_invocation_list_data: f.thing(["this.OnEndPlay.InvocationList#data"]), on_actor_custom_event_invocation_list_data: f.thing(["this.OnActorCustomEvent.InvocationList#data"]), on_destroyed_invocation_list_data: f.thing(["this.OnDestroyed.InvocationList#data"]) }
+            let arg3 = f.number(["arg2"])
+            let n1_27 = FGraphEvent {}
+            a_shooter_weapon_flame_thrower_a_shooter_weapon_flame_thrower(mut this, arg3, n1_27, mut f.heard)
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPathTickAfter"], if this.primary_actor_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.Data#data"], f.heard.thing(this.melee_swing_harvestable_component_list_elements_data_data))
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.Data#num"], "${this.melee_swing_harvestable_component_list_elements_data_count}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.Data#max"], "${this.melee_swing_harvestable_component_list_elements_data_room}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.melee_swing_harvestable_component_list_elements_allocation_flags_secondary_data_data))
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.NumBits"], "${this.melee_swing_harvestable_component_list_elements_allocation_flags_num_bits}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.MaxBits"], "${this.melee_swing_harvestable_component_list_elements_allocation_flags_max_bits}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.FirstFreeIndex"], "${this.melee_swing_harvestable_component_list_elements_first_free_index}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.NumFreeIndices"], "${this.melee_swing_harvestable_component_list_elements_num_free_indices}")
+            f.put(["this.MeleeSwingHarvestableComponentList.HashSize"], "${this.melee_swing_harvestable_component_list_hash_size}")
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::~AShooterWeapon_Activated" => {
+            let this = AShooterWeapon_Activated { melee_swing_harvestable_component_list_elements_data_room: f.number(["this.MeleeSwingHarvestableComponentList.Elements.Data#max"]).to_i32(), melee_swing_harvestable_component_list_elements_data_data: f.number(["this.MeleeSwingHarvestableComponentList.Elements.Data#data"]), melee_swing_harvestable_component_list_elements_allocation_flags_max_bits: f.number(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.MaxBits"]).to_i32(), melee_swing_harvestable_component_list_elements_allocation_flags_secondary_data_data: f.number(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.SecondaryData.Data"]), primary_actor_tick_b_registered: f.bool(["this.PrimaryActorTick.bRegistered"]), primary_actor_tick_b_tick_even_when_paused: f.bool(["this.PrimaryActorTick.bTickEvenWhenPaused"]), on_actor_end_overlap_invocation_list_data: f.thing(["this.OnActorEndOverlap.InvocationList#data"]), primary_actor_tick_b_can_ever_tick: f.bool(["this.PrimaryActorTick.bCanEverTick"]), primary_actor_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryActorTick.bStartWithTickEnabled"]), primary_actor_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"]), primary_actor_tick_b_run_on_any_thread: f.bool(["this.PrimaryActorTick.bRunOnAnyThread"]), primary_actor_tick_b_use_fast_path: f.bool(["this.PrimaryActorTick.bUseFastPath"]), primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), on_actor_begin_overlap_invocation_list_data: f.thing(["this.OnActorBeginOverlap.InvocationList#data"]), on_take_point_damage_invocation_list_data: f.thing(["this.OnTakePointDamage.InvocationList#data"]), on_take_any_damage_invocation_list_data: f.thing(["this.OnTakeAnyDamage.InvocationList#data"]), deactivate_anim_data: f.thing(["this.DeactivateAnim#data"]), activate_anim_data: f.thing(["this.ActivateAnim#data"]), cached_shots_data: f.thing(["this.CachedShots#data"]), damage_impact_points_data: f.thing(["this.DamageImpactPoints#data"]), melee_swing_harvestable_component_list_hash_secondary_data_data: f.thing(["this.MeleeSwingHarvestableComponentList.Hash.SecondaryData.Data"]), melee_with_hit_anim_list_data: f.thing(["this.MeleeWithHitAnimList#data"]), melee_anim_list_data: f.thing(["this.MeleeAnimList#data"]), melee_swing_hurt_list_data: f.thing(["this.MeleeSwingHurtList#data"]), last_socket_positions_data: f.thing(["this.LastSocketPositions#data"]), associated_item_net_info_egg_dino_ancestors_male_data: f.thing(["this.AssociatedItemNetInfo.EggDinoAncestorsMale#data"]), associated_item_net_info_egg_dino_ancestors_data: f.thing(["this.AssociatedItemNetInfo.EggDinoAncestors#data"]), associated_item_net_info_custom_resource_requirements_data: f.thing(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"]), associated_item_net_info_custom_item_colors_data: f.thing(["this.AssociatedItemNetInfo.CustomItemColors#data"]), associated_item_net_info_custom_item_datas_data: f.thing(["this.AssociatedItemNetInfo.CustomItemDatas#data"]), associated_item_net_info_crafter_tribe_name_data: f.thing(["this.AssociatedItemNetInfo.CrafterTribeName#data"]), associated_item_net_info_crafter_character_name_data: f.thing(["this.AssociatedItemNetInfo.CrafterCharacterName#data"]), associated_item_net_info_steam_user_item_id_data: f.thing(["this.AssociatedItemNetInfo.SteamUserItemID#data"]), associated_item_net_info_custom_item_description_data: f.thing(["this.AssociatedItemNetInfo.CustomItemDescription#data"]), associated_item_net_info_custom_item_name_data: f.thing(["this.AssociatedItemNetInfo.CustomItemName#data"]), melee_swing_sockets_data: f.thing(["this.MeleeSwingSockets#data"]), override_rider_anim_sequence_to_data: f.thing(["this.OverrideRiderAnimSequenceTo#data"]), override_rider_anim_sequence_from_data: f.thing(["this.OverrideRiderAnimSequenceFrom#data"]), detach_fence_completion_event_reference: f.thing(["this.DetachFence.CompletionEvent.Reference"]), serialized_components_data: f.thing(["this.SerializedComponents#data"]), owned_components_data: f.thing(["this.OwnedComponents#data"]), on_semaphore_taken_invocation_list_data: f.thing(["this.OnSemaphoreTaken.InvocationList#data"]), on_matinee_updated_raw_invocation_list_data: f.thing(["this.OnMatineeUpdatedRaw.InvocationList#data"]), on_matinee_updated_invocation_list_data: f.thing(["this.OnMatineeUpdated.InvocationList#data"]), on_end_play_invocation_list_data: f.thing(["this.OnEndPlay.InvocationList#data"]), on_actor_custom_event_invocation_list_data: f.thing(["this.OnActorCustomEvent.InvocationList#data"]) }
+            let arg3 = f.number(["arg2"])
+            let n1_29 = FGraphEvent {}
+            a_shooter_weapon_activated_a_shooter_weapon_activated_ov2(mut this, arg3, n1_29, mut f.heard)
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPathTickAfter"], if this.primary_actor_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.Data#data"], f.heard.thing(this.melee_swing_harvestable_component_list_elements_data_data))
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.Data#num"], "${this.melee_swing_harvestable_component_list_elements_data_count}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.Data#max"], "${this.melee_swing_harvestable_component_list_elements_data_room}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.melee_swing_harvestable_component_list_elements_allocation_flags_secondary_data_data))
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.NumBits"], "${this.melee_swing_harvestable_component_list_elements_allocation_flags_num_bits}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.MaxBits"], "${this.melee_swing_harvestable_component_list_elements_allocation_flags_max_bits}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.FirstFreeIndex"], "${this.melee_swing_harvestable_component_list_elements_first_free_index}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.NumFreeIndices"], "${this.melee_swing_harvestable_component_list_elements_num_free_indices}")
+            f.put(["this.MeleeSwingHarvestableComponentList.HashSize"], "${this.melee_swing_harvestable_component_list_hash_size}")
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::IsActivationAnimPlaying" => {
+            let this = AShooterWeapon_Activated { timer_stasis_store_count: f.number(["this.TimerStasisStore#num"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let n14_0 = FTimerManager {}
+            let n15_11 = FTimerData {}
+            let n15_7 = TSetElement_TPair_void_FTimerDataLink {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let e_21_10 = FTimerData {}
+            let arr_85_u32: Vec<u32> = []
+            let arr_656_i32: Vec<i32> = []
+            let arr_1213_u64: Vec<u64> = []
+            let arr_1213_u32: Vec<u32> = []
+            let given = a_shooter_weapon_activated_is_activation_anim_playing(this, n14_0, n15_11, n15_7, world, e_21_10, arr_85_u32, arr_656_i32, arr_1213_u64, arr_1213_u32, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_Activated::StopFire" => {
+            let this = AShooterWeapon_Activated { role: f.number(["this.Role"]).to_u8(), b_wants_to_alt_fire: f.bool(["this.bWantsToAltFire"]), b_alt_fire_does_melee_attack: f.bool(["this.bAltFireDoesMeleeAttack"]), b_dont_actually_consume_item_ammo: f.bool(["this.bDontActuallyConsumeItemAmmo"]), b_bp_use_weapon_can_fire: f.bool(["this.bBPUseWeaponCanFire"]), b_bp_use_targeting_events: f.bool(["this.bBPUseTargetingEvents"]), b_is_equipped: f.bool(["this.bIsEquipped"]), instigator: f.thing(["this.Instigator"]), class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), pawn: f.thing(["this.Pawn"]), b_primary_fire_does_melee_attack: f.bool(["this.bPrimaryFireDoesMeleeAttack"]), b_wants_to_fire: f.bool(["this.bWantsToFire"]), b_pending_reload: f.bool(["this.bPendingReload"]), b_pending_equip: f.bool(["this.bPendingEquip"]), b_unequipping: f.bool(["this.bUnequipping"]), current_state: f.number(["this.CurrentState"]).to_u32(), weapon_config_b_never_reload: f.bool(["this.WeaponConfig.bNeverReload"]), b_use_auto_reload: f.bool(["this.bUseAutoReload"]), auto_reload_timer: f.f32(["this.AutoReloadTimer"]), b_is_weapon_breaking: f.bool(["this.bIsWeaponBreaking"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), weapon_config_ammo_per_clip: f.number(["this.WeaponConfig.AmmoPerClip"]).to_i32(), b_allow_full_clip_reload: f.bool(["this.bAllowFullClipReload"]), current_ammo: f.number(["this.CurrentAmmo"]).to_i32(), weapon_config_b_dont_take_ammo_on_reload: f.bool(["this.WeaponConfig.bDontTakeAmmoOnReload"]), b_force_reload_on_destruction: f.bool(["this.bForceReloadOnDestruction"]), my_pawn: f.thing(["this.MyPawn"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), b_notified_out_of_ammo: f.bool(["this.bNotifiedOutOfAmmo"]), b_played_targeting_sound: f.bool(["this.bPlayedTargetingSound"]), b_use_ammo_on_firing: f.bool(["this.bUseAmmoOnFiring"]), b_use_ammo_server_only: f.bool(["this.bUseAmmoServerOnly"]), b_listen_to_applied_foreces: f.bool(["this.bListenToAppliedForeces"]), b_looping_simulate_weapon_fire: f.bool(["this.bLoopingSimulateWeaponFire"]), b_use_bp_can_melee_attack: f.bool(["this.bUseBPCanMeleeAttack"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), b_can_accessory_be_set_on: f.bool(["this.bCanAccessoryBeSetOn"]), b_consume_ammo_item_on_reload: f.bool(["this.bConsumeAmmoItemOnReload"]), b_wants_to_auto_reload: f.bool(["this.bWantsToAutoReload"]), b_has_played_reload: f.bool(["this.bHasPlayedReload"]), b_net_looped_simulating_weapon_fire: f.bool(["this.bNetLoopedSimulatingWeaponFire"]), b_allow_local_execution: f.bool(["this.bAllowLocalExecution"]), b_instant_accuracy_reset: f.bool(["this.bInstantAccuracyReset"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]), b_only_use_first_melee_anim_with_shield: f.bool(["this.bOnlyUseFirstMeleeAnimWithShield"]), b_force_show_crosshair_while_firing: f.bool(["this.bForceShowCrosshairWhileFiring"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), timer_stasis_store_count: f.number(["this.TimerStasisStore#num"]).to_i32(), b_bp_handle_melee_attack: f.bool(["this.bBPHandleMeleeAttack"]) }
+            let n1_80 = AShooterCharacter {}
+            let n34_104 = AController {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let n14_1 = FTimerManager {}
+            let e_21_11 = FTimerData {}
+            let n15_12 = FTimerData {}
+            let n15_8 = TSetElement_TPair_void_FTimerDataLink {}
+            let arr_102_u32: Vec<u32> = []
+            let arr_667_i32: Vec<i32> = []
+            let arr_1223_u64: Vec<u64> = []
+            let arr_1223_u32: Vec<u32> = []
+            a_shooter_weapon_activated_stop_fire(mut this, n1_80, n34_104, world, n14_1, e_21_11, n15_12, n15_8, arr_102_u32, arr_667_i32, arr_1223_u64, arr_1223_u32, mut f.heard)
+            f.put(["this.bIsFireActivelyHeld"], if this.b_is_fire_actively_held { "T" } else { "F" })
+            f.put(["this.bDontActuallyConsumeItemAmmo"], if this.b_dont_actually_consume_item_ammo { "T" } else { "F" })
+            f.put(["this.bBPUseWeaponCanFire"], if this.b_bp_use_weapon_can_fire { "T" } else { "F" })
+            f.put(["this.bBPUseTargetingEvents"], if this.b_bp_use_targeting_events { "T" } else { "F" })
+            f.put(["this.bIsEquipped"], if this.b_is_equipped { "T" } else { "F" })
+            f.put(["this.bWantsToFire"], if this.b_wants_to_fire { "T" } else { "F" })
+            f.put(["this.bWantsToAltFire"], if this.b_wants_to_alt_fire { "T" } else { "F" })
+            f.put(["this.bPendingReload"], if this.b_pending_reload { "T" } else { "F" })
+            f.put(["this.bPendingEquip"], if this.b_pending_equip { "T" } else { "F" })
+            f.put(["this.bUnequipping"], if this.b_unequipping { "T" } else { "F" })
+            f.put(["this.bNotifiedOutOfAmmo"], if this.b_notified_out_of_ammo { "T" } else { "F" })
+            f.put(["this.bPlayedTargetingSound"], if this.b_played_targeting_sound { "T" } else { "F" })
+            f.put(["this.bUseAmmoOnFiring"], if this.b_use_ammo_on_firing { "T" } else { "F" })
+            f.put(["this.bUseAmmoServerOnly"], if this.b_use_ammo_server_only { "T" } else { "F" })
+            f.put(["this.bListenToAppliedForeces"], if this.b_listen_to_applied_foreces { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::StartSecondaryAction" => {
+            let this = AShooterWeapon_Activated { b_secondary_action_stops_fire: f.bool(["this.bSecondaryActionStopsFire"]), b_prevent_item_colors: f.bool(["this.bPreventItemColors"]), b_use_bp_get_selected_melee_attack_anim: f.bool(["this.bUseBPGetSelectedMeleeAttackAnim"]), b_use_bp_weapon_deal_damage: f.bool(["this.bUseBPWeaponDealDamage"]), deactivate_anim_count: f.number(["this.DeactivateAnim#num"]).to_i32(), b_activation_held: f.bool(["this.bActivationHeld"]), b_is_activated: f.bool(["this.bIsActivated"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), current_ammo: f.number(["this.CurrentAmmo"]).to_i32(), my_pawn: f.thing(["this.MyPawn"]), mesh1_p_object: f.number(["this.Mesh1P.Object"]), b_alt_fire_does_melee_attack: f.bool(["this.bAltFireDoesMeleeAttack"]), b_alt_fire_does_not_stop_fire: f.bool(["this.bAltFireDoesNotStopFire"]), b_hide_damage_source_from_logs: f.bool(["this.bHideDamageSourceFromLogs"]), b_use_targeting_fire_anim: f.bool(["this.bUseTargetingFireAnim"]), b_use_targeting_reload_anim: f.bool(["this.bUseTargetingReloadAnim"]), b_use_partial_reload_anim: f.bool(["this.bUsePartialReloadAnim"]), b_use_equip_no_ammo_clip_anim: f.bool(["this.bUseEquipNoAmmoClipAnim"]), b_use_unequip_no_ammo_clip_anim: f.bool(["this.bUseUnequipNoAmmoClipAnim"]), on_destroyed_invocation_list_room: f.number(["this.OnDestroyed.InvocationList#max"]).to_i32(), override_rider_anim_sequence_from_data: f.number(["this.OverrideRiderAnimSequenceFrom#data"]), equip_time: f.f32(["this.EquipTime"]), b_is_weapon_breaking: f.bool(["this.bIsWeaponBreaking"]), current_state: f.number(["this.CurrentState"]).to_u32(), b_prevent_saving: f.bool(["this.bPreventSaving"]), role: f.number(["this.Role"]).to_u8(), min_item_durability_percentage_for_shot: f.f32(["this.MinItemDurabilityPercentageForShot"]), associated_primal_item: f.thing(["this.AssociatedPrimalItem"]), b_allow_setting_colorize_regions: f.bool(["this.bAllowSettingColorizeRegions"]), b_allow_submerged_firing: f.bool(["this.bAllowSubmergedFiring"]), instigator: f.thing(["this.Instigator"]), class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), pawn: f.thing(["this.Pawn"]), b_primary_fire_does_melee_attack: f.bool(["this.bPrimaryFireDoesMeleeAttack"]), weapon_config_b_never_reload: f.bool(["this.WeaponConfig.bNeverReload"]), auto_reload_timer: f.f32(["this.AutoReloadTimer"]), weapon_config_ammo_per_clip: f.number(["this.WeaponConfig.AmmoPerClip"]).to_i32(), b_allow_full_clip_reload: f.bool(["this.bAllowFullClipReload"]), weapon_config_b_dont_take_ammo_on_reload: f.bool(["this.WeaponConfig.bDontTakeAmmoOnReload"]), b_force_reload_on_destruction: f.bool(["this.bForceReloadOnDestruction"]), b_wants_to_alt_fire: f.bool(["this.bWantsToAltFire"]), b_wants_to_fire: f.bool(["this.bWantsToFire"]), b_unequipping: f.bool(["this.bUnequipping"]), b_is_equipped: f.bool(["this.bIsEquipped"]), b_pending_equip: f.bool(["this.bPendingEquip"]), b_pending_reload: f.bool(["this.bPendingReload"]), b_use_auto_reload: f.bool(["this.bUseAutoReload"]), fx_delay_completed: f.bool(["this.FXDelayCompleted"]), b_dont_actually_consume_item_ammo: f.bool(["this.bDontActuallyConsumeItemAmmo"]), b_bp_use_weapon_can_fire: f.bool(["this.bBPUseWeaponCanFire"]), b_bp_use_targeting_events: f.bool(["this.bBPUseTargetingEvents"]), b_notified_out_of_ammo: f.bool(["this.bNotifiedOutOfAmmo"]), b_played_targeting_sound: f.bool(["this.bPlayedTargetingSound"]), b_use_ammo_on_firing: f.bool(["this.bUseAmmoOnFiring"]), b_use_ammo_server_only: f.bool(["this.bUseAmmoServerOnly"]), b_listen_to_applied_foreces: f.bool(["this.bListenToAppliedForeces"]), b_looping_simulate_weapon_fire: f.bool(["this.bLoopingSimulateWeaponFire"]), b_use_bp_can_melee_attack: f.bool(["this.bUseBPCanMeleeAttack"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), b_can_accessory_be_set_on: f.bool(["this.bCanAccessoryBeSetOn"]), b_consume_ammo_item_on_reload: f.bool(["this.bConsumeAmmoItemOnReload"]), b_wants_to_auto_reload: f.bool(["this.bWantsToAutoReload"]), b_has_played_reload: f.bool(["this.bHasPlayedReload"]), b_net_looped_simulating_weapon_fire: f.bool(["this.bNetLoopedSimulatingWeaponFire"]), b_allow_local_execution: f.bool(["this.bAllowLocalExecution"]), b_instant_accuracy_reset: f.bool(["this.bInstantAccuracyReset"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]), b_only_use_first_melee_anim_with_shield: f.bool(["this.bOnlyUseFirstMeleeAnimWithShield"]), b_force_show_crosshair_while_firing: f.bool(["this.bForceShowCrosshairWhileFiring"]), n_last_activation_anim: f.number(["this.nLastActivationAnim"]).to_i32(), idle_ac: f.number(["this.IdleAC"]), fire_loop_ac: f.number(["this.FireLoopAC"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_bp_handle_melee_attack: f.bool(["this.bBPHandleMeleeAttack"]) }
+            let n14_0 = FTimerManager {}
+            let n15_11 = FTimerData {}
+            let n15_7 = TSetElement_TPair_void_FTimerDataLink {}
+            let n1_80 = AShooterCharacter {}
+            let n35_104 = AShooterPlayerController {}
+            let n36_420 = APrimalCharacter {}
+            let n35_189 = USkeletalMeshComponent {}
+            let world = UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), time_seconds: f.f64(["world.TimeSeconds"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let n35_464 = APrimalProjectileGrapplingHook {}
+            let n79_466 = USceneComponent {}
+            let n35_482 = UCharacterMovementComponent {}
+            let n14_859 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n136_906 = UPrimitiveComponent {}
+            let n1_603 = UPrimalItem {}
+            let n35_582 = USceneComponent {}
+            let n35_486 = AShooterWeapon {}
+            let n14_730 = APhysicsVolume {}
+            let n84_599 = UPrimitiveComponent {}
+            let n100_729 = APhysicsVolume {}
+            let n35_104_a_controller = AController {}
+            let e_21_10 = FTimerData {}
+            let arr_90_u32: Vec<u32> = []
+            let arr_658_i32: Vec<i32> = []
+            let arr_1215_u64: Vec<u64> = []
+            let arr_1215_u32: Vec<u32> = []
+            let arr_43924_u8: Vec<u8> = []
+            a_shooter_weapon_activated_start_secondary_action(this, n14_0, n15_11, n15_7, n1_80, n35_104, n36_420, n35_189, world, n35_464, n79_466, n35_482, n14_859, n136_906, n1_603, n35_582, n35_486, n14_730, n84_599, n100_729, n35_104_a_controller, e_21_10, arr_90_u32, arr_658_i32, arr_1215_u64, arr_1215_u32, arr_43924_u8, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::StopSecondaryAction" => {
+            let this = AShooterWeapon_Activated {  }
+            a_shooter_weapon_activated_stop_secondary_action(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::FireWeapon" => {
+            let this = AShooterWeapon_Activated { b_is_activated: f.bool(["this.bIsActivated"]), my_pawn: f.thing(["this.MyPawn"]), fx_delay: f.f32(["this.FXDelay"]), fx_delay_completed: f.bool(["this.FXDelayCompleted"]), timer_stasis_store_count: f.number(["this.TimerStasisStore#num"]).to_i32(), current_state: f.number(["this.CurrentState"]).to_u32(), b_allow_local_execution: f.bool(["this.bAllowLocalExecution"]), cached_shots_count: f.number(["this.CachedShots#num"]).to_i32(), cached_shots_room: f.number(["this.CachedShots#max"]).to_i32(), cached_shots_data: f.number(["this.CachedShots#data"]), instigator: f.thing(["this.Instigator"]), role: f.number(["this.Role"]).to_u8(), passive_durability_cost_interval: f.f32(["this.PassiveDurabilityCostInterval"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), muzzle_attach_point: f.number(["this.MuzzleAttachPoint"]) }
+            let n1_2 = AShooterCharacter {}
+            let n15_14 = AController {}
+            let n21_116 = FTimerManager {}
+            let n26_127 = FTimerData {}
+            let n26_123 = TSetElement_TPair_void_FTimerDataLink {}
+            let n15_37 = AShooterWeapon {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_15 = USkeletalMeshComponent {}
+            let n19_104 = USkeletalMesh {}
+            a_shooter_weapon_activated_fire_weapon(this, n1_2, n15_14, n21_116, n26_127, n26_123, n15_37, world, n1_15, n19_104, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::GetAimOffsets" => {
+            let this = AShooterWeapon_Activated {  }
+            let given = a_shooter_weapon_activated_get_aim_offsets(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_Activated::SelectFireAnim" => {
+            let this = AShooterWeapon_Activated { my_pawn: f.thing(["this.MyPawn"]) }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_weapon_activated_select_fire_anim(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterWeapon_Activated::PlayFireAnimation" => {
+            let this = AShooterWeapon_Activated { my_pawn: f.thing(["this.MyPawn"]), fire_anim_pawn3_p: f.thing(["this.FireAnim.Pawn3P"]), movement_fire_anim_pawn3_p: f.thing(["this.MovementFireAnim.Pawn3P"]), b_use_bp_on_weapon_anim_played_notify: f.bool(["this.bUseBPOnWeaponAnimPlayedNotify"]) }
+            let n1_0 = AShooterCharacter {}
+            let n13_1 = UCharacterMovementComponent {}
+            let n13_24 = USkeletalMeshComponent {}
+            let n1_10 = UAnimMontage {}
+            let n1_8 = UAnimMontage {}
+            a_shooter_weapon_activated_play_fire_animation(this, n1_0, n13_1, n13_24, n1_10, n1_8, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::ActivateWeapon" => {
+            let this = AShooterWeapon_Activated { b_is_activated: f.bool(["this.bIsActivated"]), fire_loop_ac: f.thing(["this.FireLoopAC"]), deactivate_anim_count: f.number(["this.DeactivateAnim#num"]).to_i32(), activate_anim_count: f.number(["this.ActivateAnim#num"]).to_i32(), n_last_activation_anim: f.number(["this.nLastActivationAnim"]).to_i32(), current_state: f.number(["this.CurrentState"]).to_u32(), b_activation_held: f.bool(["this.bActivationHeld"]), fx_delay_completed: f.bool(["this.FXDelayCompleted"]), role: f.number(["this.Role"]).to_u8(), b_wants_to_alt_fire: f.bool(["this.bWantsToAltFire"]), b_alt_fire_does_melee_attack: f.bool(["this.bAltFireDoesMeleeAttack"]), b_dont_actually_consume_item_ammo: f.bool(["this.bDontActuallyConsumeItemAmmo"]), b_bp_use_weapon_can_fire: f.bool(["this.bBPUseWeaponCanFire"]), b_bp_use_targeting_events: f.bool(["this.bBPUseTargetingEvents"]), b_is_equipped: f.bool(["this.bIsEquipped"]), instigator: f.thing(["this.Instigator"]), class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), pawn: f.thing(["this.Pawn"]), b_primary_fire_does_melee_attack: f.bool(["this.bPrimaryFireDoesMeleeAttack"]), b_wants_to_fire: f.bool(["this.bWantsToFire"]), b_pending_reload: f.bool(["this.bPendingReload"]), b_pending_equip: f.bool(["this.bPendingEquip"]), b_unequipping: f.bool(["this.bUnequipping"]), weapon_config_b_never_reload: f.bool(["this.WeaponConfig.bNeverReload"]), b_use_auto_reload: f.bool(["this.bUseAutoReload"]), auto_reload_timer: f.f32(["this.AutoReloadTimer"]), b_is_weapon_breaking: f.bool(["this.bIsWeaponBreaking"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), weapon_config_ammo_per_clip: f.number(["this.WeaponConfig.AmmoPerClip"]).to_i32(), b_allow_full_clip_reload: f.bool(["this.bAllowFullClipReload"]), current_ammo: f.number(["this.CurrentAmmo"]).to_i32(), weapon_config_b_dont_take_ammo_on_reload: f.bool(["this.WeaponConfig.bDontTakeAmmoOnReload"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), b_notified_out_of_ammo: f.bool(["this.bNotifiedOutOfAmmo"]), b_played_targeting_sound: f.bool(["this.bPlayedTargetingSound"]), b_use_ammo_on_firing: f.bool(["this.bUseAmmoOnFiring"]), b_use_ammo_server_only: f.bool(["this.bUseAmmoServerOnly"]), b_listen_to_applied_foreces: f.bool(["this.bListenToAppliedForeces"]), b_looping_simulate_weapon_fire: f.bool(["this.bLoopingSimulateWeaponFire"]), b_use_bp_can_melee_attack: f.bool(["this.bUseBPCanMeleeAttack"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), b_can_accessory_be_set_on: f.bool(["this.bCanAccessoryBeSetOn"]), b_consume_ammo_item_on_reload: f.bool(["this.bConsumeAmmoItemOnReload"]), b_wants_to_auto_reload: f.bool(["this.bWantsToAutoReload"]), b_has_played_reload: f.bool(["this.bHasPlayedReload"]), b_net_looped_simulating_weapon_fire: f.bool(["this.bNetLoopedSimulatingWeaponFire"]), b_allow_local_execution: f.bool(["this.bAllowLocalExecution"]), my_pawn: f.thing(["this.MyPawn"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]), b_instant_accuracy_reset: f.bool(["this.bInstantAccuracyReset"]), b_only_use_first_melee_anim_with_shield: f.bool(["this.bOnlyUseFirstMeleeAnimWithShield"]), b_force_show_crosshair_while_firing: f.bool(["this.bForceShowCrosshairWhileFiring"]), idle_ac: f.thing(["this.IdleAC"]), b_use_bp_on_weapon_anim_played_notify: f.bool(["this.bUseBPOnWeaponAnimPlayedNotify"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = f.number(["arg1"])
+            let n1_9 = AShooterCharacter {}
+            let n16_21 = AController {}
+            let n16_25 = USkeletalMeshComponent {}
+            let e_15_8 = UAnimMontage {}
+            let e_14_4 = UAnimMontage {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let arr_786_u64: Vec<u64> = []
+            let arr_457_u64: Vec<u64> = []
+            a_shooter_weapon_activated_activate_weapon(mut this, arg1, arg2, n1_9, n16_21, n16_25, e_15_8, e_14_4, world, arr_786_u64, arr_457_u64, mut f.heard)
+            f.put(["this.bOnlyUseFirstMeleeAnimWithShield"], if this.b_only_use_first_melee_anim_with_shield { "T" } else { "F" })
+            f.put(["this.bForceShowCrosshairWhileFiring"], if this.b_force_show_crosshair_while_firing { "T" } else { "F" })
+            f.put(["this.bIsFireActivelyHeld"], if this.b_is_fire_actively_held { "T" } else { "F" })
+            f.put(["this.bDontActuallyConsumeItemAmmo"], if this.b_dont_actually_consume_item_ammo { "T" } else { "F" })
+            f.put(["this.bBPUseWeaponCanFire"], if this.b_bp_use_weapon_can_fire { "T" } else { "F" })
+            f.put(["this.bBPUseTargetingEvents"], if this.b_bp_use_targeting_events { "T" } else { "F" })
+            f.put(["this.bIsEquipped"], if this.b_is_equipped { "T" } else { "F" })
+            f.put(["this.bWantsToFire"], if this.b_wants_to_fire { "T" } else { "F" })
+            f.put(["this.bWantsToAltFire"], if this.b_wants_to_alt_fire { "T" } else { "F" })
+            f.put(["this.bPendingReload"], if this.b_pending_reload { "T" } else { "F" })
+            f.put(["this.bPendingEquip"], if this.b_pending_equip { "T" } else { "F" })
+            f.put(["this.bUnequipping"], if this.b_unequipping { "T" } else { "F" })
+            f.put(["this.bNotifiedOutOfAmmo"], if this.b_notified_out_of_ammo { "T" } else { "F" })
+            f.put(["this.bPlayedTargetingSound"], if this.b_played_targeting_sound { "T" } else { "F" })
+            f.put(["this.bUseAmmoOnFiring"], if this.b_use_ammo_on_firing { "T" } else { "F" })
+            f.put(["this.bUseAmmoServerOnly"], if this.b_use_ammo_server_only { "T" } else { "F" })
+            f.put(["this.bListenToAppliedForeces"], if this.b_listen_to_applied_foreces { "T" } else { "F" })
+            f.put(["this.CurrentState"], "${this.current_state}")
+            f.put(["this.bIsAccessoryActive"], if this.b_is_accessory_active { "T" } else { "F" })
+            f.put(["this.bCanAccessoryBeSetOn"], if this.b_can_accessory_be_set_on { "T" } else { "F" })
+            f.put(["this.bConsumeAmmoItemOnReload"], if this.b_consume_ammo_item_on_reload { "T" } else { "F" })
+            f.put(["this.bUseAutoReload"], if this.b_use_auto_reload { "T" } else { "F" })
+            f.put(["this.bWantsToAutoReload"], if this.b_wants_to_auto_reload { "T" } else { "F" })
+            f.put(["this.bHasPlayedReload"], if this.b_has_played_reload { "T" } else { "F" })
+            f.put(["this.bNetLoopedSimulatingWeaponFire"], if this.b_net_looped_simulating_weapon_fire { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::ActivateWeapon_Internal" => {
+            let this = AShooterWeapon_Activated { deactivate_anim_count: f.number(["this.DeactivateAnim#num"]).to_i32(), activate_anim_count: f.number(["this.ActivateAnim#num"]).to_i32(), activate_anim_data: f.thing(["this.ActivateAnim#data"]), current_state: f.number(["this.CurrentState"]).to_u32(), b_activation_held: f.bool(["this.bActivationHeld"]), fx_delay_completed: f.bool(["this.FXDelayCompleted"]), role: f.number(["this.Role"]).to_u8(), b_wants_to_alt_fire: f.bool(["this.bWantsToAltFire"]), b_alt_fire_does_melee_attack: f.bool(["this.bAltFireDoesMeleeAttack"]), b_dont_actually_consume_item_ammo: f.bool(["this.bDontActuallyConsumeItemAmmo"]), b_bp_use_weapon_can_fire: f.bool(["this.bBPUseWeaponCanFire"]), b_bp_use_targeting_events: f.bool(["this.bBPUseTargetingEvents"]), b_is_equipped: f.bool(["this.bIsEquipped"]), instigator: f.thing(["this.Instigator"]), class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), pawn: f.thing(["this.Pawn"]), b_primary_fire_does_melee_attack: f.bool(["this.bPrimaryFireDoesMeleeAttack"]), b_wants_to_fire: f.bool(["this.bWantsToFire"]), b_pending_reload: f.bool(["this.bPendingReload"]), b_pending_equip: f.bool(["this.bPendingEquip"]), b_unequipping: f.bool(["this.bUnequipping"]), weapon_config_b_never_reload: f.bool(["this.WeaponConfig.bNeverReload"]), b_use_auto_reload: f.bool(["this.bUseAutoReload"]), auto_reload_timer: f.f32(["this.AutoReloadTimer"]), b_is_weapon_breaking: f.bool(["this.bIsWeaponBreaking"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), weapon_config_ammo_per_clip: f.number(["this.WeaponConfig.AmmoPerClip"]).to_i32(), b_allow_full_clip_reload: f.bool(["this.bAllowFullClipReload"]), current_ammo: f.number(["this.CurrentAmmo"]).to_i32(), weapon_config_b_dont_take_ammo_on_reload: f.bool(["this.WeaponConfig.bDontTakeAmmoOnReload"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), b_notified_out_of_ammo: f.bool(["this.bNotifiedOutOfAmmo"]), b_played_targeting_sound: f.bool(["this.bPlayedTargetingSound"]), b_use_ammo_on_firing: f.bool(["this.bUseAmmoOnFiring"]), b_use_ammo_server_only: f.bool(["this.bUseAmmoServerOnly"]), b_listen_to_applied_foreces: f.bool(["this.bListenToAppliedForeces"]), b_looping_simulate_weapon_fire: f.bool(["this.bLoopingSimulateWeaponFire"]), b_use_bp_can_melee_attack: f.bool(["this.bUseBPCanMeleeAttack"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), b_can_accessory_be_set_on: f.bool(["this.bCanAccessoryBeSetOn"]), b_consume_ammo_item_on_reload: f.bool(["this.bConsumeAmmoItemOnReload"]), b_wants_to_auto_reload: f.bool(["this.bWantsToAutoReload"]), b_has_played_reload: f.bool(["this.bHasPlayedReload"]), b_net_looped_simulating_weapon_fire: f.bool(["this.bNetLoopedSimulatingWeaponFire"]), b_allow_local_execution: f.bool(["this.bAllowLocalExecution"]), my_pawn: f.thing(["this.MyPawn"]), current_firing_spread: f.f32(["this.CurrentFiringSpread"]), b_instant_accuracy_reset: f.bool(["this.bInstantAccuracyReset"]), b_only_use_first_melee_anim_with_shield: f.bool(["this.bOnlyUseFirstMeleeAnimWithShield"]), b_force_show_crosshair_while_firing: f.bool(["this.bForceShowCrosshairWhileFiring"]), b_use_bp_on_weapon_anim_played_notify: f.bool(["this.bUseBPOnWeaponAnimPlayedNotify"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arr_467 = FWeaponAnim {}
+            let n1_8 = AShooterCharacter {}
+            let n16_20 = AController {}
+            let n16_24 = USkeletalMeshComponent {}
+            let e_15_7 = UAnimMontage {}
+            let e_14_3 = UAnimMontage {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let arr_823_u64: Vec<u64> = []
+            let arr_467_u64: Vec<u64> = []
+            a_shooter_weapon_activated_activate_weapon_internal(mut this, arg1, arr_467, n1_8, n16_20, n16_24, e_15_7, e_14_3, world, arr_823_u64, arr_467_u64, mut f.heard)
+            f.put(["this.bOnlyUseFirstMeleeAnimWithShield"], if this.b_only_use_first_melee_anim_with_shield { "T" } else { "F" })
+            f.put(["this.bForceShowCrosshairWhileFiring"], if this.b_force_show_crosshair_while_firing { "T" } else { "F" })
+            f.put(["this.bIsFireActivelyHeld"], if this.b_is_fire_actively_held { "T" } else { "F" })
+            f.put(["this.bDontActuallyConsumeItemAmmo"], if this.b_dont_actually_consume_item_ammo { "T" } else { "F" })
+            f.put(["this.bBPUseWeaponCanFire"], if this.b_bp_use_weapon_can_fire { "T" } else { "F" })
+            f.put(["this.bBPUseTargetingEvents"], if this.b_bp_use_targeting_events { "T" } else { "F" })
+            f.put(["this.bIsEquipped"], if this.b_is_equipped { "T" } else { "F" })
+            f.put(["this.bWantsToFire"], if this.b_wants_to_fire { "T" } else { "F" })
+            f.put(["this.bWantsToAltFire"], if this.b_wants_to_alt_fire { "T" } else { "F" })
+            f.put(["this.bPendingReload"], if this.b_pending_reload { "T" } else { "F" })
+            f.put(["this.bPendingEquip"], if this.b_pending_equip { "T" } else { "F" })
+            f.put(["this.bUnequipping"], if this.b_unequipping { "T" } else { "F" })
+            f.put(["this.bNotifiedOutOfAmmo"], if this.b_notified_out_of_ammo { "T" } else { "F" })
+            f.put(["this.bPlayedTargetingSound"], if this.b_played_targeting_sound { "T" } else { "F" })
+            f.put(["this.bUseAmmoOnFiring"], if this.b_use_ammo_on_firing { "T" } else { "F" })
+            f.put(["this.bUseAmmoServerOnly"], if this.b_use_ammo_server_only { "T" } else { "F" })
+            f.put(["this.bListenToAppliedForeces"], if this.b_listen_to_applied_foreces { "T" } else { "F" })
+            f.put(["this.CurrentState"], "${this.current_state}")
+            f.put(["this.bIsAccessoryActive"], if this.b_is_accessory_active { "T" } else { "F" })
+            f.put(["this.bCanAccessoryBeSetOn"], if this.b_can_accessory_be_set_on { "T" } else { "F" })
+            f.put(["this.bConsumeAmmoItemOnReload"], if this.b_consume_ammo_item_on_reload { "T" } else { "F" })
+            f.put(["this.bUseAutoReload"], if this.b_use_auto_reload { "T" } else { "F" })
+            f.put(["this.bWantsToAutoReload"], if this.b_wants_to_auto_reload { "T" } else { "F" })
+            f.put(["this.bHasPlayedReload"], if this.b_has_played_reload { "T" } else { "F" })
+            f.put(["this.bNetLoopedSimulatingWeaponFire"], if this.b_net_looped_simulating_weapon_fire { "T" } else { "F" })
+            f.put(["this.bClientLoopingSimulateWeaponFire"], if this.b_client_looping_simulate_weapon_fire { "T" } else { "F" })
+            f.put(["this.bLoopingSimulateWeaponFire"], if this.b_looping_simulate_weapon_fire { "T" } else { "F" })
+            f.put(["this.bFiredFirstBurstShot"], if this.b_fired_first_burst_shot { "T" } else { "F" })
+            f.put(["this.bUseBPCanMeleeAttack"], if this.b_use_bp_can_melee_attack { "T" } else { "F" })
+            f.put(["this.CurrentFiringSpread"], f.heard.f32(this.current_firing_spread))
+            f.put(["this.bAllowLocalExecution"], if this.b_allow_local_execution { "T" } else { "F" })
+            f.put(["this.FXDelayCompleted"], if this.fx_delay_completed { "T" } else { "F" })
+            f.put(["this.bActivationHeld"], if this.b_activation_held { "T" } else { "F" })
+            f.put(["this.nLastActivationAnim"], "${this.n_last_activation_anim}")
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::SelectActivationAnim" => {
+            let this = AShooterWeapon_Activated { deactivate_anim_count: f.number(["this.DeactivateAnim#num"]).to_i32(), activate_anim_count: f.number(["this.ActivateAnim#num"]).to_i32(), activate_anim_data: f.thing(["this.ActivateAnim#data"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = f.thing(["arg1"])
+            let arr_449 = FWeaponAnim {}
+            let given = a_shooter_weapon_activated_select_activation_anim(mut this, arg1, arg2, arr_449, mut f.heard)
+            f.put(["this.nLastActivationAnim"], "${this.n_last_activation_anim}")
+            f.give("${given}")
+        }
+        "AShooterWeapon_Activated::CancelActivation_Internal" => {
+            let this = AShooterWeapon_Activated { internal_index: f.number(["this.InternalIndex"]).to_i32(), my_pawn: f.thing(["this.MyPawn"]), n_last_activation_anim: f.number(["this.nLastActivationAnim"]).to_i32() }
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let n1_7 = USkeletalMeshComponent {}
+            let n1_6 = AShooterCharacter {}
+            let n22_31 = USkeletalMeshComponent {}
+            let arr_352_u64: Vec<u64> = []
+            a_shooter_weapon_activated_cancel_activation_internal(this, world, n1_7, n1_6, n22_31, arr_352_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::TickShootFX_Internal" => {
+            let this = AShooterWeapon_Activated { role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), tpv_muzzle_location_offset_z: f.f32(["this.TPVMuzzleLocationOffset.Z"]), tpv_muzzle_location_offset_y: f.f32(["this.TPVMuzzleLocationOffset.Y"]), tpv_muzzle_location_offset_x: f.f32(["this.TPVMuzzleLocationOffset.X"]), flame_hurt_max_distance: f.f32(["this.FlameHurtMaxDistance"]), target_location_x: f.f32(["this.TargetLocation.X"]), target_location_y: f.f32(["this.TargetLocation.Y"]), target_location_z: f.f32(["this.TargetLocation.Z"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), muzzle_attach_point: f.number(["this.MuzzleAttachPoint"]) }
+            let n1_1 = AShooterCharacter {}
+            let n13_2 = AController {}
+            let n1_16 = USkeletalMeshComponent {}
+            let n17_30 = USkeletalMesh {}
+            a_shooter_weapon_activated_tick_shoot_fx_internal(this, n1_1, n13_2, n1_16, n17_30, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::GetFirePosition" => {
+            let this = AShooterWeapon_Activated { fire_direction_x: f.f32(["this.FireDirection.X"]), fire_direction_y: f.f32(["this.FireDirection.Y"]), fire_direction_z: f.f32(["this.FireDirection.Z"]), instigator: f.thing(["this.Instigator"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let n1_3 = APawn {}
+            let n14_4 = AShooterPlayerController {}
+            let n16_5 = AShooterPlayerCameraManager {}
+            a_shooter_weapon_activated_get_fire_position(this, arg1, arg2, n1_3, n14_4, n16_5, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::BeamTrace" => {
+            let this = AShooterWeapon_Activated { my_pawn: f.thing(["this.MyPawn"]) }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_weapon_activated_beam_trace(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon_Activated::GetBeamTarget" => {
+            let this = AShooterWeapon_Activated {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_weapon_activated_get_beam_target(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}

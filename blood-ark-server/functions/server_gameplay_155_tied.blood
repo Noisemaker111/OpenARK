@@ -1,0 +1,354 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_155".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_155_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterPlayerController::ServerRequestShowLeaderboards_Implementation" => {
+            let this = AShooterPlayerController { primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), persistent_level: f.thing(["world.PersistentLevel"]), streaming_levels_count: f.number(["world.StreamingLevels#num"]).to_i32() }
+            let n15_8 = ULevelStreaming {}
+            let n26_9 = ULevelStreaming {}
+            let n15_2 = ULevel {}
+            let n22_4 = AActor {}
+            let n23_5 = AActor {}
+            let n29_12 = AActor {}
+            let n30_13 = AActor {}
+            a_shooter_player_controller_server_request_show_leaderboards_implementation(this, arg1, arg2, world, n15_8, n26_9, n15_2, n22_4, n23_5, n29_12, n30_13, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientShowLeaderboard_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg5 = f.number(["arg4"])
+            let arg5_obj = FLeaderboardRow {}
+            let cdo_u_object = ULeaderboard {}
+            let n10_2 = Wchar_t {}
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let ui_scene = UUI_Hub {}
+            a_shooter_player_controller_client_show_leaderboard_implementation(this, arg1, arg2, arg5, arg5_obj, cdo_u_object, n10_2, engine, ui_scene, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::RequestCreateNewPlayerWithArkData" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.number(["arg0"])
+            a_shooter_player_controller_request_create_new_player_with_ark_data(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::SendArKPayload" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = FARKTributeData { data_type: f.number(["arg1.DataType"]).to_u8(), data_class_name_count: f.number(["arg1.DataClassName#num"]).to_i32(), data_class_name_data: f.thing(["arg1.DataClassName#data"]), data_tag_name_count: f.number(["arg1.DataTagName#num"]).to_i32(), data_tag_name_data: f.thing(["arg1.DataTagName#data"]), name_count: f.number(["arg1.Name#num"]).to_i32(), name_data: f.thing(["arg1.Name#data"]), data_stats_count: f.number(["arg1.DataStats#num"]).to_i32(), data_bytes_data: f.thing(["arg1.DataBytes#data"]) }
+            let n25_17 = UPrimalPlayerData {}
+            a_shooter_player_controller_send_ar_k_payload(this, arg1, arg2, arg2_obj, n25_17, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::LoadLocalPlayerArkData" => {
+            let this = AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_2 = UPrimalLocalProfile {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n17_5 = AShooterGameMode {}
+            a_shooter_player_controller_load_local_player_ark_data(mut this, arg1, n1_2, world, n17_5, mut f.heard)
+            f.put(["this.nArkTributeLoadIndex"], "${this.n_ark_tribute_load_index}")
+            f.give("-")
+        }
+        "AShooterPlayerController::AsyncLoadInventory" => {
+            let this = AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]), n_ark_tribute_load_index: f.number(["this.nArkTributeLoadIndex"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = UPrimalLocalProfile {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let n17_3 = AShooterGameMode {}
+            a_shooter_player_controller_async_load_inventory(mut this, arg1, n1_0, world, n17_3, mut f.heard)
+            f.put(["this.nArkTributeLoadIndex"], "${this.n_ark_tribute_load_index}")
+            f.give("-")
+        }
+        "AShooterPlayerController::GetSubscribedAppIds" => {
+            let this = AShooterPlayerController {  }
+            let given = a_shooter_player_controller_get_subscribed_app_ids(this, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterPlayerController::ServerLoadUploadedDinos_Implementation" => {
+            let this = AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
+            let n1_2 = UPrimalLocalProfile {}
+            let n14_0 = AShooterGameMode {}
+            a_shooter_player_controller_server_load_uploaded_dinos_implementation(this, arg1, arg2, arg3, world, n1_2, n14_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUploadedDinosLoaded_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let ui_scene = UUI_Hub {}
+            a_shooter_player_controller_client_uploaded_dinos_loaded_implementation(this, engine, ui_scene, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestDownloadDino_Implementation" => {
+            let this = AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]), last_client_modified_ark_inventory_time: f.f64(["this.LastClientModifiedARKInventoryTime"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = UPrimalLocalProfile {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n15_5 = AShooterGameState {}
+            let n15_10 = AShooterGameMode {}
+            let arg1_obj = FARKTributeDino { dino_stats_11_data: f.thing(["arg0.DinoStats.11#data"]), dino_stats_10_data: f.thing(["arg0.DinoStats.10#data"]), dino_stats_9_data: f.thing(["arg0.DinoStats.9#data"]), dino_stats_8_data: f.thing(["arg0.DinoStats.8#data"]), dino_stats_7_data: f.thing(["arg0.DinoStats.7#data"]), dino_stats_6_data: f.thing(["arg0.DinoStats.6#data"]), dino_stats_5_data: f.thing(["arg0.DinoStats.5#data"]), dino_stats_4_data: f.thing(["arg0.DinoStats.4#data"]), dino_stats_3_data: f.thing(["arg0.DinoStats.3#data"]), dino_stats_2_data: f.thing(["arg0.DinoStats.2#data"]), dino_stats_1_data: f.thing(["arg0.DinoStats.1#data"]), dino_stats_0_data: f.thing(["arg0.DinoStats.0#data"]), dino_name_in_map_data: f.thing(["arg0.DinoNameInMap#data"]), dino_name_data: f.thing(["arg0.DinoName#data"]), dino_data_data: f.thing(["arg0.DinoData#data"]), dino_class_name_data: f.thing(["arg0.DinoClassName#data"]) }
+            a_shooter_player_controller_server_request_download_dino_implementation(this, arg1, n1_0, world, n15_5, n15_10, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientDownloadDinoRequestFinished_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let ui_scene = UUI_Hub {}
+            a_shooter_player_controller_client_download_dino_request_finished_implementation(this, engine, ui_scene, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::OnLoadArkTributePlayersDataFinished" => {
+            let this = AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]), player: f.thing(["this.Player"]), b_failed_to_downloaded_transferred_character: f.bool(["this.bFailedToDownloadedTransferredCharacter"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg3 = f.number(["arg2"])
+            let n2_0 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let n24_78 = AShooterGameState {}
+            let n1_4 = UPlayer {}
+            let arr_832_u32: Vec<u32> = []
+            a_shooter_player_controller_on_load_ark_tribute_players_data_finished(mut this, arg1, arg3, n2_0, world, n24_78, n1_4, arr_832_u32, mut f.heard)
+            f.put(["this.bFailedToDownloadedTransferredCharacter"], if this.b_failed_to_downloaded_transferred_character { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::AttemptTransferRedownload" => {
+            let this = AShooterPlayerController { b_failed_to_downloaded_transferred_character: f.bool(["this.bFailedToDownloadedTransferredCharacter"]), primal_local_profile: f.thing(["this.PrimalLocalProfile"]) }
+            let n1_1 = UPrimalLocalProfile {}
+            let n13_2 = AShooterPlayerController {}
+            let n15_3 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n23_16 = AShooterGameState {}
+            let n23_18 = AShooterGameMode {}
+            a_shooter_player_controller_attempt_transfer_redownload(this, n1_1, n13_2, n15_3, world, n23_16, n23_18, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerLoadUploadedCharacters_Implementation" => {
+            let this = AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]), current_character_transfer_state: f.number(["this.CurrentCharacterTransferState"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let world = UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_1 = UPrimalLocalProfile {}
+            let n25_11 = AShooterPlayerController {}
+            let n34_12 = UPrimalLocalProfile {}
+            let n14_0 = AShooterGameState {}
+            let n14_16 = AShooterGameMode {}
+            a_shooter_player_controller_server_load_uploaded_characters_implementation(mut this, world, n1_1, n25_11, n34_12, n14_0, n14_16, mut f.heard)
+            f.put(["this.CurrentCharacterTransferState"], "${this.current_character_transfer_state}")
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientOnStartDownloadTransferredPlayerCharacter_Implementation" => {
+            let this = AShooterPlayerController { steam_inventory_status_ui_template_class: f.thing(["this.SteamInventoryStatusUITemplate.Class"]), player: f.thing(["this.Player"]) }
+            let world = UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]) }
+            let n1_2 = UPlayer {}
+            let obj_0 = UUserWidget {}
+            let n19_6 = UWidgetBlueprintGeneratedClass {}
+            let n23_7 = UWidgetTree {}
+            let obj_0_uui_steam_inventory_status_popup = UUI_SteamInventoryStatusPopup {}
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let n27_40 = UPanelWidget {}
+            let heap10 = FTextHistory_Base {}
+            let n47_35 = SharedPointerInternals_FReferenceControllerState {}
+            a_shooter_player_controller_client_on_start_download_transferred_player_character_implementation(this, world, n1_2, obj_0, n19_6, n23_7, obj_0_uui_steam_inventory_status_popup, engine, n27_40, heap10, n47_35, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientOnEndDownloadTransferredPlayerCharacter_Implementation" => {
+            let this = AShooterPlayerController { current_character_transfer_state: f.number(["this.CurrentCharacterTransferState"]).to_u32(), my_hud: f.thing(["this.MyHUD"]), b_draw_black_background: f.bool(["this.bDrawBlackBackground"]), b_next_show_character_creation_ui_download: f.bool(["this.bNextShowCharacterCreationUIDownload"]), player: f.number(["this.Player"]), start_spot_object_index: f.number(["this.StartSpot.ObjectIndex"]).to_i32(), start_spot_object_serial_number: f.number(["this.StartSpot.ObjectSerialNumber"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = f.number(["arg1"])
+            let ui_scene = UDataListEntryButton_HostSession {}
+            let engine = UEngine { world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32() }
+            let n17_65 = SharedPointerInternals_FReferenceControllerState {}
+            let n17_69 = SharedPointerInternals_FReferenceControllerState {}
+            let n17_73 = SharedPointerInternals_FReferenceControllerState {}
+            let n17_77 = SharedPointerInternals_FReferenceControllerState {}
+            let n17_81 = SharedPointerInternals_FReferenceControllerState {}
+            let n17_85 = SharedPointerInternals_FReferenceControllerState {}
+            let n17_89 = SharedPointerInternals_FReferenceControllerState {}
+            let n17_93 = SharedPointerInternals_FReferenceControllerState {}
+            let n17_97 = SharedPointerInternals_FReferenceControllerState {}
+            let n17_101 = SharedPointerInternals_FReferenceControllerState {}
+            let n17_106 = SharedPointerInternals_FReferenceControllerState {}
+            let n17_108 = SharedPointerInternals_FReferenceControllerState {}
+            let ui_scene_u_primal_ui = UPrimalUI {}
+            let n17_112 = SharedPointerInternals_FReferenceControllerState {}
+            let n17_114 = SharedPointerInternals_FReferenceControllerState {}
+            a_shooter_player_controller_client_on_end_download_transferred_player_character_implementation(mut this, arg1, arg2, ui_scene, engine, n17_65, n17_69, n17_73, n17_77, n17_81, n17_85, n17_89, n17_93, n17_97, n17_101, n17_106, n17_108, ui_scene_u_primal_ui, n17_112, n17_114, mut f.heard)
+            f.put(["this.CurrentCharacterTransferState"], "${this.current_character_transfer_state}")
+            f.put(["this.bNextShowCharacterCreationUIDownload"], if this.b_next_show_character_creation_ui_download { "T" } else { "F" })
+            f.put(["this.bDrawBlackBackground"], if this.b_draw_black_background { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::DownloadTransferredPlayerCharacter" => {
+            let this = AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let world = UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_1 = UPrimalLocalProfile {}
+            let n26_6 = AShooterPlayerController {}
+            let n34_7 = UPrimalLocalProfile {}
+            let n15_0 = AShooterGameState {}
+            let n15_16 = AShooterGameMode {}
+            a_shooter_player_controller_download_transferred_player_character(this, world, n1_1, n26_6, n34_7, n15_0, n15_16, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerCheckIsValidPlayerToDownload_Implementation" => {
+            let this = AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_0 = AShooterGameState {}
+            let n1_2 = UPrimalLocalProfile {}
+            let n14_6 = AShooterGameMode {}
+            let arg1_obj = FArkTributePlayerData { player_data_bytes_count: f.number(["arg0.PlayerDataBytes#num"]).to_i32(), player_data_bytes_data: f.thing(["arg0.PlayerDataBytes#data"]), player_name_count: f.number(["arg0.PlayerName#num"]).to_i32(), player_name_data: f.thing(["arg0.PlayerName#data"]), player_stats_0_count: f.number(["arg0.PlayerStats.0#num"]).to_i32(), player_stats_0_data: f.thing(["arg0.PlayerStats.0#data"]), player_stats_1_count: f.number(["arg0.PlayerStats.1#num"]).to_i32(), player_stats_1_data: f.thing(["arg0.PlayerStats.1#data"]), player_stats_2_count: f.number(["arg0.PlayerStats.2#num"]).to_i32(), player_stats_2_data: f.thing(["arg0.PlayerStats.2#data"]), player_stats_3_count: f.number(["arg0.PlayerStats.3#num"]).to_i32(), player_stats_3_data: f.thing(["arg0.PlayerStats.3#data"]), player_stats_4_count: f.number(["arg0.PlayerStats.4#num"]).to_i32(), player_stats_4_data: f.thing(["arg0.PlayerStats.4#data"]), player_stats_5_count: f.number(["arg0.PlayerStats.5#num"]).to_i32(), player_stats_5_data: f.thing(["arg0.PlayerStats.5#data"]), player_stats_6_count: f.number(["arg0.PlayerStats.6#num"]).to_i32(), player_stats_6_data: f.thing(["arg0.PlayerStats.6#data"]), player_stats_7_count: f.number(["arg0.PlayerStats.7#num"]).to_i32(), player_stats_7_data: f.thing(["arg0.PlayerStats.7#data"]), player_stats_8_count: f.number(["arg0.PlayerStats.8#num"]).to_i32(), player_stats_8_data: f.thing(["arg0.PlayerStats.8#data"]), player_stats_9_count: f.number(["arg0.PlayerStats.9#num"]).to_i32(), player_stats_9_data: f.thing(["arg0.PlayerStats.9#data"]), player_stats_10_count: f.number(["arg0.PlayerStats.10#num"]).to_i32(), player_stats_10_data: f.thing(["arg0.PlayerStats.10#data"]), player_stats_11_count: f.number(["arg0.PlayerStats.11#num"]).to_i32(), player_stats_11_data: f.thing(["arg0.PlayerStats.11#data"]), uploading_server_map_name_count: f.number(["arg0.UploadingServerMapName#num"]).to_i32(), uploading_server_map_name_data: f.thing(["arg0.UploadingServerMapName#data"]), uploading_server_name_count: f.number(["arg0.UploadingServerName#num"]).to_i32(), uploading_server_name_data: f.thing(["arg0.UploadingServerName#data"]) }
+            a_shooter_player_controller_server_check_is_valid_player_to_download_implementation(this, arg1, world, n14_0, n1_2, n14_6, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestDownloadPlayerCharacter_Implementation" => {
+            let this = AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]), current_character_transfer_state: f.number(["this.CurrentCharacterTransferState"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_1 = AShooterGameState {}
+            let n1_3 = UPrimalLocalProfile {}
+            let n14_7 = AShooterGameMode {}
+            let arg1_obj = FArkTributePlayerData { uploading_server_name_data: f.thing(["arg0.UploadingServerName#data"]), uploading_server_map_name_data: f.thing(["arg0.UploadingServerMapName#data"]) }
+            a_shooter_player_controller_server_request_download_player_character_implementation(mut this, arg1, world, n14_1, n1_3, n14_7, arg1_obj, mut f.heard)
+            f.put(["this.CurrentCharacterTransferState"], "${this.current_character_transfer_state}")
+            f.give("-")
+        }
+        "AShooterPlayerController::OnFirstSaveAfterCharacterDownloadFinished" => {
+            let this = AShooterPlayerController { n_ark_tribute_load_index: f.number(["this.nArkTributeLoadIndex"]).to_i32(), primal_local_profile: f.thing(["this.PrimalLocalProfile"]), last_download_player_data_bytes_room: f.number(["this.LastDownloadPlayerDataBytes#max"]).to_i32(), last_download_player_data_bytes_data: f.number(["this.LastDownloadPlayerDataBytes#data"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), player: f.thing(["this.Player"]), last_download_player_data_bytes_count: f.number(["this.LastDownloadPlayerDataBytes#num"]).to_i32(), last_download_cached_tribe_id: f.number(["this.LastDownloadCachedTribeID"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n29_11 = AShooterGameMode {}
+            let heap8 = FTextHistory_Base {}
+            let n35_15 = SharedPointerInternals_FReferenceControllerState {}
+            a_shooter_player_controller_on_first_save_after_character_download_finished(mut this, arg1, world, n29_11, heap8, n35_15, mut f.heard)
+            f.put(["this.nArkTributeLoadIndex"], "${this.n_ark_tribute_load_index}")
+            f.put(["this.LastDownloadPlayerDataBytes#data"], f.heard.thing(this.last_download_player_data_bytes_data))
+            f.put(["this.LastDownloadPlayerDataBytes#num"], "${this.last_download_player_data_bytes_count}")
+            f.put(["this.LastDownloadPlayerDataBytes#max"], "${this.last_download_player_data_bytes_room}")
+            f.give("-")
+        }
+        "AShooterPlayerController::LinkedPlayerIDString" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]), hidden_actors_count: f.number(["this.HiddenActors#num"]).to_i32(), last_converted_player_id: f.number(["this.LastConvertedPlayerID"]), hidden_actors_room: f.number(["this.HiddenActors#max"]).to_i32(), last_converted_player_id_string_data: f.number(["this.LastConvertedPlayerIDString#data"]), last_converted_player_id_string_count: f.number(["this.LastConvertedPlayerIDString#num"]).to_i32(), last_converted_player_id_string_room: f.number(["this.LastConvertedPlayerIDString#max"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_player_controller_linked_player_id_string(mut this, arg1, mut f.heard)
+            f.put(["this.LastConvertedPlayerID"], "${this.last_converted_player_id}")
+            f.put(["this.LastConvertedPlayerIDString#data"], f.heard.thing(this.last_converted_player_id_string_data))
+            f.put(["this.LastConvertedPlayerIDString#num"], "${this.last_converted_player_id_string_count}")
+            f.put(["this.LastConvertedPlayerIDString#max"], "${this.last_converted_player_id_string_room}")
+            f.give("${given}")
+        }
+        "AShooterPlayerController::ServerSetSubscribedApp_Implementation" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let n1_0 = AShooterPlayerState {}
+            a_shooter_player_controller_server_set_subscribed_app_implementation(mut this, arg1, arg2, n1_0, mut f.heard)
+            f.put(["this.bPreventDefaultCharacterItems"], if this.b_prevent_default_character_items { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerAddItemToSteamInventory" => {
+            let this = AShooterPlayerController { role: f.number(["this.Role"]).to_u8(), online_sub: f.thing(["this.OnlineSub"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_1 = AShooterGameMode {}
+            a_shooter_player_controller_server_add_item_to_steam_inventory(this, arg1, world, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientRemoveItemFromSteamInventory_Implementation" => {
+            let this = AShooterPlayerController { online_sub: f.thing(["this.OnlineSub"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n14_0 = AShooterGameState {}
+            a_shooter_player_controller_client_remove_item_from_steam_inventory_implementation(this, world, n14_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRemoveSteamItemSucceeded_Implementation" => {
+            let this = AShooterPlayerController { online_sub: f.thing(["this.OnlineSub"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_0 = AShooterGameMode {}
+            a_shooter_player_controller_server_remove_steam_item_succeeded_implementation(this, world, n14_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::OnConsumeItemFinished" => {
+            let this = AShooterPlayerController { online_sub: f.thing(["this.OnlineSub"]), player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n14_0 = AShooterGameState {}
+            a_shooter_player_controller_on_consume_item_finished(this, world, n14_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::RemoveItemSucceeded" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_remove_item_succeeded(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::OnAddItemFinished" => {
+            let this = AShooterPlayerController { online_sub: f.thing(["this.OnlineSub"]), player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_0 = AShooterGameMode {}
+            let n1_3 = AShooterPlayerState {}
+            a_shooter_player_controller_on_add_item_finished(this, world, n14_0, n1_3, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRefreshSteamInventoryForRemove" => {
+            let this = AShooterPlayerController { role: f.number(["this.Role"]).to_u8(), online_sub: f.thing(["this.OnlineSub"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_1 = AShooterGameMode {}
+            a_shooter_player_controller_server_refresh_steam_inventory_for_remove(this, world, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRefreshSteamInventoryToCheckConsume" => {
+            let this = AShooterPlayerController { role: f.number(["this.Role"]).to_u8(), online_sub: f.thing(["this.OnlineSub"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_1 = AShooterGameMode {}
+            a_shooter_player_controller_server_refresh_steam_inventory_to_check_consume(this, world, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRefreshSteamInventory_Implementation" => {
+            let this = AShooterPlayerController { online_sub: f.thing(["this.OnlineSub"]), last_steam_inventory_refresh_time: f.f64(["this.LastSteamInventoryRefreshTime"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n14_0 = AShooterGameMode {}
+            a_shooter_player_controller_server_refresh_steam_inventory_implementation(mut this, world, n14_0, mut f.heard)
+            f.put(["this.LastSteamInventoryRefreshTime"], f.heard.f64(this.last_steam_inventory_refresh_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnServerRefreshSteamInventoryFinished" => {
+            let this = AShooterPlayerController { online_sub: f.thing(["this.OnlineSub"]), player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_0 = AShooterGameMode {}
+            a_shooter_player_controller_on_server_refresh_steam_inventory_finished(this, world, n14_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::OnRefreshSteamInventoryToCheckConsumeFinished" => {
+            let this = AShooterPlayerController { online_sub: f.thing(["this.OnlineSub"]), player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_0 = AShooterGameMode {}
+            a_shooter_player_controller_on_refresh_steam_inventory_to_check_consume_finished(this, world, n14_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientRefreshSteamInventoryFinished_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let n1_0 = AShooterHUD {}
+            a_shooter_player_controller_client_refresh_steam_inventory_finished_implementation(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::RefreshSteamInventory" => {
+            let this = AShooterPlayerController { n_ark_tribute_load_index: f.number(["this.nArkTributeLoadIndex"]).to_i32(), primal_local_profile: f.thing(["this.PrimalLocalProfile"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_0 = AShooterGameState {}
+            let n1_4 = UPrimalLocalProfile {}
+            let n14_7 = AShooterGameMode {}
+            a_shooter_player_controller_refresh_steam_inventory(mut this, arg1, world, n14_0, n1_4, n14_7, mut f.heard)
+            f.put(["this.nArkTributeLoadIndex"], "${this.n_ark_tribute_load_index}")
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

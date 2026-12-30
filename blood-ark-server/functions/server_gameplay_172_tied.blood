@@ -1,0 +1,295 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_172".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_172_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterWeapon::ClientSimulateWeaponFire_Implementation" => {
+            let this = AShooterWeapon { role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), b_looping_simulate_weapon_fire: f.bool(["this.bLoopingSimulateWeaponFire"]), b_use_bp_can_melee_attack: f.bool(["this.bUseBPCanMeleeAttack"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), b_can_accessory_be_set_on: f.bool(["this.bCanAccessoryBeSetOn"]), b_consume_ammo_item_on_reload: f.bool(["this.bConsumeAmmoItemOnReload"]), b_use_auto_reload: f.bool(["this.bUseAutoReload"]), b_wants_to_auto_reload: f.bool(["this.bWantsToAutoReload"]), b_has_played_reload: f.bool(["this.bHasPlayedReload"]), b_net_looped_simulating_weapon_fire: f.bool(["this.bNetLoopedSimulatingWeaponFire"]), b_use_targeting_fire_anim: f.bool(["this.bUseTargetingFireAnim"]), fire_anim_pawn3_p: f.thing(["this.FireAnim.Pawn3P"]), targeting_fire_anim_pawn3_p: f.thing(["this.TargetingFireAnim.Pawn3P"]), b_use_bp_on_weapon_anim_played_notify: f.bool(["this.bUseBPOnWeaponAnimPlayedNotify"]) }
+            let n1_1 = AShooterCharacter {}
+            let n13_2 = AController {}
+            let n13_57 = AShooterWeapon {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n13_125 = USkeletalMeshComponent {}
+            let n1_120 = UAnimMontage {}
+            let n1_121 = UAnimMontage {}
+            a_shooter_weapon_client_simulate_weapon_fire_implementation(mut this, n1_1, n13_2, n13_57, world, n13_125, n1_120, n1_121, mut f.heard)
+            f.put(["this.bIsAccessoryActive"], if this.b_is_accessory_active { "T" } else { "F" })
+            f.put(["this.bCanAccessoryBeSetOn"], if this.b_can_accessory_be_set_on { "T" } else { "F" })
+            f.put(["this.bConsumeAmmoItemOnReload"], if this.b_consume_ammo_item_on_reload { "T" } else { "F" })
+            f.put(["this.bUseAutoReload"], if this.b_use_auto_reload { "T" } else { "F" })
+            f.put(["this.bWantsToAutoReload"], if this.b_wants_to_auto_reload { "T" } else { "F" })
+            f.put(["this.bHasPlayedReload"], if this.b_has_played_reload { "T" } else { "F" })
+            f.put(["this.bNetLoopedSimulatingWeaponFire"], if this.b_net_looped_simulating_weapon_fire { "T" } else { "F" })
+            f.put(["this.bClientLoopingSimulateWeaponFire"], if this.b_client_looping_simulate_weapon_fire { "T" } else { "F" })
+            f.put(["this.bLoopingSimulateWeaponFire"], if this.b_looping_simulate_weapon_fire { "T" } else { "F" })
+            f.put(["this.bFiredFirstBurstShot"], if this.b_fired_first_burst_shot { "T" } else { "F" })
+            f.put(["this.bUseBPCanMeleeAttack"], if this.b_use_bp_can_melee_attack { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon::PlayWeaponSound" => {
+            let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = AShooterCharacter {}
+            let given = a_shooter_weapon_play_weapon_sound(this, arg1, n1_0, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterWeapon::StopCameraAnimationFPV" => {
+            let this = AShooterWeapon { b_playing_camera_anim_fpv: f.bool(["this.bPlayingCameraAnimFPV"]), animated_camera: f.thing(["this.AnimatedCamera"]), b_allow_submerged_firing: f.bool(["this.bAllowSubmergedFiring"]), b_is_in_melee_swing: f.bool(["this.bIsInMeleeSwing"]), b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]), b_is_weapon_breaking: f.bool(["this.bIsWeaponBreaking"]), b_hide_fpv_mesh: f.bool(["this.bHideFPVMesh"]), b_force_targeting: f.bool(["this.bForceTargeting"]), b_can_alt_fire: f.bool(["this.bCanAltFire"]), b_alt_fire_does_melee_attack: f.bool(["this.bAltFireDoesMeleeAttack"]), b_alt_fire_does_not_stop_fire: f.bool(["this.bAltFireDoesNotStopFire"]), b_hide_damage_source_from_logs: f.bool(["this.bHideDamageSourceFromLogs"]), b_use_targeting_fire_anim: f.bool(["this.bUseTargetingFireAnim"]), b_use_targeting_reload_anim: f.bool(["this.bUseTargetingReloadAnim"]), b_use_partial_reload_anim: f.bool(["this.bUsePartialReloadAnim"]), b_use_equip_no_ammo_clip_anim: f.bool(["this.bUseEquipNoAmmoClipAnim"]), b_use_unequip_no_ammo_clip_anim: f.bool(["this.bUseUnequipNoAmmoClipAnim"]), b_use_melee_no_ammo_clip_anim: f.bool(["this.bUseMeleeNoAmmoClipAnim"]), b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]), b_looped_muzzle_fx: f.bool(["this.bLoopedMuzzleFX"]), b_melee_hit_use_muzzle_fx: f.bool(["this.bMeleeHitUseMuzzleFX"]), b_use_post_update_tick_for_fpv_particles: f.bool(["this.bUsePostUpdateTickForFPVParticles"]), b_fpv_move_offscreen_when_turning: f.bool(["this.bFPVMoveOffscreenWhenTurning"]), b_reload_anim_force_tick_pose_on_server: f.bool(["this.bReloadAnimForceTickPoseOnServer"]), b_looped_fire_sound: f.bool(["this.bLoopedFireSound"]), b_allow_targeting_while_reloading: f.bool(["this.bAllowTargetingWhileReloading"]), b_melee_hit_colorizes_structures: f.bool(["this.bMeleeHitColorizesStructures"]), b_looped_fire_anim: f.bool(["this.bLoopedFireAnim"]), b_playing_fire_anim: f.bool(["this.bPlayingFireAnim"]), b_fpv_was_turning: f.bool(["this.bFPVWasTurning"]), b_auto_refire: f.bool(["this.bAutoRefire"]), b_consume_ammo_on_use_ammo: f.bool(["this.bConsumeAmmoOnUseAmmo"]), b_target_un_target_with_click: f.bool(["this.bTargetUnTargetWithClick"]), my_pawn: f.thing(["this.MyPawn"]), targeting_tooltip_check_range: f.f32(["this.TargetingTooltipCheckRange"]), b_use_dino_range_for_tooltip: f.bool(["this.bUseDinoRangeForTooltip"]), secondary_clip_icon_u: f.f32(["this.SecondaryClipIcon.U"]), targeting_info_tool_tip_widget_class: f.number(["this.TargetingInfoToolTipWidget.Class"]), targeting_fire_anim_pawn3_p: f.number(["this.TargetingFireAnim.Pawn3P"]), melee_no_ammo_clip_anim_pawn1_p: f.number(["this.MeleeNoAmmoClipAnim.Pawn1P"]), melee_anim_pawn3_p: f.number(["this.MeleeAnim.Pawn3P"]), associated_item_net_info_steam_user_item_id_count: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#num"]).to_i32(), associated_item_net_info_steam_user_item_id_room: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#max"]).to_i32(), fire_anim_pawn3_p: f.number(["this.FireAnim.Pawn3P"]), unequip_no_ammo_clip_anim_pawn3_p: f.number(["this.UnequipNoAmmoClipAnim.Pawn3P"]), associated_item_net_info_item_custom_class_class: f.number(["this.AssociatedItemNetInfo.ItemCustomClass.Class"]), weapon_mesh3_p_fire_anim: f.number(["this.WeaponMesh3PFireAnim"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_32 = AShooterCharacter {}
+            let n13_33 = AShooterPlayerController {}
+            let n17_35 = APlayerController {}
+            let n14_34 = AShooterPlayerCameraManager {}
+            let n1_473 = ACameraActor {}
+            let n13_476 = USkeletalMeshComponent {}
+            let n26_478 = USkeletalMesh {}
+            let n26_557 = AActor {}
+            let n26_717 = UWorld {}
+            let world = UWorld { components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.NumFreeIndices"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_room: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#max"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_count: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#num"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#data"]), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_max_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.MaxBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.NumBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_size: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.HashSize"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_hash_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_inline_data_0: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.InlineData.0"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_first_free_index: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.FirstFreeIndex"]).to_i32(), time_seconds: f.f64(["world.TimeSeconds"]), world_type: f.number(["world.WorldType"]).to_u8(), loaded_at_time_seconds: f.f64(["world.LoadedAtTimeSeconds"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n23_514 = FSetElementId {}
+            let n26_575 = FGraphEvent {}
+            let n26_567 = UAnimInstance {}
+            let arr_9730_u32: Vec<u32> = []
+            let arr_11197_u32: Vec<u32> = []
+            a_shooter_weapon_stop_camera_animation_fpv(mut this, arg1, n1_32, n13_33, n17_35, n14_34, n1_473, n13_476, n26_478, n26_557, n26_717, world, n23_514, n26_575, n26_567, arr_9730_u32, arr_11197_u32, mut f.heard)
+            f.put(["this.AnimatedCamera"], f.heard.thing(this.animated_camera))
+            f.put(["this.bAllowSubmergedFiring"], if this.b_allow_submerged_firing { "T" } else { "F" })
+            f.put(["this.bIsInMeleeSwing"], if this.b_is_in_melee_swing { "T" } else { "F" })
+            f.put(["this.bDoMeleeSwing"], if this.b_do_melee_swing { "T" } else { "F" })
+            f.put(["this.bPlayingCameraAnimFPV"], if this.b_playing_camera_anim_fpv { "T" } else { "F" })
+            f.put(["this.bIsWeaponBreaking"], if this.b_is_weapon_breaking { "T" } else { "F" })
+            f.put(["this.bHideFPVMesh"], if this.b_hide_fpv_mesh { "T" } else { "F" })
+            f.put(["this.bForceTargeting"], if this.b_force_targeting { "T" } else { "F" })
+            f.put(["this.bCanAltFire"], if this.b_can_alt_fire { "T" } else { "F" })
+            f.put(["this.bAltFireDoesMeleeAttack"], if this.b_alt_fire_does_melee_attack { "T" } else { "F" })
+            f.put(["this.bAltFireDoesNotStopFire"], if this.b_alt_fire_does_not_stop_fire { "T" } else { "F" })
+            f.put(["this.bHideDamageSourceFromLogs"], if this.b_hide_damage_source_from_logs { "T" } else { "F" })
+            f.put(["this.bUseTargetingFireAnim"], if this.b_use_targeting_fire_anim { "T" } else { "F" })
+            f.put(["this.bUseTargetingReloadAnim"], if this.b_use_targeting_reload_anim { "T" } else { "F" })
+            f.put(["this.bUsePartialReloadAnim"], if this.b_use_partial_reload_anim { "T" } else { "F" })
+            f.put(["this.bUseEquipNoAmmoClipAnim"], if this.b_use_equip_no_ammo_clip_anim { "T" } else { "F" })
+            f.put(["this.bUseUnequipNoAmmoClipAnim"], if this.b_use_unequip_no_ammo_clip_anim { "T" } else { "F" })
+            f.put(["this.bUseMeleeNoAmmoClipAnim"], if this.b_use_melee_no_ammo_clip_anim { "T" } else { "F" })
+            f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
+            f.put(["this.bLoopedMuzzleFX"], if this.b_looped_muzzle_fx { "T" } else { "F" })
+            f.put(["this.bMeleeHitUseMuzzleFX"], if this.b_melee_hit_use_muzzle_fx { "T" } else { "F" })
+            f.put(["this.bUsePostUpdateTickForFPVParticles"], if this.b_use_post_update_tick_for_fpv_particles { "T" } else { "F" })
+            f.put(["this.bFPVMoveOffscreenWhenTurning"], if this.b_fpv_move_offscreen_when_turning { "T" } else { "F" })
+            f.put(["this.bReloadAnimForceTickPoseOnServer"], if this.b_reload_anim_force_tick_pose_on_server { "T" } else { "F" })
+            f.put(["this.bLoopedFireSound"], if this.b_looped_fire_sound { "T" } else { "F" })
+            f.put(["this.bAllowTargetingWhileReloading"], if this.b_allow_targeting_while_reloading { "T" } else { "F" })
+            f.put(["this.bMeleeHitColorizesStructures"], if this.b_melee_hit_colorizes_structures { "T" } else { "F" })
+            f.put(["this.bLoopedFireAnim"], if this.b_looped_fire_anim { "T" } else { "F" })
+            f.put(["this.bPlayingFireAnim"], if this.b_playing_fire_anim { "T" } else { "F" })
+            f.put(["this.bFPVWasTurning"], if this.b_fpv_was_turning { "T" } else { "F" })
+            f.put(["this.bAutoRefire"], if this.b_auto_refire { "T" } else { "F" })
+            f.put(["this.bConsumeAmmoOnUseAmmo"], if this.b_consume_ammo_on_use_ammo { "T" } else { "F" })
+            f.put(["this.bTargetUnTargetWithClick"], if this.b_target_un_target_with_click { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon::PlayWeaponAnimation" => {
+            let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]), b_use_bp_on_weapon_anim_played_notify: f.bool(["this.bUseBPOnWeaponAnimPlayedNotify"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg1_obj = FWeaponAnim { pawn3_p: f.thing(["arg0*.Pawn3P"]) }
+            let n1_0 = AShooterCharacter {}
+            let n14_18 = USkeletalMeshComponent {}
+            let n2_13 = UAnimMontage {}
+            let arg6 = (if f.bool(["arg5"]) { 1u64 } else { 0u64 })
+            let arg7 = (if f.bool(["arg6"]) { 1u64 } else { 0u64 })
+            let given = a_shooter_weapon_play_weapon_animation(this, arg1, arg2, arg3, arg1_obj, n1_0, n14_18, n2_13, arg6, arg7, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "AShooterWeapon::StopWeaponAnimation" => {
+            let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg1_obj = FWeaponAnim { pawn1_p: f.thing(["arg0*.Pawn1P"]), pawn3_p: f.thing(["arg0*.Pawn3P"]) }
+            let n1_2 = USkeletalMeshComponent {}
+            let n1_0 = AShooterCharacter {}
+            let n15_27 = USkeletalMeshComponent {}
+            a_shooter_weapon_stop_weapon_animation(this, arg1, arg2, arg3, arg1_obj, n1_2, n1_0, n15_27, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::ClientPlayShieldHitAnim_Implementation" => {
+            let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]), shield_hit_anim_pawn3_p: f.thing(["this.ShieldHitAnim.Pawn3P"]), b_use_bp_on_weapon_anim_played_notify: f.bool(["this.bUseBPOnWeaponAnimPlayedNotify"]) }
+            let n1_0 = AShooterCharacter {}
+            let n14_16 = USkeletalMeshComponent {}
+            let n1_13 = UAnimMontage {}
+            a_shooter_weapon_client_play_shield_hit_anim_implementation(this, n1_0, n14_16, n1_13, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::GetAdjustedAim" => {
+            let this = AShooterWeapon { instigator: f.thing(["this.Instigator"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = APawn {}
+            let n13_1 = AShooterPlayerController {}
+            let n15_2 = AShooterPlayerCameraManager {}
+            let given = a_shooter_weapon_get_adjusted_aim(this, arg1, arg2, n1_0, n13_1, n15_2, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterWeapon::GetCameraDamageStartLocation" => {
+            let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]), instigator: f.thing(["this.Instigator"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = AShooterCharacter {}
+            let n14_22 = AShooterWeapon {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_77 = APawn {}
+            let n20_79 = USceneComponent {}
+            let given = a_shooter_weapon_get_camera_damage_start_location(this, arg1, n1_0, n14_22, world, n1_77, n20_79, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterWeapon::GetShootingCameraLocation" => {
+            let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]), passive_durability_cost_interval: f.f32(["this.PassiveDurabilityCostInterval"]), instigator: f.thing(["this.Instigator"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = AShooterCharacter {}
+            let n13_21 = AShooterWeapon {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_74 = APawn {}
+            let n19_76 = USceneComponent {}
+            let given = a_shooter_weapon_get_shooting_camera_location(this, arg1, n1_0, n13_21, world, n1_74, n19_76, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterWeapon::GetMuzzleLocation" => {
+            let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]), role: f.number(["this.Role"]).to_u8(), passive_durability_cost_interval: f.f32(["this.PassiveDurabilityCostInterval"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), muzzle_attach_point: f.number(["this.MuzzleAttachPoint"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = AShooterCharacter {}
+            let n13_35 = AShooterWeapon {}
+            let n13_12 = AController {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_13 = USkeletalMeshComponent {}
+            let n17_102 = USkeletalMesh {}
+            let given = a_shooter_weapon_get_muzzle_location(this, arg1, n1_0, n13_35, n13_12, world, n1_13, n17_102, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterWeapon::GetMuzzleDirection" => {
+            let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), muzzle_attach_point: f.number(["this.MuzzleAttachPoint"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = AShooterCharacter {}
+            let n1_13 = USkeletalMeshComponent {}
+            let n17_27 = USkeletalMesh {}
+            let given = a_shooter_weapon_get_muzzle_direction(this, arg1, n1_0, n1_13, n17_27, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterWeapon::WeaponTrace" => {
+            let this = AShooterWeapon { instigator: f.thing(["this.Instigator"]), my_pawn: f.thing(["this.MyPawn"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let given = a_shooter_weapon_weapon_trace(this, arg1, arg2, arg3, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterWeapon::WeaponTraceHits" => {
+            let this = AShooterWeapon { instigator: f.thing(["this.Instigator"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            a_shooter_weapon_weapon_trace_hits(this, arg1, arg3, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::SetOwningPawn" => {
+            let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]), instigator: f.number(["this.Instigator"]), owner: f.number(["this.Owner"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), network_spatialization_parent: f.number(["this.NetworkSpatializationParent"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = AActor {}
+            let arg1_obj = AShooterCharacter { network_spatialization_children_room: f.number(["arg0*.NetworkSpatializationChildren#max"]).to_i32(), network_spatialization_children_count: f.number(["arg0*.NetworkSpatializationChildren#num"]).to_i32(), network_spatialization_children_data: f.thing(["arg0*.NetworkSpatializationChildren#data"]) }
+            a_shooter_weapon_set_owning_pawn(mut this, arg1, n1_1, arg1_obj, mut f.heard)
+            f.put(["this.Owner"], f.heard.thing(this.owner))
+            f.put(["this.NetworkSpatializationParent"], f.heard.thing(this.network_spatialization_parent))
+            f.put(["this.Instigator"], f.heard.thing(this.instigator))
+            f.put(["this.MyPawn"], f.heard.thing(this.my_pawn))
+            f.give("-")
+        }
+        "AShooterWeapon::OnCameraUpdate" => {
+            let this = AShooterWeapon { mesh1_p_object: f.thing(["this.Mesh1P.Object"]), b_fpv_move_offscreen_when_turning: f.bool(["this.bFPVMoveOffscreenWhenTurning"]), b_supports_offhand_shield: f.bool(["this.bSupportsOffhandShield"]), my_pawn: f.thing(["this.MyPawn"]), insulation_range: f.f32(["this.InsulationRange"]), last_durability_consumption_time: f.f64(["this.LastDurabilityConsumptionTime"]), fpv_move_offscreen_when_turning_min_view_rot_speed: f.f32(["this.FPVMoveOffscreenWhenTurningMinViewRotSpeed"]), on_destroyed_invocation_list_room: f.number(["this.OnDestroyed.InvocationList#max"]).to_i32(), on_targeting_team_changed_invocation_list_count: f.number(["this.OnTargetingTeamChanged.InvocationList#num"]).to_i32(), on_targeting_team_changed_invocation_list_room: f.number(["this.OnTargetingTeamChanged.InvocationList#max"]).to_i32(), layers_room: f.number(["this.Layers#max"]).to_i32(), anim_update_rate_shift_tag: f.number(["this.AnimUpdateRateShiftTag"]).to_u32(), anim_update_rate_frame_count: f.number(["this.AnimUpdateRateFrameCount"]).to_u32(), override_rider_anim_sequence_from_data: f.number(["this.OverrideRiderAnimSequenceFrom#data"]), equip_time: f.f32(["this.EquipTime"]), fpv_move_offscreen_when_turning_max_view_rot_speed: f.f32(["this.FPVMoveOffscreenWhenTurningMaxViewRotSpeed"]), fpv_relative_location_offscreen_offset_z: f.f32(["this.FPVRelativeLocationOffscreenOffset.Z"]), fpv_move_offscreen_when_turning_min_move_weapon_speed: f.f32(["this.FPVMoveOffscreenWhenTurningMinMoveWeaponSpeed"]), fpv_move_offscreen_when_turning_max_move_weapon_speed: f.f32(["this.FPVMoveOffscreenWhenTurningMaxMoveWeaponSpeed"]), fpv_move_offscreen_when_turning_max_offset: f.f32(["this.FPVMoveOffscreenWhenTurningMaxOffset"]), b_fpv_was_turning: f.bool(["this.bFPVWasTurning"]), fpv_stopped_turning_time: f.f64(["this.FPVStoppedTurningTime"]), fpv_move_offscreen_idle_restore_interval: f.f32(["this.FPVMoveOffscreenIdleRestoreInterval"]), b_ignore_targeting_fov: f.bool(["this.bIgnoreTargetingFOV"]), b_fpv_using_immobilized_transform: f.bool(["this.bFPVUsingImmobilizedTransform"]), fpv_relative_location_x: f.f32(["this.FPVRelativeLocation.X"]), fpv_relative_location_offscreen_offset_x: f.f32(["this.FPVRelativeLocationOffscreenOffset.X"]), fpv_immobilized_interp_speed: f.f32(["this.FPVImmobilizedInterpSpeed"]), fpv_last_loc_offset_x: f.f32(["this.FPVLastLocOffset.X"]), fpv_relative_location_y: f.f32(["this.FPVRelativeLocation.Y"]), fpv_relative_location_offscreen_offset_y: f.f32(["this.FPVRelativeLocationOffscreenOffset.Y"]), fpv_last_loc_offset_y: f.f32(["this.FPVLastLocOffset.Y"]), fpv_relative_location_z: f.f32(["this.FPVRelativeLocation.Z"]), fpv_move_offscreen_idle_restore_speed: f.f32(["this.FPVMoveOffscreenIdleRestoreSpeed"]), fpv_last_loc_offset_z: f.f32(["this.FPVLastLocOffset.Z"]), fpv_relative_rotation_pitch: f.f32(["this.FPVRelativeRotation.Pitch"]), fpv_last_rot_offset_pitch: f.f32(["this.FPVLastRotOffset.Pitch"]), fpv_relative_rotation_yaw: f.f32(["this.FPVRelativeRotation.Yaw"]), fpv_last_rot_offset_yaw: f.f32(["this.FPVLastRotOffset.Yaw"]), fpv_relative_rotation_roll: f.f32(["this.FPVRelativeRotation.Roll"]), fpv_last_rot_offset_roll: f.f32(["this.FPVLastRotOffset.Roll"]), passive_durability_cost_interval: f.f32(["this.PassiveDurabilityCostInterval"]), local_inventory_viewing_skipped_equip_anim_time: f.f64(["this.LocalInventoryViewingSkippedEquipAnimTime"]), last_camera_rotation_yaw: f.f32(["this.LastCameraRotation.Yaw"]), fpv_look_at_speed_base_targeting_yaw: f.f32(["this.FPVLookAtSpeedBase_Targeting.Yaw"]), fpv_look_at_maximum_offset_targeting_yaw: f.f32(["this.FPVLookAtMaximumOffset_Targeting.Yaw"]), last_camera_rotation_pitch: f.f32(["this.LastCameraRotation.Pitch"]), fpv_look_at_speed_base_targeting_pitch: f.f32(["this.FPVLookAtSpeedBase_Targeting.Pitch"]), fpv_look_at_maximum_offset_targeting_pitch: f.f32(["this.FPVLookAtMaximumOffset_Targeting.Pitch"]), fpv_look_at_speed_base_yaw: f.f32(["this.FPVLookAtSpeedBase.Yaw"]), fpv_look_at_maximum_offset_yaw: f.f32(["this.FPVLookAtMaximumOffset.Yaw"]), fpv_look_at_speed_base_pitch: f.f32(["this.FPVLookAtSpeedBase.Pitch"]), fpv_look_at_maximum_offset_pitch: f.f32(["this.FPVLookAtMaximumOffset.Pitch"]), b_hide_fpv_mesh_while_targeting: f.bool(["this.bHideFPVMeshWhileTargeting"]), targeting_delay_time: f.f32(["this.TargetingDelayTime"]), b_hide_fpv_mesh: f.bool(["this.bHideFPVMesh"]), b_playing_camera_anim_fpv: f.bool(["this.bPlayingCameraAnimFPV"]), dragging_offset_interp: f.f32(["this.DraggingOffsetInterp"]), b_allow_submerged_firing: f.bool(["this.bAllowSubmergedFiring"]), b_is_in_melee_swing: f.bool(["this.bIsInMeleeSwing"]), b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]), b_is_weapon_breaking: f.bool(["this.bIsWeaponBreaking"]), b_force_targeting: f.bool(["this.bForceTargeting"]), b_can_alt_fire: f.bool(["this.bCanAltFire"]), b_alt_fire_does_melee_attack: f.bool(["this.bAltFireDoesMeleeAttack"]), b_alt_fire_does_not_stop_fire: f.bool(["this.bAltFireDoesNotStopFire"]), b_hide_damage_source_from_logs: f.bool(["this.bHideDamageSourceFromLogs"]), b_use_targeting_fire_anim: f.bool(["this.bUseTargetingFireAnim"]), b_use_targeting_reload_anim: f.bool(["this.bUseTargetingReloadAnim"]), b_use_partial_reload_anim: f.bool(["this.bUsePartialReloadAnim"]), b_use_equip_no_ammo_clip_anim: f.bool(["this.bUseEquipNoAmmoClipAnim"]), b_use_unequip_no_ammo_clip_anim: f.bool(["this.bUseUnequipNoAmmoClipAnim"]), b_use_melee_no_ammo_clip_anim: f.bool(["this.bUseMeleeNoAmmoClipAnim"]), b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]), b_looped_muzzle_fx: f.bool(["this.bLoopedMuzzleFX"]), b_melee_hit_use_muzzle_fx: f.bool(["this.bMeleeHitUseMuzzleFX"]), b_use_post_update_tick_for_fpv_particles: f.bool(["this.bUsePostUpdateTickForFPVParticles"]), b_reload_anim_force_tick_pose_on_server: f.bool(["this.bReloadAnimForceTickPoseOnServer"]), b_looped_fire_sound: f.bool(["this.bLoopedFireSound"]), b_allow_targeting_while_reloading: f.bool(["this.bAllowTargetingWhileReloading"]), b_melee_hit_colorizes_structures: f.bool(["this.bMeleeHitColorizesStructures"]), b_looped_fire_anim: f.bool(["this.bLoopedFireAnim"]), b_playing_fire_anim: f.bool(["this.bPlayingFireAnim"]), b_auto_refire: f.bool(["this.bAutoRefire"]), b_consume_ammo_on_use_ammo: f.bool(["this.bConsumeAmmoOnUseAmmo"]), b_target_un_target_with_click: f.bool(["this.bTargetUnTargetWithClick"]), fpv_exit_targeting_interp_speed: f.f32(["this.FPVExitTargetingInterpSpeed"]), fpv_enter_targeting_interp_speed: f.f32(["this.FPVEnterTargetingInterpSpeed"]), fpv_relative_location_targeting_x: f.f32(["this.FPVRelativeLocation_Targeting.X"]), fpv_relative_location_targeting_y: f.f32(["this.FPVRelativeLocation_Targeting.Y"]), fpv_relative_location_targeting_z: f.f32(["this.FPVRelativeLocation_Targeting.Z"]), fpv_relative_rotation_targeting_pitch: f.f32(["this.FPVRelativeRotation_Targeting.Pitch"]), fpv_relative_rotation_targeting_yaw: f.f32(["this.FPVRelativeRotation_Targeting.Yaw"]), fpv_relative_rotation_targeting_roll: f.f32(["this.FPVRelativeRotation_Targeting.Roll"]), vr_targeting_model_offset_x: f.f32(["this.VRTargetingModelOffset.X"]), fpv_last_vr_offset_x: f.f32(["this.FPVLastVROffset.X"]), vr_targeting_model_offset_y: f.f32(["this.VRTargetingModelOffset.Y"]), fpv_last_vr_offset_y: f.f32(["this.FPVLastVROffset.Y"]), vr_targeting_model_offset_z: f.f32(["this.VRTargetingModelOffset.Z"]), fpv_last_vr_offset_z: f.f32(["this.FPVLastVROffset.Z"]), fpv_look_at_interp_speed_yaw: f.f32(["this.FPVLookAtInterpSpeed.Yaw"]), fpv_additional_look_rot_offset_yaw: f.f32(["this.FPVAdditionalLookRotOffset.Yaw"]), fpv_look_at_interp_speed_targeting_yaw: f.f32(["this.FPVLookAtInterpSpeed_Targeting.Yaw"]), fpv_look_at_interp_speed_pitch: f.f32(["this.FPVLookAtInterpSpeed.Pitch"]), fpv_additional_look_rot_offset_roll: f.f32(["this.FPVAdditionalLookRotOffset.Roll"]), fpv_look_at_interp_speed_targeting_pitch: f.f32(["this.FPVLookAtInterpSpeed_Targeting.Pitch"]), last_camera_rotation_roll: f.f32(["this.LastCameraRotation.Roll"]), last_fpv_render_time: f.f64(["this.LastFPVRenderTime"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_213 = AShooterCharacter {}
+            let n20_254 = UCharacterMovementComponent {}
+            let n1_0 = USkeletalMeshComponent {}
+            let n20_266 = AShooterWeapon {}
+            let n20_362 = USceneComponent {}
+            let world = UWorld { delta_time_seconds: f.f32(["world.DeltaTimeSeconds"]), time_seconds: f.f64(["world.TimeSeconds"]), world_type: f.number(["world.WorldType"]).to_u8(), loaded_at_time_seconds: f.f64(["world.LoadedAtTimeSeconds"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let arg2_obj = FRotator { yaw: f.f32(["arg1*.Yaw"]), pitch: f.f32(["arg1*.Pitch"]), roll: f.f32(["arg1*.Roll"]) }
+            let n14_76 = UAnimInstance {}
+            let n14_17 = AActor {}
+            let n14_175 = UWorld {}
+            let arr_5537_u8: Vec<u8> = []
+            a_shooter_weapon_on_camera_update(this, arg1, n1_213, n20_254, n1_0, n20_266, n20_362, world, arg2_obj, n14_76, n14_17, n14_175, arr_5537_u8, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::OnRep_MyPawn" => {
+            let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]) }
+            a_shooter_weapon_on_rep_my_pawn(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::OnRep_AccessoryToggle" => {
+            let this = AShooterWeapon { my_pawn: f.thing(["this.MyPawn"]), b_has_toggleable_accessory: f.bool(["this.bHasToggleableAccessory"]), fpv_accessory_toggle_component: f.number(["this.FPVAccessoryToggleComponent"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), place_using_item_id_item_id1: f.number(["this.PlaceUsingItemID.ItemID1"]).to_u32(), place_using_item_id_item_id2: f.number(["this.PlaceUsingItemID.ItemID2"]).to_u32() }
+            let n1_0 = AShooterCharacter {}
+            let n14_20 = AController {}
+            a_shooter_weapon_on_rep_accessory_toggle(this, n1_0, n14_20, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::SimulateWeaponFire" => {
+            let this = AShooterWeapon { b_looping_simulate_weapon_fire: f.bool(["this.bLoopingSimulateWeaponFire"]), b_use_bp_can_melee_attack: f.bool(["this.bUseBPCanMeleeAttack"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), b_can_accessory_be_set_on: f.bool(["this.bCanAccessoryBeSetOn"]), b_consume_ammo_item_on_reload: f.bool(["this.bConsumeAmmoItemOnReload"]), b_use_auto_reload: f.bool(["this.bUseAutoReload"]), b_wants_to_auto_reload: f.bool(["this.bWantsToAutoReload"]), b_has_played_reload: f.bool(["this.bHasPlayedReload"]), role: f.number(["this.Role"]).to_u8(), b_net_looped_simulating_weapon_fire: f.bool(["this.bNetLoopedSimulatingWeaponFire"]), b_use_targeting_fire_anim: f.bool(["this.bUseTargetingFireAnim"]), my_pawn: f.thing(["this.MyPawn"]), fire_anim_pawn3_p: f.thing(["this.FireAnim.Pawn3P"]), targeting_fire_anim_pawn3_p: f.thing(["this.TargetingFireAnim.Pawn3P"]), b_use_bp_on_weapon_anim_played_notify: f.bool(["this.bUseBPOnWeaponAnimPlayedNotify"]) }
+            let n1_32 = AShooterCharacter {}
+            let n14_53 = AShooterWeapon {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n14_122 = USkeletalMeshComponent {}
+            let n1_117 = UAnimMontage {}
+            let n1_118 = UAnimMontage {}
+            a_shooter_weapon_simulate_weapon_fire(mut this, n1_32, n14_53, world, n14_122, n1_117, n1_118, mut f.heard)
+            f.put(["this.bNetLoopedSimulatingWeaponFire"], if this.b_net_looped_simulating_weapon_fire { "T" } else { "F" })
+            f.put(["this.bClientLoopingSimulateWeaponFire"], if this.b_client_looping_simulate_weapon_fire { "T" } else { "F" })
+            f.put(["this.bFiredFirstBurstShot"], if this.b_fired_first_burst_shot { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon::StartMuzzleFX" => {
+            let this = AShooterWeapon { muzzle_fx: f.thing(["this.MuzzleFX"]), b_looped_muzzle_fx: f.bool(["this.bLoopedMuzzleFX"]), muzzle_psc: f.thing(["this.MuzzlePSC"]), my_pawn: f.thing(["this.MyPawn"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), b_toggle_accessory_use_alt_muzzle_fx: f.bool(["this.bToggleAccessoryUseAltMuzzleFX"]), b_colorize_muzzle_fx: f.bool(["this.bColorizeMuzzleFX"]), associated_primal_item: f.thing(["this.AssociatedPrimalItem"]), b_use_bp_post_spawn_muzzle_effect: f.bool(["this.bUseBPPostSpawnMuzzleEffect"]), alt_muzzle_fx: f.thing(["this.AltMuzzleFX"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), muzzle_attach_point: f.number(["this.MuzzleAttachPoint"]), b_melee_hit_colorizes_structures: f.bool(["this.bMeleeHitColorizesStructures"]), b_looped_fire_anim: f.bool(["this.bLoopedFireAnim"]), b_playing_fire_anim: f.bool(["this.bPlayingFireAnim"]), b_fpv_was_turning: f.bool(["this.bFPVWasTurning"]), b_auto_refire: f.bool(["this.bAutoRefire"]), b_consume_ammo_on_use_ammo: f.bool(["this.bConsumeAmmoOnUseAmmo"]), b_target_un_target_with_click: f.bool(["this.bTargetUnTargetWithClick"]) }
+            let n1_1 = AShooterCharacter {}
+            let n13_13 = AController {}
+            let n1_14 = USkeletalMeshComponent {}
+            let n17_63 = USkeletalMesh {}
+            let n1_89 = UPrimalItem {}
+            let n27_40 = UPrimalGameData {}
+            let n27_48 = UPrimalGameData {}
+            let n1_2288 = UParticleSystemComponent {}
+            let n43_149 = FParticleSysParam {}
+            let arr_5631_u64: Vec<u64> = []
+            let arr_5632_u64: Vec<u64> = []
+            let arr_4466_u64: Vec<u64> = []
+            let arr_4467_u64: Vec<u64> = []
+            a_shooter_weapon_start_muzzle_fx(this, n1_1, n13_13, n1_14, n17_63, n1_89, n27_40, n27_48, n1_2288, n43_149, arr_5631_u64, arr_5632_u64, arr_4466_u64, arr_4467_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::StopMuzzleFX" => {
+            let this = AShooterWeapon { b_looped_muzzle_fx: f.bool(["this.bLoopedMuzzleFX"]), muzzle_psc_secondary: f.thing(["this.MuzzlePSCSecondary"]), muzzle_psc: f.thing(["this.MuzzlePSC"]) }
+            a_shooter_weapon_stop_muzzle_fx(mut this, mut f.heard)
+            f.put(["this.MuzzlePSC"], f.heard.thing(this.muzzle_psc))
+            f.put(["this.MuzzlePSCSecondary"], f.heard.thing(this.muzzle_psc_secondary))
+            f.give("-")
+        }
+        "AShooterWeapon::PlayFireAnimation" => {
+            let this = AShooterWeapon { b_use_targeting_fire_anim: f.bool(["this.bUseTargetingFireAnim"]), my_pawn: f.thing(["this.MyPawn"]), fire_anim_pawn3_p: f.thing(["this.FireAnim.Pawn3P"]), targeting_fire_anim_pawn3_p: f.thing(["this.TargetingFireAnim.Pawn3P"]), b_use_bp_on_weapon_anim_played_notify: f.bool(["this.bUseBPOnWeaponAnimPlayedNotify"]) }
+            let n1_32 = AShooterCharacter {}
+            let n13_53 = AShooterWeapon {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n13_122 = USkeletalMeshComponent {}
+            let n1_117 = UAnimMontage {}
+            let n1_118 = UAnimMontage {}
+            a_shooter_weapon_play_fire_animation(this, n1_32, n13_53, world, n13_122, n1_117, n1_118, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::StopSimulatingWeaponFire" => {
+            let this = AShooterWeapon { b_looping_simulate_weapon_fire: f.bool(["this.bLoopingSimulateWeaponFire"]), b_use_bp_can_melee_attack: f.bool(["this.bUseBPCanMeleeAttack"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), b_can_accessory_be_set_on: f.bool(["this.bCanAccessoryBeSetOn"]), b_consume_ammo_item_on_reload: f.bool(["this.bConsumeAmmoItemOnReload"]), b_use_auto_reload: f.bool(["this.bUseAutoReload"]), b_wants_to_auto_reload: f.bool(["this.bWantsToAutoReload"]), b_has_played_reload: f.bool(["this.bHasPlayedReload"]), role: f.number(["this.Role"]).to_u8(), b_net_looped_simulating_weapon_fire: f.bool(["this.bNetLoopedSimulatingWeaponFire"]) }
+            a_shooter_weapon_stop_simulating_weapon_fire(mut this, mut f.heard)
+            f.put(["this.bNetLoopedSimulatingWeaponFire"], if this.b_net_looped_simulating_weapon_fire { "T" } else { "F" })
+            f.put(["this.bClientLoopingSimulateWeaponFire"], if this.b_client_looping_simulate_weapon_fire { "T" } else { "F" })
+            f.put(["this.bFiredFirstBurstShot"], if this.b_fired_first_burst_shot { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

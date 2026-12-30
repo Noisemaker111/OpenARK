@@ -1,0 +1,356 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_23".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_23_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalCharacter::GetBaseAimRotation" => {
+            let this = APrimalCharacter { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32(), auto_possess: f.number(["this.AutoPossess"]).to_u8(), b_orbit_camera: f.bool(["this.bOrbitCamera"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = AController {}
+            let given = a_primal_character_get_base_aim_rotation(this, arg1, arg2, n1_0, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalCharacter::ApplyDamageMomentum" => {
+            let this = APrimalCharacter { b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_is_immobilized: f.bool(["this.bIsImmobilized"]), b_no_damage_impulse: f.bool(["this.bNoDamageImpulse"]), character_movement_object: f.thing(["this.CharacterMovement.Object"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), stasis_check_component: f.number(["this.StasisCheckComponent"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), b_is_flyer_dino: f.bool(["this.bIsFlyerDino"]), b_use_bp_adjust_impulse_from_damage: f.bool(["this.bUseBPAdjustImpulseFromDamage"]), character_damage_impulse_multiplier: f.f32(["this.CharacterDamageImpulseMultiplier"]), b_replicate_damage_momentum: f.bool(["this.bReplicateDamageMomentum"]), controller: f.thing(["this.Controller"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), last_frame_force_net_update: f.number(["this.LastFrameForceNetUpdate"]).to_i32() }
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg2_obj = FDamageEvent { damage_type_class_class: f.thing(["arg1*.DamageTypeClass.Class"]), impulse: f.f32(["arg1*.Impulse"]), original_damage: f.f32(["arg1*.OriginalDamage"]) }
+            let n18_96 = UPrimitiveComponent {}
+            let n1_17 = UCharacterMovementComponent {}
+            let arg3_obj = APawn { default_actor_location_x: f.f32(["arg2*.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["arg2*.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["arg2*.DefaultActorLocation.Z"]), root_component: f.thing(["arg2*.RootComponent"]) }
+            let n3_43 = USceneComponent {}
+            let n1_26 = USceneComponent {}
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = APrimalCharacter {}
+            let n1_167 = AController {}
+            let n1_26_u_primitive_component = UPrimitiveComponent {}
+            a_primal_character_apply_damage_momentum(this, arg2, arg3, arg2_obj, n18_96, n1_17, arg3_obj, n3_43, n1_26, arg4, arg4_obj, n1_167, n1_26_u_primitive_component, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetAddCharacterMovementImpulse_Implementation" => {
+            let this = APrimalCharacter { left_dynamic_actor_base_time: f.f32(["this.LeftDynamicActorBaseTime"]), character_movement_object: f.thing(["this.CharacterMovement.Object"]) }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = f.number(["arg2"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            let n1_0 = UCharacterMovementComponent {}
+            let n13_5 = UPrimitiveComponent {}
+            let arg5 = f.number(["arg4"])
+            a_primal_character_net_add_character_movement_impulse_implementation(mut this, arg2, arg3, xmm3, arg4, n1_0, n13_5, arg5, mut f.heard)
+            f.put(["this.LeftDynamicActorBaseTime"], f.heard.f32(this.left_dynamic_actor_base_time))
+            f.give("-")
+        }
+        "APrimalCharacter::NetSetCharacterMovementVelocity_Implementation" => {
+            let this = APrimalCharacter { character_movement_object: f.thing(["this.CharacterMovement.Object"]) }
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg4 = f.number(["arg3"])
+            let n1_0 = UCharacterMovementComponent {}
+            a_primal_character_net_set_character_movement_velocity_implementation(this, arg3, arg4, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::LoadedFromSaveGame" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_loaded_from_save_game(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::GetSocketLocation" => {
+            let this = APrimalCharacter { mesh_object: f.thing(["this.Mesh.Object"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = USkeletalMeshComponent {}
+            let n13_13 = USkeletalMesh {}
+            let given = a_primal_character_get_socket_location(this, arg1, arg2, n1_0, n13_13, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalCharacter::GetTargetingLocation" => {
+            let this = APrimalCharacter { b_use_bp_override_targeting_location: f.bool(["this.bUseBPOverrideTargetingLocation"]), b_is_dead: f.bool(["this.bIsDead"]), root_component: f.thing(["this.RootComponent"]), socket_override_targeting_location: f.number(["this.SocketOverrideTargetingLocation"]), mesh_object: f.thing(["this.Mesh.Object"]), role: f.number(["this.Role"]).to_u8(), b_in_ragdoll: f.bool(["this.bInRagdoll"]), controller: f.thing(["this.Controller"]), class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_41 = USceneComponent {}
+            let n1_34 = USkeletalMeshComponent {}
+            let n17_77 = USkeletalMesh {}
+            let n1_31 = AController {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let given = a_primal_character_get_targeting_location(this, arg1, n1_41, n1_34, n17_77, n1_31, world, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalCharacter::LevelUpPlayerAddedStat" => {
+            let this = APrimalCharacter { controller: f.thing(["this.Controller"]), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]) }
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let given = a_primal_character_level_up_player_added_stat(this, arg2, arg3, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalCharacter::CheckJumpInput" => {
+            let this = APrimalCharacter { b_pressed_jump: f.bool(["this.bPressedJump"]), controller: f.thing(["this.Controller"]), jump_key_hold_time: f.f32(["this.JumpKeyHoldTime"]), class: f.thing(["this.Class"]), buffs_count: f.number(["this.Buffs#num"]).to_i32(), buffs_data: f.thing(["this.Buffs#data"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_34 = UCharacterMovementComponent {}
+            a_primal_character_check_jump_input(mut this, xmm1, n1_34, mut f.heard)
+            f.put(["this.JumpKeyHoldTime"], f.heard.f32(this.jump_key_hold_time))
+            f.give("-")
+        }
+        "APrimalCharacter::ServerTryPoop_Implementation" => {
+            let this = APrimalCharacter { b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]), synced_montage: f.number(["this.SyncedMontage"]), poop_item_class_class: f.thing(["this.PoopItemClass.Class"]), poop_animation: f.thing(["this.PoopAnimation"]), b_only_play_poop_anim_while_walking: f.bool(["this.bOnlyPlayPoopAnimWhileWalking"]), role: f.number(["this.Role"]).to_u8(), last_montage_sync_time: f.f64(["this.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.SyncedMontageDuration"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.Mesh.Object"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), death_anim: f.thing(["this.DeathAnim"]), creation_time: f.f64(["this.CreationTime"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), b_dont_actually_emit_poop: f.bool(["this.bDontActuallyEmitPoop"]), b_use_poop_animation_notify: f.bool(["this.bUsePoopAnimationNotify"]), poop_sound: f.thing(["this.PoopSound"]), poop_alt_item_class_class: f.thing(["this.PoopAltItemClass.Class"]), poop_alt_item_chance: f.f32(["this.PoopAltItemChance"]), foot_step_sounds_phys_mat_room: f.number(["this.FootStepSoundsPhysMat#max"]).to_i32(), b_force_ik_on_dedicated_server: f.bool(["this.bForceIKOnDedicatedServer"]), b_ignore_all_immobilization_traps: f.bool(["this.bIgnoreAllImmobilizationTraps"]), b_force_trigger_ignored_traps: f.bool(["this.bForceTriggerIgnoredTraps"]), b_is_immobilized: f.bool(["this.bIsImmobilized"]), foot_step_sounds_phys_mat_data: f.number(["this.FootStepSoundsPhysMat#data"]), rep_root_motion_movement_base: f.number(["this.RepRootMotion.MovementBase"]), run_loop_sound: f.number(["this.RunLoopSound"]), base_look_up_rate: f.f32(["this.BaseLookUpRate"]), old_rotation_yaw: f.f32(["this.OldRotation.Yaw"]), old_rotation_roll: f.f32(["this.OldRotation.Roll"]), rep_root_motion_movement_base_bone_name: f.number(["this.RepRootMotion.MovementBaseBoneName"]), immobilization_actor: f.number(["this.ImmobilizationActor"]) }
+            let n1_16 = UPrimalCharacterStatusComponent {}
+            let n1_34 = UCharacterMovementComponent {}
+            let n1_38 = USkeletalMeshComponent {}
+            let n1_28 = UAnimMontage {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), world_type: f.number(["world.WorldType"]).to_u8(), loaded_at_time_seconds: f.f64(["world.LoadedAtTimeSeconds"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n21_159 = USkeletalMesh {}
+            let n21_179 = FGraphEvent {}
+            let n21_39 = UAnimInstance {}
+            let n21_161 = AActor {}
+            let n21_326 = UWorld {}
+            a_primal_character_server_try_poop_implementation(this, n1_16, n1_34, n1_38, n1_28, world, n21_159, n21_179, n21_39, n21_161, n21_326, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::TryAccessInventoryWrapper" => {
+            let this = APrimalCharacter { class: f.thing(["this.Class"]), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), controller: f.thing(["this.Controller"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]), b_use_bp_override_access_inventory_input: f.bool(["this.bUseBPOverrideAccessInventoryInput"]) }
+            let n1_17 = AShooterPlayerController {}
+            let n20_31 = AShooterHUD {}
+            a_primal_character_try_access_inventory_wrapper(this, n1_17, n20_31, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::TryAccessInventoryReleased" => {
+            let this = APrimalCharacter { class: f.thing(["this.Class"]) }
+            a_primal_character_try_access_inventory_released(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::TryAccessInventory" => {
+            let this = APrimalCharacter { b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), controller: f.thing(["this.Controller"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]), class: f.thing(["this.Class"]), b_use_bp_override_access_inventory_input: f.bool(["this.bUseBPOverrideAccessInventoryInput"]) }
+            let n1_17 = AShooterPlayerController {}
+            let n20_31 = AShooterHUD {}
+            let given = a_primal_character_try_access_inventory(this, n1_17, n20_31, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::ForceUpdateAimedCharacters" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let arg3 = f.thing(["arg3"])
+            let arg5 = f.number(["arg5"])
+            let arg4 = f.number(["arg4"])
+            a_primal_character_force_update_aimed_characters(this, arg1, arg2, arg3, arg5, arg4, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetForceUpdateAimedCharacters_Implementation" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg5 = f.number(["arg4"])
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            a_primal_character_net_force_update_aimed_characters_implementation(this, arg1, arg2, arg3, arg5, arg4, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ForceUpdateCharacter" => {
+            let this = APrimalCharacter { hurt_sound: f.number(["this.HurtSound"]), time_seconds: f.f64(["this.TimeSeconds"]), timer_manager: f.thing(["this.TimerManager"]), immobilization_actor: f.number(["this.ImmobilizationActor"]), foot_step_sounds_phys_mat_room: f.number(["this.FootStepSoundsPhysMat#max"]).to_i32(), foot_step_sounds_phys_mat_data: f.number(["this.FootStepSoundsPhysMat#data"]), rep_root_motion_movement_base: f.number(["this.RepRootMotion.MovementBase"]), run_loop_sound: f.number(["this.RunLoopSound"]), base_look_up_rate: f.f32(["this.BaseLookUpRate"]), old_rotation_yaw: f.f32(["this.OldRotation.Yaw"]), old_rotation_roll: f.f32(["this.OldRotation.Roll"]), rep_root_motion_movement_base_bone_name: f.number(["this.RepRootMotion.MovementBaseBoneName"]), death_anim: f.number(["this.DeathAnim"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg1_obj = APrimalCharacter {}
+            let n2_8 = USkeletalMeshComponent {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), world_type: f.number(["world.WorldType"]).to_u8(), loaded_at_time_seconds: f.f64(["world.LoadedAtTimeSeconds"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n14_120 = USkeletalMesh {}
+            let n14_141 = FGraphEvent {}
+            let n14_132 = UAnimInstance {}
+            let n14_122 = AActor {}
+            let n14_287 = UWorld {}
+            a_primal_character_force_update_character(this, arg1, arg1_obj, n2_8, world, n14_120, n14_141, n14_132, n14_122, n14_287, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::HasBuff" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_character_has_buff(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::HasBuffWithCustomTag" => {
+            let this = APrimalCharacter {  }
+            let given = a_primal_character_has_buff_with_custom_tag(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::HasBuffWithCustomTags" => {
+            let this = APrimalCharacter { buffs_count: f.number(["this.Buffs#num"]).to_i32() }
+            let given = a_primal_character_has_buff_with_custom_tags(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::GetBuffStackCount" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_character_get_buff_stack_count(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalCharacter::GetBuff" => {
+            let this = APrimalCharacter {  }
+            let given = a_primal_character_get_buff(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalCharacter::GetBuffWithCustomTag" => {
+            let this = APrimalCharacter {  }
+            let given = a_primal_character_get_buff_with_custom_tag(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalCharacter::GetAllBuffs" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_get_all_buffs(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::GetBuffs" => {
+            let this = APrimalCharacter { buffs_count: f.number(["this.Buffs#num"]).to_i32(), buffs_data: f.thing(["this.Buffs#data"]) }
+            let arg1 = f.thing(["arg0"])
+            a_primal_character_get_buffs(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::GetBuffForPostEffect" => {
+            let this = APrimalCharacter {  }
+            let given = a_primal_character_get_buff_for_post_effect(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalCharacter::RemoveAllJumpDeactivatedBuffs" => {
+            let this = APrimalCharacter { role: f.number(["this.Role"]).to_u8(), buffs_count: f.number(["this.Buffs#num"]).to_i32(), buffs_data: f.thing(["this.Buffs#data"]) }
+            a_primal_character_remove_all_jump_deactivated_buffs(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::GetCameraShakeScalar" => {
+            let this = APrimalCharacter {  }
+            let given = a_primal_character_get_camera_shake_scalar(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalCharacter::IsInSingletonMission" => {
+            let this = APrimalCharacter {  }
+            let given = a_primal_character_is_in_singleton_mission(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::OnStartTargeting" => {
+            let this = APrimalCharacter { class: f.thing(["this.Class"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            a_primal_character_on_start_targeting(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::OnStopTargeting" => {
+            let this = APrimalCharacter { class: f.thing(["this.Class"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            a_primal_character_on_stop_targeting(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::AttachGPSTransponder" => {
+            let this = APrimalCharacter { current_transponder: f.thing(["this.CurrentTransponder"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = APrimalStructureExplosiveTransGPS {}
+            a_primal_character_attach_gps_transponder(mut this, arg1, n1_0, mut f.heard)
+            f.put(["this.CurrentTransponder"], f.heard.thing(this.current_transponder))
+            f.give("-")
+        }
+        "APrimalCharacter::UpdateNetDynamicMusic" => {
+            let this = APrimalCharacter { hurt_decal_data_decal_size: f.f32(["this.HurtDecalData.DecalSize"]), hurt_decal_data_decal_depth: f.f32(["this.HurtDecalData.DecalDepth"]), net_dynamic_music_sound: f.thing(["this.NetDynamicMusicSound"]) }
+            let n14_0 = AShooterGameMode {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
+            let n14_3 = AGameState {}
+            a_primal_character_update_net_dynamic_music(mut this, n14_0, world, n14_3, mut f.heard)
+            f.put(["this.NetDynamicMusicSound"], f.heard.thing(this.net_dynamic_music_sound))
+            f.give("-")
+        }
+        "APrimalCharacter::IsMeshGameplayRelevant" => {
+            let this = APrimalCharacter {  }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_0 = USkeletalMeshComponent {}
+            let given = a_primal_character_is_mesh_gameplay_relevant(this, world, n1_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::TagFriendlyStructures" => {
+            let this = APrimalCharacter { synced_montage: f.number(["this.SyncedMontage"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_in_ragdoll: f.bool(["this.bInRagdoll"]), b_is_carried: f.bool(["this.bIsCarried"]), b_is_mounted: f.bool(["this.bIsMounted"]), b_is_being_dragged: f.bool(["this.bIsBeingDragged"]), force_check_push_through_walls_time: f.f64(["this.ForceCheckPushThroughWallsTime"]), role: f.number(["this.Role"]).to_u8(), meshing_tick_counter_multiplier: f.number(["this.MeshingTickCounterMultiplier"]).to_i32(), meshed_counter: f.number(["this.MeshedCounter"]).to_i32(), root_component: f.thing(["this.RootComponent"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]), based_movement_movement_base: f.thing(["this.BasedMovement.MovementBase"]), controller: f.thing(["this.Controller"]), painting_component: f.number(["this.PaintingComponent"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), time_seconds: f.f64(["world.TimeSeconds"]), physics_scene: f.thing(["world.PhysicsScene"]), internal_specialized_primitive_octree_7: f.thing(["world.InternalSpecializedPrimitiveOctree.7"]) }
+            let n1_148 = UCharacterMovementComponent {}
+            let n14_0 = AShooterGameMode {}
+            let n1_3 = USceneComponent {}
+            let n14_27 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n18_40 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_43 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_46 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_49 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_52 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_55 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_58 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n18_61 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n27_74 = UPrimitiveComponent {}
+            a_primal_character_tag_friendly_structures(mut this, arg1, world, n1_148, n14_0, n1_3, n14_27, n18_40, n18_43, n18_46, n18_49, n18_52, n18_55, n18_58, n18_61, n27_74, mut f.heard)
+            f.put(["this.MeshedCounter"], "${this.meshed_counter}")
+            f.give("-")
+        }
+        "APrimalCharacter::DestroyByMeshing" => {
+            let this = APrimalCharacter { targeting_team: f.number(["this.TargetingTeam"]).to_i32(), root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]), descriptive_name_count: f.number(["this.DescriptiveName#num"]).to_i32(), descriptive_name_data: f.thing(["this.DescriptiveName#data"]) }
+            let xmm1 = f.number(["xmm1"])
+            let n1_1 = USceneComponent {}
+            let n1_25 = UPrimalCharacterStatusComponent {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n45_30 = AShooterGameMode {}
+            let arr_3060_u16: Vec<u16> = []
+            let arr_2782_u16: Vec<u16> = []
+            let arr_2876_u16: Vec<u16> = []
+            a_primal_character_destroy_by_meshing(this, xmm1, n1_1, n1_25, world, n45_30, arr_3060_u16, arr_2782_u16, arr_2876_u16, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::GetCarryingSocketYaw" => {
+            let this = APrimalCharacter {  }
+            let given = a_primal_character_get_carrying_socket_yaw(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalCharacter::SetCarryingDino" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.thing(["arg0"])
+            a_primal_character_set_carrying_dino(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClearCarryingDino" => {
+            let this = APrimalCharacter {  }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            a_primal_character_clear_carrying_dino(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::OnAttachedToCharacter" => {
+            let this = APrimalCharacter { b_replicate_instigator: f.bool(["this.bReplicateInstigator"]), b_suppress_destroyed_event: f.bool(["this.bSuppressDestroyedEvent"]), b_use_only_point_for_level_bounds: f.bool(["this.bUseOnlyPointForLevelBounds"]), b_tear_off: f.bool(["this.bTearOff"]), b_exchanged_roles: f.bool(["this.bExchangedRoles"]), b_stasised: f.bool(["this.bStasised"]), b_pending_unstasis: f.bool(["this.bPendingUnstasis"]), b_pending_net_update: f.bool(["this.bPendingNetUpdate"]), b_net_load_on_client: f.bool(["this.bNetLoadOnClient"]), b_net_use_owner_relevancy: f.bool(["this.bNetUseOwnerRelevancy"]), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_do_not_cook: f.bool(["this.bDoNotCook"]), b_hibernate_change: f.bool(["this.bHibernateChange"]), b_block_input: f.bool(["this.bBlockInput"]), b_auto_stasis: f.bool(["this.bAutoStasis"]), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]), b_enable_multi_use: f.bool(["this.bEnableMultiUse"]), b_use_bp_get_multi_use_center_text: f.bool(["this.bUseBPGetMultiUseCenterText"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), b_multi_use_center_hud: f.bool(["this.bMultiUseCenterHUD"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), b_use_attachment_replication: f.bool(["this.bUseAttachmentReplication"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_network_spatialization_force_relevancy_check: f.bool(["this.bNetworkSpatializationForceRelevancyCheck"]), b_replicates: f.bool(["this.bReplicates"]), b_running_user_construction_script: f.bool(["this.bRunningUserConstructionScript"]), b_has_finished_spawning: f.bool(["this.bHasFinishedSpawning"]), b_deferred_begin_play: f.bool(["this.bDeferredBeginPlay"]), b_has_replicated_properties: f.bool(["this.bHasReplicatedProperties"]), b_actor_enable_collision: f.bool(["this.bActorEnableCollision"]), b_ik_enabled: f.bool(["this.bIKEnabled"]), b_use_bp_override_camera_target_origin_location: f.bool(["this.bUseBP_OverrideCameraTargetOriginLocation"]), b_use_bp_get_override_camera_interp_speed: f.bool(["this.bUseBPGetOverrideCameraInterpSpeed"]), b_is_carried: f.bool(["this.bIsCarried"]), b_is_carried_as_passenger: f.bool(["this.bIsCarriedAsPassenger"]), b_use_bp_prevent_fall_damage: f.bool(["this.bUseBPPreventFallDamage"]), b_use_bp_notify_is_damage_causer_of_added_buff: f.bool(["this.bUseBPNotifyIsDamageCauserOfAddedBuff"]), b_is_crouched: f.bool(["this.bIsCrouched"]), b_is_prone: f.bool(["this.bIsProne"]), b_can_ever_prone: f.bool(["this.bCanEverProne"]), b_can_ever_crouch: f.bool(["this.bCanEverCrouch"]), b_replicate_desired_rotation: f.bool(["this.bReplicateDesiredRotation"]), b_use_bp_override_character_sound: f.bool(["this.bUseBPOverrideCharacterSound"]), b_use_bp_override_character_particle: f.bool(["this.bUseBPOverrideCharacterParticle"]), b_pressed_jump: f.bool(["this.bPressedJump"]), b_client_updating: f.bool(["this.bClientUpdating"]), b_is_playing_turning_anim: f.bool(["this.bIsPlayingTurningAnim"]), b_client_was_falling: f.bool(["this.bClientWasFalling"]), b_client_resimulate_root_motion: f.bool(["this.bClientResimulateRootMotion"]), b_sim_gravity_disabled: f.bool(["this.bSimGravityDisabled"]), b_is_big_pusher: f.bool(["this.bIsBigPusher"]), b_can_be_pushed: f.bool(["this.bCanBePushed"]), b_can_push_others: f.bool(["this.bCanPushOthers"]), b_override_walking_velocity: f.bool(["this.bOverrideWalkingVelocity"]), b_override_swimming_buoyancy: f.bool(["this.bOverrideSwimmingBuoyancy"]), b_override_swimming_velocity: f.bool(["this.bOverrideSwimmingVelocity"]), b_override_swimming_acceleration: f.bool(["this.bOverrideSwimmingAcceleration"]), b_override_new_fall_velocity: f.bool(["this.bOverrideNewFallVelocity"]), b_override_flying_velocity: f.bool(["this.bOverrideFlyingVelocity"]), b_prevent_water_hop_correction_vel_change: f.bool(["this.bPreventWaterHopCorrectionVelChange"]), b_uses_root_motion: f.bool(["this.bUsesRootMotion"]), b_based_uses_fast_path_smc_tick: f.bool(["this.bBasedUsesFastPathSMCTick"]), b_based_uses_fast_path_move_tick: f.bool(["this.bBasedUsesFastPathMoveTick"]), b_force_unfreeze_ik_next_frame: f.bool(["this.bForceUnfreezeIkNextFrame"]), b_force_replication_without_controller: f.bool(["this.bForceReplicationWithoutController"]), b_use_modify_saved_move_acceleration_pre_rep: f.bool(["this.bUse_ModifySavedMoveAcceleration_PreRep"]), b_use_modify_saved_move_acceleration_post_rep: f.bool(["this.bUse_ModifySavedMoveAcceleration_PostRep"]), b_use_bp_validate_stored_client_movement_inputs: f.bool(["this.bUseBPValidateStoredClientMovementInputs"]), capsule_component_object: f.thing(["this.CapsuleComponent.Object"]), on_movement_tether_set_invocation_list_count: f.number(["this.OnMovementTetherSet.InvocationList#num"]).to_i32(), character_movement_object: f.thing(["this.CharacterMovement.Object"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), attachment_replication_location_offset_z: f.f32(["this.AttachmentReplication.LocationOffset.Z"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]) }
+            let n1_31 = UCapsuleComponent {}
+            let n1_44 = UCharacterMovementComponent {}
+            let n15_117 = FTickTaskLevel {}
+            let arr_1604_u32: Vec<u32> = []
+            let arr_1661_u32: Vec<u32> = []
+            let arr_1662_u32: Vec<u32> = []
+            let arr_1664_u32: Vec<u32> = []
+            let arr_2838_u32: Vec<u32> = []
+            let arr_5232_u32: Vec<u32> = []
+            a_primal_character_on_attached_to_character(mut this, n1_31, n1_44, n15_117, arr_1604_u32, arr_1661_u32, arr_1662_u32, arr_1664_u32, arr_2838_u32, arr_5232_u32, mut f.heard)
+            f.put(["this.bReplicateMovement"], if this.b_replicate_movement { "T" } else { "F" })
+            f.put(["this.bSetDefaultMovementMode"], if this.b_set_default_movement_mode { "T" } else { "F" })
+            f.put(["this.bUseBP_OverrideCameraTargetOriginLocation"], if this.b_use_bp_override_camera_target_origin_location { "T" } else { "F" })
+            f.put(["this.bUseBPGetOverrideCameraInterpSpeed"], if this.b_use_bp_get_override_camera_interp_speed { "T" } else { "F" })
+            f.put(["this.bRecentlyUpdateIk"], if this.b_recently_update_ik { "T" } else { "F" })
+            f.put(["this.bIKEnabled"], if this.b_ik_enabled { "T" } else { "F" })
+            f.put(["this.bIsCarried"], if this.b_is_carried { "T" } else { "F" })
+            f.put(["this.bIsCarriedAsPassenger"], if this.b_is_carried_as_passenger { "T" } else { "F" })
+            f.put(["this.bUseBPPreventFallDamage"], if this.b_use_bp_prevent_fall_damage { "T" } else { "F" })
+            f.put(["this.bUseBPNotifyIsDamageCauserOfAddedBuff"], if this.b_use_bp_notify_is_damage_causer_of_added_buff { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalCharacter::DinoMountOnMe" => {
+            let this = APrimalCharacter { role: f.number(["this.Role"]).to_u8(), b_is_dragging: f.bool(["this.bIsDragging"]), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_can_ignore_water: f.bool(["this.bCanIgnoreWater"]), b_allow_full_submerged_check: f.bool(["this.bAllowFullSubmergedCheck"]), submerged_water_movement_mode: f.number(["this.SubmergedWaterMovementMode"]).to_u8(), last_submerged_check_loc_x: f.f32(["this.LastSubmergedCheckLoc.X"]), last_submerged_check_loc_y: f.f32(["this.LastSubmergedCheckLoc.Y"]), last_submerged_check_loc_z: f.f32(["this.LastSubmergedCheckLoc.Z"]), last_time_submerged: f.f64(["this.LastTimeSubmerged"]), previous_mounted_dino_object_index: f.number(["this.PreviousMountedDino.ObjectIndex"]).to_i32(), previous_mounted_dino_object_serial_number: f.number(["this.PreviousMountedDino.ObjectSerialNumber"]).to_i32(), character_movement_object: f.thing(["this.CharacterMovement.Object"]), b_can_underwater_walk: f.bool(["this.bCanUnderwaterWalk"]), b_underwater_walking_enabled: f.bool(["this.bUnderwaterWalkingEnabled"]), b_underwater_walking_toggled_on: f.bool(["this.bUnderwaterWalkingToggledOn"]), root_component: f.thing(["this.RootComponent"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_26 = UCharacterMovementComponent {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            let n16_38 = APhysicsVolume {}
+            let n14_36 = UPrimitiveComponent {}
+            let n15_37 = APhysicsVolume {}
+            let arg1_obj = APrimalDinoCharacter { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let n14_113 = ACharacter {}
+            let n21_114 = UCapsuleComponent {}
+            let n18_148 = UBrushComponent {}
+            let n17_149 = UBrushComponent {}
+            let arr_25213_u32: Vec<u32> = []
+            let given = a_primal_character_dino_mount_on_me(this, arg1, n1_26, world, n16_38, n14_36, n15_37, arg1_obj, n14_113, n21_114, n18_148, n17_149, arr_25213_u32, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

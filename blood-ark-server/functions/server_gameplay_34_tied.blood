@@ -1,0 +1,500 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_34".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_34_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalDinoCharacter::DealDamage" => {
+            let this = APrimalDinoCharacter { targeting_team: f.number(["this.TargetingTeam"]).to_i32(), controller: f.thing(["this.Controller"]), class: f.thing(["this.Class"]), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]), b_has_mate_boost: f.bool(["this.bHasMateBoost"]), mate_boost_damage_give_multiplier: f.f32(["this.MateBoostDamageGiveMultiplier"]), buffed_damage_mult: f.f32(["this.BuffedDamageMult"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_36 = AShooterGameMode {}
+            let n1_44 = UPrimalCharacterStatusComponent {}
+            let n18_55 = APrimalCharacter {}
+            a_primal_dino_character_deal_damage(this, arg1, arg2, arg3, world, n14_36, n1_44, n18_55, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::CanCarryCharacter" => {
+            let this = APrimalDinoCharacter { b_is_latched: f.bool(["this.bIsLatched"]), b_is_latching: f.bool(["this.bIsLatching"]), b_is_dragging: f.bool(["this.bIsDragging"]), b_allow_carry_character_without_rider: f.bool(["this.bAllowCarryCharacterWithoutRider"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), grab_weight_threshold: f.f32(["this.GrabWeightThreshold"]), b_allow_carry_flyer_dinos: f.bool(["this.bAllowCarryFlyerDinos"]), b_force_allow_carry_water_dinos: f.bool(["this.bForceAllowCarryWaterDinos"]), b_is_water_dino: f.bool(["this.bIsWaterDino"]), b_force_allow_pv_e_carry: f.bool(["this.bForceAllowPvECarry"]), dragging_constraint_sec_axis2_z: f.f32(["this.DraggingConstraint.SecAxis2.Z"]), b_check_bp_allow_carry_character: f.bool(["this.bCheckBPAllowCarryCharacter"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = APrimalCharacter { b_can_be_carried: f.bool(["arg0*.bCanBeCarried"]), b_in_ragdoll: f.bool(["arg0*.bInRagdoll"]), my_character_status_component: f.thing(["arg0*.MyCharacterStatusComponent"]), targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32(), drag_weight: f.f32(["arg0*.DragWeight"]), b_is_flyer_dino: f.bool(["arg0*.bIsFlyerDino"]), b_is_water_dino: f.bool(["arg0*.bIsWaterDino"]) }
+            let n2_18 = UPrimalCharacterStatusComponent {}
+            let n15_87 = AShooterGameState {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
+            let n15_187 = AShooterGameMode {}
+            let given = a_primal_dino_character_can_carry_character(this, arg1, arg1_obj, n2_18, n15_87, world, n15_187, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoCharacter::AllowCarryCharacter" => {
+            let this = APrimalDinoCharacter { b_is_latched: f.bool(["this.bIsLatched"]), b_is_latching: f.bool(["this.bIsLatching"]), b_is_dragging: f.bool(["this.bIsDragging"]), b_allow_carry_character_without_rider: f.bool(["this.bAllowCarryCharacterWithoutRider"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), grab_weight_threshold: f.f32(["this.GrabWeightThreshold"]), b_allow_carry_flyer_dinos: f.bool(["this.bAllowCarryFlyerDinos"]), b_force_allow_carry_water_dinos: f.bool(["this.bForceAllowCarryWaterDinos"]), b_is_water_dino: f.bool(["this.bIsWaterDino"]), b_force_allow_pv_e_carry: f.bool(["this.bForceAllowPvECarry"]), dragging_constraint_sec_axis2_z: f.f32(["this.DraggingConstraint.SecAxis2.Z"]), b_check_bp_allow_carry_character: f.bool(["this.bCheckBPAllowCarryCharacter"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = APrimalCharacter { b_can_be_carried: f.bool(["arg0*.bCanBeCarried"]), b_in_ragdoll: f.bool(["arg0*.bInRagdoll"]), my_character_status_component: f.thing(["arg0*.MyCharacterStatusComponent"]), targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32(), drag_weight: f.f32(["arg0*.DragWeight"]), b_is_flyer_dino: f.bool(["arg0*.bIsFlyerDino"]), b_is_water_dino: f.bool(["arg0*.bIsWaterDino"]) }
+            let n2_16 = UPrimalCharacterStatusComponent {}
+            let n15_85 = AShooterGameState {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
+            let n15_185 = AShooterGameMode {}
+            let given = a_primal_dino_character_allow_carry_character(this, arg1, arg1_obj, n2_16, n15_85, world, n15_185, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoCharacter::CarryCharacter" => {
+            let this = APrimalDinoCharacter { role: f.number(["this.Role"]).to_u8(), b_is_latched: f.bool(["this.bIsLatched"]), b_is_latching: f.bool(["this.bIsLatching"]), b_is_dragging: f.bool(["this.bIsDragging"]), b_allow_carry_character_without_rider: f.bool(["this.bAllowCarryCharacterWithoutRider"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), grab_weight_threshold: f.f32(["this.GrabWeightThreshold"]), b_allow_carry_flyer_dinos: f.bool(["this.bAllowCarryFlyerDinos"]), b_force_allow_carry_water_dinos: f.bool(["this.bForceAllowCarryWaterDinos"]), b_is_water_dino: f.bool(["this.bIsWaterDino"]), b_force_allow_pv_e_carry: f.bool(["this.bForceAllowPvECarry"]), dragging_constraint_sec_axis2_z: f.f32(["this.DraggingConstraint.SecAxis2.Z"]), b_check_bp_allow_carry_character: f.bool(["this.bCheckBPAllowCarryCharacter"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg1_obj = APrimalCharacter { b_can_be_carried: f.bool(["arg0*.bCanBeCarried"]), b_in_ragdoll: f.bool(["arg0*.bInRagdoll"]), my_character_status_component: f.thing(["arg0*.MyCharacterStatusComponent"]), targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32(), drag_weight: f.f32(["arg0*.DragWeight"]), b_is_flyer_dino: f.bool(["arg0*.bIsFlyerDino"]), b_is_water_dino: f.bool(["arg0*.bIsWaterDino"]) }
+            let n2_19 = UPrimalCharacterStatusComponent {}
+            let n15_88 = AShooterGameState {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
+            let n15_188 = AShooterGameMode {}
+            let given = a_primal_dino_character_carry_character(this, arg1, arg2, arg1_obj, n2_19, n15_88, world, n15_188, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoCharacter::ClearPassengers" => {
+            let this = APrimalDinoCharacter { b_supports_passenger_seats: f.bool(["this.bSupportsPassengerSeats"]), role: f.number(["this.Role"]).to_u8(), b_only_do_step_damage_when_running: f.bool(["this.bOnlyDoStepDamageWhenRunning"]), b_should_notify_client_when_landed: f.bool(["this.bShouldNotifyClientWhenLanded"]), b_prevent_platform_saddle_multi_floors: f.bool(["this.bPreventPlatformSaddleMultiFloors"]), b_prevent_mounted_dino_mesh_hiding: f.bool(["this.bPreventMountedDinoMeshHiding"]), b_use_player_mounted_carrying_dino_animation: f.bool(["this.bUsePlayerMountedCarryingDinoAnimation"]), b_prevent_rotation_rate_modifier: f.bool(["this.bPreventRotationRateModifier"]), b_step_damage_foliage_only: f.bool(["this.bStepDamageFoliageOnly"]), b_prevent_untamed_run: f.bool(["this.bPreventUntamedRun"]), b_allow_toggling_public_seating: f.bool(["this.bAllowTogglingPublicSeating"]), b_allow_public_seating: f.bool(["this.bAllowPublicSeating"]), b_allow_water_surface_extra_jump: f.bool(["this.bAllowWaterSurfaceExtraJump"]), b_use_velocity_for_requested_move_if_stuck: f.bool(["this.bUseVelocityForRequestedMoveIfStuck"]), b_use_bp_do_attack: f.bool(["this.bUseBPDoAttack"]), b_step_damage_non_foliage_without_running: f.bool(["this.bStepDamageNonFoliageWithoutRunning"]), b_step_damage_all_targetables: f.bool(["this.bStepDamageAllTargetables"]), b_damage_non_foliage_feet_sockets_only: f.bool(["this.bDamageNonFoliageFeetSocketsOnly"]), b_rider_dont_be_blocked_by_pawn_mesh: f.bool(["this.bRiderDontBeBlockedByPawnMesh"]), b_use_extended_unstasis_check: f.bool(["this.bUseExtendedUnstasisCheck"]), b_ticked_stasis: f.bool(["this.bTickedStasis"]), b_allow_dino_auto_consume_inventory_food: f.bool(["this.bAllowDinoAutoConsumeInventoryFood"]), b_force_no_character_status_component_tick: f.bool(["this.bForceNoCharacterStatusComponentTick"]), b_is_raid_dino: f.bool(["this.bIsRaidDino"]), b_wild_ignored_by_auto_turrets: f.bool(["this.bWildIgnoredByAutoTurrets"]), b_wild_allow_targeting_neutral_structures: f.bool(["this.bWildAllowTargetingNeutralStructures"]), b_do_step_damage_tamed_only: f.bool(["this.bDoStepDamageTamedOnly"]), b_step_damage_non_foliage_tamed_only: f.bool(["this.bStepDamageNonFoliageTamedOnly"]), b_dropped_inventory_deposit: f.bool(["this.bDroppedInventoryDeposit"]), b_force_wild_death_inventory_deposit: f.bool(["this.bForceWildDeathInventoryDeposit"]), b_is_carrying_character: f.bool(["this.bIsCarryingCharacter"]), b_use_bp_can_take_passenger: f.bool(["this.bUseBPCanTakePassenger"]), b_forward_platform_saddle_structure_damage_to_dino: f.bool(["this.bForwardPlatformSaddleStructureDamageToDino"]), b_hidden_for_local_passenger: f.bool(["this.bHiddenForLocalPassenger"]), b_attack_stops_movement: f.bool(["this.bAttackStopsMovement"]), b_location_based_attack: f.bool(["this.bLocationBasedAttack"]), b_tamed_wander_harvest_allow_usable_harvesting_as_well: f.bool(["this.bTamedWanderHarvestAllowUsableHarvestingAsWell"]), b_use_bp_killed_something_event: f.bool(["this.bUseBPKilledSomethingEvent"]), b_prevent_dino_reset_affinity_on_unsleep: f.bool(["this.bPreventDinoResetAffinityOnUnsleep"]), b_keep_inventory_for_waking_tame: f.bool(["this.bKeepInventoryForWakingTame"]), b_force_reached_destination: f.bool(["this.bForceReachedDestination"]), b_had_linked_supply_crate: f.bool(["this.bHadLinkedSupplyCrate"]), b_removing_structures_on_death: f.bool(["this.bRemovingStructuresOnDeath"]), b_reset_use_acceleration_for_requested_move: f.bool(["this.bResetUseAccelerationForRequestedMove"]), b_run_check_carried_trace: f.bool(["this.bRunCheckCarriedTrace"]), can_elevate: f.bool(["this.CanElevate"]), b_is_elevating: f.bool(["this.bIsElevating"]), b_is_braking: f.bool(["this.bIsBraking"]), moving_forward: f.bool(["this.MovingForward"]), b_tamed_wander_corpse_harvesting: f.bool(["this.bTamedWanderCorpseHarvesting"]), b_use_bp_notify_structure_placed_nearby: f.bool(["this.bUseBPNotifyStructurePlacedNearby"]), b_use_bp_can_target_corpse: f.bool(["this.bUseBPCanTargetCorpse"]), b_use_bp_should_force_flee: f.bool(["this.bUseBPShouldForceFlee"]), b_received_dino_ancestors: f.bool(["this.bReceivedDinoAncestors"]), b_force_wander_override_npc_zone_manager: f.bool(["this.bForceWanderOverrideNPCZoneManager"]), b_deprecate_dino: f.bool(["this.bDeprecateDino"]), b_force_food_item_auto_consume: f.bool(["this.bForceFoodItemAutoConsume"]), b_flyer_allow_flying_with_explosive: f.bool(["this.bFlyerAllowFlyingWithExplosive"]), b_force_use_dedi_attack_timing: f.bool(["this.bForceUseDediAttackTiming"]), b_force_prevent_exiting_water: f.bool(["this.bForcePreventExitingWater"]), b_waking_tame_consume_entire_stack: f.bool(["this.bWakingTameConsumeEntireStack"]), b_hidden: f.bool(["this.bHidden"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.Mesh.Object"]), foot_step_sounds_phys_mat_room: f.number(["this.FootStepSoundsPhysMat#max"]).to_i32(), b_supports_saddle_structures: f.bool(["this.bSupportsSaddleStructures"]), b_bones_hidden: f.bool(["this.bBonesHidden"]), b_delayed_attachement: f.bool(["this.bDelayedAttachement"]), b_can_be_repaired: f.bool(["this.bCanBeRepaired"]), foot_step_sounds_phys_mat_data: f.number(["this.FootStepSoundsPhysMat#data"]), rep_root_motion_movement_base: f.number(["this.RepRootMotion.MovementBase"]), run_loop_sound: f.number(["this.RunLoopSound"]), base_look_up_rate: f.f32(["this.BaseLookUpRate"]), old_rotation_yaw: f.f32(["this.OldRotation.Yaw"]), old_rotation_roll: f.f32(["this.OldRotation.Roll"]), rep_root_motion_movement_base_bone_name: f.number(["this.RepRootMotion.MovementBaseBoneName"]), death_anim: f.number(["this.DeathAnim"]), immobilization_actor: f.number(["this.ImmobilizationActor"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_43 = USkeletalMeshComponent {}
+            let n13_78 = USkeletalMesh {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), world_type: f.number(["world.WorldType"]).to_u8(), loaded_at_time_seconds: f.f64(["world.LoadedAtTimeSeconds"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n13_100 = FGraphEvent {}
+            let n13_90 = UAnimInstance {}
+            let n13_80 = AActor {}
+            let n13_247 = UWorld {}
+            a_primal_dino_character_clear_passengers(mut this, arg1, n1_43, n13_78, world, n13_100, n13_90, n13_80, n13_247, mut f.heard)
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAttackStopsMovement"], if this.b_attack_stops_movement { "T" } else { "F" })
+            f.put(["this.bLocationBasedAttack"], if this.b_location_based_attack { "T" } else { "F" })
+            f.put(["this.bTamedWanderHarvestAllowUsableHarvestingAsWell"], if this.b_tamed_wander_harvest_allow_usable_harvesting_as_well { "T" } else { "F" })
+            f.put(["this.bUseBPKilledSomethingEvent"], if this.b_use_bp_killed_something_event { "T" } else { "F" })
+            f.put(["this.bPreventDinoResetAffinityOnUnsleep"], if this.b_prevent_dino_reset_affinity_on_unsleep { "T" } else { "F" })
+            f.put(["this.bKeepInventoryForWakingTame"], if this.b_keep_inventory_for_waking_tame { "T" } else { "F" })
+            f.put(["this.bForceReachedDestination"], if this.b_force_reached_destination { "T" } else { "F" })
+            f.put(["this.bHadLinkedSupplyCrate"], if this.b_had_linked_supply_crate { "T" } else { "F" })
+            f.put(["this.bRemovingStructuresOnDeath"], if this.b_removing_structures_on_death { "T" } else { "F" })
+            f.put(["this.bResetUseAccelerationForRequestedMove"], if this.b_reset_use_acceleration_for_requested_move { "T" } else { "F" })
+            f.put(["this.bHiddenForLocalPassenger"], if this.b_hidden_for_local_passenger { "T" } else { "F" })
+            f.put(["this.bRunCheckCarriedTrace"], if this.b_run_check_carried_trace { "T" } else { "F" })
+            f.put(["this.CanElevate"], if this.can_elevate { "T" } else { "F" })
+            f.put(["this.bIsElevating"], if this.b_is_elevating { "T" } else { "F" })
+            f.put(["this.bIsBraking"], if this.b_is_braking { "T" } else { "F" })
+            f.put(["this.MovingForward"], if this.moving_forward { "T" } else { "F" })
+            f.put(["this.bTamedWanderCorpseHarvesting"], if this.b_tamed_wander_corpse_harvesting { "T" } else { "F" })
+            f.put(["this.bUseBPNotifyStructurePlacedNearby"], if this.b_use_bp_notify_structure_placed_nearby { "T" } else { "F" })
+            f.put(["this.bUseBPCanTargetCorpse"], if this.b_use_bp_can_target_corpse { "T" } else { "F" })
+            f.put(["this.bUseBPShouldForceFlee"], if this.b_use_bp_should_force_flee { "T" } else { "F" })
+            f.put(["this.bReceivedDinoAncestors"], if this.b_received_dino_ancestors { "T" } else { "F" })
+            f.put(["this.bForceWanderOverrideNPCZoneManager"], if this.b_force_wander_override_npc_zone_manager { "T" } else { "F" })
+            f.put(["this.bDeprecateDino"], if this.b_deprecate_dino { "T" } else { "F" })
+            f.put(["this.bForceFoodItemAutoConsume"], if this.b_force_food_item_auto_consume { "T" } else { "F" })
+            f.put(["this.bFlyerAllowFlyingWithExplosive"], if this.b_flyer_allow_flying_with_explosive { "T" } else { "F" })
+            f.put(["this.bForceUseDediAttackTiming"], if this.b_force_use_dedi_attack_timing { "T" } else { "F" })
+            f.put(["this.bForcePreventExitingWater"], if this.b_force_prevent_exiting_water { "T" } else { "F" })
+            f.put(["this.bWakingTameConsumeEntireStack"], if this.b_waking_tame_consume_entire_stack { "T" } else { "F" })
+            f.put(["this.bOnlyDoStepDamageWhenRunning"], if this.b_only_do_step_damage_when_running { "T" } else { "F" })
+            f.put(["this.bShouldNotifyClientWhenLanded"], if this.b_should_notify_client_when_landed { "T" } else { "F" })
+            f.put(["this.bPreventPlatformSaddleMultiFloors"], if this.b_prevent_platform_saddle_multi_floors { "T" } else { "F" })
+            f.put(["this.bPreventMountedDinoMeshHiding"], if this.b_prevent_mounted_dino_mesh_hiding { "T" } else { "F" })
+            f.put(["this.bUsePlayerMountedCarryingDinoAnimation"], if this.b_use_player_mounted_carrying_dino_animation { "T" } else { "F" })
+            f.put(["this.bPreventRotationRateModifier"], if this.b_prevent_rotation_rate_modifier { "T" } else { "F" })
+            f.put(["this.bStepDamageFoliageOnly"], if this.b_step_damage_foliage_only { "T" } else { "F" })
+            f.put(["this.bPreventUntamedRun"], if this.b_prevent_untamed_run { "T" } else { "F" })
+            f.put(["this.bAllowTogglingPublicSeating"], if this.b_allow_toggling_public_seating { "T" } else { "F" })
+            f.put(["this.bAllowPublicSeating"], if this.b_allow_public_seating { "T" } else { "F" })
+            f.put(["this.bAllowWaterSurfaceExtraJump"], if this.b_allow_water_surface_extra_jump { "T" } else { "F" })
+            f.put(["this.bUseVelocityForRequestedMoveIfStuck"], if this.b_use_velocity_for_requested_move_if_stuck { "T" } else { "F" })
+            f.put(["this.bUseBPDoAttack"], if this.b_use_bp_do_attack { "T" } else { "F" })
+            f.put(["this.bStepDamageNonFoliageWithoutRunning"], if this.b_step_damage_non_foliage_without_running { "T" } else { "F" })
+            f.put(["this.bStepDamageAllTargetables"], if this.b_step_damage_all_targetables { "T" } else { "F" })
+            f.put(["this.bDamageNonFoliageFeetSocketsOnly"], if this.b_damage_non_foliage_feet_sockets_only { "T" } else { "F" })
+            f.put(["this.bRiderDontBeBlockedByPawnMesh"], if this.b_rider_dont_be_blocked_by_pawn_mesh { "T" } else { "F" })
+            f.put(["this.bUseExtendedUnstasisCheck"], if this.b_use_extended_unstasis_check { "T" } else { "F" })
+            f.put(["this.bTickedStasis"], if this.b_ticked_stasis { "T" } else { "F" })
+            f.put(["this.bAllowDinoAutoConsumeInventoryFood"], if this.b_allow_dino_auto_consume_inventory_food { "T" } else { "F" })
+            f.put(["this.bForceNoCharacterStatusComponentTick"], if this.b_force_no_character_status_component_tick { "T" } else { "F" })
+            f.put(["this.bIsRaidDino"], if this.b_is_raid_dino { "T" } else { "F" })
+            f.put(["this.bWildIgnoredByAutoTurrets"], if this.b_wild_ignored_by_auto_turrets { "T" } else { "F" })
+            f.put(["this.bWildAllowTargetingNeutralStructures"], if this.b_wild_allow_targeting_neutral_structures { "T" } else { "F" })
+            f.put(["this.bDoStepDamageTamedOnly"], if this.b_do_step_damage_tamed_only { "T" } else { "F" })
+            f.put(["this.bStepDamageNonFoliageTamedOnly"], if this.b_step_damage_non_foliage_tamed_only { "T" } else { "F" })
+            f.put(["this.bDroppedInventoryDeposit"], if this.b_dropped_inventory_deposit { "T" } else { "F" })
+            f.put(["this.bForceWildDeathInventoryDeposit"], if this.b_force_wild_death_inventory_deposit { "T" } else { "F" })
+            f.put(["this.bIsCarryingCharacter"], if this.b_is_carrying_character { "T" } else { "F" })
+            f.put(["this.bIsCarryingPassenger"], if this.b_is_carrying_passenger { "T" } else { "F" })
+            f.put(["this.bUseBPCanTakePassenger"], if this.b_use_bp_can_take_passenger { "T" } else { "F" })
+            f.put(["this.bForwardPlatformSaddleStructureDamageToDino"], if this.b_forward_platform_saddle_structure_damage_to_dino { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalDinoCharacter::RemovePassenger" => {
+            let this = APrimalDinoCharacter { b_supports_passenger_seats: f.bool(["this.bSupportsPassengerSeats"]), b_only_do_step_damage_when_running: f.bool(["this.bOnlyDoStepDamageWhenRunning"]), b_should_notify_client_when_landed: f.bool(["this.bShouldNotifyClientWhenLanded"]), b_prevent_platform_saddle_multi_floors: f.bool(["this.bPreventPlatformSaddleMultiFloors"]), b_prevent_mounted_dino_mesh_hiding: f.bool(["this.bPreventMountedDinoMeshHiding"]), b_use_player_mounted_carrying_dino_animation: f.bool(["this.bUsePlayerMountedCarryingDinoAnimation"]), b_prevent_rotation_rate_modifier: f.bool(["this.bPreventRotationRateModifier"]), b_step_damage_foliage_only: f.bool(["this.bStepDamageFoliageOnly"]), b_prevent_untamed_run: f.bool(["this.bPreventUntamedRun"]), b_allow_toggling_public_seating: f.bool(["this.bAllowTogglingPublicSeating"]), b_allow_public_seating: f.bool(["this.bAllowPublicSeating"]), b_allow_water_surface_extra_jump: f.bool(["this.bAllowWaterSurfaceExtraJump"]), b_use_velocity_for_requested_move_if_stuck: f.bool(["this.bUseVelocityForRequestedMoveIfStuck"]), b_use_bp_do_attack: f.bool(["this.bUseBPDoAttack"]), b_step_damage_non_foliage_without_running: f.bool(["this.bStepDamageNonFoliageWithoutRunning"]), b_step_damage_all_targetables: f.bool(["this.bStepDamageAllTargetables"]), b_damage_non_foliage_feet_sockets_only: f.bool(["this.bDamageNonFoliageFeetSocketsOnly"]), b_rider_dont_be_blocked_by_pawn_mesh: f.bool(["this.bRiderDontBeBlockedByPawnMesh"]), b_use_extended_unstasis_check: f.bool(["this.bUseExtendedUnstasisCheck"]), b_ticked_stasis: f.bool(["this.bTickedStasis"]), b_allow_dino_auto_consume_inventory_food: f.bool(["this.bAllowDinoAutoConsumeInventoryFood"]), b_force_no_character_status_component_tick: f.bool(["this.bForceNoCharacterStatusComponentTick"]), b_is_raid_dino: f.bool(["this.bIsRaidDino"]), b_wild_ignored_by_auto_turrets: f.bool(["this.bWildIgnoredByAutoTurrets"]), b_wild_allow_targeting_neutral_structures: f.bool(["this.bWildAllowTargetingNeutralStructures"]), b_do_step_damage_tamed_only: f.bool(["this.bDoStepDamageTamedOnly"]), b_step_damage_non_foliage_tamed_only: f.bool(["this.bStepDamageNonFoliageTamedOnly"]), b_dropped_inventory_deposit: f.bool(["this.bDroppedInventoryDeposit"]), b_force_wild_death_inventory_deposit: f.bool(["this.bForceWildDeathInventoryDeposit"]), b_is_carrying_character: f.bool(["this.bIsCarryingCharacter"]), b_use_bp_can_take_passenger: f.bool(["this.bUseBPCanTakePassenger"]), b_forward_platform_saddle_structure_damage_to_dino: f.bool(["this.bForwardPlatformSaddleStructureDamageToDino"]), b_hidden_for_local_passenger: f.bool(["this.bHiddenForLocalPassenger"]), b_attack_stops_movement: f.bool(["this.bAttackStopsMovement"]), b_location_based_attack: f.bool(["this.bLocationBasedAttack"]), b_tamed_wander_harvest_allow_usable_harvesting_as_well: f.bool(["this.bTamedWanderHarvestAllowUsableHarvestingAsWell"]), b_use_bp_killed_something_event: f.bool(["this.bUseBPKilledSomethingEvent"]), b_prevent_dino_reset_affinity_on_unsleep: f.bool(["this.bPreventDinoResetAffinityOnUnsleep"]), b_keep_inventory_for_waking_tame: f.bool(["this.bKeepInventoryForWakingTame"]), b_force_reached_destination: f.bool(["this.bForceReachedDestination"]), b_had_linked_supply_crate: f.bool(["this.bHadLinkedSupplyCrate"]), b_removing_structures_on_death: f.bool(["this.bRemovingStructuresOnDeath"]), b_reset_use_acceleration_for_requested_move: f.bool(["this.bResetUseAccelerationForRequestedMove"]), b_run_check_carried_trace: f.bool(["this.bRunCheckCarriedTrace"]), can_elevate: f.bool(["this.CanElevate"]), b_is_elevating: f.bool(["this.bIsElevating"]), b_is_braking: f.bool(["this.bIsBraking"]), moving_forward: f.bool(["this.MovingForward"]), b_tamed_wander_corpse_harvesting: f.bool(["this.bTamedWanderCorpseHarvesting"]), b_use_bp_notify_structure_placed_nearby: f.bool(["this.bUseBPNotifyStructurePlacedNearby"]), b_use_bp_can_target_corpse: f.bool(["this.bUseBPCanTargetCorpse"]), b_use_bp_should_force_flee: f.bool(["this.bUseBPShouldForceFlee"]), b_received_dino_ancestors: f.bool(["this.bReceivedDinoAncestors"]), b_force_wander_override_npc_zone_manager: f.bool(["this.bForceWanderOverrideNPCZoneManager"]), b_deprecate_dino: f.bool(["this.bDeprecateDino"]), b_force_food_item_auto_consume: f.bool(["this.bForceFoodItemAutoConsume"]), b_flyer_allow_flying_with_explosive: f.bool(["this.bFlyerAllowFlyingWithExplosive"]), b_force_use_dedi_attack_timing: f.bool(["this.bForceUseDediAttackTiming"]), b_force_prevent_exiting_water: f.bool(["this.bForcePreventExitingWater"]), b_waking_tame_consume_entire_stack: f.bool(["this.bWakingTameConsumeEntireStack"]), b_hidden: f.bool(["this.bHidden"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), on_notify_clear_passenger_invocation_list_count: f.number(["this.OnNotifyClearPassenger.InvocationList#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg1_obj = APrimalCharacter { internal_index: f.number(["arg0*.InternalIndex"]).to_i32(), b_use_bp_removed_as_passenger: f.bool(["arg0*.bUseBPRemovedAsPassenger"]) }
+            a_primal_dino_character_remove_passenger(mut this, arg1, arg2, arg1_obj, mut f.heard)
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAttackStopsMovement"], if this.b_attack_stops_movement { "T" } else { "F" })
+            f.put(["this.bLocationBasedAttack"], if this.b_location_based_attack { "T" } else { "F" })
+            f.put(["this.bTamedWanderHarvestAllowUsableHarvestingAsWell"], if this.b_tamed_wander_harvest_allow_usable_harvesting_as_well { "T" } else { "F" })
+            f.put(["this.bUseBPKilledSomethingEvent"], if this.b_use_bp_killed_something_event { "T" } else { "F" })
+            f.put(["this.bPreventDinoResetAffinityOnUnsleep"], if this.b_prevent_dino_reset_affinity_on_unsleep { "T" } else { "F" })
+            f.put(["this.bKeepInventoryForWakingTame"], if this.b_keep_inventory_for_waking_tame { "T" } else { "F" })
+            f.put(["this.bForceReachedDestination"], if this.b_force_reached_destination { "T" } else { "F" })
+            f.put(["this.bHadLinkedSupplyCrate"], if this.b_had_linked_supply_crate { "T" } else { "F" })
+            f.put(["this.bRemovingStructuresOnDeath"], if this.b_removing_structures_on_death { "T" } else { "F" })
+            f.put(["this.bResetUseAccelerationForRequestedMove"], if this.b_reset_use_acceleration_for_requested_move { "T" } else { "F" })
+            f.put(["this.bHiddenForLocalPassenger"], if this.b_hidden_for_local_passenger { "T" } else { "F" })
+            f.put(["this.bRunCheckCarriedTrace"], if this.b_run_check_carried_trace { "T" } else { "F" })
+            f.put(["this.CanElevate"], if this.can_elevate { "T" } else { "F" })
+            f.put(["this.bIsElevating"], if this.b_is_elevating { "T" } else { "F" })
+            f.put(["this.bIsBraking"], if this.b_is_braking { "T" } else { "F" })
+            f.put(["this.MovingForward"], if this.moving_forward { "T" } else { "F" })
+            f.put(["this.bTamedWanderCorpseHarvesting"], if this.b_tamed_wander_corpse_harvesting { "T" } else { "F" })
+            f.put(["this.bUseBPNotifyStructurePlacedNearby"], if this.b_use_bp_notify_structure_placed_nearby { "T" } else { "F" })
+            f.put(["this.bUseBPCanTargetCorpse"], if this.b_use_bp_can_target_corpse { "T" } else { "F" })
+            f.put(["this.bUseBPShouldForceFlee"], if this.b_use_bp_should_force_flee { "T" } else { "F" })
+            f.put(["this.bReceivedDinoAncestors"], if this.b_received_dino_ancestors { "T" } else { "F" })
+            f.put(["this.bForceWanderOverrideNPCZoneManager"], if this.b_force_wander_override_npc_zone_manager { "T" } else { "F" })
+            f.put(["this.bDeprecateDino"], if this.b_deprecate_dino { "T" } else { "F" })
+            f.put(["this.bForceFoodItemAutoConsume"], if this.b_force_food_item_auto_consume { "T" } else { "F" })
+            f.put(["this.bFlyerAllowFlyingWithExplosive"], if this.b_flyer_allow_flying_with_explosive { "T" } else { "F" })
+            f.put(["this.bForceUseDediAttackTiming"], if this.b_force_use_dedi_attack_timing { "T" } else { "F" })
+            f.put(["this.bForcePreventExitingWater"], if this.b_force_prevent_exiting_water { "T" } else { "F" })
+            f.put(["this.bWakingTameConsumeEntireStack"], if this.b_waking_tame_consume_entire_stack { "T" } else { "F" })
+            f.put(["this.bOnlyDoStepDamageWhenRunning"], if this.b_only_do_step_damage_when_running { "T" } else { "F" })
+            f.put(["this.bShouldNotifyClientWhenLanded"], if this.b_should_notify_client_when_landed { "T" } else { "F" })
+            f.put(["this.bPreventPlatformSaddleMultiFloors"], if this.b_prevent_platform_saddle_multi_floors { "T" } else { "F" })
+            f.put(["this.bPreventMountedDinoMeshHiding"], if this.b_prevent_mounted_dino_mesh_hiding { "T" } else { "F" })
+            f.put(["this.bUsePlayerMountedCarryingDinoAnimation"], if this.b_use_player_mounted_carrying_dino_animation { "T" } else { "F" })
+            f.put(["this.bPreventRotationRateModifier"], if this.b_prevent_rotation_rate_modifier { "T" } else { "F" })
+            f.put(["this.bStepDamageFoliageOnly"], if this.b_step_damage_foliage_only { "T" } else { "F" })
+            f.put(["this.bPreventUntamedRun"], if this.b_prevent_untamed_run { "T" } else { "F" })
+            f.put(["this.bAllowTogglingPublicSeating"], if this.b_allow_toggling_public_seating { "T" } else { "F" })
+            f.put(["this.bAllowPublicSeating"], if this.b_allow_public_seating { "T" } else { "F" })
+            f.put(["this.bAllowWaterSurfaceExtraJump"], if this.b_allow_water_surface_extra_jump { "T" } else { "F" })
+            f.put(["this.bUseVelocityForRequestedMoveIfStuck"], if this.b_use_velocity_for_requested_move_if_stuck { "T" } else { "F" })
+            f.put(["this.bUseBPDoAttack"], if this.b_use_bp_do_attack { "T" } else { "F" })
+            f.put(["this.bStepDamageNonFoliageWithoutRunning"], if this.b_step_damage_non_foliage_without_running { "T" } else { "F" })
+            f.put(["this.bStepDamageAllTargetables"], if this.b_step_damage_all_targetables { "T" } else { "F" })
+            f.put(["this.bDamageNonFoliageFeetSocketsOnly"], if this.b_damage_non_foliage_feet_sockets_only { "T" } else { "F" })
+            f.put(["this.bRiderDontBeBlockedByPawnMesh"], if this.b_rider_dont_be_blocked_by_pawn_mesh { "T" } else { "F" })
+            f.put(["this.bUseExtendedUnstasisCheck"], if this.b_use_extended_unstasis_check { "T" } else { "F" })
+            f.put(["this.bTickedStasis"], if this.b_ticked_stasis { "T" } else { "F" })
+            f.put(["this.bAllowDinoAutoConsumeInventoryFood"], if this.b_allow_dino_auto_consume_inventory_food { "T" } else { "F" })
+            f.put(["this.bForceNoCharacterStatusComponentTick"], if this.b_force_no_character_status_component_tick { "T" } else { "F" })
+            f.put(["this.bIsRaidDino"], if this.b_is_raid_dino { "T" } else { "F" })
+            f.put(["this.bWildIgnoredByAutoTurrets"], if this.b_wild_ignored_by_auto_turrets { "T" } else { "F" })
+            f.put(["this.bWildAllowTargetingNeutralStructures"], if this.b_wild_allow_targeting_neutral_structures { "T" } else { "F" })
+            f.put(["this.bDoStepDamageTamedOnly"], if this.b_do_step_damage_tamed_only { "T" } else { "F" })
+            f.put(["this.bStepDamageNonFoliageTamedOnly"], if this.b_step_damage_non_foliage_tamed_only { "T" } else { "F" })
+            f.put(["this.bDroppedInventoryDeposit"], if this.b_dropped_inventory_deposit { "T" } else { "F" })
+            f.put(["this.bForceWildDeathInventoryDeposit"], if this.b_force_wild_death_inventory_deposit { "T" } else { "F" })
+            f.put(["this.bIsCarryingCharacter"], if this.b_is_carrying_character { "T" } else { "F" })
+            f.put(["this.bIsCarryingPassenger"], if this.b_is_carrying_passenger { "T" } else { "F" })
+            f.put(["this.bUseBPCanTakePassenger"], if this.b_use_bp_can_take_passenger { "T" } else { "F" })
+            f.put(["this.bForwardPlatformSaddleStructureDamageToDino"], if this.b_forward_platform_saddle_structure_damage_to_dino { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalDinoCharacter::CheckLocalPassengers" => {
+            let this = APrimalDinoCharacter { b_hidden_for_local_passenger: f.bool(["this.bHiddenForLocalPassenger"]), b_attack_stops_movement: f.bool(["this.bAttackStopsMovement"]), b_location_based_attack: f.bool(["this.bLocationBasedAttack"]), b_tamed_wander_harvest_allow_usable_harvesting_as_well: f.bool(["this.bTamedWanderHarvestAllowUsableHarvestingAsWell"]), b_use_bp_killed_something_event: f.bool(["this.bUseBPKilledSomethingEvent"]), b_prevent_dino_reset_affinity_on_unsleep: f.bool(["this.bPreventDinoResetAffinityOnUnsleep"]), b_keep_inventory_for_waking_tame: f.bool(["this.bKeepInventoryForWakingTame"]), b_force_reached_destination: f.bool(["this.bForceReachedDestination"]), b_had_linked_supply_crate: f.bool(["this.bHadLinkedSupplyCrate"]), b_removing_structures_on_death: f.bool(["this.bRemovingStructuresOnDeath"]), b_reset_use_acceleration_for_requested_move: f.bool(["this.bResetUseAccelerationForRequestedMove"]), b_run_check_carried_trace: f.bool(["this.bRunCheckCarriedTrace"]), can_elevate: f.bool(["this.CanElevate"]), b_is_elevating: f.bool(["this.bIsElevating"]), b_is_braking: f.bool(["this.bIsBraking"]), moving_forward: f.bool(["this.MovingForward"]), b_tamed_wander_corpse_harvesting: f.bool(["this.bTamedWanderCorpseHarvesting"]), b_use_bp_notify_structure_placed_nearby: f.bool(["this.bUseBPNotifyStructurePlacedNearby"]), b_use_bp_can_target_corpse: f.bool(["this.bUseBPCanTargetCorpse"]), b_use_bp_should_force_flee: f.bool(["this.bUseBPShouldForceFlee"]), b_received_dino_ancestors: f.bool(["this.bReceivedDinoAncestors"]), b_force_wander_override_npc_zone_manager: f.bool(["this.bForceWanderOverrideNPCZoneManager"]), b_deprecate_dino: f.bool(["this.bDeprecateDino"]), b_force_food_item_auto_consume: f.bool(["this.bForceFoodItemAutoConsume"]), b_flyer_allow_flying_with_explosive: f.bool(["this.bFlyerAllowFlyingWithExplosive"]), b_force_use_dedi_attack_timing: f.bool(["this.bForceUseDediAttackTiming"]), b_force_prevent_exiting_water: f.bool(["this.bForcePreventExitingWater"]), b_waking_tame_consume_entire_stack: f.bool(["this.bWakingTameConsumeEntireStack"]), b_hidden: f.bool(["this.bHidden"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32() }
+            let given = a_primal_dino_character_check_local_passengers(mut this, mut f.heard)
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAttackStopsMovement"], if this.b_attack_stops_movement { "T" } else { "F" })
+            f.put(["this.bLocationBasedAttack"], if this.b_location_based_attack { "T" } else { "F" })
+            f.put(["this.bTamedWanderHarvestAllowUsableHarvestingAsWell"], if this.b_tamed_wander_harvest_allow_usable_harvesting_as_well { "T" } else { "F" })
+            f.put(["this.bUseBPKilledSomethingEvent"], if this.b_use_bp_killed_something_event { "T" } else { "F" })
+            f.put(["this.bPreventDinoResetAffinityOnUnsleep"], if this.b_prevent_dino_reset_affinity_on_unsleep { "T" } else { "F" })
+            f.put(["this.bKeepInventoryForWakingTame"], if this.b_keep_inventory_for_waking_tame { "T" } else { "F" })
+            f.put(["this.bForceReachedDestination"], if this.b_force_reached_destination { "T" } else { "F" })
+            f.put(["this.bHadLinkedSupplyCrate"], if this.b_had_linked_supply_crate { "T" } else { "F" })
+            f.put(["this.bRemovingStructuresOnDeath"], if this.b_removing_structures_on_death { "T" } else { "F" })
+            f.put(["this.bResetUseAccelerationForRequestedMove"], if this.b_reset_use_acceleration_for_requested_move { "T" } else { "F" })
+            f.put(["this.bHiddenForLocalPassenger"], if this.b_hidden_for_local_passenger { "T" } else { "F" })
+            f.put(["this.bRunCheckCarriedTrace"], if this.b_run_check_carried_trace { "T" } else { "F" })
+            f.put(["this.CanElevate"], if this.can_elevate { "T" } else { "F" })
+            f.put(["this.bIsElevating"], if this.b_is_elevating { "T" } else { "F" })
+            f.put(["this.bIsBraking"], if this.b_is_braking { "T" } else { "F" })
+            f.put(["this.MovingForward"], if this.moving_forward { "T" } else { "F" })
+            f.put(["this.bTamedWanderCorpseHarvesting"], if this.b_tamed_wander_corpse_harvesting { "T" } else { "F" })
+            f.put(["this.bUseBPNotifyStructurePlacedNearby"], if this.b_use_bp_notify_structure_placed_nearby { "T" } else { "F" })
+            f.put(["this.bUseBPCanTargetCorpse"], if this.b_use_bp_can_target_corpse { "T" } else { "F" })
+            f.put(["this.bUseBPShouldForceFlee"], if this.b_use_bp_should_force_flee { "T" } else { "F" })
+            f.put(["this.bReceivedDinoAncestors"], if this.b_received_dino_ancestors { "T" } else { "F" })
+            f.put(["this.bForceWanderOverrideNPCZoneManager"], if this.b_force_wander_override_npc_zone_manager { "T" } else { "F" })
+            f.put(["this.bDeprecateDino"], if this.b_deprecate_dino { "T" } else { "F" })
+            f.put(["this.bForceFoodItemAutoConsume"], if this.b_force_food_item_auto_consume { "T" } else { "F" })
+            f.put(["this.bFlyerAllowFlyingWithExplosive"], if this.b_flyer_allow_flying_with_explosive { "T" } else { "F" })
+            f.put(["this.bForceUseDediAttackTiming"], if this.b_force_use_dedi_attack_timing { "T" } else { "F" })
+            f.put(["this.bForcePreventExitingWater"], if this.b_force_prevent_exiting_water { "T" } else { "F" })
+            f.put(["this.bWakingTameConsumeEntireStack"], if this.b_waking_tame_consume_entire_stack { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoCharacter::IsPassengerSeatAvailable" => {
+            let this = APrimalDinoCharacter { b_supports_passenger_seats: f.bool(["this.bSupportsPassengerSeats"]), b_is_carried: f.bool(["this.bIsCarried"]), b_is_immobilized: f.bool(["this.bIsImmobilized"]), b_is_baby: f.bool(["this.bIsBaby"]), b_target_everything: f.bool(["this.bTargetEverything"]), baby_gestation_progress: f.f32(["this.BabyGestationProgress"]), b_use_saddle_passenger_seats_when_available: f.bool(["this.bUseSaddlePassengerSeatsWhenAvailable"]), saddle_item_class_class: f.thing(["this.SaddleItemClass.Class"]), no_saddle_passenger_seats_count: f.number(["this.NoSaddlePassengerSeats#num"]).to_i32(), immobilization_actor: f.number(["this.ImmobilizationActor"]), passenger_per_seat_count: f.number(["this.PassengerPerSeat#num"]).to_i32(), passenger_per_seat_data: f.thing(["this.PassengerPerSeat#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_dino_character_is_passenger_seat_available(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoCharacter::GetNumAvailablePassengerSeats" => {
+            let this = APrimalDinoCharacter { saddle_item_class_class: f.thing(["this.SaddleItemClass.Class"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let given = a_primal_dino_character_get_num_available_passenger_seats(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalDinoCharacter::GetNumPassengerSeats" => {
+            let this = APrimalDinoCharacter { b_use_saddle_passenger_seats_when_available: f.bool(["this.bUseSaddlePassengerSeatsWhenAvailable"]), saddle_item_class_class: f.thing(["this.SaddleItemClass.Class"]), no_saddle_passenger_seats_count: f.number(["this.NoSaddlePassengerSeats#num"]).to_i32(), immobilization_actor: f.number(["this.ImmobilizationActor"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let given = a_primal_dino_character_get_num_passenger_seats(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalDinoCharacter::GetPassengerSeatDefinition" => {
+            let this = APrimalDinoCharacter { b_use_saddle_passenger_seats_when_available: f.bool(["this.bUseSaddlePassengerSeatsWhenAvailable"]), saddle_item_class_class: f.thing(["this.SaddleItemClass.Class"]), no_saddle_passenger_seats_count: f.number(["this.NoSaddlePassengerSeats#num"]).to_i32(), no_saddle_passenger_seats_data: f.thing(["this.NoSaddlePassengerSeats#data"]), immobilization_actor: f.number(["this.ImmobilizationActor"]), b_prevent_projectile_attachment: f.bool(["this.bPreventProjectileAttachment"]) }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_dino_character_get_passenger_seat_definition(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalDinoCharacter::OnRep_PassengerPerSeat" => {
+            let this = APrimalDinoCharacter { b_hidden_for_local_passenger: f.bool(["this.bHiddenForLocalPassenger"]), b_attack_stops_movement: f.bool(["this.bAttackStopsMovement"]), b_location_based_attack: f.bool(["this.bLocationBasedAttack"]), b_tamed_wander_harvest_allow_usable_harvesting_as_well: f.bool(["this.bTamedWanderHarvestAllowUsableHarvestingAsWell"]), b_use_bp_killed_something_event: f.bool(["this.bUseBPKilledSomethingEvent"]), b_prevent_dino_reset_affinity_on_unsleep: f.bool(["this.bPreventDinoResetAffinityOnUnsleep"]), b_keep_inventory_for_waking_tame: f.bool(["this.bKeepInventoryForWakingTame"]), b_force_reached_destination: f.bool(["this.bForceReachedDestination"]), b_had_linked_supply_crate: f.bool(["this.bHadLinkedSupplyCrate"]), b_removing_structures_on_death: f.bool(["this.bRemovingStructuresOnDeath"]), b_reset_use_acceleration_for_requested_move: f.bool(["this.bResetUseAccelerationForRequestedMove"]), b_run_check_carried_trace: f.bool(["this.bRunCheckCarriedTrace"]), can_elevate: f.bool(["this.CanElevate"]), b_is_elevating: f.bool(["this.bIsElevating"]), b_is_braking: f.bool(["this.bIsBraking"]), moving_forward: f.bool(["this.MovingForward"]), b_tamed_wander_corpse_harvesting: f.bool(["this.bTamedWanderCorpseHarvesting"]), b_use_bp_notify_structure_placed_nearby: f.bool(["this.bUseBPNotifyStructurePlacedNearby"]), b_use_bp_can_target_corpse: f.bool(["this.bUseBPCanTargetCorpse"]), b_use_bp_should_force_flee: f.bool(["this.bUseBPShouldForceFlee"]), b_received_dino_ancestors: f.bool(["this.bReceivedDinoAncestors"]), b_force_wander_override_npc_zone_manager: f.bool(["this.bForceWanderOverrideNPCZoneManager"]), b_deprecate_dino: f.bool(["this.bDeprecateDino"]), b_force_food_item_auto_consume: f.bool(["this.bForceFoodItemAutoConsume"]), b_flyer_allow_flying_with_explosive: f.bool(["this.bFlyerAllowFlyingWithExplosive"]), b_force_use_dedi_attack_timing: f.bool(["this.bForceUseDediAttackTiming"]), b_force_prevent_exiting_water: f.bool(["this.bForcePreventExitingWater"]), b_waking_tame_consume_entire_stack: f.bool(["this.bWakingTameConsumeEntireStack"]), b_hidden: f.bool(["this.bHidden"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32() }
+            a_primal_dino_character_on_rep_passenger_per_seat(mut this, mut f.heard)
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAttackStopsMovement"], if this.b_attack_stops_movement { "T" } else { "F" })
+            f.put(["this.bLocationBasedAttack"], if this.b_location_based_attack { "T" } else { "F" })
+            f.put(["this.bTamedWanderHarvestAllowUsableHarvestingAsWell"], if this.b_tamed_wander_harvest_allow_usable_harvesting_as_well { "T" } else { "F" })
+            f.put(["this.bUseBPKilledSomethingEvent"], if this.b_use_bp_killed_something_event { "T" } else { "F" })
+            f.put(["this.bPreventDinoResetAffinityOnUnsleep"], if this.b_prevent_dino_reset_affinity_on_unsleep { "T" } else { "F" })
+            f.put(["this.bKeepInventoryForWakingTame"], if this.b_keep_inventory_for_waking_tame { "T" } else { "F" })
+            f.put(["this.bForceReachedDestination"], if this.b_force_reached_destination { "T" } else { "F" })
+            f.put(["this.bHadLinkedSupplyCrate"], if this.b_had_linked_supply_crate { "T" } else { "F" })
+            f.put(["this.bRemovingStructuresOnDeath"], if this.b_removing_structures_on_death { "T" } else { "F" })
+            f.put(["this.bResetUseAccelerationForRequestedMove"], if this.b_reset_use_acceleration_for_requested_move { "T" } else { "F" })
+            f.put(["this.bHiddenForLocalPassenger"], if this.b_hidden_for_local_passenger { "T" } else { "F" })
+            f.put(["this.bRunCheckCarriedTrace"], if this.b_run_check_carried_trace { "T" } else { "F" })
+            f.put(["this.CanElevate"], if this.can_elevate { "T" } else { "F" })
+            f.put(["this.bIsElevating"], if this.b_is_elevating { "T" } else { "F" })
+            f.put(["this.bIsBraking"], if this.b_is_braking { "T" } else { "F" })
+            f.put(["this.MovingForward"], if this.moving_forward { "T" } else { "F" })
+            f.put(["this.bTamedWanderCorpseHarvesting"], if this.b_tamed_wander_corpse_harvesting { "T" } else { "F" })
+            f.put(["this.bUseBPNotifyStructurePlacedNearby"], if this.b_use_bp_notify_structure_placed_nearby { "T" } else { "F" })
+            f.put(["this.bUseBPCanTargetCorpse"], if this.b_use_bp_can_target_corpse { "T" } else { "F" })
+            f.put(["this.bUseBPShouldForceFlee"], if this.b_use_bp_should_force_flee { "T" } else { "F" })
+            f.put(["this.bReceivedDinoAncestors"], if this.b_received_dino_ancestors { "T" } else { "F" })
+            f.put(["this.bForceWanderOverrideNPCZoneManager"], if this.b_force_wander_override_npc_zone_manager { "T" } else { "F" })
+            f.put(["this.bDeprecateDino"], if this.b_deprecate_dino { "T" } else { "F" })
+            f.put(["this.bForceFoodItemAutoConsume"], if this.b_force_food_item_auto_consume { "T" } else { "F" })
+            f.put(["this.bFlyerAllowFlyingWithExplosive"], if this.b_flyer_allow_flying_with_explosive { "T" } else { "F" })
+            f.put(["this.bForceUseDediAttackTiming"], if this.b_force_use_dedi_attack_timing { "T" } else { "F" })
+            f.put(["this.bForcePreventExitingWater"], if this.b_force_prevent_exiting_water { "T" } else { "F" })
+            f.put(["this.bWakingTameConsumeEntireStack"], if this.b_waking_tame_consume_entire_stack { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalDinoCharacter::OnRep_bIsFlying" => {
+            let this = APrimalDinoCharacter { role: f.number(["this.Role"]).to_u8(), b_is_flying: f.bool(["this.bIsFlying"]), b_prevent_flyer_landing: f.bool(["this.bPreventFlyerLanding"]), b_is_immobilized: f.bool(["this.bIsImmobilized"]), b_is_baby: f.bool(["this.bIsBaby"]), controller: f.thing(["this.Controller"]), b_force_prevent_all_input: f.bool(["this.bForcePreventAllInput"]), b_is_playing_low_health_anim: f.bool(["this.bIsPlayingLowHealthAnim"]), b_prevent_targeting_and_movement: f.bool(["this.bPreventTargetingAndMovement"]), animations_prevent_input_count: f.number(["this.AnimationsPreventInput#num"]).to_i32(), wild_unsleep_anim: f.thing(["this.WildUnsleepAnim"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), tamed_unsleep_anim: f.thing(["this.TamedUnsleepAnim"]), baby_cuddled_animation: f.thing(["this.BabyCuddledAnimation"]), baby_swimming_cuddled_animation: f.thing(["this.BabySwimmingCuddledAnimation"]), waking_consume_food_anim: f.thing(["this.WakingConsumeFoodAnim"]), b_use_bp_can_fly: f.bool(["this.bUseBP_CanFly"]), current_frame_anim_prevent_input: f.number(["this.CurrentFrameAnimPreventInput"]).to_i32(), b_disable_pawn_tick: f.bool(["this.bDisablePawnTick"]), b_set_death: f.bool(["this.bSetDeath"]), b_ticks_on_client: f.bool(["this.bTicksOnClient"]), b_playing_run_sound: f.bool(["this.bPlayingRunSound"]), b_is_respawn: f.bool(["this.bIsRespawn"]), b_created_dynamic_materials: f.bool(["this.bCreatedDynamicMaterials"]), b_dragged_from_extremities_only: f.bool(["this.bDraggedFromExtremitiesOnly"]) }
+            let n1_129 = USkeletalMeshComponent {}
+            let world = UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32() }
+            let n1_149 = UAnimMontage {}
+            let n21_151 = FSlotAnimationTrack {}
+            a_primal_dino_character_on_rep_b_is_flying(this, n1_129, world, n1_149, n21_151, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::PlayChargingAnim" => {
+            let this = APrimalDinoCharacter { b_is_charging: f.bool(["this.bIsCharging"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), charging_anim: f.thing(["this.ChargingAnim"]), mesh_object: f.thing(["this.Mesh.Object"]), death_anim: f.thing(["this.DeathAnim"]), b_is_dead: f.bool(["this.bIsDead"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), role: f.number(["this.Role"]).to_u8(), creation_time: f.f64(["this.CreationTime"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]) }
+            let n1_33 = USkeletalMeshComponent {}
+            let n1_32 = UAnimMontage {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            a_primal_dino_character_play_charging_anim(mut this, n1_33, n1_32, world, mut f.heard)
+            f.put(["this.LastIkUpdateTime"], f.heard.f64(this.last_ik_update_time))
+            f.put(["this.MeshStopForceUpdatingAtTime"], f.heard.f64(this.mesh_stop_force_updating_at_time))
+            f.give("-")
+        }
+        "APrimalDinoCharacter::EndCharging" => {
+            let this = APrimalDinoCharacter { b_is_charging: f.bool(["this.bIsCharging"]), end_charging_animation: f.thing(["this.EndChargingAnimation"]), role: f.number(["this.Role"]).to_u8(), b_is_landing: f.bool(["this.bIsLanding"]), b_can_charge: f.bool(["this.bCanCharge"]), b_cancel_interpolation: f.bool(["this.bCancelInterpolation"]), b_charge_damage_structures: f.bool(["this.bChargeDamageStructures"]), b_replicate_pitch_while_swimming: f.bool(["this.bReplicatePitchWhileSwimming"]), b_is_flying: f.bool(["this.bIsFlying"]), b_is_waking_tame: f.bool(["this.bIsWakingTame"]), b_allow_riding: f.bool(["this.bAllowRiding"]), b_force_auto_tame: f.bool(["this.bForceAutoTame"]), b_rider_jump_toggles_flight: f.bool(["this.bRiderJumpTogglesFlight"]), b_has_rider: f.bool(["this.bHasRider"]), b_allow_carry_flyer_dinos: f.bool(["this.bAllowCarryFlyerDinos"]), b_forced_landing: f.bool(["this.bForcedLanding"]), b_flyer_force_no_pitch: f.bool(["this.bFlyerForceNoPitch"]), b_flyer_force_limit_pitch: f.bool(["this.bFlyerForceLimitPitch"]), b_prevent_stasis: f.bool(["this.bPreventStasis"]), b_auto_tameable: f.bool(["this.bAutoTameable"]), b_always_set_taming_team_on_item_add: f.bool(["this.bAlwaysSetTamingTeamOnItemAdd"]), b_dino_loaded_from_save_game: f.bool(["this.bDinoLoadedFromSaveGame"]), b_cheat_force_tame_ride: f.bool(["this.bCheatForceTameRide"]), b_is_female: f.bool(["this.bIsFemale"]), b_rider_use_directional_attack_index: f.bool(["this.bRiderUseDirectionalAttackIndex"]), b_can_be_tamed: f.bool(["this.bCanBeTamed"]), b_targeting_ignored_by_wild_dinos: f.bool(["this.bTargetingIgnoredByWildDinos"]), b_targeting_ignore_wild_dinos: f.bool(["this.bTargetingIgnoreWildDinos"]), b_can_mount_on_humans: f.bool(["this.bCanMountOnHumans"]), b_can_mount_on_humans_when_submerged: f.bool(["this.bCanMountOnHumansWhenSubmerged"]), b_ik_ignore_saddle_structures: f.bool(["this.bIKIgnoreSaddleStructures"]), b_attack_target_when_launched: f.bool(["this.bAttackTargetWhenLaunched"]), b_can_open_locked_doors: f.bool(["this.bCanOpenLockedDoors"]), b_use_colorization: f.bool(["this.bUseColorization"]), last_charge_end_time: f.f64(["this.LastChargeEndTime"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.Mesh.Object"]), death_anim: f.thing(["this.DeathAnim"]), b_is_dead: f.bool(["this.bIsDead"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), creation_time: f.f64(["this.CreationTime"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_use_bp_on_end_charging: f.bool(["this.bUseBPOnEndCharging"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_38 = USkeletalMeshComponent {}
+            let n1_37 = UAnimMontage {}
+            a_primal_dino_character_end_charging(this, arg1, world, n1_38, n1_37, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::SetRider" => {
+            let this = APrimalDinoCharacter { role: f.number(["this.Role"]).to_u8(), b_is_vehicle: f.bool(["this.bIsVehicle"]), b_is_latched: f.bool(["this.bIsLatched"]), b_can_ride_latched: f.bool(["this.bCanRideLatched"]), b_is_immobilized: f.bool(["this.bIsImmobilized"]), b_is_baby: f.bool(["this.bIsBaby"]), b_target_everything: f.bool(["this.bTargetEverything"]), b_is_flyer_dino: f.bool(["this.bIsFlyerDino"]), custom_tag: f.number(["this.CustomTag"]), b_ignore_flier_riding_restrictions: f.bool(["this.bIgnoreFlierRidingRestrictions"]), b_cheat_force_tame_ride: f.bool(["this.bCheatForceTameRide"]), b_is_horde_dino: f.bool(["this.bIsHordeDino"]), owner_mission: f.thing(["this.OwnerMission"]), b_rider_dont_require_saddle: f.bool(["this.bRiderDontRequireSaddle"]), b_allow_riding: f.bool(["this.bAllowRiding"]), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_riding_requires_tamed: f.bool(["this.bRidingRequiresTamed"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), min_stamina_for_rider: f.f32(["this.MinStaminaForRider"]), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]), b_allow_riding_in_water: f.bool(["this.bAllowRidingInWater"]), b_can_ignore_water: f.bool(["this.bCanIgnoreWater"]), b_allow_full_submerged_check: f.bool(["this.bAllowFullSubmergedCheck"]), submerged_water_movement_mode: f.number(["this.SubmergedWaterMovementMode"]).to_u8(), root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), allow_riding_max_distance: f.f32(["this.AllowRidingMaxDistance"]), owning_player_id: f.number(["this.OwningPlayerID"]).to_i32(), saddle_struct_saddle: f.thing(["this.SaddleStruct.Saddle"]), b_flyer_allow_riding_in_caves: f.bool(["this.bFlyerAllowRidingInCaves"]), tamed_override_stasis_component_radius: f.f32(["this.TamedOverrideStasisComponentRadius"]), character_override_sound_from_data: f.number(["this.CharacterOverrideSoundFrom#data"]), b_is_in_turret_mode: f.bool(["this.bIsInTurretMode"]), b_allow_riding_in_turret_mode: f.bool(["this.bAllowRidingInTurretMode"]), last_submerged_check_loc_x: f.f32(["this.LastSubmergedCheckLoc.X"]), last_submerged_check_loc_y: f.f32(["this.LastSubmergedCheckLoc.Y"]), last_submerged_check_loc_z: f.f32(["this.LastSubmergedCheckLoc.Z"]), last_time_submerged: f.f64(["this.LastTimeSubmerged"]), extra_tamed_speed_multiplier: f.f32(["this.ExtraTamedSpeedMultiplier"]), b_only_do_step_damage_when_running: f.bool(["this.bOnlyDoStepDamageWhenRunning"]), b_should_notify_client_when_landed: f.bool(["this.bShouldNotifyClientWhenLanded"]), b_prevent_platform_saddle_multi_floors: f.bool(["this.bPreventPlatformSaddleMultiFloors"]), b_prevent_mounted_dino_mesh_hiding: f.bool(["this.bPreventMountedDinoMeshHiding"]), b_use_player_mounted_carrying_dino_animation: f.bool(["this.bUsePlayerMountedCarryingDinoAnimation"]), b_step_damage_foliage_only: f.bool(["this.bStepDamageFoliageOnly"]), b_prevent_untamed_run: f.bool(["this.bPreventUntamedRun"]), b_allow_toggling_public_seating: f.bool(["this.bAllowTogglingPublicSeating"]), b_allow_public_seating: f.bool(["this.bAllowPublicSeating"]), b_allow_water_surface_extra_jump: f.bool(["this.bAllowWaterSurfaceExtraJump"]), b_use_velocity_for_requested_move_if_stuck: f.bool(["this.bUseVelocityForRequestedMoveIfStuck"]), b_use_bp_do_attack: f.bool(["this.bUseBPDoAttack"]), b_step_damage_non_foliage_without_running: f.bool(["this.bStepDamageNonFoliageWithoutRunning"]), b_step_damage_all_targetables: f.bool(["this.bStepDamageAllTargetables"]), b_damage_non_foliage_feet_sockets_only: f.bool(["this.bDamageNonFoliageFeetSocketsOnly"]), b_rider_dont_be_blocked_by_pawn_mesh: f.bool(["this.bRiderDontBeBlockedByPawnMesh"]), b_use_extended_unstasis_check: f.bool(["this.bUseExtendedUnstasisCheck"]), b_ticked_stasis: f.bool(["this.bTickedStasis"]), b_allow_dino_auto_consume_inventory_food: f.bool(["this.bAllowDinoAutoConsumeInventoryFood"]), b_force_no_character_status_component_tick: f.bool(["this.bForceNoCharacterStatusComponentTick"]), b_is_raid_dino: f.bool(["this.bIsRaidDino"]), b_wild_ignored_by_auto_turrets: f.bool(["this.bWildIgnoredByAutoTurrets"]), b_wild_allow_targeting_neutral_structures: f.bool(["this.bWildAllowTargetingNeutralStructures"]), b_do_step_damage_tamed_only: f.bool(["this.bDoStepDamageTamedOnly"]), b_step_damage_non_foliage_tamed_only: f.bool(["this.bStepDamageNonFoliageTamedOnly"]), b_dropped_inventory_deposit: f.bool(["this.bDroppedInventoryDeposit"]), b_force_wild_death_inventory_deposit: f.bool(["this.bForceWildDeathInventoryDeposit"]), b_is_carrying_character: f.bool(["this.bIsCarryingCharacter"]), b_is_carrying_passenger: f.bool(["this.bIsCarryingPassenger"]), b_use_bp_can_take_passenger: f.bool(["this.bUseBPCanTakePassenger"]), b_forward_platform_saddle_structure_damage_to_dino: f.bool(["this.bForwardPlatformSaddleStructureDamageToDino"]), b_is_carried: f.bool(["this.bIsCarried"]), rider_object_index: f.number(["this.Rider.ObjectIndex"]).to_i32(), rider_object_serial_number: f.number(["this.Rider.ObjectSerialNumber"]).to_i32(), my_inventory_component: f.thing(["this.MyInventoryComponent"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), character_movement_object: f.thing(["this.CharacterMovement.Object"]), b_can_underwater_walk: f.bool(["this.bCanUnderwaterWalk"]), b_underwater_walking_enabled: f.bool(["this.bUnderwaterWalkingEnabled"]), b_underwater_walking_toggled_on: f.bool(["this.bUnderwaterWalkingToggledOn"]) }
+            let arg1 = f.thing(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), persistent_level: f.thing(["world.PersistentLevel"]), time_seconds: f.f64(["world.TimeSeconds"]), game_state: f.thing(["world.GameState"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            let arg1_obj = AShooterCharacter { last_grap_hook_pulling_me: f.thing(["arg0*.LastGrapHookPullingMe"]), current_weapon: f.thing(["arg0*.CurrentWeapon"]), controller: f.thing(["arg0*.Controller"]), buffs_count: f.number(["arg0*.Buffs#num"]).to_i32(), b_is_carried: f.bool(["arg0*.bIsCarried"]), targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32(), root_component: f.thing(["arg0*.RootComponent"]), default_actor_location_x: f.f32(["arg0*.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["arg0*.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["arg0*.DefaultActorLocation.Z"]), b_is_immobilized: f.bool(["arg0*.bIsImmobilized"]), internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let n2_148 = AShooterWeapon {}
+            let n19_213 = AActor {}
+            let n20_214 = APrimalWorldSettings {}
+            let n1_232 = AMissionType {}
+            let n1_284 = UPrimalCharacterStatusComponent {}
+            let n1_296 = UCharacterMovementComponent {}
+            let n14_316 = APhysicsVolume {}
+            let n37_314 = UPrimitiveComponent {}
+            let n38_315 = APhysicsVolume {}
+            let n2_568 = USceneComponent {}
+            let n1_317 = USceneComponent {}
+            let n2_250 = AController {}
+            let n25_593 = AShooterPlayerState {}
+            let n37_391 = ACharacter {}
+            let n43_392 = UCapsuleComponent {}
+            let n40_426 = UBrushComponent {}
+            let n39_427 = UBrushComponent {}
+            let arr_498_u32: Vec<u32> = []
+            a_primal_dino_character_set_rider(this, arg1, world, arg1_obj, n2_148, n19_213, n20_214, n1_232, n1_284, n1_296, n14_316, n37_314, n38_315, n2_568, n1_317, n2_250, n25_593, n37_391, n43_392, n40_426, n39_427, arr_498_u32, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::ForceDisableClientGravitySimulation" => {
+            let this = APrimalDinoCharacter { b_force_disable_client_gravity_sim: f.bool(["this.bForceDisableClientGravitySim"]) }
+            let given = a_primal_dino_character_force_disable_client_gravity_simulation(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoCharacter::GetLifetimeReplicatedProps" => {
+            let this = APrimalDinoCharacter { class: f.thing(["this.Class"]), b_replicate_hidden: f.bool(["this.bReplicateHidden"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = UBlueprintGeneratedClass {}
+            let prop_0 = UProperty {}
+            let prop_1 = UProperty {}
+            let prop_3 = UProperty {}
+            let prop_2 = UProperty {}
+            a_primal_dino_character_get_lifetime_replicated_props(this, arg1, n1_0, prop_0, prop_1, prop_3, prop_2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::GetDescriptiveName" => {
+            let this = APrimalDinoCharacter { b_is_vehicle: f.bool(["this.bIsVehicle"]), wild_random_scale: f.f32(["this.WildRandomScale"]), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]), b_is_baby: f.bool(["this.bIsBaby"]), baby_age: f.f32(["this.BabyAge"]), tamed_name_count: f.number(["this.TamedName#num"]).to_i32(), tamed_name_data: f.thing(["this.TamedName#data"]), descriptive_name_count: f.number(["this.DescriptiveName#num"]).to_i32(), descriptive_name_data: f.thing(["this.DescriptiveName#data"]), b_use_bp_override_dino_name: f.bool(["this.bUseBP_OverrideDinoName"]), b_is_clone_dino: f.bool(["this.bIsCloneDino"]) }
+            let arg1 = f.number(["arg0"])
+            let xmm1 = f.number(["xmm1"])
+            let n1_36 = UPrimalCharacterStatusComponent {}
+            let arr_9348_u16: Vec<u16> = []
+            let arr_9087_u16: Vec<u16> = []
+            let arr_9181_u16: Vec<u16> = []
+            let arr_10022_u16: Vec<u16> = []
+            let given = a_primal_dino_character_get_descriptive_name(this, arg1, xmm1, n1_36, arr_9348_u16, arr_9087_u16, arr_9181_u16, arr_10022_u16, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalDinoCharacter::GetCurrentDinoName" => {
+            let this = APrimalDinoCharacter { tamed_name_count: f.number(["this.TamedName#num"]).to_i32(), tamed_name_data: f.thing(["this.TamedName#data"]), descriptive_name_count: f.number(["this.DescriptiveName#num"]).to_i32(), descriptive_name_data: f.thing(["this.DescriptiveName#data"]), b_use_bp_override_dino_name: f.bool(["this.bUseBP_OverrideDinoName"]) }
+            let arg1 = f.thing(["arg0"])
+            let arr_939_u16: Vec<u16> = []
+            let arr_666_u16: Vec<u16> = []
+            let arr_760_u16: Vec<u16> = []
+            let arr_1671_u16: Vec<u16> = []
+            let given = a_primal_dino_character_get_current_dino_name(this, arg1, arr_939_u16, arr_666_u16, arr_760_u16, arr_1671_u16, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalDinoCharacter::CanClearRider" => {
+            let this = APrimalDinoCharacter { b_is_clearing_rider: f.bool(["this.bIsClearingRider"]), b_has_rider: f.bool(["this.bHasRider"]) }
+            let given = a_primal_dino_character_can_clear_rider(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoCharacter::ControllerLeavingGame" => {
+            let this = APrimalDinoCharacter {  }
+            a_primal_dino_character_controller_leaving_game(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::GetObjectW" => {
+            let this = APrimalDinoCharacter {  }
+            let given = a_primal_dino_character_get_object_w(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalDinoCharacter::GetDinoEntryIcon" => {
+            let this = APrimalDinoCharacter { my_dino_entry_class: f.thing(["this.MyDinoEntry.Class"]), primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), class: f.thing(["this.Class"]) }
+            let n16_40 = UPrimalGameData {}
+            let n16_48 = UPrimalGameData {}
+            let given = a_primal_dino_character_get_dino_entry_icon(mut this, n16_40, n16_48, mut f.heard)
+            f.put(["this.MyDinoEntry.Class"], f.heard.thing(this.my_dino_entry_class))
+            f.give(f.heard.thing(given))
+        }
+        "APrimalDinoCharacter::CanOrder" => {
+            let this = APrimalDinoCharacter { b_can_be_ordered: f.bool(["this.bCanBeOrdered"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), owning_player_id: f.number(["this.OwningPlayerID"]).to_i32(), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg1_obj = APrimalCharacter { targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32(), controller: f.thing(["arg0*.Controller"]) }
+            let n2_34 = AShooterPlayerController {}
+            let n15_35 = AShooterPlayerState {}
+            let given = a_primal_dino_character_can_order(this, arg1, arg2, arg1_obj, n2_34, n15_35, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

@@ -1,0 +1,33 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_146".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_146_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterPlayerCameraManager::IsInFrustum" => {
+            let this = AShooterPlayerCameraManager { pc_owner: f.thing(["this.PCOwner"]) }
+            let n1_0 = APlayerController {}
+            let n15_1 = ULocalPlayer {}
+            let n16_2 = UGameViewportClient {}
+            let world = UWorld { scene: f.thing(["world.Scene"]) }
+            let n18_4 = FViewport {}
+            let lvar_0_0 = FLockFreeVoidPointerListBase_FLink {}
+            let lvar_2_0 = FLockFreeVoidPointerListBase_FLink {}
+            let lvar_4_0 = FLockFreeVoidPointerListBase_FLink {}
+            let lvar_6_0 = FLockFreeVoidPointerListBase_FLink {}
+            let given = a_shooter_player_camera_manager_is_in_frustum(this, n1_0, n15_1, n16_2, world, n18_4, lvar_0_0, lvar_2_0, lvar_4_0, lvar_6_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerCameraManager::GetWorldCameraShakeScale" => {
+            let this = AShooterPlayerCameraManager { view_target_target: f.thing(["this.ViewTarget.Target"]), replicated_components_room: f.number(["this.ReplicatedComponents#max"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_4 = AShooterCharacter {}
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let given = a_shooter_player_camera_manager_get_world_camera_shake_scale(this, arg1, world, n1_4, engine, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        _ => return false
+    }
+    true
+}

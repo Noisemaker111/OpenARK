@@ -1,0 +1,1464 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: the functions of the part "server_gameplay_27".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+/// @derived pure-blood UPrimalCharacterStatusComponent::GetMovementSpeedModifier
+pub fn u_primal_character_status_component_get_movement_speed_modifier(this: UPrimalCharacterStatusComponent, n14_47: UCharacterMovementComponent, n1_33: APrimalCharacter, world: UWorld, n14_135: USceneComponent, n14_107: UPrimalCharacterStatusComponent, n14_143: AController, arr_3_u8: Vec<u8>, arr_2836_u8: Vec<u8>, mut heard: Heard) -> f32 {
+    let b1 = !this.b_force_default_speed
+    let b2 = (b1 && !this.b_use_status_speed_modifiers)
+    let b3 = std.f32.is_nan(this.current_status_values_7)
+    let b4 = (std.f32.from_bits(0x0u32) < this.current_status_values_7)
+    let b5 = (!b3 && !b4)
+    let b6 = (b3 || b4)
+    let b7 = ((b1 && this.b_use_status_speed_modifiers) || (b2 && b6))
+    let b8 = (b7 && !this.b_freeze_status_values)
+    let b9 = ((((((n14_47.movement_mode == 0u8) && (std.f32.to_bits(this.winded_speed_modifier).to_u8() == 0u8)) && (std.f32.to_bits(this.winded_speed_modifier_swimming_or_flying).to_u8() == 0u8)) && (std.f32.to_bits(this.injured_speed_modifier).to_u8() == 0u8)) && (n1_33.my_inventory_component.to_u8() == 0u8)) && (std.f32.to_bits(this.additional_status_values_7).to_u8() == 0u8))
+    let b10 = ((b9 && (std.f32.to_bits(this.max_status_values_7).to_u8() == 0u8)) && (std.f32.to_bits(this.weight_speed_decrease_power).to_u8() == 0u8))
+    let b11 = ((if b10 { std.f32.to_bits(this.taming_max_stat_multipliers_7).to_u8() } else { std.f32.to_bits(this.taming_max_stat_multipliers_7).to_u8() }) == 0u8)
+    let v12 = this.max_gained_per_level_up_value_is_percent_0.to_u64().wrapping_add(2360u64)
+    let v13 = (arr_3_u8.get_cloned(v12) ?? 0u8)
+    let v14 = this.max_gained_per_level_up_value_is_percent_0.to_u64().wrapping_add(2360u64)
+    let v15 = (arr_3_u8.get_cloned(v14) ?? 0u8)
+    let v16 = (if b10 { this.max_gained_per_level_up_value_is_percent_4 } else { this.max_gained_per_level_up_value_is_percent_4 })
+    let v17 = (if (if b10 { ((v13 & 0x80u8) != 0u8) } else { ((v15 & 0x80u8) != 0u8) }) { -1i8 } else { 0i8 }).to_u8()
+    let v18 = (if b10 { this.max_gained_per_level_up_value_is_percent_5 } else { this.max_gained_per_level_up_value_is_percent_5 })
+    let v19 = (if b10 { this.max_gained_per_level_up_value_is_percent_6 } else { this.max_gained_per_level_up_value_is_percent_6 })
+    let v20 = (if b10 { this.max_gained_per_level_up_value_is_percent_7 } else { this.max_gained_per_level_up_value_is_percent_7 })
+    let b21 = (((((if b10 { v13 } else { v15 }) == v16) && (v17 == v18)) && (v17 == v19)) && (v17 == v20))
+    let b22 = (b8 && (((if b10 { std.f32.to_bits(this.taming_max_stat_multipliers_7).to_u8() } else { std.f32.to_bits(this.taming_max_stat_multipliers_7).to_u8() }) != 0u8) && b21))
+    let b23 = (n14_47.movement_mode == 1u8)
+    let b24 = (b22 && b23)
+    let b25 = (n14_47.movement_mode != 1u8)
+    let b26 = (b22 && b25)
+    let b27 = (((b8 && (b11 || !b21)) || b24) || b26)
+    let b28 = (n1_33.my_inventory_component == 0u64)
+    let b29 = (b27 && b28)
+    let b30 = ((b27 && (n1_33.my_inventory_component != 0u64)) || (b29 && b6))
+    let v31 = std.f32.to_bits(((this.current_status_values_7 + this.additional_status_values_7) / this.max_status_values_7))
+    let b32 = std.f32.is_nan(std.f32.from_bits(v31))
+    let b33 = (std.f32.from_bits(v31) <= std.f32.from_bits(0x3f800000u32))
+    let b34 = (b30 && (!b32 && !b33))
+    let b35 = ((b30 && (b32 || b33)) || b34)
+    let b36 = ((b29 && b5) || b35)
+    let b37 = (n14_47.movement_mode == 3u8)
+    let b38 = (n14_47.movement_mode != 3u8)
+    let b39 = (b36 && b37)
+    let b40 = (b39 && this.b_can_suffocate)
+    let b41 = (((b36 && b38) || (b39 && !this.b_can_suffocate)) || b40)
+    let b42 = (b41 && this.b_status_speed_modifier_only_full_or_none)
+    let b43 = ((if b10 { this.status_state_thresholds_2_high_threshold_status_state_type_data.to_u8() } else { this.status_state_thresholds_2_high_threshold_status_state_type_data.to_u8() }) == 0u8)
+    let v44 = this.status_state_thresholds_1_low_threshold_status_state_values_count.to_u8().to_u64().wrapping_add(2360u64)
+    let v45 = (arr_3_u8.get_cloned(v44) ?? 0u8)
+    let v46 = this.status_state_thresholds_1_low_threshold_status_state_values_count.to_u8().to_u64().wrapping_add(2360u64)
+    let v47 = (arr_3_u8.get_cloned(v46) ?? 0u8)
+    let v48 = (if b10 { this.status_state_thresholds_1_low_threshold_status_state_values_room.to_u8() } else { this.status_state_thresholds_1_low_threshold_status_state_values_room.to_u8() })
+    let v49 = (if (if b10 { ((v45 & 0x80u8) != 0u8) } else { ((v47 & 0x80u8) != 0u8) }) { -1i8 } else { 0i8 }).to_u8()
+    let v50 = (if b10 { this.status_state_thresholds_1_low_threshold_status_state_values_room.to_u8() } else { this.status_state_thresholds_1_low_threshold_status_state_values_room.to_u8() })
+    let v51 = (if b10 { this.status_state_thresholds_1_low_threshold_status_state_values_room.to_u8() } else { this.status_state_thresholds_1_low_threshold_status_state_values_room.to_u8() })
+    let v52 = (if b10 { this.status_state_thresholds_1_low_threshold_status_state_values_room.to_u8() } else { this.status_state_thresholds_1_low_threshold_status_state_values_room.to_u8() })
+    let b53 = (((((if b10 { v45 } else { v47 }) == v48) && (v49 == v50)) && (v49 == v51)) && (v49 == v52))
+    let b54 = (b42 && (((if b10 { this.status_state_thresholds_2_high_threshold_status_state_type_data.to_u8() } else { this.status_state_thresholds_2_high_threshold_status_state_type_data.to_u8() }) != 0u8) && b53))
+    let b55 = (b43 || !b53)
+    let b56 = (b42 && b55)
+    let b57 = ((if b10 { this.status_state_thresholds_5_low_threshold_status_state_values_room.to_u8() } else { this.status_state_thresholds_5_low_threshold_status_state_values_room.to_u8() }) == 0u8)
+    let v58 = (if this.status_state_thresholds_4_status_state_threshold_values_absolute { 1u8 } else { 0u8 }).to_u64().wrapping_add(2360u64)
+    let v59 = (arr_3_u8.get_cloned(v58) ?? 0u8)
+    let v60 = (if this.status_state_thresholds_4_status_state_threshold_values_absolute { 1u8 } else { 0u8 }).to_u64().wrapping_add(2360u64)
+    let v61 = (arr_3_u8.get_cloned(v60) ?? 0u8)
+    let v62 = (if b10 { this.f_0x47c } else { this.f_0x47c })
+    let v63 = (if (if b10 { ((v59 & 0x80u8) != 0u8) } else { ((v61 & 0x80u8) != 0u8) }) { -1i8 } else { 0i8 }).to_u8()
+    let v64 = (if b10 { this.f_0x47d } else { this.f_0x47d })
+    let v65 = (if b10 { this.f_0x47e } else { this.f_0x47e })
+    let v66 = (if b10 { this.f_0x47f } else { this.f_0x47f })
+    let b67 = (((if b10 { this.status_state_thresholds_5_low_threshold_status_state_values_room.to_u8() } else { this.status_state_thresholds_5_low_threshold_status_state_values_room.to_u8() }) != 0u8) && (((((if b10 { v59 } else { v61 }) == v62) && (v63 == v64)) && (v63 == v65)) && (v63 == v66)))
+    let v68 = std.f32.to_bits((std.f32.from_bits(0x3f800000u32) + (this.current_status_values_9 + this.additional_status_values_9)))
+    let v69 = (if this.b_dont_use_speed_multiple_as_speed { 0x3f800000u32 } else { v68 })
+    let v70 = std.f32.to_bits((std.f32.from_bits(v69) * this.winded_speed_modifier_swimming_or_flying))
+    let v71 = std.f32.to_bits((std.f32.from_bits(v69) * this.winded_speed_modifier))
+    let v72 = (if b26 { v70 } else { (if b24 { v71 } else { v69 }) })
+    let v73 = std.f32.to_bits((std.f32.from_bits(v72) * this.injured_speed_modifier))
+    let v74 = (if b67 { v73 } else { v72 })
+    let v75 = std.f32.to_bits((std.f32.from_bits(v74) * (std.f32.from_bits(0x3f800000u32) - std.f32.pow((if b34 { std.f32.from_bits(0x3f800000u32) } else { std.f32.from_bits(v31) }), this.weight_speed_decrease_power))))
+    let v76 = (if b35 { v75 } else { v74 })
+    let b77 = (std.f32.is_nan(std.f32.from_bits(v76)) || (std.f32.from_bits(v76) < std.f32.from_bits(0x3dcccccdu32)))
+    let v78 = (if b77 { 0u32 } else { v76 })
+    let b79 = (world.game_state == 0u64)
+    let v80 = std.f32.to_bits(((this.max_status_values_3 / this.default_max_oxygen) - std.f32.from_bits(0x3f800000u32)))
+    let v81 = std.f64.to_bits((std.f64.from_bits(0x3ff0000000000000u64) + ((this.extra_oxygen_speed_stat_multiplier * std.f32.from_bits(((if b79 { 0u8 } else { std.f64.to_bits(this.last_decreased_status_values_times_4).to_u8() }).to_u32() | ((if b79 { 0u8 } else { std.f64.to_bits(this.last_decreased_status_values_times_4).to_u8() }).to_u32() << 8u32) | ((if b79 { 128u8 } else { std.f64.to_bits(this.last_decreased_status_values_times_4).to_u8() }).to_u32() << 16u32) | ((if b79 { 63u8 } else { std.f64.to_bits(this.last_decreased_status_values_times_4).to_u8() }).to_u32() << 24u32)))) * (if (std.f32.is_nan(std.f32.from_bits(v80)) || (std.f32.from_bits(v80) < std.f32.from_bits(0x0u32))) { std.f32.from_bits(0x0u32) } else { std.f32.from_bits(v80) })).to_f64()))
+    let v82 = std.f32.to_bits((std.f32.from_bits(v78) * std.f64.from_bits(v81).to_f32()))
+    let v83 = (if b40 { v82 } else { v78 })
+    let b84 = (std.f32.is_nan(std.f32.from_bits(v83)) || (std.f32.from_bits(v83) <= std.f32.from_bits(0x0u32)))
+    let b85 = (b56 && b84)
+    let b86 = (b56 && !b84)
+    let b87 = ((((b41 && !this.b_status_speed_modifier_only_full_or_none) || b54) || b85) || b86)
+    let b88 = (b87 && !this.b_ignore_status_speed_modifier_if_swimming)
+    let b89 = (b87 && this.b_ignore_status_speed_modifier_if_swimming)
+    let b90 = (b89 && b38)
+    let b91 = (((b2 && b5) || b88) || b90)
+    let b92 = (b91 && this.b_running_use_default_speed)
+    let b93 = (n1_33.role != 1u8)
+    let b94 = (b93 && n1_33.b_can_run)
+    let b95 = (b94 && n1_33.b_wants_to_run)
+    let b96 = (b95 && n1_33.b_allow_run)
+    let b97 = (b96 && !n1_33.b_is_dragging)
+    let b98 = (b97 && n1_33.b_only_allow_running_while_flying)
+    let b99 = (n14_47.movement_mode == 4u8)
+    let b100 = ((b97 && !n1_33.b_only_allow_running_while_flying) || (b98 && b99))
+    let b101 = (b100 && b23)
+    let b102 = ((b100 && b25) || (b101 && n1_33.b_prevent_running_while_walking))
+    let b103 = (n14_47.movement_mode != 4u8)
+    let b104 = (b102 && b103)
+    let b105 = (b104 && n1_33.b_allow_running_while_swimming)
+    let b106 = (((b101 && !n1_33.b_prevent_running_while_walking) || (b102 && b99)) || (b105 && b37))
+    let b107 = (n1_33.my_character_status_component == 0u64)
+    let v108 = (arr_2836_u8.get_cloned(v44) ?? 0u8)
+    let v109 = (arr_2836_u8.get_cloned(v46) ?? 0u8)
+    let v110 = (if (if b10 { ((v108 & 0x80u8) != 0u8) } else { ((v109 & 0x80u8) != 0u8) }) { -1i8 } else { 0i8 }).to_u8()
+    let b111 = !(((((if b10 { v108 } else { v109 }) == v48) && (v110 == v50)) && (v110 == v51)) && (v110 == v52))
+    let b112 = (b43 || b111)
+    let b113 = (b107 || b112)
+    let b114 = (b106 && b113)
+    let v115 = (arr_2836_u8.get_cloned(v12) ?? 0u8)
+    let v116 = (arr_2836_u8.get_cloned(v14) ?? 0u8)
+    let v117 = (if (if b10 { ((v115 & 0x80u8) != 0u8) } else { ((v116 & 0x80u8) != 0u8) }) { -1i8 } else { 0i8 }).to_u8()
+    let b118 = !(((((if b10 { v115 } else { v116 }) == v16) && (v117 == v18)) && (v117 == v19)) && (v117 == v20))
+    let b119 = (b11 || b118)
+    let b120 = (b107 || b119)
+    let b121 = (b114 && b120)
+    let v122 = (arr_2836_u8.get_cloned(v58) ?? 0u8)
+    let v123 = (arr_2836_u8.get_cloned(v60) ?? 0u8)
+    let v124 = (if (if b10 { ((v122 & 0x80u8) != 0u8) } else { ((v123 & 0x80u8) != 0u8) }) { -1i8 } else { 0i8 }).to_u8()
+    let b125 = !(((((if b10 { v122 } else { v123 }) == v62) && (v124 == v64)) && (v124 == v65)) && (v124 == v66))
+    let b126 = (b57 || b125)
+    let b127 = (b107 || b126)
+    let b128 = (b121 && b127)
+    let b129 = (n1_33.b_is_dead || n1_33.b_is_sleeping)
+    let b130 = (b128 && !b129)
+    let b131 = (b130 && !n1_33.b_is_running_check_ignore_velocity)
+    let b132 = std.f32.is_nan(n14_47.velocity_x)
+    let b133 = (std.f32.from_bits(0x0u32) == n14_47.velocity_x)
+    let b134 = (b132 || b133)
+    let b135 = (b131 && b134)
+    let b136 = std.f32.is_nan(n14_47.velocity_y)
+    let b137 = (std.f32.from_bits(0x0u32) == n14_47.velocity_y)
+    let b138 = (b136 || b137)
+    let b139 = (b135 && b138)
+    let b140 = std.f32.is_nan(n14_47.velocity_z)
+    let b141 = (std.f32.from_bits(0x0u32) == n14_47.velocity_z)
+    let b142 = (b140 || b141)
+    let b143 = (!b132 && !b133)
+    let b144 = (!b136 && !b137)
+    let b145 = (!b140 && !b141)
+    let b146 = ((b139 && b142) || (((b131 && b143) || (b135 && b144)) || (b139 && b145)))
+    let b147 = (b121 && b134)
+    let b148 = (((b114 && b143) || (b147 && b144)) || ((b147 && b138) && b145))
+    let b149 = (b146 && b148)
+    let b150 = (b149 && b103)
+    let b151 = ((b149 && b99) || (b150 && n1_33.b_is_water_dino))
+    let b152 = (b151 && !n1_33.b_flying_or_water_dino_prevent_backwards_run)
+    let b153 = ((b150 && !n1_33.b_is_water_dino) || (b151 && n1_33.b_flying_or_water_dino_prevent_backwards_run))
+    let v154 = std.f32.to_bits(((n14_47.velocity_x * n14_47.velocity_x) + (n14_47.velocity_y * n14_47.velocity_y)))
+    let b155 = std.f32.is_nan(std.f32.from_bits(v154))
+    let b156 = (std.f32.from_bits(v154) == std.f32.from_bits(0x3f800000u32))
+    let b157 = (b153 && (b155 || b156))
+    let b158 = (b157 && b145)
+    let b159 = (b153 && (!b155 && !b156))
+    let b160 = (std.f32.from_bits(v154) < std.f32.from_bits(0x322bcc77u32))
+    let b161 = (b159 && b160)
+    let b162 = (b159 && !b160)
+    let b163 = ((((b157 && b142) || b158) || b161) || b162)
+    let v164 = std.f32.to_bits((std.f32.from_bits(0x3f800000u32) / std.f32.sqrt(std.f32.from_bits(v154))))
+    let v165 = std.f32.to_bits((std.f32.from_bits(0x0u32) * (std.f32.from_bits(v164) * (std.f32.from_bits(0x0u32) - ((std.f32.from_bits(v154) * std.f32.from_bits(v164)) * std.f32.from_bits(v164))))))
+    let b166 = (n1_33.root_component == 0u64)
+    let v167 = std.f32.to_bits(((n14_135.component_to_world_rotation_x * n14_135.component_to_world_rotation_z) - (n14_135.component_to_world_rotation_y * n14_135.component_to_world_rotation_w)))
+    let b168 = (!std.f32.is_nan(std.f32.from_bits(v167)) && !(std.f32.from_bits(v167) < std.f32.from_bits(0xbeffffefu32)))
+    let b169 = (std.f32.from_bits(v167) <= std.f32.from_bits(0x3effffefu32))
+    let v170 = std.f32.to_bits((std.f32.from_bits(v167) * std.f32.from_bits(0x40000000u32)))
+    let v171 = std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v170)) & 0x7fffffffu32))
+    let v172 = std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - std.f32.from_bits(v171)))
+    let v173 = std.f32.to_bits((((((std.f32.from_bits(0x3bda90c5u32) - (std.f32.from_bits(v171) * std.f32.from_bits(0x3aa57a2cu32))) * std.f32.from_bits(v171)) - std.f32.from_bits(0x3c8bfc66u32)) * std.f32.from_bits(v171)) + std.f32.from_bits(0x3cfd10f8u32)))
+    let v174 = std.f32.to_bits(((((((std.f32.from_bits(v173) * std.f32.from_bits(v171)) - std.f32.from_bits(0x3d4d8392u32)) * std.f32.from_bits(v171)) + std.f32.from_bits(0x3db63a9eu32)) * std.f32.from_bits(v171)) - std.f32.from_bits(0x3e5bbfcau32)))
+    let v175 = std.f32.to_bits((std.f32.sqrt((if (std.f32.is_nan(std.f32.from_bits(v172)) || (std.f32.from_bits(v172) < std.f32.from_bits(0x0u32))) { std.f32.from_bits(0x0u32) } else { std.f32.from_bits(v172) })) * ((std.f32.from_bits(v174) * std.f32.from_bits(v171)) + std.f32.from_bits(0x3fc90fdau32))))
+    let v176 = std.f32.to_bits(((if (b168 && b169) { (if (std.f32.is_nan(std.f32.from_bits(v170)) || (std.f32.from_bits(v170) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v175) - std.f32.from_bits(0x3fc90fdau32)) } else { (std.f32.from_bits(0x3fc90fdau32) - std.f32.from_bits(v175)) }) } else { (if (b168 && !b169) { std.f32.from_bits(0x3fc90fdbu32) } else { std.f32.from_bits(0x4096cbe4u32) }) }) * std.f32.from_bits(0x0u32)))
+    let v177 = std.f32.to_bits((std.f32.from_bits(v176) - ((ark_whole_32_32((std.f32.from_bits(v176) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
+    let v178 = std.f32.to_bits((std.f32.from_bits(v177) + std.f32.from_bits(0x0u32)))
+    let v179 = (v178 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v177)) { (v177 ^ v178) } else { 0u32 }))
+    let v180 = std.f32.to_bits(((if b166 { std.f32.from_bits(0x0u32) } else { std.f32.from_bits((v179 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v179)) { (v179 ^ std.f32.to_bits((std.f32.from_bits(v179) - std.f32.from_bits(0x0u32)))) } else { 0u32 }))) }) * std.f32.from_bits(0x3c8efa35u32)))
+    let v181 = std.f32.to_bits((std.f32.from_bits(v180) * std.f32.from_bits(0x3e22f983u32)))
+    let v182 = std.f32.to_bits((ark_whole_32_32((if (std.f32.is_nan(std.f32.from_bits(v180)) || (std.f32.from_bits(v180) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v181) - std.f32.from_bits(0x3f000000u32)) } else { (std.f32.from_bits(v181) + std.f32.from_bits(0x3f000000u32)) })).to_f32() * std.f32.from_bits(0x40c90fdbu32)))
+    let v183 = std.f32.to_bits((std.f32.from_bits(v180) - std.f32.from_bits(v182)))
+    let b184 = std.f32.is_nan(std.f32.from_bits(v183))
+    let b185 = (b184 || (std.f32.from_bits(v183) <= std.f32.from_bits(0x3fc90fdbu32)))
+    let b186 = (std.f32.from_bits(v183) < std.f32.from_bits(0xbfc90fdbu32))
+    let b187 = (b184 || b186)
+    let b188 = (b185 && (!b184 && !b186))
+    let v189 = std.f32.to_bits((std.f32.atan2((((n14_135.component_to_world_rotation_y * n14_135.component_to_world_rotation_x) + (n14_135.component_to_world_rotation_w * n14_135.component_to_world_rotation_z)) * std.f32.from_bits(0x40000000u32)), (std.f32.from_bits(0x3f800000u32) - (((n14_135.component_to_world_rotation_z * n14_135.component_to_world_rotation_z) + (n14_135.component_to_world_rotation_y * n14_135.component_to_world_rotation_y)) * std.f32.from_bits(0x40000000u32)))) * std.f32.from_bits(0x0u32)))
+    let v190 = std.f32.to_bits((std.f32.from_bits(v189) - ((ark_whole_32_32((std.f32.from_bits(v189) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
+    let v191 = std.f32.to_bits((std.f32.from_bits(v190) + std.f32.from_bits(0x0u32)))
+    let v192 = (v191 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v190)) { (v190 ^ v191) } else { 0u32 }))
+    let v193 = (if b166 { 0u32 } else { (v192 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v192)) { (v192 ^ std.f32.to_bits((std.f32.from_bits(v192) - std.f32.from_bits(0x0u32)))) } else { 0u32 })) })
+    let v194 = std.f32.to_bits((std.f32.from_bits(v193) * std.f32.from_bits(0x3c8efa35u32)))
+    let v195 = std.f32.to_bits((std.f32.from_bits(v194) * std.f32.from_bits(0x3e22f983u32)))
+    let v196 = std.f32.to_bits((ark_whole_32_32((if (std.f32.is_nan(std.f32.from_bits(v194)) || (std.f32.from_bits(v194) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v195) - std.f32.from_bits(0x3f000000u32)) } else { (std.f32.from_bits(v195) + std.f32.from_bits(0x3f000000u32)) })).to_f32() * std.f32.from_bits(0x40c90fdbu32)))
+    let v197 = std.f32.to_bits((std.f32.from_bits(v194) - std.f32.from_bits(v196)))
+    let b198 = std.f32.is_nan(std.f32.from_bits(v197))
+    let b199 = (((!b185 || b187) || b188) && (b198 || (std.f32.from_bits(v197) <= std.f32.from_bits(0x3fc90fdbu32))))
+    let b200 = (std.f32.from_bits(v197) < std.f32.from_bits(0xbfc90fdbu32))
+    let b201 = (b199 && (!b198 && !b200))
+    let v202 = (if b201 { v197 } else { (if (b199 && (b198 || b200)) { std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v197))) } else { std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v197))) }) })
+    let v203 = std.f32.to_bits((std.f32.from_bits(v202) * std.f32.from_bits(v202)))
+    let v204 = std.f32.to_bits((((((std.f32.from_bits(0x37cfb4c2u32) - (std.f32.from_bits(v203) * std.f32.from_bits(0x348bdd11u32))) * std.f32.from_bits(v203)) - std.f32.from_bits(0x3ab609aau32)) * std.f32.from_bits(v203)) + std.f32.from_bits(0x3d2aaaa3u32)))
+    let v205 = (if b188 { v183 } else { (if (b185 && b187) { std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v183))) } else { std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v183))) }) })
+    let v206 = std.f32.to_bits((std.f32.from_bits(v205) * std.f32.from_bits(v205)))
+    let v207 = std.f32.to_bits((((((std.f32.from_bits(0x37cfb4c2u32) - (std.f32.from_bits(v206) * std.f32.from_bits(0x348bdd11u32))) * std.f32.from_bits(v206)) - std.f32.from_bits(0x3ab609aau32)) * std.f32.from_bits(v206)) + std.f32.from_bits(0x3d2aaaa3u32)))
+    let v208 = std.f32.to_bits((((((std.f32.from_bits(v207) * std.f32.from_bits(v206)) - std.f32.from_bits(0x3f000000u32)) * std.f32.from_bits(v206)) + std.f32.from_bits(0x3f800000u32)) * (if b188 { std.f32.from_bits(0x3f800000u32) } else { std.f32.from_bits(0xbf800000u32) })))
+    let v209 = std.f32.to_bits(((((((std.f32.from_bits(v204) * std.f32.from_bits(v203)) - std.f32.from_bits(0x3f000000u32)) * std.f32.from_bits(v203)) + std.f32.from_bits(0x3f800000u32)) * (if b201 { std.f32.from_bits(0x3f800000u32) } else { std.f32.from_bits(0xbf800000u32) })) * std.f32.from_bits(v208)))
+    let v210 = std.f32.to_bits((((((std.f32.from_bits(0x3638b88eu32) - (std.f32.from_bits(v203) * std.f32.from_bits(0x32cd365bu32))) * std.f32.from_bits(v203)) - std.f32.from_bits(0x39500bf1u32)) * std.f32.from_bits(v203)) + std.f32.from_bits(0x3c088886u32)))
+    let v211 = std.f32.to_bits(((((((std.f32.from_bits(v210) * std.f32.from_bits(v203)) - std.f32.from_bits(0x3e2aaaabu32)) * std.f32.from_bits(v203)) + std.f32.from_bits(0x3f800000u32)) * std.f32.from_bits(v202)) * std.f32.from_bits(v208)))
+    let v212 = std.f32.to_bits((((((std.f32.from_bits(0x3638b88eu32) - (std.f32.from_bits(v206) * std.f32.from_bits(0x32cd365bu32))) * std.f32.from_bits(v206)) - std.f32.from_bits(0x39500bf1u32)) * std.f32.from_bits(v206)) + std.f32.from_bits(0x3c088886u32)))
+    let v213 = std.f32.to_bits(((if b162 { std.f32.from_bits(0x0u32) } else { (if b161 { std.f32.from_bits(0x0u32) } else { (if b158 { std.f32.from_bits(0x0u32) } else { n14_47.velocity_z }) }) }) * (((((std.f32.from_bits(v212) * std.f32.from_bits(v206)) - std.f32.from_bits(0x3e2aaaabu32)) * std.f32.from_bits(v206)) + std.f32.from_bits(0x3f800000u32)) * std.f32.from_bits(v205))))
+    let v214 = std.f32.to_bits(((((if b162 { (n14_47.velocity_x * std.f32.from_bits(v165)) } else { (if b161 { std.f32.from_bits(this.f_0x497af78.to_u32()) } else { n14_47.velocity_x }) }) * std.f32.from_bits(v209)) + ((if b162 { (n14_47.velocity_y * std.f32.from_bits(v165)) } else { (if b161 { std.f32.from_bits((this.f_0x497af78 >> 32u64).to_u32()) } else { n14_47.velocity_y }) }) * std.f32.from_bits(v211))) + std.f32.from_bits(v213)))
+    let b215 = ((std.f32.is_nan(std.f32.from_bits(v214)) || std.f32.is_nan(n1_33.run_min_velocity_rot_dot)) || (std.f32.from_bits(v214) <= n1_33.run_min_velocity_rot_dot))
+    let b216 = (b163 && !b215)
+    let b217 = (((b130 && n1_33.b_is_running_check_ignore_velocity) || b152) || b216)
+    let b218 = (n1_33.my_character_status_component != 0u64)
+    let b219 = (b217 && b218)
+    let b220 = std.f32.is_nan(n14_107.additional_status_values_9)
+    let b221 = (std.f32.from_bits(0x0u32) <= n14_107.additional_status_values_9)
+    let b222 = ((b217 && b107) || (b219 && (b220 || b221)))
+    let b223 = (b96 && n1_33.b_is_dragging)
+    let b224 = (b98 && b103)
+    let b225 = (((((b93 && !n1_33.b_can_run) || (b94 && !n1_33.b_wants_to_run)) || (b95 && !n1_33.b_allow_run)) || b223) || b224)
+    let b226 = (b104 && !n1_33.b_allow_running_while_swimming)
+    let b227 = (b105 && b38)
+    let b228 = !b113
+    let b229 = (b106 && b228)
+    let b230 = !b120
+    let b231 = (b114 && b230)
+    let b232 = !b127
+    let b233 = (b121 && b232)
+    let b234 = (b128 && b129)
+    let b235 = ((((((b225 || b226) || b227) || b229) || b231) || b233) || b234)
+    let b236 = (b146 && !b148)
+    let b237 = (b163 && b215)
+    let b238 = (b219 && (!b220 && !b221))
+    let b239 = (((b235 || b236) || b237) || b238)
+    let b240 = (b222 || b239)
+    let b241 = !b239
+    let b242 = (b240 && b241)
+    let b243 = std.f32.is_nan(n1_33.running_max_desired_rot_delta)
+    let b244 = (std.f32.from_bits(0x0u32) < n1_33.running_max_desired_rot_delta)
+    let b245 = (b243 || b244)
+    let b246 = (b242 && b245)
+    let v247 = std.f32.to_bits(std.f32.from_bits(std.f32.to_bits((n14_143.control_rotation_yaw - std.f32.from_bits(v193))) & 0x7fffffffu32))
+    let b248 = ((std.f32.is_nan(std.f32.from_bits(v247)) || b243) || (std.f32.from_bits(v247) <= n1_33.running_max_desired_rot_delta))
+    let b249 = (b246 && b248)
+    let b250 = !b248
+    let b251 = (b246 && b250)
+    let b252 = (((b242 && (!b243 && !b244)) || b249) || b251)
+    let b253 = (b222 && b245)
+    let b254 = (b252 && (b253 && b250))
+    let b255 = (b252 && (!b253 || b248))
+    let b256 = (((b240 && b239) || b254) || b255)
+    let b257 = (if b255 { (b251 || b239) } else { !(if b254 { ((!b240 || b239) && b241) } else { b241 }) })
+    let b258 = (if b256 { b257 } else { !n1_33.b_remote_running })
+    let b259 = (b92 && b258)
+    let b260 = ((b91 && !this.b_running_use_default_speed) || b259)
+    let v261 = (if this.b_dont_use_speed_multiple_as_speed { 0u32 } else { (v68 & 0x7fffffu32) })
+    let v262 = (if b77 { 0u32 } else { (if b35 { (v75 & 0x7fffffu32) } else { (if b67 { (v73 & 0x7fffffu32) } else { (if b26 { (v70 & 0x7fffffu32) } else { (if b24 { (v71 & 0x7fffffu32) } else { v261 }) }) }) }) })
+    let v263 = (if b40 { (v82 & 0x7fffffu32) } else { v262 })
+    let v264 = (if b86 { v261 } else { (if b85 { v263 } else { (if b54 { 0u32 } else { v263 }) }) })
+    let b265 = (b92 && !b258)
+    let b266 = (b89 && b37)
+    let v267 = (if this.b_dont_use_speed_multiple_as_speed { 127u8 } else { ((v68 >> 23u32).to_u8() & 0x7fu8) })
+    let v268 = (if b77 { 0u8 } else { (if b35 { ((v75 >> 23u32).to_u8() & 0x7fu8) } else { (if b67 { ((v73 >> 23u32).to_u8() & 0x7fu8) } else { (if b26 { ((v70 >> 23u32).to_u8() & 0x7fu8) } else { (if b24 { ((v71 >> 23u32).to_u8() & 0x7fu8) } else { v267 }) }) }) }) })
+    let v269 = (if b40 { ((v82 >> 23u32).to_u8() & 0x7fu8) } else { v268 })
+    let v270 = (if b86 { v267 } else { (if b85 { v269 } else { (if b54 { 0u8 } else { v269 }) }) })
+    let v271 = (if this.b_dont_use_speed_multiple_as_speed { 0u8 } else { (v68 >> 30u32).to_u8() })
+    let v272 = (if b77 { 0u8 } else { (if b35 { (v75 >> 30u32).to_u8() } else { (if b67 { (v73 >> 30u32).to_u8() } else { (if b26 { (v70 >> 30u32).to_u8() } else { (if b24 { (v71 >> 30u32).to_u8() } else { v271 }) }) }) }) })
+    let v273 = (if b40 { (v82 >> 30u32).to_u8() } else { v272 })
+    let v274 = (if b86 { v271 } else { (if b85 { v273 } else { (if b54 { 0u8 } else { v273 }) }) })
+    let b275 = (b260 && b90)
+    let b276 = ((!b22 || b23) && b24)
+    let b277 = (!b56 || b84)
+    let b278 = (b277 && b85)
+    let b279 = (b277 && (!b85 && b54))
+    let b280 = (!b89 || b37)
+    let b281 = (b260 && (b280 && b88))
+    let b282 = (b260 && b259)
+    let b283 = (b260 && (b259 && (b256 && (b239 && b238))))
+    let b284 = (b113 && (b218 && b112))
+    let b285 = (b120 && (b218 && b119))
+    let b286 = (b127 && (b218 && b126))
+    let b287 = (b260 && (b259 && (b256 && (b239 && (b238 && b216)))))
+    let b288 = (n1_33.root_component != 0u64)
+    let b289 = (b216 && b288)
+    let b290 = ((!b163 || b215) && b152)
+    let b291 = !b238
+    let b292 = (b260 && (b259 && (b256 && (b239 && (b291 && b237)))))
+    let b293 = (b260 && (b259 && (b256 && (b239 && (b291 && (b237 && b284))))))
+    let b294 = (b260 && (b259 && (b256 && (b239 && (b291 && (b237 && b228))))))
+    let b295 = (b260 && (b259 && (b256 && (b239 && (b291 && (b237 && b285))))))
+    let b296 = (b260 && (b259 && (b256 && (b239 && (b291 && (b237 && b230))))))
+    let b297 = (b260 && (b259 && (b256 && (b239 && (b291 && (b237 && b286))))))
+    let b298 = (b260 && (b259 && (b256 && (b239 && (b291 && (b237 && b232))))))
+    let b299 = (b260 && (b259 && (b256 && (b239 && (b291 && (b237 && b288))))))
+    let b300 = !b237
+    let b301 = (b260 && (b259 && (b256 && (b239 && (b291 && (b300 && b236))))))
+    let b302 = (b259 && (b256 && (b239 && (b291 && (b300 && (b236 && b284))))))
+    let b303 = (b259 && (b256 && (b239 && (b291 && (b300 && (b236 && b228))))))
+    let b304 = (b259 && (b256 && (b239 && (b291 && (b300 && (b236 && b285))))))
+    let b305 = (b259 && (b256 && (b239 && (b291 && (b300 && (b236 && b230))))))
+    let b306 = (b259 && (b256 && (b239 && (b291 && (b300 && (b236 && b286))))))
+    let b307 = (b259 && (b256 && (b239 && (b291 && (b300 && (b236 && b232))))))
+    let b308 = (!b146 || b148)
+    let b309 = (b259 && (b256 && (b239 && (b291 && (b300 && (b308 && b234))))))
+    let b310 = (b260 && b309)
+    let b311 = (b256 && (b239 && (b291 && (b300 && (b308 && (b234 && b284))))))
+    let b312 = (b256 && (b239 && (b291 && (b300 && (b308 && (b234 && b228))))))
+    let b313 = (b256 && (b239 && (b291 && (b300 && (b308 && (b234 && b285))))))
+    let b314 = (b256 && (b239 && (b291 && (b300 && (b308 && (b234 && b230))))))
+    let b315 = (b256 && (b239 && (b291 && (b300 && (b308 && (b234 && b286))))))
+    let b316 = (b256 && (b239 && (b291 && (b300 && (b308 && (b234 && b232))))))
+    let b317 = !b234
+    let b318 = (b256 && (b239 && (b291 && (b300 && (b308 && (b317 && b233))))))
+    let b319 = (b260 && (b259 && b318))
+    let b320 = (b239 && (b291 && (b300 && (b308 && (b317 && (b233 && b284))))))
+    let b321 = (b239 && (b291 && (b300 && (b308 && (b317 && (b233 && b228))))))
+    let b322 = (b239 && (b291 && (b300 && (b308 && (b317 && (b233 && b285))))))
+    let b323 = (b239 && (b291 && (b300 && (b308 && (b317 && (b233 && b230))))))
+    let b324 = (b239 && (b291 && (b300 && (b308 && (b317 && (b233 && b286))))))
+    let b325 = (b239 && (b291 && (b300 && (b308 && (b317 && (b233 && b232))))))
+    let b326 = (!b121 || b127)
+    let b327 = (b239 && (b291 && (b300 && (b308 && (b317 && (b326 && b231))))))
+    let b328 = (b260 && (b259 && (b256 && b327)))
+    let b329 = (b291 && (b300 && (b308 && (b317 && (b326 && (b231 && b284))))))
+    let b330 = (b291 && (b300 && (b308 && (b317 && (b326 && (b231 && b228))))))
+    let b331 = (b291 && (b300 && (b308 && (b317 && (b326 && (b231 && b285))))))
+    let b332 = (b291 && (b300 && (b308 && (b317 && (b326 && (b231 && b230))))))
+    let b333 = (!b114 || b120)
+    let b334 = (b291 && (b300 && (b308 && (b317 && (b326 && (b333 && b229))))))
+    let b335 = (b260 && (b259 && (b256 && (b239 && b334))))
+    let b336 = (b300 && (b308 && (b317 && (b326 && (b333 && (b229 && b284))))))
+    let b337 = (b300 && (b308 && (b317 && (b326 && (b333 && (b229 && b228))))))
+    let b338 = (!b106 || b113)
+    let b339 = (b300 && (b308 && (b317 && (b326 && (b333 && (b338 && b227))))))
+    let b340 = (!b105 || b37)
+    let b341 = (b308 && (b317 && (b326 && (b333 && (b338 && (b340 && b226))))))
+    let b342 = (b260 && (b259 && (b256 && (b239 && (b291 && (b300 && b341))))))
+    let b343 = ((!b102 || b99) || n1_33.b_allow_running_while_swimming)
+    let b344 = (b317 && (b326 && (b333 && (b338 && (b340 && (b343 && b224))))))
+    let b345 = (b259 && (b256 && (b239 && (b291 && (b300 && (b308 && b344))))))
+    let b346 = (b338 && (b340 && (b343 && ((!b98 || b99) && b223))))
+    let b347 = (b291 && (b300 && (b308 && (b317 && (b326 && (b333 && b346))))))
+    let b348 = (b260 && (b259 && (b256 && b241)))
+    let b349 = (b260 && (b259 && (b256 && (b241 && b216))))
+    let b350 = (b251 && b288)
+    let b351 = (b260 && (b259 && (b256 && (b255 && b251))))
+    let b352 = (!b246 || b248)
+    let b353 = (b260 && (b259 && (b256 && (b255 && (b352 && (b249 && b288))))))
+    let b354 = (b260 && (b259 && (b256 && (b255 && (b352 && b249)))))
+    let b355 = !b255
+    let b356 = (b260 && (b259 && (b256 && (b355 && (b254 && b251)))))
+    if heard.on && (b260) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && ((b260 && (50000i32 < n1_33.targeting_team))) {
+        heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+13084%5d()")
+    }
+    if heard.on && (b275) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(ark_place(1, 0))},${1u64})")
+    }
+    if heard.on && ((b260 && (b90 && b26))) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && ((b260 && (b90 && b276))) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b275) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(ark_place(1, 0))},${8u64})")
+    }
+    if heard.on && ((b260 && (b90 && b86))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(ark_place(1, 0))},${5u64})")
+    }
+    if heard.on && ((b260 && (b90 && b278))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(ark_place(1, 0))},${5u64})")
+    }
+    if heard.on && ((b260 && (b90 && b279))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(ark_place(1, 0))},${5u64})")
+    }
+    if heard.on && (b281) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(ark_place(1, 0))},${1u64})")
+    }
+    if heard.on && ((b260 && (b280 && (b88 && b26)))) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && ((b260 && (b280 && (b88 && b276)))) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b281) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(ark_place(1, 0))},${8u64})")
+    }
+    if heard.on && ((b260 && (b280 && (b88 && b86)))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(ark_place(1, 0))},${5u64})")
+    }
+    if heard.on && ((b260 && (b280 && (b88 && b278)))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(ark_place(1, 0))},${5u64})")
+    }
+    if heard.on && ((b260 && (b280 && (b88 && b279)))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(ark_place(1, 0))},${5u64})")
+    }
+    if heard.on && (b282) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b282) {
+        heard.call(">APrimalCharacter::IsRunning(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b282) {
+        heard.call(">APrimalCharacter::IsSimulated(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b283) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b283) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && (b238 && b284)))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && (b238 && b228)))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && (b283) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${1u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && (b238 && b285)))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && (b238 && b230)))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && (b283) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${8u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && (b238 && b286)))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${8u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && (b238 && b232)))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${8u64})")
+    }
+    if heard.on && (b283) {
+        heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b283) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b287) {
+        heard.call(">APrimalCharacter::GetVelocity(${heard.thing(this.cached_owner)},${if ((ark_place(4, -284) & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && (b238 && b289)))))) {
+        heard.call(">FQuat::Rotator(${heard.thing(ark_place(4, -392))})")
+    }
+    if heard.on && (b287) {
+        heard.call(">APrimalCharacter::GetVelocity(${heard.thing(this.cached_owner)},${if ((ark_place(4, -296) & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && (b287) {
+        heard.call(">FRotator::Vector(${heard.thing(ark_place(4, -508))})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && (b238 && b290)))))) {
+        heard.call(">APrimalCharacter::GetVelocity(${heard.thing(this.cached_owner)},${if ((ark_place(4, -284) & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && (b292) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b292) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${5u64})")
+    }
+    if heard.on && (b293) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && (b292) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${1u64})")
+    }
+    if heard.on && (b295) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && (b296) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && (b292) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${8u64})")
+    }
+    if heard.on && (b297) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${8u64})")
+    }
+    if heard.on && (b298) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${8u64})")
+    }
+    if heard.on && (b292) {
+        heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b292) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b292) {
+        heard.call(">APrimalCharacter::GetVelocity(${heard.thing(this.cached_owner)},${if ((ark_place(4, -284) & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && (b299) {
+        heard.call(">FQuat::Rotator(${heard.thing(ark_place(4, -392))})")
+    }
+    if heard.on && (b292) {
+        heard.call(">APrimalCharacter::GetVelocity(${heard.thing(this.cached_owner)},${if ((ark_place(4, -296) & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && (b292) {
+        heard.call(">FRotator::Vector(${heard.thing(ark_place(4, -508))})")
+    }
+    if heard.on && (b301) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b301) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${5u64})")
+    }
+    if heard.on && ((b260 && b302)) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && ((b260 && b303)) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && (b301) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${1u64})")
+    }
+    if heard.on && ((b260 && b304)) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && ((b260 && b305)) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && (b301) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${8u64})")
+    }
+    if heard.on && ((b260 && b306)) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${8u64})")
+    }
+    if heard.on && ((b260 && b307)) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${8u64})")
+    }
+    if heard.on && (b301) {
+        heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b301) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b301) {
+        heard.call(">APrimalCharacter::GetVelocity(${heard.thing(this.cached_owner)},${if ((ark_place(4, -284) & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && (b310) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b310) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && b311))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && b312))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && (b310) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${1u64})")
+    }
+    if heard.on && ((b260 && (b259 && b313))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && ((b260 && (b259 && b314))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && (b310) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${8u64})")
+    }
+    if heard.on && ((b260 && (b259 && b315))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${8u64})")
+    }
+    if heard.on && ((b260 && (b259 && b316))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${8u64})")
+    }
+    if heard.on && (b310) {
+        heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b310) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b319) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b319) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && b320)))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && b321)))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && (b319) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${1u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && b322)))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && b323)))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && (b319) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${8u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && b324)))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${8u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && b325)))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${8u64})")
+    }
+    if heard.on && (b328) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b328) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && b329))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && b330))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && (b328) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${1u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && b331))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && b332))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && (b335) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b335) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && (b291 && b336)))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && (b291 && b337)))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && (b291 && b339)))))) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b342) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && ((b260 && b345)) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b239 && b347))))) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b348) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b348) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b241 && b284))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b241 && b228))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${5u64})")
+    }
+    if heard.on && (b348) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${1u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b241 && b285))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b241 && b230))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${1u64})")
+    }
+    if heard.on && (b348) {
+        heard.call(">APrimalCharacter::IsInStatusState(${heard.thing(this.cached_owner)},${8u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b241 && b286))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${8u64})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b241 && b232))))) {
+        heard.call(">UPrimalCharacterStatusComponent::IsInStatusState(${heard.thing(n1_33.my_character_status_component)},${8u64})")
+    }
+    if heard.on && (b348) {
+        heard.call(">folded%5bAPrimalCharacter::BPIsConscious/APrimalCharacter::IsGameInputAllowed%5d(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b348) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b349) {
+        heard.call(">APrimalCharacter::GetVelocity(${heard.thing(this.cached_owner)},${if ((ark_place(4, -284) & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b241 && b289))))) {
+        heard.call(">FQuat::Rotator(${heard.thing(ark_place(4, -392))})")
+    }
+    if heard.on && (b349) {
+        heard.call(">APrimalCharacter::GetVelocity(${heard.thing(this.cached_owner)},${if ((ark_place(4, -296) & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && (b349) {
+        heard.call(">FRotator::Vector(${heard.thing(ark_place(4, -508))})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b241 && b290))))) {
+        heard.call(">APrimalCharacter::GetVelocity(${heard.thing(this.cached_owner)},${if ((ark_place(4, -284) & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b255 && b350))))) {
+        heard.call(">FQuat::Rotator(${heard.thing(ark_place(4, -360))})")
+    }
+    if heard.on && (b351) {
+        heard.call(">AController::GetDesiredRotation(${heard.thing(n1_33.controller)})")
+    }
+    if heard.on && (b351) {
+        heard.call(">AController::GetControlRotation(${heard.thing(n1_33.controller)})")
+    }
+    if heard.on && (b353) {
+        heard.call(">FQuat::Rotator(${heard.thing(ark_place(4, -360))})")
+    }
+    if heard.on && (b354) {
+        heard.call(">AController::GetDesiredRotation(${heard.thing(n1_33.controller)})")
+    }
+    if heard.on && (b354) {
+        heard.call(">AController::GetControlRotation(${heard.thing(n1_33.controller)})")
+    }
+    if heard.on && ((b260 && (b259 && (b256 && (b355 && (b254 && b350)))))) {
+        heard.call(">FQuat::Rotator(${heard.thing(ark_place(4, -360))})")
+    }
+    if heard.on && (b356) {
+        heard.call(">AController::GetDesiredRotation(${heard.thing(n1_33.controller)})")
+    }
+    if heard.on && (b356) {
+        heard.call(">AController::GetControlRotation(${heard.thing(n1_33.controller)})")
+    }
+    std.f32.from_bits(((if b260 { (if b90 { v264 } else { (if b88 { v264 } else { v261 }) }) } else { (if b265 { 0u32 } else { (if b266 { (if b55 { 0x4ccccdu32 } else { 0u32 }) } else { 0u32 }) }) }) | ((if b260 { (if b90 { v270 } else { (if b88 { v270 } else { v267 }) }) } else { (if b265 { 127u8 } else { (if b266 { (if b55 { 127u8 } else { 0u8 }) } else { (if (b7 && this.b_freeze_status_values) { 0u8 } else { 127u8 }) }) }) }).to_u32() << 23u32) | ((if b260 { (if b90 { v274 } else { (if b88 { v274 } else { v271 }) }) } else { 0u8 }).to_u32() << 30u32)))
+}
+
+
+/// @derived pure-blood UPrimalCharacterStatusComponent::GetJumpZModifier
+pub fn u_primal_character_status_component_get_jump_z_modifier(this: UPrimalCharacterStatusComponent, mut heard: Heard) -> f32 {
+    let b1 = (std.f32.is_nan(std.f32.from_bits(((if this.b_prevent_jump { 0u16 } else { 16256u16 }).to_u32() << 16u32))) || (std.f32.from_bits(((if this.b_prevent_jump { 0u16 } else { 16256u16 }).to_u32() << 16u32)) <= std.f32.from_bits(0x0u32)))
+    let b2 = !b1
+    let b3 = (this.cached_owner == 0u64)
+    if heard.on && ((b2 && (this.cached_owner != 0u64))) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (((b1 || b3) && (b2 && b3))) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    std.f32.from_bits(((if this.b_prevent_jump { 0u16 } else { 16256u16 }).to_u32() << 16u32))
+}
+
+
+/// @derived pure-blood UPrimalCharacterStatusComponent::OnRep_CurrentStatusValues
+pub fn u_primal_character_status_component_on_rep_current_status_values(mut this: UPrimalCharacterStatusComponent, heard: Heard) {
+    this.current_status_values_0 = this.replicated_current_status_values_0
+    this.current_status_values_1 = this.replicated_current_status_values_1
+    this.current_status_values_2 = this.replicated_current_status_values_2
+    this.current_status_values_3 = this.replicated_current_status_values_3
+    this.current_status_values_4 = this.replicated_current_status_values_4
+    this.current_status_values_5 = this.replicated_current_status_values_5
+    this.current_status_values_6 = this.replicated_current_status_values_6
+    this.current_status_values_7 = this.replicated_current_status_values_7
+    this.current_status_values_8 = this.replicated_current_status_values_8
+    this.current_status_values_9 = this.replicated_current_status_values_9
+    this.current_status_values_10 = this.replicated_current_status_values_10
+    this.current_status_values_11 = this.replicated_current_status_values_11
+}
+
+
+/// @derived pure-blood UPrimalCharacterStatusComponent::ServerSyncReplicatedValues
+pub fn u_primal_character_status_component_server_sync_replicated_values(mut this: UPrimalCharacterStatusComponent, n1_45: APrimalCharacter, world: UWorld, mut heard: Heard) {
+    let b1 = heard.is_a(ark_place(1, 0), "UPrimalPlayerStatusComponent")
+    let b2 = (this.b_replicate_global_status_values && b1)
+    let b3 = (this.cached_owner == 0u64)
+    let b4 = (b2 && b3)
+    let b5 = (this.cached_owner != 0u64)
+    let b6 = (b2 && b5)
+    let b7 = (n1_45.b_is_dead || n1_45.b_is_sleeping)
+    let b8 = (b6 && !b7)
+    let b9 = (b6 && b7)
+    let b10 = ((this.b_replicate_global_status_values && !b1) || b9)
+    let b11 = (((!this.b_replicate_global_status_values || b4) || b8) || b10)
+    let b12 = (b11 && b3)
+    let v13 = std.f64.to_bits((world.time_seconds - this.last_replicated_xp_time))
+    let b14 = (std.f64.is_nan(std.f64.from_bits(v13)) || (std.f64.from_bits(v13) <= std.f64.from_bits(0x4024000000000000u64)))
+    let b15 = (b12 && !b14)
+    let b16 = ((b11 && b5) || b15)
+    let v17 = std.f64.to_bits((world.time_seconds + (std.f32.from_bits(0x40e00000u32) * (0i32.to_f32() / std.f32.from_bits(0x46fffe00u32))).to_f64()))
+    let b18 = (b10 && b9)
+    let b19 = !b10
+    let b20 = (b19 && b8)
+    let b21 = (b16 && (!b12 || b14))
+    if heard.on && (b18) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b18) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b18) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b20) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b20) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b20) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && ((b19 && (((!b2 || b3) || b7) && b4))) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on { heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})") }
+    if heard.on && ((b16 && b15)) {
+        heard.call(">UWorld::TimeSince(${heard.thing(ark_place(16, 0))},${heard.f64(this.last_replicated_xp_time)})")
+    }
+    if heard.on && (b21) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b21) {
+        heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+13084%5d()")
+    }
+    if heard.on && (b16) {
+        heard.call(">rand()")
+    }
+    if heard.on && (!b16) {
+        heard.call(">UWorld::TimeSince(${heard.thing(ark_place(16, 0))},${heard.f64(this.last_replicated_xp_time)})")
+    }
+    this.replicated_experience_points = std.f32.from_bits(((if b16 { std.f32.to_bits(this.experience_points).to_u8() } else { std.f32.to_bits(this.replicated_experience_points).to_u8() }).to_u32() | ((if b16 { (std.f32.to_bits(this.experience_points) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_experience_points).to_u8() }).to_u32() << 8u32) | ((if b16 { (std.f32.to_bits(this.experience_points) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_experience_points).to_u8() }).to_u32() << 16u32) | ((if b16 { (std.f32.to_bits(this.experience_points) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_experience_points).to_u8() }).to_u32() << 24u32)))
+    this.replicated_current_status_values_0 = this.current_status_values_0
+    this.replicated_current_status_values_1 = this.current_status_values_1
+    this.replicated_current_status_values_2 = this.current_status_values_2
+    this.replicated_current_status_values_3 = this.current_status_values_3
+    this.replicated_current_status_values_4 = this.current_status_values_4
+    this.replicated_current_status_values_5 = this.current_status_values_5
+    this.replicated_current_status_values_6 = this.current_status_values_6
+    this.replicated_current_status_values_7 = this.current_status_values_7
+    this.replicated_current_status_values_8 = this.current_status_values_8
+    this.replicated_current_status_values_9 = this.current_status_values_9
+    this.replicated_current_status_values_10 = this.current_status_values_10
+    this.replicated_current_status_values_11 = this.current_status_values_11
+    this.replicated_global_max_status_values_0 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.max_status_values_0).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_0).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.max_status_values_0) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_0).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_0) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_0).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_0) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_0).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_max_status_values_1 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.max_status_values_1).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_1).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.max_status_values_1) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_1).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_1) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_1).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_1) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_1).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_max_status_values_2 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.max_status_values_2).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_2).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.max_status_values_2) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_2).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_2) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_2).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_2) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_2).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_max_status_values_3 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.max_status_values_3).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_3).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.max_status_values_3) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_3).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_3) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_3).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_3) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_3).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_max_status_values_4 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.max_status_values_4).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_4).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.max_status_values_4) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_4).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_4) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_4).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_4) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_4).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_max_status_values_5 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.max_status_values_5).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_5).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.max_status_values_5) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_5).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_5) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_5).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_5) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_5).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_max_status_values_6 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.max_status_values_6).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_6).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.max_status_values_6) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_6).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_6) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_6).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_6) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_6).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_max_status_values_7 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.max_status_values_7).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_7).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.max_status_values_7) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_7).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_7) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_7).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_7) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_7).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_max_status_values_8 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.max_status_values_8).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_8).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.max_status_values_8) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_8).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_8) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_8).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_8) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_8).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_max_status_values_9 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.max_status_values_9).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_9).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.max_status_values_9) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_9).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_9) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_9).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_9) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_9).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_max_status_values_10 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.max_status_values_10).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_10).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.max_status_values_10) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_10).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_10) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_10).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_10) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_10).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_max_status_values_11 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.max_status_values_11).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_11).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.max_status_values_11) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_11).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_11) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_11).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.max_status_values_11) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_max_status_values_11).to_u8() }).to_u32() << 24u32)))
+    this.replicated_base_level_max_status_values_0 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.base_level_max_status_values_0).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_0).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_0) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_0).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_0) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_0).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_0) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_0).to_u8() }).to_u32() << 24u32)))
+    this.replicated_base_level_max_status_values_1 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.base_level_max_status_values_1).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_1).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_1) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_1).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_1) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_1).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_1) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_1).to_u8() }).to_u32() << 24u32)))
+    this.replicated_base_level_max_status_values_2 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.base_level_max_status_values_2).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_2).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_2) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_2).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_2) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_2).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_2) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_2).to_u8() }).to_u32() << 24u32)))
+    this.replicated_base_level_max_status_values_3 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.base_level_max_status_values_3).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_3).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_3) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_3).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_3) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_3).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_3) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_3).to_u8() }).to_u32() << 24u32)))
+    this.replicated_base_level_max_status_values_4 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.base_level_max_status_values_4).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_4).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_4) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_4).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_4) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_4).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_4) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_4).to_u8() }).to_u32() << 24u32)))
+    this.replicated_base_level_max_status_values_5 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.base_level_max_status_values_5).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_5).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_5) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_5).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_5) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_5).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_5) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_5).to_u8() }).to_u32() << 24u32)))
+    this.replicated_base_level_max_status_values_6 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.base_level_max_status_values_6).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_6).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_6) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_6).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_6) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_6).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_6) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_6).to_u8() }).to_u32() << 24u32)))
+    this.replicated_base_level_max_status_values_7 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.base_level_max_status_values_7).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_7).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_7) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_7).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_7) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_7).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_7) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_7).to_u8() }).to_u32() << 24u32)))
+    this.replicated_base_level_max_status_values_8 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.base_level_max_status_values_8).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_8).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_8) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_8).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_8) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_8).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_8) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_8).to_u8() }).to_u32() << 24u32)))
+    this.replicated_base_level_max_status_values_9 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.base_level_max_status_values_9).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_9).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_9) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_9).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_9) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_9).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_9) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_9).to_u8() }).to_u32() << 24u32)))
+    this.replicated_base_level_max_status_values_10 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.base_level_max_status_values_10).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_10).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_10) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_10).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_10) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_10).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_10) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_10).to_u8() }).to_u32() << 24u32)))
+    this.replicated_base_level_max_status_values_11 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.base_level_max_status_values_11).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_11).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_11) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_11).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_11) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_11).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.base_level_max_status_values_11) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_base_level_max_status_values_11).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_current_status_values_0 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.current_status_values_0).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_0).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.current_status_values_0) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_0).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_0) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_0).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_0) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_0).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_current_status_values_1 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.current_status_values_1).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_1).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.current_status_values_1) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_1).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_1) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_1).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_1) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_1).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_current_status_values_2 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.current_status_values_2).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_2).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.current_status_values_2) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_2).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_2) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_2).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_2) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_2).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_current_status_values_3 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.current_status_values_3).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_3).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.current_status_values_3) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_3).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_3) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_3).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_3) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_3).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_current_status_values_4 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.current_status_values_4).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_4).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.current_status_values_4) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_4).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_4) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_4).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_4) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_4).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_current_status_values_5 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.current_status_values_5).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_5).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.current_status_values_5) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_5).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_5) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_5).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_5) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_5).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_current_status_values_6 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.current_status_values_6).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_6).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.current_status_values_6) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_6).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_6) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_6).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_6) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_6).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_current_status_values_7 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.current_status_values_7).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_7).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.current_status_values_7) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_7).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_7) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_7).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_7) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_7).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_current_status_values_8 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.current_status_values_8).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_8).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.current_status_values_8) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_8).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_8) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_8).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_8) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_8).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_current_status_values_9 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.current_status_values_9).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_9).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.current_status_values_9) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_9).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_9) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_9).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_9) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_9).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_current_status_values_10 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.current_status_values_10).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_10).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.current_status_values_10) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_10).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_10) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_10).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_10) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_10).to_u8() }).to_u32() << 24u32)))
+    this.replicated_global_current_status_values_11 = std.f32.from_bits(((if b10 { std.f32.to_bits(this.current_status_values_11).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_11).to_u8() }).to_u32() | ((if b10 { (std.f32.to_bits(this.current_status_values_11) >> 8u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_11).to_u8() }).to_u32() << 8u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_11) >> 16u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_11).to_u8() }).to_u32() << 16u32) | ((if b10 { (std.f32.to_bits(this.current_status_values_11) >> 24u32).to_u8() } else { std.f32.to_bits(this.replicated_global_current_status_values_11).to_u8() }).to_u32() << 24u32)))
+    this.last_replicated_current_status_values_time = world.time_seconds
+    this.last_replicated_xp_time = std.f64.from_bits(((if b16 { v17.to_u8() } else { std.f64.to_bits(this.last_replicated_xp_time).to_u8() }).to_u64() | ((if b16 { (v17 >> 8u64).to_u8() } else { std.f64.to_bits(this.last_replicated_xp_time).to_u8() }).to_u64() << 8u64) | ((if b16 { (v17 >> 16u64).to_u8() } else { std.f64.to_bits(this.last_replicated_xp_time).to_u8() }).to_u64() << 16u64) | ((if b16 { (v17 >> 24u64).to_u8() } else { std.f64.to_bits(this.last_replicated_xp_time).to_u8() }).to_u64() << 24u64) | ((if b16 { (v17 >> 32u64).to_u8() } else { std.f64.to_bits(this.last_replicated_xp_time).to_u8() }).to_u64() << 32u64) | ((if b16 { (v17 >> 40u64).to_u8() } else { std.f64.to_bits(this.last_replicated_xp_time).to_u8() }).to_u64() << 40u64) | ((if b16 { (v17 >> 48u64).to_u8() } else { std.f64.to_bits(this.last_replicated_xp_time).to_u8() }).to_u64() << 48u64) | ((if b16 { (v17 >> 56u64).to_u8() } else { std.f64.to_bits(this.last_replicated_xp_time).to_u8() }).to_u64() << 56u64)))
+}
+
+
+/// @derived pure-blood UPrimalCharacterStatusComponent::OnRep_GlobalCurrentStatusValues
+pub fn u_primal_character_status_component_on_rep_global_current_status_values(mut this: UPrimalCharacterStatusComponent, heard: Heard) {
+    let b1 = (!std.f32.is_nan(this.replicated_global_current_status_values_0) && !(std.f32.from_bits(0x0u32) == this.replicated_global_current_status_values_0))
+    this.current_status_values_0 = std.f32.from_bits(((if b1 { std.f32.to_bits(this.replicated_global_current_status_values_0).to_u8() } else { std.f32.to_bits(this.current_status_values_0).to_u8() }).to_u32() | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_0) >> 8u32).to_u8() } else { std.f32.to_bits(this.current_status_values_0).to_u8() }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_0) >> 16u32).to_u8() } else { std.f32.to_bits(this.current_status_values_0).to_u8() }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_0) >> 24u32).to_u8() } else { std.f32.to_bits(this.current_status_values_0).to_u8() }).to_u32() << 24u32)))
+    this.current_status_values_1 = std.f32.from_bits(((if b1 { std.f32.to_bits(this.replicated_global_current_status_values_1).to_u8() } else { std.f32.to_bits(this.current_status_values_1).to_u8() }).to_u32() | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_1) >> 8u32).to_u8() } else { std.f32.to_bits(this.current_status_values_1).to_u8() }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_1) >> 16u32).to_u8() } else { std.f32.to_bits(this.current_status_values_1).to_u8() }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_1) >> 24u32).to_u8() } else { std.f32.to_bits(this.current_status_values_1).to_u8() }).to_u32() << 24u32)))
+    this.current_status_values_2 = std.f32.from_bits(((if b1 { std.f32.to_bits(this.replicated_global_current_status_values_2).to_u8() } else { std.f32.to_bits(this.current_status_values_2).to_u8() }).to_u32() | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_2) >> 8u32).to_u8() } else { std.f32.to_bits(this.current_status_values_2).to_u8() }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_2) >> 16u32).to_u8() } else { std.f32.to_bits(this.current_status_values_2).to_u8() }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_2) >> 24u32).to_u8() } else { std.f32.to_bits(this.current_status_values_2).to_u8() }).to_u32() << 24u32)))
+    this.current_status_values_3 = std.f32.from_bits(((if b1 { std.f32.to_bits(this.replicated_global_current_status_values_3).to_u8() } else { std.f32.to_bits(this.current_status_values_3).to_u8() }).to_u32() | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_3) >> 8u32).to_u8() } else { std.f32.to_bits(this.current_status_values_3).to_u8() }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_3) >> 16u32).to_u8() } else { std.f32.to_bits(this.current_status_values_3).to_u8() }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_3) >> 24u32).to_u8() } else { std.f32.to_bits(this.current_status_values_3).to_u8() }).to_u32() << 24u32)))
+    this.current_status_values_4 = std.f32.from_bits(((if b1 { std.f32.to_bits(this.replicated_global_current_status_values_4).to_u8() } else { std.f32.to_bits(this.current_status_values_4).to_u8() }).to_u32() | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_4) >> 8u32).to_u8() } else { std.f32.to_bits(this.current_status_values_4).to_u8() }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_4) >> 16u32).to_u8() } else { std.f32.to_bits(this.current_status_values_4).to_u8() }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_4) >> 24u32).to_u8() } else { std.f32.to_bits(this.current_status_values_4).to_u8() }).to_u32() << 24u32)))
+    this.current_status_values_5 = std.f32.from_bits(((if b1 { std.f32.to_bits(this.replicated_global_current_status_values_5).to_u8() } else { std.f32.to_bits(this.current_status_values_5).to_u8() }).to_u32() | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_5) >> 8u32).to_u8() } else { std.f32.to_bits(this.current_status_values_5).to_u8() }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_5) >> 16u32).to_u8() } else { std.f32.to_bits(this.current_status_values_5).to_u8() }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_5) >> 24u32).to_u8() } else { std.f32.to_bits(this.current_status_values_5).to_u8() }).to_u32() << 24u32)))
+    this.current_status_values_6 = std.f32.from_bits(((if b1 { std.f32.to_bits(this.replicated_global_current_status_values_6).to_u8() } else { std.f32.to_bits(this.current_status_values_6).to_u8() }).to_u32() | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_6) >> 8u32).to_u8() } else { std.f32.to_bits(this.current_status_values_6).to_u8() }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_6) >> 16u32).to_u8() } else { std.f32.to_bits(this.current_status_values_6).to_u8() }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_6) >> 24u32).to_u8() } else { std.f32.to_bits(this.current_status_values_6).to_u8() }).to_u32() << 24u32)))
+    this.current_status_values_7 = std.f32.from_bits(((if b1 { std.f32.to_bits(this.replicated_global_current_status_values_7).to_u8() } else { std.f32.to_bits(this.current_status_values_7).to_u8() }).to_u32() | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_7) >> 8u32).to_u8() } else { std.f32.to_bits(this.current_status_values_7).to_u8() }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_7) >> 16u32).to_u8() } else { std.f32.to_bits(this.current_status_values_7).to_u8() }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_7) >> 24u32).to_u8() } else { std.f32.to_bits(this.current_status_values_7).to_u8() }).to_u32() << 24u32)))
+    this.current_status_values_8 = std.f32.from_bits(((if b1 { std.f32.to_bits(this.replicated_global_current_status_values_8).to_u8() } else { std.f32.to_bits(this.current_status_values_8).to_u8() }).to_u32() | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_8) >> 8u32).to_u8() } else { std.f32.to_bits(this.current_status_values_8).to_u8() }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_8) >> 16u32).to_u8() } else { std.f32.to_bits(this.current_status_values_8).to_u8() }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_8) >> 24u32).to_u8() } else { std.f32.to_bits(this.current_status_values_8).to_u8() }).to_u32() << 24u32)))
+    this.current_status_values_9 = std.f32.from_bits(((if b1 { std.f32.to_bits(this.replicated_global_current_status_values_9).to_u8() } else { std.f32.to_bits(this.current_status_values_9).to_u8() }).to_u32() | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_9) >> 8u32).to_u8() } else { std.f32.to_bits(this.current_status_values_9).to_u8() }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_9) >> 16u32).to_u8() } else { std.f32.to_bits(this.current_status_values_9).to_u8() }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_9) >> 24u32).to_u8() } else { std.f32.to_bits(this.current_status_values_9).to_u8() }).to_u32() << 24u32)))
+    this.current_status_values_10 = std.f32.from_bits(((if b1 { std.f32.to_bits(this.replicated_global_current_status_values_10).to_u8() } else { std.f32.to_bits(this.current_status_values_10).to_u8() }).to_u32() | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_10) >> 8u32).to_u8() } else { std.f32.to_bits(this.current_status_values_10).to_u8() }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_10) >> 16u32).to_u8() } else { std.f32.to_bits(this.current_status_values_10).to_u8() }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_10) >> 24u32).to_u8() } else { std.f32.to_bits(this.current_status_values_10).to_u8() }).to_u32() << 24u32)))
+    this.current_status_values_11 = std.f32.from_bits(((if b1 { std.f32.to_bits(this.replicated_global_current_status_values_11).to_u8() } else { std.f32.to_bits(this.current_status_values_11).to_u8() }).to_u32() | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_11) >> 8u32).to_u8() } else { std.f32.to_bits(this.current_status_values_11).to_u8() }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_11) >> 16u32).to_u8() } else { std.f32.to_bits(this.current_status_values_11).to_u8() }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.replicated_global_current_status_values_11) >> 24u32).to_u8() } else { std.f32.to_bits(this.current_status_values_11).to_u8() }).to_u32() << 24u32)))
+}
+
+
+/// @derived pure-blood UPrimalCharacterStatusComponent::OnRep_GlobalMaxStatusValues
+pub fn u_primal_character_status_component_on_rep_global_max_status_values(mut this: UPrimalCharacterStatusComponent, heard: Heard) {
+    this.max_status_values_0 = this.replicated_global_max_status_values_0
+    this.max_status_values_1 = this.replicated_global_max_status_values_1
+    this.max_status_values_2 = this.replicated_global_max_status_values_2
+    this.max_status_values_3 = this.replicated_global_max_status_values_3
+    this.max_status_values_4 = this.replicated_global_max_status_values_4
+    this.max_status_values_5 = this.replicated_global_max_status_values_5
+    this.max_status_values_6 = this.replicated_global_max_status_values_6
+    this.max_status_values_7 = this.replicated_global_max_status_values_7
+    this.max_status_values_8 = this.replicated_global_max_status_values_8
+    this.max_status_values_9 = this.replicated_global_max_status_values_9
+    this.max_status_values_10 = this.replicated_global_max_status_values_10
+    this.max_status_values_11 = this.replicated_global_max_status_values_11
+}
+
+
+/// @derived pure-blood UPrimalCharacterStatusComponent::OnRep_GlobalBaseLevelMaxStatusValues
+pub fn u_primal_character_status_component_on_rep_global_base_level_max_status_values(mut this: UPrimalCharacterStatusComponent, heard: Heard) {
+    this.base_level_max_status_values_0 = this.replicated_base_level_max_status_values_0
+    this.base_level_max_status_values_1 = this.replicated_base_level_max_status_values_1
+    this.base_level_max_status_values_2 = this.replicated_base_level_max_status_values_2
+    this.base_level_max_status_values_3 = this.replicated_base_level_max_status_values_3
+    this.base_level_max_status_values_4 = this.replicated_base_level_max_status_values_4
+    this.base_level_max_status_values_5 = this.replicated_base_level_max_status_values_5
+    this.base_level_max_status_values_6 = this.replicated_base_level_max_status_values_6
+    this.base_level_max_status_values_7 = this.replicated_base_level_max_status_values_7
+    this.base_level_max_status_values_8 = this.replicated_base_level_max_status_values_8
+    this.base_level_max_status_values_9 = this.replicated_base_level_max_status_values_9
+    this.base_level_max_status_values_10 = this.replicated_base_level_max_status_values_10
+    this.base_level_max_status_values_11 = this.replicated_base_level_max_status_values_11
+}
+
+
+/// @derived pure-blood UPrimalCharacterStatusComponent::OnRep_ReplicatedExperiencePoints
+pub fn u_primal_character_status_component_on_rep_replicated_experience_points(mut this: UPrimalCharacterStatusComponent, heard: Heard) {
+    this.experience_points = this.replicated_experience_points
+}
+
+
+/// @derived pure-blood UPrimalCharacterStatusComponent::CanLevelUp
+pub fn u_primal_character_status_component_can_level_up(this: UPrimalCharacterStatusComponent, arg1: u64, arg2: u64, n1_1: AShooterCharacter, engine: UEngine, n18_53: UShooterGameViewportClient, n25_54: UWorld, world: UWorld, n35_60: AShooterGameState, arr_3_u8: Vec<u8>, arr_3_u32: Vec<u32>, arr_491_u8: Vec<u8>, arr_446_u8: Vec<u8>, arr_1106_u32: Vec<u32>, arr_491_u32: Vec<u32>, arr_446_u32: Vec<u32>, arr_2899_u32: Vec<u32>, arr_2900_u32: Vec<u32>, arr_2902_u32: Vec<u32>, arr_2903_u32: Vec<u32>, arr_2905_u32: Vec<u32>, mut heard: Heard) -> bool {
+    let b1 = (this.cached_owner == 0u64)
+    let b2 = (((b1 || !heard.is_a(this.cached_owner, "AShooterCharacter")) || b1) || (n1_1.controller != 0u64))
+    let v3 = arg1.to_u32().to_i32().to_i64().to_u64()
+    let b4 = ((arr_3_u8.get_cloned(v3.wrapping_add(764u64)) ?? 0u8) == 1u8)
+    let b5 = (b2 && b4)
+    let b6 = ((arr_3_u8.get_cloned(v3.wrapping_add(776u64)) ?? 0u8) == 0u8)
+    let b7 = (b5 && b6)
+    let b8 = ((arr_3_u8.get_cloned(v3.wrapping_add(312u64)) ?? 0u8).to_u32().to_i32() < 255i32)
+    let b9 = !b8
+    let b10 = (b7 && b8)
+    let v11 = (arr_3_u32.get_cloned(v3.wrapping_add(176u64)) ?? 0u32)
+    let b12 = std.f32.is_nan(std.f32.from_bits(v11))
+    let b13 = (std.f32.from_bits(0x0u32) < std.f32.from_bits(v11))
+    let b14 = (b12 || b13)
+    let b15 = (b10 && b14)
+    let b16 = (((((((if this.b_no_stamina_recovery_when_starving { 1u8 } else { 0u8 }) == 0u8) && ((if this.b_applying_status_value_modifiers { 1u8 } else { 0u8 }) == 0u8)) && ((if this.b_dont_scale_melee_damage { 1u8 } else { 0u8 }) == 0u8)) && ((if this.b_infinite_weight { 1u8 } else { 0u8 }) == 0u8)) && (this.level_experience_ramp_type == 0u8)) && (engine.game_viewport.to_u8() == 0u8))
+    let b17 = ((b16 && (n18_53.world.to_u8() == 0u8)) && (n25_54.world_type == 0u8))
+    let v18 = v3.wrapping_add(4u64)
+    let v19 = ((if ((if b17 { (arr_491_u8.get_cloned(v18) ?? 0u8) } else { (arr_446_u8.get_cloned(v18) ?? 0u8) }) == 0u8) { 0u16 } else { 16256u16 }).to_u32() << 16u32)
+    let v20 = std.f32.to_bits(((std.f32.from_bits((arr_3_u32.get_cloned(v3.wrapping_add(54u64)) ?? 0u32)) + std.f32.from_bits(v19)) / (std.f32.from_bits((arr_3_u32.get_cloned(v3.wrapping_add(66u64)) ?? 0u32)) + std.f32.from_bits(v19))))
+    let v21 = std.f32.to_bits((std.f32.from_bits(v11) - std.f32.from_bits(0x3f800000u32)))
+    let b22 = (std.f32.is_nan(std.f32.from_bits(v20)) || std.f32.is_nan(std.f32.from_bits(v21)))
+    let b23 = (std.f32.from_bits(v20) < std.f32.from_bits(v21))
+    let b24 = (!b22 && !b23)
+    let b25 = (!b12 && !b13)
+    let b26 = (b22 || b23)
+    let b27 = ((b10 && b25) || (b15 && b26))
+    let b28 = (arg2.to_u8() == 0u8)
+    let b29 = (arg2.to_u8() != 0u8)
+    let b30 = (b27 && b29)
+    let b31 = (engine.game_viewport == 0u64)
+    let b32 = (n18_53.world == 0u64)
+    let b33 = (b31 || b32)
+    let b34 = (n25_54.game_state == 0u64)
+    let b35 = (this.level_experience_ramp_type.to_u32().to_i32() < (std.f32.to_bits(this.dino_tamed_adult_consuming_food_rate_multiplier).to_u8().to_u32() | (std.f32.to_bits(this.dino_tamed_adult_consuming_food_rate_multiplier).to_u8().to_u32() << 8u32) | (std.f32.to_bits(this.dino_tamed_adult_consuming_food_rate_multiplier).to_u8().to_u32() << 16u32) | (std.f32.to_bits(this.dino_tamed_adult_consuming_food_rate_multiplier).to_u8().to_u32() << 24u32)).to_i32())
+    let b36 = !b35
+    let v37 = this.level_experience_ramp_type.to_u64()
+    let v38 = (arr_1106_u32.get_cloned(v37) ?? 0u32)
+    let b39 = (v38 == 0u32)
+    let b40 = (b36 || b39)
+    let b41 = (std.f64.to_bits(this.last_increased_status_values_times_0).to_u8() == 0u8)
+    let b42 = (std.f64.to_bits(this.last_increased_status_values_times_0).to_u8() != 0u8)
+    let v43 = v37.wrapping_add(400u64)
+    let v44 = (if b17 { (arr_491_u32.get_cloned(v43) ?? 0u32) } else { (arr_446_u32.get_cloned(v43) ?? 0u32) })
+    let b45 = (v44 == 0u32)
+    let b46 = (((b33 || b34) || (b40 && b41)) || ((b40 && b42) && b45))
+    let v47 = v37.wrapping_add(396u64)
+    let b48 = !b33
+    let b49 = (b48 && (n25_54.game_state != 0u64))
+    let b50 = ((((b49 && b36) || ((b49 && b35) && b39)) && b42) && (v44 != 0u32))
+    let v51 = (if b46 { (if b17 { (arr_491_u32.get_cloned(v47) ?? 0u32) } else { (arr_446_u32.get_cloned(v47) ?? 0u32) }) } else { (if b50 { v44 } else { v38 }) })
+    let b52 = (this.extra_character_level.to_u32().to_i32() < (if this.b_use_bp_modify_max_level { 0i32 } else { v51.to_i32() }))
+    let b53 = !b52
+    let v54 = this.extra_character_level.to_u64()
+    let v55 = (if b46 { (if b17 { (arr_2899_u32.get_cloned(v54) ?? 0u32) } else { (arr_2900_u32.get_cloned(v54) ?? 0u32) }) } else { (if b50 { (if b17 { (arr_2902_u32.get_cloned(v54) ?? 0u32) } else { (arr_2903_u32.get_cloned(v54) ?? 0u32) }) } else { (arr_2905_u32.get_cloned(v54) ?? 0u32) }) })
+    let b56 = (!(std.f32.is_nan(std.f32.from_bits(v55)) || std.f32.is_nan(this.experience_points)) && !(std.f32.from_bits(v55) <= this.experience_points))
+    let b57 = ((!this.b_allow_level_ups || b53) || b56)
+    let b58 = (b30 && b57)
+    let b59 = (((((b2 && ((arr_3_u8.get_cloned(v3.wrapping_add(764u64)) ?? 0u8) != 1u8)) || (b5 && ((arr_3_u8.get_cloned(v3.wrapping_add(776u64)) ?? 0u8) != 0u8))) || (b7 && b9)) || (b15 && b24)) || b58)
+    let b60 = !b57
+    let b61 = (b30 && b60)
+    let b62 = ((b27 && b28) || b61)
+    let b63 = (n1_1.b_is_dead || n1_1.b_is_sleeping)
+    let b64 = (b62 && b63)
+    let b65 = (b59 || b64)
+    let b66 = (arg1.to_u32() == 9u32)
+    let b67 = (b65 && b66)
+    let b68 = (this.cached_owner != 0u64)
+    let b69 = (b67 && b68)
+    let b70 = (b69 && n1_1.b_is_flyer_dino)
+    let b71 = (world.game_state == 0u64)
+    let b72 = heard.is_a(world.game_state, "AShooterGameState")
+    let b73 = ((world.game_state != 0u64) && b72)
+    let b74 = (b70 && b73)
+    let b75 = (((((b65 && (arg1.to_u32() != 9u32)) || (b67 && b1)) || (b69 && !n1_1.b_is_flyer_dino)) || (b70 && (b71 || !b72))) || (b74 && !n35_60.b_allow_flyer_speed_leveling))
+    let b76 = (b74 && n35_60.b_allow_flyer_speed_leveling)
+    let b77 = (b76 && b8)
+    let b78 = (b77 && b14)
+    let b79 = ((b77 && b25) || (b78 && b26))
+    let b80 = (b79 && b29)
+    let b81 = ((b79 && b28) || (b80 && b60))
+    let b82 = ((((b75 || (b76 && b9)) || (b78 && b24)) || (b80 && b57)) || (b81 && b63))
+    let b83 = !b63
+    let b84 = ((this.b_allow_level_ups && b52) && b56)
+    let b85 = (b57 && b84)
+    let b86 = (b82 && (b64 && (b61 && b85)))
+    let v87 = ((if b17 { (if this.b_hide_food_status_from_hud { 1u8 } else { 0u8 }) } else { (if this.b_no_stamina_recovery_when_starving { 1u8 } else { 0u8 }) }).to_u64() | ((if b17 { (if this.b_use_bp_get_status_name_string { 1u8 } else { 0u8 }) } else { (if this.b_applying_status_value_modifiers { 1u8 } else { 0u8 }) }).to_u64() << 8u64) | ((if b17 { (if this.b_hide_stamina_status_from_hud { 1u8 } else { 0u8 }) } else { (if this.b_dont_scale_melee_damage { 1u8 } else { 0u8 }) }).to_u64() << 16u64) | ((if b17 { (if this.b_dont_use_speed_multiple_as_speed { 1u8 } else { 0u8 }) } else { (if this.b_infinite_weight { 1u8 } else { 0u8 }) }).to_u64() << 24u64) | ((if b17 { (if this.b_force_gain_oxygen { 1u8 } else { 0u8 }) } else { this.level_experience_ramp_type }).to_u64() << 32u64) | ((if b17 { (if this.b_freeze_status_values { 1u8 } else { 0u8 }) } else { engine.game_viewport.to_u8() }).to_u64() << 40u64) | ((if b17 { (if this.b_ticked { 1u8 } else { 0u8 }) } else { n18_53.world.to_u8() }).to_u64() << 48u64) | ((if b17 { (if this.b_use_bp_modify_max_level { 1u8 } else { 0u8 }) } else { n25_54.world_type }).to_u64() << 56u64))
+    let b88 = (b33 && ((engine.game_viewport != 0u64) && b32))
+    let b89 = (b57 && (b84 && b88))
+    let b90 = (b82 && (b64 && (b61 && b89)))
+    let b91 = (b57 && (b84 && b33))
+    let b92 = (b82 && (b64 && (b61 && b91)))
+    let b93 = (b57 && (b84 && b48))
+    let b94 = (b82 && (b64 && (b61 && b93)))
+    let b95 = (b48 && (n25_54.world_type != 1u8))
+    let b96 = (b57 && (b84 && b95))
+    let b97 = (b82 && (b64 && (b61 && b96)))
+    let b98 = (b57 && (b84 && this.b_use_bp_modify_max_level))
+    let b99 = (b82 && (b64 && (b61 && b98)))
+    let v100 = v51.to_u64()
+    let v101 = ark_place(3, 0)
+    let b102 = !b84
+    let b103 = (this.b_allow_level_ups && b53)
+    let b104 = (b82 && (b64 && (b61 && (b57 && (b102 && b103)))))
+    let b105 = (b82 && (b64 && (b61 && (b57 && (b102 && (b103 && b88))))))
+    let b106 = (b82 && (b64 && (b61 && (b57 && (b102 && (b103 && b33))))))
+    let b107 = (b82 && (b64 && (b61 && (b57 && (b102 && (b103 && b48))))))
+    let b108 = (b82 && (b64 && (b61 && (b57 && (b102 && (b103 && b95))))))
+    let b109 = (b82 && (b64 && (b61 && (b57 && (b102 && (b103 && this.b_use_bp_modify_max_level))))))
+    let b110 = (b82 && (b64 && (b61 && b60)))
+    let b111 = (b82 && (b64 && (b61 && (b60 && b88))))
+    let b112 = (b82 && (b64 && (b61 && (b60 && b33))))
+    let b113 = (b82 && (b64 && (b61 && (b60 && b48))))
+    let b114 = (b82 && (b64 && (b61 && (b60 && b95))))
+    let b115 = (b82 && (b64 && (b61 && (b60 && this.b_use_bp_modify_max_level))))
+    let b116 = (b73 && (0i32 < n35_60.destroy_tames_over_level_clamp))
+    let b117 = (b82 && (b64 && (b61 && (b60 && (b116 && b68)))))
+    let b118 = (b64 && (b61 && (b60 && ((!b116 || b1) && (b116 && b1)))))
+    let b119 = (b82 && b64)
+    let b120 = !b64
+    let b121 = (b82 && (b120 && (b58 && b85)))
+    let b122 = (b82 && (b120 && (b58 && b89)))
+    let b123 = (b82 && (b120 && (b58 && b91)))
+    let b124 = (b82 && (b120 && (b58 && b93)))
+    let b125 = (b82 && (b120 && (b58 && b96)))
+    let b126 = (b82 && (b120 && (b58 && b98)))
+    if heard.on { heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">Cast<AShooterCharacter%3e(${heard.thing(this.cached_owner)})") }
+    if heard.on && ((b82 && (b64 && b61))) {
+        heard.call(">UPrimalCharacterStatusComponent::HasExperienceForLevelUp(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b86) {
+        heard.call(">UPrimalCharacterStatusComponent::IsAtMaxLevel(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b86) {
+        heard.call(">UPrimalGameData::GetLevelExperienceRamp(${heard.thing(v87)},${v37})")
+    }
+    if heard.on && (b86) {
+        heard.call(">UShooterGameViewportClient::GetGameWorld()")
+    }
+    if heard.on && (b86) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b90) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b90) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b92) {
+        heard.call(">UEngine::GetWorldContexts(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b94) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b94) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b97) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    }
+    if heard.on && (b99) {
+        heard.call(">UPrimalCharacterStatusComponent::BPModifyMaxLevel(${heard.thing(ark_place(1, 0))},${v100})")
+    }
+    if heard.on && (b99) {
+        heard.call(">folded%5bPrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms::PrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms/+16%5d()")
+    }
+    if heard.on && (b99) {
+        heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4933a08})")
+    }
+    if heard.on && (b99) {
+        heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${v101},${ark_place(4, -376)})")
+    }
+    if heard.on && (b86) {
+        heard.call(">UPrimalCharacterStatusComponent::GetExperienceRequiredForNextLevelUp(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b86) {
+        heard.call(">UPrimalCharacterStatusComponent::IsAtMaxLevel(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b86) {
+        heard.call(">UPrimalGameData::GetLevelExperienceRamp(${heard.thing(v87)},${v37})")
+    }
+    if heard.on && (b86) {
+        heard.call(">UShooterGameViewportClient::GetGameWorld()")
+    }
+    if heard.on && (b86) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b90) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b90) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b92) {
+        heard.call(">UEngine::GetWorldContexts(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b94) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b94) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b97) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    }
+    if heard.on && (b99) {
+        heard.call(">UPrimalCharacterStatusComponent::BPModifyMaxLevel(${heard.thing(ark_place(1, 0))},${v100})")
+    }
+    if heard.on && (b99) {
+        heard.call(">folded%5bPrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms::PrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms/+16%5d()")
+    }
+    if heard.on && (b99) {
+        heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4933a08})")
+    }
+    if heard.on && (b99) {
+        heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${v101},${ark_place(4, -552)})")
+    }
+    if heard.on && (b86) {
+        heard.call(">UPrimalGameData::GetLevelExperienceRamp(${heard.thing(v87)},${v37})")
+    }
+    if heard.on && (b86) {
+        heard.call(">UShooterGameViewportClient::GetGameWorld()")
+    }
+    if heard.on && (b86) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b90) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b90) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b92) {
+        heard.call(">UEngine::GetWorldContexts(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b94) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b94) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b97) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    }
+    if heard.on && (b104) {
+        heard.call(">UPrimalCharacterStatusComponent::IsAtMaxLevel(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b104) {
+        heard.call(">UPrimalGameData::GetLevelExperienceRamp(${heard.thing(v87)},${v37})")
+    }
+    if heard.on && (b104) {
+        heard.call(">UShooterGameViewportClient::GetGameWorld()")
+    }
+    if heard.on && (b104) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b105) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b105) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b106) {
+        heard.call(">UEngine::GetWorldContexts(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b107) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b107) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b108) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    }
+    if heard.on && (b109) {
+        heard.call(">UPrimalCharacterStatusComponent::BPModifyMaxLevel(${heard.thing(ark_place(1, 0))},${v100})")
+    }
+    if heard.on && (b109) {
+        heard.call(">folded%5bPrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms::PrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms/+16%5d()")
+    }
+    if heard.on && (b109) {
+        heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4933a08})")
+    }
+    if heard.on && (b109) {
+        heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${v101},${ark_place(4, -376)})")
+    }
+    if heard.on && (b110) {
+        heard.call(">UPrimalCharacterStatusComponent::IsAtMaxLevel(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b110) {
+        heard.call(">UPrimalGameData::GetLevelExperienceRamp(${heard.thing(v87)},${v37})")
+    }
+    if heard.on && (b110) {
+        heard.call(">UShooterGameViewportClient::GetGameWorld()")
+    }
+    if heard.on && (b110) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b111) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b111) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b112) {
+        heard.call(">UEngine::GetWorldContexts(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b113) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b113) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b114) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    }
+    if heard.on && (b115) {
+        heard.call(">UPrimalCharacterStatusComponent::BPModifyMaxLevel(${heard.thing(ark_place(1, 0))},${v100})")
+    }
+    if heard.on && (b115) {
+        heard.call(">folded%5bPrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms::PrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms/+16%5d()")
+    }
+    if heard.on && (b115) {
+        heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4933a08})")
+    }
+    if heard.on && (b115) {
+        heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${v101},${ark_place(4, -376)})")
+    }
+    if heard.on && (b110) {
+        heard.call(">UPrimalCharacterStatusComponent::GetExperienceRequiredForNextLevelUp(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b110) {
+        heard.call(">UPrimalCharacterStatusComponent::IsAtMaxLevel(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b110) {
+        heard.call(">UPrimalGameData::GetLevelExperienceRamp(${heard.thing(v87)},${v37})")
+    }
+    if heard.on && (b110) {
+        heard.call(">UShooterGameViewportClient::GetGameWorld()")
+    }
+    if heard.on && (b110) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b111) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b111) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b112) {
+        heard.call(">UEngine::GetWorldContexts(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b113) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b113) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b114) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    }
+    if heard.on && (b115) {
+        heard.call(">UPrimalCharacterStatusComponent::BPModifyMaxLevel(${heard.thing(ark_place(1, 0))},${v100})")
+    }
+    if heard.on && (b115) {
+        heard.call(">folded%5bPrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms::PrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms/+16%5d()")
+    }
+    if heard.on && (b115) {
+        heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4933a08})")
+    }
+    if heard.on && (b115) {
+        heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${v101},${ark_place(4, -552)})")
+    }
+    if heard.on && (b110) {
+        heard.call(">UPrimalGameData::GetLevelExperienceRamp(${heard.thing(v87)},${v37})")
+    }
+    if heard.on && (b110) {
+        heard.call(">UShooterGameViewportClient::GetGameWorld()")
+    }
+    if heard.on && (b110) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b111) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b111) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b112) {
+        heard.call(">UEngine::GetWorldContexts(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b113) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b113) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b114) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    }
+    if heard.on && (b110) {
+        heard.call(">UPrimalCharacterStatusComponent::CanGainLevel(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b110) {
+        heard.call(">Cast<AShooterGameState%3e(${heard.thing(world.game_state)})")
+    }
+    if heard.on && (b117) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b117) {
+        heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+13084%5d()")
+    }
+    if heard.on && ((b82 && b118)) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b119) {
+        heard.call(">folded%5bUPrimalCharacterStatusComponent::GetPrimalCharacter/UStructurePaintingComponent::GetStructure%5d(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b119) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && ((b82 && (b120 && b58))) {
+        heard.call(">UPrimalCharacterStatusComponent::HasExperienceForLevelUp(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b121) {
+        heard.call(">UPrimalCharacterStatusComponent::IsAtMaxLevel(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b121) {
+        heard.call(">UPrimalGameData::GetLevelExperienceRamp(${heard.thing(v87)},${v37})")
+    }
+    if heard.on && (b121) {
+        heard.call(">UShooterGameViewportClient::GetGameWorld()")
+    }
+    if heard.on && (b121) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b122) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b122) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">UEngine::GetWorldContexts(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b124) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b124) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b125) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    }
+    if heard.on && (b126) {
+        heard.call(">UPrimalCharacterStatusComponent::BPModifyMaxLevel(${heard.thing(ark_place(1, 0))},${v100})")
+    }
+    if heard.on && (b126) {
+        heard.call(">folded%5bPrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms::PrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms/+16%5d()")
+    }
+    if heard.on && (b126) {
+        heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4933a08})")
+    }
+    if heard.on && (b126) {
+        heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${v101},${ark_place(4, -376)})")
+    }
+    if heard.on && (b121) {
+        heard.call(">UPrimalCharacterStatusComponent::GetExperienceRequiredForNextLevelUp(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b121) {
+        heard.call(">UPrimalCharacterStatusComponent::IsAtMaxLevel(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b121) {
+        heard.call(">UPrimalGameData::GetLevelExperienceRamp(${heard.thing(v87)},${v37})")
+    }
+    if heard.on && (b121) {
+        heard.call(">UShooterGameViewportClient::GetGameWorld()")
+    }
+    if heard.on && (b121) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b122) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b122) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b123) {
+        heard.call(">UEngine::GetWorldContexts(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b124) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b124) {
+        heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
+    }
+    if heard.on && (b125) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    }
+    if heard.on && (b126) {
+        heard.call(">UPrimalCharacterStatusComponent::BPModifyMaxLevel(${heard.thing(ark_place(1, 0))},${v100})")
+    }
+    if heard.on && (b126) {
+        heard.call(">folded%5bPrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms::PrimalBuff_Grappled_eventModifyTetherTensionLerpValue_Parms/+16%5d()")
+    }
+    (!b82 && ((b81 && b83) || (b62 && b83)))
+}

@@ -1,763 +1,279 @@
-/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own server: the functions of the part "timed".
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: the functions of the part "timed".
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_server_functions
 
-/// @derived ShooterGameServer.exe AActor::ReceiveTick
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where it is of its own class, with no script's class below it.
-pub fn AActor.receive_tick(this: AActor, arg0: f32, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
-    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
-    let v2 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 0))},${heard.name(0x80000008u64)},${"~"})")
-    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65560;,nReceiveTick;)")
-    heard.call(">folded-low32(nReceiveTick;)")
-    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
-    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AActor;,34)")
-    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AActor::ReceiveTick;"},${"@stack65520;{DeltaSeconds=${heard.f32(arg0)}}"})")
-    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    if !v1 {
-        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    }
-    if if v1 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v2 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v2 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v2 }) }) }) } {
-        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AActor::ReceiveTick;"},${"@stack65520;{DeltaSeconds=${heard.f32(arg0)}}"})")
-        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-    }
+/// @derived pure-blood AActor::ReceiveTick
+pub fn a_actor_receive_tick(this: AActor, mut heard: Heard) {
+    if heard.on { heard.call(">UClass::FindFunctionByName(${this.class},${this.f_0x495d978})") }
+    if heard.on { heard.call(">AActor::ProcessEvent(${ark_place(1, 0)},${ark_place(3, 0)},${ark_place(4, 16)})") }
 }
 
-/// @derived ShooterGameServer.exe AFadingDestructibleActor::SetupFade
-/// Holds where a `UMeshComponent` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn AFadingDestructibleActor.setup_fade(this: AFadingDestructibleActor, this_root_component: UMeshComponent, mut heard: Heard) {
-    let v1 = this.root_component == 0u64
-    let v2 = heard.is_a(this_root_component.class, "UMeshComponent")
-    if this.root_component != 0u64 {
+
+/// @derived pure-blood AFadingDestructibleActor::SetupFade
+pub fn a_fading_destructible_actor_setup_fade(this: AFadingDestructibleActor, mut heard: Heard) {
+    let b1 = (this.root_component == 0u64)
+    let b2 = (this.root_component != 0u64)
+    let b3 = heard.is_a(this.root_component, "UMeshComponent")
+    let b4 = (b2 && b3)
+    let b5 = !b3
+    if heard.on && (b4) {
         heard.call(">Cast<UMeshComponent%3e(${heard.thing(this.root_component)})")
-        heard.call(">folded%5bUMeshComponent::StaticClass/+2%5d(${"~"})")
-        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.root_component)},${heard.thing(ark_place(5, 2))})")
-        if v2 {
-            if !v2 || v1 {
-                heard.call(">folded%5bOggClose/+972%5d()")
-            } else {
-                heard.call(">UMeshComponent::GetNumMaterials(${heard.thing((if v2 { this.root_component } else { 0u64 }))})")
-            }
-        }
+    }
+    if heard.on && (b4) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::GetInitialCapacity(${(if b3 { this.root_component } else { 0u64 })},${ark_place(5, 0)})")
+    }
+    if heard.on && (((b1 || b5) && (b2 && b5))) {
+        heard.call(">Cast<UMeshComponent%3e(${heard.thing(this.root_component)})")
     }
 }
 
-/// @derived ShooterGameServer.exe APrimalCharacter::PlayFootstep
-pub fn APrimalCharacter.play_footstep(this: APrimalCharacter, mut heard: Heard) {
-    heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
-    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+
+/// @derived pure-blood APrimalCharacter::PlayFootstep
+pub fn a_primal_character_play_footstep(this: APrimalCharacter, mut heard: Heard) {
+    if heard.on { heard.call(">folded%5bAActor::GetNetMode/+70%5d()") }
 }
 
-/// @derived ShooterGameServer.exe APrimalDinoCharacter::AddFlyerTakeOffImpulse
-pub fn APrimalDinoCharacter.add_flyer_take_off_impulse(this: APrimalDinoCharacter, mut this_character_movement_object: UCharacterMovementComponent) {
-    this_character_movement_object.velocity_x = (this_character_movement_object.velocity_x + this.flyer_take_off_additional_velocity_x)
-    this_character_movement_object.velocity_y = (this_character_movement_object.velocity_y + this.flyer_take_off_additional_velocity_y)
-    this_character_movement_object.velocity_z = (this_character_movement_object.velocity_z + this.flyer_take_off_additional_velocity_z)
+
+/// @derived pure-blood APrimalDinoCharacter::AddFlyerTakeOffImpulse
+pub fn a_primal_dino_character_add_flyer_take_off_impulse(this: APrimalDinoCharacter, heard: Heard) {
 }
 
-/// @derived ShooterGameServer.exe APrimalDinoCharacter::InternalRemoveDinoFromTamingArray
-/// Holds where a `APrimalDinoCharacter` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn APrimalDinoCharacter.internal_remove_dino_from_taming_array(this: APrimalDinoCharacter, this_outer: ULevel, this_outer_owning_world: UWorld, mut this_outer_owning_world_authority_game_mode: AShooterGameMode, mut heard: Heard) {
-    let round1: u64 = 0
-    let way1: u8 = 0
-    let x1: u8 = 0
-    let x2: u32 = 0
-    let x3: u32 = 0
-    let x4: u32 = 0
-    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
-    let v2 = this_outer_owning_world.authority_game_mode == 0u64
-    let v3 = this_outer_owning_world_authority_game_mode.actively_taming_dinos_count == 0i32
-    let v4 = this_outer_owning_world.authority_game_mode.wrapping_add(2528u64)
-    let v5 = this_outer_owning_world_authority_game_mode.actively_taming_dinos.get_cloned(0u64) ?? 0u64
-    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    if !v1 {
-        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-        if this_outer_owning_world.authority_game_mode != 0u64 {
-            heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-            heard.call(">TArray<APrimalDinoCharacter *%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(v4)},${"@stack65584;"})")
-            round1 = 0u64
-            loop {
-                let v6 = round1 == this_outer_owning_world_authority_game_mode.actively_taming_dinos_count.to_i64().to_u64()
-                way1 = if v6 { 1u8 } else if (round1 != this_outer_owning_world_authority_game_mode.actively_taming_dinos_count.to_i64().to_u64()) && ((this_outer_owning_world_authority_game_mode.actively_taming_dinos.get_cloned(round1) ?? 0u64) == ark_place(1, 0)) { 2u8 } else { 0u8 }
-                if way1 != 0u8 { break }
-                round1 = round1.wrapping_add(1u64)
-            }
-            let v7 = (way1 == 1u8) || ((this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add(((round1 & 0x1fffffffffffffffu64) << 3u64)).wrapping_sub(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data) & 0x400000000u64) != 0u64)
-            if !v7 {
-                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                heard.call(">folded%5bTAutoPtr<FArchive%3e::TAutoPtr<FArchive%3e/+132%5d(${"@stack65560;"},${"@stack65576;"})")
-                heard.call(">TArray<APrimalDinoCharacter *%2cTSizedDefaultAllocator<32%3e %3e::RemoveAll<<lambda_642f5935732812be575ce5b8939826bb%3e %3e(${heard.thing(v4)},${"@stack65560;"})")
-                if this_outer_owning_world_authority_game_mode.actively_taming_dinos_count != 0i32 {
-                    heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65560;"},${heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data)})")
-                    x1 = if (v5 == ark_place(1, 0)) { 0u8 } else { 1u8 }
-                    x2 = 0u32
-                    x3 = 0u32
-                    loop {
-                        let v8 = x1 == 0u8
-                        x4 = x2.wrapping_add(1u32)
-                        loop {
-                            let v9 = !(x4.to_i32() < this_outer_owning_world_authority_game_mode.actively_taming_dinos_count) || (x1 != (if ((this_outer_owning_world_authority_game_mode.actively_taming_dinos.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64) == ark_place(1, 0)) { 0u8 } else { 1u8 }))
-                            let v10 = this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add(((x4.to_i32().to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64))
-                            if v9 {
-                                if x4.to_i32() < this_outer_owning_world_authority_game_mode.actively_taming_dinos_count {
-                                    heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65560;"},${heard.thing(v10)})")
-                                }
-                            } else {
-                                heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65560;"},${heard.thing(v10)})")
-                            }
-                            if v9 { break }
-                            x4 = x4.wrapping_add(1u32)
-                        }
-                        let v11 = x4.wrapping_sub(x2)
-                        let v12 = if v8 { x3 } else { x3.wrapping_add(v11) }
-                        if x1 != 0u8 {
-                            if x3 != x2 {
-                                heard.call(">MSVCR120%21memmove(${heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add(((x3.to_i32().to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)))},${heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add(((x2.to_i32().to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)))},${"${((v11.to_i32().to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)}"})")
-                                let mm_dst_1 = x3.to_i32().to_i64().to_u64()
-                                let mm_src_1 = x2.to_i32().to_i64().to_u64()
-                                let mm_n_1 = v11.to_i32().to_i64().to_u64()
-                                if mm_dst_1 <= mm_src_1 {
-                                    let mm_i_1 = 0u64
-                                    while mm_i_1 < mm_n_1 && mm_src_1 + mm_i_1 < this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() && mm_dst_1 + mm_i_1 < this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() {
-                                        this_outer_owning_world_authority_game_mode.actively_taming_dinos[mm_dst_1 + mm_i_1] = this_outer_owning_world_authority_game_mode.actively_taming_dinos[mm_src_1 + mm_i_1]
-                                        mm_i_1 += 1u64
-                                    }
-                                } else {
-                                    let mm_i_1 = mm_n_1
-                                    while mm_i_1 > 0u64 {
-                                        mm_i_1 -= 1u64
-                                        if mm_src_1 + mm_i_1 < this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() && mm_dst_1 + mm_i_1 < this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() {
-                                            this_outer_owning_world_authority_game_mode.actively_taming_dinos[mm_dst_1 + mm_i_1] = this_outer_owning_world_authority_game_mode.actively_taming_dinos[mm_src_1 + mm_i_1]
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        if !(x4.to_i32() < this_outer_owning_world_authority_game_mode.actively_taming_dinos_count) { break }
-                        let next_x1 = if v8 { 1u8 } else { 0u8 }
-                        let next_x2 = x4
-                        let next_x3 = v12
-                        x1 = next_x1
-                        x2 = next_x2
-                        x3 = next_x3
-                    }
-                }
-            }
-        }
-    }
-    let v13 = (way1 == 1u8) || ((this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add(((round1 & 0x1fffffffffffffffu64) << 3u64)).wrapping_sub(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data) & 0x400000000u64) != 0u64)
-    let v14 = x1 == 0u8
-    let v15 = x4.wrapping_sub(x2)
-    let v16 = if v14 { x3 } else { x3.wrapping_add(v15) }
-    if !v1 {
-        if this_outer_owning_world.authority_game_mode != 0u64 {
-            if !v13 {
-                if v3 {
-                    this_outer_owning_world_authority_game_mode.actively_taming_dinos_count = 0i32
-                } else {
-                    if v14 {
-                        this_outer_owning_world_authority_game_mode.actively_taming_dinos_count = x3.to_i32()
-                    } else {
-                        this_outer_owning_world_authority_game_mode.actively_taming_dinos_count = x3.to_i32().wrapping_add(v15.to_i32())
-                    }
-                }
-            }
-        }
+
+/// @derived pure-blood APrimalDinoCharacter::InternalRemoveDinoFromTamingArray
+pub fn a_primal_dino_character_internal_remove_dino_from_taming_array(this: APrimalDinoCharacter, world: UWorld, mut heard: Heard) {
+    if heard.on && ((world.authority_game_mode != 0u64)) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Find/+54%5d()")
     }
 }
 
-/// @derived ShooterGameServer.exe APrimalDinoCharacter::ResetTakingOff
-pub fn APrimalDinoCharacter.reset_taking_off(mut this: APrimalDinoCharacter) {
+
+/// @derived pure-blood APrimalDinoCharacter::ResetTakingOff
+pub fn a_primal_dino_character_reset_taking_off(mut this: APrimalDinoCharacter, heard: Heard) {
     this.b_taking_off = false
 }
 
-/// @derived ShooterGameServer.exe APrimalDinoCharacter::UpdateAttackTargets
-/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn APrimalDinoCharacter.update_attack_targets(this: APrimalDinoCharacter, mut heard: Heard) {
-    if this.controller != 0u64 {
-        heard.call(">AController::IsPlayerController(${heard.thing(this.controller)})")
+
+/// @derived pure-blood APrimalDinoCharacter::UpdateAttackTargets
+pub fn a_primal_dino_character_update_attack_targets(this: APrimalDinoCharacter, mut heard: Heard) {
+    if heard.on && ((this.controller != 0u64)) {
+        heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+13084%5d()")
     }
 }
 
-/// @derived ShooterGameServer.exe APrimalProjectileNetGun::StartDissolveFX
-pub fn APrimalProjectileNetGun.start_dissolve_fx(mut this: APrimalProjectileNetGun) {
+
+/// @derived pure-blood APrimalProjectileNetGun::StartDissolveFX
+pub fn a_primal_projectile_net_gun_start_dissolve_fx(mut this: APrimalProjectileNetGun, heard: Heard) {
     this.b_start_dissolve_fx = true
 }
 
-/// @derived ShooterGameServer.exe APrimalStructurePortableLadder::PlaySetupAnimation
-pub fn APrimalStructurePortableLadder.play_setup_animation(this: APrimalStructurePortableLadder) {}
 
-/// @derived ShooterGameServer.exe APrimalStructureTurret::FinishWarning
-pub fn APrimalStructureTurret.finish_warning(mut this: APrimalStructureTurret) {
+/// @derived pure-blood APrimalStructurePortableLadder::PlaySetupAnimation
+pub fn a_primal_structure_portable_ladder_play_setup_animation(this: APrimalStructurePortableLadder, heard: Heard) {
+}
+
+
+/// @derived pure-blood APrimalStructureTurret::FinishWarning
+pub fn a_primal_structure_turret_finish_warning(mut this: APrimalStructureTurret, heard: Heard) {
     this.b_warned = true
 }
 
-/// @derived ShooterGameServer.exe APrimalWeaponBoomerang::UnHideArrow
-pub fn APrimalWeaponBoomerang.un_hide_arrow(this: APrimalWeaponBoomerang, this_my_pawn: AShooterCharacter, mut heard: Heard) {
-    heard.call(">APrimalWeaponBoomerang::IsValidBoomerangAirborn(${heard.thing(ark_place(1, 0))})")
-    if (this.my_pawn == 0u64) || (this_my_pawn.last_fired_boomerang == 0u64) {
+
+/// @derived pure-blood APrimalWeaponBoomerang::UnHideArrow
+pub fn a_primal_weapon_boomerang_un_hide_arrow(this: APrimalWeaponBoomerang, n1_0: AShooterCharacter, mut heard: Heard) {
+    let b1 = ((this.my_pawn == 0u64) || (n1_0.last_fired_boomerang == 0u64))
+    if heard.on { heard.call(">APrimalWeaponBoomerang::IsValidBoomerangAirborn(${heard.thing(ark_place(1, 0))})") }
+    if heard.on && (b1) {
         heard.call(">APrimalWeaponBow::UnHideArrow(${heard.thing(ark_place(1, 0))})")
-        heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
     }
 }
 
-/// @derived ShooterGameServer.exe APrimalWeaponBow::UnHideArrow
-pub fn APrimalWeaponBow.un_hide_arrow(this: APrimalWeaponBow, mut heard: Heard) {
-    heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
+
+/// @derived pure-blood APrimalWeaponBow::UnHideArrow
+pub fn a_primal_weapon_bow_un_hide_arrow(this: APrimalWeaponBow, mut heard: Heard) {
+    if heard.on { heard.call(">folded%5bAActor::GetNetMode/+70%5d()") }
 }
 
-/// @derived ShooterGameServer.exe ASOTFNotification::Tick
-/// Holds where a `ASOTFNotification` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn ASOTFNotification.tick(this: ASOTFNotification, arg0: f32, this_outer: ULevel, mut heard: Heard) {
-    let v1 = ((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)
-    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    if ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64)) {
-        heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
-    } else {
-        heard.call(">UWorld::GetNetMode(${heard.thing((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v1 { 0u64 } else { this_outer.owning_world }) }))})")
-    }
+
+/// @derived pure-blood ASOTFNotification::Tick
+pub fn asotf_notification_tick(this: ASOTFNotification, mut heard: Heard) {
+    if heard.on { heard.call(">folded%5bAActor::GetNetMode/+70%5d()") }
 }
 
-/// @derived ShooterGameServer.exe AShooterCharacter::ClearSpawnAnim
-pub fn AShooterCharacter.clear_spawn_anim(mut this: AShooterCharacter) {
+
+/// @derived pure-blood AShooterCharacter::ClearSpawnAnim
+pub fn a_shooter_character_clear_spawn_anim(mut this: AShooterCharacter, heard: Heard) {
     this.b_play_spawn_anim = false
     this.b_play_first_spawn_anim = false
 }
 
-/// @derived ShooterGameServer.exe AShooterCharacter::PlayFootstep
-pub fn AShooterCharacter.play_footstep(this: AShooterCharacter, mut heard: Heard) {
-    heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
-    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+
+/// @derived pure-blood AShooterCharacter::PlayFootstep
+pub fn a_shooter_character_play_footstep(this: AShooterCharacter, mut heard: Heard) {
+    if heard.on { heard.call(">folded%5bAActor::GetNetMode/+70%5d()") }
 }
 
-/// @derived ShooterGameServer.exe AShooterCharacter::UnlockHeadPosition
-pub fn AShooterCharacter.unlock_head_position(mut this: AShooterCharacter) {
+
+/// @derived pure-blood AShooterCharacter::UnlockHeadPosition
+pub fn a_shooter_character_unlock_head_position(mut this: AShooterCharacter, heard: Heard) {
     this.b_normalize_head_position = false
 }
 
-/// @derived ShooterGameServer.exe AShooterPlayerController::FinalFlushLevelStreaming
-/// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn AShooterPlayerController.final_flush_level_streaming(this: AShooterPlayerController, mut this_outer_owning_world: UWorld, mut heard: Heard) {
-    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    this_outer_owning_world.b_block_all_on_next_level_streaming_process = true
-    this_outer_owning_world.force_block_load_timeout = (this_outer_owning_world.time_seconds + 3.0f64)
+
+/// @derived pure-blood AShooterPlayerController::FinalFlushLevelStreaming
+pub fn a_shooter_player_controller_final_flush_level_streaming(this: AShooterPlayerController, heard: Heard) {
 }
 
-/// @derived ShooterGameServer.exe AShooterPlayerController::FlushPrimalStats
-/// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a read from the null page ends the program.
-/// Holds where its statics are taken as set up, as they are from the second call on.
-/// Holds where the allocator is initialized.
-/// Holds where the name table and collision profiles are initialized.
-pub fn AShooterPlayerController.flush_primal_stats(mut this: AShooterPlayerController, this_outer_owning_world: UWorld, mut heard: Heard) {
-    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-    heard.call(">AShooterGameMode::FlushPrimalStats(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(ark_place(1, 0))})")
+
+/// @derived pure-blood AShooterPlayerController::FlushPrimalStats
+pub fn a_shooter_player_controller_flush_primal_stats(mut this: AShooterPlayerController, world: UWorld, mut heard: Heard) {
+    if heard.on { heard.call(">AShooterGameMode::FlushPrimalStats(${world.authority_game_mode},${ark_place(1, 0)})") }
     this.b_is_primal_stats_timer_active = false
 }
 
-/// @derived ShooterGameServer.exe AShooterWeapon::ClearClientReload
-pub fn AShooterWeapon.clear_client_reload(mut this: AShooterWeapon) {
+
+/// @derived pure-blood AShooterWeapon::ClearClientReload
+pub fn a_shooter_weapon_clear_client_reload(mut this: AShooterWeapon, heard: Heard) {
     this.b_client_already_reloaded = false
 }
 
-/// @derived ShooterGameServer.exe AShooterWeapon::EndDoMeleeSwing
-pub fn AShooterWeapon.end_do_melee_swing(mut this: AShooterWeapon) {
+
+/// @derived pure-blood AShooterWeapon::EndDoMeleeSwing
+pub fn a_shooter_weapon_end_do_melee_swing(mut this: AShooterWeapon, heard: Heard) {
     this.b_do_melee_swing = false
 }
 
-/// @derived ShooterGameServer.exe AShooterWeapon_FlameThrower::EndFXDelay
-/// Holds where a `AShooterWeapon_FlameThrower` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where an actor speaks through the game's own net driver.
-/// Holds where it is of its own class, with no script's class below it.
-pub fn AShooterWeapon_FlameThrower.end_fx_delay(mut this: AShooterWeapon_FlameThrower, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) {
-    let v1 = this.current_state == 1u32
-    let v2 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
-    let v3 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
-    let v4 = if v2 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
-    let v5 = !program.g_allow_actor_script_execution_in_editor && (!v2 && (!((this.object_flags & 0x4000u32) != 0u32) && ((this.remote_role != 0u8) || this.b_force_allow_net_multicast)))
-    heard.call(">AShooterWeapon::IsFiring(${heard.thing(ark_place(1, 0))})")
-    if v1 {
+
+/// @derived pure-blood AShooterWeapon_FlameThrower::EndFXDelay
+pub fn a_shooter_weapon_flame_thrower_end_fx_delay(mut this: AShooterWeapon_FlameThrower, mut heard: Heard) {
+    let b1 = (this.current_state == 1u32)
+    let v2 = ark_place(3, 0)
+    if heard.on { heard.call(">AShooterWeapon::IsFiring(${heard.thing(ark_place(1, 0))})") }
+    if heard.on && (b1) {
         heard.call(">AShooterWeapon_FlameThrower::ServerBeginShootFX(${heard.thing(ark_place(1, 0))})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000082u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 39))},${heard.name(0x80000082u64)},${"~"})")
-        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_FlameThrower;,@stack65672;,nServerBeginShootFX;)")
-        heard.call(">folded-low32(nServerBeginShootFX;)")
-        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_FlameThrower+56;)")
-        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterWeapon_FlameThrower;,5)")
-        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(0u64)})")
-        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-        if !v2 {
-            heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-        }
-        if v4 {
-            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(0u64)})")
-            if !((this.object_flags & 0x4000u32) != 0u32) {
-                heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)})")
-                if !program.g_allow_actor_script_execution_in_editor {
-                    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                    if !v2 {
-                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
-                    }
-                }
-                heard.call(">FFrame::FFrame(${"@stack65896;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65800;)")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65800;)")
-                heard.call(">MSVCR120%21memcpy(@;,@;,0)")
-                heard.call(">MSVCR120%21memset(@;,0,0)")
-                heard.call(">UFunction::Invoke(${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(ark_place(1, 0))},${"@stack65896;"},${"@no result;"})")
-                heard.call(">AShooterWeapon_FlameThrower::execServerBeginShootFX(${heard.thing(ark_place(1, 0))},${"@stack65896;"},${"@no result;"})")
-                heard.call(">AShooterWeapon_FlameThrower::ServerBeginShootFX_Implementation(${heard.thing(ark_place(1, 0))})")
-                heard.call(">AShooterWeapon_FlameThrower::BeginShootFX(${heard.thing(ark_place(1, 0))})")
-                heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000081u64)})")
-                heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 39))},${heard.name(0x80000081u64)},${"~"})")
-                heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_FlameThrower;,@stack69560;,nBeginShootFX;)")
-                heard.call(">folded-low32(nBeginShootFX;)")
-                heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_FlameThrower+56;)")
-                heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterWeapon_FlameThrower;,9)")
-                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)})")
-                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                if !v2 {
-                    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                }
-                if v4 {
-                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)})")
-                    if !((this.object_flags & 0x4000u32) != 0u32) {
-                        heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)})")
-                        if !program.g_allow_actor_script_execution_in_editor {
-                            heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                            if !v2 {
-                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
-                                if !((this.object_flags & 0x4000u32) != 0u32) {
-                                    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 149))})")
-                                }
-                            }
-                        }
-                        if v5 {
-                            heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
-                            heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                        }
-                        heard.call(">FFrame::FFrame(${"@stack69784;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
-                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack69688;)")
-                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack69688;)")
-                        heard.call(">MSVCR120%21memcpy(@;,@;,0)")
-                        heard.call(">MSVCR120%21memset(@;,0,0)")
-                        heard.call(">UFunction::Invoke(${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(ark_place(1, 0))},${"@stack69784;"},${"@no result;"})")
-                        heard.call(">AShooterWeapon_FlameThrower::execBeginShootFX(${heard.thing(ark_place(1, 0))},${"@stack69784;"},${"@no result;"})")
-                        heard.call(">AShooterWeapon_FlameThrower::BeginShootFX_Implementation(${heard.thing(ark_place(1, 0))})")
-                        heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
-                        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-                        heard.call(">FFrame::~FFrame(@stack69784;)")
-                        heard.call(">KERNEL32%21GetCurrentThreadId()")
-                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack69688;)")
-                    }
-                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-                }
-                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-                heard.call(">FFrame::~FFrame(@stack65896;)")
-                heard.call(">KERNEL32%21GetCurrentThreadId()")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65800;)")
-            }
-            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-        }
-        heard.call(">AShooterWeapon_FlameThrower::BeginShootFX(${heard.thing(ark_place(1, 0))})")
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000081u64)})")
-        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 39))},${heard.name(0x80000081u64)},${"~"})")
-        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_FlameThrower;,@stack65672;,nBeginShootFX;)")
-        heard.call(">folded-low32(nBeginShootFX;)")
-        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_FlameThrower+56;)")
-        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterWeapon_FlameThrower;,9)")
-        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)})")
-        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-        if !v2 {
-            heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-        }
-        if v4 {
-            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)})")
-            if !((this.object_flags & 0x4000u32) != 0u32) {
-                heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)})")
-                if !program.g_allow_actor_script_execution_in_editor {
-                    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                    if !v2 {
-                        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
-                        if !((this.object_flags & 0x4000u32) != 0u32) {
-                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 149))})")
-                        }
-                    }
-                }
-                if v5 {
-                    heard.call(">AActor::CallRemoteFunction(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
-                    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                }
-                heard.call(">FFrame::FFrame(${"@stack65896;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65800;)")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65800;)")
-                heard.call(">MSVCR120%21memcpy(@;,@;,0)")
-                heard.call(">MSVCR120%21memset(@;,0,0)")
-                heard.call(">UFunction::Invoke(${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(ark_place(1, 0))},${"@stack65896;"},${"@no result;"})")
-                heard.call(">AShooterWeapon_FlameThrower::execBeginShootFX(${heard.thing(ark_place(1, 0))},${"@stack65896;"},${"@no result;"})")
-                heard.call(">AShooterWeapon_FlameThrower::BeginShootFX_Implementation(${heard.thing(ark_place(1, 0))})")
-                heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
-                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-                heard.call(">FFrame::~FFrame(@stack65896;)")
-                heard.call(">KERNEL32%21GetCurrentThreadId()")
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65800;)")
-            }
-            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-        }
     }
-    this.b_allow_local_execution = ((this.current_state != 1u32) && this.b_allow_local_execution)
-    this.fx_delay_completed = (v1 || this.fx_delay_completed)
+    if heard.on && (b1) {
+        heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4935a68})")
+    }
+    if heard.on && (b1) {
+        heard.call(">AActor::ProcessEvent(${ark_place(1, 0)},${v2},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">AShooterWeapon_FlameThrower::BeginShootFX(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4932d98})")
+    }
+    if heard.on && (b1) {
+        heard.call(">AActor::ProcessEvent(${ark_place(1, 0)},${v2},${0u64})")
+    }
+    this.b_allow_local_execution = ((this.current_state != 1u32) && (((if this.b_allow_local_execution { 1u8 } else { 0u8 }) & 0x1u8) != 0u8))
+    this.fx_delay_completed = (b1 || (((if this.fx_delay_completed { 1u8 } else { 0u8 }) & 0x1u8) != 0u8))
 }
 
-/// @derived ShooterGameServer.exe AShooterWeapon_Placer::RefreshLeftArmVisibility
-pub fn AShooterWeapon_Placer.refresh_left_arm_visibility(mut this: AShooterWeapon_Placer) {
-    this.b_hide_left_arm_fpv = (this.b_hide_left_arm_fpv_when_no_ammo && (this.b_waiting_for_placement || (this.current_ammo_in_clip == 0i32)))
+
+/// @derived pure-blood AShooterWeapon_Placer::RefreshLeftArmVisibility
+pub fn a_shooter_weapon_placer_refresh_left_arm_visibility(mut this: AShooterWeapon_Placer, heard: Heard) {
+    this.b_hide_left_arm_fpv = (this.b_hide_left_arm_fpv_when_no_ammo && ((!this.b_hide_left_arm_fpv_when_no_ammo || this.b_waiting_for_placement) || (this.current_ammo_in_clip == 0i32)))
 }
 
-/// @derived ShooterGameServer.exe AShooterWeapon_Placer::UnHideLeftArm
-pub fn AShooterWeapon_Placer.un_hide_left_arm(mut this: AShooterWeapon_Placer) {
+
+/// @derived pure-blood AShooterWeapon_Placer::UnHideLeftArm
+pub fn a_shooter_weapon_placer_un_hide_left_arm(mut this: AShooterWeapon_Placer, heard: Heard) {
     this.b_hide_left_arm_fpv = false
 }
 
-/// @derived ShooterGameServer.exe AShooterWeapon_PlacerTransGPS::HideTranspondersInfo
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `AShooterWeapon_PlacerTransGPS` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where it is of its own class, with no script's class below it.
-pub fn AShooterWeapon_PlacerTransGPS.hide_transponders_info(mut this: AShooterWeapon_PlacerTransGPS, every_a_actor: Map<u64, AActor>, program: ArkProgram, this_my_pawn: AShooterCharacter, this_my_pawn_controller: AController, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, this_owner: AActor, mut heard: Heard) {
-    let x1: u64 = 0
-    let x2: u64 = 0
-    let x3: u64 = 0
-    let x4: u64 = 0
-    let x5: u64 = 0
-    let v1 = this_my_pawn.controller == 0u64
-    let v2 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
-    let v3 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
-    let v4 = this.owner == 0u64
-    let v5 = this_owner.owner == 0u64
-    if this.role == 3u8 {
-        heard.call(">AShooterWeapon_PlacerTransGPS::ShowTranspondersInfo(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
+
+/// @derived pure-blood AShooterWeapon_PlacerTransGPS::HideTranspondersInfo
+pub fn a_shooter_weapon_placer_trans_gps_hide_transponders_info(mut this: AShooterWeapon_PlacerTransGPS, n1_1: AShooterCharacter, mut heard: Heard) {
+    let b1 = (this.role == 3u8)
+    let b2 = (b1 && ((n1_1.controller != 0u64) && heard.is_a(n1_1.controller, "AShooterPlayerController")))
+    if heard.on && (b1) {
+        heard.call(">AShooterWeapon_PlacerTransGPS::ShowTranspondersInfo(${heard.thing(ark_place(1, 0))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b1) {
         heard.call(">folded%5bAPawn::GetCharacterController/APawn::GetController%5d(${heard.thing(this.my_pawn)})")
-        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(this_my_pawn.controller)})")
-        if this_my_pawn.controller != 0u64 {
-            heard.call(">AShooterPlayerController::StaticClass()")
-            heard.call(">AShooterPlayerController::GetPrivateStaticClass(${heard.thing(ark_place(3, 4))})")
-            heard.call(">UObjectBaseUtility::IsA(${heard.thing(this_my_pawn.controller)},${heard.thing(ark_place(5, 26))})")
-        }
-        if (this_my_pawn.controller != 0u64) && heard.is_a(this_my_pawn_controller.class, "AShooterPlayerController") {
-            heard.call(">AShooterWeapon_PlacerTransGPS::ClientShowTransponders(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
-            heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000085u64)})")
-            heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 27))},${heard.name(0x80000085u64)},${"~"})")
-            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_PlacerTransGPS;,@stack65752;,nClientShowTransponders;)")
-            heard.call(">folded-low32(nClientShowTransponders;)")
-            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_PlacerTransGPS+56;)")
-            heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterWeapon_PlacerTransGPS;,2)")
-            heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_PlacerTransGPS::ClientShowTransponders;"},${"@stack65687;{bValue=${if false { "T" } else { "F" }}}"})")
-            heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-            if !v2 {
-                heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-            }
-            if if v2 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
-                heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_PlacerTransGPS::ClientShowTransponders;"},${"@stack65687;{bValue=${if false { "T" } else { "F" }}}"})")
-                if !((this.object_flags & 0x4000u32) != 0u32) {
-                    heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_PlacerTransGPS::ClientShowTransponders;"},${"@stack65687;{bValue=${if false { "T" } else { "F" }}}"},${heard.thing(0u64)})")
-                    if !program.g_allow_actor_script_execution_in_editor {
-                        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
-                        if !v2 {
-                            heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(ark_place(1, 304))})")
-                            if !((this.object_flags & 0x4000u32) != 0u32) {
-                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 304))},${"${3u32}"})")
-                                heard.call(">AActor::GetNetConnection(${heard.thing(ark_place(1, 0))})")
-                                if this.owner != 0u64 {
-                                    heard.call(">AActor::GetNetConnection(${heard.thing(this.owner)})")
-                                    x1 = this.owner
-                                    loop {
-                                        let v6 = (every_a_actor.lookup(x1) ?? AActor {}).owner
-                                        let v7 = v6 == 0u64
-                                        if v6 != 0u64 {
-                                            heard.call(">AActor::GetNetConnection(${heard.thing(v6)})")
-                                        }
-                                        if v7 { break }
-                                        x1 = v6
-                                    }
-                                }
-                                heard.call(">AActor::GetNetOwningPlayer(${heard.thing(ark_place(1, 0))})")
-                                heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(ark_place(1, 304))},${"${3u32}"})")
-                                if this.owner != 0u64 {
-                                    heard.call(">AActor::GetNetOwningPlayer(${heard.thing(this.owner)})")
-                                    x2 = this.owner
-                                    loop {
-                                        let v8 = (every_a_actor.lookup(x2) ?? AActor {}).owner
-                                        let v9 = ((every_a_actor.lookup(x2) ?? AActor {}).role != 3u8) || (v8 == 0u64)
-                                        heard.call(">one of several functions with the same code()")
-                                        if ((every_a_actor.lookup(x2) ?? AActor {}).role == 3u8) && (v8 != 0u64) {
-                                            heard.call(">AActor::GetNetOwningPlayer(${heard.thing(v8)})")
-                                        }
-                                        if v9 { break }
-                                        x2 = v8
-                                    }
-                                }
-                                heard.call(">AActor::HasNetOwner(${heard.thing(ark_place(1, 0))})")
-                                if this.owner != 0u64 {
-                                    if this_owner.owner != 0u64 {
-                                        x3 = this_owner.owner
-                                        loop {
-                                            let v10 = (every_a_actor.lookup(x3) ?? AActor {}).owner
-                                            if v10 == 0u64 { break }
-                                            x3 = v10
-                                        }
-                                    }
-                                    let v11 = if v5 { this.owner } else { x3 }
-                                    heard.call(">AActor::HasNetOwner(${heard.thing(v11)})")
-                                    x4 = v11
-                                    loop {
-                                        let v12 = (every_a_actor.lookup(x4) ?? AActor {}).owner
-                                        let v13 = v12 == 0u64
-                                        let v14 = (every_a_actor.lookup(v12) ?? AActor {}).owner
-                                        let v15 = v14 == 0u64
-                                        if v12 != 0u64 {
-                                            if v14 != 0u64 {
-                                                x5 = v14
-                                                loop {
-                                                    let v16 = (every_a_actor.lookup(x5) ?? AActor {}).owner
-                                                    if v16 == 0u64 { break }
-                                                    x5 = v16
-                                                }
-                                            }
-                                            let v17 = if v15 { v12 } else { x5 }
-                                            heard.call(">AActor::HasNetOwner(${heard.thing(v17)})")
-                                        }
-                                        let v18 = if v15 { v12 } else { x5 }
-                                        if v13 { break }
-                                        x4 = v18
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    heard.call(">__chkstk(16)")
-                    heard.call(">FFrame::FFrame(${"@stack65976;"},${heard.thing(ark_place(1, 0))},${"@function AShooterWeapon_PlacerTransGPS::ClientShowTransponders;"},${"@stack66000;"},${heard.thing(0u64)},${"@property AShooterWeapon_PlacerTransGPS::ClientShowTransponders.bValue;"})")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65880;)")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65880;)")
-                    heard.call(">MSVCR120%21memcpy(@stack66000;,@stack65687;,1)")
-                    heard.call(">MSVCR120%21memset(@stack65999;,0,0)")
-                    heard.call(">UFunction::Invoke(${"@function AShooterWeapon_PlacerTransGPS::ClientShowTransponders;"},${heard.thing(ark_place(1, 0))},${"@stack65976;"},${"@no result;"})")
-                    heard.call(">AShooterWeapon_PlacerTransGPS::execClientShowTransponders(${heard.thing(ark_place(1, 0))},${"@stack65976;"},${"@no result;"})")
-                    heard.call(">FFrame::StepExplicitProperty(@stack65976;,@stack69492;,@property AShooterWeapon_PlacerTransGPS::ClientShowTransponders.bValue;)")
-                    heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AShooterWeapon_PlacerTransGPS::ClientShowTransponders.bValue;,@stack69492;,@stack66000;)")
-                    heard.call(">MSVCR120%21memcpy(@stack69492;,@stack66000;,1)")
-                    heard.call(">AShooterWeapon_PlacerTransGPS::ClientShowTransponders_Implementation(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
-                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-                    heard.call(">FFrame::~FFrame(@stack65976;)")
-                    heard.call(">KERNEL32%21GetCurrentThreadId()")
-                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65880;)")
-                }
-                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-            }
-        }
     }
-    this.b_show_transponders_info = ((this.role != 3u8) && this.b_show_transponders_info)
+    if heard.on && (b1) {
+        heard.call(">folded%5bCast<AShooterPlayerController const %3e/+2%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">AShooterWeapon_PlacerTransGPS::ClientShowTransponders(${heard.thing(ark_place(1, 0))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b2) {
+        heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4934a58})")
+    }
+    if heard.on && (b2) {
+        heard.call(">AActor::ProcessEvent(${ark_place(1, 0)},${ark_place(3, 0)},${ark_place(4, -151)})")
+    }
+    this.b_show_transponders_info = ((this.role != 3u8) && (((if this.b_show_transponders_info { 1u8 } else { 0u8 }) & 0x1u8) != 0u8))
 }
 
-/// @derived ShooterGameServer.exe UBTDecorator_BlueprintBase::ReceiveTick
-/// Holds where a `UBTDecorator_BlueprintBase` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where it is of its own class, with no script's class below it.
-pub fn UBTDecorator_BlueprintBase.receive_tick(this: UBTDecorator_BlueprintBase, arg0: u64, arg1: f32, mut heard: Heard) {
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 42))},${heard.name(0x80000008u64)},${"~"})")
-    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UBTDecorator_BlueprintBase;,@stack65576;,nReceiveTick;)")
-    heard.call(">folded-low32(nReceiveTick;)")
-    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UBTDecorator_BlueprintBase+56;)")
-    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UBTDecorator_BlueprintBase;,0)")
-    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UBTDecorator_BlueprintBase::ReceiveTick;"},${"@stack65560;{OwnerActor=${heard.thing(arg0)},DeltaSeconds=${heard.f32(arg1)}}"})")
-    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+
+/// @derived pure-blood UBTDecorator_BlueprintBase::ReceiveTick
+pub fn ubt_decorator_blueprint_base_receive_tick(this: UBTDecorator_BlueprintBase, mut heard: Heard) {
+    if heard.on { heard.call(">UClass::FindFunctionByName(${this.class},${this.f_0x4950318})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${ark_place(3, 0)},${ark_place(4, -24)})") }
 }
 
-/// @derived ShooterGameServer.exe UBrainComponent::TickComponent
-/// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where the allocator is initialized.
-pub fn UBrainComponent.tick_component(mut this: UBrainComponent, arg0: f32, arg1: u32, arg2: u64, mut heard: Heard) {
-    let was_messages_to_process_count = this.messages_to_process_count
-    let was_messages_to_process_room = this.messages_to_process_room
-    let round1: u64 = 0
-    let round2: u64 = 0
-    let v1 = 0i32 < was_messages_to_process_count
-    let v2 = was_messages_to_process_room == 0i32
-    let v3 = this.messages_to_process_data == 0u64
-    if v1 {
-        round1 = 0u64
-        loop {
-            let v4 = round1.to_u32().to_i32() == was_messages_to_process_count
-            if round1.to_u32().to_i32() != was_messages_to_process_count {
-                if 0i32 < this.message_observers_count {
-                    round2 = 0u64
-                    loop {
-                        heard.call(">FAIMessageObserver::OnMessage(${heard.thing(ark_row_u64(this.message_observers, round2))},${"@stack65592;"})")
-                        if !(round2.to_u32().to_i32().wrapping_add(1i32) < this.message_observers_count) { break }
-                        round2 = round2.wrapping_add(1u64)
-                    }
-                }
-            }
-            if v4 { break }
-            round1 = round1.wrapping_add(1u64)
-        }
-        if was_messages_to_process_room < 0i32 {
-            if was_messages_to_process_room != 0i32 {
-                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 240))},${"~"},${"${0i32}"},${"${24u64}"})")
-                if this.messages_to_process_data != 0u64 {
-                    heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.messages_to_process_data)},${"${0u64}"},${"${0u32}"})")
-                }
-            }
-        }
-    }
-    if v1 {
-        this.messages_to_process_count = 0i32
-        if was_messages_to_process_room < 0i32 {
-            this.messages_to_process_room = 0i32
-            if was_messages_to_process_room != 0i32 {
-                if this.messages_to_process_data != 0u64 {
-                    this.messages_to_process_data = 0u64
-                }
-            }
-        }
+
+/// @derived pure-blood UBrainComponent::TickComponent
+pub fn u_brain_component_tick_component(mut this: UBrainComponent, heard: Heard) {
+    let b1 = (0i32 < this.messages_to_process_count)
+    let b2 = (b1 && ((this.messages_to_process_room.to_u32() & 0x80000000u32) != 0u32))
+    let b3 = (this.messages_to_process_room == 0i32)
+    let b4 = (b2 && (this.messages_to_process_room != 0i32))
+    let b5 = (((b1 && !((this.messages_to_process_room.to_u32() & 0x80000000u32) != 0u32)) || (b2 && b3)) || b4)
+    this.messages_to_process_data = ((if b5 { (if b4 { 0u8 } else { this.messages_to_process_data.to_u8() }) } else { this.messages_to_process_data.to_u8() }).to_u64() | ((if b5 { (if b4 { 0u8 } else { this.messages_to_process_data.to_u8() }) } else { this.messages_to_process_data.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b4 { 0u8 } else { this.messages_to_process_data.to_u8() }) } else { this.messages_to_process_data.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b4 { 0u8 } else { this.messages_to_process_data.to_u8() }) } else { this.messages_to_process_data.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b4 { 0u8 } else { this.messages_to_process_data.to_u8() }) } else { this.messages_to_process_data.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b4 { 0u8 } else { this.messages_to_process_data.to_u8() }) } else { this.messages_to_process_data.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b4 { 0u8 } else { this.messages_to_process_data.to_u8() }) } else { this.messages_to_process_data.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b4 { 0u8 } else { this.messages_to_process_data.to_u8() }) } else { this.messages_to_process_data.to_u8() }).to_u64() << 56u64))
+    this.messages_to_process_count = ((if b5 { 0u8 } else { this.messages_to_process_count.to_u8() }).to_u32() | ((if b5 { 0u8 } else { this.messages_to_process_count.to_u8() }).to_u32() << 8u32) | ((if b5 { 0u8 } else { this.messages_to_process_count.to_u8() }).to_u32() << 16u32) | ((if b5 { 0u8 } else { this.messages_to_process_count.to_u8() }).to_u32() << 24u32)).to_i32()
+    this.messages_to_process_room = ((if b5 { (if b4 { 0u8 } else { this.messages_to_process_room.to_u8() }) } else { this.messages_to_process_room.to_u8() }).to_u32() | ((if b5 { (if b4 { 0u8 } else { this.messages_to_process_room.to_u8() }) } else { this.messages_to_process_room.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b4 { 0u8 } else { this.messages_to_process_room.to_u8() }) } else { this.messages_to_process_room.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b4 { 0u8 } else { this.messages_to_process_room.to_u8() }) } else { this.messages_to_process_room.to_u8() }).to_u32() << 24u32)).to_i32()
+}
+
+
+/// @derived pure-blood UChannel::Tick
+pub fn u_channel_tick(this: UChannel, mut heard: Heard) {
+    if heard.on && (this.b_pending_dormancy) {
+        heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+13084%5d()")
     }
 }
 
-/// @derived ShooterGameServer.exe UChannel::Tick
-/// Holds where a `UChannel` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UChannel.tick(this: UChannel, mut heard: Heard) {
-    if this.b_pending_dormancy {
-        heard.call(">UChannel::ReadyForDormancy(${heard.thing(ark_place(1, 0))},${(if false { "T" } else { "F" })})")
-    }
+
+/// @derived pure-blood UChildConnection::Tick
+pub fn u_child_connection_tick(mut this: UChildConnection, n1_0: UNetConnection, heard: Heard) {
+    this.state = n1_0.state
 }
 
-/// @derived ShooterGameServer.exe UChildConnection::Tick
-pub fn UChildConnection.tick(mut this: UChildConnection, this_parent: UNetConnection) {
-    this.state = this_parent.state
+
+/// @derived pure-blood UPawnAction_BlueprintBase::Tick
+pub fn u_pawn_action_blueprint_base_tick(this: UPawnAction_BlueprintBase, mut heard: Heard) {
+    if heard.on { heard.call(">UClass::FindFunctionByName(${this.class},${this.f_0x4950290})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${ark_place(3, 0)},${ark_place(4, -24)})") }
 }
 
-/// @derived ShooterGameServer.exe UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>::Call
-pub fn UE4Function_Private_TFunctionRefAsserter_void_cdecl_void.call(arg0: u64) {}
 
-/// @derived ShooterGameServer.exe UPawnAction_BlueprintBase::Tick
-/// Holds where a `UPawnAction_BlueprintBase` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where it is of its own class, with no script's class below it.
-pub fn UPawnAction_BlueprintBase.tick(this: UPawnAction_BlueprintBase, arg0: f32, this_owner_component: UPawnActionsComponent, mut heard: Heard) {
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 44))},${heard.name(0x80000088u64)},${"~"})")
-    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPawnAction_BlueprintBase;,@stack65576;,nActionTick;)")
-    heard.call(">folded-low32(nActionTick;)")
-    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPawnAction_BlueprintBase+56;)")
-    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPawnAction_BlueprintBase;,0)")
-    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UPawnAction_BlueprintBase::ActionTick;"},${"@stack65560;{ControlledPawn=${heard.thing((if (this.owner_component == 0u64) { 0u64 } else { this_owner_component.controlled_pawn }))},DeltaSeconds=${heard.f32(arg0)}}"})")
-    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+/// @derived pure-blood UPrimalWorldBuffCustomImplement::Tick
+pub fn u_primal_world_buff_custom_implement_tick(this: UPrimalWorldBuffCustomImplement, mut heard: Heard) {
+    if heard.on { heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4936430})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${ark_place(3, 0)},${ark_place(4, -24)})") }
 }
 
-/// @derived ShooterGameServer.exe UPrimalWorldBuffCustomImplement::Tick
-/// Holds where a `UPrimalWorldBuffCustomImplement` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where it is of its own class, with no script's class below it.
-pub fn UPrimalWorldBuffCustomImplement.tick(this: UPrimalWorldBuffCustomImplement, arg0: f32, mut heard: Heard) {
-    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x80000090u64)})")
-    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 47))},${heard.name(0x80000090u64)},${"~"})")
-    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalWorldBuffCustomImplement;,@stack65624;,nTick;)")
-    heard.call(">folded-low32(nTick;)")
-    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalWorldBuffCustomImplement+56;)")
-    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalWorldBuffCustomImplement;,1)")
-    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function UPrimalWorldBuffCustomImplement::Tick;"},${"@stack65560;{DeltaSeconds=${heard.f32(arg0)}}"})")
-    if !((this.object_flags & 0x4000u32) != 0u32) {
-        heard.call(">UObject::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function UPrimalWorldBuffCustomImplement::Tick;"},${"@stack65560;{DeltaSeconds=${heard.f32(arg0)}}"},${heard.thing(0u64)})")
-        heard.call(">__chkstk(32)")
-        heard.call(">FFrame::FFrame(${"@stack65800;"},${heard.thing(ark_place(1, 0))},${"@function UPrimalWorldBuffCustomImplement::Tick;"},${"@stack65840;"},${heard.thing(0u64)},${"@property UPrimalWorldBuffCustomImplement::Tick.DeltaSeconds;"})")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65704;)")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65704;)")
-        heard.call(">MSVCR120%21memcpy(@stack65840;,@stack65560;,4)")
-        heard.call(">MSVCR120%21memset(@stack65836;,0,0)")
-        heard.call(">UFunction::Invoke(${"@function UPrimalWorldBuffCustomImplement::Tick;"},${heard.thing(ark_place(1, 0))},${"@stack65800;"},${"@no result;"})")
-        heard.call(">UPrimalWorldBuffCustomImplement::execTick(${heard.thing(ark_place(1, 0))},${"@stack65800;"},${"@no result;"})")
-        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UPrimalWorldBuffCustomImplement::Tick.DeltaSeconds;"},${"@stack69288;"},${"@stack65840;"})")
-        heard.call(">MSVCR120%21memcpy(${"@stack69288;"},${"@stack65840;"},${"${4u64}"})")
-        heard.call(">UPrimalWorldBuffCustomImplement::Tick_Implementation(${heard.thing(ark_place(1, 0))},${heard.f32(arg0)})")
-        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
-        heard.call(">FFrame::~FFrame(@stack65800;)")
-        heard.call(">KERNEL32%21GetCurrentThreadId()")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65704;)")
-    }
-    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+
+/// @derived pure-blood URCONServer::Tick
+pub fn urcon_server_tick(this: URCONServer, heard: Heard) {
 }
 
-/// @derived ShooterGameServer.exe URCONServer::Tick
-/// Holds where a `FSocket` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where the allocator is initialized.
-/// Holds where the clock reads the offline sample.
-pub fn URCONServer.tick(this: URCONServer, arg0: f32, arg1: u64) {}
 
-/// @derived ShooterGameServer.exe UShooterGameInstance::Tick
-pub fn UShooterGameInstance.tick(this: UShooterGameInstance, arg0: f32) -> bool {
+/// @derived pure-blood UShooterGameInstance::Tick
+pub fn u_shooter_game_instance_tick(this: UShooterGameInstance, heard: Heard) -> bool {
     true
 }
 
-/// @derived ShooterGameServer.exe UStructurePaintingComponent::TryPaintExtraPaintingComponent
-/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-/// Holds where a `UStructurePaintingComponent` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn UStructurePaintingComponent.try_paint_extra_painting_component(mut this: UStructurePaintingComponent, every_u_object: Map<u64, UObject>, this_cached_owner: AActor, this_cached_owner_outer: ULevel, this_outer: UObject, mut heard: Heard) {
-    let x1: u64 = 0
-    let v1 = this.world == 0u64
-    let v2 = this.outer == 0u64
-    let v3 = this.cached_owner == 0u64
-    let v4 = !this.b_has_cached_owner || v3
-    let v5 = (((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64)
-    let v6 = v2 || ((this_outer.class == 0u64) || !heard.is_a(this_outer.class, "UWorld"))
-    if this.b_is_extra_dino_saddle_canvas {
-        heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-        if v1 {
-            heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-            if !this.b_has_cached_owner {
-                if this.outer != 0u64 {
-                    x1 = this.outer
-                    loop {
-                        let v7 = (every_u_object.lookup(x1) ?? UObject {}).outer
-                        heard.call(">UObject::IsActor(${heard.thing(x1)})")
-                        if v7 == 0u64 { break }
-                        x1 = v7
-                    }
-                }
-            }
-            if v4 {
-                heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-            } else {
-                if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                } else {
-                    heard.call(">AActor::GetWorld(${heard.thing((if this.b_has_cached_owner { this.cached_owner } else { 0u64 }))})")
-                    if v5 {
-                        heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                    }
-                }
-            }
-        }
-        if !(v1 && (if v4 { v6 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v6 } else { (v5 && v6) }) })) {
-            heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})")
-            if v1 {
-                heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
-                if v3 {
-                    heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                } else {
-                    if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
-                        heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                    } else {
-                        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
-                        if v5 {
-                            heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})")
-                        }
-                    }
-                }
-            }
-            heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
-        }
-    }
-    if this.b_is_extra_dino_saddle_canvas {
-        this.b_has_cached_owner = (v1 || this.b_has_cached_owner)
+
+/// @derived pure-blood UStructurePaintingComponent::TryPaintExtraPaintingComponent
+pub fn u_structure_painting_component_try_paint_extra_painting_component(this: UStructurePaintingComponent, mut heard: Heard) {
+    if heard.on && (this.b_is_extra_dino_saddle_canvas) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
     }
 }

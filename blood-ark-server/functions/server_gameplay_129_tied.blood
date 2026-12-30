@@ -1,0 +1,629 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_129".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_129_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UShooterCheatManager::DestroyWildDinoClasses" => {
+            let this = UShooterCheatManager {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            let n2_1 = Wchar_t {}
+            u_shooter_cheat_manager_destroy_wild_dino_classes(this, arg1, arg1_obj, n2_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::StartSaveBackup" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_1 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n15_7 = AShooterGameMode {}
+            u_shooter_cheat_manager_start_save_backup(this, n1_1, world, n15_7, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ListDinos" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_list_dinos(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SetGlobalPause" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_1 = AShooterPlayerController {}
+            let world = UWorld { persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n16_8 = AActor {}
+            u_shooter_cheat_manager_set_global_pause(this, n1_1, world, n16_8, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DisallowPlayerToJoinNoCheck" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_disallow_player_to_join_no_check(this, arg1, n1_1, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::CamZoomIn" => {
+            let this = UShooterCheatManager {  }
+            let n1_0 = AShooterPlayerController {}
+            let n13_1 = AShooterCharacter {}
+            let n14_22 = AShooterPlayerController {}
+            let n18_30 = APrimalCharacter {}
+            let n14_88 = USkeletalMeshComponent {}
+            let world = UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32() }
+            u_shooter_cheat_manager_cam_zoom_in(this, n1_0, n13_1, n14_22, n18_30, n14_88, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GiveResources" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_give_resources(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GiveEngrams" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_give_engrams(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GiveEngramsTekOnly" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_give_engrams_tek_only(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GiveCreativeMode" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_give_creative_mode(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GCM" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_gcm(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DeepPockets" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_deep_pockets(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::InfiniteWeight" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_infinite_weight(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GiveCreativeModeToTarget" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_give_creative_mode_to_target(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GCMT" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_gcmt(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GiveCreativeModeToPlayer" => {
+            let this = UShooterCheatManager {  }
+            let arg1 = f.number(["arg0"])
+            u_shooter_cheat_manager_give_creative_mode_to_player(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GCMP" => {
+            let this = UShooterCheatManager {  }
+            let arg1 = f.number(["arg0"])
+            u_shooter_cheat_manager_gcmp(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ForceTribes" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32() }
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32() }
+            let arg3_obj = FString { count: f.number(["arg2*#num"]).to_i32() }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_force_tribes(this, arg1, arg2, arg3, arg1_obj, arg2_obj, arg3_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::AddExperienceToTarget" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_add_experience_to_target(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::AddExperience" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_1 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
+            let n16_3 = AShooterGameMode {}
+            let n14_3312 = UPrimalCharacterStatusComponent {}
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n19_53 = UShooterGameViewportClient {}
+            let n26_54 = UWorld {}
+            let n16_60 = AShooterGameState {}
+            let n24_39 = APrimalCharacter {}
+            let n25_66 = AShooterPlayerState {}
+            let arr_1562_u32: Vec<u32> = []
+            let arr_526_u32: Vec<u32> = []
+            let arr_483_u32: Vec<u32> = []
+            let arr_3118_u32: Vec<u32> = []
+            let arr_3119_u32: Vec<u32> = []
+            let arr_3121_u32: Vec<u32> = []
+            let arr_3122_u32: Vec<u32> = []
+            let arr_3124_u32: Vec<u32> = []
+            u_shooter_cheat_manager_add_experience(this, arg2, arg3, xmm1, n1_1, world, n16_3, n14_3312, engine, n19_53, n26_54, n16_60, n24_39, n25_66, arr_1562_u32, arr_526_u32, arr_483_u32, arr_3118_u32, arr_3119_u32, arr_3121_u32, arr_3122_u32, arr_3124_u32, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::LevelUp" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]), b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_level_up(this, arg1, arg2, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SetStatOnTarget" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_set_stat_on_target(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::LevelUpAOE" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_level_up_aoe(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::LevelUpTarget" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_level_up_target(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::LevelUpInternal" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.name(["arg1"])
+            let arg3 = f.number(["arg2"])
+            u_shooter_cheat_manager_level_up_internal(this, arg1, arg2, arg3, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GiveExpToPlayer" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.number(["arg0"])
+            u_shooter_cheat_manager_give_exp_to_player(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GiveTekEngramsTo" => {
+            let this = UShooterCheatManager {  }
+            let arg1 = f.number(["arg0"])
+            u_shooter_cheat_manager_give_tek_engrams_to(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DebugMyTarget" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            let n13_3 = APlayerState {}
+            u_shooter_cheat_manager_debug_my_target(this, n1_1, n13_3, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DebugMyTargetFromLocation" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let n1_5 = AShooterPlayerController {}
+            u_shooter_cheat_manager_debug_my_target_from_location(this, arg1, arg2, n1_5, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DebugMyTargetPrint" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_debug_my_target_print(this, arg1, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyMyTarget" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_destroy_my_target(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyMyTarget2" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_destroy_my_target2(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyMyTarget3" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_destroy_my_target3(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyMyTarget4" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_destroy_my_target4(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyAOE" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.name(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            u_shooter_cheat_manager_destroy_aoe(this, arg1, xmm2, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyMyPawn" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n13_2 = APrimalCharacter {}
+            let n15_43 = AActor {}
+            let n15_53 = UInputComponent {}
+            let n29_62 = AActor {}
+            let n13_110 = APlayerCameraManager {}
+            let n37_112 = APlayerController {}
+            let n13_148 = USceneComponent {}
+            u_shooter_cheat_manager_destroy_my_pawn(this, n1_1, world, n13_2, n15_43, n15_53, n29_62, n13_110, n37_112, n13_148, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ToggleFreezeStatusValues" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_toggle_freeze_status_values(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SetMyTargetSleeping" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_set_my_target_sleeping(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SetTargetDinoColor" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_set_target_dino_color(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::Kill" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_kill(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::KillAOETribe" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_kill_aoe_tribe(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::KillAOE" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.name(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            u_shooter_cheat_manager_kill_aoe(this, arg1, xmm2, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::TameAOE" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_tame_aoe(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::Dino" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.name(["arg0"])
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_dino(this, arg1, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DinoSet" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.name(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_dino_set(this, arg1, xmm2, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SetNetworkTime" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_set_network_time(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SetDifficultyValue" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_2 = AShooterPlayerController {}
+            u_shooter_cheat_manager_set_difficulty_value(this, xmm1, world, n1_2, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::FuzzyMissionSearch" => {
+            let this = UShooterCheatManager { debug_camera_controller_class_class: f.number(["this.DebugCameraControllerClass.Class"]), debug_camera_controller_ref: f.number(["this.DebugCameraControllerRef"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let world = UWorld { persistent_level: f.thing(["world.PersistentLevel"]), streaming_levels_count: f.number(["world.StreamingLevels#num"]).to_i32() }
+            let n18_7 = ULevelStreaming {}
+            let n23_8 = ULevelStreaming {}
+            let n18_1 = ULevel {}
+            let n19_3 = AActor {}
+            let n26_11 = AActor {}
+            let n20_4 = AActor {}
+            let n27_12 = AActor {}
+            let arg2_obj = FString { count: f.number(["arg1#num"]).to_i32(), data: f.thing(["arg1#data"]) }
+            let given = u_shooter_cheat_manager_fuzzy_mission_search(this, arg1, arg2, world, n18_7, n23_8, n18_1, n19_3, n26_11, n20_4, n27_12, arg2_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "UShooterCheatManager::StartMission" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]), b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), debug_camera_controller_class_class: f.number(["this.DebugCameraControllerClass.Class"]), debug_camera_controller_ref: f.number(["this.DebugCameraControllerRef"]) }
+            let world = UWorld { persistent_level: f.thing(["world.PersistentLevel"]), streaming_levels_count: f.number(["world.StreamingLevels#num"]).to_i32() }
+            let n18_9 = ULevelStreaming {}
+            let n23_10 = ULevelStreaming {}
+            let n18_3 = ULevel {}
+            let n19_5 = AActor {}
+            let n26_13 = AActor {}
+            let n20_6 = AActor {}
+            let n27_14 = AActor {}
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_start_mission(this, world, n18_9, n23_10, n18_3, n19_5, n26_13, n20_6, n27_14, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ForceStartMission" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]), b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), debug_camera_controller_class_class: f.number(["this.DebugCameraControllerClass.Class"]), debug_camera_controller_ref: f.number(["this.DebugCameraControllerRef"]) }
+            let world = UWorld { persistent_level: f.thing(["world.PersistentLevel"]), streaming_levels_count: f.number(["world.StreamingLevels#num"]).to_i32() }
+            let n18_9 = ULevelStreaming {}
+            let n23_10 = ULevelStreaming {}
+            let n18_3 = ULevel {}
+            let n19_5 = AActor {}
+            let n26_13 = AActor {}
+            let n20_6 = AActor {}
+            let n27_14 = AActor {}
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_force_start_mission(this, world, n18_9, n23_10, n18_3, n19_5, n26_13, n20_6, n27_14, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::CompleteMission" => {
+            let this = UShooterCheatManager {  }
+            u_shooter_cheat_manager_complete_mission(this, f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DeactivateMission" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]), b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_deactivate_mission(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SetActiveMissionDebugFlags" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]), b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_set_active_mission_debug_flags(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ShowActiveMissions" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let world = UWorld { persistent_level: f.thing(["world.PersistentLevel"]), game_state: f.thing(["world.GameState"]) }
+            let n17_2 = AActor {}
+            let n18_3 = AWorldSettings {}
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_show_active_missions(this, world, n17_2, n18_3, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ShowAvailableMissionTags" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let world = UWorld { persistent_level: f.thing(["world.PersistentLevel"]), streaming_levels_count: f.number(["world.StreamingLevels#num"]).to_i32() }
+            let n16_7 = ULevelStreaming {}
+            let n21_8 = ULevelStreaming {}
+            let n16_1 = ULevel {}
+            let n17_3 = AActor {}
+            let n24_11 = AActor {}
+            let n18_4 = AActor {}
+            let n25_12 = AActor {}
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_show_available_mission_tags(this, world, n16_7, n21_8, n16_1, n17_3, n24_11, n18_4, n25_12, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::RequestUpdateActiveMissionTags" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_request_update_active_mission_tags(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::KillPlayer" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.number(["arg0"])
+            u_shooter_cheat_manager_kill_player(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::TeleportPlayerIDToMe" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.number(["arg0"])
+            u_shooter_cheat_manager_teleport_player_id_to_me(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::TeleportPlayerNameToMe" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            u_shooter_cheat_manager_teleport_player_name_to_me(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::TeleportToPlayer" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.number(["arg0"])
+            u_shooter_cheat_manager_teleport_to_player(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_gameplay_129_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "UShooterCheatManager::TeleportToPlayerName" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            u_shooter_cheat_manager_teleport_to_player_name(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::TPName" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            u_shooter_cheat_manager_tp_name(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyTribePlayers" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_destroy_tribe_players(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyTribeIdPlayers" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_destroy_tribe_id_players(this, arg1, world, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyTribeDinos" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_destroy_tribe_dinos(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyTribeIdDinos" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_destroy_tribe_id_dinos(this, arg1, world, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyAllTames" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_destroy_all_tames(this, arg1, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyTribeStructures" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_destroy_tribe_structures(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyTribeIdStructures" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_destroy_tribe_id_structures(this, arg1, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DoDestroyTribeIdStructures" => {
+            let this = UShooterCheatManager { pending_tribe_team_id: f.number(["this.PendingTribeTeamID"]).to_i32(), b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_2 = AShooterPlayerController {}
+            u_shooter_cheat_manager_do_destroy_tribe_id_structures(this, n1_2, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyTribeId" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_destroy_tribe_id(this, arg1, world, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyTribeStructuresLessThan" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_destroy_tribe_structures_less_than(this, arg1, world, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::TribeMessage" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n16_2 = AShooterGameMode {}
+            u_shooter_cheat_manager_tribe_message(this, arg1, world, n16_2, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ForcePlayerToJoinTargetTribe" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_force_player_to_join_target_tribe(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ResetLeaderboards" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_4 = AShooterPlayerController {}
+            u_shooter_cheat_manager_reset_leaderboards(this, world, n1_4, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ForceJoinTribe" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_force_join_tribe(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ForcePlayerToJoinTribe" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let arg2_obj = FString { data: f.thing(["arg1#data"]) }
+            u_shooter_cheat_manager_force_player_to_join_tribe(this, arg1, world, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ForcePlayerToJoinTribeId" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_force_player_to_join_tribe_id(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::JoinTribe" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_1 = AShooterPlayerController {}
+            let n14_4 = AShooterPlayerState {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n19_11 = AShooterGameMode {}
+            u_shooter_cheat_manager_join_tribe(this, arg1, arg2, n1_1, n14_4, world, n19_11, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SpawnActor" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.thing(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32() }
+            u_shooter_cheat_manager_spawn_actor(this, arg1, xmm2, xmm3, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SpawnActorTamed" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.thing(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32() }
+            u_shooter_cheat_manager_spawn_actor_tamed(this, arg1, xmm2, xmm3, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SpawnDino" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.thing(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32() }
+            u_shooter_cheat_manager_spawn_dino(this, arg1, xmm2, xmm3, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

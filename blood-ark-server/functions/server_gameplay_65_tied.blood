@@ -1,0 +1,336 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_65".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_65_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalShip::PerformSweepCheck" => {
+            let this = APrimalShip { root_component: f.thing(["this.RootComponent"]), b_debug_sailing: f.bool(["this.bDebugSailing"]), actors_to_ignore_on_trace_count: f.number(["this.ActorsToIgnoreOnTrace#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg5 = f.number(["arg4"])
+            let arg4_obj = FCollisionShape {}
+            let arg4 = f.name(["arg3"])
+            let n1_6 = USceneComponent {}
+            let given = a_primal_ship_perform_sweep_check(this, arg1, arg2, arg3, arg5, arg4_obj, arg4, n1_6, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalShip::PoplutateIgnoreArray" => {
+            let this = APrimalShip { actors_to_ignore_on_trace_count: f.number(["this.ActorsToIgnoreOnTrace#num"]).to_i32(), actors_to_ignore_on_trace_room: f.number(["this.ActorsToIgnoreOnTrace#max"]).to_i32(), actors_to_ignore_on_trace_data: f.number(["this.ActorsToIgnoreOnTrace#data"]) }
+            a_primal_ship_poplutate_ignore_array(mut this, mut f.heard)
+            f.put(["this.ActorsToIgnoreOnTrace#data"], f.heard.thing(this.actors_to_ignore_on_trace_data))
+            f.put(["this.ActorsToIgnoreOnTrace#num"], "${this.actors_to_ignore_on_trace_count}")
+            f.put(["this.ActorsToIgnoreOnTrace#max"], "${this.actors_to_ignore_on_trace_room}")
+            f.give("-")
+        }
+        "APrimalShip::TraceAndAdjustToWaterSurface" => {
+            let this = APrimalShip {  }
+            a_primal_ship_trace_and_adjust_to_water_surface(this, f.heard)
+            f.give("-")
+        }
+        "APrimalShip::HandleShipPitch" => {
+            let this = APrimalShip { role: f.number(["this.Role"]).to_u8(), pitch_max: f.f32(["this.PitchMax"]), pitch_min: f.f32(["this.PitchMin"]), b_debug_sailing: f.bool(["this.bDebugSailing"]), replicated_pitch: f.f32(["this.ReplicatedPitch"]), root_component: f.thing(["this.RootComponent"]) }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_3 = USceneComponent {}
+            a_primal_ship_handle_ship_pitch(mut this, arg2, xmm1, n1_3, mut f.heard)
+            f.put(["this.ReplicatedPitch"], f.heard.f32(this.replicated_pitch))
+            f.give("-")
+        }
+        "APrimalShip::Server_HandleShipPitch_Implementation" => {
+            let this = APrimalShip { role: f.number(["this.Role"]).to_u8(), pitch_max: f.f32(["this.PitchMax"]), pitch_min: f.f32(["this.PitchMin"]), b_debug_sailing: f.bool(["this.bDebugSailing"]), replicated_pitch: f.f32(["this.ReplicatedPitch"]), root_component: f.thing(["this.RootComponent"]) }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_3 = USceneComponent {}
+            a_primal_ship_server_handle_ship_pitch_implementation(mut this, arg2, xmm1, n1_3, mut f.heard)
+            f.put(["this.ReplicatedPitch"], f.heard.f32(this.replicated_pitch))
+            f.give("-")
+        }
+        "APrimalShip::GetIsVulnerable" => {
+            let this = APrimalShip { b_is_vulnerable: f.bool(["this.bIsVulnerable"]) }
+            let given = a_primal_ship_get_is_vulnerable(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalShip::SetVulnerable" => {
+            let this = APrimalShip { b_is_moving_vertically: f.bool(["this.bIsMovingVertically"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            a_primal_ship_set_vulnerable(mut this, arg1, f.heard)
+            f.put(["this.bIsVulnerable"], if this.b_is_vulnerable { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalShip::TickCriticalShipStructures" => {
+            let this = APrimalShip {  }
+            a_primal_ship_tick_critical_ship_structures(this, f.heard)
+            f.give("-")
+        }
+        "APrimalShip::CreateSteeringWheel" => {
+            let this = APrimalShip { role: f.number(["this.Role"]).to_u8(), ship_wheel_class_class: f.thing(["this.ShipWheelClass.Class"]), attached_driver_seat_instance: f.thing(["this.AttachedDriverSeatInstance"]), attached_driver_seat: f.number(["this.AttachedDriverSeat"]), critical_ship_structures_count: f.number(["this.CriticalShipStructures#num"]).to_i32(), critical_ship_structures_room: f.number(["this.CriticalShipStructures#max"]).to_i32(), critical_ship_structures_data: f.number(["this.CriticalShipStructures#data"]), steering_visuals_object: f.thing(["this.SteeringVisuals.Object"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), ai_controller_class_class: f.number(["this.AIControllerClass.Class"]), player_state: f.number(["this.PlayerState"]), network_spatialization_parent: f.number(["this.NetworkSpatializationParent"]) }
+            let n1_4 = USkeletalMeshComponent {}
+            let actor_0 = AActor {}
+            let n17_89 = AActor {}
+            let n19_87 = USceneComponent {}
+            let actor_0_a_primal_structure_seating_driver_seat = APrimalStructureSeating_DriverSeat {}
+            a_primal_ship_create_steering_wheel(mut this, n1_4, actor_0, n17_89, n19_87, actor_0_a_primal_structure_seating_driver_seat, mut f.heard)
+            f.put(["this.AttachedDriverSeatInstance"], f.heard.thing(this.attached_driver_seat_instance))
+            f.put(["this.AttachedDriverSeat"], f.heard.thing(this.attached_driver_seat))
+            f.put(["this.CriticalShipStructures#data"], f.heard.thing(this.critical_ship_structures_data))
+            f.put(["this.CriticalShipStructures#num"], "${this.critical_ship_structures_count}")
+            f.put(["this.CriticalShipStructures#max"], "${this.critical_ship_structures_room}")
+            f.give("-")
+        }
+        "APrimalShip::DoCreateSteeringWheel" => {
+            let this = APrimalShip { ship_wheel_class_class: f.thing(["this.ShipWheelClass.Class"]), attached_driver_seat_instance: f.thing(["this.AttachedDriverSeatInstance"]), attached_driver_seat: f.number(["this.AttachedDriverSeat"]), critical_ship_structures_count: f.number(["this.CriticalShipStructures#num"]).to_i32(), critical_ship_structures_room: f.number(["this.CriticalShipStructures#max"]).to_i32(), critical_ship_structures_data: f.number(["this.CriticalShipStructures#data"]), steering_visuals_object: f.thing(["this.SteeringVisuals.Object"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), ai_controller_class_class: f.number(["this.AIControllerClass.Class"]), player_state: f.number(["this.PlayerState"]), network_spatialization_parent: f.number(["this.NetworkSpatializationParent"]) }
+            let n1_3 = USkeletalMeshComponent {}
+            let actor_0 = AActor {}
+            let n16_88 = AActor {}
+            let n18_86 = USceneComponent {}
+            let actor_0_a_primal_structure_seating_driver_seat = APrimalStructureSeating_DriverSeat {}
+            a_primal_ship_do_create_steering_wheel(mut this, n1_3, actor_0, n16_88, n18_86, actor_0_a_primal_structure_seating_driver_seat, mut f.heard)
+            f.put(["this.AttachedDriverSeatInstance"], f.heard.thing(this.attached_driver_seat_instance))
+            f.put(["this.AttachedDriverSeat"], f.heard.thing(this.attached_driver_seat))
+            f.put(["this.CriticalShipStructures#data"], f.heard.thing(this.critical_ship_structures_data))
+            f.put(["this.CriticalShipStructures#num"], "${this.critical_ship_structures_count}")
+            f.put(["this.CriticalShipStructures#max"], "${this.critical_ship_structures_room}")
+            f.give("-")
+        }
+        "APrimalShip::Server_RequestCreateSteeringWheel_Implementation" => {
+            let this = APrimalShip { role: f.number(["this.Role"]).to_u8(), ship_wheel_class_class: f.thing(["this.ShipWheelClass.Class"]), attached_driver_seat_instance: f.thing(["this.AttachedDriverSeatInstance"]), attached_driver_seat: f.number(["this.AttachedDriverSeat"]), critical_ship_structures_count: f.number(["this.CriticalShipStructures#num"]).to_i32(), critical_ship_structures_room: f.number(["this.CriticalShipStructures#max"]).to_i32(), critical_ship_structures_data: f.number(["this.CriticalShipStructures#data"]), steering_visuals_object: f.thing(["this.SteeringVisuals.Object"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), ai_controller_class_class: f.number(["this.AIControllerClass.Class"]), player_state: f.number(["this.PlayerState"]), network_spatialization_parent: f.number(["this.NetworkSpatializationParent"]) }
+            let n1_4 = USkeletalMeshComponent {}
+            let actor_0 = AActor {}
+            let n17_89 = AActor {}
+            let n19_87 = USceneComponent {}
+            let actor_0_a_primal_structure_seating_driver_seat = APrimalStructureSeating_DriverSeat {}
+            a_primal_ship_server_request_create_steering_wheel_implementation(mut this, n1_4, actor_0, n17_89, n19_87, actor_0_a_primal_structure_seating_driver_seat, mut f.heard)
+            f.put(["this.AttachedDriverSeatInstance"], f.heard.thing(this.attached_driver_seat_instance))
+            f.put(["this.AttachedDriverSeat"], f.heard.thing(this.attached_driver_seat))
+            f.put(["this.CriticalShipStructures#data"], f.heard.thing(this.critical_ship_structures_data))
+            f.put(["this.CriticalShipStructures#num"], "${this.critical_ship_structures_count}")
+            f.put(["this.CriticalShipStructures#max"], "${this.critical_ship_structures_room}")
+            f.give("-")
+        }
+        "APrimalShip::BeginDestroy" => {
+            let this = APrimalShip { owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arr_358_u64: Vec<u64> = []
+            a_primal_ship_begin_destroy(mut this, arg1, arr_358_u64, mut f.heard)
+            f.put(["this.Name"], f.heard.name(this.name))
+            f.give("-")
+        }
+        "APrimalShip::ReceiveAnyDamage" => {
+            let this = APrimalShip { class: f.thing(["this.Class"]), b_is_dead: f.bool(["this.bIsDead"]), damage_scalar_param_key: f.number(["this.DamageScalarParamKey"]), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]), b_is_baby: f.bool(["this.bIsBaby"]), baby_age: f.f32(["this.BabyAge"]) }
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_9 = UPrimalCharacterStatusComponent {}
+            a_primal_ship_receive_any_damage(this, arg2, arg3, xmm1, n1_9, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::AddArmor" => {
+            let this = APrimalShip { current_armor_level: f.f32(["this.CurrentArmorLevel"]), max_armor_level: f.f32(["this.MaxArmorLevel"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            a_primal_ship_add_armor(mut this, xmm1, f.heard)
+            f.put(["this.CurrentArmorLevel"], f.heard.f32(this.current_armor_level))
+            f.give("-")
+        }
+        "APrimalShip::TakeArmorDamage_Implementation" => {
+            let this = APrimalShip { current_armor_level: f.f32(["this.CurrentArmorLevel"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let given = a_primal_ship_take_armor_damage_implementation(mut this, xmm1, f.heard)
+            f.put(["this.CurrentArmorLevel"], f.heard.f32(this.current_armor_level))
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalShip::FireAbilityA" => {
+            let this = APrimalShip { ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
+            let n1_0 = UPrimalShipAbilityComponent {}
+            let n13_2 = AActor {}
+            let cdo_u_object = UPrimalAbility {}
+            let n17_13 = FAbilityFuel {}
+            let n17_14 = FAbilityFuel {}
+            let obj_2 = UPrimalShipAbility {}
+            let n13_2_a_player_controller = APlayerController {}
+            a_primal_ship_fire_ability_a(this, n1_0, n13_2, cdo_u_object, n17_13, n17_14, obj_2, n13_2_a_player_controller, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::Server_FireAbilityA_Implementation" => {
+            let this = APrimalShip { role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
+            let n1_1 = UPrimalShipAbilityComponent {}
+            let n13_3 = AActor {}
+            let cdo_u_object = UPrimalAbility {}
+            let n17_14 = FAbilityFuel {}
+            let n17_15 = FAbilityFuel {}
+            let obj_2 = UPrimalShipAbility {}
+            let n13_3_a_player_controller = APlayerController {}
+            a_primal_ship_server_fire_ability_a_implementation(this, n1_1, n13_3, cdo_u_object, n17_14, n17_15, obj_2, n13_3_a_player_controller, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::FireAbilityB" => {
+            let this = APrimalShip { ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
+            let n1_0 = UPrimalShipAbilityComponent {}
+            let n13_2 = AActor {}
+            let cdo_u_object = UPrimalAbility {}
+            let n17_13 = FAbilityFuel {}
+            let n17_14 = FAbilityFuel {}
+            let obj_2 = UPrimalShipAbility {}
+            let n13_2_a_player_controller = APlayerController {}
+            a_primal_ship_fire_ability_b(this, n1_0, n13_2, cdo_u_object, n17_13, n17_14, obj_2, n13_2_a_player_controller, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::Server_FireAbilityB_Implementation" => {
+            let this = APrimalShip { role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
+            let n1_1 = UPrimalShipAbilityComponent {}
+            let n13_3 = AActor {}
+            let cdo_u_object = UPrimalAbility {}
+            let n17_14 = FAbilityFuel {}
+            let n17_15 = FAbilityFuel {}
+            let obj_2 = UPrimalShipAbility {}
+            let n13_3_a_player_controller = APlayerController {}
+            a_primal_ship_server_fire_ability_b_implementation(this, n1_1, n13_3, cdo_u_object, n17_14, n17_15, obj_2, n13_3_a_player_controller, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::ReceiveInventoryItemNotify" => {
+            let this = APrimalShip {  }
+            a_primal_ship_receive_inventory_item_notify(mut this, mut f.heard)
+            f.put(["this.CurFuelInfo.FuelItem"], f.heard.thing(this.cur_fuel_info_fuel_item))
+            f.put(["this.CurFuelInfo.Quantity"], "${this.cur_fuel_info_quantity}")
+            f.put(["this.CurFuelInfo.FuelIcon"], f.heard.thing(this.cur_fuel_info_fuel_icon))
+            f.give("-")
+        }
+        "APrimalShip::ShipAscend" => {
+            let this = APrimalShip { b_is_dead: f.bool(["this.bIsDead"]), b_consumes_fuel: f.bool(["this.bConsumesFuel"]), ship_inventory_object: f.thing(["this.ShipInventory.Object"]), primary_fuels_count: f.number(["this.PrimaryFuels#num"]).to_i32(), character_movement_object: f.thing(["this.CharacterMovement.Object"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), surface_trace_start_offset_z: f.f32(["this.SurfaceTraceStartOffset.Z"]), pending_move_input_z: f.f32(["this.PendingMoveInput.Z"]), cur_speed: f.f32(["this.CurSpeed"]), fuel_consumption_time_elapsed: f.f32(["this.FuelConsumptionTimeElapsed"]), pending_move_input_x: f.f32(["this.PendingMoveInput.X"]), pending_move_input_y: f.f32(["this.PendingMoveInput.Y"]), b_has_consumed_fuel_in_interval: f.bool(["this.bHasConsumedFuelInInterval"]), last_fuel_consumption_time: f.f32(["this.LastFuelConsumptionTime"]), role: f.number(["this.Role"]).to_u8(), trace_dimensions_x: f.f32(["this.TraceDimensions.X"]), trace_dimensions_y: f.f32(["this.TraceDimensions.Y"]), trace_dimensions_z: f.f32(["this.TraceDimensions.Z"]), b_debug_sailing: f.bool(["this.bDebugSailing"]), actors_to_ignore_on_trace_count: f.number(["this.ActorsToIgnoreOnTrace#num"]).to_i32() }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let world = UWorld { default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]), delta_time_seconds: f.f32(["world.DeltaTimeSeconds"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_26 = USceneComponent {}
+            let n1_22 = UCharacterMovementComponent {}
+            let n24_23 = UPrimitiveComponent {}
+            let n26_25 = APhysicsVolume {}
+            let n29_27 = APhysicsVolume {}
+            let n25_24 = APhysicsVolume {}
+            let n28_40 = USceneComponent {}
+            let n30_41 = USceneComponent {}
+            let n27_42 = USceneComponent {}
+            let n28_112 = UBrushComponent {}
+            let n30_113 = UBrushComponent {}
+            let n27_114 = UBrushComponent {}
+            let n1_11 = FShipFuel {}
+            a_primal_ship_ship_ascend(this, xmm1, world, n1_26, n1_22, n24_23, n26_25, n29_27, n25_24, n28_40, n30_41, n27_42, n28_112, n30_113, n27_114, n1_11, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::GearUp" => {
+            let this = APrimalShip { b_is_dead: f.bool(["this.bIsDead"]), b_consumes_fuel: f.bool(["this.bConsumesFuel"]), ship_inventory_object: f.thing(["this.ShipInventory.Object"]), primary_fuels_count: f.number(["this.PrimaryFuels#num"]).to_i32(), current_gear: f.number(["this.CurrentGear"]).to_u8(), ship_movement_speed_reversed: f.f32(["this.ShipMovementSpeedReversed"]), ship_movement_speed_slow: f.f32(["this.ShipMovementSpeedSlow"]), ship_movement_speed_half: f.f32(["this.ShipMovementSpeedHalf"]), ship_movement_speed_full: f.f32(["this.ShipMovementSpeedFull"]), cur_speed: f.f32(["this.CurSpeed"]), attached_driver_seat: f.thing(["this.AttachedDriverSeat"]) }
+            let n1_11 = FShipFuel {}
+            a_primal_ship_gear_up(mut this, n1_11, mut f.heard)
+            f.put(["this.CurSpeed"], f.heard.f32(this.cur_speed))
+            f.put(["this.CurrentGear"], "${this.current_gear}")
+            f.give("-")
+        }
+        "APrimalShip::GearDown" => {
+            let this = APrimalShip { b_is_dead: f.bool(["this.bIsDead"]), b_consumes_fuel: f.bool(["this.bConsumesFuel"]), ship_inventory_object: f.thing(["this.ShipInventory.Object"]), primary_fuels_count: f.number(["this.PrimaryFuels#num"]).to_i32(), current_gear: f.number(["this.CurrentGear"]).to_u8(), ship_movement_speed_reversed: f.f32(["this.ShipMovementSpeedReversed"]), ship_movement_speed_slow: f.f32(["this.ShipMovementSpeedSlow"]), ship_movement_speed_half: f.f32(["this.ShipMovementSpeedHalf"]), ship_movement_speed_full: f.f32(["this.ShipMovementSpeedFull"]), cur_speed: f.f32(["this.CurSpeed"]), attached_driver_seat: f.thing(["this.AttachedDriverSeat"]) }
+            let n1_11 = FShipFuel {}
+            a_primal_ship_gear_down(mut this, n1_11, mut f.heard)
+            f.put(["this.CurSpeed"], f.heard.f32(this.cur_speed))
+            f.put(["this.CurrentGear"], "${this.current_gear}")
+            f.give("-")
+        }
+        "APrimalShip::ResetPitch" => {
+            let this = APrimalShip { b_is_vulnerable: f.bool(["this.bIsVulnerable"]), role: f.number(["this.Role"]).to_u8() }
+            a_primal_ship_reset_pitch(mut this, mut f.heard)
+            f.put(["this.VerticalDirection"], f.heard.f32(this.vertical_direction))
+            f.put(["this.bIsMovingVertically"], if this.b_is_moving_vertically { "T" } else { "F" })
+            f.put(["this.ReplicatedPitch"], f.heard.f32(this.replicated_pitch))
+            f.give("-")
+        }
+        "APrimalShip::Server_ResetPitch_Implementation" => {
+            let this = APrimalShip { b_is_vulnerable: f.bool(["this.bIsVulnerable"]), role: f.number(["this.Role"]).to_u8() }
+            a_primal_ship_server_reset_pitch_implementation(mut this, mut f.heard)
+            f.put(["this.VerticalDirection"], f.heard.f32(this.vertical_direction))
+            f.put(["this.bIsMovingVertically"], if this.b_is_moving_vertically { "T" } else { "F" })
+            f.put(["this.ReplicatedPitch"], f.heard.f32(this.replicated_pitch))
+            f.give("-")
+        }
+        "APrimalShip::HandleShipContinousMovement" => {
+            let this = APrimalShip { cur_speed: f.f32(["this.CurSpeed"]), b_consumes_fuel: f.bool(["this.bConsumesFuel"]), primary_fuels_count: f.number(["this.PrimaryFuels#num"]).to_i32(), pending_move_input_z: f.f32(["this.PendingMoveInput.Z"]), root_component: f.thing(["this.RootComponent"]), fuel_consumption_time_elapsed: f.f32(["this.FuelConsumptionTimeElapsed"]), pending_move_input_x: f.f32(["this.PendingMoveInput.X"]), pending_move_input_y: f.f32(["this.PendingMoveInput.Y"]), b_has_consumed_fuel_in_interval: f.bool(["this.bHasConsumedFuelInInterval"]), last_fuel_consumption_time: f.f32(["this.LastFuelConsumptionTime"]), role: f.number(["this.Role"]).to_u8(), ship_inventory_object: f.thing(["this.ShipInventory.Object"]) }
+            let n1_19 = FShipFuel {}
+            let n1_1 = USceneComponent {}
+            let world = UWorld { delta_time_seconds: f.f32(["world.DeltaTimeSeconds"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            a_primal_ship_handle_ship_continous_movement(mut this, n1_19, n1_1, world, mut f.heard)
+            f.put(["this.FuelConsumptionTimeElapsed"], f.heard.f32(this.fuel_consumption_time_elapsed))
+            f.put(["this.LastFuelConsumptionTime"], f.heard.f32(this.last_fuel_consumption_time))
+            f.put(["this.bHasConsumedFuelInInterval"], if this.b_has_consumed_fuel_in_interval { "T" } else { "F" })
+            f.put(["this.PendingMoveInput.X"], f.heard.f32(this.pending_move_input_x))
+            f.put(["this.PendingMoveInput.Y"], f.heard.f32(this.pending_move_input_y))
+            f.put(["this.PendingMoveInput.Z"], f.heard.f32(this.pending_move_input_z))
+            f.give("-")
+        }
+        "APrimalShip::CanConsumeFuel" => {
+            let this = APrimalShip { b_consumes_fuel: f.bool(["this.bConsumesFuel"]), ship_inventory_object: f.thing(["this.ShipInventory.Object"]), primary_fuels_count: f.number(["this.PrimaryFuels#num"]).to_i32() }
+            let n1_3 = FShipFuel {}
+            let given = a_primal_ship_can_consume_fuel(this, n1_3, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalShip::ConsumeFuel" => {
+            let this = APrimalShip { b_has_consumed_fuel_in_interval: f.bool(["this.bHasConsumedFuelInInterval"]), last_fuel_consumption_time: f.f32(["this.LastFuelConsumptionTime"]), b_consumes_fuel: f.bool(["this.bConsumesFuel"]), primary_fuels_count: f.number(["this.PrimaryFuels#num"]).to_i32(), role: f.number(["this.Role"]).to_u8(), ship_inventory_object: f.thing(["this.ShipInventory.Object"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_5 = FShipFuel {}
+            let given = a_primal_ship_consume_fuel(mut this, arg1, world, n1_5, mut f.heard)
+            f.put(["this.LastFuelConsumptionTime"], f.heard.f32(this.last_fuel_consumption_time))
+            f.put(["this.bHasConsumedFuelInInterval"], if this.b_has_consumed_fuel_in_interval { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalShip::ServerRequestConsumeFuel_Implementation" => {
+            let this = APrimalShip { role: f.number(["this.Role"]).to_u8(), b_has_consumed_fuel_in_interval: f.bool(["this.bHasConsumedFuelInInterval"]), last_fuel_consumption_time: f.f32(["this.LastFuelConsumptionTime"]), b_consumes_fuel: f.bool(["this.bConsumesFuel"]), primary_fuels_count: f.number(["this.PrimaryFuels#num"]).to_i32(), ship_inventory_object: f.thing(["this.ShipInventory.Object"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_6 = FShipFuel {}
+            a_primal_ship_server_request_consume_fuel_implementation(mut this, arg1, world, n1_6, mut f.heard)
+            f.put(["this.LastFuelConsumptionTime"], f.heard.f32(this.last_fuel_consumption_time))
+            f.put(["this.bHasConsumedFuelInInterval"], if this.b_has_consumed_fuel_in_interval { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalShip::GetCurrentFuelInterval" => {
+            let this = APrimalShip { b_consumes_fuel: f.bool(["this.bConsumesFuel"]), primary_fuels_count: f.number(["this.PrimaryFuels#num"]).to_i32(), ship_inventory_object: f.thing(["this.ShipInventory.Object"]) }
+            let xmm0 = f.number(["xmm0"])
+            let n1_2 = FShipFuel {}
+            let given = a_primal_ship_get_current_fuel_interval(this, xmm0, n1_2, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalShip::GetCurShipFuelInfo" => {
+            let this = APrimalShip {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_ship_get_cur_ship_fuel_info(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "APrimalShip::CacheFirstFoundShipFuel" => {
+            let this = APrimalShip {  }
+            a_primal_ship_cache_first_found_ship_fuel(mut this, f.heard)
+            f.put(["this.CurFuelInfo.FuelItem"], f.heard.thing(this.cur_fuel_info_fuel_item))
+            f.put(["this.CurFuelInfo.Quantity"], "${this.cur_fuel_info_quantity}")
+            f.put(["this.CurFuelInfo.FuelIcon"], f.heard.thing(this.cur_fuel_info_fuel_icon))
+            f.give("-")
+        }
+        "APrimalShip::ServerRequestForceInventoryRefresh_Implementation" => {
+            let this = APrimalShip { role: f.number(["this.Role"]).to_u8(), ship_inventory_object: f.thing(["this.ShipInventory.Object"]) }
+            let n1_1 = UPrimalInventoryComponent {}
+            let n13_2 = AActor {}
+            let n13_2_a_primal_structure_item_container = APrimalStructureItemContainer {}
+            a_primal_ship_server_request_force_inventory_refresh_implementation(this, n1_1, n13_2, n13_2_a_primal_structure_item_container, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::UpdateCachedFuelInfo" => {
+            let this = APrimalShip { ship_inventory_object: f.thing(["this.ShipInventory.Object"]) }
+            a_primal_ship_update_cached_fuel_info(mut this, mut f.heard)
+            f.put(["this.CurFuelInfo.FuelItem"], f.heard.thing(this.cur_fuel_info_fuel_item))
+            f.put(["this.CurFuelInfo.Quantity"], "${this.cur_fuel_info_quantity}")
+            f.put(["this.CurFuelInfo.FuelIcon"], f.heard.thing(this.cur_fuel_info_fuel_icon))
+            f.give("-")
+        }
+        "APrimalShip::OnRep_CurFuelInfo" => {
+            let this = APrimalShip { on_ship_fuel_consumed_delegate_invocation_list_count: f.number(["this.OnShipFuelConsumedDelegate.InvocationList#num"]).to_i32() }
+            a_primal_ship_on_rep_cur_fuel_info(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

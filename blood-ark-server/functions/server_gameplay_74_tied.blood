@@ -1,0 +1,551 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_74".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_74_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalStructureBearTrap::BPDie" => {
+            let this = APrimalStructureBearTrap { b_is_dead: f.bool(["this.bIsDead"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), last_control_input_vector_x: f.f32(["this.LastControlInputVector.X"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n15_10 = AGameMode {}
+            a_primal_structure_bear_trap_bp_die(this, world, n15_10, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::GetLifetimeReplicatedProps" => {
+            let this = APrimalStructure { class: f.thing(["this.Class"]), b_replicate_hidden: f.bool(["this.bReplicateHidden"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = UBlueprintGeneratedClass {}
+            let prop_0 = UProperty {}
+            let prop_1 = UProperty {}
+            let prop_3 = UProperty {}
+            let prop_2 = UProperty {}
+            a_primal_structure_get_lifetime_replicated_props(this, arg1, n1_0, prop_0, prop_1, prop_3, prop_2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::OnRep_CurrentVariant" => {
+            let this = APrimalStructure { current_variant: f.number(["this.CurrentVariant"]).to_i32() }
+            a_primal_structure_on_rep_current_variant(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::GetStructureColorForID" => {
+            let this = APrimalStructure { primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), process_tree_tag: f.number(["this.ProcessTreeTag"]).to_u32() }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arr_297_u64: Vec<u64> = []
+            let arr_306_u64: Vec<u64> = []
+            let given = a_primal_structure_get_structure_color_for_id(this, arg1, arg3, arr_297_u64, arr_306_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::BPNetRefreshStructureColors_Implementation" => {
+            let this = APrimalStructure { b_take_ground_normal_directly: f.bool(["this.bTakeGroundNormalDirectly"]), b_final_placement_dont_adjust_for_max_range: f.bool(["this.bFinalPlacementDontAdjustForMaxRange"]), b_allow_structure_colors: f.bool(["this.bAllowStructureColors"]), b_debug: f.bool(["this.bDebug"]), b_use_fade_in_effect: f.bool(["this.bUseFadeInEffect"]), b_prevent_default_variant: f.bool(["this.bPreventDefaultVariant"]), b_is_s_plus_structure: f.bool(["this.bIsSPlusStructure"]), role: f.number(["this.Role"]).to_u8(), b_use_bp_refreshed_structure_colors: f.bool(["this.bUseBPRefreshedStructureColors"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            a_primal_structure_bp_net_refresh_structure_colors_implementation(mut this, arg1, mut f.heard)
+            f.put(["this.bUsingStructureColors"], if this.b_using_structure_colors { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructure::Internal_IsInSnapChain" => {
+            let this = APrimalStructure { tagged_index: f.number(["this.TaggedIndex"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_structure_internal_is_in_snap_chain(mut this, arg1, f.heard)
+            f.put(["this.TaggedIndex"], "${this.tagged_index}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::GetRootPlacedOnFloorStructure" => {
+            let this = APrimalStructure {  }
+            let arg1 = f.number(["arg0"])
+            a_primal_structure_get_root_placed_on_floor_structure(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::GetAllLinkedStructures" => {
+            let this = APrimalStructure { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), structures_placed_on_floor_count: f.number(["this.StructuresPlacedOnFloor#num"]).to_i32(), linked_structures_count: f.number(["this.LinkedStructures#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            a_primal_structure_get_all_linked_structures(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPGetAllLinkedStructures" => {
+            let this = APrimalStructure { internal_index: f.number(["this.InternalIndex"]).to_i32(), structures_placed_on_floor_count: f.number(["this.StructuresPlacedOnFloor#num"]).to_i32(), linked_structures_count: f.number(["this.LinkedStructures#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            a_primal_structure_bp_get_all_linked_structures(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::GetForceDemolishTime" => {
+            let this = APrimalStructure { last_in_ally_range_time: f.f64(["this.LastInAllyRangeTime"]), spawn_emitter_location_offset_x: f.f32(["this.SpawnEmitterLocationOffset.X"]), b_is_core_structure: f.bool(["this.bIsCoreStructure"]), b_only_foundation_if_snapped_to_foundation: f.bool(["this.bOnlyFoundationIfSnappedToFoundation"]), b_requires_grounded_placement: f.bool(["this.bRequiresGroundedPlacement"]), b_attach_to_static_mesh_socket: f.bool(["this.bAttachToStaticMeshSocket"]), linked_structures_count: f.number(["this.LinkedStructures#num"]).to_i32(), fast_decay_linked_structure_classes_count: f.number(["this.FastDecayLinkedStructureClasses#num"]).to_i32(), decay_destruction_period: f.f32(["this.DecayDestructionPeriod"]), decay_destruction_period_multiplier: f.f32(["this.DecayDestructionPeriodMultiplier"]), my_structure_settings_cdo: f.thing(["this.MyStructureSettingsCDO"]), spawn_emitter_rotation_offset_yaw: f.f32(["this.SpawnEmitterRotationOffset.Yaw"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n1_36 = UPrimalStructureSettings {}
+            let n14_0 = AShooterGameState {}
+            let cdo_u_object = APrimalStructure {}
+            let given = a_primal_structure_get_force_demolish_time(this, arg1, world, n1_36, n14_0, cdo_u_object, mut f.heard)
+            f.give(f.heard.f64(given))
+        }
+        "APrimalStructure::TryMultiUse" => {
+            let this = APrimalStructure { b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]), variants_count: f.number(["this.Variants#num"]).to_i32(), b_prevent_default_variant: f.bool(["this.bPreventDefaultVariant"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_is_preview_structure: f.bool(["this.bIsPreviewStructure"]), last_in_ally_range_time: f.f64(["this.LastInAllyRangeTime"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_demolished: f.bool(["this.bDemolished"]), consumes_primal_item_class: f.thing(["this.ConsumesPrimalItem.Class"]), b_demolish_just_destroy: f.bool(["this.bDemolishJustDestroy"]), b_requires_to_be_inside_zone_volume: f.bool(["this.bRequiresToBeInsideZoneVolume"]), b_allow_load_bearing: f.bool(["this.bAllowLoadBearing"]), b_is_environment_structure: f.bool(["this.bIsEnvironmentStructure"]), b_set_static_mobility: f.bool(["this.bSetStaticMobility"]), b_is_pv_e: f.bool(["this.bIsPvE"]), b_begin_play_ignore_apply_scale: f.bool(["this.bBeginPlayIgnoreApplyScale"]), b_use_bp_on_variant_switch: f.bool(["this.bUseBPOnVariantSwitch"]), repair_amount_remaining: f.f32(["this.RepairAmountRemaining"]), health: f.f32(["this.Health"]), max_health: f.f32(["this.MaxHealth"]), b_is_repairing: f.bool(["this.bIsRepairing"]), b_is_flippable: f.bool(["this.bIsFlippable"]), b_is_flipped: f.bool(["this.bIsFlipped"]), b_show_in_placeable_list: f.bool(["this.bShowInPlaceableList"]), b_initialized_materials: f.bool(["this.bInitializedMaterials"]), b_force_allow_wall_attachments: f.bool(["this.bForceAllowWallAttachments"]), b_use_bp_refreshed_structure_colors: f.bool(["this.bUseBPRefreshedStructureColors"]), b_is_bed: f.bool(["this.bIsBed"]), current_variant: f.number(["this.CurrentVariant"]).to_i32(), role: f.number(["this.Role"]).to_u8(), my_biome_zone_volume: f.thing(["this.MyBiomeZoneVolume"]), descriptive_name_count: f.number(["this.DescriptiveName#num"]).to_i32(), descriptive_name_data: f.thing(["this.DescriptiveName#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n23_24 = AShooterGameState {}
+            let arg1_obj = AShooterPlayerController { player_state: f.thing(["arg0*.PlayerState"]), targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32() }
+            let n2_57 = APlayerState {}
+            let n2_57_a_shooter_player_state = AShooterPlayerState {}
+            let n23_64 = AShooterGameMode {}
+            let arr_739_bool: Vec<bool> = []
+            let given = a_primal_structure_try_multi_use(mut this, arg1, arg2, world, n23_24, arg1_obj, n2_57, n2_57_a_shooter_player_state, n23_64, arr_739_bool, mut f.heard)
+            f.put(["this.CurrentVariant"], "${this.current_variant}")
+            f.put(["this.bIsFlippable"], if this.b_is_flippable { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::ClientMultiUse" => {
+            let this = APrimalStructure { variants_count: f.number(["this.Variants#num"]).to_i32(), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]), class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n2_1 = AShooterHUD {}
+            a_primal_structure_client_multi_use(this, arg1, arg2, n2_1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::Demolish" => {
+            let this = APrimalStructure { b_demolished: f.bool(["this.bDemolished"]), consumes_primal_item_class: f.thing(["this.ConsumesPrimalItem.Class"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_demolish_just_destroy: f.bool(["this.bDemolishJustDestroy"]), b_requires_to_be_inside_zone_volume: f.bool(["this.bRequiresToBeInsideZoneVolume"]), b_allow_load_bearing: f.bool(["this.bAllowLoadBearing"]), b_is_environment_structure: f.bool(["this.bIsEnvironmentStructure"]), b_set_static_mobility: f.bool(["this.bSetStaticMobility"]), b_is_pv_e: f.bool(["this.bIsPvE"]), b_begin_play_ignore_apply_scale: f.bool(["this.bBeginPlayIgnoreApplyScale"]), b_use_bp_on_variant_switch: f.bool(["this.bUseBPOnVariantSwitch"]), b_use_bp_on_demolish: f.bool(["this.bUseBPOnDemolish"]), b_is_dead: f.bool(["this.bIsDead"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), last_control_input_vector_x: f.f32(["this.LastControlInputVector.X"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = APlayerController { targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32() }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n17_19 = AGameMode {}
+            a_primal_structure_demolish(mut this, arg1, arg2, arg1_obj, world, n17_19, mut f.heard)
+            f.put(["this.bRequiresToBeInsideZoneVolume"], if this.b_requires_to_be_inside_zone_volume { "T" } else { "F" })
+            f.put(["this.bAllowLoadBearing"], if this.b_allow_load_bearing { "T" } else { "F" })
+            f.put(["this.bIsEnvironmentStructure"], if this.b_is_environment_structure { "T" } else { "F" })
+            f.put(["this.bDemolished"], if this.b_demolished { "T" } else { "F" })
+            f.put(["this.bSetStaticMobility"], if this.b_set_static_mobility { "T" } else { "F" })
+            f.put(["this.bIsPvE"], if this.b_is_pv_e { "T" } else { "F" })
+            f.put(["this.bBeginPlayIgnoreApplyScale"], if this.b_begin_play_ignore_apply_scale { "T" } else { "F" })
+            f.put(["this.bUseBPOnVariantSwitch"], if this.b_use_bp_on_variant_switch { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructure::CallDrawHUD" => {
+            let this = APrimalStructure {  }
+            let arg1 = f.thing(["arg0"])
+            a_primal_structure_call_draw_hud(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::CallDrawFloatingHUD" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_call_draw_floating_hud(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::DoAnyTribePermissionsRestrict" => {
+            let this = APrimalStructure { my_inventory_component: f.thing(["this.MyInventoryComponent"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = AShooterPlayerController { player_state: f.thing(["arg0*.PlayerState"]) }
+            let n2_1 = AShooterPlayerState {}
+            let given = a_primal_structure_do_any_tribe_permissions_restrict(this, arg1, arg1_obj, n2_1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::ChangeActorTeam" => {
+            let this = APrimalStructure { owner_name_data: f.number(["this.OwnerName#data"]), owner_name_count: f.number(["this.OwnerName#num"]).to_i32(), owner_name_room: f.number(["this.OwnerName#max"]).to_i32(), creation_time: f.f64(["this.CreationTime"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            a_primal_structure_change_actor_team(mut this, arg1, world, mut f.heard)
+            f.put(["this.TargetingTeam"], "${this.targeting_team}")
+            f.put(["this.OwnerName#data"], f.heard.thing(this.owner_name_data))
+            f.put(["this.OwnerName#num"], "${this.owner_name_count}")
+            f.put(["this.OwnerName#max"], "${this.owner_name_room}")
+            f.give("-")
+        }
+        "APrimalStructure::NetUpdateTeamAndOwnerName_Implementation" => {
+            let this = APrimalStructure { owner_name_data: f.number(["this.OwnerName#data"]), owner_name_count: f.number(["this.OwnerName#num"]).to_i32(), owner_name_room: f.number(["this.OwnerName#max"]).to_i32(), on_targeting_team_changed_invocation_list_count: f.number(["this.OnTargetingTeamChanged.InvocationList#num"]).to_i32(), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), class: f.thing(["this.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_primal_structure_net_update_team_and_owner_name_implementation(mut this, arg1, arg2, arg2_obj, mut f.heard)
+            f.put(["this.TargetingTeam"], "${this.targeting_team}")
+            f.put(["this.OwnerName#data"], f.heard.thing(this.owner_name_data))
+            f.put(["this.OwnerName#num"], "${this.owner_name_count}")
+            f.put(["this.OwnerName#max"], "${this.owner_name_room}")
+            f.give("-")
+        }
+        "APrimalStructure::SetBiomeZoneVolume" => {
+            let this = APrimalStructure { low_health_percentage: f.f32(["this.LowHealthPercentage"]) }
+            let arg1 = f.thing(["arg0"])
+            a_primal_structure_set_biome_zone_volume(mut this, arg1, f.heard)
+            f.put(["this.LowHealthPercentage"], f.heard.f32(this.low_health_percentage))
+            f.give("-")
+        }
+        "APrimalStructure::ClearBiomeZoneVolume" => {
+            let this = APrimalStructure { low_health_percentage: f.f32(["this.LowHealthPercentage"]) }
+            let arg1 = f.thing(["arg0"])
+            a_primal_structure_clear_biome_zone_volume(mut this, arg1, f.heard)
+            f.put(["this.LowHealthPercentage"], f.heard.f32(this.low_health_percentage))
+            f.give("-")
+        }
+        "APrimalStructure::GetDescriptiveName" => {
+            let this = APrimalStructure { my_biome_zone_volume: f.thing(["this.MyBiomeZoneVolume"]), descriptive_name_count: f.number(["this.DescriptiveName#num"]).to_i32(), descriptive_name_data: f.thing(["this.DescriptiveName#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_structure_get_descriptive_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::AllowSnapRotationForStructure" => {
+            let this = APrimalStructure { b_use_bp_allow_snap_rotation_for_structure: f.bool(["this.bUseBPAllowSnapRotationForStructure"]), b_allow_snap_rotation: f.bool(["this.bAllowSnapRotation"]), snap_points_count: f.number(["this.SnapPoints#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arr_361_u64: Vec<u64> = []
+            let given = a_primal_structure_allow_snap_rotation_for_structure(this, arg1, arg2, arr_361_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::PlacedStructure" => {
+            let this = APrimalStructure { role: f.number(["this.Role"]).to_u8(), b_allow_picking_up_structure_after_placement: f.bool(["this.bAllowPickingUpStructureAfterPlacement"]), pickup_allowed_before_network_time: f.f64(["this.PickupAllowedBeforeNetworkTime"]), net_dormancy: f.number(["this.NetDormancy"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
+            let n15_4 = AShooterGameMode {}
+            let n15_7 = AShooterGameState {}
+            a_primal_structure_placed_structure(mut this, arg1, world, n15_4, n15_7, mut f.heard)
+            f.put(["this.NetDormancy"], "${this.net_dormancy}")
+            f.put(["this.PickupAllowedBeforeNetworkTime"], f.heard.f64(this.pickup_allowed_before_network_time))
+            f.give("-")
+        }
+        "APrimalStructure::UpdatedHealth" => {
+            let this = APrimalStructure { role: f.number(["this.Role"]).to_u8(), last_replicated_health: f.f32(["this.LastReplicatedHealth"]), health: f.f32(["this.Health"]), replicated_health: f.f32(["this.ReplicatedHealth"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            a_primal_structure_updated_health(mut this, arg1, mut f.heard)
+            f.put(["this.ReplicatedHealth"], f.heard.f32(this.replicated_health))
+            f.put(["this.LastReplicatedHealth"], f.heard.f32(this.last_replicated_health))
+            f.give("-")
+        }
+        "APrimalStructure::SetupDynamicMeshMaterials" => {
+            let this = APrimalStructure {  }
+            let arg1 = f.thing(["arg0"])
+            a_primal_structure_setup_dynamic_mesh_materials(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::StartRepair" => {
+            let this = APrimalStructure { health: f.f32(["this.Health"]), max_health: f.f32(["this.MaxHealth"]), b_is_repairing: f.bool(["this.bIsRepairing"]), repair_amount_remaining: f.f32(["this.RepairAmountRemaining"]), b_is_flippable: f.bool(["this.bIsFlippable"]), b_is_flipped: f.bool(["this.bIsFlipped"]), b_show_in_placeable_list: f.bool(["this.bShowInPlaceableList"]), b_initialized_materials: f.bool(["this.bInitializedMaterials"]), b_force_allow_wall_attachments: f.bool(["this.bForceAllowWallAttachments"]), b_use_bp_refreshed_structure_colors: f.bool(["this.bUseBPRefreshedStructureColors"]), b_is_bed: f.bool(["this.bIsBed"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_primal_structure_start_repair(mut this, world, mut f.heard)
+            f.put(["this.bIsFlippable"], if this.b_is_flippable { "T" } else { "F" })
+            f.put(["this.bIsFlipped"], if this.b_is_flipped { "T" } else { "F" })
+            f.put(["this.bShowInPlaceableList"], if this.b_show_in_placeable_list { "T" } else { "F" })
+            f.put(["this.bIsRepairing"], if this.b_is_repairing { "T" } else { "F" })
+            f.put(["this.bInitializedMaterials"], if this.b_initialized_materials { "T" } else { "F" })
+            f.put(["this.bForceAllowWallAttachments"], if this.b_force_allow_wall_attachments { "T" } else { "F" })
+            f.put(["this.bUseBPRefreshedStructureColors"], if this.b_use_bp_refreshed_structure_colors { "T" } else { "F" })
+            f.put(["this.bIsBed"], if this.b_is_bed { "T" } else { "F" })
+            f.put(["this.RepairAmountRemaining"], f.heard.f32(this.repair_amount_remaining))
+            f.give("-")
+        }
+        "APrimalStructure::RepairCheckTimer" => {
+            let this = APrimalStructure { max_health: f.f32(["this.MaxHealth"]), health: f.f32(["this.Health"]), repair_percent_per_interval: f.f32(["this.RepairPercentPerInterval"]), repair_amount_remaining: f.f32(["this.RepairAmountRemaining"]), b_is_flippable: f.bool(["this.bIsFlippable"]), b_is_flipped: f.bool(["this.bIsFlipped"]), b_show_in_placeable_list: f.bool(["this.bShowInPlaceableList"]), b_initialized_materials: f.bool(["this.bInitializedMaterials"]), b_force_allow_wall_attachments: f.bool(["this.bForceAllowWallAttachments"]), b_use_bp_refreshed_structure_colors: f.bool(["this.bUseBPRefreshedStructureColors"]), b_is_bed: f.bool(["this.bIsBed"]), role: f.number(["this.Role"]).to_u8(), last_replicated_health: f.f32(["this.LastReplicatedHealth"]), replicated_health: f.f32(["this.ReplicatedHealth"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_primal_structure_repair_check_timer(mut this, world, mut f.heard)
+            f.put(["this.ReplicatedHealth"], f.heard.f32(this.replicated_health))
+            f.put(["this.Health"], f.heard.f32(this.health))
+            f.put(["this.LastReplicatedHealth"], f.heard.f32(this.last_replicated_health))
+            f.put(["this.bIsFlippable"], if this.b_is_flippable { "T" } else { "F" })
+            f.put(["this.bIsFlipped"], if this.b_is_flipped { "T" } else { "F" })
+            f.put(["this.bShowInPlaceableList"], if this.b_show_in_placeable_list { "T" } else { "F" })
+            f.put(["this.bIsRepairing"], if this.b_is_repairing { "T" } else { "F" })
+            f.put(["this.bInitializedMaterials"], if this.b_initialized_materials { "T" } else { "F" })
+            f.put(["this.bForceAllowWallAttachments"], if this.b_force_allow_wall_attachments { "T" } else { "F" })
+            f.put(["this.bUseBPRefreshedStructureColors"], if this.b_use_bp_refreshed_structure_colors { "T" } else { "F" })
+            f.put(["this.bIsBed"], if this.b_is_bed { "T" } else { "F" })
+            f.put(["this.RepairAmountRemaining"], f.heard.f32(this.repair_amount_remaining))
+            f.give("-")
+        }
+        "APrimalStructure::EndPlay" => {
+            let this = APrimalStructure { b_is_map_actor: f.bool(["this.bIsMapActor"]), stasis_set_index: f.number(["this.StasisSetIndex"]).to_u8(), b_replicates: f.bool(["this.bReplicates"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_only_damage_components: f.bool(["this.bOnlyDamageComponents"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), b_collide_when_placing: f.bool(["this.bCollideWhenPlacing"]), b_prevent_on_dedicated_server: f.bool(["this.bPreventOnDedicatedServer"]), b_net_multicasting: f.bool(["this.bNetMulticasting"]), b_net_connection_did_initial_sort: f.bool(["this.bNetConnectionDidInitialSort"]), b_dormant_net_multicast_force_full_replication: f.bool(["this.bDormantNetMulticastForceFullReplication"]), b_do_override_hidden_shadow: f.bool(["this.bDoOverrideHiddenShadow"]), b_override_hidden_shadow_value: f.bool(["this.bOverrideHiddenShadowValue"]), b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), b_loaded_from_save_game: f.bool(["this.bLoadedFromSaveGame"]), b_prevent_level_bounds_relevant: f.bool(["this.bPreventLevelBoundsRelevant"]), b_force_replicate_dormant_children_without_spatial_relevancy: f.bool(["this.bForceReplicateDormantChildrenWithoutSpatialRelevancy"]), b_find_camera_component_when_view_target: f.bool(["this.bFindCameraComponentWhenViewTarget"]), b_bp_pre_initialize_components: f.bool(["this.bBPPreInitializeComponents"]), b_bp_post_initialize_components: f.bool(["this.bBPPostInitializeComponents"]), b_force_network_spatialization: f.bool(["this.bForceNetworkSpatialization"]), b_stasis_component_radius_force_distance_check: f.bool(["this.bStasisComponentRadiusForceDistanceCheck"]), b_use_bp_inventory_item_used: f.bool(["this.bUseBPInventoryItemUsed"]), b_use_bp_inventory_item_dropped: f.bool(["this.bUseBPInventoryItemDropped"]), b_bp_inventory_item_used_handles_durability: f.bool(["this.bBPInventoryItemUsedHandlesDurability"]), b_use_bp_force_allows_inventory_use: f.bool(["this.bUseBPForceAllowsInventoryUse"]), b_always_create_physics_state: f.bool(["this.bAlwaysCreatePhysicsState"]), b_replicate_rotation_high_quality: f.bool(["this.bReplicateRotationHighQuality"]), b_replicate_velocity_high_quality: f.bool(["this.bReplicateVelocityHighQuality"]), b_only_replicate_on_net_forced_update: f.bool(["this.bOnlyReplicateOnNetForcedUpdate"]), b_actor_seamless_traveled: f.bool(["this.bActorSeamlessTraveled"]), b_ignores_origin_shifting: f.bool(["this.bIgnoresOriginShifting"]), b_replicate_hidden: f.bool(["this.bReplicateHidden"]), class: f.thing(["this.Class"]), on_end_play_invocation_list_count: f.number(["this.OnEndPlay.InvocationList#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let arr_180_u32: Vec<u32> = []
+            a_primal_structure_end_play(mut this, arg1, world, arr_180_u32, mut f.heard)
+            f.put(["this.StasisSetIndex"], "${this.stasis_set_index}")
+            f.put(["this.bAutoDestroyWhenFinished"], if this.b_auto_destroy_when_finished { "T" } else { "F" })
+            f.put(["this.bCanBeDamaged"], if this.b_can_be_damaged { "T" } else { "F" })
+            f.put(["this.bOnlyDamageComponents"], if this.b_only_damage_components { "T" } else { "F" })
+            f.put(["this.bPendingKillPending"], if this.b_pending_kill_pending { "T" } else { "F" })
+            f.put(["this.bCollideWhenPlacing"], if this.b_collide_when_placing { "T" } else { "F" })
+            f.put(["this.bPreventOnDedicatedServer"], if this.b_prevent_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.bNetMulticasting"], if this.b_net_multicasting { "T" } else { "F" })
+            f.put(["this.bNetConnectionDidInitialSort"], if this.b_net_connection_did_initial_sort { "T" } else { "F" })
+            f.put(["this.bDormantNetMulticastForceFullReplication"], if this.b_dormant_net_multicast_force_full_replication { "T" } else { "F" })
+            f.put(["this.bDoOverrideHiddenShadow"], if this.b_do_override_hidden_shadow { "T" } else { "F" })
+            f.put(["this.bOverrideHiddenShadowValue"], if this.b_override_hidden_shadow_value { "T" } else { "F" })
+            f.put(["this.bAllowReceiveTickEventOnDedicatedServer"], if this.b_allow_receive_tick_event_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.bLoadedFromSaveGame"], if this.b_loaded_from_save_game { "T" } else { "F" })
+            f.put(["this.bPreventLevelBoundsRelevant"], if this.b_prevent_level_bounds_relevant { "T" } else { "F" })
+            f.put(["this.bForceReplicateDormantChildrenWithoutSpatialRelevancy"], if this.b_force_replicate_dormant_children_without_spatial_relevancy { "T" } else { "F" })
+            f.put(["this.bFindCameraComponentWhenViewTarget"], if this.b_find_camera_component_when_view_target { "T" } else { "F" })
+            f.put(["this.bBPPreInitializeComponents"], if this.b_bp_pre_initialize_components { "T" } else { "F" })
+            f.put(["this.bBPPostInitializeComponents"], if this.b_bp_post_initialize_components { "T" } else { "F" })
+            f.put(["this.bForceNetworkSpatialization"], if this.b_force_network_spatialization { "T" } else { "F" })
+            f.put(["this.bStasisComponentRadiusForceDistanceCheck"], if this.b_stasis_component_radius_force_distance_check { "T" } else { "F" })
+            f.put(["this.bUseBPInventoryItemUsed"], if this.b_use_bp_inventory_item_used { "T" } else { "F" })
+            f.put(["this.bUseBPInventoryItemDropped"], if this.b_use_bp_inventory_item_dropped { "T" } else { "F" })
+            f.put(["this.bBPInventoryItemUsedHandlesDurability"], if this.b_bp_inventory_item_used_handles_durability { "T" } else { "F" })
+            f.put(["this.bUseBPForceAllowsInventoryUse"], if this.b_use_bp_force_allows_inventory_use { "T" } else { "F" })
+            f.put(["this.bAlwaysCreatePhysicsState"], if this.b_always_create_physics_state { "T" } else { "F" })
+            f.put(["this.bReplicateRotationHighQuality"], if this.b_replicate_rotation_high_quality { "T" } else { "F" })
+            f.put(["this.bReplicateVelocityHighQuality"], if this.b_replicate_velocity_high_quality { "T" } else { "F" })
+            f.put(["this.bOnlyReplicateOnNetForcedUpdate"], if this.b_only_replicate_on_net_forced_update { "T" } else { "F" })
+            f.put(["this.bActorInitialized"], if this.b_actor_initialized { "T" } else { "F" })
+            f.put(["this.bActorSeamlessTraveled"], if this.b_actor_seamless_traveled { "T" } else { "F" })
+            f.put(["this.bIgnoresOriginShifting"], if this.b_ignores_origin_shifting { "T" } else { "F" })
+            f.put(["this.bReplicateHidden"], if this.b_replicate_hidden { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructure::Unstasis" => {
+            let this = APrimalStructure {  }
+            let arg1 = f.number(["arg0"])
+            a_primal_structure_unstasis(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::GetPrimaryHitComponent" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_get_primary_hit_component(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalStructure::GetNearbyStructuresOfClass" => {
+            let this = APrimalStructure { internal_specialized_primitive_octree_3: f.thing(["this.InternalSpecializedPrimitiveOctree.3"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let xmm3 = f.number(["xmm4"])
+            let n1_0 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n14_13 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_16 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_19 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_22 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_25 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_28 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_31 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_34 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n23_47 = UPrimitiveComponent {}
+            a_primal_structure_get_nearby_structures_of_class(this, xmm3, n1_0, n14_13, n14_16, n14_19, n14_22, n14_25, n14_28, n14_31, n14_34, n23_47, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::ForceReplicateLinkedStructures" => {
+            let this = APrimalStructure { role: f.number(["this.Role"]).to_u8(), structure_id: f.number(["this.StructureID"]).to_u32(), linked_structures_id_count: f.number(["this.LinkedStructuresID#num"]).to_i32(), linked_structures_id_room: f.number(["this.LinkedStructuresID#max"]).to_i32(), linked_structures_id_data: f.number(["this.LinkedStructuresID#data"]) }
+            a_primal_structure_force_replicate_linked_structures(mut this, mut f.heard)
+            f.put(["this.LinkedStructuresID#data"], f.heard.thing(this.linked_structures_id_data))
+            f.put(["this.LinkedStructuresID#num"], "${this.linked_structures_id_count}")
+            f.put(["this.LinkedStructuresID#max"], "${this.linked_structures_id_room}")
+            f.put(["this.StructureID"], "${this.structure_id}")
+            f.give("-")
+        }
+        "APrimalStructure::AllowColoringBy" => {
+            let this = APrimalStructure { b_allow_structure_colors: f.bool(["this.bAllowStructureColors"]), overlay_tooltip_padding_y: f.f32(["this.OverlayTooltipPadding.Y"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), placement_encroachment_box_extent_y: f.f32(["this.PlacementEncroachmentBoxExtent.Y"]), painting_component: f.thing(["this.PaintingComponent"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let arg1_obj = APlayerController { targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32() }
+            let arg2_obj = UPrimalItem { item_color_id_0: f.number(["arg1*.ItemColorID.0"]).to_i16(), weapon_template_class: f.thing(["arg1*.WeaponTemplate.Class"]), use_decrease_durability: f.f32(["arg1*.UseDecreaseDurability"]) }
+            let given = a_primal_structure_allow_coloring_by(this, arg1, arg2, world, arg1_obj, arg2_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::ServerRequestUseItemWithActor" => {
+            let this = APrimalStructure { b_allow_structure_colors: f.bool(["this.bAllowStructureColors"]), overlay_tooltip_padding_y: f.f32(["this.OverlayTooltipPadding.Y"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), placement_encroachment_box_extent_y: f.f32(["this.PlacementEncroachmentBoxExtent.Y"]), painting_component: f.thing(["this.PaintingComponent"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let arg1_obj = APlayerController { targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32() }
+            let arg2_obj = UPrimalItem { item_color_id_0: f.number(["arg1*.ItemColorID.0"]).to_i16(), weapon_template_class: f.thing(["arg1*.WeaponTemplate.Class"]), use_decrease_durability: f.f32(["arg1*.UseDecreaseDurability"]) }
+            a_primal_structure_server_request_use_item_with_actor(this, arg1, arg2, world, arg1_obj, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::ApplyColorToRegions" => {
+            let this = APrimalStructure { allow_structure_color_sets_0: f.number(["this.AllowStructureColorSets.0"]).to_u8(), structure_colors_0: f.number(["this.StructureColors.0"]).to_i16(), structure_colors_1: f.number(["this.StructureColors.1"]).to_i16(), allow_structure_color_sets_1: f.number(["this.AllowStructureColorSets.1"]).to_u8(), structure_colors_2: f.number(["this.StructureColors.2"]).to_i16(), allow_structure_color_sets_2: f.number(["this.AllowStructureColorSets.2"]).to_u8(), structure_colors_3: f.number(["this.StructureColors.3"]).to_i16(), allow_structure_color_sets_3: f.number(["this.AllowStructureColorSets.3"]).to_u8(), structure_colors_4: f.number(["this.StructureColors.4"]).to_i16(), allow_structure_color_sets_4: f.number(["this.AllowStructureColorSets.4"]).to_u8(), structure_colors_5: f.number(["this.StructureColors.5"]).to_i16(), allow_structure_color_sets_5: f.number(["this.AllowStructureColorSets.5"]).to_u8(), b_take_ground_normal_directly: f.bool(["this.bTakeGroundNormalDirectly"]), b_final_placement_dont_adjust_for_max_range: f.bool(["this.bFinalPlacementDontAdjustForMaxRange"]), b_allow_structure_colors: f.bool(["this.bAllowStructureColors"]), b_debug: f.bool(["this.bDebug"]), b_use_fade_in_effect: f.bool(["this.bUseFadeInEffect"]), b_prevent_default_variant: f.bool(["this.bPreventDefaultVariant"]), b_is_s_plus_structure: f.bool(["this.bIsSPlusStructure"]), last_colorization_time: f.f64(["this.LastColorizationTime"]), b_use_bp_refreshed_structure_colors: f.bool(["this.bUseBPRefreshedStructureColors"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2_obj = Bool { value: f.bool(["arg1*"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            a_primal_structure_apply_color_to_regions(mut this, arg1, arg2_obj, world, mut f.heard)
+            f.put(["this.bTakeGroundNormalDirectly"], if this.b_take_ground_normal_directly { "T" } else { "F" })
+            f.put(["this.bFinalPlacementDontAdjustForMaxRange"], if this.b_final_placement_dont_adjust_for_max_range { "T" } else { "F" })
+            f.put(["this.bAllowStructureColors"], if this.b_allow_structure_colors { "T" } else { "F" })
+            f.put(["this.bDebug"], if this.b_debug { "T" } else { "F" })
+            f.put(["this.bUseFadeInEffect"], if this.b_use_fade_in_effect { "T" } else { "F" })
+            f.put(["this.bUsingStructureColors"], if this.b_using_structure_colors { "T" } else { "F" })
+            f.put(["this.bPreventDefaultVariant"], if this.b_prevent_default_variant { "T" } else { "F" })
+            f.put(["this.bIsSPlusStructure"], if this.b_is_s_plus_structure { "T" } else { "F" })
+            f.put(["this.StructureColors.0"], "${this.structure_colors_0}")
+            f.put(["this.StructureColors.1"], "${this.structure_colors_1}")
+            f.put(["this.StructureColors.2"], "${this.structure_colors_2}")
+            f.put(["this.StructureColors.3"], "${this.structure_colors_3}")
+            f.put(["this.StructureColors.4"], "${this.structure_colors_4}")
+            f.put(["this.StructureColors.5"], "${this.structure_colors_5}")
+            f.put(["this.LastColorizationTime"], f.heard.f64(this.last_colorization_time))
+            f.give("-")
+        }
+        "APrimalStructure::IsNetRelevantFor" => {
+            let this = APrimalStructure { b_always_relevant: f.bool(["this.bAlwaysRelevant"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = APlayerController { b_acknowledged_client_received_actor: f.bool(["arg0*.bAcknowledgedClientReceivedActor"]) }
+            let given = a_primal_structure_is_net_relevant_for(this, arg1, arg2, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::FadeInEffectTick" => {
+            let this = APrimalStructure { creation_time: f.f64(["this.CreationTime"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), timer_manager: f.thing(["world.TimerManager"]) }
+            a_primal_structure_fade_in_effect_tick(this, world, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::ProcessEditText" => {
+            let this = APrimalStructure { targeting_team: f.number(["this.TargetingTeam"]).to_i32(), root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = AShooterPlayerController { targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32(), pawn: f.thing(["arg0*.Pawn"]) }
+            let n2_2 = APawn {}
+            let n14_3 = USceneComponent {}
+            let n1_27 = USceneComponent {}
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n18_53 = AShooterGameMode {}
+            a_primal_structure_process_edit_text(this, arg1, arg2, arg1_obj, n2_2, n14_3, n1_27, arg2_obj, world, n18_53, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::AddAggroOnBump" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_add_aggro_on_bump(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalStructure::GetNumStructuresInRange" => {
+            let this = APrimalStructure { b_structure_use_alt_collision_channel: f.bool(["this.bStructureUseAltCollisionChannel"]) }
+            let arg1 = f.number(["arg0"])
+            let xmm0 = f.number(["xmm0"])
+            let world = UWorld { physics_scene: f.thing(["world.PhysicsScene"]) }
+            let given = a_primal_structure_get_num_structures_in_range(this, arg1, xmm0, world, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::GetStructuresInRange" => {
+            let this = APrimalStructure { attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]), physics_scene: f.thing(["this.PhysicsScene"]) }
+            let arg1 = f.number(["arg1"])
+            let arg3 = f.number(["arg3"])
+            let xmm0 = f.number(["xmm1"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg5 = f.number(["arg5"])
+            let n1_4 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let arg1_obj = FVector {}
+            let n16_17 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n16_20 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n16_23 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n16_26 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n16_29 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n16_32 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n16_35 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n16_38 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n25_51 = UPrimitiveComponent {}
+            a_primal_structure_get_structures_in_range(this, arg1, arg3, xmm0, xmm2, arg5, n1_4, arg1_obj, n16_17, n16_20, n16_23, n16_26, n16_29, n16_32, n16_35, n16_38, n25_51, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::GetNumStructuresInRangeAccurateStructureTypeFlag" => {
+            let this = APrimalStructure { attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg6 = (if f.bool(["arg5"]) { 1u64 } else { 0u64 })
+            let n2_3 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let arg2_obj = FVector { z: f.f32(["arg1.Z"]), y: f.f32(["arg1.Y"]), x: f.f32(["arg1.X"]) }
+            let arg4 = f.number(["arg3"])
+            let n14_16 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_19 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_22 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_25 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_28 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_31 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_34 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_37 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n23_50 = UPrimitiveComponent {}
+            let given = a_primal_structure_get_num_structures_in_range_accurate_structure_type_flag(this, arg1, arg6, n2_3, arg2_obj, arg4, n14_16, n14_19, n14_22, n14_25, n14_28, n14_31, n14_34, n14_37, n23_50, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::GetNumStructuresInRangeStructureTypeFlag" => {
+            let this = APrimalStructure { attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]), physics_scene: f.thing(["this.PhysicsScene"]) }
+            let arg1 = f.number(["arg1"])
+            let xmm0 = f.number(["xmm1"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg3"])).to_u64()
+            let arg5 = f.number(["arg5"])
+            let arg4 = f.number(["arg4"])
+            let n1_4 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let arg1_obj = FVector {}
+            let n14_17 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_20 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_23 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_26 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_29 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_32 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_35 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_38 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n23_51 = UPrimitiveComponent {}
+            let arg7 = f.number(["arg7"])
+            let given = a_primal_structure_get_num_structures_in_range_structure_type_flag(this, arg1, xmm0, xmm3, arg5, arg4, n1_4, arg1_obj, n14_17, n14_20, n14_23, n14_26, n14_29, n14_32, n14_35, n14_38, n23_51, arg7, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::SetVariant" => {
+            let this = APrimalStructure { role: f.number(["this.Role"]).to_u8(), variants_count: f.number(["this.Variants#num"]).to_i32(), b_prevent_default_variant: f.bool(["this.bPreventDefaultVariant"]), current_variant: f.number(["this.CurrentVariant"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arr_475_bool: Vec<bool> = []
+            let given = a_primal_structure_set_variant(mut this, arg1, arg2, arr_475_bool, mut f.heard)
+            f.put(["this.CurrentVariant"], "${this.current_variant}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::RefreshVariantSettings" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_refresh_variant_settings(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::GetDefaultVariant" => {
+            let this = APrimalStructure { my_static_mesh_object: f.number(["this.MyStaticMesh.Object"]) }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_structure_get_default_variant(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::IsPointObstructedByWorldGeometry" => {
+            let this = APrimalStructure { game_state: f.thing(["this.GameState"]), painting_component: f.number(["this.PaintingComponent"]) }
+            let arg1 = f.number(["arg1"])
+            let arg2 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg3 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            let arg4 = f.number(["arg4"])
+            let given = a_primal_structure_is_point_obstructed_by_world_geometry(this, arg1, arg2, arg3, arg4, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::CanBePainted" => {
+            let this = APrimalStructure { painting_component: f.thing(["this.PaintingComponent"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let given = a_primal_structure_can_be_painted(this, world, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::GetPaintingTexture" => {
+            let this = APrimalStructure { painting_component: f.thing(["this.PaintingComponent"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let given = a_primal_structure_get_painting_texture(this, world, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalStructure::GetLinkedDoor" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_get_linked_door(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalStructure::CanBeBaseForCharacter" => {
+            let this = APrimalStructure {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = APrimalCharacter { b_verify_basing_for_saddle_structures: f.bool(["arg0*.bVerifyBasingForSaddleStructures"]) }
+            let given = a_primal_structure_can_be_base_for_character(this, arg1, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::GetObjectW" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_get_object_w(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalStructure::PreventPlacingOnFloorClass" => {
+            let this = APrimalStructure { allow_placing_on_floor_classes_count: f.number(["this.AllowPlacingOnFloorClasses#num"]).to_i32() }
+            let given = a_primal_structure_prevent_placing_on_floor_class(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::AllowPlacingOnSaddleParentClass" => {
+            let this = APrimalStructure { latched_dinos_data: f.number(["this.LatchedDinos#data"]), allow_saddle_dino_classes_count: f.number(["this.AllowSaddleDinoClasses#num"]).to_i32(), prevent_saddle_dino_classes_count: f.number(["this.PreventSaddleDinoClasses#num"]).to_i32(), custom_tag: f.number(["this.CustomTag"]), primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), my_biome_zone_volume: f.thing(["this.MyBiomeZoneVolume"]), descriptive_name_count: f.number(["this.DescriptiveName#num"]).to_i32(), descriptive_name_data: f.thing(["this.DescriptiveName#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = f.thing(["arg2"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_5 = AShooterGameMode {}
+            let arg4 = f.thing(["arg3"])
+            let given = a_primal_structure_allow_placing_on_saddle_parent_class(this, arg1, arg2, arg3, world, n14_5, arg4, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

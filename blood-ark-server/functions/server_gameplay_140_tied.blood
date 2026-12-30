@@ -1,0 +1,318 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_140".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_140_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UShooterGameViewportClient::NotifyPlayerRemoved" => {
+            let this = UShooterGameViewportClient { world: f.thing(["this.World"]), view_port_widgets_count: f.number(["this.ViewPortWidgets#num"]).to_i32(), b_disable_split_screen_override: f.bool(["this.bDisableSplitScreenOverride"]), viewport: f.thing(["this.Viewport"]), is_forground: f.bool(["this.IsForground"]), active_splitscreen_type: f.number(["this.ActiveSplitscreenType"]).to_u8(), max_splitscreen_players: f.number(["this.MaxSplitscreenPlayers"]).to_i32(), high_res_screenshot_dialog_object: f.number(["this.HighResScreenshotDialog.Object"]), last_time_local_player_removed: f.f64(["this.LastTimeLocalPlayerRemoved"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let n1_0 = UWorld {}
+            let e_275_4294967295 = FWorldContext {}
+            let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let e_98_4294967295 = FWorldContext {}
+            let n230_69 = SharedPointerInternals_FReferenceControllerState {}
+            let n13_76803800 = FSlateApplication {}
+            let u_game_maps_settings = UClass {}
+            let arr_235_u64: Vec<u64> = []
+            let arr_374_u64: Vec<u64> = []
+            let arr_5690_u64: Vec<u64> = []
+            let arr_15379_u64: Vec<u64> = []
+            let arr_28172_u64: Vec<u64> = []
+            u_shooter_game_viewport_client_notify_player_removed(this, arg1, arg2, n1_0, e_275_4294967295, engine, e_98_4294967295, n230_69, n13_76803800, u_game_maps_settings, arr_235_u64, arr_374_u64, arr_5690_u64, arr_15379_u64, arr_28172_u64, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::RemoveAllExistingWidgets" => {
+            let this = UShooterGameViewportClient { viewport_content_stack_room: f.number(["this.ViewportContentStack#max"]).to_i32(), viewport_content_stack_data: f.number(["this.ViewportContentStack#data"]) }
+            u_shooter_game_viewport_client_remove_all_existing_widgets(mut this, mut f.heard)
+            f.put(["this.LoadingScreenWidget.Object"], f.heard.thing(this.loading_screen_widget_object))
+            f.put(["this.ViewportContentStack#data"], f.heard.thing(this.viewport_content_stack_data))
+            f.put(["this.ViewportContentStack#num"], "${this.viewport_content_stack_count}")
+            f.put(["this.ViewportContentStack#max"], "${this.viewport_content_stack_room}")
+            f.give("-")
+        }
+        "UShooterGameViewportClient::ShowDialog" => {
+            let this = UShooterGameViewportClient {  }
+            let arg1 = f.number(["arg0"])
+            u_shooter_game_viewport_client_show_dialog(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::HideDialog" => {
+            let this = UShooterGameViewportClient { active_splitscreen_type: f.number(["this.ActiveSplitscreenType"]).to_u8(), max_splitscreen_players: f.number(["this.MaxSplitscreenPlayers"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let ui_scene = UUI_Notification {}
+            let n16_2 = UWidgetBlueprintGeneratedClass {}
+            let arg1_obj = ULocalPlayer { player_controller: f.thing(["arg0*.PlayerController"]) }
+            let n16_5 = UUMGSequencePlayer {}
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]), world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let n17_76803800 = FSlateApplication {}
+            let n40_19 = SharedPointerInternals_FReferenceControllerState {}
+            let n38_18 = UShooterGameViewportClient {}
+            let u_game_maps_settings = UClass {}
+            let arr_4082_u64: Vec<u64> = []
+            let arr_4216_u64: Vec<u64> = []
+            u_shooter_game_viewport_client_hide_dialog(this, arg1, ui_scene, n16_2, arg1_obj, n16_5, engine, n17_76803800, n40_19, n38_18, u_game_maps_settings, arr_4082_u64, arr_4216_u64, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::Shutdown" => {
+            let this = UShooterGameViewportClient { viewport_content_stack_room: f.number(["this.ViewportContentStack#max"]).to_i32(), viewport_content_stack_data: f.number(["this.ViewportContentStack#data"]) }
+            u_shooter_game_viewport_client_shutdown(mut this, mut f.heard)
+            f.put(["this.LoadingScreenWidget.Object"], f.heard.thing(this.loading_screen_widget_object))
+            f.put(["this.ViewportContentStack#data"], f.heard.thing(this.viewport_content_stack_data))
+            f.put(["this.ViewportContentStack#num"], "${this.viewport_content_stack_count}")
+            f.put(["this.ViewportContentStack#max"], "${this.viewport_content_stack_room}")
+            f.give("-")
+        }
+        "UShooterGameViewportClient::ShowLoadingScreen" => {
+            let this = UShooterGameViewportClient {  }
+            u_shooter_game_viewport_client_show_loading_screen(this, f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::GetFirstLocalPlayer" => {
+            let this = UShooterGameViewportClient {  }
+            let given = u_shooter_game_viewport_client_get_first_local_player(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UShooterGameViewportClient::GetGameViewportSize" => {
+            let this = UShooterGameViewportClient { viewport: f.thing(["this.Viewport"]), class: f.number(["this.Class"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), debug_properties_count: f.number(["this.DebugProperties#num"]).to_i32(), debug_properties_room: f.number(["this.DebugProperties#max"]).to_i32() }
+            let n1_0 = FViewport {}
+            let lvar_2_0 = FLockFreeVoidPointerListBase_FLink {}
+            let lvar_4_0 = FLockFreeVoidPointerListBase_FLink {}
+            let lvar_6_0 = FLockFreeVoidPointerListBase_FLink {}
+            let lvar_0_0 = FLockFreeVoidPointerListBase_FLink {}
+            u_shooter_game_viewport_client_get_game_viewport_size(this, n1_0, lvar_2_0, lvar_4_0, lvar_6_0, lvar_0_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::CenterMouse" => {
+            let this = UShooterGameViewportClient { viewport: f.thing(["this.Viewport"]), class: f.number(["this.Class"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), debug_properties_count: f.number(["this.DebugProperties#num"]).to_i32(), debug_properties_room: f.number(["this.DebugProperties#max"]).to_i32() }
+            let n1_0 = FViewport {}
+            let lvar_2_0 = FLockFreeVoidPointerListBase_FLink {}
+            let lvar_4_0 = FLockFreeVoidPointerListBase_FLink {}
+            let lvar_6_0 = FLockFreeVoidPointerListBase_FLink {}
+            let lvar_0_0 = FLockFreeVoidPointerListBase_FLink {}
+            u_shooter_game_viewport_client_center_mouse(this, n1_0, lvar_2_0, lvar_4_0, lvar_6_0, lvar_0_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::GetOpenedScenes" => {
+            let this = UShooterGameViewportClient {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_shooter_game_viewport_client_get_opened_scenes(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UShooterGameViewportClient::ValidateInput" => {
+            let this = UShooterGameViewportClient { viewport: f.thing(["this.Viewport"]), is_forground: f.bool(["this.IsForground"]), active_splitscreen_type: f.number(["this.ActiveSplitscreenType"]).to_u8(), max_splitscreen_players: f.number(["this.MaxSplitscreenPlayers"]).to_i32() }
+            let n14_0 = SharedPointerInternals_FReferenceControllerState {}
+            let n13_76803800 = FSlateApplication {}
+            let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let u_game_maps_settings = UClass {}
+            let arr_579_u64: Vec<u64> = []
+            let arr_716_u64: Vec<u64> = []
+            u_shooter_game_viewport_client_validate_input(mut this, n14_0, n13_76803800, engine, u_game_maps_settings, arr_579_u64, arr_716_u64, mut f.heard)
+            f.put(["this.IsForground"], if this.is_forground { "T" } else { "F" })
+            f.give("-")
+        }
+        "UShooterGameViewportClient::PreWorldTick" => {
+            let this = UShooterGameViewportClient {  }
+            u_shooter_game_viewport_client_pre_world_tick(this, f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::Tick" => {
+            let this = UShooterGameViewportClient { viewport: f.thing(["this.Viewport"]), is_forground: f.bool(["this.IsForground"]), active_splitscreen_type: f.number(["this.ActiveSplitscreenType"]).to_u8(), max_splitscreen_players: f.number(["this.MaxSplitscreenPlayers"]).to_i32() }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n14_0 = SharedPointerInternals_FReferenceControllerState {}
+            let n13_76803800 = FSlateApplication {}
+            let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let u_game_maps_settings = UClass {}
+            let arr_584_u64: Vec<u64> = []
+            let arr_721_u64: Vec<u64> = []
+            u_shooter_game_viewport_client_tick(mut this, xmm1, n14_0, n13_76803800, engine, u_game_maps_settings, arr_584_u64, arr_721_u64, mut f.heard)
+            f.put(["this.IsForground"], if this.is_forground { "T" } else { "F" })
+            f.give("-")
+        }
+        "UShooterGameViewportClient::WritePNTScreenshot" => {
+            let this = UShooterGameViewportClient { requested_pnt_screenshot_count: f.number(["this.RequestedPNTScreenshot#num"]).to_i32(), requested_pnt_screenshot_data: f.thing(["this.RequestedPNTScreenshot#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = FString { count: f.number(["arg1#num"]).to_i32(), data: f.thing(["arg1#data"]) }
+            let given = u_shooter_game_viewport_client_write_pnt_screenshot(mut this, arg1, arg2, arg2_obj, mut f.heard)
+            f.put(["this.RequestedPNTScreenshot#data"], f.heard.thing(this.requested_pnt_screenshot_data))
+            f.put(["this.RequestedPNTScreenshot#num"], "${this.requested_pnt_screenshot_count}")
+            f.put(["this.RequestedPNTScreenshot#max"], "${this.requested_pnt_screenshot_room}")
+            f.give("${given}")
+        }
+        "UShooterGameViewportClient::NotifyInventoryFolderAdded" => {
+            let this = UShooterGameViewportClient {  }
+            let arg2_obj = FString { data: f.thing(["arg1#data"]) }
+            u_shooter_game_viewport_client_notify_inventory_folder_added(this, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::NotifyInventoryPrimalItemStatus" => {
+            let this = UShooterGameViewportClient {  }
+            u_shooter_game_viewport_client_notify_inventory_primal_item_status(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::NotifyInventoryPrimalItemAdded" => {
+            let this = UShooterGameViewportClient {  }
+            u_shooter_game_viewport_client_notify_inventory_primal_item_added(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::NotifyInventoryPrimalArkItemAdded" => {
+            let this = UShooterGameViewportClient {  }
+            u_shooter_game_viewport_client_notify_inventory_primal_ark_item_added(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::NotifyInventoryPrimalItemSwapped" => {
+            let this = UShooterGameViewportClient {  }
+            u_shooter_game_viewport_client_notify_inventory_primal_item_swapped(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::NotifyInventoryPrimalItemRemoved" => {
+            let this = UShooterGameViewportClient {  }
+            u_shooter_game_viewport_client_notify_inventory_primal_item_removed(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::GetUISceneFromClass" => {
+            let this = UShooterGameViewportClient {  }
+            let given = u_shooter_game_viewport_client_get_ui_scene_from_class(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UShooterGameViewportClient::GetUIScenesFromClass" => {
+            let this = UShooterGameViewportClient {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_shooter_game_viewport_client_get_ui_scenes_from_class(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UShooterGameViewportClient::IsAnyUIConsumingInput" => {
+            let this = UShooterGameViewportClient {  }
+            let given = u_shooter_game_viewport_client_is_any_ui_consuming_input(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UShooterGameViewportClient::RefreshTopUI" => {
+            let this = UShooterGameViewportClient {  }
+            u_shooter_game_viewport_client_refresh_top_ui(this, f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::GetNumScenes" => {
+            let this = UShooterGameViewportClient {  }
+            let given = u_shooter_game_viewport_client_get_num_scenes(this, f.heard)
+            f.give("${given}")
+        }
+        "UShooterGameViewportClient::GetTopUI" => {
+            let this = UShooterGameViewportClient {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_shooter_game_viewport_client_get_top_ui(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UShooterGameViewportClient::InputAxis" => {
+            let this = UShooterGameViewportClient {  }
+            let arg2 = f.number(["arg1"])
+            let arg7 = (if f.bool(["arg6"]) { 1u64 } else { 0u64 })
+            let arg3_obj = FKey { key_details_shared_reference_count_reference_controller: f.thing(["arg2.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let n3_2 = SharedPointerInternals_FReferenceControllerState {}
+            let given = u_shooter_game_viewport_client_input_axis(this, arg2, arg7, arg3_obj, n3_2, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UShooterGameViewportClient::RecreateHUDs" => {
+            let this = UShooterGameViewportClient { active_splitscreen_type: f.number(["this.ActiveSplitscreenType"]).to_u8(), max_splitscreen_players: f.number(["this.MaxSplitscreenPlayers"]).to_i32() }
+            let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let u_game_maps_settings = UClass {}
+            let arr_188_u64: Vec<u64> = []
+            let arr_327_u64: Vec<u64> = []
+            u_shooter_game_viewport_client_recreate_hu_ds(this, engine, u_game_maps_settings, arr_188_u64, arr_327_u64, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::RescaleOpenScenes" => {
+            let this = UShooterGameViewportClient {  }
+            u_shooter_game_viewport_client_rescale_open_scenes(this, f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::OnLocalPlayerAddedOrRemoved" => {
+            let this = UShooterGameViewportClient { world: f.thing(["this.World"]), debug_properties_count: f.number(["this.DebugProperties#num"]).to_i32(), debug_properties_room: f.number(["this.DebugProperties#max"]).to_i32(), b_disable_split_screen_override: f.bool(["this.bDisableSplitScreenOverride"]), active_splitscreen_type: f.number(["this.ActiveSplitscreenType"]).to_u8(), viewport: f.thing(["this.Viewport"]), is_forground: f.bool(["this.IsForground"]), max_splitscreen_players: f.number(["this.MaxSplitscreenPlayers"]).to_i32(), high_res_screenshot_dialog_object: f.number(["this.HighResScreenshotDialog.Object"]), last_time_local_player_removed: f.f64(["this.LastTimeLocalPlayerRemoved"]) }
+            let n1_0 = UWorld {}
+            let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let e_101_4294967295 = FWorldContext {}
+            let e_77_4294967295 = FWorldContext {}
+            let n71_49 = SharedPointerInternals_FReferenceControllerState {}
+            let n13_76803800 = FSlateApplication {}
+            let u_game_maps_settings = UClass {}
+            let arr_585_u64: Vec<u64> = []
+            let arr_724_u64: Vec<u64> = []
+            let arr_6056_u64: Vec<u64> = []
+            let arr_15762_u64: Vec<u64> = []
+            let arr_31479_u64: Vec<u64> = []
+            u_shooter_game_viewport_client_on_local_player_added_or_removed(mut this, n1_0, engine, e_101_4294967295, e_77_4294967295, n71_49, n13_76803800, u_game_maps_settings, arr_585_u64, arr_724_u64, arr_6056_u64, arr_15762_u64, arr_31479_u64, mut f.heard)
+            f.put(["this.ActiveSplitscreenType"], "${this.active_splitscreen_type}")
+            f.put(["this.IsForground"], if this.is_forground { "T" } else { "F" })
+            f.give("-")
+        }
+        "UShooterGameViewportClient::ReAdjustUI" => {
+            let this = UShooterGameViewportClient { debug_properties_count: f.number(["this.DebugProperties#num"]).to_i32(), b_disable_split_screen_override: f.bool(["this.bDisableSplitScreenOverride"]), world: f.thing(["this.World"]), viewport: f.thing(["this.Viewport"]), is_forground: f.bool(["this.IsForground"]), active_splitscreen_type: f.number(["this.ActiveSplitscreenType"]).to_u8(), max_splitscreen_players: f.number(["this.MaxSplitscreenPlayers"]).to_i32(), high_res_screenshot_dialog_object: f.number(["this.HighResScreenshotDialog.Object"]), last_time_local_player_removed: f.f64(["this.LastTimeLocalPlayerRemoved"]) }
+            let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let e_100_4294967295 = FWorldContext {}
+            let n70_48 = SharedPointerInternals_FReferenceControllerState {}
+            let n13_76803800 = FSlateApplication {}
+            let u_game_maps_settings = UClass {}
+            let n1_0 = UWorld {}
+            let arr_210_u64: Vec<u64> = []
+            let arr_349_u64: Vec<u64> = []
+            let arr_5665_u64: Vec<u64> = []
+            let arr_15382_u64: Vec<u64> = []
+            let arr_31094_u64: Vec<u64> = []
+            u_shooter_game_viewport_client_re_adjust_ui(mut this, engine, e_100_4294967295, n70_48, n13_76803800, u_game_maps_settings, n1_0, arr_210_u64, arr_349_u64, arr_5665_u64, arr_15382_u64, arr_31094_u64, mut f.heard)
+            f.put(["this.ActiveSplitscreenType"], "${this.active_splitscreen_type}")
+            f.put(["this.IsForground"], if this.is_forground { "T" } else { "F" })
+            f.give("-")
+        }
+        "UShooterGameViewportClient::OnUnregisterSplitscreenLocalPlayerComplete" => {
+            let this = UShooterGameViewportClient {  }
+            u_shooter_game_viewport_client_on_unregister_splitscreen_local_player_complete(this, f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::RemoveLocalPlayer" => {
+            let this = UShooterGameViewportClient { world: f.thing(["this.World"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = UWorld {}
+            let given = u_shooter_game_viewport_client_remove_local_player(mut this, arg1, n1_0, mut f.heard)
+            f.put(["this.LastTimeLocalPlayerRemoved"], f.heard.f64(this.last_time_local_player_removed))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UShooterGameViewportClient::OnRegisterSplitscreenLocalPlayerComplete" => {
+            let this = UShooterGameViewportClient { active_splitscreen_type: f.number(["this.ActiveSplitscreenType"]).to_u8(), max_splitscreen_players: f.number(["this.MaxSplitscreenPlayers"]).to_i32() }
+            let arg2 = f.number(["arg1"])
+            let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let u_game_maps_settings = UClass {}
+            let arr_241_u64: Vec<u64> = []
+            let arr_381_u64: Vec<u64> = []
+            u_shooter_game_viewport_client_on_register_splitscreen_local_player_complete(this, arg2, engine, u_game_maps_settings, arr_241_u64, arr_381_u64, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::OnSplitscreenPlayerJoinFailure" => {
+            let this = UShooterGameViewportClient { active_splitscreen_type: f.number(["this.ActiveSplitscreenType"]).to_u8(), max_splitscreen_players: f.number(["this.MaxSplitscreenPlayers"]).to_i32(), world: f.thing(["this.World"]) }
+            let arg1 = f.thing(["arg0"])
+            let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let u_game_maps_settings = UClass {}
+            let n1_25 = UWorld {}
+            let n36_27 = TAutoWeakObjectPtr_APlayerController {}
+            let arr_226_u64: Vec<u64> = []
+            let arr_366_u64: Vec<u64> = []
+            u_shooter_game_viewport_client_on_splitscreen_player_join_failure(this, arg1, engine, u_game_maps_settings, n1_25, n36_27, arr_226_u64, arr_366_u64, mut f.heard)
+            f.give("-")
+        }
+        "UShooterGameViewportClient::CreateLocalPlayer" => {
+            let this = UShooterGameViewportClient { game_instance: f.thing(["this.GameInstance"]) }
+            let arg1 = f.number(["arg0"])
+            u_shooter_game_viewport_client_create_local_player(mut this, arg1, mut f.heard)
+            f.put(["this.bSpawningNewPlayer"], if this.b_spawning_new_player { "T" } else { "F" })
+            f.give("-")
+        }
+        "UShooterGameViewportClient::ResetSpawnFlag" => {
+            let this = UShooterGameViewportClient {  }
+            u_shooter_game_viewport_client_reset_spawn_flag(mut this, f.heard)
+            f.put(["this.bSpawningNewPlayer"], if this.b_spawning_new_player { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

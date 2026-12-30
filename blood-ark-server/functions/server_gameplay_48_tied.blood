@@ -1,0 +1,681 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_48".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_48_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPrimalInventoryComponent::GetLifetimeReplicatedProps" => {
+            let this = UPrimalInventoryComponent {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let prop_0 = UProperty {}
+            u_primal_inventory_component_get_lifetime_replicated_props(this, arg1, arg2, prop_0, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::AllowOwnerStasis" => {
+            let this = UPrimalInventoryComponent { crafting_items_count: f.number(["this.CraftingItems#num"]).to_i32() }
+            let given = u_primal_inventory_component_allow_owner_stasis(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::IsLocal" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let n1_0 = AActor {}
+            let n1_0_a_shooter_character = AShooterCharacter {}
+            let n13_2 = AController {}
+            let given = u_primal_inventory_component_is_local(this, n1_0, n1_0_a_shooter_character, n13_2, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::IsLocalToPlayer" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = AActor {}
+            let n1_0_a_shooter_character = AShooterCharacter {}
+            let given = u_primal_inventory_component_is_local_to_player(this, arg1, n1_0, n1_0_a_shooter_character, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::Unstasised" => {
+            let this = UPrimalInventoryComponent { b_check_for_auto_craft_blueprints: f.bool(["this.bCheckForAutoCraftBlueprints"]), cached_owner: f.thing(["this.CachedOwner"]), b_crafting_enabled: f.bool(["this.bCraftingEnabled"]) }
+            let n1_29 = AActor {}
+            u_primal_inventory_component_unstasised(this, n1_29, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::CheckForAutoCraftBlueprints" => {
+            let this = UPrimalInventoryComponent { b_check_for_auto_craft_blueprints: f.bool(["this.bCheckForAutoCraftBlueprints"]), cached_owner: f.thing(["this.CachedOwner"]), b_crafting_enabled: f.bool(["this.bCraftingEnabled"]) }
+            let n1_29 = AActor {}
+            u_primal_inventory_component_check_for_auto_craft_blueprints(this, n1_29, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::SetCraftingEnabled" => {
+            let this = UPrimalInventoryComponent { b_crafting_enabled: f.bool(["this.bCraftingEnabled"]), cached_owner: f.thing(["this.CachedOwner"]), b_hide_saddle_from_inventory_display: f.bool(["this.bHideSaddleFromInventoryDisplay"]), b_set_crafting_enabled_check_for_auto_craft_blueprints: f.bool(["this.bSetCraftingEnabledCheckForAutoCraftBlueprints"]), b_replicate_component: f.bool(["this.bReplicateComponent"]), b_only_one_craft_queue_item: f.bool(["this.bOnlyOneCraftQueueItem"]), b_remote_inventory_only_allow_tribe: f.bool(["this.bRemoteInventoryOnlyAllowTribe"]), b_override_crafting_min_durability_requirement: f.bool(["this.bOverrideCraftingMinDurabilityRequirement"]), b_remote_inventory_allow_remove_items: f.bool(["this.bRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_add_items: f.bool(["this.bRemoteInventoryAllowAddItems"]), b_allow_remote_inventory: f.bool(["this.bAllowRemoteInventory"]), b_use_cheat_inventory: f.bool(["this.bUseCheatInventory"]), b_allow_adding_to_ark_tribute: f.bool(["this.bAllowAddingToArkTribute"]), b_remote_inventory_only_allow_self: f.bool(["this.bRemoteInventoryOnlyAllowSelf"]), b_max_inventory_weight_use_character_status: f.bool(["this.bMaxInventoryWeightUseCharacterStatus"]), b_prevent_drop_inventory_deposit: f.bool(["this.bPreventDropInventoryDeposit"]), b_show_item_default_folders: f.bool(["this.bShowItemDefaultFolders"]), b_disable_drop_all_items: f.bool(["this.bDisableDropAllItems"]), b_ignore_max_inventory_items: f.bool(["this.bIgnoreMaxInventoryItems"]), b_use_craft_queue: f.bool(["this.bUseCraftQueue"]), item_craft_queue_entries_count: f.number(["this.ItemCraftQueueEntries#num"]).to_i32(), item_craft_queue_entries_room: f.number(["this.ItemCraftQueueEntries#max"]).to_i32(), item_craft_queue_entries_data: f.number(["this.ItemCraftQueueEntries#data"]), b_prevent_sending_data: f.bool(["this.bPreventSendingData"]), b_supress_inventory_item_networking: f.bool(["this.bSupressInventoryItemNetworking"]), b_force_inventory_blueprints: f.bool(["this.bForceInventoryBlueprints"]), b_force_inventory_non_removable: f.bool(["this.bForceInventoryNonRemovable"]), b_hide_default_inventory_items_from_display: f.bool(["this.bHideDefaultInventoryItemsFromDisplay"]), b_data_list_pad_max_inventory_items: f.bool(["this.bDataListPadMaxInventoryItems"]), b_add_max_inventory_items_to_default_items: f.bool(["this.bAddMaxInventoryItemsToDefaultItems"]), b_check_for_auto_craft_blueprints: f.bool(["this.bCheckForAutoCraftBlueprints"]), b_is_tribute_inventory: f.bool(["this.bIsTributeInventory"]), b_equipment_must_require_explicit_owner_class: f.bool(["this.bEquipmentMustRequireExplicitOwnerClass"]), primary_component_tick_b_tick_enabled: f.bool(["this.PrimaryComponentTick.bTickEnabled"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_18 = AActor {}
+            let n1_18_a_player_controller = APlayerController {}
+            let n1_18_a_shooter_character = AShooterCharacter {}
+            let n13_102 = AController {}
+            let n13_97 = AActor {}
+            let n13_97_a_player_controller = APlayerController {}
+            u_primal_inventory_component_set_crafting_enabled(mut this, arg1, n1_18, n1_18_a_player_controller, n1_18_a_shooter_character, n13_102, n13_97, n13_97_a_player_controller, mut f.heard)
+            f.put(["this.ItemCraftQueueEntries#data"], f.heard.thing(this.item_craft_queue_entries_data))
+            f.put(["this.ItemCraftQueueEntries#num"], "${this.item_craft_queue_entries_count}")
+            f.put(["this.ItemCraftQueueEntries#max"], "${this.item_craft_queue_entries_room}")
+            f.put(["this.bHideSaddleFromInventoryDisplay"], if this.b_hide_saddle_from_inventory_display { "T" } else { "F" })
+            f.put(["this.bCraftingEnabled"], if this.b_crafting_enabled { "T" } else { "F" })
+            f.put(["this.bRepairingEnabled"], if this.b_repairing_enabled { "T" } else { "F" })
+            f.put(["this.bReplicateComponent"], if this.b_replicate_component { "T" } else { "F" })
+            f.put(["this.bOnlyOneCraftQueueItem"], if this.b_only_one_craft_queue_item { "T" } else { "F" })
+            f.put(["this.bRemoteInventoryOnlyAllowTribe"], if this.b_remote_inventory_only_allow_tribe { "T" } else { "F" })
+            f.put(["this.bOverrideCraftingMinDurabilityRequirement"], if this.b_override_crafting_min_durability_requirement { "T" } else { "F" })
+            f.put(["this.bRemoteInventoryAllowRemoveItems"], if this.b_remote_inventory_allow_remove_items { "T" } else { "F" })
+            f.put(["this.bRemoteInventoryAllowAddItems"], if this.b_remote_inventory_allow_add_items { "T" } else { "F" })
+            f.put(["this.bAllowRemoteInventory"], if this.b_allow_remote_inventory { "T" } else { "F" })
+            f.put(["this.bUseCheatInventory"], if this.b_use_cheat_inventory { "T" } else { "F" })
+            f.put(["this.bAllowAddingToArkTribute"], if this.b_allow_adding_to_ark_tribute { "T" } else { "F" })
+            f.put(["this.bRemoteInventoryOnlyAllowSelf"], if this.b_remote_inventory_only_allow_self { "T" } else { "F" })
+            f.put(["this.bMaxInventoryWeightUseCharacterStatus"], if this.b_max_inventory_weight_use_character_status { "T" } else { "F" })
+            f.put(["this.bPreventDropInventoryDeposit"], if this.b_prevent_drop_inventory_deposit { "T" } else { "F" })
+            f.put(["this.bShowItemDefaultFolders"], if this.b_show_item_default_folders { "T" } else { "F" })
+            f.put(["this.bDisableDropAllItems"], if this.b_disable_drop_all_items { "T" } else { "F" })
+            f.put(["this.bIgnoreMaxInventoryItems"], if this.b_ignore_max_inventory_items { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::GetInventoryWeight" => {
+            let this = UPrimalInventoryComponent {  }
+            let given = u_primal_inventory_component_get_inventory_weight(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalInventoryComponent::ServerSplitItemStack_Implementation" => {
+            let this = UPrimalInventoryComponent {  }
+            u_primal_inventory_component_server_split_item_stack_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::ServerMergeItemStack_Implementation" => {
+            let this = UPrimalInventoryComponent {  }
+            u_primal_inventory_component_server_merge_item_stack_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::GrindItem" => {
+            let this = UPrimalInventoryComponent { b_use_bp_can_grind_items: f.bool(["this.bUseBPCanGrindItems"]) }
+            let arg3 = f.thing(["arg2"])
+            u_primal_inventory_component_grind_item(this, arg3, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::OnGrindItem" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let n1_0 = AActor {}
+            u_primal_inventory_component_on_grind_item(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::ServerForceMergeItemStack_Implementation" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]), last_inventory_refresh_time: f.f64(["this.LastInventoryRefreshTime"]), last_refresh_check_item_time: f.f64(["this.LastRefreshCheckItemTime"]), b_is_secondary_inventory: f.bool(["this.bIsSecondaryInventory"]), b_remote_only_allow_blueprints_or_item_classes: f.bool(["this.bRemoteOnlyAllowBlueprintsOrItemClasses"]), b_prevent_sending_data: f.bool(["this.bPreventSendingData"]), b_prevent_inventory_view_trace: f.bool(["this.bPreventInventoryViewTrace"]), b_spawn_actor_on_top_of_structure: f.bool(["this.bSpawnActorOnTopOfStructure"]), b_drop_physical_inventory_deposit: f.bool(["this.bDropPhysicalInventoryDeposit"]), b_use_extended_character_crafting_functionality: f.bool(["this.bUseExtendedCharacterCraftingFunctionality"]), b_force_generate_item_sets: f.bool(["this.bForceGenerateItemSets"]), b_bp_handle_access_inventory: f.bool(["this.bBPHandleAccessInventory"]), b_gives_achievement_items: f.bool(["this.bGivesAchievementItems"]), b_bp_allow_use_in_inventory: f.bool(["this.bBPAllowUseInInventory"]), b_bp_remote_inventory_allow_remove_items: f.bool(["this.bBPRemoteInventoryAllowRemoveItems"]), b_use_bp_remote_inventory_get_max_visible_slots: f.bool(["this.bUseBPRemoteInventoryGetMaxVisibleSlots"]), b_use_bp_get_extra_item_display: f.bool(["this.bUseBPGetExtraItemDisplay"]), b_bp_notify_item_added: f.bool(["this.bBPNotifyItemAdded"]), b_bp_notify_item_removed: f.bool(["this.bBPNotifyItemRemoved"]), b_bp_notify_item_quantity_updated: f.bool(["this.bBPNotifyItemQuantityUpdated"]), b_bp_override_item_minimum_use_interval: f.bool(["this.bBPOverrideItemMinimumUseInterval"]), b_bp_force_custom_remote_inventory_allow_add_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowAddItems"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_force_inventory_notify_crafting_finished: f.bool(["this.bForceInventoryNotifyCraftingFinished"]), b_allow_world_settings_inventory_component_appends: f.bool(["this.bAllowWorldSettingsInventoryComponentAppends"]), b_prevent_crafting_resource_consumption: f.bool(["this.bPreventCraftingResourceConsumption"]), b_override_inventory_deposit_class_dont_force_drop: f.bool(["this.bOverrideInventoryDepositClassDontForceDrop"]), b_use_bp_is_crafting_allowed: f.bool(["this.bUseBPIsCraftingAllowed"]), b_use_bp_remote_inventory_allow_crafting: f.bool(["this.bUseBPRemoteInventoryAllowCrafting"]), b_notify_added_on_client_receive: f.bool(["this.bNotifyAddedOnClientReceive"]), b_is_taxidermy_base: f.bool(["this.bIsTaxidermyBase"]), b_defer_check_for_auto_craft_blueprints_on_inventory_change: f.bool(["this.bDeferCheckForAutoCraftBlueprintsOnInventoryChange"]), b_show_quick_slot_panel: f.bool(["this.bShowQuickSlotPanel"]), b_last_prevent_use_item_spoiling_time_multipliers: f.bool(["this.bLastPreventUseItemSpoilingTimeMultipliers"]), b_use_bp_inventory_refresh: f.bool(["this.bUseBPInventoryRefresh"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = AActor {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_0_a_primal_structure_item_container = APrimalStructureItemContainer {}
+            u_primal_inventory_component_server_force_merge_item_stack_implementation(mut this, arg1, arg2, n1_0, world, n1_0_a_primal_structure_item_container, mut f.heard)
+            f.put(["this.bIsSecondaryInventory"], if this.b_is_secondary_inventory { "T" } else { "F" })
+            f.put(["this.bRemoteOnlyAllowBlueprintsOrItemClasses"], if this.b_remote_only_allow_blueprints_or_item_classes { "T" } else { "F" })
+            f.put(["this.bPreventSendingData"], if this.b_prevent_sending_data { "T" } else { "F" })
+            f.put(["this.bSupressInventoryItemNetworking"], if this.b_supress_inventory_item_networking { "T" } else { "F" })
+            f.put(["this.bPreventInventoryViewTrace"], if this.b_prevent_inventory_view_trace { "T" } else { "F" })
+            f.put(["this.bSpawnActorOnTopOfStructure"], if this.b_spawn_actor_on_top_of_structure { "T" } else { "F" })
+            f.put(["this.bDropPhysicalInventoryDeposit"], if this.b_drop_physical_inventory_deposit { "T" } else { "F" })
+            f.put(["this.bUseExtendedCharacterCraftingFunctionality"], if this.b_use_extended_character_crafting_functionality { "T" } else { "F" })
+            f.put(["this.bForceGenerateItemSets"], if this.b_force_generate_item_sets { "T" } else { "F" })
+            f.put(["this.bBPHandleAccessInventory"], if this.b_bp_handle_access_inventory { "T" } else { "F" })
+            f.put(["this.bGivesAchievementItems"], if this.b_gives_achievement_items { "T" } else { "F" })
+            f.put(["this.bBPAllowUseInInventory"], if this.b_bp_allow_use_in_inventory { "T" } else { "F" })
+            f.put(["this.bBPRemoteInventoryAllowRemoveItems"], if this.b_bp_remote_inventory_allow_remove_items { "T" } else { "F" })
+            f.put(["this.bUseBPRemoteInventoryGetMaxVisibleSlots"], if this.b_use_bp_remote_inventory_get_max_visible_slots { "T" } else { "F" })
+            f.put(["this.bUseBPGetExtraItemDisplay"], if this.b_use_bp_get_extra_item_display { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemAdded"], if this.b_bp_notify_item_added { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemRemoved"], if this.b_bp_notify_item_removed { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemQuantityUpdated"], if this.b_bp_notify_item_quantity_updated { "T" } else { "F" })
+            f.put(["this.bBPOverrideItemMinimumUseInterval"], if this.b_bp_override_item_minimum_use_interval { "T" } else { "F" })
+            f.put(["this.bBPForceCustomRemoteInventoryAllowAddItems"], if this.b_bp_force_custom_remote_inventory_allow_add_items { "T" } else { "F" })
+            f.put(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"], if this.b_bp_force_custom_remote_inventory_allow_remove_items { "T" } else { "F" })
+            f.put(["this.bForceInventoryNotifyCraftingFinished"], if this.b_force_inventory_notify_crafting_finished { "T" } else { "F" })
+            f.put(["this.bAllowWorldSettingsInventoryComponentAppends"], if this.b_allow_world_settings_inventory_component_appends { "T" } else { "F" })
+            f.put(["this.bPreventCraftingResourceConsumption"], if this.b_prevent_crafting_resource_consumption { "T" } else { "F" })
+            f.put(["this.bOverrideInventoryDepositClassDontForceDrop"], if this.b_override_inventory_deposit_class_dont_force_drop { "T" } else { "F" })
+            f.put(["this.bUseBPIsCraftingAllowed"], if this.b_use_bp_is_crafting_allowed { "T" } else { "F" })
+            f.put(["this.bUseBPRemoteInventoryAllowCrafting"], if this.b_use_bp_remote_inventory_allow_crafting { "T" } else { "F" })
+            f.put(["this.bNotifyAddedOnClientReceive"], if this.b_notify_added_on_client_receive { "T" } else { "F" })
+            f.put(["this.bIsTaxidermyBase"], if this.b_is_taxidermy_base { "T" } else { "F" })
+            f.put(["this.bDeferCheckForAutoCraftBlueprintsOnInventoryChange"], if this.b_defer_check_for_auto_craft_blueprints_on_inventory_change { "T" } else { "F" })
+            f.put(["this.bShowQuickSlotPanel"], if this.b_show_quick_slot_panel { "T" } else { "F" })
+            f.put(["this.LastInventoryRefreshTime"], f.heard.f64(this.last_inventory_refresh_time))
+            f.put(["this.LastRefreshCheckItemTime"], f.heard.f64(this.last_refresh_check_item_time))
+            f.put(["this.bLastPreventUseItemSpoilingTimeMultipliers"], if this.b_last_prevent_use_item_spoiling_time_multipliers { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::RemoteDeleteCustomFolder" => {
+            let this = UPrimalInventoryComponent {  }
+            u_primal_inventory_component_remote_delete_custom_folder(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::RemoteAddItemToCustomFolder" => {
+            let this = UPrimalInventoryComponent {  }
+            u_primal_inventory_component_remote_add_item_to_custom_folder(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::RemoteDeleteItemFromCustomFolder" => {
+            let this = UPrimalInventoryComponent {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            let arg4 = f.number(["arg3"])
+            u_primal_inventory_component_remote_delete_item_from_custom_folder(this, arg1, arg2, arg2_obj, arg4, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::FindInventoryStackableItemCompareQuantity" => {
+            let this = UPrimalInventoryComponent {  }
+            let given = u_primal_inventory_component_find_inventory_stackable_item_compare_quantity(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalInventoryComponent::GetCharacterStatusComponent" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let n1_0 = APrimalCharacter {}
+            let given = u_primal_inventory_component_get_character_status_component(this, n1_0, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalInventoryComponent::ClientMultiUse" => {
+            let this = UPrimalInventoryComponent { b_use_bp_can_grind_items: f.bool(["this.bUseBPCanGrindItems"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["this.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n2_53 = AShooterHUD {}
+            u_primal_inventory_component_client_multi_use(this, arg1, arg2, world, n2_53, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::TryMultiUse" => {
+            let this = UPrimalInventoryComponent {  }
+            let arg1 = f.thing(["arg0"])
+            let given = u_primal_inventory_component_try_multi_use(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::GetGrinderSettings_Implementation" => {
+            let this = UPrimalInventoryComponent {  }
+            u_primal_inventory_component_get_grinder_settings_implementation(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::ActivePlayerInventoryTick" => {
+            let this = UPrimalInventoryComponent { last_inventory_refresh_time: f.f64(["this.LastInventoryRefreshTime"]), active_inventory_refresh_interval: f.f32(["this.ActiveInventoryRefreshInterval"]), cached_owner: f.thing(["this.CachedOwner"]), last_refresh_check_item_time: f.f64(["this.LastRefreshCheckItemTime"]), b_is_secondary_inventory: f.bool(["this.bIsSecondaryInventory"]), b_remote_only_allow_blueprints_or_item_classes: f.bool(["this.bRemoteOnlyAllowBlueprintsOrItemClasses"]), b_prevent_sending_data: f.bool(["this.bPreventSendingData"]), b_prevent_inventory_view_trace: f.bool(["this.bPreventInventoryViewTrace"]), b_spawn_actor_on_top_of_structure: f.bool(["this.bSpawnActorOnTopOfStructure"]), b_drop_physical_inventory_deposit: f.bool(["this.bDropPhysicalInventoryDeposit"]), b_use_extended_character_crafting_functionality: f.bool(["this.bUseExtendedCharacterCraftingFunctionality"]), b_force_generate_item_sets: f.bool(["this.bForceGenerateItemSets"]), b_bp_handle_access_inventory: f.bool(["this.bBPHandleAccessInventory"]), b_gives_achievement_items: f.bool(["this.bGivesAchievementItems"]), b_bp_allow_use_in_inventory: f.bool(["this.bBPAllowUseInInventory"]), b_bp_remote_inventory_allow_remove_items: f.bool(["this.bBPRemoteInventoryAllowRemoveItems"]), b_use_bp_remote_inventory_get_max_visible_slots: f.bool(["this.bUseBPRemoteInventoryGetMaxVisibleSlots"]), b_use_bp_get_extra_item_display: f.bool(["this.bUseBPGetExtraItemDisplay"]), b_bp_notify_item_added: f.bool(["this.bBPNotifyItemAdded"]), b_bp_notify_item_removed: f.bool(["this.bBPNotifyItemRemoved"]), b_bp_notify_item_quantity_updated: f.bool(["this.bBPNotifyItemQuantityUpdated"]), b_bp_override_item_minimum_use_interval: f.bool(["this.bBPOverrideItemMinimumUseInterval"]), b_bp_force_custom_remote_inventory_allow_add_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowAddItems"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_force_inventory_notify_crafting_finished: f.bool(["this.bForceInventoryNotifyCraftingFinished"]), b_allow_world_settings_inventory_component_appends: f.bool(["this.bAllowWorldSettingsInventoryComponentAppends"]), b_prevent_crafting_resource_consumption: f.bool(["this.bPreventCraftingResourceConsumption"]), b_override_inventory_deposit_class_dont_force_drop: f.bool(["this.bOverrideInventoryDepositClassDontForceDrop"]), b_use_bp_is_crafting_allowed: f.bool(["this.bUseBPIsCraftingAllowed"]), b_use_bp_remote_inventory_allow_crafting: f.bool(["this.bUseBPRemoteInventoryAllowCrafting"]), b_notify_added_on_client_receive: f.bool(["this.bNotifyAddedOnClientReceive"]), b_is_taxidermy_base: f.bool(["this.bIsTaxidermyBase"]), b_defer_check_for_auto_craft_blueprints_on_inventory_change: f.bool(["this.bDeferCheckForAutoCraftBlueprintsOnInventoryChange"]), b_show_quick_slot_panel: f.bool(["this.bShowQuickSlotPanel"]), b_last_prevent_use_item_spoiling_time_multipliers: f.bool(["this.bLastPreventUseItemSpoilingTimeMultipliers"]), b_use_bp_inventory_refresh: f.bool(["this.bUseBPInventoryRefresh"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_3 = AActor {}
+            let n1_3_a_primal_structure_item_container = APrimalStructureItemContainer {}
+            u_primal_inventory_component_active_player_inventory_tick(mut this, world, n1_3, n1_3_a_primal_structure_item_container, mut f.heard)
+            f.put(["this.bIsSecondaryInventory"], if this.b_is_secondary_inventory { "T" } else { "F" })
+            f.put(["this.bRemoteOnlyAllowBlueprintsOrItemClasses"], if this.b_remote_only_allow_blueprints_or_item_classes { "T" } else { "F" })
+            f.put(["this.bPreventSendingData"], if this.b_prevent_sending_data { "T" } else { "F" })
+            f.put(["this.bSupressInventoryItemNetworking"], if this.b_supress_inventory_item_networking { "T" } else { "F" })
+            f.put(["this.bPreventInventoryViewTrace"], if this.b_prevent_inventory_view_trace { "T" } else { "F" })
+            f.put(["this.bSpawnActorOnTopOfStructure"], if this.b_spawn_actor_on_top_of_structure { "T" } else { "F" })
+            f.put(["this.bDropPhysicalInventoryDeposit"], if this.b_drop_physical_inventory_deposit { "T" } else { "F" })
+            f.put(["this.bUseExtendedCharacterCraftingFunctionality"], if this.b_use_extended_character_crafting_functionality { "T" } else { "F" })
+            f.put(["this.bForceGenerateItemSets"], if this.b_force_generate_item_sets { "T" } else { "F" })
+            f.put(["this.bBPHandleAccessInventory"], if this.b_bp_handle_access_inventory { "T" } else { "F" })
+            f.put(["this.bGivesAchievementItems"], if this.b_gives_achievement_items { "T" } else { "F" })
+            f.put(["this.bBPAllowUseInInventory"], if this.b_bp_allow_use_in_inventory { "T" } else { "F" })
+            f.put(["this.bBPRemoteInventoryAllowRemoveItems"], if this.b_bp_remote_inventory_allow_remove_items { "T" } else { "F" })
+            f.put(["this.bUseBPRemoteInventoryGetMaxVisibleSlots"], if this.b_use_bp_remote_inventory_get_max_visible_slots { "T" } else { "F" })
+            f.put(["this.bUseBPGetExtraItemDisplay"], if this.b_use_bp_get_extra_item_display { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemAdded"], if this.b_bp_notify_item_added { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemRemoved"], if this.b_bp_notify_item_removed { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemQuantityUpdated"], if this.b_bp_notify_item_quantity_updated { "T" } else { "F" })
+            f.put(["this.bBPOverrideItemMinimumUseInterval"], if this.b_bp_override_item_minimum_use_interval { "T" } else { "F" })
+            f.put(["this.bBPForceCustomRemoteInventoryAllowAddItems"], if this.b_bp_force_custom_remote_inventory_allow_add_items { "T" } else { "F" })
+            f.put(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"], if this.b_bp_force_custom_remote_inventory_allow_remove_items { "T" } else { "F" })
+            f.put(["this.bForceInventoryNotifyCraftingFinished"], if this.b_force_inventory_notify_crafting_finished { "T" } else { "F" })
+            f.put(["this.bAllowWorldSettingsInventoryComponentAppends"], if this.b_allow_world_settings_inventory_component_appends { "T" } else { "F" })
+            f.put(["this.bPreventCraftingResourceConsumption"], if this.b_prevent_crafting_resource_consumption { "T" } else { "F" })
+            f.put(["this.bOverrideInventoryDepositClassDontForceDrop"], if this.b_override_inventory_deposit_class_dont_force_drop { "T" } else { "F" })
+            f.put(["this.bUseBPIsCraftingAllowed"], if this.b_use_bp_is_crafting_allowed { "T" } else { "F" })
+            f.put(["this.bUseBPRemoteInventoryAllowCrafting"], if this.b_use_bp_remote_inventory_allow_crafting { "T" } else { "F" })
+            f.put(["this.bNotifyAddedOnClientReceive"], if this.b_notify_added_on_client_receive { "T" } else { "F" })
+            f.put(["this.bIsTaxidermyBase"], if this.b_is_taxidermy_base { "T" } else { "F" })
+            f.put(["this.bDeferCheckForAutoCraftBlueprintsOnInventoryChange"], if this.b_defer_check_for_auto_craft_blueprints_on_inventory_change { "T" } else { "F" })
+            f.put(["this.bShowQuickSlotPanel"], if this.b_show_quick_slot_panel { "T" } else { "F" })
+            f.put(["this.LastInventoryRefreshTime"], f.heard.f64(this.last_inventory_refresh_time))
+            f.put(["this.LastRefreshCheckItemTime"], f.heard.f64(this.last_refresh_check_item_time))
+            f.put(["this.bLastPreventUseItemSpoilingTimeMultipliers"], if this.b_last_prevent_use_item_spoiling_time_multipliers { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::InventoryRefresh" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]), last_inventory_refresh_time: f.f64(["this.LastInventoryRefreshTime"]), last_refresh_check_item_time: f.f64(["this.LastRefreshCheckItemTime"]), b_is_secondary_inventory: f.bool(["this.bIsSecondaryInventory"]), b_remote_only_allow_blueprints_or_item_classes: f.bool(["this.bRemoteOnlyAllowBlueprintsOrItemClasses"]), b_prevent_sending_data: f.bool(["this.bPreventSendingData"]), b_prevent_inventory_view_trace: f.bool(["this.bPreventInventoryViewTrace"]), b_spawn_actor_on_top_of_structure: f.bool(["this.bSpawnActorOnTopOfStructure"]), b_drop_physical_inventory_deposit: f.bool(["this.bDropPhysicalInventoryDeposit"]), b_use_extended_character_crafting_functionality: f.bool(["this.bUseExtendedCharacterCraftingFunctionality"]), b_force_generate_item_sets: f.bool(["this.bForceGenerateItemSets"]), b_bp_handle_access_inventory: f.bool(["this.bBPHandleAccessInventory"]), b_gives_achievement_items: f.bool(["this.bGivesAchievementItems"]), b_bp_allow_use_in_inventory: f.bool(["this.bBPAllowUseInInventory"]), b_bp_remote_inventory_allow_remove_items: f.bool(["this.bBPRemoteInventoryAllowRemoveItems"]), b_use_bp_remote_inventory_get_max_visible_slots: f.bool(["this.bUseBPRemoteInventoryGetMaxVisibleSlots"]), b_use_bp_get_extra_item_display: f.bool(["this.bUseBPGetExtraItemDisplay"]), b_bp_notify_item_added: f.bool(["this.bBPNotifyItemAdded"]), b_bp_notify_item_removed: f.bool(["this.bBPNotifyItemRemoved"]), b_bp_notify_item_quantity_updated: f.bool(["this.bBPNotifyItemQuantityUpdated"]), b_bp_override_item_minimum_use_interval: f.bool(["this.bBPOverrideItemMinimumUseInterval"]), b_bp_force_custom_remote_inventory_allow_add_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowAddItems"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_force_inventory_notify_crafting_finished: f.bool(["this.bForceInventoryNotifyCraftingFinished"]), b_allow_world_settings_inventory_component_appends: f.bool(["this.bAllowWorldSettingsInventoryComponentAppends"]), b_prevent_crafting_resource_consumption: f.bool(["this.bPreventCraftingResourceConsumption"]), b_override_inventory_deposit_class_dont_force_drop: f.bool(["this.bOverrideInventoryDepositClassDontForceDrop"]), b_use_bp_is_crafting_allowed: f.bool(["this.bUseBPIsCraftingAllowed"]), b_use_bp_remote_inventory_allow_crafting: f.bool(["this.bUseBPRemoteInventoryAllowCrafting"]), b_notify_added_on_client_receive: f.bool(["this.bNotifyAddedOnClientReceive"]), b_is_taxidermy_base: f.bool(["this.bIsTaxidermyBase"]), b_defer_check_for_auto_craft_blueprints_on_inventory_change: f.bool(["this.bDeferCheckForAutoCraftBlueprintsOnInventoryChange"]), b_show_quick_slot_panel: f.bool(["this.bShowQuickSlotPanel"]), b_last_prevent_use_item_spoiling_time_multipliers: f.bool(["this.bLastPreventUseItemSpoilingTimeMultipliers"]), b_use_bp_inventory_refresh: f.bool(["this.bUseBPInventoryRefresh"]) }
+            let n1_0 = AActor {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_0_a_primal_structure_item_container = APrimalStructureItemContainer {}
+            u_primal_inventory_component_inventory_refresh(mut this, n1_0, world, n1_0_a_primal_structure_item_container, mut f.heard)
+            f.put(["this.bIsSecondaryInventory"], if this.b_is_secondary_inventory { "T" } else { "F" })
+            f.put(["this.bRemoteOnlyAllowBlueprintsOrItemClasses"], if this.b_remote_only_allow_blueprints_or_item_classes { "T" } else { "F" })
+            f.put(["this.bPreventSendingData"], if this.b_prevent_sending_data { "T" } else { "F" })
+            f.put(["this.bSupressInventoryItemNetworking"], if this.b_supress_inventory_item_networking { "T" } else { "F" })
+            f.put(["this.bPreventInventoryViewTrace"], if this.b_prevent_inventory_view_trace { "T" } else { "F" })
+            f.put(["this.bSpawnActorOnTopOfStructure"], if this.b_spawn_actor_on_top_of_structure { "T" } else { "F" })
+            f.put(["this.bDropPhysicalInventoryDeposit"], if this.b_drop_physical_inventory_deposit { "T" } else { "F" })
+            f.put(["this.bUseExtendedCharacterCraftingFunctionality"], if this.b_use_extended_character_crafting_functionality { "T" } else { "F" })
+            f.put(["this.bForceGenerateItemSets"], if this.b_force_generate_item_sets { "T" } else { "F" })
+            f.put(["this.bBPHandleAccessInventory"], if this.b_bp_handle_access_inventory { "T" } else { "F" })
+            f.put(["this.bGivesAchievementItems"], if this.b_gives_achievement_items { "T" } else { "F" })
+            f.put(["this.bBPAllowUseInInventory"], if this.b_bp_allow_use_in_inventory { "T" } else { "F" })
+            f.put(["this.bBPRemoteInventoryAllowRemoveItems"], if this.b_bp_remote_inventory_allow_remove_items { "T" } else { "F" })
+            f.put(["this.bUseBPRemoteInventoryGetMaxVisibleSlots"], if this.b_use_bp_remote_inventory_get_max_visible_slots { "T" } else { "F" })
+            f.put(["this.bUseBPGetExtraItemDisplay"], if this.b_use_bp_get_extra_item_display { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemAdded"], if this.b_bp_notify_item_added { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemRemoved"], if this.b_bp_notify_item_removed { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemQuantityUpdated"], if this.b_bp_notify_item_quantity_updated { "T" } else { "F" })
+            f.put(["this.bBPOverrideItemMinimumUseInterval"], if this.b_bp_override_item_minimum_use_interval { "T" } else { "F" })
+            f.put(["this.bBPForceCustomRemoteInventoryAllowAddItems"], if this.b_bp_force_custom_remote_inventory_allow_add_items { "T" } else { "F" })
+            f.put(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"], if this.b_bp_force_custom_remote_inventory_allow_remove_items { "T" } else { "F" })
+            f.put(["this.bForceInventoryNotifyCraftingFinished"], if this.b_force_inventory_notify_crafting_finished { "T" } else { "F" })
+            f.put(["this.bAllowWorldSettingsInventoryComponentAppends"], if this.b_allow_world_settings_inventory_component_appends { "T" } else { "F" })
+            f.put(["this.bPreventCraftingResourceConsumption"], if this.b_prevent_crafting_resource_consumption { "T" } else { "F" })
+            f.put(["this.bOverrideInventoryDepositClassDontForceDrop"], if this.b_override_inventory_deposit_class_dont_force_drop { "T" } else { "F" })
+            f.put(["this.bUseBPIsCraftingAllowed"], if this.b_use_bp_is_crafting_allowed { "T" } else { "F" })
+            f.put(["this.bUseBPRemoteInventoryAllowCrafting"], if this.b_use_bp_remote_inventory_allow_crafting { "T" } else { "F" })
+            f.put(["this.bNotifyAddedOnClientReceive"], if this.b_notify_added_on_client_receive { "T" } else { "F" })
+            f.put(["this.bIsTaxidermyBase"], if this.b_is_taxidermy_base { "T" } else { "F" })
+            f.put(["this.bDeferCheckForAutoCraftBlueprintsOnInventoryChange"], if this.b_defer_check_for_auto_craft_blueprints_on_inventory_change { "T" } else { "F" })
+            f.put(["this.bShowQuickSlotPanel"], if this.b_show_quick_slot_panel { "T" } else { "F" })
+            f.put(["this.LastInventoryRefreshTime"], f.heard.f64(this.last_inventory_refresh_time))
+            f.put(["this.LastRefreshCheckItemTime"], f.heard.f64(this.last_refresh_check_item_time))
+            f.put(["this.bLastPreventUseItemSpoilingTimeMultipliers"], if this.b_last_prevent_use_item_spoiling_time_multipliers { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::RefreshItemSpoilingTimes" => {
+            let this = UPrimalInventoryComponent {  }
+            u_primal_inventory_component_refresh_item_spoiling_times(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::NotifyCraftingItemConsumption" => {
+            let this = UPrimalInventoryComponent {  }
+            u_primal_inventory_component_notify_crafting_item_consumption(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::GetSpoilingTimeMultiplier" => {
+            let this = UPrimalInventoryComponent { item_spoiling_time_multipliers_count: f.number(["this.ItemSpoilingTimeMultipliers#num"]).to_i32(), cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = APrimalStructureItemContainer {}
+            let given = u_primal_inventory_component_get_spoiling_time_multiplier(this, arg1, n1_1, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalInventoryComponent::GetLatestItemClassUseTime" => {
+            let this = UPrimalInventoryComponent {  }
+            let given = u_primal_inventory_component_get_latest_item_class_use_time(this, mut f.heard)
+            f.give(f.heard.f64(given))
+        }
+        "UPrimalInventoryComponent::UsedItem" => {
+            let this = UPrimalInventoryComponent { last_used_item_classes_count: f.number(["this.LastUsedItemClasses#num"]).to_i32(), last_used_item_classes_room: f.number(["this.LastUsedItemClasses#max"]).to_i32(), last_used_item_classes_data: f.number(["this.LastUsedItemClasses#data"]), last_used_item_times_count: f.number(["this.LastUsedItemTimes#num"]).to_i32(), last_used_item_times_room: f.number(["this.LastUsedItemTimes#max"]).to_i32(), last_used_item_times_data: f.number(["this.LastUsedItemTimes#data"]), cached_owner: f.thing(["this.CachedOwner"]), b_prevent_sending_data: f.bool(["this.bPreventSendingData"]), b_supress_inventory_item_networking: f.bool(["this.bSupressInventoryItemNetworking"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalItem { minimum_use_interval: f.f32(["arg0*.MinimumUseInterval"]), b_use_bp_get_item_net_info: f.bool(["arg0*.bUseBPGetItemNetInfo"]), send_to_client_class_override_class: f.thing(["arg0*.SendToClientClassOverride.Class"]), custom_item_name_count: f.number(["arg0*.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg0*.CustomItemName#data"]), custom_item_description_count: f.number(["arg0*.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg0*.CustomItemDescription#data"]), custom_colors_count: f.number(["arg0*.CustomColors#num"]).to_i32(), custom_colors_data: f.thing(["arg0*.CustomColors#data"]), custom_resource_requirements_count: f.number(["arg0*.CustomResourceRequirements#num"]).to_i32(), custom_resource_requirements_data: f.thing(["arg0*.CustomResourceRequirements#data"]), steam_item_user_i_ds_count: f.number(["arg0*.SteamItemUserIDs#num"]).to_i32(), steam_item_user_i_ds_data: f.thing(["arg0*.SteamItemUserIDs#data"]), custom_item_datas_count: f.number(["arg0*.CustomItemDatas#num"]).to_i32(), crafter_character_name_count: f.number(["arg0*.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg0*.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg0*.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg0*.CrafterTribeName#data"]), egg_dino_class_to_spawn_class: f.thing(["arg0*.EggDinoClassToSpawn.Class"]), egg_dino_ancestors_count: f.number(["arg0*.EggDinoAncestors#num"]).to_i32(), egg_dino_ancestors_male_count: f.number(["arg0*.EggDinoAncestorsMale#num"]).to_i32() }
+            let n1_1 = AActor {}
+            u_primal_inventory_component_used_item(mut this, arg1, arg1_obj, n1_1, mut f.heard)
+            f.put(["this.LastUsedItemClasses#data"], f.heard.thing(this.last_used_item_classes_data))
+            f.put(["this.LastUsedItemClasses#num"], "${this.last_used_item_classes_count}")
+            f.put(["this.LastUsedItemClasses#max"], "${this.last_used_item_classes_room}")
+            f.put(["this.LastUsedItemTimes#data"], f.heard.thing(this.last_used_item_times_data))
+            f.put(["this.LastUsedItemTimes#num"], "${this.last_used_item_times_count}")
+            f.put(["this.LastUsedItemTimes#max"], "${this.last_used_item_times_room}")
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::RegisterComponentTickFunctions" => {
+            let this = UPrimalInventoryComponent { primary_component_tick_b_registered: f.bool(["this.PrimaryComponentTick.bRegistered"]), primary_component_tick_b_tick_enabled: f.bool(["this.PrimaryComponentTick.bTickEnabled"]), primary_component_tick_b_tick_even_when_paused: f.bool(["this.PrimaryComponentTick.bTickEvenWhenPaused"]), primary_component_tick_b_can_ever_tick: f.bool(["this.PrimaryComponentTick.bCanEverTick"]), primary_component_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryComponentTick.bStartWithTickEnabled"]), primary_component_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryComponentTick.bAllowTickOnDedicatedServer"]), primary_component_tick_b_run_on_any_thread: f.bool(["this.PrimaryComponentTick.bRunOnAnyThread"]), primary_component_tick_b_use_fast_path: f.bool(["this.PrimaryComponentTick.bUseFastPath"]), primary_component_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryComponentTick.bUseFastPathTickAfter"]), primary_component_tick_tick_task_level: f.thing(["this.PrimaryComponentTick.TickTaskLevel"]), inventory_items_data: f.number(["this.InventoryItems#data"]), custom_folders_count: f.number(["this.CustomFolders#num"]).to_i32(), equipped_items_data: f.number(["this.EquippedItems#data"]), item_slots_count: f.number(["this.ItemSlots#num"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let n1_13 = FTickTaskLevel {}
+            let arr_257_u32: Vec<u32> = []
+            let arr_322_u32: Vec<u32> = []
+            let arr_323_u32: Vec<u32> = []
+            let arr_325_u32: Vec<u32> = []
+            let arr_1507_u32: Vec<u32> = []
+            let arr_3806_u32: Vec<u32> = []
+            u_primal_inventory_component_register_component_tick_functions(mut this, arg1, arg2, n1_13, arr_257_u32, arr_322_u32, arr_323_u32, arr_325_u32, arr_1507_u32, arr_3806_u32, mut f.heard)
+            f.put(["this.PrimaryComponentTick.bTickEvenWhenPaused"], if this.primary_component_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bCanEverTick"], if this.primary_component_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bStartWithTickEnabled"], if this.primary_component_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bAllowTickOnDedicatedServer"], if this.primary_component_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bRunOnAnyThread"], if this.primary_component_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bUseFastPath"], if this.primary_component_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bUseFastPathTickAfter"], if this.primary_component_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bRegistered"], if this.primary_component_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bTickEnabled"], if this.primary_component_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bSavedComponentTickState"], if this.primary_component_tick_b_saved_component_tick_state { "T" } else { "F" })
+            f.put(["this.PrimaryComponentTick.bSavedComponentTickStateValue"], if this.primary_component_tick_b_saved_component_tick_state_value { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::UpdatedCraftQueue" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]), b_prevent_sending_data: f.bool(["this.bPreventSendingData"]), b_supress_inventory_item_networking: f.bool(["this.bSupressInventoryItemNetworking"]) }
+            let n1_0 = AActor {}
+            let n1_0_a_player_controller = APlayerController {}
+            u_primal_inventory_component_updated_craft_queue(this, n1_0, n1_0_a_player_controller, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::LoadedFromSaveGame" => {
+            let this = UPrimalInventoryComponent { b_initialized_default_inventory: f.bool(["this.bInitializedDefaultInventory"]), b_sets_random_without_replacement: f.bool(["this.bSetsRandomWithoutReplacement"]), b_force_allow_all_use_in_inventory: f.bool(["this.bForceAllowAllUseInInventory"]), b_use_bp_is_valid_crafting_resource: f.bool(["this.bUseBPIsValidCraftingResource"]), b_use_parent_structure_is_valid_crafting_resource: f.bool(["this.bUseParentStructureIsValidCraftingResource"]), b_set_crafting_enabled_check_for_auto_craft_blueprints: f.bool(["this.bSetCraftingEnabledCheckForAutoCraftBlueprints"]), b_use_bp_remote_inventory_allow_viewing: f.bool(["this.bUseBPRemoteInventoryAllowViewing"]), b_all_default_inventory_is_engrams: f.bool(["this.bAllDefaultInventoryIsEngrams"]), b_use_bp_can_grind_items: f.bool(["this.bUseBPCanGrindItems"]), b_grinder_can_grind_all: f.bool(["this.bGrinderCanGrindAll"]), b_get_data_list_entries_only_root_items: f.bool(["this.bGetDataListEntriesOnlyRootItems"]), b_config_overriden: f.bool(["this.bConfigOverriden"]), b_use_bp_initialize_inventory: f.bool(["this.bUseBPInitializeInventory"]), cached_owner: f.thing(["this.CachedOwner"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let n1_41 = AActor {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]), owning_game_instance: f.thing(["world.OwningGameInstance"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let n14_45 = AShooterGameState {}
+            u_primal_inventory_component_loaded_from_save_game(mut this, n1_41, world, n14_45, mut f.heard)
+            f.put(["this.bSetsRandomWithoutReplacement"], if this.b_sets_random_without_replacement { "T" } else { "F" })
+            f.put(["this.bForceAllowAllUseInInventory"], if this.b_force_allow_all_use_in_inventory { "T" } else { "F" })
+            f.put(["this.bUseBPIsValidCraftingResource"], if this.b_use_bp_is_valid_crafting_resource { "T" } else { "F" })
+            f.put(["this.bUseParentStructureIsValidCraftingResource"], if this.b_use_parent_structure_is_valid_crafting_resource { "T" } else { "F" })
+            f.put(["this.bSetCraftingEnabledCheckForAutoCraftBlueprints"], if this.b_set_crafting_enabled_check_for_auto_craft_blueprints { "T" } else { "F" })
+            f.put(["this.bUseBPRemoteInventoryAllowViewing"], if this.b_use_bp_remote_inventory_allow_viewing { "T" } else { "F" })
+            f.put(["this.bAllDefaultInventoryIsEngrams"], if this.b_all_default_inventory_is_engrams { "T" } else { "F" })
+            f.put(["this.bUseBPCanGrindItems"], if this.b_use_bp_can_grind_items { "T" } else { "F" })
+            f.put(["this.bGrinderCanGrindAll"], if this.b_grinder_can_grind_all { "T" } else { "F" })
+            f.put(["this.bInitializedDefaultInventory"], if this.b_initialized_default_inventory { "T" } else { "F" })
+            f.put(["this.bGetDataListEntriesOnlyRootItems"], if this.b_get_data_list_entries_only_root_items { "T" } else { "F" })
+            f.put(["this.bConfigOverriden"], if this.b_config_overriden { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::IsOwnedByPlayer" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let given = u_primal_inventory_component_is_owned_by_player(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::OwnerDied" => {
+            let this = UPrimalInventoryComponent {  }
+            u_primal_inventory_component_owner_died(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::DropInventoryDeposit" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.number(["arg0"])
+            let arg4 = f.number(["arg3"])
+            let n1_18 = APrimalStructureItemContainer {}
+            let arg7 = f.number(["arg6"])
+            let n20_161 = UCharacterMovementComponent {}
+            let n1_18_a_primal_character = APrimalCharacter {}
+            let n27_232 = ACharacter {}
+            let world = UWorld { default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            let n27_179 = UPrimitiveComponent {}
+            let n32_233 = UCapsuleComponent {}
+            let n19_181 = APhysicsVolume {}
+            let n28_180 = APhysicsVolume {}
+            let n30_267 = UBrushComponent {}
+            let n29_268 = UBrushComponent {}
+            let given = u_primal_inventory_component_drop_inventory_deposit(this, arg1, arg4, n1_18, arg7, n20_161, n1_18_a_primal_character, n27_232, world, n27_179, n32_233, n19_181, n28_180, n30_267, n29_268, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::DropNotReadyInventoryDeposit" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_inventory_component_drop_not_ready_inventory_deposit(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::GetGroundLocation" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let n1_0 = APrimalCharacter {}
+            let arg5 = f.thing(["arg4"])
+            let n15_19 = UCharacterMovementComponent {}
+            let n16_114 = ACharacter {}
+            let world = UWorld { default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            let n16_37 = UPrimitiveComponent {}
+            let n23_115 = UCapsuleComponent {}
+            let n18_39 = APhysicsVolume {}
+            let n17_38 = APhysicsVolume {}
+            let n20_149 = UBrushComponent {}
+            let n19_150 = UBrushComponent {}
+            u_primal_inventory_component_get_ground_location(this, arg1, arg2, arg3, n1_0, arg5, n15_19, n16_114, world, n16_37, n23_115, n18_39, n17_38, n20_149, n19_150, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::CraftedBlueprintSpawnActor" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]), b_spawn_actor_on_top_of_structure: f.bool(["this.bSpawnActorOnTopOfStructure"]), b_override_spawn_actor_transform: f.bool(["this.bOverrideSpawnActorTransform"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_1 = AActor {}
+            let n16_3 = USceneComponent {}
+            let given = u_primal_inventory_component_crafted_blueprint_spawn_actor(this, arg1, arg2, n1_1, n16_3, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalInventoryComponent::NotifyCraftedItem" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.thing(["arg0"])
+            u_primal_inventory_component_notify_crafted_item(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::GenerateCrateItems" => {
+            let this = UPrimalInventoryComponent { b_config_overriden: f.bool(["this.bConfigOverriden"]), b_sets_random_without_replacement: f.bool(["this.bSetsRandomWithoutReplacement"]), b_force_allow_all_use_in_inventory: f.bool(["this.bForceAllowAllUseInInventory"]), b_use_bp_is_valid_crafting_resource: f.bool(["this.bUseBPIsValidCraftingResource"]), b_use_parent_structure_is_valid_crafting_resource: f.bool(["this.bUseParentStructureIsValidCraftingResource"]), b_set_crafting_enabled_check_for_auto_craft_blueprints: f.bool(["this.bSetCraftingEnabledCheckForAutoCraftBlueprints"]), b_use_bp_remote_inventory_allow_viewing: f.bool(["this.bUseBPRemoteInventoryAllowViewing"]), b_all_default_inventory_is_engrams: f.bool(["this.bAllDefaultInventoryIsEngrams"]), b_use_bp_can_grind_items: f.bool(["this.bUseBPCanGrindItems"]), b_grinder_can_grind_all: f.bool(["this.bGrinderCanGrindAll"]), b_initialized_default_inventory: f.bool(["this.bInitializedDefaultInventory"]), b_get_data_list_entries_only_root_items: f.bool(["this.bGetDataListEntriesOnlyRootItems"]), class: f.thing(["this.Class"]), item_sets_override_class: f.thing(["this.ItemSetsOverride.Class"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let given = u_primal_inventory_component_generate_crate_items(mut this, world, mut f.heard)
+            f.put(["this.bSetsRandomWithoutReplacement"], if this.b_sets_random_without_replacement { "T" } else { "F" })
+            f.put(["this.bForceAllowAllUseInInventory"], if this.b_force_allow_all_use_in_inventory { "T" } else { "F" })
+            f.put(["this.bUseBPIsValidCraftingResource"], if this.b_use_bp_is_valid_crafting_resource { "T" } else { "F" })
+            f.put(["this.bUseParentStructureIsValidCraftingResource"], if this.b_use_parent_structure_is_valid_crafting_resource { "T" } else { "F" })
+            f.put(["this.bSetCraftingEnabledCheckForAutoCraftBlueprints"], if this.b_set_crafting_enabled_check_for_auto_craft_blueprints { "T" } else { "F" })
+            f.put(["this.bUseBPRemoteInventoryAllowViewing"], if this.b_use_bp_remote_inventory_allow_viewing { "T" } else { "F" })
+            f.put(["this.bAllDefaultInventoryIsEngrams"], if this.b_all_default_inventory_is_engrams { "T" } else { "F" })
+            f.put(["this.bUseBPCanGrindItems"], if this.b_use_bp_can_grind_items { "T" } else { "F" })
+            f.put(["this.bGrinderCanGrindAll"], if this.b_grinder_can_grind_all { "T" } else { "F" })
+            f.put(["this.bInitializedDefaultInventory"], if this.b_initialized_default_inventory { "T" } else { "F" })
+            f.put(["this.bGetDataListEntriesOnlyRootItems"], if this.b_get_data_list_entries_only_root_items { "T" } else { "F" })
+            f.put(["this.bConfigOverriden"], if this.b_config_overriden { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::GenerateCustomCrateItems" => {
+            let this = UPrimalInventoryComponent { item_sets_override_class: f.thing(["this.ItemSetsOverride.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let arg2_obj = TArray_FSupplyCrateItemSet_TSizedDefaultAllocator_32 { data: f.thing(["arg1#data"]) }
+            let given = u_primal_inventory_component_generate_custom_crate_items(this, arg1, arg2, world, arg2_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::FindArkTributeItem" => {
+            let this = UPrimalInventoryComponent {  }
+            let given = u_primal_inventory_component_find_ark_tribute_item(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalInventoryComponent::CheckReplenishSlotIndex" => {
+            let this = UPrimalInventoryComponent { item_slots_count: f.number(["this.ItemSlots#num"]).to_i32(), cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_3 = AShooterCharacter {}
+            let arr_126_u64: Vec<u64> = []
+            let arr_260_u64: Vec<u64> = []
+            u_primal_inventory_component_check_replenish_slot_index(this, arg1, arg2, n1_3, arr_126_u64, arr_260_u64, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::OnArkTributeItemsRemoved" => {
+            let this = UPrimalInventoryComponent { absolute_max_inventory_items: f.number(["this.AbsoluteMaxInventoryItems"]).to_i32(), cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_4 = AActor {}
+            let n1_4_a_player_controller = APlayerController {}
+            let n18_8 = AShooterPlayerState {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n24_11 = UClass {}
+            let n14_0 = ULevel {}
+            let arg4 = f.number(["arg3"])
+            let arg5 = f.number(["arg4"])
+            let arg5_obj = FString {}
+            u_primal_inventory_component_on_ark_tribute_items_removed(mut this, arg1, n1_4, n1_4_a_player_controller, n18_8, world, n24_11, n14_0, arg4, arg5, arg5_obj, mut f.heard)
+            f.put(["this.AbsoluteMaxInventoryItems"], "${this.absolute_max_inventory_items}")
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::OnArkTributeItemsAdded" => {
+            let this = UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            u_primal_inventory_component_on_ark_tribute_items_added(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::RemoveArkTributeItem" => {
+            let this = UPrimalInventoryComponent {  }
+            let arg1 = f.thing(["arg0"])
+            let given = u_primal_inventory_component_remove_ark_tribute_item(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::ServerAddFromArkTributeInventory" => {
+            let this = UPrimalInventoryComponent {  }
+            let arg1 = f.thing(["arg0"])
+            let given = u_primal_inventory_component_server_add_from_ark_tribute_inventory(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::AddArkTributeItem" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]), b_allow_item_stacking: f.bool(["this.bAllowItemStacking"]), b_use_bp_allow_add_inventory_item: f.bool(["this.bUseBPAllowAddInventoryItem"]), b_can_inventory_items: f.bool(["this.bCanInventoryItems"]), ark_tribute_items_count: f.number(["this.ArkTributeItems#num"]).to_i32(), force_allow_item_stackings_data: f.thing(["this.ForceAllowItemStackings#data"]), force_allow_item_stackings_count: f.number(["this.ForceAllowItemStackings#num"]).to_i32(), ark_tribute_items_room: f.number(["this.ArkTributeItems#max"]).to_i32(), b_add_max_inventory_items_to_default_items: f.bool(["this.bAddMaxInventoryItemsToDefaultItems"]), b_check_for_auto_craft_blueprints: f.bool(["this.bCheckForAutoCraftBlueprints"]), b_is_tribute_inventory: f.bool(["this.bIsTributeInventory"]), b_equipment_must_require_explicit_owner_class: f.bool(["this.bEquipmentMustRequireExplicitOwnerClass"]), b_equipment_player_force_require_explicit_owner_class: f.bool(["this.bEquipmentPlayerForceRequireExplicitOwnerClass"]), b_equipment_force_ignore_explicit_owner_class: f.bool(["this.bEquipmentForceIgnoreExplicitOwnerClass"]), b_use_bp_inventory_refresh: f.bool(["this.bUseBPInventoryRefresh"]), b_use_bp_initialize_inventory: f.bool(["this.bUseBPInitializeInventory"]), set_quantity_values_data: f.number(["this.SetQuantityValues#data"]), set_quantity_weights_count: f.number(["this.SetQuantityWeights#num"]).to_i32(), set_quantity_weights_room: f.number(["this.SetQuantityWeights#max"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FItemNetInfo { item_archetype_class: f.thing(["arg0*.ItemArchetype.Class"]), b_net_info_from_client: f.bool(["arg0*.bNetInfoFromClient"]), item_quantity: f.number(["arg0*.ItemQuantity"]).to_u32(), custom_item_name_count: f.number(["arg0*.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg0*.CustomItemName#data"]), custom_item_colors_count: f.number(["arg0*.CustomItemColors#num"]).to_i32(), custom_item_colors_data: f.thing(["arg0*.CustomItemColors#data"]), custom_item_description_count: f.number(["arg0*.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg0*.CustomItemDescription#data"]), custom_resource_requirements_count: f.number(["arg0*.CustomResourceRequirements#num"]).to_i32(), custom_resource_requirements_data: f.thing(["arg0*.CustomResourceRequirements#data"]), custom_item_datas_count: f.number(["arg0*.CustomItemDatas#num"]).to_i32(), crafter_character_name_count: f.number(["arg0*.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg0*.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg0*.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg0*.CrafterTribeName#data"]), b_is_custom_recipe: f.bool(["arg0*.bIsCustomRecipe"]), b_force_prevent_grinding: f.bool(["arg0*.bForcePreventGrinding"]), steam_user_item_id_count: f.number(["arg0*.SteamUserItemID#num"]).to_i32(), steam_user_item_id_data: f.thing(["arg0*.SteamUserItemID#data"]), b_is_engram: f.bool(["arg0*.bIsEngram"]), egg_dino_ancestors_count: f.number(["arg0*.EggDinoAncestors#num"]).to_i32(), egg_dino_ancestors_male_count: f.number(["arg0*.EggDinoAncestorsMale#num"]).to_i32() }
+            let n1_306 = AActor {}
+            let obj_0 = UPrimalItem {}
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n18_1 = UShooterGameViewportClient {}
+            let n19_2 = UWorld {}
+            let n20_5 = AShooterGameMode {}
+            let n17_208 = UClass {}
+            let n17_1872 = UPrimalItem {}
+            u_primal_inventory_component_add_ark_tribute_item(this, arg1, arg1_obj, n1_306, obj_0, engine, n18_1, n19_2, n20_5, n17_208, n17_1872, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::FinishedLoadingArkItems" => {
+            let this = UPrimalInventoryComponent { b_initialized_me: f.bool(["this.bInitializedMe"]), b_receiving_equipped_items: f.bool(["this.bReceivingEquippedItems"]), b_receiving_inventory_items: f.bool(["this.bReceivingInventoryItems"]), b_free_crafting_mode: f.bool(["this.bFreeCraftingMode"]), b_can_equip_items: f.bool(["this.bCanEquipItems"]), b_can_use_weapon_as_equipment: f.bool(["this.bCanUseWeaponAsEquipment"]), b_can_inventory_items: f.bool(["this.bCanInventoryItems"]), b_consume_crafting_repairing_requirements_on_start: f.bool(["this.bConsumeCraftingRepairingRequirementsOnStart"]), b_allow_remote_crafting: f.bool(["this.bAllowRemoteCrafting"]), b_allow_deactivated_crafting: f.bool(["this.bAllowDeactivatedCrafting"]), b_prevent_auto_decrease_durability: f.bool(["this.bPreventAutoDecreaseDurability"]), b_allow_remote_repairing: f.bool(["this.bAllowRemoteRepairing"]), b_allow_item_stacking: f.bool(["this.bAllowItemStacking"]), b_use_craft_queue: f.bool(["this.bUseCraftQueue"]), b_show_hidden_remote_inventory_items: f.bool(["this.bShowHiddenRemoteInventoryItems"]), b_force_inventory_blueprints: f.bool(["this.bForceInventoryBlueprints"]), b_force_inventory_non_removable: f.bool(["this.bForceInventoryNonRemovable"]), b_hide_default_inventory_items_from_display: f.bool(["this.bHideDefaultInventoryItemsFromDisplay"]), b_data_list_pad_max_inventory_items: f.bool(["this.bDataListPadMaxInventoryItems"]), b_add_max_inventory_items_to_default_items: f.bool(["this.bAddMaxInventoryItemsToDefaultItems"]), b_check_for_auto_craft_blueprints: f.bool(["this.bCheckForAutoCraftBlueprints"]), b_is_tribute_inventory: f.bool(["this.bIsTributeInventory"]), b_equipment_must_require_explicit_owner_class: f.bool(["this.bEquipmentMustRequireExplicitOwnerClass"]), b_equipment_player_force_require_explicit_owner_class: f.bool(["this.bEquipmentPlayerForceRequireExplicitOwnerClass"]), b_equipment_force_ignore_explicit_owner_class: f.bool(["this.bEquipmentForceIgnoreExplicitOwnerClass"]), b_use_bp_inventory_refresh: f.bool(["this.bUseBPInventoryRefresh"]), b_use_bp_initialize_inventory: f.bool(["this.bUseBPInitializeInventory"]), b_use_bp_allow_add_inventory_item: f.bool(["this.bUseBPAllowAddInventoryItem"]) }
+            u_primal_inventory_component_finished_loading_ark_items(mut this, f.heard)
+            f.put(["this.bReceivingArkInventoryItems"], if this.b_receiving_ark_inventory_items { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::NotifyItemQuantityUpdated" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]), b_defer_check_for_auto_craft_blueprints_on_inventory_change: f.bool(["this.bDeferCheckForAutoCraftBlueprintsOnInventoryChange"]), b_check_for_auto_craft_blueprints: f.bool(["this.bCheckForAutoCraftBlueprints"]), b_crafting_enabled: f.bool(["this.bCraftingEnabled"]), b_bp_notify_item_quantity_updated: f.bool(["this.bBPNotifyItemQuantityUpdated"]), on_inventory_item_removed_invocation_list_count: f.number(["this.OnInventoryItemRemoved.InvocationList#num"]).to_i32(), on_inventory_item_added_invocation_list_count: f.number(["this.OnInventoryItemAdded.InvocationList#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = AActor {}
+            u_primal_inventory_component_notify_item_quantity_updated(this, arg1, arg2, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::IsServerCustomFolder" => {
+            let this = UPrimalInventoryComponent {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_inventory_component_is_server_custom_folder(this, arg1, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::AddCustomFolder" => {
+            let this = UPrimalInventoryComponent { asset_user_data_room: f.number(["this.AssetUserData#max"]).to_i32(), server_custom_folder_data: f.thing(["this.ServerCustomFolder#data"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), last_used_item_classes_data: f.number(["this.LastUsedItemClasses#data"]), display_default_item_inventory_count: f.number(["this.DisplayDefaultItemInventoryCount"]).to_i32(), b_has_been_registered: f.bool(["this.bHasBeenRegistered"]), crafting_items_count: f.number(["this.CraftingItems#num"]).to_i32(), crafting_items_room: f.number(["this.CraftingItems#max"]).to_i32(), crafting_items_data: f.number(["this.CraftingItems#data"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n24_6 = AShooterGameState {}
+            let n24_12 = AShooterGameMode {}
+            let n1_18 = UClass {}
+            let heap16 = TArray_wchar_t_TSizedDefaultAllocator_32 {}
+            let n1_4294967272 = APrimalCharacter {}
+            let n13_0 = AController {}
+            let n13_3 = AActor {}
+            let n13_3_a_player_controller = APlayerController {}
+            let arg1_obj = FString { count: f.number(["arg0#num"]).to_i32(), data: f.thing(["arg0#data"]) }
+            u_primal_inventory_component_add_custom_folder(mut this, arg1, world, n24_6, n24_12, n1_18, heap16, n1_4294967272, n13_0, n13_3, n13_3_a_player_controller, arg1_obj, mut f.heard)
+            f.put(["this.Outer"], f.heard.thing(this.outer))
+            f.put(["this.CraftingItems#data"], f.heard.thing(this.crafting_items_data))
+            f.put(["this.CraftingItems#num"], "${this.crafting_items_count}")
+            f.put(["this.CraftingItems#max"], "${this.crafting_items_room}")
+            f.put(["this.DisplayDefaultItemInventoryCount"], "${this.display_default_item_inventory_count}")
+            f.put(["this.bHasBeenRegistered"], if this.b_has_been_registered { "T" } else { "F" })
+            f.put(["this.LastUsedItemClasses#data"], f.heard.thing(this.last_used_item_classes_data))
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::GetCustomFolders" => {
+            let this = UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.number(["arg0"])
+            let n1_2 = UClass {}
+            let given = u_primal_inventory_component_get_custom_folders(this, arg1, n1_2, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalInventoryComponent::BPGetItemOfTemplate" => {
+            let this = UPrimalInventoryComponent {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_inventory_component_bp_get_item_of_template(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalInventoryComponent::HasItemsEquipped" => {
+            let this = UPrimalInventoryComponent {  }
+            let arg4 = f.number(["arg3"])
+            let given = u_primal_inventory_component_has_items_equipped(this, arg4, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::OverrideBlueprintCraftingRequirement" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let given = u_primal_inventory_component_override_blueprint_crafting_requirement(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::AllowBlueprintCraftingRequirement" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let given = u_primal_inventory_component_allow_blueprint_crafting_requirement(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::GetDamageTorpidityIncreaseMultiplierScale" => {
+            let this = UPrimalInventoryComponent { equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let given = u_primal_inventory_component_get_damage_torpidity_increase_multiplier_scale(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalInventoryComponent::GetIndirectTorpidityIncreaseMultiplierScale" => {
+            let this = UPrimalInventoryComponent { equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let given = u_primal_inventory_component_get_indirect_torpidity_increase_multiplier_scale(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalInventoryComponent::GetItemWeightMultiplier" => {
+            let this = UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let given = u_primal_inventory_component_get_item_weight_multiplier(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalInventoryComponent::BPDropInventoryDeposit" => {
+            let this = UPrimalInventoryComponent { b_prevent_drop_inventory_deposit: f.bool(["this.bPreventDropInventoryDeposit"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.number(["arg0"])
+            let xmm1 = std.f64.to_bits(f.f64(["arg0"]))
+            u_primal_inventory_component_bp_drop_inventory_deposit(this, arg1, xmm1, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_gameplay_48_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPrimalInventoryComponent::BPDropForceLocationInventoryDeposit" => {
+            let this = UPrimalInventoryComponent { b_prevent_drop_inventory_deposit: f.bool(["this.bPreventDropInventoryDeposit"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.number(["arg0"])
+            let xmm1 = std.f64.to_bits(f.f64(["arg0"]))
+            let given = u_primal_inventory_component_bp_drop_force_location_inventory_deposit(this, arg1, xmm1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalInventoryComponent::BPFindItemWithID" => {
+            let this = UPrimalInventoryComponent {  }
+            let given = u_primal_inventory_component_bp_find_item_with_id(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalInventoryComponent::AllowAddInventoryItem_OnlyAddAll" => {
+            let this = UPrimalInventoryComponent { inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), absolute_max_inventory_items: f.number(["this.AbsoluteMaxInventoryItems"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalItem { b_is_engram: f.bool(["arg0*.bIsEngram"]), b_use_bp_allow_add_to_inventory: f.bool(["arg0*.bUseBPAllowAddToInventory"]), class: f.thing(["arg0*.Class"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_34 = AShooterGameMode {}
+            let given = u_primal_inventory_component_allow_add_inventory_item_only_add_all(this, arg1, arg1_obj, world, n14_34, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::AllowAddInventoryItem_MaxQuantity" => {
+            let this = UPrimalInventoryComponent { inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), absolute_max_inventory_items: f.number(["this.AbsoluteMaxInventoryItems"]).to_i32(), max_inventory_weight: f.f32(["this.MaxInventoryWeight"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let arg1_obj = UPrimalItem { b_is_engram: f.bool(["arg0*.bIsEngram"]), b_is_blueprint: f.bool(["arg0*.bIsBlueprint"]), my_item_skin: f.thing(["arg0*.MyItemSkin"]), my_map_override_item_skin: f.thing(["arg0*.MyMapOverrideItemSkin"]), base_item_weight: f.f32(["arg0*.BaseItemWeight"]), item_stat_infos_6_b_display_as_percent: f.bool(["arg0*.ItemStatInfos.6.bDisplayAsPercent"]), item_stat_infos_6_b_calculate_as_percent: f.bool(["arg0*.ItemStatInfos.6.bCalculateAsPercent"]), item_stat_infos_6_absolute_max_value: f.f32(["arg0*.ItemStatInfos.6.AbsoluteMaxValue"]), item_stat_infos_6_initial_value_constant: f.f32(["arg0*.ItemStatInfos.6.InitialValueConstant"]), item_stat_infos_6_randomizer_range_multiplier: f.f32(["arg0*.ItemStatInfos.6.RandomizerRangeMultiplier"]), item_stat_infos_6_state_modifier_scale: f.f32(["arg0*.ItemStatInfos.6.StateModifierScale"]), item_stat_values_6: f.number(["arg0*.ItemStatValues.6"]).to_u16(), item_quantity: f.number(["arg0*.ItemQuantity"]).to_i32(), blueprint_weight: f.f32(["arg0*.BlueprintWeight"]), b_can_build_structures: f.bool(["arg0*.bCanBuildStructures"]), b_use_bp_can_unequip_saddle_with_structures: f.bool(["arg0*.bUseBPCanUnequipSaddleWithStructures"]), b_use_bp_allow_add_to_inventory: f.bool(["arg0*.bUseBPAllowAddToInventory"]), class: f.thing(["arg0*.Class"]), item_stat_infos_6_b_requires_submerged: f.bool(["arg0*.ItemStatInfos.6.bRequiresSubmerged"]), item_stat_infos_6_b_prevent_if_submerged: f.bool(["arg0*.ItemStatInfos.6.bPreventIfSubmerged"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_34 = AShooterGameMode {}
+            let n2_42 = UPrimalItem {}
+            let n2_76 = UPrimalItem {}
+            let given = u_primal_inventory_component_allow_add_inventory_item_max_quantity(this, arg1, arg3, arg1_obj, world, n14_34, n2_42, n2_76, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::AllowAddInventoryItem_AnyQuantity" => {
+            let this = UPrimalInventoryComponent { inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), absolute_max_inventory_items: f.number(["this.AbsoluteMaxInventoryItems"]).to_i32(), max_inventory_weight: f.f32(["this.MaxInventoryWeight"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalItem { b_is_engram: f.bool(["arg0*.bIsEngram"]), b_is_blueprint: f.bool(["arg0*.bIsBlueprint"]), my_item_skin: f.thing(["arg0*.MyItemSkin"]), my_map_override_item_skin: f.thing(["arg0*.MyMapOverrideItemSkin"]), base_item_weight: f.f32(["arg0*.BaseItemWeight"]), item_stat_infos_6_b_display_as_percent: f.bool(["arg0*.ItemStatInfos.6.bDisplayAsPercent"]), item_stat_infos_6_b_calculate_as_percent: f.bool(["arg0*.ItemStatInfos.6.bCalculateAsPercent"]), item_stat_infos_6_absolute_max_value: f.f32(["arg0*.ItemStatInfos.6.AbsoluteMaxValue"]), item_stat_infos_6_initial_value_constant: f.f32(["arg0*.ItemStatInfos.6.InitialValueConstant"]), item_stat_infos_6_randomizer_range_multiplier: f.f32(["arg0*.ItemStatInfos.6.RandomizerRangeMultiplier"]), item_stat_infos_6_state_modifier_scale: f.f32(["arg0*.ItemStatInfos.6.StateModifierScale"]), item_stat_values_6: f.number(["arg0*.ItemStatValues.6"]).to_u16(), item_quantity: f.number(["arg0*.ItemQuantity"]).to_i32(), blueprint_weight: f.f32(["arg0*.BlueprintWeight"]), b_use_bp_allow_add_to_inventory: f.bool(["arg0*.bUseBPAllowAddToInventory"]), class: f.thing(["arg0*.Class"]), item_stat_infos_6_b_requires_submerged: f.bool(["arg0*.ItemStatInfos.6.bRequiresSubmerged"]), item_stat_infos_6_b_prevent_if_submerged: f.bool(["arg0*.ItemStatInfos.6.bPreventIfSubmerged"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_34 = AShooterGameMode {}
+            let n2_42 = UPrimalItem {}
+            let n2_76 = UPrimalItem {}
+            let given = u_primal_inventory_component_allow_add_inventory_item_any_quantity(this, arg1, arg1_obj, world, n14_34, n2_42, n2_76, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

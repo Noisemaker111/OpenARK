@@ -1,0 +1,513 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_5".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_5_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPrimalAIStateDinoMeleeState::StartAnimationState" => {
+            let this = UPrimalAIStateDinoMeleeState { pawn: f.thing(["this.Pawn"]), animation_custom_name: f.number(["this.AnimationCustomName"]), is_in_attack_state: f.bool(["this.IsInAttackState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = APrimalDinoCharacter {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n15_84 = USceneComponent {}
+            u_primal_ai_state_dino_melee_state_start_animation_state(mut this, arg1, arg2, arg3, n1_0, world, n15_84, mut f.heard)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bBPCanUseState"], if this.b_bp_can_use_state { "T" } else { "F" })
+            f.put(["this.bUseBPSkipIntervalCheck"], if this.b_use_bp_skip_interval_check { "T" } else { "F" })
+            f.put(["this.bUseBPSkipRangeCheck"], if this.b_use_bp_skip_range_check { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoMeleeState::EndAnimationState" => {
+            let this = UPrimalAIStateDinoMeleeState { animation_custom_name: f.number(["this.AnimationCustomName"]), is_in_attack_state: f.bool(["this.IsInAttackState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]), pawn: f.thing(["this.Pawn"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = APrimalDinoCharacter {}
+            u_primal_ai_state_dino_melee_state_end_animation_state(mut this, arg1, arg2, arg3, n1_0, mut f.heard)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bBPCanUseState"], if this.b_bp_can_use_state { "T" } else { "F" })
+            f.put(["this.bUseBPSkipIntervalCheck"], if this.b_use_bp_skip_interval_check { "T" } else { "F" })
+            f.put(["this.bUseBPSkipRangeCheck"], if this.b_use_bp_skip_range_check { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoMeleeState::OnHitActor" => {
+            let this = UPrimalAIStateDinoMeleeState { b_use_bp_on_hit_actor: f.bool(["this.bUseBPOnHitActor"]), b_dont_actually_deal_damage: f.bool(["this.bDontActuallyDealDamage"]) }
+            let arg1 = f.thing(["arg0"])
+            u_primal_ai_state_dino_melee_state_on_hit_actor(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoMeleeState::TickAnimationState" => {
+            let this = UPrimalAIStateDinoMeleeState { pawn: f.thing(["this.Pawn"]), animation_custom_name: f.number(["this.AnimationCustomName"]), is_in_animation_state: f.bool(["this.IsInAnimationState"]), spawn_projectile_class_class: f.thing(["this.SpawnProjectileClass.Class"]), is_in_attack_state: f.bool(["this.IsInAttackState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]) }
+            let arg2 = f.name(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_0 = APrimalDinoCharacter {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n15_87 = USceneComponent {}
+            let arr_321_u64: Vec<u64> = []
+            u_primal_ai_state_dino_melee_state_tick_animation_state(mut this, arg2, arg3, xmm1, n1_0, world, n15_87, arr_321_u64, mut f.heard)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bBPCanUseState"], if this.b_bp_can_use_state { "T" } else { "F" })
+            f.put(["this.bUseBPSkipIntervalCheck"], if this.b_use_bp_skip_interval_check { "T" } else { "F" })
+            f.put(["this.bUseBPSkipRangeCheck"], if this.b_use_bp_skip_range_check { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoMeleeState::DoMeleeAttackTrace" => {
+            let this = UPrimalAIStateDinoMeleeState { pawn: f.thing(["this.Pawn"]) }
+            let n1_0 = APrimalDinoCharacter {}
+            u_primal_ai_state_dino_melee_state_do_melee_attack_trace(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIState::UPrimalAIState" => {
+            let this = UPrimalAIState { is_in_attack_state: f.bool(["this.IsInAttackState"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]) }
+            let arg1 = f.thing(["arg0"])
+            u_primal_ai_state_u_primal_ai_state_ov2(mut this, arg1, mut f.heard)
+            f.put(["this.AnimationCustomName"], f.heard.name(this.animation_custom_name))
+            f.put(["this.ChildStates#data"], f.heard.thing(this.child_states_data))
+            f.put(["this.ChildStates#num"], "${this.child_states_count}")
+            f.put(["this.ChildStates#max"], "${this.child_states_room}")
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIState::SetLastAttackTime" => {
+            let this = UPrimalAIState {  }
+            let n1_0 = APrimalDinoCharacter {}
+            u_primal_ai_state_set_last_attack_time(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoRangedState::UPrimalAIStateDinoRangedState" => {
+            let this = UPrimalAIStateDinoRangedState { b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]), b_scale_proj_damage_by_dino_damage: f.bool(["this.bScaleProjDamageByDinoDamage"]), b_use_aim_socket: f.bool(["this.bUseAimSocket"]), b_use_bp_ranged_attack: f.bool(["this.bUseBPRangedAttack"]), b_use_bp_ranged_attack_on_begin: f.bool(["this.bUseBPRangedAttackOnBegin"]), b_lead_target: f.bool(["this.bLeadTarget"]) }
+            let arg1 = f.thing(["arg0"])
+            u_primal_ai_state_dino_ranged_state_u_primal_ai_state_dino_ranged_state(mut this, arg1, mut f.heard)
+            f.put(["this.AnimationCustomName"], f.heard.name(this.animation_custom_name))
+            f.put(["this.ChildStates#data"], f.heard.thing(this.child_states_data))
+            f.put(["this.ChildStates#num"], "${this.child_states_count}")
+            f.put(["this.ChildStates#max"], "${this.child_states_room}")
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bGetTargetDirection"], if this.b_get_target_direction { "T" } else { "F" })
+            f.put(["this.bChildState"], if this.b_child_state { "T" } else { "F" })
+            f.put(["this.bUseRangedSockets"], if this.b_use_ranged_sockets { "T" } else { "F" })
+            f.put(["this.AimSocket"], f.heard.name(this.aim_socket))
+            f.put(["this.RangedSockets#data"], f.heard.thing(this.ranged_sockets_data))
+            f.put(["this.RangedSockets#num"], "${this.ranged_sockets_count}")
+            f.put(["this.RangedSockets#max"], "${this.ranged_sockets_room}")
+            f.put(["this.SpreadOffset"], f.heard.f32(this.spread_offset))
+            f.give("-")
+        }
+        "UPrimalAIStateDinoRangedState::OnBegin" => {
+            let this = UPrimalAIStateDinoRangedState { b_scale_proj_damage_by_dino_damage: f.bool(["this.bScaleProjDamageByDinoDamage"]), b_get_target_direction: f.bool(["this.bGetTargetDirection"]), b_use_aim_socket: f.bool(["this.bUseAimSocket"]), b_use_ranged_sockets: f.bool(["this.bUseRangedSockets"]), b_use_bp_ranged_attack: f.bool(["this.bUseBPRangedAttack"]), b_use_bp_ranged_attack_on_begin: f.bool(["this.bUseBPRangedAttackOnBegin"]), b_lead_target: f.bool(["this.bLeadTarget"]), is_in_animation_state: f.bool(["this.IsInAnimationState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]), pawn: f.thing(["this.Pawn"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_14 = APrimalDinoCharacter {}
+            let n14_41 = UCharacterMovementComponent {}
+            let arr_431_u8: Vec<u8> = []
+            let arr_431_i32: Vec<i32> = []
+            let arr_431_u64: Vec<u64> = []
+            u_primal_ai_state_dino_ranged_state_on_begin(mut this, arg1, arg3, n1_14, n14_41, arr_431_u8, arr_431_i32, arr_431_u64, mut f.heard)
+            f.put(["this.ParentState"], f.heard.thing(this.parent_state))
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bChildState"], if this.b_child_state { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoRangedState::OnTick" => {
+            let this = UPrimalAIStateDinoRangedState { b_child_state: f.bool(["this.bChildState"]), b_scale_proj_damage_by_dino_damage: f.bool(["this.bScaleProjDamageByDinoDamage"]), b_get_target_direction: f.bool(["this.bGetTargetDirection"]), b_use_aim_socket: f.bool(["this.bUseAimSocket"]), b_use_ranged_sockets: f.bool(["this.bUseRangedSockets"]), b_use_bp_ranged_attack: f.bool(["this.bUseBPRangedAttack"]), b_use_bp_ranged_attack_on_begin: f.bool(["this.bUseBPRangedAttackOnBegin"]), b_lead_target: f.bool(["this.bLeadTarget"]), is_in_animation_state: f.bool(["this.IsInAnimationState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]), pawn: f.thing(["this.Pawn"]), parent_state: f.thing(["this.ParentState"]) }
+            let n1_0 = APrimalDinoCharacter {}
+            let n13_31 = UCharacterMovementComponent {}
+            let n13_5 = USkeletalMeshComponent {}
+            let n13_28 = UClass {}
+            let arr_132_i32: Vec<i32> = []
+            let arr_437_u64: Vec<u64> = []
+            let arr_132_u8: Vec<u8> = []
+            u_primal_ai_state_dino_ranged_state_on_tick(mut this, n1_0, n13_31, n13_5, n13_28, arr_132_i32, arr_437_u64, arr_132_u8, mut f.heard)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bBPCanUseState"], if this.b_bp_can_use_state { "T" } else { "F" })
+            f.put(["this.bUseBPSkipIntervalCheck"], if this.b_use_bp_skip_interval_check { "T" } else { "F" })
+            f.put(["this.bUseBPSkipRangeCheck"], if this.b_use_bp_skip_range_check { "T" } else { "F" })
+            f.put(["this.bScaleProjDamageByDinoDamage"], if this.b_scale_proj_damage_by_dino_damage { "T" } else { "F" })
+            f.put(["this.bGetTargetDirection"], if this.b_get_target_direction { "T" } else { "F" })
+            f.put(["this.bUseAimSocket"], if this.b_use_aim_socket { "T" } else { "F" })
+            f.put(["this.bChildState"], if this.b_child_state { "T" } else { "F" })
+            f.put(["this.bUseRangedSockets"], if this.b_use_ranged_sockets { "T" } else { "F" })
+            f.put(["this.bUseBPRangedAttack"], if this.b_use_bp_ranged_attack { "T" } else { "F" })
+            f.put(["this.bUseBPRangedAttackOnBegin"], if this.b_use_bp_ranged_attack_on_begin { "T" } else { "F" })
+            f.put(["this.bLeadTarget"], if this.b_lead_target { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoRangedState::OnEnd" => {
+            let this = UPrimalAIStateDinoRangedState { b_scale_proj_damage_by_dino_damage: f.bool(["this.bScaleProjDamageByDinoDamage"]), b_get_target_direction: f.bool(["this.bGetTargetDirection"]), b_use_aim_socket: f.bool(["this.bUseAimSocket"]), b_use_ranged_sockets: f.bool(["this.bUseRangedSockets"]), b_use_bp_ranged_attack: f.bool(["this.bUseBPRangedAttack"]), b_use_bp_ranged_attack_on_begin: f.bool(["this.bUseBPRangedAttackOnBegin"]), b_lead_target: f.bool(["this.bLeadTarget"]), is_in_animation_state: f.bool(["this.IsInAnimationState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]), pawn: f.thing(["this.Pawn"]) }
+            let n1_14 = APrimalDinoCharacter {}
+            let n13_18 = UClass {}
+            let arr_150_u8: Vec<u8> = []
+            u_primal_ai_state_dino_ranged_state_on_end(mut this, n1_14, n13_18, arr_150_u8, mut f.heard)
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bChildState"], if this.b_child_state { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoRangedState::StartAnimationState" => {
+            let this = UPrimalAIStateDinoRangedState { animation_custom_name: f.number(["this.AnimationCustomName"]), is_in_attack_state: f.bool(["this.IsInAttackState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.number(["arg1"])
+            u_primal_ai_state_dino_ranged_state_start_animation_state(mut this, arg1, arg2, f.heard)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bBPCanUseState"], if this.b_bp_can_use_state { "T" } else { "F" })
+            f.put(["this.bUseBPSkipIntervalCheck"], if this.b_use_bp_skip_interval_check { "T" } else { "F" })
+            f.put(["this.bUseBPSkipRangeCheck"], if this.b_use_bp_skip_range_check { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderMinions::StartAnimationState" => {
+            let this = UPrimalAIStateDinoSpiderMinions { animation_custom_name: f.number(["this.AnimationCustomName"]), is_in_attack_state: f.bool(["this.IsInAttackState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.number(["arg1"])
+            u_primal_ai_state_dino_spider_minions_start_animation_state(mut this, arg1, arg2, f.heard)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bBPCanUseState"], if this.b_bp_can_use_state { "T" } else { "F" })
+            f.put(["this.bUseBPSkipIntervalCheck"], if this.b_use_bp_skip_interval_check { "T" } else { "F" })
+            f.put(["this.bUseBPSkipRangeCheck"], if this.b_use_bp_skip_range_check { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoRangedState::TickAnimationState" => {
+            let this = UPrimalAIStateDinoRangedState { pawn: f.thing(["this.Pawn"]), animation_custom_name: f.number(["this.AnimationCustomName"]), is_in_animation_state: f.bool(["this.IsInAnimationState"]), is_in_attack_state: f.bool(["this.IsInAttackState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]) }
+            let arg2 = f.name(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = APrimalDinoCharacter {}
+            let arr_140_u64: Vec<u64> = []
+            u_primal_ai_state_dino_ranged_state_tick_animation_state(mut this, arg2, arg3, n1_0, arr_140_u64, mut f.heard)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bBPCanUseState"], if this.b_bp_can_use_state { "T" } else { "F" })
+            f.put(["this.bUseBPSkipIntervalCheck"], if this.b_use_bp_skip_interval_check { "T" } else { "F" })
+            f.put(["this.bUseBPSkipRangeCheck"], if this.b_use_bp_skip_range_check { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoRangedState::SimpleShoot" => {
+            let this = UPrimalAIStateDinoRangedState { b_use_aim_socket: f.bool(["this.bUseAimSocket"]), aim_socket: f.number(["this.AimSocket"]), pawn: f.thing(["this.Pawn"]) }
+            let n1_0 = APrimalDinoCharacter {}
+            let arg1_obj = FName { value: f.name(["arg0*"]) }
+            let n13_1 = USkeletalMeshComponent {}
+            let n14_15 = USkeletalMesh {}
+            u_primal_ai_state_dino_ranged_state_simple_shoot(this, n1_0, arg1_obj, n13_1, n14_15, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoRangedState::PreventAttackForTime" => {
+            let this = UPrimalAIStateDinoRangedState {  }
+            let n1_0 = APrimalDinoCharacter {}
+            u_primal_ai_state_dino_ranged_state_prevent_attack_for_time(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoRangedState::GetZGravityOffset" => {
+            let this = UPrimalAIStateDinoRangedState { pawn: f.number(["this.Pawn"]) }
+            let n1_6 = APrimalDinoCharacter {}
+            let arg3_obj = FVector { z: f.f32(["arg2*.Z"]), x: f.f32(["arg2*.X"]), y: f.f32(["arg2*.Y"]) }
+            let arg1_obj = FVector { z: f.f32(["arg0*.Z"]) }
+            let arg2_obj = FVector { x: f.f32(["arg1*.X"]), y: f.f32(["arg1*.Y"]), z: f.f32(["arg1*.Z"]) }
+            let n17_11 = UProjectileMovementComponent {}
+            let u_physics_settings = UClass {}
+            let arr_242_u64: Vec<u64> = []
+            let given = u_primal_ai_state_dino_ranged_state_get_z_gravity_offset(this, n1_6, arg3_obj, arg1_obj, arg2_obj, n17_11, u_physics_settings, arr_242_u64, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalAIStateDinoRangedState::OffsetVectorRandomlyReturnsAltered" => {
+            let this = UPrimalAIStateDinoRangedState {  }
+            let arg1 = f.thing(["arg0"])
+            let given = u_primal_ai_state_dino_ranged_state_offset_vector_randomly_returns_altered(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalAIStateDinoRangedState::FindDirectionToLeadTarget" => {
+            let this = UPrimalAIStateDinoRangedState {  }
+            let arg1 = f.thing(["arg0"])
+            let n1_6 = APrimalDinoCharacter {}
+            let arr_1611_u64: Vec<u64> = []
+            let given = u_primal_ai_state_dino_ranged_state_find_direction_to_lead_target(this, arg1, n1_6, arr_1611_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalAIStateDinoRangedState::ClampProjectileVectorInForwardDirection" => {
+            let this = UPrimalAIStateDinoRangedState { b_get_target_direction: f.bool(["this.bGetTargetDirection"]), accuracy_weight: f.f32(["this.AccuracyWeight"]), clamp_angle: f.f32(["this.ClampAngle"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let n1_11 = APrimalDinoCharacter {}
+            let arg3_obj = FName { value: f.name(["arg2"]) }
+            let n15_12 = USkeletalMeshComponent {}
+            let n16_26 = USkeletalMesh {}
+            let arg2_obj = FVector { x: f.f32(["arg1*.X"]), y: f.f32(["arg1*.Y"]), z: f.f32(["arg1*.Z"]) }
+            let given = u_primal_ai_state_dino_ranged_state_clamp_projectile_vector_in_forward_direction(this, arg1, arg2, n1_11, arg3_obj, n15_12, n16_26, arg2_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalAIStateDinoSpiderMinions::UPrimalAIStateDinoSpiderMinions" => {
+            let this = UPrimalAIStateDinoSpiderMinions { is_in_attack_state: f.bool(["this.IsInAttackState"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]) }
+            let arg1 = f.thing(["arg0"])
+            u_primal_ai_state_dino_spider_minions_u_primal_ai_state_dino_spider_minions(mut this, arg1, mut f.heard)
+            f.put(["this.AnimationCustomName"], f.heard.name(this.animation_custom_name))
+            f.put(["this.ChildStates#data"], f.heard.thing(this.child_states_data))
+            f.put(["this.ChildStates#num"], "${this.child_states_count}")
+            f.put(["this.ChildStates#max"], "${this.child_states_room}")
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.MinionCharacterTypeClass.Class"], f.heard.thing(this.minion_character_type_class_class))
+            f.put(["this.MinionCharacterTypeClasses#data"], f.heard.thing(this.minion_character_type_classes_data))
+            f.put(["this.MinionCharacterTypeClasses#num"], "${this.minion_character_type_classes_count}")
+            f.put(["this.MinionCharacterTypeClasses#max"], "${this.minion_character_type_classes_room}")
+            f.put(["this.MinionCharacterTypeClassesWeights#data"], f.heard.thing(this.minion_character_type_classes_weights_data))
+            f.put(["this.MinionCharacterTypeClassesWeights#num"], "${this.minion_character_type_classes_weights_count}")
+            f.put(["this.MinionCharacterTypeClassesWeights#max"], "${this.minion_character_type_classes_weights_room}")
+            f.put(["this.SpawnedMinions#data"], f.heard.thing(this.spawned_minions_data))
+            f.put(["this.SpawnedMinions#num"], "${this.spawned_minions_count}")
+            f.put(["this.SpawnedMinions#max"], "${this.spawned_minions_room}")
+            f.put(["this.EggSocket"], f.heard.name(this.egg_socket))
+            f.put(["this.bPreventMinionTaming"], if this.b_prevent_minion_taming { "T" } else { "F" })
+            f.put(["this.bPreventMinionSaving"], if this.b_prevent_minion_saving { "T" } else { "F" })
+            f.put(["this.AbsoluteMaxMinions"], "${this.absolute_max_minions}")
+            f.put(["this.NumMinionsToSpawn"], "${this.num_minions_to_spawn}")
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderMinions::`scalar deleting destructor'" => {
+            let this = UPrimalAIStateDinoSpiderMinions { spawned_minions_data: f.thing(["this.SpawnedMinions#data"]), minion_character_type_classes_weights_data: f.thing(["this.MinionCharacterTypeClassesWeights#data"]), minion_character_type_classes_data: f.thing(["this.MinionCharacterTypeClasses#data"]), child_states_data: f.thing(["this.ChildStates#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_ai_state_dino_spider_minions_scalar_deleting_destructor(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalAIStateDinoSpiderMinions::`vector deleting destructor'" => {
+            let this = UPrimalAIStateDinoSpiderMinions { spawned_minions_data: f.thing(["this.SpawnedMinions#data"]), minion_character_type_classes_weights_data: f.thing(["this.MinionCharacterTypeClassesWeights#data"]), minion_character_type_classes_data: f.thing(["this.MinionCharacterTypeClasses#data"]), child_states_data: f.thing(["this.ChildStates#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_ai_state_dino_spider_minions_vector_deleting_destructor(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalAIStateDinoSpiderMinions::~UPrimalAIStateDinoSpiderMinions" => {
+            let this = UPrimalAIStateDinoSpiderMinions { spawned_minions_data: f.thing(["this.SpawnedMinions#data"]), minion_character_type_classes_weights_data: f.thing(["this.MinionCharacterTypeClassesWeights#data"]), minion_character_type_classes_data: f.thing(["this.MinionCharacterTypeClasses#data"]), child_states_data: f.thing(["this.ChildStates#data"]) }
+            u_primal_ai_state_dino_spider_minions_u_primal_ai_state_dino_spider_minions_ov2(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderMinions::OnBegin" => {
+            let this = UPrimalAIStateDinoSpiderMinions { pawn: f.thing(["this.Pawn"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = APrimalDinoCharacter {}
+            let n13_27 = UCharacterMovementComponent {}
+            let arr_261_u8: Vec<u8> = []
+            let arr_261_i32: Vec<i32> = []
+            let arr_261_u64: Vec<u64> = []
+            u_primal_ai_state_dino_spider_minions_on_begin(this, arg1, arg3, n1_0, n13_27, arr_261_u8, arr_261_i32, arr_261_u64, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedAcidState::OnBegin" => {
+            let this = UPrimalAIStateDinoSpiderRangedAcidState { pawn: f.thing(["this.Pawn"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = APrimalDinoCharacter {}
+            let n13_27 = UCharacterMovementComponent {}
+            let arr_261_u8: Vec<u8> = []
+            let arr_261_i32: Vec<i32> = []
+            let arr_261_u64: Vec<u64> = []
+            u_primal_ai_state_dino_spider_ranged_acid_state_on_begin(this, arg1, arg3, n1_0, n13_27, arr_261_u8, arr_261_i32, arr_261_u64, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedWebState::OnBegin" => {
+            let this = UPrimalAIStateDinoSpiderRangedWebState { pawn: f.thing(["this.Pawn"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = APrimalDinoCharacter {}
+            let n13_27 = UCharacterMovementComponent {}
+            let arr_261_u8: Vec<u8> = []
+            let arr_261_i32: Vec<i32> = []
+            let arr_261_u64: Vec<u64> = []
+            u_primal_ai_state_dino_spider_ranged_web_state_on_begin(this, arg1, arg3, n1_0, n13_27, arr_261_u8, arr_261_i32, arr_261_u64, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderMinions::OnTick" => {
+            let this = UPrimalAIStateDinoSpiderMinions { pawn: f.thing(["this.Pawn"]) }
+            let n1_0 = APrimalDinoCharacter {}
+            let n13_5 = USkeletalMeshComponent {}
+            let arr_132_i32: Vec<i32> = []
+            let arr_437_u64: Vec<u64> = []
+            u_primal_ai_state_dino_spider_minions_on_tick(this, n1_0, n13_5, arr_132_i32, arr_437_u64, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedAcidState::OnTick" => {
+            let this = UPrimalAIStateDinoSpiderRangedAcidState { pawn: f.thing(["this.Pawn"]) }
+            let n1_0 = APrimalDinoCharacter {}
+            let n13_5 = USkeletalMeshComponent {}
+            let arr_132_i32: Vec<i32> = []
+            let arr_437_u64: Vec<u64> = []
+            u_primal_ai_state_dino_spider_ranged_acid_state_on_tick(this, n1_0, n13_5, arr_132_i32, arr_437_u64, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedWebState::OnTick" => {
+            let this = UPrimalAIStateDinoSpiderRangedWebState { pawn: f.thing(["this.Pawn"]) }
+            let n1_0 = APrimalDinoCharacter {}
+            let n13_5 = USkeletalMeshComponent {}
+            let arr_132_i32: Vec<i32> = []
+            let arr_437_u64: Vec<u64> = []
+            u_primal_ai_state_dino_spider_ranged_web_state_on_tick(this, n1_0, n13_5, arr_132_i32, arr_437_u64, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderMinions::CanUseState" => {
+            let this = UPrimalAIStateDinoSpiderMinions { b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_first_batch: f.bool(["this.bFirstBatch"]), remaining_minion_batch_count: f.number(["this.RemainingMinionBatchCount"]).to_u8(), batch_count: f.number(["this.BatchCount"]).to_u8(), last_batch_time: f.f32(["this.LastBatchTime"]), batch_minion_cool_down: f.f32(["this.BatchMinionCoolDown"]), minion_max_count: f.number(["this.MinionMaxCount"]).to_u8() }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let given = u_primal_ai_state_dino_spider_minions_can_use_state(mut this, world, mut f.heard)
+            f.put(["this.bFirstBatch"], if this.b_first_batch { "T" } else { "F" })
+            f.put(["this.LastBatchTime"], f.heard.f32(this.last_batch_time))
+            f.put(["this.RemainingMinionBatchCount"], "${this.remaining_minion_batch_count}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalAIStateDinoSpiderMinions::OnEnd" => {
+            let this = UPrimalAIStateDinoSpiderMinions { pawn: f.thing(["this.Pawn"]) }
+            let n1_0 = APrimalDinoCharacter {}
+            let n13_4 = UClass {}
+            let arr_116_u8: Vec<u8> = []
+            u_primal_ai_state_dino_spider_minions_on_end(this, n1_0, n13_4, arr_116_u8, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderMinions::EndAnimationState" => {
+            let this = UPrimalAIStateDinoSpiderMinions { animation_custom_name: f.number(["this.AnimationCustomName"]), is_in_attack_state: f.bool(["this.IsInAttackState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_9 = APrimalDinoCharacter {}
+            u_primal_ai_state_dino_spider_minions_end_animation_state(mut this, arg1, arg2, n1_9, mut f.heard)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bBPCanUseState"], if this.b_bp_can_use_state { "T" } else { "F" })
+            f.put(["this.bUseBPSkipIntervalCheck"], if this.b_use_bp_skip_interval_check { "T" } else { "F" })
+            f.put(["this.bUseBPSkipRangeCheck"], if this.b_use_bp_skip_range_check { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderMinions::TickAnimationState" => {
+            let this = UPrimalAIStateDinoSpiderMinions { animation_custom_name: f.number(["this.AnimationCustomName"]), is_in_animation_state: f.bool(["this.IsInAnimationState"]), is_in_attack_state: f.bool(["this.IsInAttackState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]), pawn: f.thing(["this.Pawn"]) }
+            let arg2 = f.name(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let n1_7 = APrimalDinoCharacter {}
+            let arr_306_u64: Vec<u64> = []
+            u_primal_ai_state_dino_spider_minions_tick_animation_state(mut this, arg2, arg3, n1_7, arr_306_u64, mut f.heard)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bBPCanUseState"], if this.b_bp_can_use_state { "T" } else { "F" })
+            f.put(["this.bUseBPSkipIntervalCheck"], if this.b_use_bp_skip_interval_check { "T" } else { "F" })
+            f.put(["this.bUseBPSkipRangeCheck"], if this.b_use_bp_skip_range_check { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedAcidState::UPrimalAIStateDinoSpiderRangedAcidState" => {
+            let this = UPrimalAIStateDinoSpiderRangedAcidState { is_in_attack_state: f.bool(["this.IsInAttackState"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]) }
+            let arg1 = f.thing(["arg0"])
+            u_primal_ai_state_dino_spider_ranged_acid_state_u_primal_ai_state_dino_spider_ranged_acid_state(mut this, arg1, mut f.heard)
+            f.put(["this.AnimationCustomName"], f.heard.name(this.animation_custom_name))
+            f.put(["this.ChildStates#data"], f.heard.thing(this.child_states_data))
+            f.put(["this.ChildStates#num"], "${this.child_states_count}")
+            f.put(["this.ChildStates#max"], "${this.child_states_room}")
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.SprayStartSocket"], f.heard.name(this.spray_start_socket))
+            f.put(["this.bScaleProjDamageByDinoDamage"], if this.b_scale_proj_damage_by_dino_damage { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedAcidState::OnEnd" => {
+            let this = UPrimalAIStateDinoSpiderRangedAcidState { pawn: f.thing(["this.Pawn"]) }
+            let n1_0 = APrimalDinoCharacter {}
+            let n13_4 = UClass {}
+            let arr_116_u8: Vec<u8> = []
+            u_primal_ai_state_dino_spider_ranged_acid_state_on_end(this, n1_0, n13_4, arr_116_u8, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedAcidState::StartAnimationState" => {
+            let this = UPrimalAIStateDinoSpiderRangedAcidState { pawn: f.thing(["this.Pawn"]), animation_custom_name: f.number(["this.AnimationCustomName"]), is_in_attack_state: f.bool(["this.IsInAttackState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]), next_spray_time: f.f64(["this.NextSprayTime"]), time_between_projectile: f.f32(["this.TimeBetweenProjectile"]), b_aim_at_target: f.bool(["this.bAimAtTarget"]), spray_start_socket: f.number(["this.SprayStartSocket"]), b_scale_proj_damage_by_dino_damage: f.bool(["this.bScaleProjDamageByDinoDamage"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = APrimalDinoCharacter {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n13_14 = USkeletalMeshComponent {}
+            let n16_28 = USkeletalMesh {}
+            u_primal_ai_state_dino_spider_ranged_acid_state_start_animation_state(mut this, arg1, arg2, n1_0, world, n13_14, n16_28, mut f.heard)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bBPCanUseState"], if this.b_bp_can_use_state { "T" } else { "F" })
+            f.put(["this.bUseBPSkipIntervalCheck"], if this.b_use_bp_skip_interval_check { "T" } else { "F" })
+            f.put(["this.bUseBPSkipRangeCheck"], if this.b_use_bp_skip_range_check { "T" } else { "F" })
+            f.put(["this.NextSprayTime"], f.heard.f64(this.next_spray_time))
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedAcidState::TickAnimationState" => {
+            let this = UPrimalAIStateDinoSpiderRangedAcidState { pawn: f.thing(["this.Pawn"]), animation_custom_name: f.number(["this.AnimationCustomName"]), is_in_animation_state: f.bool(["this.IsInAnimationState"]), time_between_projectile: f.f32(["this.TimeBetweenProjectile"]), next_spray_time: f.f64(["this.NextSprayTime"]), is_in_attack_state: f.bool(["this.IsInAttackState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]), b_aim_at_target: f.bool(["this.bAimAtTarget"]), spray_start_socket: f.number(["this.SprayStartSocket"]), b_scale_proj_damage_by_dino_damage: f.bool(["this.bScaleProjDamageByDinoDamage"]) }
+            let arg2 = f.name(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = APrimalDinoCharacter {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n13_17 = USkeletalMeshComponent {}
+            let n17_31 = USkeletalMesh {}
+            let arr_145_u64: Vec<u64> = []
+            u_primal_ai_state_dino_spider_ranged_acid_state_tick_animation_state(mut this, arg2, arg3, n1_0, world, n13_17, n17_31, arr_145_u64, mut f.heard)
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bBPCanUseState"], if this.b_bp_can_use_state { "T" } else { "F" })
+            f.put(["this.bUseBPSkipIntervalCheck"], if this.b_use_bp_skip_interval_check { "T" } else { "F" })
+            f.put(["this.bUseBPSkipRangeCheck"], if this.b_use_bp_skip_range_check { "T" } else { "F" })
+            f.put(["this.NextSprayTime"], f.heard.f64(this.next_spray_time))
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedWebState::UPrimalAIStateDinoSpiderRangedWebState" => {
+            let this = UPrimalAIStateDinoSpiderRangedWebState { b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]), b_use_aim_socket: f.bool(["this.bUseAimSocket"]), b_use_bp_ranged_attack: f.bool(["this.bUseBPRangedAttack"]), b_use_bp_ranged_attack_on_begin: f.bool(["this.bUseBPRangedAttackOnBegin"]), b_lead_target: f.bool(["this.bLeadTarget"]) }
+            let arg1 = f.thing(["arg0"])
+            u_primal_ai_state_dino_spider_ranged_web_state_u_primal_ai_state_dino_spider_ranged_web_state(mut this, arg1, mut f.heard)
+            f.put(["this.AnimationCustomName"], f.heard.name(this.animation_custom_name))
+            f.put(["this.ChildStates#data"], f.heard.thing(this.child_states_data))
+            f.put(["this.ChildStates#num"], "${this.child_states_count}")
+            f.put(["this.ChildStates#max"], "${this.child_states_room}")
+            f.put(["this.IsInAnimationState"], if this.is_in_animation_state { "T" } else { "F" })
+            f.put(["this.IsInAttackState"], if this.is_in_attack_state { "T" } else { "F" })
+            f.put(["this.bShouldResetInLosingTarget"], if this.b_should_reset_in_losing_target { "T" } else { "F" })
+            f.put(["this.bScaleProjDamageByDinoDamage"], if this.b_scale_proj_damage_by_dino_damage { "T" } else { "F" })
+            f.put(["this.bGetTargetDirection"], if this.b_get_target_direction { "T" } else { "F" })
+            f.put(["this.bChildState"], if this.b_child_state { "T" } else { "F" })
+            f.put(["this.bUseRangedSockets"], if this.b_use_ranged_sockets { "T" } else { "F" })
+            f.put(["this.AimSocket"], f.heard.name(this.aim_socket))
+            f.put(["this.RangedSockets#data"], f.heard.thing(this.ranged_sockets_data))
+            f.put(["this.RangedSockets#num"], "${this.ranged_sockets_count}")
+            f.put(["this.RangedSockets#max"], "${this.ranged_sockets_room}")
+            f.put(["this.SpreadOffset"], f.heard.f32(this.spread_offset))
+            f.put(["this.SprayStartSocket"], f.heard.name(this.spray_start_socket))
+            f.put(["this.SprayEndSocket"], f.heard.name(this.spray_end_socket))
+            f.put(["this.NumberOfProjectilesMultiplier"], "${this.number_of_projectiles_multiplier}")
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedWebState::OnEnd" => {
+            let this = UPrimalAIStateDinoSpiderRangedWebState { pawn: f.thing(["this.Pawn"]) }
+            let n1_0 = APrimalDinoCharacter {}
+            let n13_4 = UClass {}
+            let arr_116_u8: Vec<u8> = []
+            u_primal_ai_state_dino_spider_ranged_web_state_on_end(this, n1_0, n13_4, arr_116_u8, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedWebState::StartAnimationState" => {
+            let this = UPrimalAIStateDinoSpiderRangedWebState { animation_custom_name: f.number(["this.AnimationCustomName"]), is_in_attack_state: f.bool(["this.IsInAttackState"]), b_should_reset_in_losing_target: f.bool(["this.bShouldResetInLosingTarget"]), b_bp_can_use_state: f.bool(["this.bBPCanUseState"]), b_use_bp_skip_interval_check: f.bool(["this.bUseBPSkipIntervalCheck"]), b_use_bp_skip_range_check: f.bool(["this.bUseBPSkipRangeCheck"]), time_between_projectile: f.f32(["this.TimeBetweenProjectile"]), next_spray_time: f.f64(["this.NextSprayTime"]), spray_start_socket: f.number(["this.SprayStartSocket"]), pawn: f.thing(["this.Pawn"]), b_clamp_direction: f.bool(["this.bClampDirection"]), b_get_target_direction: f.bool(["this.bGetTargetDirection"]), accuracy_weight: f.f32(["this.AccuracyWeight"]), clamp_angle: f.f32(["this.ClampAngle"]), b_scale_proj_damage_by_dino_damage: f.bool(["this.bScaleProjDamageByDinoDamage"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n13_8 = USkeletalMeshComponent {}
+            let n1_7 = APrimalDinoCharacter {}
+            let n13_26 = USceneComponent {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n14_22 = USkeletalMesh {}
+            u_primal_ai_state_dino_spider_ranged_web_state_start_animation_state(this, arg1, arg2, n13_8, n1_7, n13_26, world, n14_22, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

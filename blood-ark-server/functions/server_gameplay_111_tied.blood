@@ -1,0 +1,606 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_111".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_111_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalWeaponGPS::RefreshUseCompass" => {
+            let this = APrimalWeaponGPS { b_show_map: f.bool(["this.bShowMap"]), b_show_gps: f.bool(["this.bShowGPS"]), b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), compass_mesh3_p_object: f.thing(["this.CompassMesh3P.Object"]), compass_mesh1_p_object: f.thing(["this.CompassMesh1P.Object"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), associated_item_net_info_craft_queue: f.number(["this.AssociatedItemNetInfo.CraftQueue"]).to_u16(), associated_item_net_info_steam_user_item_id_count: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#num"]).to_i32(), associated_item_net_info_steam_user_item_id_room: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_room: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_data: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"]), weapon_mesh3_p_fire_anim: f.number(["this.WeaponMesh3PFireAnim"]), unequip_no_ammo_clip_anim_pawn3_p: f.number(["this.UnequipNoAmmoClipAnim.Pawn3P"]), gps_bone_name1_p: f.number(["this.GPSBoneName1P"]) }
+            let n1_7 = AShooterCharacter {}
+            let n13_8 = AController {}
+            let n1_25 = USkeletalMeshComponent {}
+            let n20_26 = USkeletalMesh {}
+            let n20_37 = AActor {}
+            a_primal_weapon_gps_refresh_use_compass(this, n1_7, n13_8, n1_25, n20_26, n20_37, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponGPS::SetUseCompass" => {
+            let this = APrimalWeaponGPS { b_show_map: f.bool(["this.bShowMap"]), b_show_gps: f.bool(["this.bShowGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), compass_mesh3_p_object: f.thing(["this.CompassMesh3P.Object"]), compass_mesh1_p_object: f.thing(["this.CompassMesh1P.Object"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), associated_item_net_info_craft_queue: f.number(["this.AssociatedItemNetInfo.CraftQueue"]).to_u16(), associated_item_net_info_steam_user_item_id_count: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#num"]).to_i32(), associated_item_net_info_steam_user_item_id_room: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_room: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_data: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"]), weapon_mesh3_p_fire_anim: f.number(["this.WeaponMesh3PFireAnim"]), unequip_no_ammo_clip_anim_pawn3_p: f.number(["this.UnequipNoAmmoClipAnim.Pawn3P"]), gps_bone_name1_p: f.number(["this.GPSBoneName1P"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_1 = AShooterCharacter {}
+            let n13_2 = AController {}
+            let n1_25 = USkeletalMeshComponent {}
+            let n20_26 = USkeletalMesh {}
+            let n20_37 = AActor {}
+            a_primal_weapon_gps_set_use_compass(mut this, arg1, n1_1, n13_2, n1_25, n20_26, n20_37, mut f.heard)
+            f.put(["this.bUseCompassInsteadOfGPS"], if this.b_use_compass_instead_of_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::SetAndShowCompass" => {
+            let this = APrimalWeaponGPS { b_show_map: f.bool(["this.bShowMap"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), compass_mesh3_p_object: f.thing(["this.CompassMesh3P.Object"]), compass_mesh1_p_object: f.thing(["this.CompassMesh1P.Object"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), associated_item_net_info_craft_queue: f.number(["this.AssociatedItemNetInfo.CraftQueue"]).to_u16(), associated_item_net_info_steam_user_item_id_count: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#num"]).to_i32(), associated_item_net_info_steam_user_item_id_room: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_room: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_data: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"]), weapon_mesh3_p_fire_anim: f.number(["this.WeaponMesh3PFireAnim"]), unequip_no_ammo_clip_anim_pawn3_p: f.number(["this.UnequipNoAmmoClipAnim.Pawn3P"]), gps_bone_name1_p: f.number(["this.GPSBoneName1P"]), tpv_gps_only_idle: f.thing(["this.TPV_GPSOnlyIdle"]) }
+            let n1_1 = AShooterCharacter {}
+            let n13_2 = AController {}
+            let n1_25 = USkeletalMeshComponent {}
+            let n20_26 = USkeletalMesh {}
+            let n20_37 = AActor {}
+            a_primal_weapon_gps_set_and_show_compass(mut this, n1_1, n13_2, n1_25, n20_26, n20_37, mut f.heard)
+            f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.put(["this.bUseCompassInsteadOfGPS"], if this.b_use_compass_instead_of_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::SetAndShowGPS" => {
+            let this = APrimalWeaponGPS { b_show_map: f.bool(["this.bShowMap"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), compass_mesh3_p_object: f.thing(["this.CompassMesh3P.Object"]), compass_mesh1_p_object: f.thing(["this.CompassMesh1P.Object"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), associated_item_net_info_craft_queue: f.number(["this.AssociatedItemNetInfo.CraftQueue"]).to_u16(), associated_item_net_info_steam_user_item_id_count: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#num"]).to_i32(), associated_item_net_info_steam_user_item_id_room: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_room: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_data: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"]), weapon_mesh3_p_fire_anim: f.number(["this.WeaponMesh3PFireAnim"]), unequip_no_ammo_clip_anim_pawn3_p: f.number(["this.UnequipNoAmmoClipAnim.Pawn3P"]), gps_bone_name1_p: f.number(["this.GPSBoneName1P"]), tpv_gps_only_idle: f.thing(["this.TPV_GPSOnlyIdle"]) }
+            let n1_1 = AShooterCharacter {}
+            let n13_2 = AController {}
+            let n1_25 = USkeletalMeshComponent {}
+            let n20_26 = USkeletalMesh {}
+            let n20_37 = AActor {}
+            a_primal_weapon_gps_set_and_show_gps(mut this, n1_1, n13_2, n1_25, n20_26, n20_37, mut f.heard)
+            f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.put(["this.bUseCompassInsteadOfGPS"], if this.b_use_compass_instead_of_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::SwitchBetweenCompassAndGPS" => {
+            let this = APrimalWeaponGPS { b_show_map: f.bool(["this.bShowMap"]), b_show_gps: f.bool(["this.bShowGPS"]), b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), tpv_gps_only_idle: f.thing(["this.TPV_GPSOnlyIdle"]), tpv_map_only_idle: f.thing(["this.TPV_MapOnlyIdle"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_7 = AShooterCharacter {}
+            let n13_51 = USkeletalMeshComponent {}
+            let n1_48 = UAnimMontage {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_primal_weapon_gps_switch_between_compass_and_gps(mut this, arg1, n1_7, n13_51, n1_48, world, mut f.heard)
+            f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.put(["this.bUseCompassInsteadOfGPS"], if this.b_use_compass_instead_of_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::ShowMapOnly" => {
+            let this = APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), tpv_map_only_idle: f.thing(["this.TPV_MapOnlyIdle"]) }
+            let n1_1 = AShooterCharacter {}
+            let n15_5 = USkeletalMeshComponent {}
+            let n1_2 = UAnimMontage {}
+            a_primal_weapon_gps_show_map_only(mut this, n1_1, n15_5, n1_2, mut f.heard)
+            f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
+            f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::ShowGPSOnly" => {
+            let this = APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), tpv_gps_only_idle: f.thing(["this.TPV_GPSOnlyIdle"]) }
+            let n1_1 = AShooterCharacter {}
+            let n15_5 = USkeletalMeshComponent {}
+            let n1_2 = UAnimMontage {}
+            a_primal_weapon_gps_show_gps_only(mut this, n1_1, n15_5, n1_2, mut f.heard)
+            f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
+            f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::ShowBoth" => {
+            let this = APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), tpv_map_and_gps_idle: f.thing(["this.TPV_MapAndGPSIdle"]) }
+            let n1_1 = AShooterCharacter {}
+            let n15_5 = USkeletalMeshComponent {}
+            let n1_2 = UAnimMontage {}
+            a_primal_weapon_gps_show_both(mut this, n1_1, n15_5, n1_2, mut f.heard)
+            f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
+            f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::ShowNone" => {
+            let this = APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), b_show_map: f.bool(["this.bShowMap"]), b_show_gps: f.bool(["this.bShowGPS"]), tpv_map_only_idle: f.thing(["this.TPV_MapOnlyIdle"]), tpv_gps_only_idle: f.thing(["this.TPV_GPSOnlyIdle"]), tpv_map_and_gps_idle: f.thing(["this.TPV_MapAndGPSIdle"]) }
+            let n1_1 = AShooterCharacter {}
+            let n15_11 = USkeletalMeshComponent {}
+            a_primal_weapon_gps_show_none(mut this, n1_1, n15_11, mut f.heard)
+            f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
+            f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::HideGPS1P" => {
+            let this = APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), associated_item_net_info_craft_queue: f.number(["this.AssociatedItemNetInfo.CraftQueue"]).to_u16(), associated_item_net_info_steam_user_item_id_count: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#num"]).to_i32(), associated_item_net_info_steam_user_item_id_room: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_room: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_data: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"]), weapon_mesh3_p_fire_anim: f.number(["this.WeaponMesh3PFireAnim"]), unequip_no_ammo_clip_anim_pawn3_p: f.number(["this.UnequipNoAmmoClipAnim.Pawn3P"]), gps_bone_name1_p: f.number(["this.GPSBoneName1P"]) }
+            let n1_6 = USkeletalMeshComponent {}
+            let n13_7 = USkeletalMesh {}
+            let n13_18 = AActor {}
+            a_primal_weapon_gps_hide_gps1_p(this, n1_6, n13_7, n13_18, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponGPS::AttachOtherMeshes" => {
+            let this = APrimalWeaponGPS { my_pawn: f.thing(["this.MyPawn"]), override_attach_point: f.number(["this.OverrideAttachPoint"]), b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), compass_mesh1_p_object: f.thing(["this.CompassMesh1P.Object"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), map_mesh3_p_object: f.thing(["this.MapMesh3P.Object"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), compass_mesh3_p_object: f.thing(["this.CompassMesh3P.Object"]) }
+            let n1_0 = AShooterCharacter {}
+            let n13_1 = AController {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_primal_weapon_gps_attach_other_meshes(this, n1_0, n13_1, world, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponGPS::DetachOtherMeshes" => {
+            let this = APrimalWeaponGPS { compass_mesh3_p_object: f.thing(["this.CompassMesh3P.Object"]), map_mesh3_p_object: f.thing(["this.MapMesh3P.Object"]) }
+            a_primal_weapon_gps_detach_other_meshes(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponGPS::SetGPSMeshVisible" => {
+            let this = APrimalWeaponGPS { my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), compass_mesh3_p_object: f.thing(["this.CompassMesh3P.Object"]), b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = AShooterCharacter {}
+            a_primal_weapon_gps_set_gps_mesh_visible(this, arg1, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponGPS::SetGPSMeshHidden" => {
+            let this = APrimalWeaponGPS { my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), compass_mesh3_p_object: f.thing(["this.CompassMesh3P.Object"]) }
+            let n1_0 = AShooterCharacter {}
+            a_primal_weapon_gps_set_gps_mesh_hidden(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponGPS::SetMapMeshVisible" => {
+            let this = APrimalWeaponGPS { map_mesh3_p_object: f.thing(["this.MapMesh3P.Object"]), my_pawn: f.thing(["this.MyPawn"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = AShooterCharacter {}
+            let n15_2 = AShooterPlayerController {}
+            a_primal_weapon_gps_set_map_mesh_visible(this, arg1, n1_1, n15_2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponGPS::SetMapMeshHidden" => {
+            let this = APrimalWeaponGPS { map_mesh3_p_object: f.thing(["this.MapMesh3P.Object"]), my_pawn: f.thing(["this.MyPawn"]) }
+            let n1_1 = AShooterCharacter {}
+            let n15_2 = AShooterPlayerController {}
+            a_primal_weapon_gps_set_map_mesh_hidden(this, n1_1, n15_2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponGPS::AnimNotifyCustomEvent" => {
+            let this = APrimalWeaponGPS { b_use_blueprint_anim_notifications: f.bool(["this.bUseBlueprintAnimNotifications"]), b_last_melee_hit: f.bool(["this.bLastMeleeHit"]), melee_hit_target_camera_shake_class: f.thing(["this.MeleeHitTargetCameraShake.Class"]), my_pawn: f.thing(["this.MyPawn"]), class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), force_immediate_replication_frame: f.number(["this.ForceImmediateReplicationFrame"]).to_i32(), b_melee_hit_colorizes_structures: f.bool(["this.bMeleeHitColorizesStructures"]), b_last_melee_attacked: f.bool(["this.bLastMeleeAttacked"]), b_melee_attack_harvet_usable_components: f.bool(["this.bMeleeAttackHarvetUsableComponents"]), b_last_melee_hit_stationary: f.bool(["this.bLastMeleeHitStationary"]), b_prevent_carried_zoom_in_out: f.bool(["this.bPreventCarriedZoomInOut"]), b_instant_accuracy_reset: f.bool(["this.bInstantAccuracyReset"]), b_force_always_play_equip_anim: f.bool(["this.bForceAlwaysPlayEquipAnim"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg4 = f.thing(["arg3"])
+            let n1_1 = AShooterCharacter {}
+            let n15_2 = AController {}
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            a_primal_weapon_gps_anim_notify_custom_event(mut this, arg1, arg2, arg3, arg4, n1_1, n15_2, engine, mut f.heard)
+            f.put(["this.bLastMeleeHit"], if this.b_last_melee_hit { "T" } else { "F" })
+            f.put(["this.bLastMeleeHitStationary"], if this.b_last_melee_hit_stationary { "T" } else { "F" })
+            f.put(["this.bPreventCarriedZoomInOut"], if this.b_prevent_carried_zoom_in_out { "T" } else { "F" })
+            f.put(["this.bInstantAccuracyReset"], if this.b_instant_accuracy_reset { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::ServerShowMapOnly_Implementation" => {
+            let this = APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), tpv_map_only_idle: f.thing(["this.TPV_MapOnlyIdle"]) }
+            let n1_1 = AShooterCharacter {}
+            let n15_5 = USkeletalMeshComponent {}
+            let n1_2 = UAnimMontage {}
+            a_primal_weapon_gps_server_show_map_only_implementation(mut this, n1_1, n15_5, n1_2, mut f.heard)
+            f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
+            f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::ServerShowGPSOnly_Implementation" => {
+            let this = APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), tpv_gps_only_idle: f.thing(["this.TPV_GPSOnlyIdle"]) }
+            let n1_1 = AShooterCharacter {}
+            let n15_5 = USkeletalMeshComponent {}
+            let n1_2 = UAnimMontage {}
+            a_primal_weapon_gps_server_show_gps_only_implementation(mut this, n1_1, n15_5, n1_2, mut f.heard)
+            f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
+            f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::ServerShowBoth_Implementation" => {
+            let this = APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), tpv_map_and_gps_idle: f.thing(["this.TPV_MapAndGPSIdle"]) }
+            let n1_1 = AShooterCharacter {}
+            let n15_5 = USkeletalMeshComponent {}
+            let n1_2 = UAnimMontage {}
+            a_primal_weapon_gps_server_show_both_implementation(mut this, n1_1, n15_5, n1_2, mut f.heard)
+            f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
+            f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::ServerShowNone_Implementation" => {
+            let this = APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), b_show_map: f.bool(["this.bShowMap"]), b_show_gps: f.bool(["this.bShowGPS"]), tpv_map_only_idle: f.thing(["this.TPV_MapOnlyIdle"]), tpv_gps_only_idle: f.thing(["this.TPV_GPSOnlyIdle"]), tpv_map_and_gps_idle: f.thing(["this.TPV_MapAndGPSIdle"]) }
+            let n1_1 = AShooterCharacter {}
+            let n15_11 = USkeletalMeshComponent {}
+            a_primal_weapon_gps_server_show_none_implementation(mut this, n1_1, n15_11, mut f.heard)
+            f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
+            f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponGPS::ForceFirstPerson" => {
+            let this = APrimalWeaponGPS { b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]) }
+            let given = a_primal_weapon_gps_force_first_person(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalWeaponGrapplingHook::APrimalWeaponGrapplingHook" => {
+            let this = APrimalWeaponGrapplingHook { primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), b_wants_performance_throttled_tick: f.bool(["this.bWantsPerformanceThrottledTick"]), b_force_infinite_draw_distance: f.bool(["this.bForceInfiniteDrawDistance"]), b_use_bp_check_for_errors: f.bool(["this.bUseBPCheckForErrors"]), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), b_use_bp_override_targeting_location: f.bool(["this.bUseBPOverrideTargetingLocation"]), b_use_bp_get_hud_draw_location_offset: f.bool(["this.bUseBPGetHUDDrawLocationOffset"]), b_prevent_npc_spawn_floor: f.bool(["this.bPreventNPCSpawnFloor"]), b_net_critical: f.bool(["this.bNetCritical"]), b_use_bp_custom_is_relevant_for_client: f.bool(["this.bUseBPCustomIsRelevantForClient"]), b_use_stasis_grid: f.bool(["this.bUseStasisGrid"]), b_prevent_cliff_platforms: f.bool(["this.bPreventCliffPlatforms"]), b_hidden: f.bool(["this.bHidden"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_replicate_instigator: f.bool(["this.bReplicateInstigator"]), b_suppress_destroyed_event: f.bool(["this.bSuppressDestroyedEvent"]), b_use_only_point_for_level_bounds: f.bool(["this.bUseOnlyPointForLevelBounds"]), b_replicate_movement: f.bool(["this.bReplicateMovement"]), b_tear_off: f.bool(["this.bTearOff"]), b_exchanged_roles: f.bool(["this.bExchangedRoles"]), b_stasised: f.bool(["this.bStasised"]), b_pending_unstasis: f.bool(["this.bPendingUnstasis"]), b_pending_net_update: f.bool(["this.bPendingNetUpdate"]), b_net_use_owner_relevancy: f.bool(["this.bNetUseOwnerRelevancy"]), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_do_not_cook: f.bool(["this.bDoNotCook"]), b_hibernate_change: f.bool(["this.bHibernateChange"]), b_auto_stasis: f.bool(["this.bAutoStasis"]), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]), b_enable_multi_use: f.bool(["this.bEnableMultiUse"]), b_use_bp_get_multi_use_center_text: f.bool(["this.bUseBPGetMultiUseCenterText"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), b_multi_use_center_hud: f.bool(["this.bMultiUseCenterHUD"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_network_spatialization_force_relevancy_check: f.bool(["this.bNetworkSpatializationForceRelevancyCheck"]), b_running_user_construction_script: f.bool(["this.bRunningUserConstructionScript"]), b_has_finished_spawning: f.bool(["this.bHasFinishedSpawning"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), b_only_damage_components: f.bool(["this.bOnlyDamageComponents"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), b_collide_when_placing: f.bool(["this.bCollideWhenPlacing"]), b_prevent_on_dedicated_server: f.bool(["this.bPreventOnDedicatedServer"]), b_prevent_level_bounds_relevant: f.bool(["this.bPreventLevelBoundsRelevant"]), b_force_replicate_dormant_children_without_spatial_relevancy: f.bool(["this.bForceReplicateDormantChildrenWithoutSpatialRelevancy"]), b_bp_pre_initialize_components: f.bool(["this.bBPPreInitializeComponents"]), b_bp_post_initialize_components: f.bool(["this.bBPPostInitializeComponents"]), b_force_network_spatialization: f.bool(["this.bForceNetworkSpatialization"]), b_stasis_component_radius_force_distance_check: f.bool(["this.bStasisComponentRadiusForceDistanceCheck"]), b_use_bp_inventory_item_used: f.bool(["this.bUseBPInventoryItemUsed"]), b_use_bp_inventory_item_dropped: f.bool(["this.bUseBPInventoryItemDropped"]), b_bp_inventory_item_used_handles_durability: f.bool(["this.bBPInventoryItemUsedHandlesDurability"]), b_use_bp_force_allows_inventory_use: f.bool(["this.bUseBPForceAllowsInventoryUse"]), b_always_create_physics_state: f.bool(["this.bAlwaysCreatePhysicsState"]), b_replicate_rotation_high_quality: f.bool(["this.bReplicateRotationHighQuality"]), b_replicate_velocity_high_quality: f.bool(["this.bReplicateVelocityHighQuality"]), b_only_replicate_on_net_forced_update: f.bool(["this.bOnlyReplicateOnNetForcedUpdate"]), b_actor_initialized: f.bool(["this.bActorInitialized"]), b_ignores_origin_shifting: f.bool(["this.bIgnoresOriginShifting"]) }
+            let arg1 = f.thing(["arg0"])
+            a_primal_weapon_grappling_hook_a_primal_weapon_grappling_hook(mut this, arg1, mut f.heard)
+            f.put(["this.PrimaryActorTick.TickGroup"], "${this.primary_actor_tick_tick_group}")
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.TickVisitedGFrameCounter"], "${this.primary_actor_tick_tick_visited_g_frame_counter}")
+            f.put(["this.PrimaryActorTick.TickQueuedGFrameCounter"], "${this.primary_actor_tick_tick_queued_g_frame_counter}")
+            f.put(["this.PrimaryActorTick.ActualTickGroup"], "${this.primary_actor_tick_actual_tick_group}")
+            f.put(["this.PrimaryActorTick.CompletionHandle.Reference"], f.heard.thing(this.primary_actor_tick_completion_handle_reference))
+            f.put(["this.PrimaryActorTick.Prerequisites#data"], f.heard.thing(this.primary_actor_tick_prerequisites_data))
+            f.put(["this.PrimaryActorTick.Prerequisites#num"], "${this.primary_actor_tick_prerequisites_count}")
+            f.put(["this.PrimaryActorTick.Prerequisites#max"], "${this.primary_actor_tick_prerequisites_room}")
+            f.put(["this.PrimaryActorTick.EnableParent"], f.heard.thing(this.primary_actor_tick_enable_parent))
+            f.put(["this.PrimaryActorTick.TickTaskLevel"], f.heard.thing(this.primary_actor_tick_tick_task_level))
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.CustomTimeDilation"], f.heard.f32(this.custom_time_dilation))
+            f.put(["this.bAddedPerformanceThrottledTick"], if this.b_added_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.ClientReplicationSendNowThreshold"], f.heard.f32(this.client_replication_send_now_threshold))
+            f.put(["this.bNetLoadOnClient"], if this.b_net_load_on_client { "T" } else { "F" })
+            f.put(["this.bBlockInput"], if this.b_block_input { "T" } else { "F" })
+            f.put(["this.bUseAttachmentReplication"], if this.b_use_attachment_replication { "T" } else { "F" })
+            f.put(["this.bReplicates"], if this.b_replicates { "T" } else { "F" })
+            f.put(["this.bDeferredBeginPlay"], if this.b_deferred_begin_play { "T" } else { "F" })
+            f.put(["this.bHasReplicatedProperties"], if this.b_has_replicated_properties { "T" } else { "F" })
+            f.put(["this.bActorEnableCollision"], if this.b_actor_enable_collision { "T" } else { "F" })
+            f.put(["this.RemoteRole"], "${this.remote_role}")
+            f.put(["this.TimerStasisStore#data"], f.heard.thing(this.timer_stasis_store_data))
+            f.put(["this.TimerStasisStore#num"], "${this.timer_stasis_store_count}")
+            f.put(["this.TimerStasisStore#max"], "${this.timer_stasis_store_room}")
+            f.put(["this.LastReplicatedMovement"], f.heard.f64(this.last_replicated_movement))
+            f.put(["this.LastFrameForceNetUpdate"], "${this.last_frame_force_net_update}")
+            f.put(["this.ReplicatedMovement.LinearVelocity.X"], f.heard.f32(this.replicated_movement_linear_velocity_x))
+            f.put(["this.ReplicatedMovement.LinearVelocity.Y"], f.heard.f32(this.replicated_movement_linear_velocity_y))
+            f.put(["this.ReplicatedMovement.LinearVelocity.Z"], f.heard.f32(this.replicated_movement_linear_velocity_z))
+            f.put(["this.ReplicatedMovement.AngularVelocity.X"], f.heard.f32(this.replicated_movement_angular_velocity_x))
+            f.put(["this.ReplicatedMovement.AngularVelocity.Y"], f.heard.f32(this.replicated_movement_angular_velocity_y))
+            f.put(["this.ReplicatedMovement.AngularVelocity.Z"], f.heard.f32(this.replicated_movement_angular_velocity_z))
+            f.put(["this.ReplicatedMovement.Location.X"], f.heard.f32(this.replicated_movement_location_x))
+            f.put(["this.ReplicatedMovement.Location.Y"], f.heard.f32(this.replicated_movement_location_y))
+            f.put(["this.ReplicatedMovement.Location.Z"], f.heard.f32(this.replicated_movement_location_z))
+            f.put(["this.ReplicatedMovement.Rotation.Pitch"], f.heard.f32(this.replicated_movement_rotation_pitch))
+            f.put(["this.ReplicatedMovement.Rotation.Yaw"], f.heard.f32(this.replicated_movement_rotation_yaw))
+            f.put(["this.ReplicatedMovement.Rotation.Roll"], f.heard.f32(this.replicated_movement_rotation_roll))
+            f.put(["this.ReplicatedMovement.bSimulatedPhysicSleep"], if this.replicated_movement_b_simulated_physic_sleep { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepPhysics"], if this.replicated_movement_b_rep_physics { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepCompressedRotation"], if this.replicated_movement_b_rep_compressed_rotation { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepCompressedRotationPitch"], if this.replicated_movement_b_rep_compressed_rotation_pitch { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepLinearVelocityHQ"], if this.replicated_movement_b_rep_linear_velocity_hq { "T" } else { "F" })
+            f.put(["this.AttachmentReplication.AttachParent"], f.heard.thing(this.attachment_replication_attach_parent))
+            f.put(["this.AttachmentReplication.LocationOffset.X"], f.heard.f32(this.attachment_replication_location_offset_x))
+            f.put(["this.AttachmentReplication.LocationOffset.Y"], f.heard.f32(this.attachment_replication_location_offset_y))
+            f.put(["this.AttachmentReplication.LocationOffset.Z"], f.heard.f32(this.attachment_replication_location_offset_z))
+            f.put(["this.AttachmentReplication.RelativeScale3D.X"], f.heard.f32(this.attachment_replication_relative_scale3_d_x))
+            f.put(["this.AttachmentReplication.RelativeScale3D.Y"], f.heard.f32(this.attachment_replication_relative_scale3_d_y))
+            f.put(["this.AttachmentReplication.RelativeScale3D.Z"], f.heard.f32(this.attachment_replication_relative_scale3_d_z))
+            f.put(["this.AttachmentReplication.RotationOffset.Pitch"], f.heard.f32(this.attachment_replication_rotation_offset_pitch))
+            f.put(["this.AttachmentReplication.RotationOffset.Yaw"], f.heard.f32(this.attachment_replication_rotation_offset_yaw))
+            f.put(["this.AttachmentReplication.RotationOffset.Roll"], f.heard.f32(this.attachment_replication_rotation_offset_roll))
+            f.put(["this.AttachmentReplication.AttachSocket"], f.heard.name(this.attachment_replication_attach_socket))
+            f.put(["this.AttachmentReplication.AttachComponent"], f.heard.thing(this.attachment_replication_attach_component))
+            f.put(["this.Role"], "${this.role}")
+            f.put(["this.NetDormancy"], "${this.net_dormancy}")
+            f.put(["this.ReplicatedComponents#data"], f.heard.thing(this.replicated_components_data))
+            f.put(["this.ReplicatedComponents#num"], "${this.replicated_components_count}")
+            f.put(["this.ReplicatedComponents#max"], "${this.replicated_components_room}")
+            f.put(["this.LastPostProcessVolumeSound.ObjectIndex"], "${this.last_post_process_volume_sound_object_index}")
+            f.put(["this.LastPostProcessVolumeSound.ObjectSerialNumber"], "${this.last_post_process_volume_sound_object_serial_number}")
+            f.put(["this.NetworkSpatializationChildren#data"], f.heard.thing(this.network_spatialization_children_data))
+            f.put(["this.NetworkSpatializationChildren#num"], "${this.network_spatialization_children_count}")
+            f.put(["this.NetworkSpatializationChildren#max"], "${this.network_spatialization_children_room}")
+            f.put(["this.LastEnterStasisTime"], f.heard.f64(this.last_enter_stasis_time))
+            f.put(["this.LastExitStasisTime"], f.heard.f64(this.last_exit_stasis_time))
+            f.put(["this.CustomTag"], f.heard.name(this.custom_tag))
+            f.put(["this.ReplicationIntervalMultiplier"], f.heard.f32(this.replication_interval_multiplier))
+            f.put(["this.ForceImmediateReplicationFrame"], "${this.force_immediate_replication_frame}")
+            f.put(["this.StasisSetIndex"], "${this.stasis_set_index}")
+            f.put(["this.LastFrameUnStasis"], "${this.last_frame_un_stasis}")
+            f.put(["this.StasisUnRegisteredComponents#data"], f.heard.thing(this.stasis_un_registered_components_data))
+            f.put(["this.StasisUnRegisteredComponents#num"], "${this.stasis_un_registered_components_count}")
+            f.put(["this.StasisUnRegisteredComponents#max"], "${this.stasis_un_registered_components_room}")
+            f.put(["this.InputConsumeOption_DEPRECATED"], "${this.input_consume_option_deprecated}")
+            f.put(["this.NetCullDistanceSquared"], f.heard.f32(this.net_cull_distance_squared))
+            f.put(["this.NetCullDistanceSquaredDormant"], f.heard.f32(this.net_cull_distance_squared_dormant))
+            f.put(["this.NetUpdateFrequency"], f.heard.f32(this.net_update_frequency))
+            f.put(["this.NetPriority"], f.heard.f32(this.net_priority))
+            f.put(["this.NetDriverName"], f.heard.name(this.net_driver_name))
+            f.put(["this.bCanBeDamaged"], if this.b_can_be_damaged { "T" } else { "F" })
+            f.put(["this.bNetMulticasting"], if this.b_net_multicasting { "T" } else { "F" })
+            f.put(["this.bNetConnectionDidInitialSort"], if this.b_net_connection_did_initial_sort { "T" } else { "F" })
+            f.put(["this.bDormantNetMulticastForceFullReplication"], if this.b_dormant_net_multicast_force_full_replication { "T" } else { "F" })
+            f.put(["this.bDoOverrideHiddenShadow"], if this.b_do_override_hidden_shadow { "T" } else { "F" })
+            f.put(["this.bOverrideHiddenShadowValue"], if this.b_override_hidden_shadow_value { "T" } else { "F" })
+            f.put(["this.bAllowReceiveTickEventOnDedicatedServer"], if this.b_allow_receive_tick_event_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.bLoadedFromSaveGame"], if this.b_loaded_from_save_game { "T" } else { "F" })
+            f.put(["this.bFindCameraComponentWhenViewTarget"], if this.b_find_camera_component_when_view_target { "T" } else { "F" })
+            f.put(["this.bActorSeamlessTraveled"], if this.b_actor_seamless_traveled { "T" } else { "F" })
+            f.put(["this.bReplicateHidden"], if this.b_replicate_hidden { "T" } else { "F" })
+            f.put(["this.Children#data"], f.heard.thing(this.children_data))
+            f.put(["this.Children#num"], "${this.children_count}")
+            f.put(["this.Children#max"], "${this.children_room}")
+            f.put(["this.AnimUpdateRateShiftTag"], "${this.anim_update_rate_shift_tag}")
+            f.put(["this.AnimUpdateRateFrameCount"], "${this.anim_update_rate_frame_count}")
+            f.put(["this.ControllingMatineeActors#data"], f.heard.thing(this.controlling_matinee_actors_data))
+            f.put(["this.ControllingMatineeActors#num"], "${this.controlling_matinee_actors_count}")
+            f.put(["this.ControllingMatineeActors#max"], "${this.controlling_matinee_actors_room}")
+            f.put(["this.Layers#data"], f.heard.thing(this.layers_data))
+            f.put(["this.Layers#num"], "${this.layers_count}")
+            f.put(["this.Layers#max"], "${this.layers_room}")
+            f.put(["this.ParentComponentActor.ObjectIndex"], "${this.parent_component_actor_object_index}")
+            f.put(["this.ParentComponentActor.ObjectSerialNumber"], "${this.parent_component_actor_object_serial_number}")
+            f.put(["this.LastRenderTime"], f.heard.f64(this.last_render_time))
+            f.put(["this.LastRenderTimeIgnoreShadow"], f.heard.f64(this.last_render_time_ignore_shadow))
+            f.put(["this.Tags#data"], f.heard.thing(this.tags_data))
+            f.put(["this.Tags#num"], "${this.tags_count}")
+            f.put(["this.Tags#max"], "${this.tags_room}")
+            f.put(["this.OnTakeAnyDamage.InvocationList#data"], f.heard.thing(this.on_take_any_damage_invocation_list_data))
+            f.put(["this.OnTakeAnyDamage.InvocationList#num"], "${this.on_take_any_damage_invocation_list_count}")
+            f.put(["this.OnTakeAnyDamage.InvocationList#max"], "${this.on_take_any_damage_invocation_list_room}")
+            f.put(["this.OnTakePointDamage.InvocationList#data"], f.heard.thing(this.on_take_point_damage_invocation_list_data))
+            f.put(["this.OnTakePointDamage.InvocationList#num"], "${this.on_take_point_damage_invocation_list_count}")
+            f.put(["this.OnTakePointDamage.InvocationList#max"], "${this.on_take_point_damage_invocation_list_room}")
+            f.put(["this.OnActorBeginOverlap.InvocationList#data"], f.heard.thing(this.on_actor_begin_overlap_invocation_list_data))
+            f.put(["this.OnActorBeginOverlap.InvocationList#num"], "${this.on_actor_begin_overlap_invocation_list_count}")
+            f.put(["this.OnActorBeginOverlap.InvocationList#max"], "${this.on_actor_begin_overlap_invocation_list_room}")
+            f.put(["this.OnActorEndOverlap.InvocationList#data"], f.heard.thing(this.on_actor_end_overlap_invocation_list_data))
+            f.put(["this.OnActorEndOverlap.InvocationList#num"], "${this.on_actor_end_overlap_invocation_list_count}")
+            f.put(["this.OnActorEndOverlap.InvocationList#max"], "${this.on_actor_end_overlap_invocation_list_room}")
+            f.put(["this.OnBeginCursorOver.InvocationList#data"], f.heard.thing(this.on_begin_cursor_over_invocation_list_data))
+            f.put(["this.OnBeginCursorOver.InvocationList#num"], "${this.on_begin_cursor_over_invocation_list_count}")
+            f.put(["this.OnBeginCursorOver.InvocationList#max"], "${this.on_begin_cursor_over_invocation_list_room}")
+            f.put(["this.OnEndCursorOver.InvocationList#data"], f.heard.thing(this.on_end_cursor_over_invocation_list_data))
+            f.put(["this.OnEndCursorOver.InvocationList#num"], "${this.on_end_cursor_over_invocation_list_count}")
+            f.put(["this.OnEndCursorOver.InvocationList#max"], "${this.on_end_cursor_over_invocation_list_room}")
+            f.put(["this.OnClicked.InvocationList#data"], f.heard.thing(this.on_clicked_invocation_list_data))
+            f.put(["this.OnClicked.InvocationList#num"], "${this.on_clicked_invocation_list_count}")
+            f.put(["this.OnClicked.InvocationList#max"], "${this.on_clicked_invocation_list_room}")
+            f.put(["this.OnReleased.InvocationList#data"], f.heard.thing(this.on_released_invocation_list_data))
+            f.put(["this.OnReleased.InvocationList#num"], "${this.on_released_invocation_list_count}")
+            f.put(["this.OnReleased.InvocationList#max"], "${this.on_released_invocation_list_room}")
+            f.put(["this.OnInputTouchBegin.InvocationList#data"], f.heard.thing(this.on_input_touch_begin_invocation_list_data))
+            f.put(["this.OnInputTouchBegin.InvocationList#num"], "${this.on_input_touch_begin_invocation_list_count}")
+            f.put(["this.OnInputTouchBegin.InvocationList#max"], "${this.on_input_touch_begin_invocation_list_room}")
+            f.put(["this.OnInputTouchEnd.InvocationList#data"], f.heard.thing(this.on_input_touch_end_invocation_list_data))
+            f.put(["this.OnInputTouchEnd.InvocationList#num"], "${this.on_input_touch_end_invocation_list_count}")
+            f.put(["this.OnInputTouchEnd.InvocationList#max"], "${this.on_input_touch_end_invocation_list_room}")
+            f.put(["this.OnInputTouchEnter.InvocationList#data"], f.heard.thing(this.on_input_touch_enter_invocation_list_data))
+            f.put(["this.OnInputTouchEnter.InvocationList#num"], "${this.on_input_touch_enter_invocation_list_count}")
+            f.put(["this.OnInputTouchEnter.InvocationList#max"], "${this.on_input_touch_enter_invocation_list_room}")
+            f.put(["this.OnInputTouchLeave.InvocationList#data"], f.heard.thing(this.on_input_touch_leave_invocation_list_data))
+            f.put(["this.OnInputTouchLeave.InvocationList#num"], "${this.on_input_touch_leave_invocation_list_count}")
+            f.put(["this.OnInputTouchLeave.InvocationList#max"], "${this.on_input_touch_leave_invocation_list_room}")
+            f.put(["this.OnActorHit.InvocationList#data"], f.heard.thing(this.on_actor_hit_invocation_list_data))
+            f.put(["this.OnActorHit.InvocationList#num"], "${this.on_actor_hit_invocation_list_count}")
+            f.put(["this.OnActorHit.InvocationList#max"], "${this.on_actor_hit_invocation_list_room}")
+            f.put(["this.OnTargetingTeamChanged.InvocationList#data"], f.heard.thing(this.on_targeting_team_changed_invocation_list_data))
+            f.put(["this.OnTargetingTeamChanged.InvocationList#num"], "${this.on_targeting_team_changed_invocation_list_count}")
+            f.put(["this.OnTargetingTeamChanged.InvocationList#max"], "${this.on_targeting_team_changed_invocation_list_room}")
+            f.put(["this.UniqueGuidId.A"], "${this.unique_guid_id_a}")
+            f.put(["this.UniqueGuidId.B"], "${this.unique_guid_id_b}")
+            f.put(["this.UniqueGuidId.C"], "${this.unique_guid_id_c}")
+            f.put(["this.UniqueGuidId.D"], "${this.unique_guid_id_d}")
+            f.put(["this.OnDestroyed.InvocationList#data"], f.heard.thing(this.on_destroyed_invocation_list_data))
+            f.put(["this.OnDestroyed.InvocationList#num"], "${this.on_destroyed_invocation_list_count}")
+            f.put(["this.OnDestroyed.InvocationList#max"], "${this.on_destroyed_invocation_list_room}")
+            f.put(["this.OnActorCustomEvent.InvocationList#data"], f.heard.thing(this.on_actor_custom_event_invocation_list_data))
+            f.put(["this.OnActorCustomEvent.InvocationList#num"], "${this.on_actor_custom_event_invocation_list_count}")
+            f.put(["this.OnActorCustomEvent.InvocationList#max"], "${this.on_actor_custom_event_invocation_list_room}")
+            f.put(["this.OnEndPlay.InvocationList#data"], f.heard.thing(this.on_end_play_invocation_list_data))
+            f.put(["this.OnEndPlay.InvocationList#num"], "${this.on_end_play_invocation_list_count}")
+            f.put(["this.OnEndPlay.InvocationList#max"], "${this.on_end_play_invocation_list_room}")
+            f.put(["this.CachedStasisGridIndex"], "${this.cached_stasis_grid_index}")
+            f.put(["this.OnMatineeUpdated.InvocationList#data"], f.heard.thing(this.on_matinee_updated_invocation_list_data))
+            f.put(["this.OnMatineeUpdated.InvocationList#num"], "${this.on_matinee_updated_invocation_list_count}")
+            f.put(["this.OnMatineeUpdated.InvocationList#max"], "${this.on_matinee_updated_invocation_list_room}")
+            f.put(["this.OnMatineeUpdatedRaw.CompactionThreshold"], "${this.on_matinee_updated_raw_compaction_threshold}")
+            f.put(["this.OnMatineeUpdatedRaw.InvocationList#data"], f.heard.thing(this.on_matinee_updated_raw_invocation_list_data))
+            f.put(["this.OnMatineeUpdatedRaw.InvocationList#num"], "${this.on_matinee_updated_raw_invocation_list_count}")
+            f.put(["this.OnMatineeUpdatedRaw.InvocationList#max"], "${this.on_matinee_updated_raw_invocation_list_room}")
+            f.put(["this.OnMatineeUpdatedRaw.InvocationListLockCount"], "${this.on_matinee_updated_raw_invocation_list_lock_count}")
+            f.put(["this.OnSemaphoreTaken.InvocationList#data"], f.heard.thing(this.on_semaphore_taken_invocation_list_data))
+            f.put(["this.OnSemaphoreTaken.InvocationList#num"], "${this.on_semaphore_taken_invocation_list_count}")
+            f.put(["this.OnSemaphoreTaken.InvocationList#max"], "${this.on_semaphore_taken_invocation_list_room}")
+            f.put(["this.OwnedComponents#data"], f.heard.thing(this.owned_components_data))
+            f.put(["this.OwnedComponents#num"], "${this.owned_components_count}")
+            f.put(["this.OwnedComponents#max"], "${this.owned_components_room}")
+            f.put(["this.SerializedComponents#data"], f.heard.thing(this.serialized_components_data))
+            f.put(["this.SerializedComponents#num"], "${this.serialized_components_count}")
+            f.put(["this.SerializedComponents#max"], "${this.serialized_components_room}")
+            f.put(["this.DetachFence.CompletionEvent.Reference"], f.heard.thing(this.detach_fence_completion_event_reference))
+            f.put(["this.LastFrameCalculcatedNetworkRangeMultiplier"], "${this.last_frame_calculcated_network_range_multiplier}")
+            f.put(["this.OverrideRiderAnimSequenceFrom#data"], f.heard.thing(this.override_rider_anim_sequence_from_data))
+            f.put(["this.OverrideRiderAnimSequenceFrom#num"], "${this.override_rider_anim_sequence_from_count}")
+            f.put(["this.OverrideRiderAnimSequenceFrom#max"], "${this.override_rider_anim_sequence_from_room}")
+            f.put(["this.OverrideRiderAnimSequenceTo#data"], f.heard.thing(this.override_rider_anim_sequence_to_data))
+            f.put(["this.OverrideRiderAnimSequenceTo#num"], "${this.override_rider_anim_sequence_to_count}")
+            f.put(["this.OverrideRiderAnimSequenceTo#max"], "${this.override_rider_anim_sequence_to_room}")
+            f.put(["this.PrimaryIcon.Texture"], f.heard.thing(this.primary_icon_texture))
+            f.put(["this.PrimaryIcon.U"], f.heard.f32(this.primary_icon_u))
+            f.put(["this.PrimaryIcon.V"], f.heard.f32(this.primary_icon_v))
+            f.put(["this.PrimaryIcon.UL"], f.heard.f32(this.primary_icon_ul))
+            f.put(["this.PrimaryIcon.VL"], f.heard.f32(this.primary_icon_vl))
+            f.put(["this.SecondaryIcon.Texture"], f.heard.thing(this.secondary_icon_texture))
+            f.put(["this.SecondaryIcon.U"], f.heard.f32(this.secondary_icon_u))
+            f.put(["this.SecondaryIcon.V"], f.heard.f32(this.secondary_icon_v))
+            f.put(["this.SecondaryIcon.UL"], f.heard.f32(this.secondary_icon_ul))
+            f.put(["this.SecondaryIcon.VL"], f.heard.f32(this.secondary_icon_vl))
+            f.put(["this.PrimaryClipIcon.Texture"], f.heard.thing(this.primary_clip_icon_texture))
+            f.put(["this.PrimaryClipIcon.U"], f.heard.f32(this.primary_clip_icon_u))
+            f.put(["this.PrimaryClipIcon.V"], f.heard.f32(this.primary_clip_icon_v))
+            f.put(["this.PrimaryClipIcon.UL"], f.heard.f32(this.primary_clip_icon_ul))
+            f.put(["this.PrimaryClipIcon.VL"], f.heard.f32(this.primary_clip_icon_vl))
+            f.put(["this.SecondaryClipIcon.Texture"], f.heard.thing(this.secondary_clip_icon_texture))
+            f.put(["this.SecondaryClipIcon.U"], f.heard.f32(this.secondary_clip_icon_u))
+            f.put(["this.SecondaryClipIcon.V"], f.heard.f32(this.secondary_clip_icon_v))
+            f.put(["this.SecondaryClipIcon.UL"], f.heard.f32(this.secondary_clip_icon_ul))
+            f.put(["this.SecondaryClipIcon.VL"], f.heard.f32(this.secondary_clip_icon_vl))
+            f.put(["this.TargetingInfoToolTipWidget.Class"], f.heard.thing(this.targeting_info_tool_tip_widget_class))
+            f.put(["this.OverrideAttachPoint"], f.heard.name(this.override_attach_point))
+            f.put(["this.MeleeSwingSockets#data"], f.heard.thing(this.melee_swing_sockets_data))
+            f.put(["this.MeleeSwingSockets#num"], "${this.melee_swing_sockets_count}")
+            f.put(["this.MeleeSwingSockets#max"], "${this.melee_swing_sockets_room}")
+            f.put(["this.AssociatedItemNetInfo.ItemArchetype.Class"], f.heard.thing(this.associated_item_net_info_item_archetype_class))
+            f.put(["this.AssociatedItemNetInfo.CustomItemName#data"], f.heard.thing(this.associated_item_net_info_custom_item_name_data))
+            f.put(["this.AssociatedItemNetInfo.CustomItemName#num"], "${this.associated_item_net_info_custom_item_name_count}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemName#max"], "${this.associated_item_net_info_custom_item_name_room}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemDescription#data"], f.heard.thing(this.associated_item_net_info_custom_item_description_data))
+            f.put(["this.AssociatedItemNetInfo.CustomItemDescription#num"], "${this.associated_item_net_info_custom_item_description_count}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemDescription#max"], "${this.associated_item_net_info_custom_item_description_room}")
+            f.put(["this.AssociatedItemNetInfo.SteamUserItemID#data"], f.heard.thing(this.associated_item_net_info_steam_user_item_id_data))
+            f.put(["this.AssociatedItemNetInfo.SteamUserItemID#num"], "${this.associated_item_net_info_steam_user_item_id_count}")
+            f.put(["this.AssociatedItemNetInfo.SteamUserItemID#max"], "${this.associated_item_net_info_steam_user_item_id_room}")
+            f.put(["this.AssociatedItemNetInfo.CrafterCharacterName#data"], f.heard.thing(this.associated_item_net_info_crafter_character_name_data))
+            f.put(["this.AssociatedItemNetInfo.CrafterCharacterName#num"], "${this.associated_item_net_info_crafter_character_name_count}")
+            f.put(["this.AssociatedItemNetInfo.CrafterCharacterName#max"], "${this.associated_item_net_info_crafter_character_name_room}")
+            f.put(["this.AssociatedItemNetInfo.CrafterTribeName#data"], f.heard.thing(this.associated_item_net_info_crafter_tribe_name_data))
+            f.put(["this.AssociatedItemNetInfo.CrafterTribeName#num"], "${this.associated_item_net_info_crafter_tribe_name_count}")
+            f.put(["this.AssociatedItemNetInfo.CrafterTribeName#max"], "${this.associated_item_net_info_crafter_tribe_name_room}")
+            f.put(["this.AssociatedItemNetInfo.ItemCustomClass.Class"], f.heard.thing(this.associated_item_net_info_item_custom_class_class))
+            f.put(["this.AssociatedItemNetInfo.ItemSkinTemplate.Class"], f.heard.thing(this.associated_item_net_info_item_skin_template_class))
+            f.put(["this.AssociatedItemNetInfo.CustomItemDatas#data"], f.heard.thing(this.associated_item_net_info_custom_item_datas_data))
+            f.put(["this.AssociatedItemNetInfo.CustomItemDatas#num"], "${this.associated_item_net_info_custom_item_datas_count}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemDatas#max"], "${this.associated_item_net_info_custom_item_datas_room}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemColors#data"], f.heard.thing(this.associated_item_net_info_custom_item_colors_data))
+            f.put(["this.AssociatedItemNetInfo.CustomItemColors#num"], "${this.associated_item_net_info_custom_item_colors_count}")
+            f.put(["this.AssociatedItemNetInfo.CustomItemColors#max"], "${this.associated_item_net_info_custom_item_colors_room}")
+            f.put(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"], f.heard.thing(this.associated_item_net_info_custom_resource_requirements_data))
+            f.put(["this.AssociatedItemNetInfo.CustomResourceRequirements#num"], "${this.associated_item_net_info_custom_resource_requirements_count}")
+            f.put(["this.AssociatedItemNetInfo.CustomResourceRequirements#max"], "${this.associated_item_net_info_custom_resource_requirements_room}")
+            f.put(["this.AssociatedItemNetInfo.LastOwnerPlayer.ObjectIndex"], "${this.associated_item_net_info_last_owner_player_object_index}")
+            f.put(["this.AssociatedItemNetInfo.LastOwnerPlayer.ObjectSerialNumber"], "${this.associated_item_net_info_last_owner_player_object_serial_number}")
+            f.put(["this.AssociatedItemNetInfo.EggDinoAncestors#data"], f.heard.thing(this.associated_item_net_info_egg_dino_ancestors_data))
+            f.put(["this.AssociatedItemNetInfo.EggDinoAncestors#num"], "${this.associated_item_net_info_egg_dino_ancestors_count}")
+            f.put(["this.AssociatedItemNetInfo.EggDinoAncestors#max"], "${this.associated_item_net_info_egg_dino_ancestors_room}")
+            f.put(["this.AssociatedItemNetInfo.EggDinoAncestorsMale#data"], f.heard.thing(this.associated_item_net_info_egg_dino_ancestors_male_data))
+            f.put(["this.AssociatedItemNetInfo.EggDinoAncestorsMale#num"], "${this.associated_item_net_info_egg_dino_ancestors_male_count}")
+            f.put(["this.AssociatedItemNetInfo.EggDinoAncestorsMale#max"], "${this.associated_item_net_info_egg_dino_ancestors_male_room}")
+            f.put(["this.Mesh3P.Object"], f.heard.thing(this.mesh3_p_object))
+            f.put(["this.WeaponAmmoItemTemplate.Class"], f.heard.thing(this.weapon_ammo_item_template_class))
+            f.put(["this.WeaponConfig.bInfiniteAmmo"], if this.weapon_config_b_infinite_ammo { "T" } else { "F" })
+            f.put(["this.WeaponConfig.bUsesAmmo"], if this.weapon_config_b_uses_ammo { "T" } else { "F" })
+            f.put(["this.WeaponConfig.AmmoPerClip"], "${this.weapon_config_ammo_per_clip}")
+            f.put(["this.WeaponConfig.AmmoPerShot"], "${this.weapon_config_ammo_per_shot}")
+            f.put(["this.WeaponConfig.bSilentOverflowReload"], if this.weapon_config_b_silent_overflow_reload { "T" } else { "F" })
+            f.put(["this.WeaponConfig.TimeBetweenShots"], f.heard.f32(this.weapon_config_time_between_shots))
+            f.put(["this.WeaponConfig.NoAnimReloadDuration"], f.heard.f32(this.weapon_config_no_anim_reload_duration))
+            f.put(["this.WeaponConfig.ItemDurabilityToConsumePerShot"], f.heard.f32(this.weapon_config_item_durability_to_consume_per_shot))
+            f.put(["this.WeaponConfig.HarvestResourceMultiplier"], f.heard.f32(this.weapon_config_harvest_resource_multiplier))
+            f.put(["this.LastSocketPositions#data"], f.heard.thing(this.last_socket_positions_data))
+            f.put(["this.LastSocketPositions#num"], "${this.last_socket_positions_count}")
+            f.put(["this.LastSocketPositions#max"], "${this.last_socket_positions_room}")
+            f.put(["this.MeleeSwingHurtList#data"], f.heard.thing(this.melee_swing_hurt_list_data))
+            f.put(["this.MeleeSwingHurtList#num"], "${this.melee_swing_hurt_list_count}")
+            f.put(["this.MeleeSwingHurtList#max"], "${this.melee_swing_hurt_list_room}")
+            f.put(["this.Mesh1P.Object"], f.heard.thing(this.mesh1_p_object))
+            f.put(["this.MuzzleAttachPoint"], f.heard.name(this.muzzle_attach_point))
+            f.put(["this.FireCameraShake.Class"], f.heard.thing(this.fire_camera_shake_class))
+            f.put(["this.ReloadCameraShake.Class"], f.heard.thing(this.reload_camera_shake_class))
+            f.put(["this.MeleeCameraShake.Class"], f.heard.thing(this.melee_camera_shake_class))
+            f.put(["this.MeleeAnimList#data"], f.heard.thing(this.melee_anim_list_data))
+            f.put(["this.MeleeAnimList#num"], "${this.melee_anim_list_count}")
+            f.put(["this.MeleeAnimList#max"], "${this.melee_anim_list_room}")
+            f.put(["this.MeleeWithHitAnimList#data"], f.heard.thing(this.melee_with_hit_anim_list_data))
+            f.put(["this.MeleeWithHitAnimList#num"], "${this.melee_with_hit_anim_list_count}")
+            f.put(["this.MeleeWithHitAnimList#max"], "${this.melee_with_hit_anim_list_room}")
+            f.put(["this.FPVAccessoryToggleComponent"], f.heard.name(this.fpv_accessory_toggle_component))
+            f.put(["this.TPVAccessoryToggleComponent"], f.heard.name(this.tpv_accessory_toggle_component))
+            f.put(["this.MeleeDamageType.Class"], f.heard.thing(this.melee_damage_type_class))
+            f.put(["this.ScopeCrosshairColorParameter"], f.heard.name(this.scope_crosshair_color_parameter))
+            f.put(["this.MeleeHitTargetCameraShake.Class"], f.heard.thing(this.melee_hit_target_camera_shake_class))
+            f.put(["this.MeleeHitTargetCameraShakeMobile.Class"], f.heard.thing(this.melee_hit_target_camera_shake_mobile_class))
+            f.put(["this.MeleeHitColorizeStructuresUI.Class"], f.heard.thing(this.melee_hit_colorize_structures_ui_class))
+            f.put(["this.MeleeAttackUsableHarvestDamageType.Class"], f.heard.thing(this.melee_attack_usable_harvest_damage_type_class))
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.Data#data"], f.heard.thing(this.melee_swing_harvestable_component_list_elements_data_data))
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.Data#num"], "${this.melee_swing_harvestable_component_list_elements_data_count}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.Data#max"], "${this.melee_swing_harvestable_component_list_elements_data_room}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.melee_swing_harvestable_component_list_elements_allocation_flags_secondary_data_data))
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.NumBits"], "${this.melee_swing_harvestable_component_list_elements_allocation_flags_num_bits}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.AllocationFlags.MaxBits"], "${this.melee_swing_harvestable_component_list_elements_allocation_flags_max_bits}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.FirstFreeIndex"], "${this.melee_swing_harvestable_component_list_elements_first_free_index}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Elements.NumFreeIndices"], "${this.melee_swing_harvestable_component_list_elements_num_free_indices}")
+            f.put(["this.MeleeSwingHarvestableComponentList.Hash.SecondaryData.Data"], f.heard.thing(this.melee_swing_harvestable_component_list_hash_secondary_data_data))
+            f.put(["this.MeleeSwingHarvestableComponentList.HashSize"], "${this.melee_swing_harvestable_component_list_hash_size}")
+            f.put(["this.InstantConfig.WeaponSpread"], f.heard.f32(this.instant_config_weapon_spread))
+            f.put(["this.InstantConfig.TargetingSpreadMod"], f.heard.f32(this.instant_config_targeting_spread_mod))
+            f.put(["this.InstantConfig.FinalWeaponSpreadMultiplier"], f.heard.f32(this.instant_config_final_weapon_spread_multiplier))
+            f.put(["this.InstantConfig.FiringSpreadIncrement"], f.heard.f32(this.instant_config_firing_spread_increment))
+            f.put(["this.InstantConfig.FiringSpreadMax"], f.heard.f32(this.instant_config_firing_spread_max))
+            f.put(["this.InstantConfig.WeaponRange"], f.heard.f32(this.instant_config_weapon_range))
+            f.put(["this.InstantConfig.HitDamage"], "${this.instant_config_hit_damage}")
+            f.put(["this.InstantConfig.DamageType.Class"], f.heard.thing(this.instant_config_damage_type_class))
+            f.put(["this.InstantConfig.ClientSideHitLeeway"], f.heard.f32(this.instant_config_client_side_hit_leeway))
+            f.put(["this.InstantConfig.AllowedViewDotHitDir"], f.heard.f32(this.instant_config_allowed_view_dot_hit_dir))
+            f.put(["this.ScopedBuff.Class"], f.heard.thing(this.scoped_buff_class))
+            f.put(["this.MyScopedBuff.ObjectIndex"], "${this.my_scoped_buff_object_index}")
+            f.put(["this.MyScopedBuff.ObjectSerialNumber"], "${this.my_scoped_buff_object_serial_number}")
+            f.give("-")
+        }
+        "APrimalWeaponGrapplingHook::BeginPlay" => {
+            let this = APrimalWeaponGrapplingHook { b_prevent_on_dedicated_server: f.bool(["this.bPreventOnDedicatedServer"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), b_wants_performance_throttled_tick: f.bool(["this.bWantsPerformanceThrottledTick"]), b_added_performance_throttled_tick: f.bool(["this.bAddedPerformanceThrottledTick"]), random_start_byte: f.number(["this.RandomStartByte"]).to_u8(), initial_life_span: f.f32(["this.InitialLifeSpan"]), b_hidden: f.bool(["this.bHidden"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_force_infinite_draw_distance: f.bool(["this.bForceInfiniteDrawDistance"]), b_use_bp_check_for_errors: f.bool(["this.bUseBPCheckForErrors"]), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), b_use_bp_override_targeting_location: f.bool(["this.bUseBPOverrideTargetingLocation"]), b_use_bp_get_hud_draw_location_offset: f.bool(["this.bUseBPGetHUDDrawLocationOffset"]), b_prevent_npc_spawn_floor: f.bool(["this.bPreventNPCSpawnFloor"]), b_net_critical: f.bool(["this.bNetCritical"]), b_use_bp_custom_is_relevant_for_client: f.bool(["this.bUseBPCustomIsRelevantForClient"]), b_use_stasis_grid: f.bool(["this.bUseStasisGrid"]), b_prevent_cliff_platforms: f.bool(["this.bPreventCliffPlatforms"]), role: f.number(["this.Role"]).to_u8(), tpv_force_play_anim: f.thing(["this.TPVForcePlayAnim"]), b_foce_simulated_tick: f.bool(["this.bFoceSimulatedTick"]), primary_actor_tick_b_tick_even_when_paused: f.bool(["this.PrimaryActorTick.bTickEvenWhenPaused"]), primary_actor_tick_b_can_ever_tick: f.bool(["this.PrimaryActorTick.bCanEverTick"]), primary_actor_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryActorTick.bStartWithTickEnabled"]), primary_actor_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"]), primary_actor_tick_b_run_on_any_thread: f.bool(["this.PrimaryActorTick.bRunOnAnyThread"]), primary_actor_tick_b_use_fast_path: f.bool(["this.PrimaryActorTick.bUseFastPath"]), primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), primary_actor_tick_b_registered: f.bool(["this.PrimaryActorTick.bRegistered"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), class: f.thing(["this.Class"]), b_tear_off: f.bool(["this.bTearOff"]), net_dormancy: f.number(["this.NetDormancy"]).to_u8() }
+            let arr_4381 = FSetElementId {}
+            let arr_4383 = FSetElementId {}
+            let arr_4989 = TSetElement_FTickFunction {}
+            let arr_4990 = TSetElement_FTickFunction {}
+            let n1_111 = FTickTaskLevel {}
+            let arr_5695 = TSetElement_FTickFunction {}
+            let arr_5598 = FSetElementId {}
+            let world = UWorld { b_players_only_pending: f.bool(["world.bPlayersOnlyPending"]), b_startup: f.bool(["world.bStartup"]), timer_manager: f.thing(["world.TimerManager"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n22_81 = AWorldSettings {}
+            let n21_80 = AActor {}
+            a_primal_weapon_grappling_hook_begin_play(mut this, arr_4381, arr_4383, arr_4989, arr_4990, n1_111, arr_5695, arr_5598, world, n22_81, n21_80, mut f.heard)
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPathTickAfter"], if this.primary_actor_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bWantsPerformanceThrottledTick"], if this.b_wants_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedPerformanceThrottledTick"], if this.b_added_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bForceInfiniteDrawDistance"], if this.b_force_infinite_draw_distance { "T" } else { "F" })
+            f.put(["this.bUseBPCheckForErrors"], if this.b_use_bp_check_for_errors { "T" } else { "F" })
+            f.put(["this.bPreventRegularForceNetUpdate"], if this.b_prevent_regular_force_net_update { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideTargetingLocation"], if this.b_use_bp_override_targeting_location { "T" } else { "F" })
+            f.put(["this.bUseBPGetHUDDrawLocationOffset"], if this.b_use_bp_get_hud_draw_location_offset { "T" } else { "F" })
+            f.put(["this.bPreventNPCSpawnFloor"], if this.b_prevent_npc_spawn_floor { "T" } else { "F" })
+            f.put(["this.bNetCritical"], if this.b_net_critical { "T" } else { "F" })
+            f.put(["this.bUseBPCustomIsRelevantForClient"], if this.b_use_bp_custom_is_relevant_for_client { "T" } else { "F" })
+            f.put(["this.bUseStasisGrid"], if this.b_use_stasis_grid { "T" } else { "F" })
+            f.put(["this.bPreventCliffPlatforms"], if this.b_prevent_cliff_platforms { "T" } else { "F" })
+            f.put(["this.RandomStartByte"], "${this.random_start_byte}")
+            f.put(["this.InitialLifeSpan"], f.heard.f32(this.initial_life_span))
+            f.put(["this.CableAttach1P"], f.heard.thing(this.cable_attach1_p))
+            f.put(["this.CableAttach3P"], f.heard.thing(this.cable_attach3_p))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

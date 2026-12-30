@@ -1,0 +1,414 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_105".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_105_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPrimalUI::HandleControllerAnalogValueChanged" => {
+            let this = UPrimalUI { b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_is_closing: f.bool(["this.bIsClosing"]), analog_delta_x: f.f32(["this.AnalogDeltaX"]), scroll_max_velocity_x: f.f32(["this.ScrollMaxVelocity.X"]), scroll_taget_velocity_x: f.f32(["this.ScrollTagetVelocity.X"]), analog_delta_y: f.f32(["this.AnalogDeltaY"]), scroll_max_velocity_y: f.f32(["this.ScrollMaxVelocity.Y"]), scroll_taget_velocity_y: f.f32(["this.ScrollTagetVelocity.Y"]), left_analog_delta_x: f.f32(["this.LeftAnalogDeltaX"]), left_analog_delta_y: f.f32(["this.LeftAnalogDeltaY"]), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = FControllerEvent { effecting_button_key_name: f.name(["arg0.EffectingButton.KeyName"]), analog_value: f.f32(["arg0.AnalogValue"]), effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg0.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let n2_4 = SharedPointerInternals_FReferenceControllerState {}
+            let given = u_primal_ui_handle_controller_analog_value_changed(mut this, arg1, arg1_obj, n2_4, mut f.heard)
+            f.put(["this.AnalogDeltaX"], f.heard.f32(this.analog_delta_x))
+            f.put(["this.AnalogDeltaY"], f.heard.f32(this.analog_delta_y))
+            f.put(["this.LeftAnalogDeltaX"], f.heard.f32(this.left_analog_delta_x))
+            f.put(["this.LeftAnalogDeltaY"], f.heard.f32(this.left_analog_delta_y))
+            f.put(["this.ScrollTagetVelocity.X"], f.heard.f32(this.scroll_taget_velocity_x))
+            f.put(["this.ScrollTagetVelocity.Y"], f.heard.f32(this.scroll_taget_velocity_y))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::OnMouseButtonDown_Implementation" => {
+            let this = UPrimalUI { b_click_closes_menu: f.bool(["this.bClickClosesMenu"]), b_is_closing: f.bool(["this.bIsClosing"]), class: f.thing(["this.Class"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), b_removed_from_viewport: f.bool(["this.bRemovedFromViewport"]), b_using_tooltip: f.bool(["this.bUsingTooltip"]), current_tool_tip_instance_object_index: f.number(["this.CurrentToolTipInstance.ObjectIndex"]).to_i32(), current_tool_tip_instance_object_serial_number: f.number(["this.CurrentToolTipInstance.ObjectSerialNumber"]).to_i32(), current_tool_tip_sponsor_object_index: f.number(["this.CurrentToolTipSponsor.ObjectIndex"]).to_i32(), current_tool_tip_sponsor_object_serial_number: f.number(["this.CurrentToolTipSponsor.ObjectSerialNumber"]).to_i32(), b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_should_validate_input_on_remove: f.bool(["this.bShouldValidateInputOnRemove"]), tool_tip_text_delegate_object_object_index: f.number(["this.ToolTipTextDelegate.Object.ObjectIndex"]).to_i32(), tool_tip_text_display_string_shared_reference_count_reference_controller: f.number(["this.ToolTipText.DisplayString.SharedReferenceCount.ReferenceController"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_2 = UWidgetBlueprintGeneratedClass {}
+            let n1_5 = UUMGSequencePlayer {}
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]), world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let n13_76803800 = FSlateApplication {}
+            let n36_19 = SharedPointerInternals_FReferenceControllerState {}
+            let n34_18 = UShooterGameViewportClient {}
+            let u_game_maps_settings = UClass {}
+            let arr_3917_u64: Vec<u64> = []
+            let arr_4051_u64: Vec<u64> = []
+            let given = u_primal_ui_on_mouse_button_down_implementation(mut this, arg1, n1_2, n1_5, engine, n13_76803800, n36_19, n34_18, u_game_maps_settings, arr_3917_u64, arr_4051_u64, mut f.heard)
+            f.put(["this.ActiveSequencePlayers#data"], f.heard.thing(this.active_sequence_players_data))
+            f.put(["this.ActiveSequencePlayers#num"], "${this.active_sequence_players_count}")
+            f.put(["this.ActiveSequencePlayers#max"], "${this.active_sequence_players_room}")
+            f.put(["this.bIsClosing"], if this.b_is_closing { "T" } else { "F" })
+            f.put(["this.bRemovedFromViewport"], if this.b_removed_from_viewport { "T" } else { "F" })
+            f.put(["this.CurrentToolTipInstance.ObjectIndex"], "${this.current_tool_tip_instance_object_index}")
+            f.put(["this.CurrentToolTipInstance.ObjectSerialNumber"], "${this.current_tool_tip_instance_object_serial_number}")
+            f.put(["this.bUsingTooltip"], if this.b_using_tooltip { "T" } else { "F" })
+            f.put(["this.CurrentToolTipSponsor.ObjectIndex"], "${this.current_tool_tip_sponsor_object_index}")
+            f.put(["this.CurrentToolTipSponsor.ObjectSerialNumber"], "${this.current_tool_tip_sponsor_object_serial_number}")
+            f.give("${given}")
+        }
+        "UPrimalUI::EnsureNumeric" => {
+            let this = UPrimalUI {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            let given = u_primal_ui_ensure_numeric(this, arg1, arg2, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::EnsureAlphaNumeric" => {
+            let this = UPrimalUI {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            let given = u_primal_ui_ensure_alpha_numeric(this, arg1, arg2, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::RefreshKeyBindings" => {
+            let this = UPrimalUI {  }
+            u_primal_ui_refresh_key_bindings(mut this, mut f.heard)
+            f.put(["this.ShowGlobalChatKey.KeyName"], f.heard.name(this.show_global_chat_key_key_name))
+            f.put(["this.ShowGlobalChatKey.KeyDetails.Object"], f.heard.thing(this.show_global_chat_key_key_details_object))
+            f.put(["this.ShowTribeChatKey.KeyName"], f.heard.name(this.show_tribe_chat_key_key_name))
+            f.put(["this.ShowTribeChatKey.KeyDetails.Object"], f.heard.thing(this.show_tribe_chat_key_key_details_object))
+            f.put(["this.ShowLocalChatKey.KeyName"], f.heard.name(this.show_local_chat_key_key_name))
+            f.put(["this.ShowLocalChatKey.KeyDetails.Object"], f.heard.thing(this.show_local_chat_key_key_details_object))
+            f.put(["this.ShowAllianceChatKey.KeyName"], f.heard.name(this.show_alliance_chat_key_key_name))
+            f.put(["this.ShowAllianceChatKey.KeyDetails.Object"], f.heard.thing(this.show_alliance_chat_key_key_details_object))
+            f.put(["this.ToggleAutoChatKey.KeyName"], f.heard.name(this.toggle_auto_chat_key_key_name))
+            f.put(["this.ToggleAutoChatKey.KeyDetails.Object"], f.heard.thing(this.toggle_auto_chat_key_key_details_object))
+            f.put(["this.ScrollChatDownKey.KeyName"], f.heard.name(this.scroll_chat_down_key_key_name))
+            f.put(["this.ScrollChatDownKey.KeyDetails.Object"], f.heard.thing(this.scroll_chat_down_key_key_details_object))
+            f.put(["this.ScrollChatUpKey.KeyName"], f.heard.name(this.scroll_chat_up_key_key_name))
+            f.put(["this.ScrollChatUpKey.KeyDetails.Object"], f.heard.thing(this.scroll_chat_up_key_key_details_object))
+            f.put(["this.ScrollUpGamePadKey.KeyName"], f.heard.name(this.scroll_up_game_pad_key_key_name))
+            f.put(["this.ScrollUpGamePadKey.KeyDetails.Object"], f.heard.thing(this.scroll_up_game_pad_key_key_details_object))
+            f.put(["this.ScrollDownGamePadKey.KeyName"], f.heard.name(this.scroll_down_game_pad_key_key_name))
+            f.put(["this.ScrollDownGamePadKey.KeyDetails.Object"], f.heard.thing(this.scroll_down_game_pad_key_key_details_object))
+            f.put(["this.RightStickFunctionModifierKey.KeyName"], f.heard.name(this.right_stick_function_modifier_key_key_name))
+            f.put(["this.RightStickFunctionModifierKey.KeyDetails.Object"], f.heard.thing(this.right_stick_function_modifier_key_key_details_object))
+            f.give("-")
+        }
+        "UPrimalUI::CanControlScene" => {
+            let this = UPrimalUI { b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_is_closing: f.bool(["this.bIsClosing"]) }
+            let arg1 = f.thing(["arg0"])
+            let given = u_primal_ui_can_control_scene(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::OnControllerButtonReleased_Implementation" => {
+            let this = UPrimalUI { b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_is_closing: f.bool(["this.bIsClosing"]), right_stick_function_modifier_key_key_name: f.number(["this.RightStickFunctionModifierKey.KeyName"]), pressed_select_button_time: f.f64(["this.PressedSelectButtonTime"]), b_select_button_pressed: f.bool(["this.bSelectButtonPressed"]), b_is_holding_select_button: f.bool(["this.bIsHoldingSelectButton"]), b_modify_right_stick_function: f.bool(["this.bModifyRightStickFunction"]), b_is_painting: f.bool(["this.bIsPainting"]), b_escape_closes_menu: f.bool(["this.bEscapeClosesMenu"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), class: f.thing(["this.Class"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), b_removed_from_viewport: f.bool(["this.bRemovedFromViewport"]), b_using_tooltip: f.bool(["this.bUsingTooltip"]), current_tool_tip_instance_object_index: f.number(["this.CurrentToolTipInstance.ObjectIndex"]).to_i32(), current_tool_tip_instance_object_serial_number: f.number(["this.CurrentToolTipInstance.ObjectSerialNumber"]).to_i32(), current_tool_tip_sponsor_object_index: f.number(["this.CurrentToolTipSponsor.ObjectIndex"]).to_i32(), current_tool_tip_sponsor_object_serial_number: f.number(["this.CurrentToolTipSponsor.ObjectSerialNumber"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = FControllerEvent { effecting_button_key_name: f.name(["arg2.EffectingButton.KeyName"]), modifier_keys_b_is_left_shift_down: f.bool(["arg2.ModifierKeys.bIsLeftShiftDown"]), modifier_keys_b_is_right_shift_down: f.bool(["arg2.ModifierKeys.bIsRightShiftDown"]), modifier_keys_b_is_left_control_down: f.bool(["arg2.ModifierKeys.bIsLeftControlDown"]), modifier_keys_b_is_right_control_down: f.bool(["arg2.ModifierKeys.bIsRightControlDown"]), modifier_keys_b_is_left_alt_down: f.bool(["arg2.ModifierKeys.bIsLeftAltDown"]), modifier_keys_b_is_right_alt_down: f.bool(["arg2.ModifierKeys.bIsRightAltDown"]), modifier_keys_b_is_left_command_down: f.bool(["arg2.ModifierKeys.bIsLeftCommandDown"]), effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg2.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]), user_index: f.number(["arg2.UserIndex"]).to_u32(), modifier_keys_b_is_right_command_down: f.bool(["arg2.ModifierKeys.bIsRightCommandDown"]), modifier_keys_b_are_caps_locked: f.bool(["arg2.ModifierKeys.bAreCapsLocked"]), b_is_repeat: f.bool(["arg2.bIsRepeat"]), event_path: f.thing(["arg2.EventPath"]), effecting_button_key_details_object: f.thing(["arg2.EffectingButton.KeyDetails.Object"]) }
+            let n1_31 = UWidgetBlueprintGeneratedClass {}
+            let engine = UEngine { world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32() }
+            let n4_14 = SharedPointerInternals_FReferenceControllerState {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let given = u_primal_ui_on_controller_button_released_implementation(mut this, arg1, arg3, arg3_obj, n1_31, engine, n4_14, world, mut f.heard)
+            f.put(["this.ActiveSequencePlayers#data"], f.heard.thing(this.active_sequence_players_data))
+            f.put(["this.ActiveSequencePlayers#num"], "${this.active_sequence_players_count}")
+            f.put(["this.ActiveSequencePlayers#max"], "${this.active_sequence_players_room}")
+            f.put(["this.PressedSelectButtonTime"], f.heard.f64(this.pressed_select_button_time))
+            f.put(["this.bSelectButtonPressed"], if this.b_select_button_pressed { "T" } else { "F" })
+            f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" })
+            f.put(["this.bIsClosing"], if this.b_is_closing { "T" } else { "F" })
+            f.put(["this.bRemovedFromViewport"], if this.b_removed_from_viewport { "T" } else { "F" })
+            f.put(["this.CurrentToolTipInstance.ObjectIndex"], "${this.current_tool_tip_instance_object_index}")
+            f.put(["this.CurrentToolTipInstance.ObjectSerialNumber"], "${this.current_tool_tip_instance_object_serial_number}")
+            f.put(["this.bUsingTooltip"], if this.b_using_tooltip { "T" } else { "F" })
+            f.put(["this.CurrentToolTipSponsor.ObjectIndex"], "${this.current_tool_tip_sponsor_object_index}")
+            f.put(["this.CurrentToolTipSponsor.ObjectSerialNumber"], "${this.current_tool_tip_sponsor_object_serial_number}")
+            f.put(["this.bModifyRightStickFunction"], if this.b_modify_right_stick_function { "T" } else { "F" })
+            f.put(["this.bIsPainting"], if this.b_is_painting { "T" } else { "F" })
+            f.give("${given}")
+        }
+        "UPrimalUI::HandleControllerButtonReleasedFromViewport" => {
+            let this = UPrimalUI { b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_is_closing: f.bool(["this.bIsClosing"]), right_stick_function_modifier_key_key_name: f.number(["this.RightStickFunctionModifierKey.KeyName"]), b_is_painting: f.bool(["this.bIsPainting"]), b_escape_closes_menu: f.bool(["this.bEscapeClosesMenu"]), pressed_select_button_time: f.f64(["this.PressedSelectButtonTime"]), b_select_button_pressed: f.bool(["this.bSelectButtonPressed"]), b_is_holding_select_button: f.bool(["this.bIsHoldingSelectButton"]), b_modify_right_stick_function: f.bool(["this.bModifyRightStickFunction"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), class: f.thing(["this.Class"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), b_removed_from_viewport: f.bool(["this.bRemovedFromViewport"]), b_using_tooltip: f.bool(["this.bUsingTooltip"]), current_tool_tip_instance_object_index: f.number(["this.CurrentToolTipInstance.ObjectIndex"]).to_i32(), current_tool_tip_instance_object_serial_number: f.number(["this.CurrentToolTipInstance.ObjectSerialNumber"]).to_i32(), current_tool_tip_sponsor_object_index: f.number(["this.CurrentToolTipSponsor.ObjectIndex"]).to_i32(), current_tool_tip_sponsor_object_serial_number: f.number(["this.CurrentToolTipSponsor.ObjectSerialNumber"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = FControllerEvent { effecting_button_key_name: f.name(["arg0.EffectingButton.KeyName"]), modifier_keys_b_is_left_shift_down: f.bool(["arg0.ModifierKeys.bIsLeftShiftDown"]), modifier_keys_b_is_right_shift_down: f.bool(["arg0.ModifierKeys.bIsRightShiftDown"]), modifier_keys_b_is_left_control_down: f.bool(["arg0.ModifierKeys.bIsLeftControlDown"]), modifier_keys_b_is_right_control_down: f.bool(["arg0.ModifierKeys.bIsRightControlDown"]), modifier_keys_b_is_left_alt_down: f.bool(["arg0.ModifierKeys.bIsLeftAltDown"]), modifier_keys_b_is_right_alt_down: f.bool(["arg0.ModifierKeys.bIsRightAltDown"]), modifier_keys_b_is_left_command_down: f.bool(["arg0.ModifierKeys.bIsLeftCommandDown"]), modifier_keys_b_is_right_command_down: f.bool(["arg0.ModifierKeys.bIsRightCommandDown"]), effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg0.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]), user_index: f.number(["arg0.UserIndex"]).to_u32(), modifier_keys_b_are_caps_locked: f.bool(["arg0.ModifierKeys.bAreCapsLocked"]), b_is_repeat: f.bool(["arg0.bIsRepeat"]), event_path: f.thing(["arg0.EventPath"]), effecting_button_key_details_object: f.thing(["arg0.EffectingButton.KeyDetails.Object"]) }
+            let n1_30 = UWidgetBlueprintGeneratedClass {}
+            let n2_13 = SharedPointerInternals_FReferenceControllerState {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let given = u_primal_ui_handle_controller_button_released_from_viewport(mut this, arg1, arg1_obj, n1_30, n2_13, world, mut f.heard)
+            f.put(["this.ActiveSequencePlayers#data"], f.heard.thing(this.active_sequence_players_data))
+            f.put(["this.ActiveSequencePlayers#num"], "${this.active_sequence_players_count}")
+            f.put(["this.ActiveSequencePlayers#max"], "${this.active_sequence_players_room}")
+            f.put(["this.PressedSelectButtonTime"], f.heard.f64(this.pressed_select_button_time))
+            f.put(["this.bSelectButtonPressed"], if this.b_select_button_pressed { "T" } else { "F" })
+            f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" })
+            f.put(["this.bIsClosing"], if this.b_is_closing { "T" } else { "F" })
+            f.put(["this.bRemovedFromViewport"], if this.b_removed_from_viewport { "T" } else { "F" })
+            f.put(["this.CurrentToolTipInstance.ObjectIndex"], "${this.current_tool_tip_instance_object_index}")
+            f.put(["this.CurrentToolTipInstance.ObjectSerialNumber"], "${this.current_tool_tip_instance_object_serial_number}")
+            f.put(["this.bUsingTooltip"], if this.b_using_tooltip { "T" } else { "F" })
+            f.put(["this.CurrentToolTipSponsor.ObjectIndex"], "${this.current_tool_tip_sponsor_object_index}")
+            f.put(["this.CurrentToolTipSponsor.ObjectSerialNumber"], "${this.current_tool_tip_sponsor_object_serial_number}")
+            f.put(["this.bModifyRightStickFunction"], if this.b_modify_right_stick_function { "T" } else { "F" })
+            f.put(["this.bIsPainting"], if this.b_is_painting { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::OnKeyUp_Implementation" => {
+            let this = UPrimalUI { b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), b_is_closing: f.bool(["this.bIsClosing"]), right_stick_function_modifier_key_key_name: f.number(["this.RightStickFunctionModifierKey.KeyName"]), pressed_select_button_time: f.f64(["this.PressedSelectButtonTime"]), b_select_button_pressed: f.bool(["this.bSelectButtonPressed"]), b_is_holding_select_button: f.bool(["this.bIsHoldingSelectButton"]), b_modify_right_stick_function: f.bool(["this.bModifyRightStickFunction"]), b_is_painting: f.bool(["this.bIsPainting"]), b_escape_closes_menu: f.bool(["this.bEscapeClosesMenu"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), class: f.thing(["this.Class"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), b_removed_from_viewport: f.bool(["this.bRemovedFromViewport"]), b_using_tooltip: f.bool(["this.bUsingTooltip"]), current_tool_tip_instance_object_index: f.number(["this.CurrentToolTipInstance.ObjectIndex"]).to_i32(), current_tool_tip_instance_object_serial_number: f.number(["this.CurrentToolTipInstance.ObjectSerialNumber"]).to_i32(), current_tool_tip_sponsor_object_index: f.number(["this.CurrentToolTipSponsor.ObjectIndex"]).to_i32(), current_tool_tip_sponsor_object_serial_number: f.number(["this.CurrentToolTipSponsor.ObjectSerialNumber"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = FKeyboardEvent { key_key_details_object: f.thing(["arg2.Key.KeyDetails.Object"]), key_key_details_shared_reference_count_reference_controller: f.thing(["arg2.Key.KeyDetails.SharedReferenceCount.ReferenceController"]), key_key_name: f.name(["arg2.Key.KeyName"]), controller_id: f.number(["arg2.ControllerId"]).to_i32() }
+            let n4_2 = SharedPointerInternals_FReferenceControllerState {}
+            let n4_1 = FKeyDetails {}
+            let n1_34 = UWidgetBlueprintGeneratedClass {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let given = u_primal_ui_on_key_up_implementation(this, arg1, arg3, arg3_obj, n4_2, n4_1, n1_34, world, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalUI::HandleGamepadReleased" => {
+            let this = UPrimalUI { b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_is_closing: f.bool(["this.bIsClosing"]), right_stick_function_modifier_key_key_name: f.number(["this.RightStickFunctionModifierKey.KeyName"]), pressed_select_button_time: f.f64(["this.PressedSelectButtonTime"]), b_select_button_pressed: f.bool(["this.bSelectButtonPressed"]), b_is_holding_select_button: f.bool(["this.bIsHoldingSelectButton"]), b_modify_right_stick_function: f.bool(["this.bModifyRightStickFunction"]), b_is_painting: f.bool(["this.bIsPainting"]), b_escape_closes_menu: f.bool(["this.bEscapeClosesMenu"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), class: f.thing(["this.Class"]), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), player_context_local_player_object_index: f.number(["this.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), b_removed_from_viewport: f.bool(["this.bRemovedFromViewport"]), b_using_tooltip: f.bool(["this.bUsingTooltip"]), current_tool_tip_instance_object_index: f.number(["this.CurrentToolTipInstance.ObjectIndex"]).to_i32(), current_tool_tip_instance_object_serial_number: f.number(["this.CurrentToolTipInstance.ObjectSerialNumber"]).to_i32(), current_tool_tip_sponsor_object_index: f.number(["this.CurrentToolTipSponsor.ObjectIndex"]).to_i32(), current_tool_tip_sponsor_object_serial_number: f.number(["this.CurrentToolTipSponsor.ObjectSerialNumber"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg4 = f.number(["arg3"])
+            let arg2_obj = FControllerEvent { effecting_button_key_name: f.name(["arg1.EffectingButton.KeyName"]), effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg1.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]), user_index: f.number(["arg1.UserIndex"]).to_u32() }
+            let arg3_obj = FKeyboardEvent { key_key_name: f.name(["arg2.Key.KeyName"]), key_key_details_shared_reference_count_reference_controller: f.thing(["arg2.Key.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let n1_31 = UWidgetBlueprintGeneratedClass {}
+            let arg1_obj = FEventReply { native_reply_b_is_handled: f.bool(["arg0.NativeReply.bIsHandled"]), native_reply_b_release_mouse_capture: f.bool(["arg0.NativeReply.bReleaseMouseCapture"]), native_reply_b_release_joystick_capture: f.bool(["arg0.NativeReply.bReleaseJoystickCapture"]), native_reply_b_all_joysticks: f.bool(["arg0.NativeReply.bAllJoysticks"]) }
+            let n3_12 = SharedPointerInternals_FReferenceControllerState {}
+            let n4_16 = SharedPointerInternals_FReferenceControllerState {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let given = u_primal_ui_handle_gamepad_released(mut this, arg1, arg2, arg3, arg4, arg2_obj, arg3_obj, n1_31, arg1_obj, n3_12, n4_16, world, mut f.heard)
+            f.put(["this.ActiveSequencePlayers#data"], f.heard.thing(this.active_sequence_players_data))
+            f.put(["this.ActiveSequencePlayers#num"], "${this.active_sequence_players_count}")
+            f.put(["this.ActiveSequencePlayers#max"], "${this.active_sequence_players_room}")
+            f.put(["this.PressedSelectButtonTime"], f.heard.f64(this.pressed_select_button_time))
+            f.put(["this.bSelectButtonPressed"], if this.b_select_button_pressed { "T" } else { "F" })
+            f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" })
+            f.put(["this.bIsClosing"], if this.b_is_closing { "T" } else { "F" })
+            f.put(["this.bRemovedFromViewport"], if this.b_removed_from_viewport { "T" } else { "F" })
+            f.put(["this.CurrentToolTipInstance.ObjectIndex"], "${this.current_tool_tip_instance_object_index}")
+            f.put(["this.CurrentToolTipInstance.ObjectSerialNumber"], "${this.current_tool_tip_instance_object_serial_number}")
+            f.put(["this.bUsingTooltip"], if this.b_using_tooltip { "T" } else { "F" })
+            f.put(["this.CurrentToolTipSponsor.ObjectIndex"], "${this.current_tool_tip_sponsor_object_index}")
+            f.put(["this.CurrentToolTipSponsor.ObjectSerialNumber"], "${this.current_tool_tip_sponsor_object_serial_number}")
+            f.put(["this.bModifyRightStickFunction"], if this.b_modify_right_stick_function { "T" } else { "F" })
+            f.put(["this.bIsPainting"], if this.b_is_painting { "T" } else { "F" })
+            f.give("${given}")
+        }
+        "UPrimalUI::ComponentsHasKeyboardFocus" => {
+            let this = UPrimalUI {  }
+            let given = u_primal_ui_components_has_keyboard_focus(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::ShowConfirmationDialog" => {
+            let this = UPrimalUI { confirmation_dialog_ui_template_class: f.thing(["this.ConfirmationDialogUITemplate.Class"]), dpi_scaler: f.f32(["this.DPIScaler"]), viewport_offsets_left: f.f32(["this.ViewportOffsets.Left"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let world = UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]), time_seconds: f.f64(["world.TimeSeconds"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let obj_0 = UUserWidget {}
+            let n19_7 = UWidgetBlueprintGeneratedClass {}
+            let n20_8 = UWidgetTree {}
+            let obj_0_uui_generic_confirmation_dialog = UUI_GenericConfirmationDialog {}
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let cdo_u_input_settings = UInputSettings {}
+            let n24_40 = UPanelWidget {}
+            let obj_1 = UWidgetTree {}
+            u_primal_ui_show_confirmation_dialog(this, arg1, arg2, world, obj_0, n19_7, n20_8, obj_0_uui_generic_confirmation_dialog, engine, cdo_u_input_settings, n24_40, obj_1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalUI::OnConfirmationDialogClosed" => {
+            let this = UPrimalUI {  }
+            u_primal_ui_on_confirmation_dialog_closed(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalUI::HighlightPrevHighlightedWidget" => {
+            let this = UPrimalUI {  }
+            let given = u_primal_ui_highlight_prev_highlighted_widget(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::ControlHighlighted" => {
+            let this = UPrimalUI {  }
+            let arg2_obj = FKey { key_details_shared_reference_count_reference_controller: f.thing(["arg1.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let n2_2 = SharedPointerInternals_FReferenceControllerState {}
+            u_primal_ui_control_highlighted(this, arg2_obj, n2_2, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalUI::GetAbsPosSize" => {
+            let this = UPrimalUI {  }
+            let arg1 = f.thing(["arg0"])
+            u_primal_ui_get_abs_pos_size(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalUI::ShouldHighlightParentPanel" => {
+            let this = UPrimalUI {  }
+            let arg1 = f.thing(["arg0"])
+            let given = u_primal_ui_should_highlight_parent_panel(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::ShowToolTipForHighlighted" => {
+            let this = UPrimalUI { b_removed_from_viewport: f.bool(["this.bRemovedFromViewport"]) }
+            u_primal_ui_show_tool_tip_for_highlighted(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalUI::IsWidgetInView" => {
+            let this = UPrimalUI { b_do_extra_data_list_button_panel_filtering_checks: f.bool(["this.bDoExtraDataListButtonPanelFilteringChecks"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UWidget { slot: f.thing(["arg0*.Slot"]) }
+            let n2_0 = UPanelSlot {}
+            let n2_0_u_panel_widget = UPanelWidget {}
+            let arg1_obj_u_custom_button_widget = UCustomButtonWidget { parent_scroll_box: f.thing(["arg0*.ParentScrollBox"]) }
+            let n2_8 = UScrollBox {}
+            let arg1_obj_u_data_list_entry_button = UDataListEntryButton { my_data_list_entry_widget: f.thing(["arg0*.MyDataListEntryWidget"]) }
+            let n15_2 = UPanelWidget {}
+            let n15_13 = UPanelSlot {}
+            let n18_14 = UPanelSlot {}
+            let n15_13_u_panel_widget = UPanelWidget {}
+            let n18_14_u_panel_widget = UPanelWidget {}
+            let n26_17 = UPanelWidget {}
+            let n27_19 = UPanelWidget {}
+            let n26_21 = UPanelSlot {}
+            let n27_22 = UPanelSlot {}
+            let n30_23 = UPanelSlot {}
+            let n31_24 = UPanelSlot {}
+            let n26_21_u_panel_widget = UPanelWidget {}
+            let n27_22_u_panel_widget = UPanelWidget {}
+            let n30_23_u_panel_widget = UPanelWidget {}
+            let n31_24_u_panel_widget = UPanelWidget {}
+            let given = u_primal_ui_is_widget_in_view(this, arg1, arg1_obj, n2_0, n2_0_u_panel_widget, arg1_obj_u_custom_button_widget, n2_8, arg1_obj_u_data_list_entry_button, n15_2, n15_13, n18_14, n15_13_u_panel_widget, n18_14_u_panel_widget, n26_17, n27_19, n26_21, n27_22, n30_23, n31_24, n26_21_u_panel_widget, n27_22_u_panel_widget, n30_23_u_panel_widget, n31_24_u_panel_widget, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::SetCachedItemForReHighlight" => {
+            let this = UPrimalUI { cached_item_for_re_highlight_object_index: f.number(["this.CachedItemForReHighlight.ObjectIndex"]).to_i32(), cached_item_for_re_highlight_object_serial_number: f.number(["this.CachedItemForReHighlight.ObjectSerialNumber"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            u_primal_ui_set_cached_item_for_re_highlight(mut this, arg1, mut f.heard)
+            f.put(["this.CachedItemForReHighlight.ObjectIndex"], "${this.cached_item_for_re_highlight_object_index}")
+            f.put(["this.CachedItemForReHighlight.ObjectSerialNumber"], "${this.cached_item_for_re_highlight_object_serial_number}")
+            f.give("-")
+        }
+        "UPrimalUI::HighlightedWidgetPressed" => {
+            let this = UPrimalUI {  }
+            u_primal_ui_highlighted_widget_pressed(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalUI::CheckRehighlight" => {
+            let this = UPrimalUI { widget_tree: f.thing(["this.WidgetTree"]), b_block_movement_for_adding: f.bool(["this.bBlockMovementForAdding"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let given = u_primal_ui_check_rehighlight(mut this, arg1, world, mut f.heard)
+            f.put(["this.bBlockMovementForAdding"], if this.b_block_movement_for_adding { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::SetSelectedAndDraggedEntry" => {
+            let this = UPrimalUI {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UWidget { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let arr_144_u32: Vec<u32> = []
+            u_primal_ui_set_selected_and_dragged_entry(mut this, arg1, arg1_obj, arr_144_u32, mut f.heard)
+            f.put(["this.DraggedWidget.ObjectIndex"], "${this.dragged_widget_object_index}")
+            f.put(["this.DraggedWidget.ObjectSerialNumber"], "${this.dragged_widget_object_serial_number}")
+            f.put(["this.SelectedEntry.ObjectIndex"], "${this.selected_entry_object_index}")
+            f.put(["this.SelectedEntry.ObjectSerialNumber"], "${this.selected_entry_object_serial_number}")
+            f.give("-")
+        }
+        "UPrimalUI::ReHighlightSlotInDataList" => {
+            let this = UPrimalUI {  }
+            u_primal_ui_re_highlight_slot_in_data_list(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalUI::UnHighlightWidget" => {
+            let this = UPrimalUI { widget_tree: f.thing(["this.WidgetTree"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_2 = UWidgetTree {}
+            let n14_5 = UUserWidget {}
+            let n17_11 = UWidget {}
+            let n14_5_u_widget_switcher = UWidgetSwitcher {}
+            let n19_8 = UPanelSlot {}
+            u_primal_ui_un_highlight_widget(mut this, arg1, n1_2, n14_5, n17_11, n14_5_u_widget_switcher, n19_8, mut f.heard)
+            f.put(["this.bDirtyCache"], if this.b_dirty_cache { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalUI::SetupSpecialWidgetAdjacents" => {
+            let this = UPrimalUI {  }
+            let arg1 = f.thing(["arg0"])
+            u_primal_ui_setup_special_widget_adjacents(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalUI::SetupWidgetAdjacents" => {
+            let this = UPrimalUI { widget_tree: f.thing(["this.WidgetTree"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = UWidgetTree {}
+            let n14_3 = UUserWidget {}
+            let n17_9 = UWidget {}
+            let n14_3_u_widget_switcher = UWidgetSwitcher {}
+            let n19_6 = UPanelSlot {}
+            u_primal_ui_setup_widget_adjacents(this, arg1, n1_0, n14_3, n17_9, n14_3_u_widget_switcher, n19_6, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalUI::OnHoldSelectButton" => {
+            let this = UPrimalUI {  }
+            u_primal_ui_on_hold_select_button(mut this, f.heard)
+            f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalUI::CacheLastHighlightedWidget" => {
+            let this = UPrimalUI { current_highlighted_object_index: f.number(["this.CurrentHighlighted.ObjectIndex"]).to_i32(), current_highlighted_object_serial_number: f.number(["this.CurrentHighlighted.ObjectSerialNumber"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UWidget { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let arr_193_u32: Vec<u32> = []
+            u_primal_ui_cache_last_highlighted_widget(mut this, arg1, arg1_obj, arr_193_u32, mut f.heard)
+            f.put(["this.LastHighlightedWidget.ObjectIndex"], "${this.last_highlighted_widget_object_index}")
+            f.put(["this.LastHighlightedWidget.ObjectSerialNumber"], "${this.last_highlighted_widget_object_serial_number}")
+            f.give("-")
+        }
+        "UPrimalUI::DisableClipChildren" => {
+            let this = UPrimalUI { my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]) }
+            let n1_1 = SharedPointerInternals_FReferenceControllerState {}
+            u_primal_ui_disable_clip_children(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalUI::CacheSplitScreenValues" => {
+            let this = UPrimalUI { render_transform_pivot_y: f.f32(["this.RenderTransformPivot.Y"]), render_transform_translation_y: f.f32(["this.RenderTransform.Translation.Y"]), render_transform_scale_x: f.f32(["this.RenderTransform.Scale.X"]), render_transform_scale_y: f.f32(["this.RenderTransform.Scale.Y"]) }
+            u_primal_ui_cache_split_screen_values(mut this, f.heard)
+            f.put(["this.OrgRenderTransformPivotY"], f.heard.f32(this.org_render_transform_pivot_y))
+            f.put(["this.OrgRenderTransformTranslationY"], f.heard.f32(this.org_render_transform_translation_y))
+            f.put(["this.OrgRenderTransformScale.X"], f.heard.f32(this.org_render_transform_scale_x))
+            f.put(["this.OrgRenderTransformScale.Y"], f.heard.f32(this.org_render_transform_scale_y))
+            f.give("-")
+        }
+        "UPrimalUI::ProcessSplitscreenAndAddToViewport" => {
+            let this = UPrimalUI { render_transform_pivot_y: f.f32(["this.RenderTransformPivot.Y"]), render_transform_translation_y: f.f32(["this.RenderTransform.Translation.Y"]), render_transform_scale_x: f.f32(["this.RenderTransform.Scale.X"]), render_transform_scale_y: f.f32(["this.RenderTransform.Scale.Y"]), b_ignore_ui_scaling: f.bool(["this.bIgnoreUIScaling"]), dpi_scaler: f.f32(["this.DPIScaler"]), adjacent_left_name: f.number(["this.AdjacentLeftName"]), b_is_gameplay_ui: f.bool(["this.bIsGameplayUI"]), viewport_offsets_left: f.f32(["this.ViewportOffsets.Left"]), class: f.thing(["this.Class"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), player_context_local_player_object_serial_number: f.number(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32(), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let n1_19 = UWidgetBlueprintGeneratedClass {}
+            let n1_16 = UWidgetTree {}
+            let n1_22 = UUMGSequencePlayer {}
+            u_primal_ui_process_splitscreen_and_add_to_viewport(mut this, arg1, engine, world, n1_19, n1_16, n1_22, mut f.heard)
+            f.put(["this.DPIScaler"], f.heard.f32(this.dpi_scaler))
+            f.put(["this.ActiveSequencePlayers#data"], f.heard.thing(this.active_sequence_players_data))
+            f.put(["this.ActiveSequencePlayers#num"], "${this.active_sequence_players_count}")
+            f.put(["this.ActiveSequencePlayers#max"], "${this.active_sequence_players_room}")
+            f.put(["this.OpenedTime"], f.heard.f64(this.opened_time))
+            f.put(["this.bRemovedFromViewport"], if this.b_removed_from_viewport { "T" } else { "F" })
+            f.put(["this.ShowGlobalChatKey.KeyName"], f.heard.name(this.show_global_chat_key_key_name))
+            f.put(["this.ShowGlobalChatKey.KeyDetails.Object"], f.heard.thing(this.show_global_chat_key_key_details_object))
+            f.put(["this.ShowTribeChatKey.KeyName"], f.heard.name(this.show_tribe_chat_key_key_name))
+            f.put(["this.ShowTribeChatKey.KeyDetails.Object"], f.heard.thing(this.show_tribe_chat_key_key_details_object))
+            f.put(["this.ShowLocalChatKey.KeyName"], f.heard.name(this.show_local_chat_key_key_name))
+            f.put(["this.ShowLocalChatKey.KeyDetails.Object"], f.heard.thing(this.show_local_chat_key_key_details_object))
+            f.put(["this.ShowAllianceChatKey.KeyName"], f.heard.name(this.show_alliance_chat_key_key_name))
+            f.put(["this.ShowAllianceChatKey.KeyDetails.Object"], f.heard.thing(this.show_alliance_chat_key_key_details_object))
+            f.put(["this.ToggleAutoChatKey.KeyName"], f.heard.name(this.toggle_auto_chat_key_key_name))
+            f.put(["this.ToggleAutoChatKey.KeyDetails.Object"], f.heard.thing(this.toggle_auto_chat_key_key_details_object))
+            f.put(["this.ScrollChatDownKey.KeyName"], f.heard.name(this.scroll_chat_down_key_key_name))
+            f.put(["this.ScrollChatDownKey.KeyDetails.Object"], f.heard.thing(this.scroll_chat_down_key_key_details_object))
+            f.put(["this.ScrollChatUpKey.KeyName"], f.heard.name(this.scroll_chat_up_key_key_name))
+            f.put(["this.ScrollChatUpKey.KeyDetails.Object"], f.heard.thing(this.scroll_chat_up_key_key_details_object))
+            f.put(["this.ScrollUpGamePadKey.KeyName"], f.heard.name(this.scroll_up_game_pad_key_key_name))
+            f.put(["this.ScrollUpGamePadKey.KeyDetails.Object"], f.heard.thing(this.scroll_up_game_pad_key_key_details_object))
+            f.put(["this.ScrollDownGamePadKey.KeyName"], f.heard.name(this.scroll_down_game_pad_key_key_name))
+            f.put(["this.ScrollDownGamePadKey.KeyDetails.Object"], f.heard.thing(this.scroll_down_game_pad_key_key_details_object))
+            f.put(["this.RightStickFunctionModifierKey.KeyName"], f.heard.name(this.right_stick_function_modifier_key_key_name))
+            f.put(["this.RightStickFunctionModifierKey.KeyDetails.Object"], f.heard.thing(this.right_stick_function_modifier_key_key_details_object))
+            f.put(["this.bHasCycleHighlighted"], if this.b_has_cycle_highlighted { "T" } else { "F" })
+            f.put(["this.bCachedIsGamepadActive"], if this.b_cached_is_gamepad_active { "T" } else { "F" })
+            f.put(["this.OrgRenderTransformPivotY"], f.heard.f32(this.org_render_transform_pivot_y))
+            f.put(["this.OrgRenderTransformTranslationY"], f.heard.f32(this.org_render_transform_translation_y))
+            f.put(["this.OrgRenderTransformScale.X"], f.heard.f32(this.org_render_transform_scale_x))
+            f.put(["this.OrgRenderTransformScale.Y"], f.heard.f32(this.org_render_transform_scale_y))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

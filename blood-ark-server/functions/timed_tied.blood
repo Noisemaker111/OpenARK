@@ -1,203 +1,155 @@
-/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own server: how the general comparer calls the functions of the part "timed".
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "timed".
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_server_functions
 
 priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
     match function {
         "AActor::ReceiveTick" => {
-            let this = AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.f32(["arg0"])
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            AActor.receive_tick(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            let this = AActor { class: f.thing(["this.Class"]) }
+            a_actor_receive_tick(this, mut f.heard)
             f.give("-")
         }
         "AFadingDestructibleActor::SetupFade" => {
             let this = AFadingDestructibleActor { root_component: f.thing(["this.RootComponent"]) }
-            let this_root_component = UMeshComponent { class: f.thing(["this.RootComponent.Class"]) }
-            AFadingDestructibleActor.setup_fade(this, this_root_component, mut f.heard)
+            a_fading_destructible_actor_setup_fade(this, mut f.heard)
             f.give("-")
         }
         "APrimalCharacter::PlayFootstep" => {
             let this = APrimalCharacter {  }
-            APrimalCharacter.play_footstep(this, mut f.heard)
+            a_primal_character_play_footstep(this, mut f.heard)
             f.give("-")
         }
         "APrimalDinoCharacter::AddFlyerTakeOffImpulse" => {
-            let this = APrimalDinoCharacter { flyer_take_off_additional_velocity_x: f.f32(["this.FlyerTakeOffAdditionalVelocity.X"]), flyer_take_off_additional_velocity_y: f.f32(["this.FlyerTakeOffAdditionalVelocity.Y"]), flyer_take_off_additional_velocity_z: f.f32(["this.FlyerTakeOffAdditionalVelocity.Z"]) }
-            let this_character_movement_object = UCharacterMovementComponent { velocity_x: f.f32(["this.CharacterMovement.Object.Velocity.X"]), velocity_y: f.f32(["this.CharacterMovement.Object.Velocity.Y"]), velocity_z: f.f32(["this.CharacterMovement.Object.Velocity.Z"]) }
-            APrimalDinoCharacter.add_flyer_take_off_impulse(this, mut this_character_movement_object)
-            f.put(["this.CharacterMovement.Object.Velocity.X"], f.heard.f32(this_character_movement_object.velocity_x))
-            f.put(["this.CharacterMovement.Object.Velocity.Y"], f.heard.f32(this_character_movement_object.velocity_y))
-            f.put(["this.CharacterMovement.Object.Velocity.Z"], f.heard.f32(this_character_movement_object.velocity_z))
+            let this = APrimalDinoCharacter {  }
+            a_primal_dino_character_add_flyer_take_off_impulse(this, f.heard)
             f.give("-")
         }
         "APrimalDinoCharacter::InternalRemoveDinoFromTamingArray" => {
-            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
-            let row1: Vec<u64> = []
-            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos") {
-                row1.push(f.thing(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos.$i"]))
-            }
-            let this_outer_owning_world_authority_game_mode = AShooterGameMode { actively_taming_dinos: row1, actively_taming_dinos_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#data"]), actively_taming_dinos_count: f.number(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#num"]).to_i32() }
-            APrimalDinoCharacter.internal_remove_dino_from_taming_array(this, this_outer, this_outer_owning_world, mut this_outer_owning_world_authority_game_mode, mut f.heard)
-            for i in 0..this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() {
-                f.put(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos.$i"], f.heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos[i]))
-            }
-            f.put(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#num"], "${this_outer_owning_world_authority_game_mode.actively_taming_dinos_count}")
+            let this = APrimalDinoCharacter {  }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            a_primal_dino_character_internal_remove_dino_from_taming_array(this, world, mut f.heard)
             f.give("-")
         }
         "APrimalDinoCharacter::ResetTakingOff" => {
-            let this = APrimalDinoCharacter { b_taking_off: f.bool(["this.bTakingOff"]) }
-            APrimalDinoCharacter.reset_taking_off(mut this)
+            let this = APrimalDinoCharacter { b_is_manual_food_eat: f.bool(["this.bIsManualFoodEat"]), b_dont_play_attacking_music: f.bool(["this.bDontPlayAttackingMusic"]), b_force_ignore_ragdoll_harvesting: f.bool(["this.bForceIgnoreRagdollHarvesting"]), b_bp_modify_aim_offset_target_location: f.bool(["this.bBPModifyAimOffsetTargetLocation"]), b_bp_modify_aim_offset_no_target: f.bool(["this.bBPModifyAimOffsetNoTarget"]), b_is_vehicle: f.bool(["this.bIsVehicle"]), b_disallow_post_net_replication: f.bool(["this.bDisallowPostNetReplication"]), b_prevent_mating: f.bool(["this.bPreventMating"]), b_attack_stops_rotation: f.bool(["this.bAttackStopsRotation"]), b_flyer_dino_allow_backwards_flight: f.bool(["this.bFlyerDinoAllowBackwardsFlight"]), b_flyer_dino_allow_strafing: f.bool(["this.bFlyerDinoAllowStrafing"]), b_ignore_targeting_live_unridden_dinos: f.bool(["this.bIgnoreTargetingLiveUnriddenDinos"]), b_sleeped_force_create_inventory: f.bool(["this.bSleepedForceCreateInventory"]), b_local_force_nearby_skel_mesh_update: f.bool(["this.bLocalForceNearbySkelMeshUpdate"]), b_flyer_disable_enemy_targeting_max_delta_z: f.bool(["this.bFlyerDisableEnemyTargetingMaxDeltaZ"]), b_is_boss_dino: f.bool(["this.bIsBossDino"]), b_tamed_ai_allow_special_attacks: f.bool(["this.bTamedAIAllowSpecialAttacks"]), b_tamed_ai_toggle_special_attacks: f.bool(["this.bTamedAIToggleSpecialAttacks"]), b_local_primary_attack_pressed: f.bool(["this.bLocalPrimaryAttackPressed"]), b_repeat_primary_attack: f.bool(["this.bRepeatPrimaryAttack"]), b_prevent_uploading: f.bool(["this.bPreventUploading"]), b_prevent_hibernation: f.bool(["this.bPreventHibernation"]), b_rider_movement_locked: f.bool(["this.bRiderMovementLocked"]), b_tame_timer_set: f.bool(["this.bTameTimerSet"]), b_neutered: f.bool(["this.bNeutered"]), b_ignore_all_whistles: f.bool(["this.bIgnoreAllWhistles"]), b_use_bp_do_harvest_attack: f.bool(["this.bUseBPDoHarvestAttack"]), b_use_bp_modify_harvesting_quantity: f.bool(["this.bUseBPModifyHarvestingQuantity"]), b_use_bp_modify_harvesting_weights_array: f.bool(["this.bUseBPModifyHarvestingWeightsArray"]) }
+            a_primal_dino_character_reset_taking_off(mut this, f.heard)
             f.put(["this.bTakingOff"], if this.b_taking_off { "T" } else { "F" })
             f.give("-")
         }
         "APrimalDinoCharacter::UpdateAttackTargets" => {
             let this = APrimalDinoCharacter { controller: f.thing(["this.Controller"]) }
-            APrimalDinoCharacter.update_attack_targets(this, mut f.heard)
+            a_primal_dino_character_update_attack_targets(this, mut f.heard)
             f.give("-")
         }
         "APrimalProjectileNetGun::StartDissolveFX" => {
-            let this = APrimalProjectileNetGun { b_start_dissolve_fx: f.bool(["this.bStartDissolveFX"]) }
-            APrimalProjectileNetGun.start_dissolve_fx(mut this)
+            let this = APrimalProjectileNetGun {  }
+            a_primal_projectile_net_gun_start_dissolve_fx(mut this, f.heard)
             f.put(["this.bStartDissolveFX"], if this.b_start_dissolve_fx { "T" } else { "F" })
             f.give("-")
         }
         "APrimalStructurePortableLadder::PlaySetupAnimation" => {
             let this = APrimalStructurePortableLadder {  }
-            APrimalStructurePortableLadder.play_setup_animation(this)
+            a_primal_structure_portable_ladder_play_setup_animation(this, f.heard)
             f.give("-")
         }
         "APrimalStructureTurret::FinishWarning" => {
-            let this = APrimalStructureTurret { b_warned: f.bool(["this.bWarned"]) }
-            APrimalStructureTurret.finish_warning(mut this)
+            let this = APrimalStructureTurret {  }
+            a_primal_structure_turret_finish_warning(mut this, f.heard)
             f.put(["this.bWarned"], if this.b_warned { "T" } else { "F" })
             f.give("-")
         }
         "APrimalWeaponBoomerang::UnHideArrow" => {
             let this = APrimalWeaponBoomerang { my_pawn: f.thing(["this.MyPawn"]) }
-            let this_my_pawn = AShooterCharacter { last_fired_boomerang: f.thing(["this.MyPawn.LastFiredBoomerang"]) }
-            APrimalWeaponBoomerang.un_hide_arrow(this, this_my_pawn, mut f.heard)
+            let n1_0 = AShooterCharacter {}
+            a_primal_weapon_boomerang_un_hide_arrow(this, n1_0, mut f.heard)
             f.give("-")
         }
         "APrimalWeaponBow::UnHideArrow" => {
             let this = APrimalWeaponBow {  }
-            APrimalWeaponBow.un_hide_arrow(this, mut f.heard)
+            a_primal_weapon_bow_un_hide_arrow(this, mut f.heard)
             f.give("-")
         }
         "ASOTFNotification::Tick" => {
-            let this = ASOTFNotification { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.f32(["arg0"])
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            ASOTFNotification.tick(this, arg0, this_outer, mut f.heard)
+            let this = ASOTFNotification {  }
+            asotf_notification_tick(this, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ClearSpawnAnim" => {
-            let this = AShooterCharacter { b_play_spawn_anim: f.bool(["this.bPlaySpawnAnim"]), b_play_first_spawn_anim: f.bool(["this.bPlayFirstSpawnAnim"]) }
-            AShooterCharacter.clear_spawn_anim(mut this)
+            let this = AShooterCharacter { b_is_targeting: f.bool(["this.bIsTargeting"]), b_is_crafting: f.bool(["this.bIsCrafting"]), b_is_riding: f.bool(["this.bIsRiding"]), b_is_indoors: f.bool(["this.bIsIndoors"]), b_is_climbing: f.bool(["this.bIsClimbing"]), b_is_viewing_inventory: f.bool(["this.bIsViewingInventory"]), b_use_alternate_fall_blendspace: f.bool(["this.bUseAlternateFallBlendspace"]), b_is_female: f.bool(["this.bIsFemale"]), b_no_physics: f.bool(["this.bNoPhysics"]), b_possession_dont_unsleep: f.bool(["this.bPossessionDontUnsleep"]), b_last_viewing_inventory: f.bool(["this.bLastViewingInventory"]), b_played_spawn_intro: f.bool(["this.bPlayedSpawnIntro"]), b_was_submerged: f.bool(["this.bWasSubmerged"]), b_check_pushed_through_walls_was_seating_structure: f.bool(["this.bCheckPushedThroughWallsWasSeatingStructure"]), b_gave_initial_items: f.bool(["this.bGaveInitialItems"]), b_received_genesis_season_pass_items: f.bool(["this.bReceivedGenesisSeasonPassItems"]), b_had_grap_hook_attach_actor: f.bool(["this.bHadGrapHookAttachActor"]), b_added_to_active_player_list: f.bool(["this.bAddedToActivePlayerList"]) }
+            a_shooter_character_clear_spawn_anim(mut this, f.heard)
             f.put(["this.bPlaySpawnAnim"], if this.b_play_spawn_anim { "T" } else { "F" })
             f.put(["this.bPlayFirstSpawnAnim"], if this.b_play_first_spawn_anim { "T" } else { "F" })
             f.give("-")
         }
         "AShooterCharacter::PlayFootstep" => {
             let this = AShooterCharacter {  }
-            AShooterCharacter.play_footstep(this, mut f.heard)
+            a_shooter_character_play_footstep(this, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::UnlockHeadPosition" => {
-            let this = AShooterCharacter { b_normalize_head_position: f.bool(["this.bNormalizeHeadPosition"]) }
-            AShooterCharacter.unlock_head_position(mut this)
+            let this = AShooterCharacter {  }
+            a_shooter_character_unlock_head_position(mut this, f.heard)
             f.put(["this.bNormalizeHeadPosition"], if this.b_normalize_head_position { "T" } else { "F" })
             f.give("-")
         }
         "AShooterPlayerController::FinalFlushLevelStreaming" => {
             let this = AShooterPlayerController {  }
-            let this_outer_owning_world = UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]), b_block_all_on_next_level_streaming_process: f.bool(["this.Outer.OwningWorld.bBlockAllOnNextLevelStreamingProcess"]), force_block_load_timeout: f.f64(["this.Outer.OwningWorld.ForceBlockLoadTimeout"]) }
-            AShooterPlayerController.final_flush_level_streaming(this, mut this_outer_owning_world, mut f.heard)
-            f.put(["this.Outer.OwningWorld.bBlockAllOnNextLevelStreamingProcess"], if this_outer_owning_world.b_block_all_on_next_level_streaming_process { "T" } else { "F" })
-            f.put(["this.Outer.OwningWorld.ForceBlockLoadTimeout"], f.heard.f64(this_outer_owning_world.force_block_load_timeout))
+            a_shooter_player_controller_final_flush_level_streaming(this, f.heard)
             f.give("-")
         }
         "AShooterPlayerController::FlushPrimalStats" => {
-            let this = AShooterPlayerController { b_is_primal_stats_timer_active: f.bool(["this.bIsPrimalStatsTimerActive"]) }
-            let this_outer_owning_world = UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
-            AShooterPlayerController.flush_primal_stats(mut this, this_outer_owning_world, mut f.heard)
+            let this = AShooterPlayerController {  }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            a_shooter_player_controller_flush_primal_stats(mut this, world, mut f.heard)
             f.put(["this.bIsPrimalStatsTimerActive"], if this.b_is_primal_stats_timer_active { "T" } else { "F" })
             f.give("-")
         }
         "AShooterWeapon::ClearClientReload" => {
-            let this = AShooterWeapon { b_client_already_reloaded: f.bool(["this.bClientAlreadyReloaded"]) }
-            AShooterWeapon.clear_client_reload(mut this)
+            let this = AShooterWeapon {  }
+            a_shooter_weapon_clear_client_reload(mut this, f.heard)
             f.put(["this.bClientAlreadyReloaded"], if this.b_client_already_reloaded { "T" } else { "F" })
             f.give("-")
         }
         "AShooterWeapon::EndDoMeleeSwing" => {
-            let this = AShooterWeapon { b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]) }
-            AShooterWeapon.end_do_melee_swing(mut this)
+            let this = AShooterWeapon { b_allow_submerged_firing: f.bool(["this.bAllowSubmergedFiring"]), b_is_in_melee_swing: f.bool(["this.bIsInMeleeSwing"]), b_playing_camera_anim_fpv: f.bool(["this.bPlayingCameraAnimFPV"]), b_is_weapon_breaking: f.bool(["this.bIsWeaponBreaking"]), b_hide_fpv_mesh: f.bool(["this.bHideFPVMesh"]), b_force_targeting: f.bool(["this.bForceTargeting"]), b_can_alt_fire: f.bool(["this.bCanAltFire"]), b_alt_fire_does_melee_attack: f.bool(["this.bAltFireDoesMeleeAttack"]), b_alt_fire_does_not_stop_fire: f.bool(["this.bAltFireDoesNotStopFire"]), b_hide_damage_source_from_logs: f.bool(["this.bHideDamageSourceFromLogs"]), b_use_targeting_fire_anim: f.bool(["this.bUseTargetingFireAnim"]), b_use_targeting_reload_anim: f.bool(["this.bUseTargetingReloadAnim"]), b_use_partial_reload_anim: f.bool(["this.bUsePartialReloadAnim"]), b_use_equip_no_ammo_clip_anim: f.bool(["this.bUseEquipNoAmmoClipAnim"]), b_use_unequip_no_ammo_clip_anim: f.bool(["this.bUseUnequipNoAmmoClipAnim"]), b_use_melee_no_ammo_clip_anim: f.bool(["this.bUseMeleeNoAmmoClipAnim"]), b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]), b_looped_muzzle_fx: f.bool(["this.bLoopedMuzzleFX"]), b_melee_hit_use_muzzle_fx: f.bool(["this.bMeleeHitUseMuzzleFX"]), b_use_post_update_tick_for_fpv_particles: f.bool(["this.bUsePostUpdateTickForFPVParticles"]), b_fpv_move_offscreen_when_turning: f.bool(["this.bFPVMoveOffscreenWhenTurning"]), b_reload_anim_force_tick_pose_on_server: f.bool(["this.bReloadAnimForceTickPoseOnServer"]), b_looped_fire_sound: f.bool(["this.bLoopedFireSound"]), b_allow_targeting_while_reloading: f.bool(["this.bAllowTargetingWhileReloading"]), b_melee_hit_colorizes_structures: f.bool(["this.bMeleeHitColorizesStructures"]), b_looped_fire_anim: f.bool(["this.bLoopedFireAnim"]), b_playing_fire_anim: f.bool(["this.bPlayingFireAnim"]), b_fpv_was_turning: f.bool(["this.bFPVWasTurning"]), b_auto_refire: f.bool(["this.bAutoRefire"]), b_consume_ammo_on_use_ammo: f.bool(["this.bConsumeAmmoOnUseAmmo"]), b_target_un_target_with_click: f.bool(["this.bTargetUnTargetWithClick"]) }
+            a_shooter_weapon_end_do_melee_swing(mut this, f.heard)
             f.put(["this.bDoMeleeSwing"], if this.b_do_melee_swing { "T" } else { "F" })
             f.give("-")
         }
         "AShooterWeapon_FlameThrower::EndFXDelay" => {
-            let this = AShooterWeapon_FlameThrower { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), current_state: f.number(["this.CurrentState"]).to_u32(), b_allow_local_execution: f.bool(["this.bAllowLocalExecution"]), fx_delay_completed: f.bool(["this.FXDelayCompleted"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            AShooterWeapon_FlameThrower.end_fx_delay(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            let this = AShooterWeapon_FlameThrower { current_state: f.number(["this.CurrentState"]).to_u32(), fx_delay_completed: f.bool(["this.FXDelayCompleted"]), b_allow_local_execution: f.bool(["this.bAllowLocalExecution"]) }
+            a_shooter_weapon_flame_thrower_end_fx_delay(mut this, mut f.heard)
             f.put(["this.bAllowLocalExecution"], if this.b_allow_local_execution { "T" } else { "F" })
             f.put(["this.FXDelayCompleted"], if this.fx_delay_completed { "T" } else { "F" })
             f.give("-")
         }
         "AShooterWeapon_Placer::RefreshLeftArmVisibility" => {
-            let this = AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), b_hide_left_arm_fpv_when_no_ammo: f.bool(["this.bHideLeftArmFPVWhenNoAmmo"]), b_waiting_for_placement: f.bool(["this.bWaitingForPlacement"]) }
-            AShooterWeapon_Placer.refresh_left_arm_visibility(mut this)
+            let this = AShooterWeapon_Placer { b_allow_submerged_firing: f.bool(["this.bAllowSubmergedFiring"]), b_is_in_melee_swing: f.bool(["this.bIsInMeleeSwing"]), b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]), b_playing_camera_anim_fpv: f.bool(["this.bPlayingCameraAnimFPV"]), b_is_weapon_breaking: f.bool(["this.bIsWeaponBreaking"]), b_hide_fpv_mesh: f.bool(["this.bHideFPVMesh"]), b_force_targeting: f.bool(["this.bForceTargeting"]), b_can_alt_fire: f.bool(["this.bCanAltFire"]), b_alt_fire_does_melee_attack: f.bool(["this.bAltFireDoesMeleeAttack"]), b_alt_fire_does_not_stop_fire: f.bool(["this.bAltFireDoesNotStopFire"]), b_hide_damage_source_from_logs: f.bool(["this.bHideDamageSourceFromLogs"]), b_use_targeting_fire_anim: f.bool(["this.bUseTargetingFireAnim"]), b_use_targeting_reload_anim: f.bool(["this.bUseTargetingReloadAnim"]), b_use_partial_reload_anim: f.bool(["this.bUsePartialReloadAnim"]), b_use_equip_no_ammo_clip_anim: f.bool(["this.bUseEquipNoAmmoClipAnim"]), b_use_unequip_no_ammo_clip_anim: f.bool(["this.bUseUnequipNoAmmoClipAnim"]), b_use_melee_no_ammo_clip_anim: f.bool(["this.bUseMeleeNoAmmoClipAnim"]), b_hide_left_arm_fpv_when_no_ammo: f.bool(["this.bHideLeftArmFPVWhenNoAmmo"]), b_waiting_for_placement: f.bool(["this.bWaitingForPlacement"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), b_looped_muzzle_fx: f.bool(["this.bLoopedMuzzleFX"]), b_melee_hit_use_muzzle_fx: f.bool(["this.bMeleeHitUseMuzzleFX"]), b_use_post_update_tick_for_fpv_particles: f.bool(["this.bUsePostUpdateTickForFPVParticles"]), b_fpv_move_offscreen_when_turning: f.bool(["this.bFPVMoveOffscreenWhenTurning"]), b_reload_anim_force_tick_pose_on_server: f.bool(["this.bReloadAnimForceTickPoseOnServer"]), b_looped_fire_sound: f.bool(["this.bLoopedFireSound"]), b_allow_targeting_while_reloading: f.bool(["this.bAllowTargetingWhileReloading"]), b_melee_hit_colorizes_structures: f.bool(["this.bMeleeHitColorizesStructures"]), b_looped_fire_anim: f.bool(["this.bLoopedFireAnim"]), b_playing_fire_anim: f.bool(["this.bPlayingFireAnim"]), b_fpv_was_turning: f.bool(["this.bFPVWasTurning"]), b_auto_refire: f.bool(["this.bAutoRefire"]), b_consume_ammo_on_use_ammo: f.bool(["this.bConsumeAmmoOnUseAmmo"]), b_target_un_target_with_click: f.bool(["this.bTargetUnTargetWithClick"]) }
+            a_shooter_weapon_placer_refresh_left_arm_visibility(mut this, f.heard)
             f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
             f.give("-")
         }
         "AShooterWeapon_Placer::UnHideLeftArm" => {
-            let this = AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]) }
-            AShooterWeapon_Placer.un_hide_left_arm(mut this)
+            let this = AShooterWeapon_Placer { b_allow_submerged_firing: f.bool(["this.bAllowSubmergedFiring"]), b_is_in_melee_swing: f.bool(["this.bIsInMeleeSwing"]), b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]), b_playing_camera_anim_fpv: f.bool(["this.bPlayingCameraAnimFPV"]), b_is_weapon_breaking: f.bool(["this.bIsWeaponBreaking"]), b_hide_fpv_mesh: f.bool(["this.bHideFPVMesh"]), b_force_targeting: f.bool(["this.bForceTargeting"]), b_can_alt_fire: f.bool(["this.bCanAltFire"]), b_alt_fire_does_melee_attack: f.bool(["this.bAltFireDoesMeleeAttack"]), b_alt_fire_does_not_stop_fire: f.bool(["this.bAltFireDoesNotStopFire"]), b_hide_damage_source_from_logs: f.bool(["this.bHideDamageSourceFromLogs"]), b_use_targeting_fire_anim: f.bool(["this.bUseTargetingFireAnim"]), b_use_targeting_reload_anim: f.bool(["this.bUseTargetingReloadAnim"]), b_use_partial_reload_anim: f.bool(["this.bUsePartialReloadAnim"]), b_use_equip_no_ammo_clip_anim: f.bool(["this.bUseEquipNoAmmoClipAnim"]), b_use_unequip_no_ammo_clip_anim: f.bool(["this.bUseUnequipNoAmmoClipAnim"]), b_use_melee_no_ammo_clip_anim: f.bool(["this.bUseMeleeNoAmmoClipAnim"]), b_looped_muzzle_fx: f.bool(["this.bLoopedMuzzleFX"]), b_melee_hit_use_muzzle_fx: f.bool(["this.bMeleeHitUseMuzzleFX"]), b_use_post_update_tick_for_fpv_particles: f.bool(["this.bUsePostUpdateTickForFPVParticles"]), b_fpv_move_offscreen_when_turning: f.bool(["this.bFPVMoveOffscreenWhenTurning"]), b_reload_anim_force_tick_pose_on_server: f.bool(["this.bReloadAnimForceTickPoseOnServer"]), b_looped_fire_sound: f.bool(["this.bLoopedFireSound"]), b_allow_targeting_while_reloading: f.bool(["this.bAllowTargetingWhileReloading"]), b_melee_hit_colorizes_structures: f.bool(["this.bMeleeHitColorizesStructures"]), b_looped_fire_anim: f.bool(["this.bLoopedFireAnim"]), b_playing_fire_anim: f.bool(["this.bPlayingFireAnim"]), b_fpv_was_turning: f.bool(["this.bFPVWasTurning"]), b_auto_refire: f.bool(["this.bAutoRefire"]), b_consume_ammo_on_use_ammo: f.bool(["this.bConsumeAmmoOnUseAmmo"]), b_target_un_target_with_click: f.bool(["this.bTargetUnTargetWithClick"]) }
+            a_shooter_weapon_placer_un_hide_left_arm(mut this, f.heard)
             f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
             f.give("-")
         }
         "AShooterWeapon_PlacerTransGPS::HideTranspondersInfo" => {
-            let this = AShooterWeapon_PlacerTransGPS { object_flags: f.number(["this.ObjectFlags"]).to_u32(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), b_show_transponders_info: f.bool(["this.bShowTranspondersInfo"]) }
-            let every_a_actor: Map<u64, AActor> = Map.new()
-            for who in f.holders() {
-                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
-            }
-            let program = ArkProgram {}
-            let this_my_pawn = AShooterCharacter { controller: f.thing(["this.MyPawn.Controller"]) }
-            let this_my_pawn_controller = AController { class: f.thing(["this.MyPawn.Controller.Class"]) }
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]) }
-            AShooterWeapon_PlacerTransGPS.hide_transponders_info(mut this, every_a_actor, program, this_my_pawn, this_my_pawn_controller, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_owner, mut f.heard)
+            let this = AShooterWeapon_PlacerTransGPS { role: f.number(["this.Role"]).to_u8(), b_show_transponders_info: f.bool(["this.bShowTranspondersInfo"]), my_pawn: f.thing(["this.MyPawn"]) }
+            let n1_1 = AShooterCharacter {}
+            a_shooter_weapon_placer_trans_gps_hide_transponders_info(mut this, n1_1, mut f.heard)
             f.put(["this.bShowTranspondersInfo"], if this.b_show_transponders_info { "T" } else { "F" })
             f.give("-")
         }
         "UBTDecorator_BlueprintBase::ReceiveTick" => {
-            let this = UBTDecorator_BlueprintBase {  }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.f32(["arg1"])
-            UBTDecorator_BlueprintBase.receive_tick(this, arg0, arg1, mut f.heard)
+            let this = UBTDecorator_BlueprintBase { class: f.thing(["this.Class"]) }
+            ubt_decorator_blueprint_base_receive_tick(this, mut f.heard)
             f.give("-")
         }
         "UBrainComponent::TickComponent" => {
-            let row1: Vec<u64> = []
-            for i in 0..f.count("this.MessageObservers") {
-                row1.push(f.thing(["this.MessageObservers.$i"]))
-            }
-            let this = UBrainComponent { messages_to_process_data: f.thing(["this.MessagesToProcess#data"]), messages_to_process_count: f.number(["this.MessagesToProcess#num"]).to_i32(), messages_to_process_room: f.number(["this.MessagesToProcess#max"]).to_i32(), message_observers: row1, message_observers_count: f.number(["this.MessageObservers#num"]).to_i32() }
-            let arg0 = f.f32(["arg0"])
-            let arg1 = f.number(["arg1"]).to_u32()
-            let arg2 = f.thing(["arg2"])
-            UBrainComponent.tick_component(mut this, arg0, arg1, arg2, mut f.heard)
+            let this = UBrainComponent { messages_to_process_count: f.number(["this.MessagesToProcess#num"]).to_i32(), messages_to_process_room: f.number(["this.MessagesToProcess#max"]).to_i32(), messages_to_process_data: f.number(["this.MessagesToProcess#data"]) }
+            u_brain_component_tick_component(mut this, f.heard)
             f.put(["this.MessagesToProcess#data"], f.heard.thing(this.messages_to_process_data))
             f.put(["this.MessagesToProcess#num"], "${this.messages_to_process_count}")
             f.put(["this.MessagesToProcess#max"], "${this.messages_to_process_room}")
@@ -205,58 +157,39 @@ priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
         }
         "UChannel::Tick" => {
             let this = UChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]) }
-            UChannel.tick(this, mut f.heard)
+            u_channel_tick(this, mut f.heard)
             f.give("-")
         }
         "UChildConnection::Tick" => {
-            let this = UChildConnection { state: f.number(["this.State"]).to_u32() }
-            let this_parent = UNetConnection { state: f.number(["this.Parent.State"]).to_u32() }
-            UChildConnection.tick(mut this, this_parent)
+            let this = UChildConnection {  }
+            let n1_0 = UNetConnection {}
+            u_child_connection_tick(mut this, n1_0, f.heard)
             f.put(["this.State"], "${this.state}")
             f.give("-")
         }
-        "UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>::Call" => {
-            let arg0 = f.thing(["arg0"])
-            UE4Function_Private_TFunctionRefAsserter_void_cdecl_void.call(arg0)
-            f.give("-")
-        }
         "UPawnAction_BlueprintBase::Tick" => {
-            let this = UPawnAction_BlueprintBase { owner_component: f.thing(["this.OwnerComponent"]) }
-            let arg0 = f.f32(["arg0"])
-            let this_owner_component = UPawnActionsComponent { controlled_pawn: f.thing(["this.OwnerComponent.ControlledPawn"]) }
-            UPawnAction_BlueprintBase.tick(this, arg0, this_owner_component, mut f.heard)
+            let this = UPawnAction_BlueprintBase { class: f.thing(["this.Class"]) }
+            u_pawn_action_blueprint_base_tick(this, mut f.heard)
             f.give("-")
         }
         "UPrimalWorldBuffCustomImplement::Tick" => {
-            let this = UPrimalWorldBuffCustomImplement { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg0 = f.f32(["arg0"])
-            UPrimalWorldBuffCustomImplement.tick(this, arg0, mut f.heard)
+            let this = UPrimalWorldBuffCustomImplement {  }
+            u_primal_world_buff_custom_implement_tick(this, mut f.heard)
             f.give("-")
         }
         "URCONServer::Tick" => {
             let this = URCONServer {  }
-            let arg0 = f.f32(["arg0"])
-            let arg1 = f.thing(["arg1"])
-            URCONServer.tick(this, arg0, arg1)
+            urcon_server_tick(this, f.heard)
             f.give("-")
         }
         "UShooterGameInstance::Tick" => {
             let this = UShooterGameInstance {  }
-            let arg0 = f.f32(["arg0"])
-            let given = UShooterGameInstance.tick(this, arg0)
+            let given = u_shooter_game_instance_tick(this, f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UStructurePaintingComponent::TryPaintExtraPaintingComponent" => {
-            let this = UStructurePaintingComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), b_is_extra_dino_saddle_canvas: f.bool(["this.bIsExtraDinoSaddleCanvas"]) }
-            let every_u_object: Map<u64, UObject> = Map.new()
-            for who in f.holders() {
-                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
-            }
-            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
-            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
-            let this_outer = UObject { class: f.thing(["this.Outer.Class"]) }
-            UStructurePaintingComponent.try_paint_extra_painting_component(mut this, every_u_object, this_cached_owner, this_cached_owner_outer, this_outer, mut f.heard)
-            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            let this = UStructurePaintingComponent { b_is_extra_dino_saddle_canvas: f.bool(["this.bIsExtraDinoSaddleCanvas"]) }
+            u_structure_painting_component_try_paint_extra_painting_component(this, mut f.heard)
             f.give("-")
         }
         _ => return false

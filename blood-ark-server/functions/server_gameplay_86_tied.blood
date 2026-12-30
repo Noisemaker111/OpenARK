@@ -1,0 +1,412 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_86".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_86_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalStructureItemContainer_CropPlot::AutoWaterRefreshCrop" => {
+            let this = APrimalStructureItemContainer_CropPlot { b_delay_crop_refresh: f.bool(["this.bDelayCropRefresh"]), next_allowed_crop_refresh_time: f.f64(["this.NextAllowedCropRefreshTime"]), last_crop_refresh_time: f.f64(["this.LastCropRefreshTime"]), crop_refresh_interval: f.f32(["this.CropRefreshInterval"]), role: f.number(["this.Role"]).to_u8(), planted_crop_class: f.thing(["this.PlantedCrop.Class"]), my_crop_structure: f.thing(["this.MyCropStructure"]), current_crop_phase: f.number(["this.CurrentCropPhase"]).to_u8(), b_uses_crop: f.bool(["this.bUsesCrop"]), b_is_watered: f.bool(["this.bIsWatered"]), irrigation_water_tap_object_index: f.number(["this.IrrigationWaterTap.ObjectIndex"]).to_i32(), irrigation_water_tap_object_serial_number: f.number(["this.IrrigationWaterTap.ObjectSerialNumber"]).to_i32(), b_is_fertilized: f.bool(["this.bIsFertilized"]), b_is_in_water_volume: f.bool(["this.bIsInWaterVolume"]), b_is_seeded: f.bool(["this.bIsSeeded"]), b_has_fruit_items: f.bool(["this.bHasFruitItems"]), b_crop_uses_greenhouse: f.bool(["this.bCropUsesGreenhouse"]), b_show_water_amount: f.bool(["this.bShowWaterAmount"]), b_allow_open_to_sky: f.bool(["this.bAllowOpenToSky"]), num_green_house_structures: f.number(["this.NumGreenHouseStructures"]).to_u8(), last_force_replicated_greenhouse_time: f.f64(["this.LastForceReplicatedGreenhouseTime"]), b_is_open_to_sky: f.bool(["this.bIsOpenToSky"]), crop_refresh_time_cache: f.f64(["this.CropRefreshTimeCache"]), structures_placed_on_floor_count: f.number(["this.StructuresPlacedOnFloor#num"]).to_i32(), structures_placed_on_floor_room: f.number(["this.StructuresPlacedOnFloor#max"]).to_i32(), structures_placed_on_floor_data: f.number(["this.StructuresPlacedOnFloor#data"]), b_gain_water_from_water_volume: f.bool(["this.bGainWaterFromWaterVolume"]), root_component: f.thing(["this.RootComponent"]), water_placement_minimum_water_height: f.f32(["this.WaterPlacementMinimumWaterHeight"]), water_nearby_structure_template_class: f.thing(["this.WaterNearbyStructureTemplate.Class"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), water_nearby_structure_range: f.f32(["this.WaterNearbyStructureRange"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_20 = USceneComponent {}
+            let n14_47 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n19_60 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_63 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_66 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_69 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_72 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_75 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_78 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_81 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let actor_3 = APrimalStructure {}
+            let n28_94 = UPrimitiveComponent {}
+            let arr_22237_u8: Vec<u8> = []
+            a_primal_structure_item_container_crop_plot_auto_water_refresh_crop(mut this, arg1, world, n1_20, n14_47, n19_60, n19_63, n19_66, n19_69, n19_72, n19_75, n19_78, n19_81, actor_3, n28_94, arr_22237_u8, mut f.heard)
+            f.put(["this.StructuresPlacedOnFloor#data"], f.heard.thing(this.structures_placed_on_floor_data))
+            f.put(["this.StructuresPlacedOnFloor#num"], "${this.structures_placed_on_floor_count}")
+            f.put(["this.StructuresPlacedOnFloor#max"], "${this.structures_placed_on_floor_room}")
+            f.put(["this.bIsFertilized"], if this.b_is_fertilized { "T" } else { "F" })
+            f.put(["this.bIsWatered"], if this.b_is_watered { "T" } else { "F" })
+            f.put(["this.bIsInWaterVolume"], if this.b_is_in_water_volume { "T" } else { "F" })
+            f.put(["this.bIsSeeded"], if this.b_is_seeded { "T" } else { "F" })
+            f.put(["this.bHasFruitItems"], if this.b_has_fruit_items { "T" } else { "F" })
+            f.put(["this.bCropUsesGreenhouse"], if this.b_crop_uses_greenhouse { "T" } else { "F" })
+            f.put(["this.bShowWaterAmount"], if this.b_show_water_amount { "T" } else { "F" })
+            f.put(["this.IrrigationWaterTap.ObjectIndex"], "${this.irrigation_water_tap_object_index}")
+            f.put(["this.IrrigationWaterTap.ObjectSerialNumber"], "${this.irrigation_water_tap_object_serial_number}")
+            f.put(["this.LastCropRefreshTime"], f.heard.f64(this.last_crop_refresh_time))
+            f.put(["this.bDelayCropRefresh"], if this.b_delay_crop_refresh { "T" } else { "F" })
+            f.put(["this.MyCropStructure"], f.heard.thing(this.my_crop_structure))
+            f.put(["this.CropRefreshTimeCache"], f.heard.f64(this.crop_refresh_time_cache))
+            f.put(["this.NumGreenHouseStructures"], "${this.num_green_house_structures}")
+            f.put(["this.bIsOpenToSky"], if this.b_is_open_to_sky { "T" } else { "F" })
+            f.put(["this.LastForceReplicatedGreenhouseTime"], f.heard.f64(this.last_force_replicated_greenhouse_time))
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::DoRefreshCrop" => {
+            let this = APrimalStructureItemContainer_CropPlot { b_delay_crop_refresh: f.bool(["this.bDelayCropRefresh"]), next_allowed_crop_refresh_time: f.f64(["this.NextAllowedCropRefreshTime"]), last_crop_refresh_time: f.f64(["this.LastCropRefreshTime"]), crop_refresh_interval: f.f32(["this.CropRefreshInterval"]), role: f.number(["this.Role"]).to_u8(), planted_crop_class: f.thing(["this.PlantedCrop.Class"]), my_crop_structure: f.thing(["this.MyCropStructure"]), current_crop_phase: f.number(["this.CurrentCropPhase"]).to_u8(), b_uses_crop: f.bool(["this.bUsesCrop"]), b_is_watered: f.bool(["this.bIsWatered"]), irrigation_water_tap_object_index: f.number(["this.IrrigationWaterTap.ObjectIndex"]).to_i32(), irrigation_water_tap_object_serial_number: f.number(["this.IrrigationWaterTap.ObjectSerialNumber"]).to_i32(), b_is_fertilized: f.bool(["this.bIsFertilized"]), b_is_in_water_volume: f.bool(["this.bIsInWaterVolume"]), b_is_seeded: f.bool(["this.bIsSeeded"]), b_has_fruit_items: f.bool(["this.bHasFruitItems"]), b_crop_uses_greenhouse: f.bool(["this.bCropUsesGreenhouse"]), b_show_water_amount: f.bool(["this.bShowWaterAmount"]), b_allow_open_to_sky: f.bool(["this.bAllowOpenToSky"]), num_green_house_structures: f.number(["this.NumGreenHouseStructures"]).to_u8(), last_force_replicated_greenhouse_time: f.f64(["this.LastForceReplicatedGreenhouseTime"]), b_is_open_to_sky: f.bool(["this.bIsOpenToSky"]), crop_refresh_time_cache: f.f64(["this.CropRefreshTimeCache"]), structures_placed_on_floor_count: f.number(["this.StructuresPlacedOnFloor#num"]).to_i32(), structures_placed_on_floor_room: f.number(["this.StructuresPlacedOnFloor#max"]).to_i32(), structures_placed_on_floor_data: f.number(["this.StructuresPlacedOnFloor#data"]), b_gain_water_from_water_volume: f.bool(["this.bGainWaterFromWaterVolume"]), root_component: f.thing(["this.RootComponent"]), water_placement_minimum_water_height: f.f32(["this.WaterPlacementMinimumWaterHeight"]), water_nearby_structure_template_class: f.thing(["this.WaterNearbyStructureTemplate.Class"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), water_nearby_structure_range: f.f32(["this.WaterNearbyStructureRange"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_20 = USceneComponent {}
+            let n14_47 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n19_60 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_63 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_66 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_69 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_72 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_75 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_78 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_81 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let actor_3 = APrimalStructure {}
+            let n28_94 = UPrimitiveComponent {}
+            let arr_22235_u8: Vec<u8> = []
+            a_primal_structure_item_container_crop_plot_do_refresh_crop(mut this, arg1, world, n1_20, n14_47, n19_60, n19_63, n19_66, n19_69, n19_72, n19_75, n19_78, n19_81, actor_3, n28_94, arr_22235_u8, mut f.heard)
+            f.put(["this.StructuresPlacedOnFloor#data"], f.heard.thing(this.structures_placed_on_floor_data))
+            f.put(["this.StructuresPlacedOnFloor#num"], "${this.structures_placed_on_floor_count}")
+            f.put(["this.StructuresPlacedOnFloor#max"], "${this.structures_placed_on_floor_room}")
+            f.put(["this.bIsFertilized"], if this.b_is_fertilized { "T" } else { "F" })
+            f.put(["this.bIsWatered"], if this.b_is_watered { "T" } else { "F" })
+            f.put(["this.bIsInWaterVolume"], if this.b_is_in_water_volume { "T" } else { "F" })
+            f.put(["this.bIsSeeded"], if this.b_is_seeded { "T" } else { "F" })
+            f.put(["this.bHasFruitItems"], if this.b_has_fruit_items { "T" } else { "F" })
+            f.put(["this.bCropUsesGreenhouse"], if this.b_crop_uses_greenhouse { "T" } else { "F" })
+            f.put(["this.bShowWaterAmount"], if this.b_show_water_amount { "T" } else { "F" })
+            f.put(["this.IrrigationWaterTap.ObjectIndex"], "${this.irrigation_water_tap_object_index}")
+            f.put(["this.IrrigationWaterTap.ObjectSerialNumber"], "${this.irrigation_water_tap_object_serial_number}")
+            f.put(["this.LastCropRefreshTime"], f.heard.f64(this.last_crop_refresh_time))
+            f.put(["this.bDelayCropRefresh"], if this.b_delay_crop_refresh { "T" } else { "F" })
+            f.put(["this.MyCropStructure"], f.heard.thing(this.my_crop_structure))
+            f.put(["this.CropRefreshTimeCache"], f.heard.f64(this.crop_refresh_time_cache))
+            f.put(["this.NumGreenHouseStructures"], "${this.num_green_house_structures}")
+            f.put(["this.bIsOpenToSky"], if this.b_is_open_to_sky { "T" } else { "F" })
+            f.put(["this.LastForceReplicatedGreenhouseTime"], f.heard.f64(this.last_force_replicated_greenhouse_time))
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::PostInitializeComponents" => {
+            let this = APrimalStructureItemContainer_CropPlot { structure_settings_class_class: f.thing(["this.StructureSettingsClass.Class"]), my_structure_settings_cdo: f.number(["this.MyStructureSettingsCDO"]), b_use_harvesting_component: f.bool(["this.bUseHarvestingComponent"]), my_harvesting_component: f.number(["this.MyHarvestingComponent"]), placement_offset_for_vertical_ground: f.f32(["this.PlacementOffsetForVerticalGround"]), my_harvesting_element_object: f.number(["this.MyHarvestingElement.Object"]), role: f.number(["this.Role"]).to_u8(), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), health: f.f32(["this.Health"]), my_harvesting_element_shared_reference_count_reference_controller: f.thing(["this.MyHarvestingElement.SharedReferenceCount.ReferenceController"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), max_health: f.f32(["this.MaxHealth"]), b_is_bed: f.bool(["this.bIsBed"]), bed_id: f.number(["this.BedID"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
+            a_primal_structure_item_container_crop_plot_post_initialize_components(mut this, arg1, world, mut f.heard)
+            f.put(["this.Health"], f.heard.f32(this.health))
+            f.put(["this.MaxHealth"], f.heard.f32(this.max_health))
+            f.put(["this.MyHarvestingComponent"], f.heard.thing(this.my_harvesting_component))
+            f.put(["this.MyHarvestingElement.Object"], f.heard.thing(this.my_harvesting_element_object))
+            f.put(["this.MyStructureSettingsCDO"], f.heard.thing(this.my_structure_settings_cdo))
+            f.put(["this.PlacementOffsetForVerticalGround"], f.heard.f32(this.placement_offset_for_vertical_ground))
+            f.put(["this.bForceDisableFootSound"], if this.b_force_disable_foot_sound { "T" } else { "F" })
+            f.put(["this.bTraceThruEncroachmentPoints"], if this.b_trace_thru_encroachment_points { "T" } else { "F" })
+            f.put(["this.bDidSpawnEffects"], if this.b_did_spawn_effects { "T" } else { "F" })
+            f.put(["this.bPreventDinoPlacementDistanceIncrease"], if this.b_prevent_dino_placement_distance_increase { "T" } else { "F" })
+            f.put(["this.bPendingRemoval"], if this.b_pending_removal { "T" } else { "F" })
+            f.put(["this.bWasAttachedToPawn"], if this.b_was_attached_to_pawn { "T" } else { "F" })
+            f.put(["this.bDontOverrideCollisionProfile"], if this.b_dont_override_collision_profile { "T" } else { "F" })
+            f.put(["this.bUseAdvancedRotationPlacement"], if this.b_use_advanced_rotation_placement { "T" } else { "F" })
+            f.put(["this.bIsBeingReplaced"], if this.b_is_being_replaced { "T" } else { "F" })
+            f.put(["this.bIsPlacingPlayerStructure"], if this.b_is_placing_player_structure { "T" } else { "F" })
+            f.put(["this.bRootFoundationLimitBuildArea"], if this.b_root_foundation_limit_build_area { "T" } else { "F" })
+            f.put(["this.bCenterOffscreenFloatingHUDWidgets"], if this.b_center_offscreen_floating_hud_widgets { "T" } else { "F" })
+            f.put(["this.BedID"], "${this.bed_id}")
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::Unstasis" => {
+            let this = APrimalStructureItemContainer_CropPlot {  }
+            let arg1 = f.number(["arg0"])
+            a_primal_structure_item_container_crop_plot_unstasis(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::AddWater" => {
+            let this = APrimalStructureItemContainer_CropPlot { water_amount: f.f32(["this.WaterAmount"]), max_water_amount: f.f32(["this.MaxWaterAmount"]), last_replicated_water_amount: f.f32(["this.LastReplicatedWaterAmount"]), watered_overrides_crafting_item_template_class: f.thing(["this.WateredOverridesCraftingItemTemplate.Class"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]), b_uses_crop: f.bool(["this.bUsesCrop"]), last_water_amount: f.f32(["this.LastWaterAmount"]), b_auto_fill: f.bool(["this.bAutoFill"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_4 = UPrimalInventoryComponent {}
+            let n16_34 = AActor {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let given = a_primal_structure_item_container_crop_plot_add_water(mut this, arg2, xmm1, n1_4, n16_34, world, mut f.heard)
+            f.put(["this.WaterAmount"], f.heard.f32(this.water_amount))
+            f.put(["this.LastReplicatedWaterAmount"], f.heard.f32(this.last_replicated_water_amount))
+            f.put(["this.LastWaterAmount"], f.heard.f32(this.last_water_amount))
+            f.give(f.heard.f32(given))
+        }
+        "APrimalStructureItemContainer_CropPlot::GetPhaseInventoryItemCount" => {
+            let this = APrimalStructureItemContainer_CropPlot { planted_crop_class: f.thing(["this.PlantedCrop.Class"]) }
+            let given = a_primal_structure_item_container_crop_plot_get_phase_inventory_item_count(this, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructureItemContainer_CropPlot::GetRandomItemToGive" => {
+            let this = APrimalStructureItemContainer_CropPlot { planted_crop_class: f.thing(["this.PlantedCrop.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arr_207_u32: Vec<u32> = []
+            let given = a_primal_structure_item_container_crop_plot_get_random_item_to_give(this, arg1, arg2, arr_207_u32, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructureItemContainer_CropPlot::RefreshWatered" => {
+            let this = APrimalStructureItemContainer_CropPlot { b_uses_crop: f.bool(["this.bUsesCrop"]), b_is_watered: f.bool(["this.bIsWatered"]), irrigation_water_tap_object_index: f.number(["this.IrrigationWaterTap.ObjectIndex"]).to_i32(), irrigation_water_tap_object_serial_number: f.number(["this.IrrigationWaterTap.ObjectSerialNumber"]).to_i32(), b_is_fertilized: f.bool(["this.bIsFertilized"]), b_is_in_water_volume: f.bool(["this.bIsInWaterVolume"]), b_is_seeded: f.bool(["this.bIsSeeded"]), b_has_fruit_items: f.bool(["this.bHasFruitItems"]), b_crop_uses_greenhouse: f.bool(["this.bCropUsesGreenhouse"]), b_show_water_amount: f.bool(["this.bShowWaterAmount"]), b_gain_water_from_water_volume: f.bool(["this.bGainWaterFromWaterVolume"]), root_component: f.thing(["this.RootComponent"]), water_placement_minimum_water_height: f.f32(["this.WaterPlacementMinimumWaterHeight"]), water_nearby_structure_template_class: f.thing(["this.WaterNearbyStructureTemplate.Class"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), water_nearby_structure_range: f.f32(["this.WaterNearbyStructureRange"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_15 = USceneComponent {}
+            let n15_42 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n19_55 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_58 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_61 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_64 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_67 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_70 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_73 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_76 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n28_89 = UPrimitiveComponent {}
+            a_primal_structure_item_container_crop_plot_refresh_watered(mut this, arg1, n1_15, n15_42, n19_55, n19_58, n19_61, n19_64, n19_67, n19_70, n19_73, n19_76, n28_89, mut f.heard)
+            f.put(["this.bIsFertilized"], if this.b_is_fertilized { "T" } else { "F" })
+            f.put(["this.bIsWatered"], if this.b_is_watered { "T" } else { "F" })
+            f.put(["this.bIsInWaterVolume"], if this.b_is_in_water_volume { "T" } else { "F" })
+            f.put(["this.bIsSeeded"], if this.b_is_seeded { "T" } else { "F" })
+            f.put(["this.bHasFruitItems"], if this.b_has_fruit_items { "T" } else { "F" })
+            f.put(["this.bCropUsesGreenhouse"], if this.b_crop_uses_greenhouse { "T" } else { "F" })
+            f.put(["this.bShowWaterAmount"], if this.b_show_water_amount { "T" } else { "F" })
+            f.put(["this.IrrigationWaterTap.ObjectIndex"], "${this.irrigation_water_tap_object_index}")
+            f.put(["this.IrrigationWaterTap.ObjectSerialNumber"], "${this.irrigation_water_tap_object_serial_number}")
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::RefreshWaterState" => {
+            let this = APrimalStructureItemContainer_CropPlot { b_uses_crop: f.bool(["this.bUsesCrop"]), b_is_fertilized: f.bool(["this.bIsFertilized"]), b_is_in_water_volume: f.bool(["this.bIsInWaterVolume"]), b_is_seeded: f.bool(["this.bIsSeeded"]), b_has_fruit_items: f.bool(["this.bHasFruitItems"]), b_crop_uses_greenhouse: f.bool(["this.bCropUsesGreenhouse"]), b_show_water_amount: f.bool(["this.bShowWaterAmount"]), b_is_watered: f.bool(["this.bIsWatered"]) }
+            let arg1 = f.number(["arg0"])
+            a_primal_structure_item_container_crop_plot_refresh_water_state(mut this, arg1, mut f.heard)
+            f.put(["this.bIsFertilized"], if this.b_is_fertilized { "T" } else { "F" })
+            f.put(["this.bIsWatered"], if this.b_is_watered { "T" } else { "F" })
+            f.put(["this.bIsInWaterVolume"], if this.b_is_in_water_volume { "T" } else { "F" })
+            f.put(["this.bIsSeeded"], if this.b_is_seeded { "T" } else { "F" })
+            f.put(["this.bHasFruitItems"], if this.b_has_fruit_items { "T" } else { "F" })
+            f.put(["this.bCropUsesGreenhouse"], if this.b_crop_uses_greenhouse { "T" } else { "F" })
+            f.put(["this.bShowWaterAmount"], if this.b_show_water_amount { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::SetWaterState" => {
+            let this = APrimalStructureItemContainer_CropPlot { b_is_fertilized: f.bool(["this.bIsFertilized"]), b_is_in_water_volume: f.bool(["this.bIsInWaterVolume"]), b_is_seeded: f.bool(["this.bIsSeeded"]), b_has_fruit_items: f.bool(["this.bHasFruitItems"]), b_crop_uses_greenhouse: f.bool(["this.bCropUsesGreenhouse"]), b_show_water_amount: f.bool(["this.bShowWaterAmount"]), b_is_watered: f.bool(["this.bIsWatered"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            a_primal_structure_item_container_crop_plot_set_water_state(mut this, arg1, mut f.heard)
+            f.put(["this.bIsWatered"], if this.b_is_watered { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::RefreshFertilized" => {
+            let this = APrimalStructureItemContainer_CropPlot { b_is_watered: f.bool(["this.bIsWatered"]), b_is_in_water_volume: f.bool(["this.bIsInWaterVolume"]), b_is_seeded: f.bool(["this.bIsSeeded"]), b_has_fruit_items: f.bool(["this.bHasFruitItems"]), b_crop_uses_greenhouse: f.bool(["this.bCropUsesGreenhouse"]), b_show_water_amount: f.bool(["this.bShowWaterAmount"]), last_replicated_fertilizer_amount: f.number(["this.LastReplicatedFertilizerAmount"]).to_i32(), my_inventory_component: f.thing(["this.MyInventoryComponent"]), fertilizer_base_item_template_class: f.thing(["this.FertilizerBaseItemTemplate.Class"]), b_is_fertilized: f.bool(["this.bIsFertilized"]) }
+            a_primal_structure_item_container_crop_plot_refresh_fertilized(mut this, mut f.heard)
+            f.put(["this.bIsFertilized"], if this.b_is_fertilized { "T" } else { "F" })
+            f.put(["this.FertilizerAmount"], "${this.fertilizer_amount}")
+            f.put(["this.LastReplicatedFertilizerAmount"], "${this.last_replicated_fertilizer_amount}")
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::GetLifetimeReplicatedProps" => {
+            let this = APrimalStructureItemContainer_CropPlot { class: f.thing(["this.Class"]), b_replicate_hidden: f.bool(["this.bReplicateHidden"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = UBlueprintGeneratedClass {}
+            let prop_0 = UProperty {}
+            let prop_1 = UProperty {}
+            let prop_3 = UProperty {}
+            let prop_2 = UProperty {}
+            a_primal_structure_item_container_crop_plot_get_lifetime_replicated_props(this, arg1, n1_0, prop_0, prop_1, prop_3, prop_2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::BeginPlay" => {
+            let this = APrimalStructureItemContainer_CropPlot { b_prevent_on_dedicated_server: f.bool(["this.bPreventOnDedicatedServer"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), b_wants_performance_throttled_tick: f.bool(["this.bWantsPerformanceThrottledTick"]), b_added_performance_throttled_tick: f.bool(["this.bAddedPerformanceThrottledTick"]), initial_life_span: f.f32(["this.InitialLifeSpan"]), box_name_preface_string_data: f.thing(["this.BoxNamePrefaceString#data"]), b_disable_activation_underwater: f.bool(["this.bDisableActivationUnderwater"]), b_force_prevent_auto_activate_when_connected_to_water: f.bool(["this.bForcePreventAutoActivateWhenConnectedToWater"]), b_supports_locking: f.bool(["this.bSupportsLocking"]), b_hidden: f.bool(["this.bHidden"]), b_auto_stasis: f.bool(["this.bAutoStasis"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_enable_multi_use: f.bool(["this.bEnableMultiUse"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_use_bp_get_multi_use_center_text: f.bool(["this.bUseBPGetMultiUseCenterText"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_force_infinite_draw_distance: f.bool(["this.bForceInfiniteDrawDistance"]), b_use_bp_check_for_errors: f.bool(["this.bUseBPCheckForErrors"]), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), b_use_bp_override_targeting_location: f.bool(["this.bUseBPOverrideTargetingLocation"]), b_use_bp_get_hud_draw_location_offset: f.bool(["this.bUseBPGetHUDDrawLocationOffset"]), b_prevent_npc_spawn_floor: f.bool(["this.bPreventNPCSpawnFloor"]), b_net_critical: f.bool(["this.bNetCritical"]), b_network_spatialization_force_relevancy_check: f.bool(["this.bNetworkSpatializationForceRelevancyCheck"]), b_use_bp_custom_is_relevant_for_client: f.bool(["this.bUseBPCustomIsRelevantForClient"]), b_use_stasis_grid: f.bool(["this.bUseStasisGrid"]), b_prevent_cliff_platforms: f.bool(["this.bPreventCliffPlatforms"]), b_replicates: f.bool(["this.bReplicates"]), b_running_user_construction_script: f.bool(["this.bRunningUserConstructionScript"]), b_prevent_default_variant: f.bool(["this.bPreventDefaultVariant"]), current_variant: f.number(["this.CurrentVariant"]).to_i32(), variants_count: f.number(["this.Variants#num"]).to_i32(), role: f.number(["this.Role"]).to_u8(), last_in_ally_range_time: f.f64(["this.LastInAllyRangeTime"]), b_has_reset_decay_time: f.bool(["this.bHasResetDecayTime"]), scale_factor: f.f32(["this.ScaleFactor"]), b_begin_play_ignore_apply_scale: f.bool(["this.bBeginPlayIgnoreApplyScale"]), b_no_collision: f.bool(["this.bNoCollision"]), b_stationary_structure: f.bool(["this.bStationaryStructure"]), b_allow_attach_to_pawn: f.bool(["this.bAllowAttachToPawn"]), b_allow_attach_to_saddle: f.bool(["this.bAllowAttachToSaddle"]), root_component: f.thing(["this.RootComponent"]), b_set_static_mobility: f.bool(["this.bSetStaticMobility"]), b_is_pv_e: f.bool(["this.bIsPvE"]), attached_to_dino_id1: f.number(["this.AttachedToDinoID1"]).to_u32(), b_was_attached_to_pawn: f.bool(["this.bWasAttachedToPawn"]), attached_to: f.thing(["this.AttachedTo"]), b_deprecate_structure: f.bool(["this.bDeprecateStructure"]), structure_min_allowed_version: f.number(["this.StructureMinAllowedVersion"]).to_i32(), saved_structure_min_allowed_version: f.number(["this.SavedStructureMinAllowedVersion"]).to_i32(), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_is_placing_player_structure: f.bool(["this.bIsPlacingPlayerStructure"]), b_is_foundation: f.bool(["this.bIsFoundation"]), b_only_foundation_if_snapped_to_foundation: f.bool(["this.bOnlyFoundationIfSnappedToFoundation"]), b_attach_to_static_mesh_socket: f.bool(["this.bAttachToStaticMeshSocket"]), b_is_s_plus_structure: f.bool(["this.bIsSPlusStructure"]), b_is_fence_foundation: f.bool(["this.bIsFenceFoundation"]), b_is_power_junction: f.bool(["this.bIsPowerJunction"]), b_is_bed: f.bool(["this.bIsBed"]), b_use_harvesting_component: f.bool(["this.bUseHarvestingComponent"]), structure_harvesting_component_class: f.thing(["this.StructureHarvestingComponent.Class"]), my_structure_harvesting_component: f.thing(["this.MyStructureHarvestingComponent"]), replicated_health: f.f32(["this.ReplicatedHealth"]), max_health: f.f32(["this.MaxHealth"]), health: f.f32(["this.Health"]), custom_tag: f.number(["this.CustomTag"]), b_replicate_instigator: f.bool(["this.bReplicateInstigator"]), b_suppress_destroyed_event: f.bool(["this.bSuppressDestroyedEvent"]), b_use_only_point_for_level_bounds: f.bool(["this.bUseOnlyPointForLevelBounds"]), b_replicate_movement: f.bool(["this.bReplicateMovement"]), b_tear_off: f.bool(["this.bTearOff"]), b_exchanged_roles: f.bool(["this.bExchangedRoles"]), b_stasised: f.bool(["this.bStasised"]), b_pending_unstasis: f.bool(["this.bPendingUnstasis"]), b_pending_net_update: f.bool(["this.bPendingNetUpdate"]), b_net_load_on_client: f.bool(["this.bNetLoadOnClient"]), b_net_use_owner_relevancy: f.bool(["this.bNetUseOwnerRelevancy"]), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_do_not_cook: f.bool(["this.bDoNotCook"]), b_hibernate_change: f.bool(["this.bHibernateChange"]), b_block_input: f.bool(["this.bBlockInput"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), b_multi_use_center_hud: f.bool(["this.bMultiUseCenterHUD"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), b_use_attachment_replication: f.bool(["this.bUseAttachmentReplication"]), b_has_finished_spawning: f.bool(["this.bHasFinishedSpawning"]), b_deferred_begin_play: f.bool(["this.bDeferredBeginPlay"]), b_has_replicated_properties: f.bool(["this.bHasReplicatedProperties"]), placement_hit_loc_offset_x: f.f32(["this.PlacementHitLocOffset.X"]), placement_hit_loc_offset_y: f.f32(["this.PlacementHitLocOffset.Y"]), placement_hit_loc_offset_z: f.f32(["this.PlacementHitLocOffset.Z"]), placement_encroachment_check_offset_x: f.f32(["this.PlacementEncroachmentCheckOffset.X"]), placement_encroachment_check_offset_y: f.f32(["this.PlacementEncroachmentCheckOffset.Y"]), placement_encroachment_check_offset_z: f.f32(["this.PlacementEncroachmentCheckOffset.Z"]), placement_encroachment_box_extent_x: f.f32(["this.PlacementEncroachmentBoxExtent.X"]), placement_encroachment_box_extent_y: f.f32(["this.PlacementEncroachmentBoxExtent.Y"]), placement_encroachment_box_extent_z: f.f32(["this.PlacementEncroachmentBoxExtent.Z"]), placement_trace_scale_x: f.f32(["this.PlacementTraceScale.X"]), placement_trace_scale_y: f.f32(["this.PlacementTraceScale.Y"]), placement_trace_scale_z: f.f32(["this.PlacementTraceScale.Z"]), snap_alternate_placement_trace_scale_x: f.f32(["this.SnapAlternatePlacementTraceScale.X"]), snap_alternate_placement_trace_scale_y: f.f32(["this.SnapAlternatePlacementTraceScale.Y"]), snap_alternate_placement_trace_scale_z: f.f32(["this.SnapAlternatePlacementTraceScale.Z"]), b_requires_to_be_inside_zone_volume: f.bool(["this.bRequiresToBeInsideZoneVolume"]), b_allow_load_bearing: f.bool(["this.bAllowLoadBearing"]), b_is_environment_structure: f.bool(["this.bIsEnvironmentStructure"]), b_demolished: f.bool(["this.bDemolished"]), b_use_bp_on_variant_switch: f.bool(["this.bUseBPOnVariantSwitch"]), b_client_added_to_structures_array: f.bool(["this.bClientAddedToStructuresArray"]), linked_structures_count: f.number(["this.LinkedStructures#num"]).to_i32(), linked_structures_room: f.number(["this.LinkedStructures#max"]).to_i32(), linked_structures_data: f.number(["this.LinkedStructures#data"]), structure_id: f.number(["this.StructureID"]).to_u32(), linked_structures_id_count: f.number(["this.LinkedStructuresID#num"]).to_i32(), linked_structures_id_room: f.number(["this.LinkedStructuresID#max"]).to_i32(), linked_structures_id_data: f.number(["this.LinkedStructuresID#data"]), b_uses_health: f.bool(["this.bUsesHealth"]), b_ignore_snapped_to_other_floor_structures: f.bool(["this.bIgnoreSnappedToOtherFloorStructures"]), b_enforce_structure_link_exact_rotation: f.bool(["this.bEnforceStructureLinkExactRotation"]), b_force_snapped_structure_to_ground: f.bool(["this.bForceSnappedStructureToGround"]), b_force_block_ik: f.bool(["this.bForceBlockIK"]), b_ignore_pawns: f.bool(["this.bIgnorePawns"]), b_can_demolish: f.bool(["this.bCanDemolish"]), b_allow_placing_on_other_team_structures: f.bool(["this.bAllowPlacingOnOtherTeamStructures"]), b_prevent_placement_in_water: f.bool(["this.bPreventPlacementInWater"]), b_allow_in_regular_structure_prevention_zones: f.bool(["this.bAllowInRegularStructurePreventionZones"]), b_dont_set_structure_collision_channels: f.bool(["this.bDontSetStructureCollisionChannels"]), b_force_prevent_enemy_structures_nearby: f.bool(["this.bForcePreventEnemyStructuresNearby"]), b_allow_enemy_demolish: f.bool(["this.bAllowEnemyDemolish"]), b_dont_actually_snap_just_placement: f.bool(["this.bDontActuallySnapJustPlacement"]), b_ignore_max_structures_in_range: f.bool(["this.bIgnoreMaxStructuresInRange"]), b_painting_use_skeletal_mesh: f.bool(["this.bPaintingUseSkeletalMesh"]), b_uses_painting_component: f.bool(["this.bUsesPaintingComponent"]), b_can_build_upon: f.bool(["this.bCanBuildUpon"]), b_force_allow_in_prevention_volumes: f.bool(["this.bForceAllowInPreventionVolumes"]), b_force_create_dynamic_materials: f.bool(["this.bForceCreateDynamicMaterials"]), b_use_bp_get_info_from_consumed_item_for_placed_structure: f.bool(["this.bUseBPGetInfoFromConsumedItemForPlacedStructure"]), b_immune_to_auto_demolish: f.bool(["this.bImmuneToAutoDemolish"]), b_ignore_max_structures_in_small_radius: f.bool(["this.bIgnoreMaxStructuresInSmallRadius"]), b_allow_targeting_by_corrupt_dinos: f.bool(["this.bAllowTargetingByCorruptDinos"]), b_use_bp_treat_as_foundation_for_snapped_structure: f.bool(["this.bUseBPTreatAsFoundationForSnappedStructure"]), b_use_bp_on_structure_pickup: f.bool(["this.bUseBPOnStructurePickup"]), b_per_instance_snap_points: f.bool(["this.bPerInstanceSnapPoints"]), b_snap_to_water_surface: f.bool(["this.bSnapToWaterSurface"]), b_use_bp_updated_health: f.bool(["this.bUseBPUpdatedHealth"]), b_force_disable_foot_sound: f.bool(["this.bForceDisableFootSound"]), b_trace_thru_encroachment_points: f.bool(["this.bTraceThruEncroachmentPoints"]), b_did_spawn_effects: f.bool(["this.bDidSpawnEffects"]), b_prevent_dino_placement_distance_increase: f.bool(["this.bPreventDinoPlacementDistanceIncrease"]), b_pending_removal: f.bool(["this.bPendingRemoval"]), b_dont_override_collision_profile: f.bool(["this.bDontOverrideCollisionProfile"]), b_use_advanced_rotation_placement: f.bool(["this.bUseAdvancedRotationPlacement"]), b_destruction_actor_template_server_only: f.bool(["this.bDestructionActorTemplateServerOnly"]), b_destroyed_mesh_use_skeletal_mesh_component: f.bool(["this.bDestroyedMeshUseSkeletalMeshComponent"]), b_prevent_zero_damage_instigator_self_damage: f.bool(["this.bPreventZeroDamageInstigatorSelfDamage"]), b_is_dead: f.bool(["this.bIsDead"]), b_damage_notify_team_aggro_ai: f.bool(["this.bDamageNotifyTeamAggroAI"]), b_set_within_prevention_volume: f.bool(["this.bSetWithinPreventionVolume"]), b_within_prevention_volume: f.bool(["this.bWithinPreventionVolume"]), b_allow_damage_by_friendly_dinos: f.bool(["this.bAllowDamageByFriendlyDinos"]), b_use_bp_adjust_damage: f.bool(["this.bUseBPAdjustDamage"]), b_force_zero_damage_processing: f.bool(["this.bForceZeroDamageProcessing"]), b_force_floating_damage_numbers: f.bool(["this.bForceFloatingDamageNumbers"]), b_do_allow_radial_damage_without_visiblity_trace: f.bool(["this.bDoAllowRadialDamageWithoutVisiblityTrace"]), b_ignore_destruction_effects: f.bool(["this.bIgnoreDestructionEffects"]), b_ignore_damage_repair_cooldown: f.bool(["this.bIgnoreDamageRepairCooldown"]), b_use_bp_died: f.bool(["this.bUseBPDied"]), my_structure_harvesting_element_object: f.number(["this.MyStructureHarvestingElement.Object"]), last_replicated_health: f.f32(["this.LastReplicatedHealth"]), b_use_bp_get_aggro_dino_on_damage_settings: f.bool(["this.bUseBPGetAggroDinoOnDamageSettings"]), b_was_picked_up: f.bool(["this.bWasPickedUp"]), b_can_attach_to_exosuit: f.bool(["this.bCanAttachToExosuit"]), b_can_be_stored_by_exosuit: f.bool(["this.bCanBeStoredByExosuit"]), b_client_received_structures_placed_on_floor: f.bool(["this.bClientReceivedStructuresPlacedOnFloor"]), b_has_any_structures_placed_on_floor: f.bool(["this.bHasAnyStructuresPlacedOnFloor"]), b_use_bp_prevent_character_basing: f.bool(["this.bUseBPPreventCharacterBasing"]), fuel_consumption_intervals_multiplier: f.f32(["this.FuelConsumptionIntervalsMultiplier"]), single_player_fuel_consumption_intervals_multiplier: f.f32(["this.SinglePlayerFuelConsumptionIntervalsMultiplier"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_destroy_when_all_items_removed: f.bool(["this.bDestroyWhenAllItemsRemoved"]), b_force_no_pin_locking: f.bool(["this.bForceNoPinLocking"]), b_auto_activate_container: f.bool(["this.bAutoActivateContainer"]), original_creation_time: f.f64(["this.OriginalCreationTime"]), b_loaded_from_save_game: f.bool(["this.bLoadedFromSaveGame"]), b_is_underwater: f.bool(["this.bIsUnderwater"]), b_container_activated: f.bool(["this.bContainerActivated"]), b_use_bp_can_be_activated: f.bool(["this.bUseBPCanBeActivated"]), active_requires_fuel_items_count: f.number(["this.ActiveRequiresFuelItems#num"]).to_i32(), b_use_alternate_fuel_when_underwater: f.bool(["this.bUseAlternateFuelWhenUnderwater"]), alternate_active_requires_fuel_items_count: f.number(["this.AlternateActiveRequiresFuelItems#num"]).to_i32(), b_has_fuel: f.bool(["this.bHasFuel"]), current_fuel_time_cache: f.f64(["this.CurrentFuelTimeCache"]), b_fuel_allow_activation_when_no_power: f.bool(["this.bFuelAllowActivationWhenNoPower"]), b_is_powered: f.bool(["this.bIsPowered"]), b_active_requires_power: f.bool(["this.bActiveRequiresPower"]), net_destruction_time: f.f64(["this.NetDestructionTime"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), class: f.thing(["this.Class"]), b_replicate_last_activated_time: f.bool(["this.bReplicateLastActivatedTime"]), creation_time: f.f64(["this.CreationTime"]), b_did_set_container_active: f.bool(["this.bDidSetContainerActive"]), container_active_decrease_health_speed: f.f32(["this.ContainerActiveDecreaseHealthSpeed"]), b_powered_using_battery: f.bool(["this.bPoweredUsingBattery"]), b_use_bp_activated: f.bool(["this.bUseBPActivated"]), b_powered_allow_solar: f.bool(["this.bPoweredAllowSolar"]), death_cache_character_id: f.number(["this.DeathCacheCharacterID"]), b_drop_inventory_on_destruction: f.bool(["this.bDropInventoryOnDestruction"]), b_drinking_water: f.bool(["this.bDrinkingWater"]), b_powered_water_source_when_active: f.bool(["this.bPoweredWaterSourceWhenActive"]), b_is_pin_locked: f.bool(["this.bIsPinLocked"]), last_active_state_change_time: f.f64(["this.LastActiveStateChangeTime"]), b_adjust_damage_as_player_with_equipmenet: f.bool(["this.bAdjustDamageAsPlayerWithEquipmenet"]), b_only_consume_durability_on_equipment_for_enemies: f.bool(["this.bOnlyConsumeDurabilityOnEquipmentForEnemies"]), b_can_toggle_activation: f.bool(["this.bCanToggleActivation"]), b_auto_activate_when_fueled: f.bool(["this.bAutoActivateWhenFueled"]), b_allow_custom_name: f.bool(["this.bAllowCustomName"]), b_only_use_spoiling_multipliers_if_activated: f.bool(["this.bOnlyUseSpoilingMultipliersIfActivated"]), b_crafting_substract_connected_water: f.bool(["this.bCraftingSubstractConnectedWater"]), b_server_bp_notify_inventory_item_changes: f.bool(["this.bServerBPNotifyInventoryItemChanges"]), b_client_bp_notify_inventory_item_changes: f.bool(["this.bClientBPNotifyInventoryItemChanges"]), b_display_activation_on_inventory_ui: f.bool(["this.bDisplayActivationOnInventoryUI"]), b_use_bp_get_fuel_consumption_multiplier: f.bool(["this.bUseBPGetFuelConsumptionMultiplier"]), b_prevent_toggle_activation: f.bool(["this.bPreventToggleActivation"]), b_server_bp_notify_inventory_item_changes_use_quantity: f.bool(["this.bServerBPNotifyInventoryItemChangesUseQuantity"]), b_started_underwater: f.bool(["this.bStartedUnderwater"]), b_check_started_underwater: f.bool(["this.bCheckStartedUnderwater"]), b_display_activation_on_inventory_ui_secondary: f.bool(["this.bDisplayActivationOnInventoryUISecondary"]), b_display_activation_on_inventory_ui_tertiary: f.bool(["this.bDisplayActivationOnInventoryUITertiary"]), b_powered_allow_battery: f.bool(["this.bPoweredAllowBattery"]), b_powered_has_battery: f.bool(["this.bPoweredHasBattery"]), b_powered_using_solar: f.bool(["this.bPoweredUsingSolar"]), last_deactivated_time: f.f64(["this.LastDeactivatedTime"]), last_activated_time: f.f64(["this.LastActivatedTime"]), b_replicate_item_fuel_class: f.bool(["this.bReplicateItemFuelClass"]), fuel_item_true_class_class: f.number(["this.FuelItemTrueClass.Class"]), replicated_fuel_item_class_class: f.number(["this.ReplicatedFuelItemClass.Class"]), replicated_fuel_item_color_index: f.number(["this.ReplicatedFuelItemColorIndex"]).to_i16(), b_requires_item_exact_class: f.bool(["this.bRequiresItemExactClass"]), b_destroy_when_all_items_removed_except_defaults: f.bool(["this.bDestroyWhenAllItemsRemovedExceptDefaults"]), b_inventory_force_prevent_remote_add_items: f.bool(["this.bInventoryForcePreventRemoteAddItems"]), b_inventory_force_prevent_item_appends: f.bool(["this.bInventoryForcePreventItemAppends"]), b_use_death_cache_character_id: f.bool(["this.bUseDeathCacheCharacterID"]), b_hide_auto_activate_toggle: f.bool(["this.bHideAutoActivateToggle"]), b_use_cooldown_on_transfer_all: f.bool(["this.bUseCooldownOnTransferAll"]), b_use_ammo_container_buff: f.bool(["this.bUseAmmoContainerBuff"]), last_checked_fuel_time: f.f64(["this.LastCheckedFuelTime"]), next_consume_fuel_give_item_type_class: f.number(["this.NextConsumeFuelGiveItemType.Class"]), max_item_count: f.number(["this.MaxItemCount"]).to_i32(), current_item_count: f.number(["this.CurrentItemCount"]).to_i32(), solar_refresh_interval_min: f.f32(["this.SolarRefreshIntervalMin"]), solar_refresh_interval_max: f.f32(["this.SolarRefreshIntervalMax"]), solar_refresh_interval: f.f32(["this.SolarRefreshInterval"]), b_auto_fill: f.bool(["this.bAutoFill"]), primary_actor_tick_b_tick_even_when_paused: f.bool(["this.PrimaryActorTick.bTickEvenWhenPaused"]), primary_actor_tick_b_can_ever_tick: f.bool(["this.PrimaryActorTick.bCanEverTick"]), primary_actor_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryActorTick.bStartWithTickEnabled"]), primary_actor_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"]), primary_actor_tick_b_run_on_any_thread: f.bool(["this.PrimaryActorTick.bRunOnAnyThread"]), primary_actor_tick_b_use_fast_path: f.bool(["this.PrimaryActorTick.bUseFastPath"]), primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), primary_actor_tick_b_registered: f.bool(["this.PrimaryActorTick.bRegistered"]), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), crop_refresh_interval_min: f.f32(["this.CropRefreshIntervalMin"]), crop_refresh_interval_max: f.f32(["this.CropRefreshIntervalMax"]), crop_refresh_interval: f.f32(["this.CropRefreshInterval"]), net_dormancy: f.number(["this.NetDormancy"]).to_u8() }
+            let n45_394 = UPrimitiveComponent {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), owning_game_instance: f.thing(["world.OwningGameInstance"]), game_state: f.thing(["world.GameState"]), time_seconds: f.f64(["world.TimeSeconds"]), b_actors_initialized: f.bool(["world.bActorsInitialized"]), b_begun_play: f.bool(["world.bBegunPlay"]), b_match_started: f.bool(["world.bMatchStarted"]), b_players_only: f.bool(["world.bPlayersOnly"]), b_players_only_pending: f.bool(["world.bPlayersOnlyPending"]), b_startup: f.bool(["world.bStartup"]), world_type: f.number(["world.WorldType"]).to_u8(), timer_manager: f.thing(["world.TimerManager"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n14_508 = AShooterGameMode {}
+            let n1_145 = USceneComponent {}
+            let n14_553 = UShooterGameInstance {}
+            let n14_555 = AShooterGameState {}
+            let obj_168 = UPrimalHarvestingComponent {}
+            let n1_716 = UPrimalInventoryComponent {}
+            let n267_788 = AActor {}
+            let n1_145_u_destructible_component = UDestructibleComponent {}
+            let n22_81 = AWorldSettings {}
+            let n21_80 = AActor {}
+            a_primal_structure_item_container_crop_plot_begin_play(mut this, n45_394, world, n14_508, n1_145, n14_553, n14_555, obj_168, n1_716, n267_788, n1_145_u_destructible_component, n22_81, n21_80, mut f.heard)
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPathTickAfter"], if this.primary_actor_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bWantsPerformanceThrottledTick"], if this.b_wants_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedPerformanceThrottledTick"], if this.b_added_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bForceInfiniteDrawDistance"], if this.b_force_infinite_draw_distance { "T" } else { "F" })
+            f.put(["this.bUseBPCheckForErrors"], if this.b_use_bp_check_for_errors { "T" } else { "F" })
+            f.put(["this.bPreventRegularForceNetUpdate"], if this.b_prevent_regular_force_net_update { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideTargetingLocation"], if this.b_use_bp_override_targeting_location { "T" } else { "F" })
+            f.put(["this.bUseBPGetHUDDrawLocationOffset"], if this.b_use_bp_get_hud_draw_location_offset { "T" } else { "F" })
+            f.put(["this.bPreventNPCSpawnFloor"], if this.b_prevent_npc_spawn_floor { "T" } else { "F" })
+            f.put(["this.bNetCritical"], if this.b_net_critical { "T" } else { "F" })
+            f.put(["this.bUseBPCustomIsRelevantForClient"], if this.b_use_bp_custom_is_relevant_for_client { "T" } else { "F" })
+            f.put(["this.bUseStasisGrid"], if this.b_use_stasis_grid { "T" } else { "F" })
+            f.put(["this.bPreventCliffPlatforms"], if this.b_prevent_cliff_platforms { "T" } else { "F" })
+            f.put(["this.bActorEnableCollision"], if this.b_actor_enable_collision { "T" } else { "F" })
+            f.put(["this.RandomStartByte"], "${this.random_start_byte}")
+            f.put(["this.InitialLifeSpan"], f.heard.f32(this.initial_life_span))
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::GetCropName" => {
+            let this = APrimalStructureItemContainer_CropPlot { planted_crop_class: f.thing(["this.PlantedCrop.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_structure_item_container_crop_plot_get_crop_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructureItemContainer_CropPlot::AreCropRequirementsMet" => {
+            let this = APrimalStructureItemContainer_CropPlot { water_amount: f.f32(["this.WaterAmount"]), b_is_fertilized: f.bool(["this.bIsFertilized"]), b_is_seeded: f.bool(["this.bIsSeeded"]) }
+            let given = a_primal_structure_item_container_crop_plot_are_crop_requirements_met(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructureItemContainer_CropPlot::RemovePlantedCrop" => {
+            let this = APrimalStructureItemContainer_CropPlot { planted_crop_class: f.thing(["this.PlantedCrop.Class"]), current_crop_phase: f.number(["this.CurrentCropPhase"]).to_u8(), crop_phase_fertilizer_cache: f.f32(["this.CropPhaseFertilizerCache"]), b_is_fertilized: f.bool(["this.bIsFertilized"]), b_is_watered: f.bool(["this.bIsWatered"]), b_is_in_water_volume: f.bool(["this.bIsInWaterVolume"]), b_has_fruit_items: f.bool(["this.bHasFruitItems"]), b_crop_uses_greenhouse: f.bool(["this.bCropUsesGreenhouse"]), b_show_water_amount: f.bool(["this.bShowWaterAmount"]) }
+            a_primal_structure_item_container_crop_plot_remove_planted_crop(mut this, mut f.heard)
+            f.put(["this.CropPhaseFertilizerCache"], f.heard.f32(this.crop_phase_fertilizer_cache))
+            f.put(["this.bIsFertilized"], if this.b_is_fertilized { "T" } else { "F" })
+            f.put(["this.bIsWatered"], if this.b_is_watered { "T" } else { "F" })
+            f.put(["this.bIsInWaterVolume"], if this.b_is_in_water_volume { "T" } else { "F" })
+            f.put(["this.bIsSeeded"], if this.b_is_seeded { "T" } else { "F" })
+            f.put(["this.bHasFruitItems"], if this.b_has_fruit_items { "T" } else { "F" })
+            f.put(["this.bCropUsesGreenhouse"], if this.b_crop_uses_greenhouse { "T" } else { "F" })
+            f.put(["this.bShowWaterAmount"], if this.b_show_water_amount { "T" } else { "F" })
+            f.put(["this.CurrentCropPhase"], "${this.current_crop_phase}")
+            f.put(["this.PlantedCrop.Class"], f.heard.thing(this.planted_crop_class))
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::OnRep_CurrentCropPhase" => {
+            let this = APrimalStructureItemContainer_CropPlot { current_crop_phase: f.number(["this.CurrentCropPhase"]).to_u8() }
+            let arg1 = f.number(["arg0"])
+            a_primal_structure_item_container_crop_plot_on_rep_current_crop_phase(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::OnRep_PlantedCrop" => {
+            let this = APrimalStructureItemContainer_CropPlot { planted_crop_class: f.thing(["this.PlantedCrop.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            a_primal_structure_item_container_crop_plot_on_rep_planted_crop(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::UpdateCropVisuals" => {
+            let this = APrimalStructureItemContainer_CropPlot {  }
+            a_primal_structure_item_container_crop_plot_update_crop_visuals(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::OnRep_HasFruitItems" => {
+            let this = APrimalStructureItemContainer_CropPlot { b_has_fruit_items: f.bool(["this.bHasFruitItems"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            a_primal_structure_item_container_crop_plot_on_rep_has_fruit_items(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::InventoryItemUsed" => {
+            let this = APrimalStructureItemContainer_CropPlot { b_dont_add_water_on_inventory_item_used: f.bool(["this.bDontAddWaterOnInventoryItemUsed"]), water_item_amount_multiplier: f.f32(["this.WaterItemAmountMultiplier"]), water_amount: f.f32(["this.WaterAmount"]), max_water_amount: f.f32(["this.MaxWaterAmount"]), last_replicated_water_amount: f.f32(["this.LastReplicatedWaterAmount"]), last_water_amount: f.f32(["this.LastWaterAmount"]), b_use_bp_inventory_item_used: f.bool(["this.bUseBPInventoryItemUsed"]), class: f.thing(["this.Class"]), watered_overrides_crafting_item_template_class: f.thing(["this.WateredOverridesCraftingItemTemplate.Class"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]), b_uses_crop: f.bool(["this.bUsesCrop"]), b_auto_fill: f.bool(["this.bAutoFill"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalItem { item_durability: f.f32(["arg0*.ItemDurability"]) }
+            let n1_48 = UPrimalInventoryComponent {}
+            let n17_78 = AActor {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_primal_structure_item_container_crop_plot_inventory_item_used(mut this, arg1, arg1_obj, n1_48, n17_78, world, mut f.heard)
+            f.put(["this.WaterAmount"], f.heard.f32(this.water_amount))
+            f.put(["this.LastReplicatedWaterAmount"], f.heard.f32(this.last_replicated_water_amount))
+            f.put(["this.LastWaterAmount"], f.heard.f32(this.last_water_amount))
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::NetExecCommand" => {
+            let this = APrimalStructureItemContainer_CropPlot { fertilizer_amount: f.number(["this.FertilizerAmount"]).to_i32(), water_amount: f.f32(["this.WaterAmount"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = FNetExecParams { int_param1: f.number(["arg1*.IntParam1"]).to_i32(), float_param1: f.f32(["arg1*.FloatParam1"]) }
+            let given = a_primal_structure_item_container_crop_plot_net_exec_command(mut this, arg1, arg2, arg2_obj, mut f.heard)
+            f.put(["this.FertilizerAmount"], "${this.fertilizer_amount}")
+            f.put(["this.WaterAmount"], f.heard.f32(this.water_amount))
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructureItemContainer_CropPlot::PlacedStructure" => {
+            let this = APrimalStructureItemContainer_CropPlot { b_powered_allow_solar: f.bool(["this.bPoweredAllowSolar"]), b_adjust_damage_as_player_with_equipmenet: f.bool(["this.bAdjustDamageAsPlayerWithEquipmenet"]), b_only_consume_durability_on_equipment_for_enemies: f.bool(["this.bOnlyConsumeDurabilityOnEquipmentForEnemies"]), b_auto_activate_container: f.bool(["this.bAutoActivateContainer"]), b_can_toggle_activation: f.bool(["this.bCanToggleActivation"]), b_auto_activate_when_fueled: f.bool(["this.bAutoActivateWhenFueled"]), b_allow_custom_name: f.bool(["this.bAllowCustomName"]), b_active_requires_power: f.bool(["this.bActiveRequiresPower"]), role: f.number(["this.Role"]).to_u8(), b_container_activated: f.bool(["this.bContainerActivated"]), b_is_powered: f.bool(["this.bIsPowered"]), b_last_toggle_activated: f.bool(["this.bLastToggleActivated"]), b_disable_activation_underwater: f.bool(["this.bDisableActivationUnderwater"]), b_use_alternate_fuel_when_underwater: f.bool(["this.bUseAlternateFuelWhenUnderwater"]), b_use_bp_can_be_activated: f.bool(["this.bUseBPCanBeActivated"]), active_requires_fuel_items_count: f.number(["this.ActiveRequiresFuelItems#num"]).to_i32(), alternate_active_requires_fuel_items_count: f.number(["this.AlternateActiveRequiresFuelItems#num"]).to_i32(), b_has_fuel: f.bool(["this.bHasFuel"]), current_fuel_time_cache: f.f64(["this.CurrentFuelTimeCache"]), b_fuel_allow_activation_when_no_power: f.bool(["this.bFuelAllowActivationWhenNoPower"]), b_replicate_last_activated_time: f.bool(["this.bReplicateLastActivatedTime"]), creation_time: f.f64(["this.CreationTime"]), b_did_set_container_active: f.bool(["this.bDidSetContainerActive"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]), container_active_decrease_health_speed: f.f32(["this.ContainerActiveDecreaseHealthSpeed"]), b_powered_using_battery: f.bool(["this.bPoweredUsingBattery"]), b_is_power_junction: f.bool(["this.bIsPowerJunction"]), item_folder_path_room: f.number(["this.ItemFolderPath#max"]).to_i32(), prevent_build_structure_reason_string_overrides_count: f.number(["this.PreventBuildStructureReasonStringOverrides#num"]).to_i32(), b_use_bp_activated: f.bool(["this.bUseBPActivated"]), b_only_use_spoiling_multipliers_if_activated: f.bool(["this.bOnlyUseSpoilingMultipliersIfActivated"]), b_crafting_substract_connected_water: f.bool(["this.bCraftingSubstractConnectedWater"]), b_force_no_pin_locking: f.bool(["this.bForceNoPinLocking"]), b_server_bp_notify_inventory_item_changes: f.bool(["this.bServerBPNotifyInventoryItemChanges"]), b_client_bp_notify_inventory_item_changes: f.bool(["this.bClientBPNotifyInventoryItemChanges"]), b_display_activation_on_inventory_ui: f.bool(["this.bDisplayActivationOnInventoryUI"]), b_use_bp_get_fuel_consumption_multiplier: f.bool(["this.bUseBPGetFuelConsumptionMultiplier"]), b_prevent_toggle_activation: f.bool(["this.bPreventToggleActivation"]), b_server_bp_notify_inventory_item_changes_use_quantity: f.bool(["this.bServerBPNotifyInventoryItemChangesUseQuantity"]), b_started_underwater: f.bool(["this.bStartedUnderwater"]), b_check_started_underwater: f.bool(["this.bCheckStartedUnderwater"]), b_display_activation_on_inventory_ui_secondary: f.bool(["this.bDisplayActivationOnInventoryUISecondary"]), b_display_activation_on_inventory_ui_tertiary: f.bool(["this.bDisplayActivationOnInventoryUITertiary"]), b_powered_allow_battery: f.bool(["this.bPoweredAllowBattery"]), b_powered_has_battery: f.bool(["this.bPoweredHasBattery"]), linked_power_junction_structure_object_index: f.number(["this.LinkedPowerJunctionStructure.ObjectIndex"]).to_i32(), linked_power_junction_structure_id: f.number(["this.LinkedPowerJunctionStructureID"]).to_i32(), linked_power_junction_structure_object_serial_number: f.number(["this.LinkedPowerJunctionStructure.ObjectSerialNumber"]).to_i32(), last_power_junction_link_id: f.number(["this.LastPowerJunctionLinkID"]).to_i32(), junction_link_cable_particle: f.number(["this.JunctionLinkCableParticle"]), b_auto_activate_if_powered: f.bool(["this.bAutoActivateIfPowered"]), b_supports_pin_activation: f.bool(["this.bSupportsPinActivation"]), b_only_allow_team_activation: f.bool(["this.bOnlyAllowTeamActivation"]), b_replicate_item_fuel_class: f.bool(["this.bReplicateItemFuelClass"]), b_is_locked: f.bool(["this.bIsLocked"]), b_is_pin_locked: f.bool(["this.bIsPinLocked"]), last_active_state_change_time: f.f64(["this.LastActiveStateChangeTime"]), last_activated_time: f.f64(["this.LastActivatedTime"]), fuel_item_true_class_class: f.number(["this.FuelItemTrueClass.Class"]), replicated_fuel_item_class_class: f.number(["this.ReplicatedFuelItemClass.Class"]), replicated_fuel_item_color_index: f.number(["this.ReplicatedFuelItemColorIndex"]).to_i16(), b_requires_item_exact_class: f.bool(["this.bRequiresItemExactClass"]), b_destroy_when_all_items_removed_except_defaults: f.bool(["this.bDestroyWhenAllItemsRemovedExceptDefaults"]), b_inventory_force_prevent_remote_add_items: f.bool(["this.bInventoryForcePreventRemoteAddItems"]), b_inventory_force_prevent_item_appends: f.bool(["this.bInventoryForcePreventItemAppends"]), b_use_death_cache_character_id: f.bool(["this.bUseDeathCacheCharacterID"]), b_hide_auto_activate_toggle: f.bool(["this.bHideAutoActivateToggle"]), b_use_cooldown_on_transfer_all: f.bool(["this.bUseCooldownOnTransferAll"]), b_use_ammo_container_buff: f.bool(["this.bUseAmmoContainerBuff"]), last_checked_fuel_time: f.f64(["this.LastCheckedFuelTime"]), next_consume_fuel_give_item_type_class: f.number(["this.NextConsumeFuelGiveItemType.Class"]), solar_refresh_interval_min: f.f32(["this.SolarRefreshIntervalMin"]), solar_refresh_interval_max: f.f32(["this.SolarRefreshIntervalMax"]), solar_refresh_interval: f.f32(["this.SolarRefreshInterval"]), b_allow_picking_up_structure_after_placement: f.bool(["this.bAllowPickingUpStructureAfterPlacement"]), pickup_allowed_before_network_time: f.f64(["this.PickupAllowedBeforeNetworkTime"]), net_dormancy: f.number(["this.NetDormancy"]).to_u8(), b_uses_crop: f.bool(["this.bUsesCrop"]), b_is_fertilized: f.bool(["this.bIsFertilized"]), b_is_in_water_volume: f.bool(["this.bIsInWaterVolume"]), b_is_seeded: f.bool(["this.bIsSeeded"]), b_has_fruit_items: f.bool(["this.bHasFruitItems"]), b_crop_uses_greenhouse: f.bool(["this.bCropUsesGreenhouse"]), b_show_water_amount: f.bool(["this.bShowWaterAmount"]), irrigation_water_tap_object_index: f.number(["this.IrrigationWaterTap.ObjectIndex"]).to_i32(), irrigation_water_tap_object_serial_number: f.number(["this.IrrigationWaterTap.ObjectSerialNumber"]).to_i32(), root_component: f.thing(["this.RootComponent"]), powered_nearby_structure_template_class: f.thing(["this.PoweredNearbyStructureTemplate.Class"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), powered_nearby_structure_range: f.f32(["this.PoweredNearbyStructureRange"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n1_220 = UPrimalInventoryComponent {}
+            let n15_350 = AShooterGameMode {}
+            let n15_343 = AShooterGameState {}
+            let n1_26 = USceneComponent {}
+            let n15_63 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n21_76 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n21_79 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n21_82 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n21_85 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n21_88 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n21_91 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n21_94 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n21_97 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n30_110 = UPrimitiveComponent {}
+            let n44_160 = AWorldSettings {}
+            let n1_121 = UParticleSystemComponent {}
+            let n33_136 = AActor {}
+            a_primal_structure_item_container_crop_plot_placed_structure(mut this, arg1, world, n1_220, n15_350, n15_343, n1_26, n15_63, n21_76, n21_79, n21_82, n21_85, n21_88, n21_91, n21_94, n21_97, n30_110, n44_160, n1_121, n33_136, mut f.heard)
+            f.put(["this.NetDormancy"], "${this.net_dormancy}")
+            f.put(["this.PickupAllowedBeforeNetworkTime"], f.heard.f64(this.pickup_allowed_before_network_time))
+            f.put(["this.bAdjustDamageAsPlayerWithEquipmenet"], if this.b_adjust_damage_as_player_with_equipmenet { "T" } else { "F" })
+            f.put(["this.bOnlyConsumeDurabilityOnEquipmentForEnemies"], if this.b_only_consume_durability_on_equipment_for_enemies { "T" } else { "F" })
+            f.put(["this.bAutoActivateContainer"], if this.b_auto_activate_container { "T" } else { "F" })
+            f.put(["this.bCanToggleActivation"], if this.b_can_toggle_activation { "T" } else { "F" })
+            f.put(["this.bAutoActivateWhenFueled"], if this.b_auto_activate_when_fueled { "T" } else { "F" })
+            f.put(["this.bAllowCustomName"], if this.b_allow_custom_name { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::Demolish" => {
+            let this = APrimalStructureItemContainer_CropPlot { my_crop_structure: f.thing(["this.MyCropStructure"]), b_demolished: f.bool(["this.bDemolished"]), consumes_primal_item_class: f.thing(["this.ConsumesPrimalItem.Class"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_demolish_just_destroy: f.bool(["this.bDemolishJustDestroy"]), b_requires_to_be_inside_zone_volume: f.bool(["this.bRequiresToBeInsideZoneVolume"]), b_allow_load_bearing: f.bool(["this.bAllowLoadBearing"]), b_is_environment_structure: f.bool(["this.bIsEnvironmentStructure"]), b_set_static_mobility: f.bool(["this.bSetStaticMobility"]), b_is_pv_e: f.bool(["this.bIsPvE"]), b_begin_play_ignore_apply_scale: f.bool(["this.bBeginPlayIgnoreApplyScale"]), b_use_bp_on_variant_switch: f.bool(["this.bUseBPOnVariantSwitch"]), b_use_bp_on_demolish: f.bool(["this.bUseBPOnDemolish"]), b_is_dead: f.bool(["this.bIsDead"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), last_control_input_vector_x: f.f32(["this.LastControlInputVector.X"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = APlayerController { targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32() }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_0 = APrimalStructure {}
+            let n1_0_a_primal_character = APrimalCharacter {}
+            let n18_20 = AGameMode {}
+            a_primal_structure_item_container_crop_plot_demolish(mut this, arg1, arg2, arg1_obj, world, n1_0, n1_0_a_primal_character, n18_20, mut f.heard)
+            f.put(["this.bRequiresToBeInsideZoneVolume"], if this.b_requires_to_be_inside_zone_volume { "T" } else { "F" })
+            f.put(["this.bAllowLoadBearing"], if this.b_allow_load_bearing { "T" } else { "F" })
+            f.put(["this.bIsEnvironmentStructure"], if this.b_is_environment_structure { "T" } else { "F" })
+            f.put(["this.bDemolished"], if this.b_demolished { "T" } else { "F" })
+            f.put(["this.bSetStaticMobility"], if this.b_set_static_mobility { "T" } else { "F" })
+            f.put(["this.bIsPvE"], if this.b_is_pv_e { "T" } else { "F" })
+            f.put(["this.bBeginPlayIgnoreApplyScale"], if this.b_begin_play_ignore_apply_scale { "T" } else { "F" })
+            f.put(["this.bUseBPOnVariantSwitch"], if this.b_use_bp_on_variant_switch { "T" } else { "F" })
+            f.put(["this.MyCropStructure"], f.heard.thing(this.my_crop_structure))
+            f.give("-")
+        }
+        "APrimalStructureItemContainer_CropPlot::AllowCraftingResourceConsumption" => {
+            let this = APrimalStructureItemContainer_CropPlot { watered_overrides_crafting_item_template_class: f.thing(["this.WateredOverridesCraftingItemTemplate.Class"]), water_amount: f.f32(["this.WaterAmount"]), min_watered_overrides_crafting: f.f32(["this.MinWateredOverridesCrafting"]), max_water_amount: f.f32(["this.MaxWaterAmount"]), last_replicated_water_amount: f.f32(["this.LastReplicatedWaterAmount"]), last_water_amount: f.f32(["this.LastWaterAmount"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]), b_uses_crop: f.bool(["this.bUsesCrop"]), b_auto_fill: f.bool(["this.bAutoFill"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_5 = UPrimalInventoryComponent {}
+            let n16_35 = AActor {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let given = a_primal_structure_item_container_crop_plot_allow_crafting_resource_consumption(mut this, arg1, arg2, n1_5, n16_35, world, mut f.heard)
+            f.put(["this.WaterAmount"], f.heard.f32(this.water_amount))
+            f.put(["this.LastReplicatedWaterAmount"], f.heard.f32(this.last_replicated_water_amount))
+            f.put(["this.LastWaterAmount"], f.heard.f32(this.last_water_amount))
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

@@ -1,0 +1,447 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_114".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_114_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalWheeledVehicleCharacter::ZoomOut" => {
+            let this = APrimalWheeledVehicleCharacter { b_orbit_camera: f.bool(["this.bOrbitCamera"]), b_consume_zoom_input: f.bool(["this.bConsumeZoomInput"]), orbit_cam_zoom: f.f32(["this.OrbitCamZoom"]), orbit_cam_zoom_step_size: f.f32(["this.OrbitCamZoomStepSize"]), orbit_cam_max_zoom_level: f.f32(["this.OrbitCamMaxZoomLevel"]), class: f.thing(["this.Class"]), controller: f.thing(["this.Controller"]), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let n1_1 = AShooterPlayerController {}
+            let n20_9 = APrimalCharacter {}
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            a_primal_wheeled_vehicle_character_zoom_out(mut this, n1_1, n20_9, engine, mut f.heard)
+            f.put(["this.OrbitCamZoom"], f.heard.f32(this.orbit_cam_zoom))
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::GetVehicleMovementComponent" => {
+            let this = APrimalWheeledVehicleCharacter { vehicle_movement_object: f.thing(["this.VehicleMovement.Object"]) }
+            let given = a_primal_wheeled_vehicle_character_get_vehicle_movement_component(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalWheeledVehicleCharacter::CalcAimRotation" => {
+            let this = APrimalWheeledVehicleCharacter {  }
+            a_primal_wheeled_vehicle_character_calc_aim_rotation(mut this, mut f.heard)
+            f.put(["this.DinoAimRotationOffset.Pitch"], f.heard.f32(this.dino_aim_rotation_offset_pitch))
+            f.put(["this.DinoAimRotationOffset.Yaw"], f.heard.f32(this.dino_aim_rotation_offset_yaw))
+            f.put(["this.DinoAimRotationOffset.Roll"], f.heard.f32(this.dino_aim_rotation_offset_roll))
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::PawnClientRestart" => {
+            let this = APrimalWheeledVehicleCharacter { b_is_crouched: f.bool(["this.bIsCrouched"]), b_is_prone: f.bool(["this.bIsProne"]), crouched_eye_height: f.f32(["this.CrouchedEyeHeight"]), prone_eye_height: f.f32(["this.ProneEyeHeight"]), base_eye_height: f.f32(["this.BaseEyeHeight"]), b_can_ever_prone: f.bool(["this.bCanEverProne"]), b_can_ever_crouch: f.bool(["this.bCanEverCrouch"]), b_replicate_desired_rotation: f.bool(["this.bReplicateDesiredRotation"]), b_use_bp_override_character_sound: f.bool(["this.bUseBPOverrideCharacterSound"]), b_use_bp_override_character_particle: f.bool(["this.bUseBPOverrideCharacterParticle"]), b_client_updating: f.bool(["this.bClientUpdating"]), b_is_playing_turning_anim: f.bool(["this.bIsPlayingTurningAnim"]), b_client_was_falling: f.bool(["this.bClientWasFalling"]), b_client_resimulate_root_motion: f.bool(["this.bClientResimulateRootMotion"]), b_sim_gravity_disabled: f.bool(["this.bSimGravityDisabled"]), b_is_big_pusher: f.bool(["this.bIsBigPusher"]), b_can_be_pushed: f.bool(["this.bCanBePushed"]), b_can_push_others: f.bool(["this.bCanPushOthers"]), b_set_default_movement_mode: f.bool(["this.bSetDefaultMovementMode"]), b_override_walking_velocity: f.bool(["this.bOverrideWalkingVelocity"]), b_override_swimming_buoyancy: f.bool(["this.bOverrideSwimmingBuoyancy"]), b_override_swimming_velocity: f.bool(["this.bOverrideSwimmingVelocity"]), b_override_swimming_acceleration: f.bool(["this.bOverrideSwimmingAcceleration"]), b_override_new_fall_velocity: f.bool(["this.bOverrideNewFallVelocity"]), b_override_flying_velocity: f.bool(["this.bOverrideFlyingVelocity"]), b_prevent_water_hop_correction_vel_change: f.bool(["this.bPreventWaterHopCorrectionVelChange"]), b_uses_root_motion: f.bool(["this.bUsesRootMotion"]), b_based_uses_fast_path_smc_tick: f.bool(["this.bBasedUsesFastPathSMCTick"]), b_based_uses_fast_path_move_tick: f.bool(["this.bBasedUsesFastPathMoveTick"]), b_force_unfreeze_ik_next_frame: f.bool(["this.bForceUnfreezeIkNextFrame"]), b_force_replication_without_controller: f.bool(["this.bForceReplicationWithoutController"]), b_use_modify_saved_move_acceleration_pre_rep: f.bool(["this.bUse_ModifySavedMoveAcceleration_PreRep"]), b_use_modify_saved_move_acceleration_post_rep: f.bool(["this.bUse_ModifySavedMoveAcceleration_PostRep"]), b_use_bp_validate_stored_client_movement_inputs: f.bool(["this.bUseBPValidateStoredClientMovementInputs"]), b_prevent_movement_stopping_on_possess: f.bool(["this.bPreventMovementStoppingOnPossess"]), controller: f.thing(["this.Controller"]), input_component: f.thing(["this.InputComponent"]) }
+            let n1_59 = UInputComponent {}
+            let n1_58 = AShooterPlayerController {}
+            a_primal_wheeled_vehicle_character_pawn_client_restart(mut this, n1_59, n1_58, mut f.heard)
+            f.put(["this.BaseEyeHeight"], f.heard.f32(this.base_eye_height))
+            f.put(["this.bPressedJump"], if this.b_pressed_jump { "T" } else { "F" })
+            f.put(["this.JumpKeyHoldTime"], f.heard.f32(this.jump_key_hold_time))
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::DestroyPlayerInputComponent" => {
+            let this = APrimalWheeledVehicleCharacter { input_component: f.thing(["this.InputComponent"]), controller: f.thing(["this.Controller"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = UInputComponent {}
+            let n1_0 = AShooterPlayerController {}
+            let n14_3 = TWeakObjectPtr_UInputComponent_FWeakObjectPtr_FIndexToObject {}
+            let n15_18 = AActor {}
+            let arr_206_u32: Vec<u32> = []
+            a_primal_wheeled_vehicle_character_destroy_player_input_component(mut this, arg1, n1_1, n1_0, n14_3, n15_18, arr_206_u32, mut f.heard)
+            f.put(["this.InputComponent"], f.heard.thing(this.input_component))
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::SetRider" => {
+            let this = APrimalWheeledVehicleCharacter { role: f.number(["this.Role"]).to_u8(), b_is_latched: f.bool(["this.bIsLatched"]), b_can_ride_latched: f.bool(["this.bCanRideLatched"]), b_is_immobilized: f.bool(["this.bIsImmobilized"]), b_is_baby: f.bool(["this.bIsBaby"]), b_target_everything: f.bool(["this.bTargetEverything"]), b_is_flyer_dino: f.bool(["this.bIsFlyerDino"]), custom_tag: f.number(["this.CustomTag"]), b_ignore_flier_riding_restrictions: f.bool(["this.bIgnoreFlierRidingRestrictions"]), b_cheat_force_tame_ride: f.bool(["this.bCheatForceTameRide"]), b_is_horde_dino: f.bool(["this.bIsHordeDino"]), owner_mission: f.thing(["this.OwnerMission"]), b_rider_dont_require_saddle: f.bool(["this.bRiderDontRequireSaddle"]), b_allow_riding: f.bool(["this.bAllowRiding"]), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_riding_requires_tamed: f.bool(["this.bRidingRequiresTamed"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), min_stamina_for_rider: f.f32(["this.MinStaminaForRider"]), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]), b_allow_riding_in_water: f.bool(["this.bAllowRidingInWater"]), b_can_ignore_water: f.bool(["this.bCanIgnoreWater"]), b_allow_full_submerged_check: f.bool(["this.bAllowFullSubmergedCheck"]), submerged_water_movement_mode: f.number(["this.SubmergedWaterMovementMode"]).to_u8(), root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), allow_riding_max_distance: f.f32(["this.AllowRidingMaxDistance"]), owning_player_id: f.number(["this.OwningPlayerID"]).to_i32(), saddle_struct_saddle: f.thing(["this.SaddleStruct.Saddle"]), b_flyer_allow_riding_in_caves: f.bool(["this.bFlyerAllowRidingInCaves"]), tamed_override_stasis_component_radius: f.f32(["this.TamedOverrideStasisComponentRadius"]), character_override_sound_from_data: f.number(["this.CharacterOverrideSoundFrom#data"]), b_is_in_turret_mode: f.bool(["this.bIsInTurretMode"]), b_allow_riding_in_turret_mode: f.bool(["this.bAllowRidingInTurretMode"]), last_submerged_check_loc_x: f.f32(["this.LastSubmergedCheckLoc.X"]), last_submerged_check_loc_y: f.f32(["this.LastSubmergedCheckLoc.Y"]), last_submerged_check_loc_z: f.f32(["this.LastSubmergedCheckLoc.Z"]), last_time_submerged: f.f64(["this.LastTimeSubmerged"]), extra_tamed_speed_multiplier: f.f32(["this.ExtraTamedSpeedMultiplier"]), b_only_do_step_damage_when_running: f.bool(["this.bOnlyDoStepDamageWhenRunning"]), b_should_notify_client_when_landed: f.bool(["this.bShouldNotifyClientWhenLanded"]), b_prevent_platform_saddle_multi_floors: f.bool(["this.bPreventPlatformSaddleMultiFloors"]), b_prevent_mounted_dino_mesh_hiding: f.bool(["this.bPreventMountedDinoMeshHiding"]), b_use_player_mounted_carrying_dino_animation: f.bool(["this.bUsePlayerMountedCarryingDinoAnimation"]), b_step_damage_foliage_only: f.bool(["this.bStepDamageFoliageOnly"]), b_prevent_untamed_run: f.bool(["this.bPreventUntamedRun"]), b_allow_toggling_public_seating: f.bool(["this.bAllowTogglingPublicSeating"]), b_allow_public_seating: f.bool(["this.bAllowPublicSeating"]), b_allow_water_surface_extra_jump: f.bool(["this.bAllowWaterSurfaceExtraJump"]), b_use_velocity_for_requested_move_if_stuck: f.bool(["this.bUseVelocityForRequestedMoveIfStuck"]), b_use_bp_do_attack: f.bool(["this.bUseBPDoAttack"]), b_step_damage_non_foliage_without_running: f.bool(["this.bStepDamageNonFoliageWithoutRunning"]), b_step_damage_all_targetables: f.bool(["this.bStepDamageAllTargetables"]), b_damage_non_foliage_feet_sockets_only: f.bool(["this.bDamageNonFoliageFeetSocketsOnly"]), b_rider_dont_be_blocked_by_pawn_mesh: f.bool(["this.bRiderDontBeBlockedByPawnMesh"]), b_use_extended_unstasis_check: f.bool(["this.bUseExtendedUnstasisCheck"]), b_ticked_stasis: f.bool(["this.bTickedStasis"]), b_allow_dino_auto_consume_inventory_food: f.bool(["this.bAllowDinoAutoConsumeInventoryFood"]), b_force_no_character_status_component_tick: f.bool(["this.bForceNoCharacterStatusComponentTick"]), b_is_raid_dino: f.bool(["this.bIsRaidDino"]), b_wild_ignored_by_auto_turrets: f.bool(["this.bWildIgnoredByAutoTurrets"]), b_wild_allow_targeting_neutral_structures: f.bool(["this.bWildAllowTargetingNeutralStructures"]), b_do_step_damage_tamed_only: f.bool(["this.bDoStepDamageTamedOnly"]), b_step_damage_non_foliage_tamed_only: f.bool(["this.bStepDamageNonFoliageTamedOnly"]), b_dropped_inventory_deposit: f.bool(["this.bDroppedInventoryDeposit"]), b_force_wild_death_inventory_deposit: f.bool(["this.bForceWildDeathInventoryDeposit"]), b_is_carrying_character: f.bool(["this.bIsCarryingCharacter"]), b_is_carrying_passenger: f.bool(["this.bIsCarryingPassenger"]), b_use_bp_can_take_passenger: f.bool(["this.bUseBPCanTakePassenger"]), b_forward_platform_saddle_structure_damage_to_dino: f.bool(["this.bForwardPlatformSaddleStructureDamageToDino"]), b_is_carried: f.bool(["this.bIsCarried"]), rider_object_index: f.number(["this.Rider.ObjectIndex"]).to_i32(), rider_object_serial_number: f.number(["this.Rider.ObjectSerialNumber"]).to_i32(), my_inventory_component: f.thing(["this.MyInventoryComponent"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), character_movement_object: f.thing(["this.CharacterMovement.Object"]), b_can_underwater_walk: f.bool(["this.bCanUnderwaterWalk"]), b_underwater_walking_enabled: f.bool(["this.bUnderwaterWalkingEnabled"]), b_underwater_walking_toggled_on: f.bool(["this.bUnderwaterWalkingToggledOn"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = AShooterCharacter { last_grap_hook_pulling_me: f.thing(["arg0*.LastGrapHookPullingMe"]), current_weapon: f.thing(["arg0*.CurrentWeapon"]), controller: f.thing(["arg0*.Controller"]), buffs_count: f.number(["arg0*.Buffs#num"]).to_i32(), b_is_carried: f.bool(["arg0*.bIsCarried"]), targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32(), root_component: f.thing(["arg0*.RootComponent"]), default_actor_location_x: f.f32(["arg0*.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["arg0*.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["arg0*.DefaultActorLocation.Z"]), b_is_immobilized: f.bool(["arg0*.bIsImmobilized"]), internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let n2_117 = AShooterWeapon {}
+            let world = UWorld { persistent_level: f.thing(["world.PersistentLevel"]), time_seconds: f.f64(["world.TimeSeconds"]), game_state: f.thing(["world.GameState"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            let n18_182 = AActor {}
+            let n19_183 = APrimalWorldSettings {}
+            let n1_201 = AMissionType {}
+            let n1_253 = UPrimalCharacterStatusComponent {}
+            let n1_265 = UCharacterMovementComponent {}
+            let n17_285 = APhysicsVolume {}
+            let n36_283 = UPrimitiveComponent {}
+            let n37_284 = APhysicsVolume {}
+            let n2_537 = USceneComponent {}
+            let n1_286 = USceneComponent {}
+            let n2_219 = AController {}
+            let n24_562 = AShooterPlayerState {}
+            let n36_360 = ACharacter {}
+            let n42_361 = UCapsuleComponent {}
+            let n39_395 = UBrushComponent {}
+            let n38_396 = UBrushComponent {}
+            let arr_411_u32: Vec<u32> = []
+            a_primal_wheeled_vehicle_character_set_rider(this, arg1, arg1_obj, n2_117, world, n18_182, n19_183, n1_201, n1_253, n1_265, n17_285, n36_283, n37_284, n2_537, n1_286, n2_219, n24_562, n36_360, n42_361, n39_395, n38_396, arr_411_u32, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::Stasis" => {
+            let this = APrimalWheeledVehicleCharacter { creation_time: f.f64(["this.CreationTime"]), last_submerged_check_loc_x: f.f32(["this.LastSubmergedCheckLoc.X"]), b_destroy_on_stasis: f.bool(["this.bDestroyOnStasis"]), b_is_ocean_manager_dino: f.bool(["this.bIsOceanManagerDino"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]), custom_tag: f.number(["this.CustomTag"]), b_is_dead: f.bool(["this.bIsDead"]), b_is_immobilized: f.bool(["this.bIsImmobilized"]), b_prevent_stasis: f.bool(["this.bPreventStasis"]), b_prevent_stasis_on_dedi: f.bool(["this.bPreventStasisOnDedi"]), b_stasised: f.bool(["this.bStasised"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_is_waking_tame: f.bool(["this.bIsWakingTame"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), b_can_ignore_water: f.bool(["this.bCanIgnoreWater"]), b_is_flyer_dino: f.bool(["this.bIsFlyerDino"]), submerged_water_movement_mode: f.number(["this.SubmergedWaterMovementMode"]).to_u8(), b_allow_full_submerged_check: f.bool(["this.bAllowFullSubmergedCheck"]), impact_sound: f.number(["this.ImpactSound"]), mesh_object: f.thing(["this.Mesh.Object"]), last_submerged_check_loc_y: f.f32(["this.LastSubmergedCheckLoc.Y"]), last_submerged_check_loc_z: f.f32(["this.LastSubmergedCheckLoc.Z"]), last_time_submerged: f.f64(["this.LastTimeSubmerged"]), b_ik_enabled: f.bool(["this.bIKEnabled"]), b_use_bp_override_camera_target_origin_location: f.bool(["this.bUseBP_OverrideCameraTargetOriginLocation"]), b_use_bp_get_override_camera_interp_speed: f.bool(["this.bUseBPGetOverrideCameraInterpSpeed"]), b_is_carried: f.bool(["this.bIsCarried"]), b_is_carried_as_passenger: f.bool(["this.bIsCarriedAsPassenger"]), b_use_bp_prevent_fall_damage: f.bool(["this.bUseBPPreventFallDamage"]), b_use_bp_notify_is_damage_causer_of_added_buff: f.bool(["this.bUseBPNotifyIsDamageCauserOfAddedBuff"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_destroy_on_stasis_when_dead: f.bool(["this.bDestroyOnStasisWhenDead"]), b_use_bp_prevent_stasis: f.bool(["this.bUseBPPreventStasis"]), character_movement_object: f.thing(["this.CharacterMovement.Object"]), b_can_underwater_walk: f.bool(["this.bCanUnderwaterWalk"]), b_underwater_walking_enabled: f.bool(["this.bUnderwaterWalkingEnabled"]), b_underwater_walking_toggled_on: f.bool(["this.bUnderwaterWalkingToggledOn"]), root_component: f.thing(["this.RootComponent"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            let n1_33 = UPrimalCharacterStatusComponent {}
+            let n1_163 = UCharacterMovementComponent {}
+            let n14_191 = APhysicsVolume {}
+            let n17_189 = UPrimitiveComponent {}
+            let n18_190 = APhysicsVolume {}
+            let n17_266 = ACharacter {}
+            let n23_267 = UCapsuleComponent {}
+            let n20_301 = UBrushComponent {}
+            let n19_302 = UBrushComponent {}
+            a_primal_wheeled_vehicle_character_stasis(this, world, n1_33, n1_163, n14_191, n17_189, n18_190, n17_266, n23_267, n20_301, n19_302, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::GetFloatingHUDLocation" => {
+            let this = APrimalWheeledVehicleCharacter { root_component: f.thing(["this.RootComponent"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_2 = USceneComponent {}
+            let given = a_primal_wheeled_vehicle_character_get_floating_hud_location(this, arg1, n1_2, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalWheeledVehicleCharacter::GetInterpolatedLocation" => {
+            let this = APrimalWheeledVehicleCharacter { root_component: f.thing(["this.RootComponent"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = USceneComponent {}
+            let given = a_primal_wheeled_vehicle_character_get_interpolated_location(this, arg1, n1_0, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalWheeledVehicleCharacter::GetInterpolatedRotation" => {
+            let this = APrimalWheeledVehicleCharacter { root_component: f.thing(["this.RootComponent"]) }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_wheeled_vehicle_character_get_interpolated_rotation(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalWheeledVehicleCharacter::SpawnNewWheelEffect" => {
+            let this = APrimalWheeledVehicleCharacter { attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), attachment_replication_location_offset_z: f.f32(["this.AttachmentReplication.LocationOffset.Z"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), last_replicated_movement: f.f64(["this.LastReplicatedMovement"]), replicated_movement_location_x: f.f32(["this.ReplicatedMovement.Location.X"]), replicated_movement_angular_velocity_x: f.f32(["this.ReplicatedMovement.AngularVelocity.X"]), replicated_movement_angular_velocity_y: f.f32(["this.ReplicatedMovement.AngularVelocity.Y"]), vehicle_movement_object: f.thing(["this.VehicleMovement.Object"]), mesh_object: f.thing(["this.Mesh.Object"]), replicated_movement_location_z: f.f32(["this.ReplicatedMovement.Location.Z"]), network_spatialization_children_count: f.number(["this.NetworkSpatializationChildren#num"]).to_i32(), network_spatialization_children_room: f.number(["this.NetworkSpatializationChildren#max"]).to_i32(), auto_receive_input: f.number(["this.AutoReceiveInput"]).to_u8(), attachment_replication_attach_parent: f.number(["this.AttachmentReplication.AttachParent"]), replicated_components_count: f.number(["this.ReplicatedComponents#num"]).to_i32(), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]), attachment_replication_relative_scale3_d_x: f.f32(["this.AttachmentReplication.RelativeScale3D.X"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), replicated_movement_angular_velocity_z: f.f32(["this.ReplicatedMovement.AngularVelocity.Z"]) }
+            let arg1 = f.number(["arg0"])
+            let e_16_4294967295 = UActorComponent {}
+            let n97_114 = FTickTaskLevel {}
+            let n19_10 = UClass {}
+            let n17_9 = AActor {}
+            let n17_40 = FTickTaskLevel {}
+            let arr_57487 = TSetElement_FTickFunction {}
+            let arr_57488 = TSetElement_FTickFunction {}
+            let arr_57486 = TSetElement_FTickFunction {}
+            let arr_908 = TSetElement_FTickFunction {}
+            let arr_492 = FSetElementId {}
+            let n1_176 = UWheeledVehicleMovementComponent {}
+            let arr_78517 = FWheelSetup {}
+            let world = UWorld { physics_scene: f.thing(["world.PhysicsScene"]) }
+            let arr_68247 = FSetElementId {}
+            let arr_7274 = FSetElementId {}
+            let arr_7275 = FSetElementId {}
+            let arr_7277 = FSetElementId {}
+            let arr_71211 = FSetElementId {}
+            let arr_1241 = TSetElement_FTickFunction {}
+            let arr_1158 = FSetElementId {}
+            let arr_3_u64: Vec<u64> = []
+            let arr_458_u32: Vec<u32> = []
+            let arr_492_u32: Vec<u32> = []
+            let arr_1158_u32: Vec<u32> = []
+            let arr_7274_u32: Vec<u32> = []
+            let arr_7275_u32: Vec<u32> = []
+            let arr_7277_u32: Vec<u32> = []
+            let arr_908_u64: Vec<u64> = []
+            a_primal_wheeled_vehicle_character_spawn_new_wheel_effect(this, arg1, e_16_4294967295, n97_114, n19_10, n17_9, n17_40, arr_57487, arr_57488, arr_57486, arr_908, arr_492, n1_176, arr_78517, world, arr_68247, arr_7274, arr_7275, arr_7277, arr_71211, arr_1241, arr_1158, arr_3_u64, arr_458_u32, arr_492_u32, arr_1158_u32, arr_7274_u32, arr_7275_u32, arr_7277_u32, arr_908_u64, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::DisplayDebug" => {
+            let this = APrimalWheeledVehicleCharacter { player_state: f.thing(["this.PlayerState"]), controller: f.thing(["this.Controller"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let xmm1 = f.number(["xmm1"])
+            let n1_1 = APlayerState {}
+            let engine = UEngine { small_font: f.thing(["engine.SmallFont"]) }
+            let heap21 = FTextHistory_Base {}
+            let n60_48 = SharedPointerInternals_FReferenceControllerState {}
+            let heap4 = FTextHistory_Base {}
+            let n20_2 = SharedPointerInternals_FReferenceControllerState {}
+            let arg1_obj = UCanvas { clip_x: f.f32(["arg0*.ClipX"]), clip_y: f.f32(["arg0*.ClipY"]), canvas: f.thing(["arg0*.Canvas"]), org_x: f.f32(["arg0*.OrgX"]), org_y: f.f32(["arg0*.OrgY"]) }
+            let n14_0 = UFont {}
+            let heap26 = TArray_wchar_t_TSizedDefaultAllocator_32 {}
+            let heap31 = FTextHistory_Base {}
+            let n71_54 = SharedPointerInternals_FReferenceControllerState {}
+            let arr_1542 = TSetElement_TPair_unsigned_short_unsigned_short {}
+            let n55_60 = USceneComponent {}
+            let heap36 = FTextHistory_Base {}
+            let n80_80 = SharedPointerInternals_FReferenceControllerState {}
+            let n1_160 = AController {}
+            let arr_296_u32: Vec<u32> = []
+            let arr_1479_u32: Vec<u32> = []
+            let arr_1542_u16: Vec<u16> = []
+            let arr_1675_u8: Vec<u8> = []
+            let arr_2301_u64: Vec<u64> = []
+            let arr_1675_i32: Vec<i32> = []
+            a_primal_wheeled_vehicle_character_display_debug(this, arg1, arg2, arg3, xmm1, n1_1, engine, heap21, n60_48, heap4, n20_2, arg1_obj, n14_0, heap26, heap31, n71_54, arr_1542, n55_60, heap36, n80_80, n1_160, arr_296_u32, arr_1479_u32, arr_1542_u16, arr_1675_u8, arr_2301_u64, arr_1675_i32, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::ApplyRigidBodyState" => {
+            let this = APrimalWheeledVehicleCharacter { root_component: f.thing(["this.RootComponent"]) }
+            let arg4 = f.name(["arg3"])
+            let given = a_primal_wheeled_vehicle_character_apply_rigid_body_state(this, arg4, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalWheeledVehicleCharacter::PostNetReceivePhysicState" => {
+            let this = APrimalWheeledVehicleCharacter { root_component: f.thing(["this.RootComponent"]), replicated_movement_b_simulated_physic_sleep: f.bool(["this.ReplicatedMovement.bSimulatedPhysicSleep"]) }
+            let n1_0 = UPrimitiveComponent {}
+            a_primal_wheeled_vehicle_character_post_net_receive_physic_state(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::StartHonk" => {
+            let this = APrimalWheeledVehicleCharacter { b_is_latched: f.bool(["this.bIsLatched"]), b_has_rider: f.bool(["this.bHasRider"]) }
+            a_primal_wheeled_vehicle_character_start_honk(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::StopHonk" => {
+            let this = APrimalWheeledVehicleCharacter { b_is_latched: f.bool(["this.bIsLatched"]), b_has_rider: f.bool(["this.bHasRider"]) }
+            a_primal_wheeled_vehicle_character_stop_honk(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::ServerHonk_Implementation" => {
+            let this = APrimalWheeledVehicleCharacter {  }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            a_primal_wheeled_vehicle_character_server_honk_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::NetHonk_Implementation" => {
+            let this = APrimalWheeledVehicleCharacter { honk_ac_object: f.thing(["this.HonkAC.Object"]), last_pre_replication_time: f.f64(["this.LastPreReplicationTime"]), network_spatialization_children_count: f.number(["this.NetworkSpatializationChildren#num"]).to_i32(), network_spatialization_children_room: f.number(["this.NetworkSpatializationChildren#max"]).to_i32(), replicated_components_room: f.number(["this.ReplicatedComponents#max"]).to_i32(), replicated_components_data: f.number(["this.ReplicatedComponents#data"]), net_update_frequency: f.f32(["this.NetUpdateFrequency"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_0 = UAudioComponent {}
+            let engine = UEngine { audio_device: f.thing(["engine.AudioDevice"]) }
+            let n16_28 = FAudioDevice {}
+            let lvar_81_2 = FActiveSound {}
+            let n146_270 = Unsigned_int {}
+            let lvar_0_2 = FActiveSound {}
+            let n20_37 = Unsigned_int {}
+            let world = UWorld { b_allow_audio_playback: f.bool(["world.bAllowAudioPlayback"]), internal_index: f.number(["world.InternalIndex"]).to_i32() }
+            a_primal_wheeled_vehicle_character_net_honk_implementation(this, arg1, n1_0, engine, n16_28, lvar_81_2, n146_270, lvar_0_2, n20_37, world, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::ReceiveHit" => {
+            let this = APrimalWheeledVehicleCharacter { impact_sound: f.thing(["this.ImpactSound"]), root_component: f.thing(["this.RootComponent"]), class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg7_obj = FVector {}
+            let n1_4 = USceneComponent {}
+            let world = UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
+            a_primal_wheeled_vehicle_character_receive_hit(this, arg1, arg2, arg3, arg7_obj, n1_4, world, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::GetActorCenterTraceLocation" => {
+            let this = APrimalWheeledVehicleCharacter { root_component: f.thing(["this.RootComponent"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = USceneComponent {}
+            let given = a_primal_wheeled_vehicle_character_get_actor_center_trace_location(this, arg1, n1_0, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalWheeledVehicleCharacter::GetCameraRelatedCollisionHeight" => {
+            let this = APrimalWheeledVehicleCharacter {  }
+            a_primal_wheeled_vehicle_character_get_camera_related_collision_height(this, f.heard)
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::OverrideCameraSweepChannel" => {
+            let this = APrimalWheeledVehicleCharacter {  }
+            a_primal_wheeled_vehicle_character_override_camera_sweep_channel(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalWheeledVehicleDustType::UPrimalWheeledVehicleDustType" => {
+            let this = UPrimalWheeledVehicleDustType {  }
+            let arg1 = f.thing(["arg0"])
+            u_primal_wheeled_vehicle_dust_type_u_primal_wheeled_vehicle_dust_type(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalWorldBuffCustomImplement::UPrimalWorldBuffCustomImplement" => {
+            let this = UPrimalWorldBuffCustomImplement {  }
+            let arg1 = f.thing(["arg0"])
+            u_primal_world_buff_custom_implement_u_primal_world_buff_custom_implement(mut this, arg1, mut f.heard)
+            f.put(["this.WorldBuffID"], f.heard.name(this.world_buff_id))
+            f.give("-")
+        }
+        "UPrimalWorldBuffCustomImplement::GetWorld" => {
+            let this = UPrimalWorldBuffCustomImplement { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let n1_1 = UObject {}
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n14_3 = UShooterGameViewportClient {}
+            let n15_4 = UWorld {}
+            let given = u_primal_world_buff_custom_implement_get_world(this, n1_1, engine, n14_3, n15_4, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalWorldBuffCustomImplement::GetOwner" => {
+            let this = UPrimalWorldBuffCustomImplement { outer: f.thing(["this.Outer"]) }
+            let given = u_primal_world_buff_custom_implement_get_owner(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalWorldBuffData::UPrimalWorldBuffData" => {
+            let this = UPrimalWorldBuffData {  }
+            let arg1 = f.thing(["arg0"])
+            u_primal_world_buff_data_u_primal_world_buff_data(mut this, arg1, mut f.heard)
+            f.put(["this.WorldBuffDefinitions#data"], f.heard.thing(this.world_buff_definitions_data))
+            f.put(["this.WorldBuffDefinitions#num"], "${this.world_buff_definitions_count}")
+            f.put(["this.WorldBuffDefinitions#max"], "${this.world_buff_definitions_room}")
+            f.put(["this.ConstructedWorldBuffImplements#data"], f.heard.thing(this.constructed_world_buff_implements_data))
+            f.put(["this.ConstructedWorldBuffImplements#num"], "${this.constructed_world_buff_implements_count}")
+            f.put(["this.ConstructedWorldBuffImplements#max"], "${this.constructed_world_buff_implements_room}")
+            f.put(["this.bWorldBuffsAreSuspended"], if this.b_world_buffs_are_suspended { "T" } else { "F" })
+            f.put(["this.LastTickTime"], f.heard.f64(this.last_tick_time))
+            f.give("-")
+        }
+        "UPrimalWorldBuffData::`scalar deleting destructor'" => {
+            let this = UPrimalWorldBuffData { constructed_world_buff_implements_data: f.thing(["this.ConstructedWorldBuffImplements#data"]), world_buff_definitions_data: f.thing(["this.WorldBuffDefinitions#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_world_buff_data_scalar_deleting_destructor(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalWorldBuffData::`vector deleting destructor'" => {
+            let this = UPrimalWorldBuffData { constructed_world_buff_implements_data: f.thing(["this.ConstructedWorldBuffImplements#data"]), world_buff_definitions_data: f.thing(["this.WorldBuffDefinitions#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_world_buff_data_vector_deleting_destructor(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalWorldBuffData::GetWorldBuffData" => {
+            let this = UPrimalWorldBuffData { world_buff_definitions_count: f.number(["this.WorldBuffDefinitions#num"]).to_i32(), world_buff_definitions_room: f.number(["this.WorldBuffDefinitions#max"]).to_i32() }
+            let given = u_primal_world_buff_data_get_world_buff_data(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalWorldBuffData::InitFromLoad" => {
+            let this = UPrimalWorldBuffData { b_world_buffs_are_suspended: f.bool(["this.bWorldBuffsAreSuspended"]) }
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n13_0 = UShooterGameViewportClient {}
+            let n14_1 = UWorld {}
+            let n16_5 = AShooterGameState {}
+            u_primal_world_buff_data_init_from_load(this, engine, n13_0, n14_1, n16_5, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalWorldBuffData::PostDynamicConfigUpdate" => {
+            let this = UPrimalWorldBuffData { world_buff_definitions_count: f.number(["this.WorldBuffDefinitions#num"]).to_i32(), world_buff_definitions_room: f.number(["this.WorldBuffDefinitions#max"]).to_i32() }
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n13_0 = UShooterGameViewportClient {}
+            let n14_1 = UWorld {}
+            let n16_4 = AShooterGameMode {}
+            let n20_8264 = UPrimalWorldBuffData {}
+            let n21_8264 = UPrimalWorldBuffData {}
+            let n16_8 = AShooterGameState {}
+            u_primal_world_buff_data_post_dynamic_config_update(this, engine, n13_0, n14_1, n16_4, n20_8264, n21_8264, n16_8, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalWorldBuffData::MergeWorldBuffData" => {
+            let this = UPrimalWorldBuffData {  }
+            let arg1 = f.number(["arg0"])
+            u_primal_world_buff_data_merge_world_buff_data(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalWorldBuffData::GetWorldBuffDefinitionByName" => {
+            let this = UPrimalWorldBuffData {  }
+            let given = u_primal_world_buff_data_get_world_buff_definition_by_name(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalWorldBuffData::GetWorldBuffSet" => {
+            let this = UPrimalWorldBuffData {  }
+            let arg1 = f.number(["arg1"])
+            let given = u_primal_world_buff_data_get_world_buff_set(mut this, arg1, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.InternalIndex"], "${this.internal_index}")
+            f.give("${given}")
+        }
+        "UPrimalWorldBuffData::UpdateWorldBuffPeristantData" => {
+            let this = UPrimalWorldBuffData {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UWorld { authority_game_mode: f.thing(["arg0*.AuthorityGameMode"]), game_state: f.thing(["arg0*.GameState"]) }
+            u_primal_world_buff_data_update_world_buff_peristant_data(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalWorldBuffData::CheckWorldBuffsToClear" => {
+            let this = UPrimalWorldBuffData { world_buff_definitions_count: f.number(["this.WorldBuffDefinitions#num"]).to_i32(), world_buff_definitions_room: f.number(["this.WorldBuffDefinitions#max"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n13_0 = UShooterGameViewportClient {}
+            let n14_1 = UWorld {}
+            let n20_8264 = UPrimalWorldBuffData {}
+            let n21_8264 = UPrimalWorldBuffData {}
+            u_primal_world_buff_data_check_world_buffs_to_clear(this, arg1, engine, n13_0, n14_1, n20_8264, n21_8264, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalWorldBuffData::GetPropertyCurrentValue" => {
+            let this = UPrimalWorldBuffData { authority_game_mode: f.thing(["this.AuthorityGameMode"]), game_state: f.thing(["this.GameState"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg1_obj = FPropertyModifierDefinition {}
+            let n21_9 = UClass {}
+            let prop_1 = UProperty {}
+            let n15_5 = UClass {}
+            let prop_0 = UProperty {}
+            let n1_2 = AGameMode {}
+            let arr_142_u64: Vec<u64> = []
+            let arr_142_u32: Vec<u32> = []
+            let arr_142_u16: Vec<u16> = []
+            let arr_142_u8: Vec<u8> = []
+            let given = u_primal_world_buff_data_get_property_current_value(this, arg1, arg1_obj, n21_9, prop_1, n15_5, prop_0, n1_2, arr_142_u64, arr_142_u32, arr_142_u16, arr_142_u8, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalWorldBuffData::SuspendWorldBuffs" => {
+            let this = UPrimalWorldBuffData { world_buff_definitions_count: f.number(["this.WorldBuffDefinitions#num"]).to_i32(), world_buff_definitions_room: f.number(["this.WorldBuffDefinitions#max"]).to_i32() }
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n13_0 = UShooterGameViewportClient {}
+            let n14_1 = UWorld {}
+            let n20_8264 = UPrimalWorldBuffData {}
+            let n21_8264 = UPrimalWorldBuffData {}
+            u_primal_world_buff_data_suspend_world_buffs(this, engine, n13_0, n14_1, n20_8264, n21_8264, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalWorldBuffData::UnsuspendWorldBuffs" => {
+            let this = UPrimalWorldBuffData { world_buff_definitions_count: f.number(["this.WorldBuffDefinitions#num"]).to_i32(), world_buff_definitions_room: f.number(["this.WorldBuffDefinitions#max"]).to_i32() }
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n13_0 = UShooterGameViewportClient {}
+            let n14_1 = UWorld {}
+            let n20_8264 = UPrimalWorldBuffData {}
+            let n21_8264 = UPrimalWorldBuffData {}
+            let n16_8 = AShooterGameState {}
+            u_primal_world_buff_data_unsuspend_world_buffs(this, engine, n13_0, n14_1, n20_8264, n21_8264, n16_8, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalWorldBuffData::AuthorityTick" => {
+            let this = UPrimalWorldBuffData { b_world_buffs_are_suspended: f.bool(["this.bWorldBuffsAreSuspended"]), last_tick_time: f.f64(["this.LastTickTime"]), world_buff_definitions_count: f.number(["this.WorldBuffDefinitions#num"]).to_i32(), world_buff_definitions_room: f.number(["this.WorldBuffDefinitions#max"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UWorld { authority_game_mode: f.thing(["arg0*.AuthorityGameMode"]), game_state: f.thing(["arg0*.GameState"]) }
+            let n2_0 = AShooterGameMode {}
+            let n2_2 = AShooterGameState {}
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n18_6 = UShooterGameViewportClient {}
+            let n19_7 = UWorld {}
+            let n23_8264 = UPrimalWorldBuffData {}
+            let n24_8264 = UPrimalWorldBuffData {}
+            u_primal_world_buff_data_authority_tick(mut this, arg1, arg1_obj, n2_0, n2_2, engine, n18_6, n19_7, n23_8264, n24_8264, mut f.heard)
+            f.put(["this.LastTickTime"], f.heard.f64(this.last_tick_time))
+            f.give("-")
+        }
+        "UPrimalWorldBuffData::GetPropertyFromObject" => {
+            let this = UPrimalWorldBuffData {  }
+            let arg1 = f.thing(["arg1"])
+            let n14_3 = UClass {}
+            let prop_0 = UProperty {}
+            let n1_0 = AGameMode {}
+            let arg2_obj = FName {}
+            let arr_104_u64: Vec<u64> = []
+            let arr_104_u32: Vec<u32> = []
+            let arr_104_u16: Vec<u16> = []
+            let arr_104_u8: Vec<u8> = []
+            let given = u_primal_world_buff_data_get_property_from_object(this, arg1, n14_3, prop_0, n1_0, arg2_obj, arr_104_u64, arr_104_u32, arr_104_u16, arr_104_u8, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalWorldBuffData::ApplyWorldBuffSettings" => {
+            let this = UPrimalWorldBuffData { b_world_buffs_are_suspended: f.bool(["this.bWorldBuffsAreSuspended"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UWorld { authority_game_mode: f.thing(["arg0*.AuthorityGameMode"]) }
+            u_primal_world_buff_data_apply_world_buff_settings(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalWorldBuffData::ApplyPropertyToObject" => {
+            let this = UPrimalWorldBuffData { class: f.thing(["this.Class"]) }
+            let arg3 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            let arg1_obj = FName {}
+            let n13_2 = UClass {}
+            u_primal_world_buff_data_apply_property_to_object(this, arg3, arg1_obj, n13_2, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

@@ -1,0 +1,940 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_11".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_11_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalBuff_Companion::StartCompanionEvent_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = FCompanionEventData { event_title_count: f.number(["arg1*.EventTitle#num"]).to_i32(), event_title_data: f.thing(["arg1*.EventTitle#data"]), event_segment_array_count: f.number(["arg1*.EventSegmentArray#num"]).to_i32(), event_segment_array_data: f.thing(["arg1*.EventSegmentArray#data"]) }
+            a_primal_buff_companion_start_companion_event_implementation(this, arg1, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::StopCompanionEvent_Implementation" => {
+            let this = APrimalBuff_Companion { current_event_data_event_title_count: f.number(["this.CurrentEventData.EventTitle#num"]).to_i32(), current_event_data_event_segment_array_count: f.number(["this.CurrentEventData.EventSegmentArray#num"]).to_i32(), current_event_data_event_type: f.number(["this.CurrentEventData.EventType"]).to_u8(), current_event_data_event_title_data: f.number(["this.CurrentEventData.EventTitle#data"]), current_event_data_event_title_room: f.number(["this.CurrentEventData.EventTitle#max"]).to_i32(), current_event_data_event_segment_array_data: f.number(["this.CurrentEventData.EventSegmentArray#data"]), current_event_data_event_segment_array_room: f.number(["this.CurrentEventData.EventSegmentArray#max"]).to_i32(), current_event_data_event_total_duration: f.f32(["this.CurrentEventData.EventTotalDuration"]), current_event_data_event_start_time: f.f64(["this.CurrentEventData.EventStartTime"]), current_event_data_current_segment_index: f.number(["this.CurrentEventData.CurrentSegmentIndex"]).to_i32(), current_event_data_last_segment_start_time: f.f64(["this.CurrentEventData.LastSegmentStartTime"]), current_event_data_event_end_time: f.f64(["this.CurrentEventData.EventEndTime"]), current_event_actor: f.number(["this.CurrentEventActor"]), forced_monologue_cheat: f.bool(["this.ForcedMonologueCheat"]), companion_state_current: f.number(["this.CompanionState_Current"]).to_u8(), role: f.number(["this.Role"]).to_u8(), b_replicates: f.bool(["this.bReplicates"]), companion_state_previous: f.number(["this.CompanionState_Previous"]).to_u8() }
+            let n1_1 = Wchar_t {}
+            a_primal_buff_companion_stop_companion_event_implementation(mut this, n1_1, mut f.heard)
+            f.put(["this.CompanionState_Current"], "${this.companion_state_current}")
+            f.put(["this.CompanionState_Previous"], "${this.companion_state_previous}")
+            f.put(["this.CurrentEventData.EventType"], "${this.current_event_data_event_type}")
+            f.put(["this.CurrentEventData.EventTitle#data"], f.heard.thing(this.current_event_data_event_title_data))
+            f.put(["this.CurrentEventData.EventTitle#num"], "${this.current_event_data_event_title_count}")
+            f.put(["this.CurrentEventData.EventTitle#max"], "${this.current_event_data_event_title_room}")
+            f.put(["this.CurrentEventData.EventSegmentArray#data"], f.heard.thing(this.current_event_data_event_segment_array_data))
+            f.put(["this.CurrentEventData.EventSegmentArray#num"], "${this.current_event_data_event_segment_array_count}")
+            f.put(["this.CurrentEventData.EventSegmentArray#max"], "${this.current_event_data_event_segment_array_room}")
+            f.put(["this.CurrentEventData.EventTotalDuration"], f.heard.f32(this.current_event_data_event_total_duration))
+            f.put(["this.CurrentEventData.EventStartTime"], f.heard.f64(this.current_event_data_event_start_time))
+            f.put(["this.CurrentEventData.CurrentSegmentIndex"], "${this.current_event_data_current_segment_index}")
+            f.put(["this.CurrentEventData.LastSegmentStartTime"], f.heard.f64(this.current_event_data_last_segment_start_time))
+            f.put(["this.CurrentEventData.EventEndTime"], f.heard.f64(this.current_event_data_event_end_time))
+            f.put(["this.CurrentEventActor"], f.heard.thing(this.current_event_actor))
+            f.give("-")
+        }
+        "APrimalBuff_Companion::CanPlayCompanionReaction_Implementation" => {
+            let this = APrimalBuff_Companion { last_played_reaction_network_time: f.f64(["this.LastPlayedReactionNetworkTime"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FCompanionReactionData { reaction_type: f.number(["arg0*.ReactionType"]).to_u8(), reaction_anim: f.thing(["arg0*.ReactionAnim"]), reaction_vfx: f.thing(["arg0*.ReactionVFX"]), reaction_sfx_array_count: f.number(["arg0*.ReactionSFXArray#num"]).to_i32(), localized_sound_waves_count: f.number(["arg0*.LocalizedSoundWaves#num"]).to_i32(), required_seconds_since_previous_reaction_in_order_to_be_played: f.f32(["arg0*.RequiredSecondsSincePreviousReactionInOrderToBePlayed"]), chance_to_occur: f.f32(["arg0*.ChanceToOccur"]) }
+            let n2_6 = FStringAssetReference {}
+            let n2_11 = FLocalizedSoundWaveAnimTexturePairArrays {}
+            let n33_13 = FSoundWaveAnimTexturePairs {}
+            let n34_15 = Wchar_t {}
+            let n31_8 = Wchar_t {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n36_19 = AShooterGameState {}
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let given = a_primal_buff_companion_can_play_companion_reaction_implementation(this, arg1, arg1_obj, n2_6, n2_11, n33_13, n34_15, n31_8, world, n36_19, engine, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff_Companion::AddCompanionReaction" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FCompanionReactionData { explorer_note_index_to_unlock: f.number(["arg0*.ExplorerNoteIndexToUnlock"]).to_i32(), reaction_sfx_array_count: f.number(["arg0*.ReactionSFXArray#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_count: f.number(["arg0*.FallbackSharedAnimTexture.AssetLongPathname#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_data: f.thing(["arg0*.FallbackSharedAnimTexture.AssetLongPathname#data"]), localized_sound_waves_count: f.number(["arg0*.LocalizedSoundWaves#num"]).to_i32() }
+            a_primal_buff_companion_add_companion_reaction(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::AddCompanionReaction_Internal" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FCompanionReactionData { explorer_note_index_to_unlock: f.number(["arg0*.ExplorerNoteIndexToUnlock"]).to_i32(), reaction_sfx_array_count: f.number(["arg0*.ReactionSFXArray#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_count: f.number(["arg0*.FallbackSharedAnimTexture.AssetLongPathname#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_data: f.thing(["arg0*.FallbackSharedAnimTexture.AssetLongPathname#data"]), localized_sound_waves_count: f.number(["arg0*.LocalizedSoundWaves#num"]).to_i32() }
+            a_primal_buff_companion_add_companion_reaction_internal(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::Client_AddCompanionReaction_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = f.thing(["arg2"])
+            let arg1_obj = FCompanionReactionData { explorer_note_index_to_unlock: f.number(["arg0.ExplorerNoteIndexToUnlock"]).to_i32(), reaction_sfx_array_count: f.number(["arg0.ReactionSFXArray#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_count: f.number(["arg0.FallbackSharedAnimTexture.AssetLongPathname#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_data: f.thing(["arg0.FallbackSharedAnimTexture.AssetLongPathname#data"]), localized_sound_waves_count: f.number(["arg0.LocalizedSoundWaves#num"]).to_i32(), localized_sound_waves_data: f.thing(["arg0.LocalizedSoundWaves#data"]), reaction_sfx_array_data: f.thing(["arg0.ReactionSFXArray#data"]) }
+            a_primal_buff_companion_client_add_companion_reaction_implementation(this, arg1, arg2, arg3, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::PlayCompanionReaction" => {
+            let this = APrimalBuff_Companion { reaction_stack_count: f.number(["this.ReactionStack#num"]).to_i32(), reaction_stack_room: f.number(["this.ReactionStack#max"]).to_i32(), companion_state_current: f.number(["this.CompanionState_Current"]).to_u8(), forced_monologue_cheat: f.bool(["this.ForcedMonologueCheat"]), role: f.number(["this.Role"]).to_u8(), b_replicates: f.bool(["this.bReplicates"]), b_is_awaiting_loaded_texture: f.bool(["this.bIsAwaitingLoadedTexture"]), b_has_finished_loading_texture: f.bool(["this.bHasFinishedLoadingTexture"]), b_is_awaiting_loaded_sound_cue: f.bool(["this.bIsAwaitingLoadedSoundCue"]), b_is_awaiting_loaded_sound_wave: f.bool(["this.bIsAwaitingLoadedSoundWave"]), b_is_awaiting_fallback_subtitle_audio: f.bool(["this.bIsAwaitingFallbackSubtitleAudio"]), b_going_to_try_to_split_sound_cue_for_localization: f.bool(["this.bGoingToTryToSplitSoundCueForLocalization"]), b_has_played_default_reaction_anim_texture: f.bool(["this.bHasPlayedDefaultReactionAnimTexture"]), b_is_playing_fallback_reaction_anim_texture: f.bool(["this.bIsPlayingFallbackReactionAnimTexture"]), b_force_companion_hidden: f.bool(["this.bForceCompanionHidden"]), current_sound_wave_string_asset_reference_asset_long_pathname_data: f.thing(["this.CurrentSoundWaveStringAssetReference.AssetLongPathname#data"]), current_sound_wave_string_asset_reference_asset_long_pathname_room: f.number(["this.CurrentSoundWaveStringAssetReference.AssetLongPathname#max"]).to_i32(), current_sound_wave_string_asset_reference_asset_long_pathname_count: f.number(["this.CurrentSoundWaveStringAssetReference.AssetLongPathname#num"]).to_i32(), current_sound_cue_string_asset_reference_asset_long_pathname_data: f.thing(["this.CurrentSoundCueStringAssetReference.AssetLongPathname#data"]), current_sound_cue_string_asset_reference_asset_long_pathname_room: f.number(["this.CurrentSoundCueStringAssetReference.AssetLongPathname#max"]).to_i32(), current_sound_cue_string_asset_reference_asset_long_pathname_count: f.number(["this.CurrentSoundCueStringAssetReference.AssetLongPathname#num"]).to_i32(), current_anim_texture_string_asset_reference_asset_long_pathname_data: f.thing(["this.CurrentAnimTextureStringAssetReference.AssetLongPathname#data"]), current_anim_texture_string_asset_reference_asset_long_pathname_room: f.number(["this.CurrentAnimTextureStringAssetReference.AssetLongPathname#max"]).to_i32(), current_anim_texture_string_asset_reference_asset_long_pathname_count: f.number(["this.CurrentAnimTextureStringAssetReference.AssetLongPathname#num"]).to_i32(), localized_audio_tracks_two_letter_iso_language_name_data: f.number(["this.LocalizedAudioTracks.TwoLetterISOLanguageName#data"]), localized_audio_tracks_two_letter_iso_language_name_count: f.number(["this.LocalizedAudioTracks.TwoLetterISOLanguageName#num"]).to_i32(), localized_audio_tracks_two_letter_iso_language_name_room: f.number(["this.LocalizedAudioTracks.TwoLetterISOLanguageName#max"]).to_i32(), localized_audio_tracks_sound_wave_anim_texture_pairs_data: f.number(["this.LocalizedAudioTracks.SoundWaveAnimTexturePairs#data"]), localized_audio_tracks_sound_wave_anim_texture_pairs_count: f.number(["this.LocalizedAudioTracks.SoundWaveAnimTexturePairs#num"]).to_i32(), localized_audio_tracks_sound_wave_anim_texture_pairs_room: f.number(["this.LocalizedAudioTracks.SoundWaveAnimTexturePairs#max"]).to_i32(), is_using_localized_audio_track: f.bool(["this.IsUsingLocalizedAudioTrack"]), current_companion_reaction_vfx: f.thing(["this.CurrentCompanionReactionVFX"]), current_companion_reaction_sfx: f.thing(["this.CurrentCompanionReactionSFX"]), streamed_assets_count: f.number(["this.StreamedAssets#num"]).to_i32(), streamed_assets_room: f.number(["this.StreamedAssets#max"]).to_i32(), streamed_assets_data: f.number(["this.StreamedAssets#data"]), async_loaded_sound_cue: f.number(["this.AsyncLoadedSoundCue"]), async_loaded_sound_wave: f.number(["this.AsyncLoadedSoundWave"]), async_loaded_dialogue_anim_texture: f.number(["this.AsyncLoadedDialogueAnimTexture"]), current_reaction_sfx_index: f.number(["this.CurrentReactionSFXIndex"]).to_i32(), mesh_dynamic_materials_count: f.number(["this.MeshDynamicMaterials#num"]).to_i32(), mesh_dynamic_materials_room: f.number(["this.MeshDynamicMaterials#max"]).to_i32(), mesh_dynamic_materials_data: f.number(["this.MeshDynamicMaterials#data"]), reaction_stack_data: f.number(["this.ReactionStack#data"]), dialogue_icon_override_stack_count: f.number(["this.DialogueIconOverrideStack#num"]).to_i32(), dialogue_icon_override_stack_room: f.number(["this.DialogueIconOverrideStack#max"]).to_i32(), dialogue_icon_override_stack_data: f.number(["this.DialogueIconOverrideStack#data"]), current_id_stack_count: f.number(["this.CurrentIDStack#num"]).to_i32(), current_id_stack_room: f.number(["this.CurrentIDStack#max"]).to_i32(), current_id_stack_data: f.number(["this.CurrentIDStack#data"]), companion_state_previous: f.number(["this.CompanionState_Previous"]).to_u8(), last_played_reaction_network_time: f.f64(["this.LastPlayedReactionNetworkTime"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), companion_mesh_comp_object: f.thing(["this.CompanionMeshComp.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FCompanionReactionData { reaction_anim: f.thing(["arg0*.ReactionAnim"]), reaction_vfx: f.thing(["arg0*.ReactionVFX"]), reaction_sfx_array_count: f.number(["arg0*.ReactionSFXArray#num"]).to_i32(), localized_sound_waves_count: f.number(["arg0*.LocalizedSoundWaves#num"]).to_i32() }
+            let n2_3 = FStringAssetReference {}
+            let n2_8 = FLocalizedSoundWaveAnimTexturePairArrays {}
+            let n16_10 = FSoundWaveAnimTexturePairs {}
+            let n17_12 = Wchar_t {}
+            let n13_5 = Wchar_t {}
+            let e_26_34 = FStringAssetReference {}
+            let e_26_39 = FLocalizedSoundWaveAnimTexturePairArrays {}
+            let n29_41 = FSoundWaveAnimTexturePairs {}
+            let n30_43 = Wchar_t {}
+            let n27_36 = Wchar_t {}
+            let n36_163 = USkeletalMesh {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let n19_209 = AShooterGameState {}
+            let n1_54 = USkeletalMeshComponent {}
+            let n1_56 = UParticleSystemComponent {}
+            let arr_1175_u64: Vec<u64> = []
+            let arr_1175_i32: Vec<i32> = []
+            let arr_1175_u32: Vec<u32> = []
+            let arr_9304_u32: Vec<u32> = []
+            let arr_8155_u32: Vec<u32> = []
+            a_primal_buff_companion_play_companion_reaction(this, arg1, arg1_obj, n2_3, n2_8, n16_10, n17_12, n13_5, e_26_34, e_26_39, n29_41, n30_43, n27_36, n36_163, world, n19_209, n1_54, n1_56, arr_1175_u64, arr_1175_i32, arr_1175_u32, arr_9304_u32, arr_8155_u32, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::StopCompanionReaction" => {
+            let this = APrimalBuff_Companion { b_going_to_try_to_split_sound_cue_for_localization: f.bool(["this.bGoingToTryToSplitSoundCueForLocalization"]), reaction_stack_count: f.number(["this.ReactionStack#num"]).to_i32(), b_has_played_default_reaction_anim_texture: f.bool(["this.bHasPlayedDefaultReactionAnimTexture"]), b_is_playing_fallback_reaction_anim_texture: f.bool(["this.bIsPlayingFallbackReactionAnimTexture"]), b_force_companion_hidden: f.bool(["this.bForceCompanionHidden"]), current_sound_wave_string_asset_reference_asset_long_pathname_data: f.thing(["this.CurrentSoundWaveStringAssetReference.AssetLongPathname#data"]), current_sound_wave_string_asset_reference_asset_long_pathname_room: f.number(["this.CurrentSoundWaveStringAssetReference.AssetLongPathname#max"]).to_i32(), current_sound_wave_string_asset_reference_asset_long_pathname_count: f.number(["this.CurrentSoundWaveStringAssetReference.AssetLongPathname#num"]).to_i32(), current_sound_cue_string_asset_reference_asset_long_pathname_data: f.thing(["this.CurrentSoundCueStringAssetReference.AssetLongPathname#data"]), current_sound_cue_string_asset_reference_asset_long_pathname_room: f.number(["this.CurrentSoundCueStringAssetReference.AssetLongPathname#max"]).to_i32(), current_sound_cue_string_asset_reference_asset_long_pathname_count: f.number(["this.CurrentSoundCueStringAssetReference.AssetLongPathname#num"]).to_i32(), current_anim_texture_string_asset_reference_asset_long_pathname_data: f.thing(["this.CurrentAnimTextureStringAssetReference.AssetLongPathname#data"]), current_anim_texture_string_asset_reference_asset_long_pathname_room: f.number(["this.CurrentAnimTextureStringAssetReference.AssetLongPathname#max"]).to_i32(), current_anim_texture_string_asset_reference_asset_long_pathname_count: f.number(["this.CurrentAnimTextureStringAssetReference.AssetLongPathname#num"]).to_i32(), current_companion_reaction_vfx: f.number(["this.CurrentCompanionReactionVFX"]), current_companion_reaction_sfx: f.number(["this.CurrentCompanionReactionSFX"]), streamed_assets_count: f.number(["this.StreamedAssets#num"]).to_i32(), streamed_assets_room: f.number(["this.StreamedAssets#max"]).to_i32(), streamed_assets_data: f.number(["this.StreamedAssets#data"]), async_loaded_sound_cue: f.number(["this.AsyncLoadedSoundCue"]), async_loaded_sound_wave: f.number(["this.AsyncLoadedSoundWave"]), async_loaded_dialogue_anim_texture: f.number(["this.AsyncLoadedDialogueAnimTexture"]), current_reaction_sfx_index: f.number(["this.CurrentReactionSFXIndex"]).to_i32(), mesh_dynamic_materials_count: f.number(["this.MeshDynamicMaterials#num"]).to_i32(), mesh_dynamic_materials_room: f.number(["this.MeshDynamicMaterials#max"]).to_i32(), mesh_dynamic_materials_data: f.number(["this.MeshDynamicMaterials#data"]), reaction_stack_room: f.number(["this.ReactionStack#max"]).to_i32(), reaction_stack_data: f.number(["this.ReactionStack#data"]), dialogue_icon_override_stack_count: f.number(["this.DialogueIconOverrideStack#num"]).to_i32(), dialogue_icon_override_stack_room: f.number(["this.DialogueIconOverrideStack#max"]).to_i32(), dialogue_icon_override_stack_data: f.number(["this.DialogueIconOverrideStack#data"]), current_id_stack_count: f.number(["this.CurrentIDStack#num"]).to_i32(), current_id_stack_room: f.number(["this.CurrentIDStack#max"]).to_i32(), current_id_stack_data: f.number(["this.CurrentIDStack#data"]), companion_state_previous: f.number(["this.CompanionState_Previous"]).to_u8(), companion_state_current: f.number(["this.CompanionState_Current"]).to_u8(), forced_monologue_cheat: f.bool(["this.ForcedMonologueCheat"]), role: f.number(["this.Role"]).to_u8(), b_replicates: f.bool(["this.bReplicates"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), companion_mesh_comp_object: f.thing(["this.CompanionMeshComp.Object"]) }
+            let n23_141 = USkeletalMesh {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let n1_27 = USkeletalMeshComponent {}
+            let n1_29 = UParticleSystemComponent {}
+            let n1_65 = UAudioComponent {}
+            let engine = UEngine { audio_device: f.thing(["engine.AudioDevice"]) }
+            let n31_85 = FAudioDevice {}
+            let arr_998_u32: Vec<u32> = []
+            let arr_7933_u32: Vec<u32> = []
+            let arr_6721_u32: Vec<u32> = []
+            let arr_998_u64: Vec<u64> = []
+            let arr_3521_i32: Vec<i32> = []
+            let arr_998_i32: Vec<i32> = []
+            a_primal_buff_companion_stop_companion_reaction(mut this, n23_141, world, n1_27, n1_29, n1_65, engine, n31_85, arr_998_u32, arr_7933_u32, arr_6721_u32, arr_998_u64, arr_3521_i32, arr_998_i32, mut f.heard)
+            f.put(["this.CurrentCompanionReactionVFX"], f.heard.thing(this.current_companion_reaction_vfx))
+            f.put(["this.CurrentCompanionReactionSFX"], f.heard.thing(this.current_companion_reaction_sfx))
+            f.put(["this.CompanionState_Current"], "${this.companion_state_current}")
+            f.put(["this.CompanionState_Previous"], "${this.companion_state_previous}")
+            f.put(["this.ReactionStack#data"], f.heard.thing(this.reaction_stack_data))
+            f.put(["this.ReactionStack#num"], "${this.reaction_stack_count}")
+            f.put(["this.ReactionStack#max"], "${this.reaction_stack_room}")
+            f.put(["this.DialogueIconOverrideStack#data"], f.heard.thing(this.dialogue_icon_override_stack_data))
+            f.put(["this.DialogueIconOverrideStack#num"], "${this.dialogue_icon_override_stack_count}")
+            f.put(["this.DialogueIconOverrideStack#max"], "${this.dialogue_icon_override_stack_room}")
+            f.put(["this.CurrentIDStack#data"], f.heard.thing(this.current_id_stack_data))
+            f.put(["this.CurrentIDStack#num"], "${this.current_id_stack_count}")
+            f.put(["this.CurrentIDStack#max"], "${this.current_id_stack_room}")
+            f.put(["this.AsyncLoadedDialogueAnimTexture"], f.heard.thing(this.async_loaded_dialogue_anim_texture))
+            f.put(["this.AsyncLoadedSoundCue"], f.heard.thing(this.async_loaded_sound_cue))
+            f.put(["this.AsyncLoadedSoundWave"], f.heard.thing(this.async_loaded_sound_wave))
+            f.put(["this.bIsAwaitingLoadedTexture"], if this.b_is_awaiting_loaded_texture { "T" } else { "F" })
+            f.put(["this.bHasFinishedLoadingTexture"], if this.b_has_finished_loading_texture { "T" } else { "F" })
+            f.put(["this.bIsAwaitingLoadedSoundCue"], if this.b_is_awaiting_loaded_sound_cue { "T" } else { "F" })
+            f.put(["this.bHasFinishedLoadingSoundWave"], if this.b_has_finished_loading_sound_wave { "T" } else { "F" })
+            f.put(["this.bIsAwaitingLoadedSoundWave"], if this.b_is_awaiting_loaded_sound_wave { "T" } else { "F" })
+            f.put(["this.bIsAwaitingFallbackSubtitleAudio"], if this.b_is_awaiting_fallback_subtitle_audio { "T" } else { "F" })
+            f.put(["this.bHasFinishedLoadingSoundCue"], if this.b_has_finished_loading_sound_cue { "T" } else { "F" })
+            f.put(["this.bProbablyPlayingReaction"], if this.b_probably_playing_reaction { "T" } else { "F" })
+            f.put(["this.bHasSomePaddingBeforePlayingReaction"], if this.b_has_some_padding_before_playing_reaction { "T" } else { "F" })
+            f.put(["this.bHasPlayedDefaultReactionAnimTexture"], if this.b_has_played_default_reaction_anim_texture { "T" } else { "F" })
+            f.put(["this.bIsPlayingFallbackReactionAnimTexture"], if this.b_is_playing_fallback_reaction_anim_texture { "T" } else { "F" })
+            f.put(["this.CurrentReactionSFXIndex"], "${this.current_reaction_sfx_index}")
+            f.put(["this.CurrentSoundWaveStringAssetReference.AssetLongPathname#data"], f.heard.thing(this.current_sound_wave_string_asset_reference_asset_long_pathname_data))
+            f.put(["this.CurrentSoundWaveStringAssetReference.AssetLongPathname#num"], "${this.current_sound_wave_string_asset_reference_asset_long_pathname_count}")
+            f.put(["this.CurrentSoundWaveStringAssetReference.AssetLongPathname#max"], "${this.current_sound_wave_string_asset_reference_asset_long_pathname_room}")
+            f.put(["this.CurrentSoundCueStringAssetReference.AssetLongPathname#data"], f.heard.thing(this.current_sound_cue_string_asset_reference_asset_long_pathname_data))
+            f.put(["this.CurrentSoundCueStringAssetReference.AssetLongPathname#num"], "${this.current_sound_cue_string_asset_reference_asset_long_pathname_count}")
+            f.put(["this.CurrentSoundCueStringAssetReference.AssetLongPathname#max"], "${this.current_sound_cue_string_asset_reference_asset_long_pathname_room}")
+            f.put(["this.CurrentAnimTextureStringAssetReference.AssetLongPathname#data"], f.heard.thing(this.current_anim_texture_string_asset_reference_asset_long_pathname_data))
+            f.put(["this.CurrentAnimTextureStringAssetReference.AssetLongPathname#num"], "${this.current_anim_texture_string_asset_reference_asset_long_pathname_count}")
+            f.put(["this.CurrentAnimTextureStringAssetReference.AssetLongPathname#max"], "${this.current_anim_texture_string_asset_reference_asset_long_pathname_room}")
+            f.put(["this.MeshDynamicMaterials#data"], f.heard.thing(this.mesh_dynamic_materials_data))
+            f.put(["this.MeshDynamicMaterials#num"], "${this.mesh_dynamic_materials_count}")
+            f.put(["this.MeshDynamicMaterials#max"], "${this.mesh_dynamic_materials_room}")
+            f.put(["this.LocalizedAudioTracks.TwoLetterISOLanguageName#data"], f.heard.thing(this.localized_audio_tracks_two_letter_iso_language_name_data))
+            f.put(["this.LocalizedAudioTracks.TwoLetterISOLanguageName#num"], "${this.localized_audio_tracks_two_letter_iso_language_name_count}")
+            f.put(["this.LocalizedAudioTracks.TwoLetterISOLanguageName#max"], "${this.localized_audio_tracks_two_letter_iso_language_name_room}")
+            f.put(["this.LocalizedAudioTracks.SoundWaveAnimTexturePairs#data"], f.heard.thing(this.localized_audio_tracks_sound_wave_anim_texture_pairs_data))
+            f.put(["this.LocalizedAudioTracks.SoundWaveAnimTexturePairs#num"], "${this.localized_audio_tracks_sound_wave_anim_texture_pairs_count}")
+            f.put(["this.LocalizedAudioTracks.SoundWaveAnimTexturePairs#max"], "${this.localized_audio_tracks_sound_wave_anim_texture_pairs_room}")
+            f.put(["this.IsUsingLocalizedAudioTrack"], if this.is_using_localized_audio_track { "T" } else { "F" })
+            f.put(["this.StreamedAssets#data"], f.heard.thing(this.streamed_assets_data))
+            f.put(["this.StreamedAssets#num"], "${this.streamed_assets_count}")
+            f.put(["this.StreamedAssets#max"], "${this.streamed_assets_room}")
+            f.give("-")
+        }
+        "APrimalBuff_Companion::OnCompanionReactionPlayed_Implementation" => {
+            let this = APrimalBuff_Companion { on_reaction_played_delegate_invocation_list_count: f.number(["this.OnReactionPlayed_Delegate.InvocationList#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg1_obj = FCompanionReactionData { reaction_sfx_array_count: f.number(["arg0*.ReactionSFXArray#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_count: f.number(["arg0*.FallbackSharedAnimTexture.AssetLongPathname#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_data: f.thing(["arg0*.FallbackSharedAnimTexture.AssetLongPathname#data"]), localized_sound_waves_count: f.number(["arg0*.LocalizedSoundWaves#num"]).to_i32() }
+            a_primal_buff_companion_on_companion_reaction_played_implementation(this, arg1, arg2, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::OnCompanionReactionStopped_Implementation" => {
+            let this = APrimalBuff_Companion { on_reaction_stopped_delegate_invocation_list_count: f.number(["this.OnReactionStopped_Delegate.InvocationList#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg1_obj = FCompanionReactionData { reaction_sfx_array_count: f.number(["arg0*.ReactionSFXArray#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_count: f.number(["arg0*.FallbackSharedAnimTexture.AssetLongPathname#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_data: f.thing(["arg0*.FallbackSharedAnimTexture.AssetLongPathname#data"]), localized_sound_waves_count: f.number(["arg0*.LocalizedSoundWaves#num"]).to_i32(), explorer_note_index_to_unlock: f.number(["arg0*.ExplorerNoteIndexToUnlock"]).to_i32() }
+            a_primal_buff_companion_on_companion_reaction_stopped_implementation(this, arg1, arg2, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::IsPlayingCompanionReaction" => {
+            let this = APrimalBuff_Companion { reaction_stack_count: f.number(["this.ReactionStack#num"]).to_i32(), current_companion_reaction_vfx: f.thing(["this.CurrentCompanionReactionVFX"]), b_is_awaiting_loaded_sound_cue: f.bool(["this.bIsAwaitingLoadedSoundCue"]), b_is_awaiting_loaded_sound_wave: f.bool(["this.bIsAwaitingLoadedSoundWave"]), b_is_awaiting_loaded_texture: f.bool(["this.bIsAwaitingLoadedTexture"]), b_has_finished_loading_sound_cue: f.bool(["this.bHasFinishedLoadingSoundCue"]), b_has_finished_loading_sound_wave: f.bool(["this.bHasFinishedLoadingSoundWave"]), current_companion_reaction_sfx: f.thing(["this.CurrentCompanionReactionSFX"]), reaction_stack_data: f.thing(["this.ReactionStack#data"]), companion_mesh_comp_object: f.thing(["this.CompanionMeshComp.Object"]) }
+            let e_13_5 = FStringAssetReference {}
+            let e_13_10 = FLocalizedSoundWaveAnimTexturePairArrays {}
+            let n17_12 = FSoundWaveAnimTexturePairs {}
+            let n18_14 = Wchar_t {}
+            let n14_7 = Wchar_t {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_24 = UParticleSystemComponent {}
+            let e_13_3 = UParticleSystem {}
+            let n1_68 = UAudioComponent {}
+            let n1_22 = USkeletalMeshComponent {}
+            let arr_109_u64: Vec<u64> = []
+            let arr_109_i32: Vec<i32> = []
+            let arr_109_u32: Vec<u32> = []
+            let arr_109_f64: Vec<f64> = []
+            let arr_109_f32: Vec<f32> = []
+            let given = a_primal_buff_companion_is_playing_companion_reaction(this, e_13_5, e_13_10, n17_12, n18_14, n14_7, world, n1_24, e_13_3, n1_68, n1_22, arr_109_u64, arr_109_i32, arr_109_u32, arr_109_f64, arr_109_f32, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff_Companion::OnMyPlayerMissionStarted_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            a_primal_buff_companion_on_my_player_mission_started_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::OnMyPlayerMissionComplete_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            a_primal_buff_companion_on_my_player_mission_complete_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::GetMyPlayerHUD" => {
+            let this = APrimalBuff_Companion {  }
+            let given = a_primal_buff_companion_get_my_player_hud(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalBuff_Companion::GetCurrentCompanionEventData" => {
+            let this = APrimalBuff_Companion { current_event_data_event_title_count: f.number(["this.CurrentEventData.EventTitle#num"]).to_i32(), current_event_data_event_title_data: f.thing(["this.CurrentEventData.EventTitle#data"]), current_event_data_event_segment_array_count: f.number(["this.CurrentEventData.EventSegmentArray#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_buff_companion_get_current_companion_event_data(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff_Companion::GetCurrentCompanionReactionData" => {
+            let this = APrimalBuff_Companion { reaction_stack_count: f.number(["this.ReactionStack#num"]).to_i32(), reaction_stack_data: f.thing(["this.ReactionStack#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arr_119_i32: Vec<i32> = []
+            let arr_119_u64: Vec<u64> = []
+            let given = a_primal_buff_companion_get_current_companion_reaction_data(this, arg1, arr_119_i32, arr_119_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff_Companion::OnFoundPoI_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.thing(["arg0"])
+            a_primal_buff_companion_on_found_po_i_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::OnBeginOverlapCompanionEventTrigger_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.thing(["arg0"])
+            a_primal_buff_companion_on_begin_overlap_companion_event_trigger_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::OnEndOverlapCompanionEventTrigger_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.thing(["arg0"])
+            a_primal_buff_companion_on_end_overlap_companion_event_trigger_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::IsPlayerADS_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            let given = a_primal_buff_companion_is_player_ads_implementation(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff_Companion::TraceForCompanionBlockersFromPlayer_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            let given = a_primal_buff_companion_trace_for_companion_blockers_from_player_implementation(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff_Companion::GetPointCompanionWorldOrbitOrigin" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.number(["arg1"])
+            let given = a_primal_buff_companion_get_point_companion_world_orbit_origin(mut this, arg1, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.give("${given}")
+        }
+        "APrimalBuff_Companion::PlayCompanionMontage" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UAnimMontage { class: f.thing(["arg0*.Class"]) }
+            let given = a_primal_buff_companion_play_companion_montage(this, arg1, arg1_obj, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff_Companion::StopCompanionMontage" => {
+            let this = APrimalBuff_Companion { companion_mesh_comp_object: f.thing(["this.CompanionMeshComp.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = USkeletalMeshComponent {}
+            a_primal_buff_companion_stop_companion_montage(this, arg1, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::OnSpawnHexagons_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            a_primal_buff_companion_on_spawn_hexagons_implementation(this, f.heard)
+            f.give("-")
+        }
+        "APrimalShip::BP_HandleShipPitch_Implementation" => {
+            let this = APrimalShip {  }
+            a_primal_ship_bp_handle_ship_pitch_implementation(this, f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::GetCompanionWorldLocation_Implementation" => {
+            let this = APrimalBuff_Companion { root_component: f.thing(["this.RootComponent"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = USceneComponent {}
+            let given = a_primal_buff_companion_get_companion_world_location_implementation(this, arg1, n1_0, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalDinoCharacter::GetActorCenterTraceLocation" => {
+            let this = APrimalDinoCharacter { root_component: f.thing(["this.RootComponent"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = USceneComponent {}
+            let given = a_primal_dino_character_get_actor_center_trace_location(this, arg1, n1_0, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalDinoCharacter::GetPlayerSpawnLocation_Implementation" => {
+            let this = APrimalDinoCharacter { root_component: f.thing(["this.RootComponent"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = USceneComponent {}
+            let given = a_primal_dino_character_get_player_spawn_location_implementation(this, arg1, n1_0, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff_Companion::SetCompaionHiddenSetting_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            a_primal_buff_companion_set_compaion_hidden_setting_implementation(this, engine, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::AllowVRTeleport" => {
+            let this = APrimalBuff_Companion {  }
+            a_primal_buff_companion_allow_vr_teleport(mut this, mut f.heard)
+            f.put(["this.DebugBypassVRTeleportRestrictions"], if this.debug_bypass_vr_teleport_restrictions { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalBuff_Companion::GetInterpolatedLocation" => {
+            let this = APrimalBuff_Companion { companion_mesh_comp_object: f.thing(["this.CompanionMeshComp.Object"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = USkeletalMeshComponent {}
+            let given = a_primal_buff_companion_get_interpolated_location(this, arg1, n1_0, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff_Companion::GetUsablePriority_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            let given = a_primal_buff_companion_get_usable_priority_implementation(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff_Companion::RefreshCompanionColorization_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            a_primal_buff_companion_refresh_companion_colorization_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::CanRemotelyFocusOnRemoteActorForTooltip" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_buff_companion_can_remotely_focus_on_remote_actor_for_tooltip(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff_Companion::DrawFocusedActorToolTip" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.thing(["arg0"])
+            a_primal_buff_companion_draw_focused_actor_tool_tip(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::ForceUnhibernateAtLocation" => {
+            let this = APrimalBuff_Companion { primary_actor_tick_prerequisites_count: f.number(["this.PrimaryActorTick.Prerequisites#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_0 = AShooterGameMode {}
+            let n17_5 = TOctree_FHibernationEntity_FHibernationOctreeSemantics {}
+            let arg1_obj = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let n18_18 = TOctree_FHibernationEntity_FHibernationOctreeSemantics_FNode {}
+            let n18_21 = TOctree_FHibernationEntity_FHibernationOctreeSemantics_FNode {}
+            let n18_24 = TOctree_FHibernationEntity_FHibernationOctreeSemantics_FNode {}
+            let n18_27 = TOctree_FHibernationEntity_FHibernationOctreeSemantics_FNode {}
+            let n18_30 = TOctree_FHibernationEntity_FHibernationOctreeSemantics_FNode {}
+            let n18_33 = TOctree_FHibernationEntity_FHibernationOctreeSemantics_FNode {}
+            let n18_36 = TOctree_FHibernationEntity_FHibernationOctreeSemantics_FNode {}
+            let n18_39 = TOctree_FHibernationEntity_FHibernationOctreeSemantics_FNode {}
+            let n28_52 = FHibernationEntity {}
+            let given = a_primal_buff_companion_force_unhibernate_at_location(this, arg1, world, n14_0, n17_5, arg1_obj, n18_18, n18_21, n18_24, n18_27, n18_30, n18_33, n18_36, n18_39, n28_52, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff_Companion::ForceHibernateAtLocation" => {
+            let this = APrimalBuff_Companion {  }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_0 = AShooterGameMode {}
+            let given = a_primal_buff_companion_force_hibernate_at_location(this, world, n14_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff_Companion::GetAllExplorerNotesInWorld" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.number(["arg1"])
+            let arg1_obj = UWorld {}
+            let n13_1 = AActor {}
+            let n14_2 = AWorldSettings {}
+            let given = a_primal_buff_companion_get_all_explorer_notes_in_world(mut this, arg1, arg1_obj, n13_1, n14_2, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.InternalIndex"], "${this.internal_index}")
+            f.give("${given}")
+        }
+        "APrimalBuff_Companion::ToggleForceMonologue" => {
+            let this = APrimalBuff_Companion { forced_monologue_cheat: f.bool(["this.ForcedMonologueCheat"]), companion_state_current: f.number(["this.CompanionState_Current"]).to_u8(), role: f.number(["this.Role"]).to_u8(), b_replicates: f.bool(["this.bReplicates"]), companion_state_previous: f.number(["this.CompanionState_Previous"]).to_u8() }
+            a_primal_buff_companion_toggle_force_monologue(mut this, mut f.heard)
+            f.put(["this.CompanionState_Current"], "${this.companion_state_current}")
+            f.put(["this.CompanionState_Previous"], "${this.companion_state_previous}")
+            f.put(["this.ForcedMonologueCheat"], if this.forced_monologue_cheat { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalBuff_Companion::BPServerside_IsPerMapExplorerNoteUnlocked" => {
+            let this = APrimalBuff_Companion {  }
+            a_primal_buff_companion_bp_serverside_is_per_map_explorer_note_unlocked(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::ForEachDynamicMaterial<<lambda_5c2cb7bef8e0f41f6036ab520cee3830> >" => {
+            let this = APrimalBuff_Companion {  }
+            a_primal_buff_companion_for_each_dynamic_material_lambda_5c2cb7bef8e0f41f6036ab520cee3830(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalStaticData_MissionCompanionReactionData::StaticClass" => {
+            let this = UPrimalStaticData_MissionCompanionReactionData {  }
+            let given = u_primal_static_data_mission_companion_reaction_data_static_class(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FPrimalPersistentCharacterStatsStruct::IsPerMapExplorerNoteUnlocked" => {
+            let this = FPrimalPersistentCharacterStatsStruct { per_map_explorer_note_unlocks_count: f.number(["this.PerMapExplorerNoteUnlocks#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arr_98_u32: Vec<u32> = []
+            let given = f_primal_persistent_character_stats_struct_is_per_map_explorer_note_unlocked(this, arg1, arr_98_u32, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff_Grappled::APrimalBuff_Grappled" => {
+            let this = APrimalBuff_Grappled { primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), b_wants_performance_throttled_tick: f.bool(["this.bWantsPerformanceThrottledTick"]), b_force_infinite_draw_distance: f.bool(["this.bForceInfiniteDrawDistance"]), b_use_bp_check_for_errors: f.bool(["this.bUseBPCheckForErrors"]), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), b_use_bp_override_targeting_location: f.bool(["this.bUseBPOverrideTargetingLocation"]), b_use_bp_get_hud_draw_location_offset: f.bool(["this.bUseBPGetHUDDrawLocationOffset"]), b_prevent_npc_spawn_floor: f.bool(["this.bPreventNPCSpawnFloor"]), b_net_critical: f.bool(["this.bNetCritical"]), b_use_bp_custom_is_relevant_for_client: f.bool(["this.bUseBPCustomIsRelevantForClient"]), b_use_stasis_grid: f.bool(["this.bUseStasisGrid"]), b_prevent_cliff_platforms: f.bool(["this.bPreventCliffPlatforms"]), b_hidden: f.bool(["this.bHidden"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_suppress_destroyed_event: f.bool(["this.bSuppressDestroyedEvent"]), b_use_only_point_for_level_bounds: f.bool(["this.bUseOnlyPointForLevelBounds"]), b_tear_off: f.bool(["this.bTearOff"]), b_exchanged_roles: f.bool(["this.bExchangedRoles"]), b_stasised: f.bool(["this.bStasised"]), b_pending_unstasis: f.bool(["this.bPendingUnstasis"]), b_pending_net_update: f.bool(["this.bPendingNetUpdate"]), b_net_use_owner_relevancy: f.bool(["this.bNetUseOwnerRelevancy"]), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_do_not_cook: f.bool(["this.bDoNotCook"]), b_hibernate_change: f.bool(["this.bHibernateChange"]), b_auto_stasis: f.bool(["this.bAutoStasis"]), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]), b_enable_multi_use: f.bool(["this.bEnableMultiUse"]), b_use_bp_get_multi_use_center_text: f.bool(["this.bUseBPGetMultiUseCenterText"]), b_multi_use_center_hud: f.bool(["this.bMultiUseCenterHUD"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), b_network_spatialization_force_relevancy_check: f.bool(["this.bNetworkSpatializationForceRelevancyCheck"]), b_running_user_construction_script: f.bool(["this.bRunningUserConstructionScript"]), b_has_finished_spawning: f.bool(["this.bHasFinishedSpawning"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), b_only_damage_components: f.bool(["this.bOnlyDamageComponents"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), b_collide_when_placing: f.bool(["this.bCollideWhenPlacing"]), b_force_replicate_dormant_children_without_spatial_relevancy: f.bool(["this.bForceReplicateDormantChildrenWithoutSpatialRelevancy"]), b_bp_pre_initialize_components: f.bool(["this.bBPPreInitializeComponents"]), b_bp_post_initialize_components: f.bool(["this.bBPPostInitializeComponents"]), b_force_network_spatialization: f.bool(["this.bForceNetworkSpatialization"]), b_stasis_component_radius_force_distance_check: f.bool(["this.bStasisComponentRadiusForceDistanceCheck"]), b_use_bp_inventory_item_used: f.bool(["this.bUseBPInventoryItemUsed"]), b_use_bp_inventory_item_dropped: f.bool(["this.bUseBPInventoryItemDropped"]), b_bp_inventory_item_used_handles_durability: f.bool(["this.bBPInventoryItemUsedHandlesDurability"]), b_use_bp_force_allows_inventory_use: f.bool(["this.bUseBPForceAllowsInventoryUse"]), b_always_create_physics_state: f.bool(["this.bAlwaysCreatePhysicsState"]), b_replicate_rotation_high_quality: f.bool(["this.bReplicateRotationHighQuality"]), b_replicate_velocity_high_quality: f.bool(["this.bReplicateVelocityHighQuality"]), b_only_replicate_on_net_forced_update: f.bool(["this.bOnlyReplicateOnNetForcedUpdate"]), b_actor_initialized: f.bool(["this.bActorInitialized"]), b_ignores_origin_shifting: f.bool(["this.bIgnoresOriginShifting"]), b_camera_shake_orient_towards_epicenter: f.bool(["this.bCameraShakeOrientTowardsEpicenter"]), b_high_priority_sound: f.bool(["this.bHighPrioritySound"]), b_allow_looping_emitter: f.bool(["this.bAllowLoopingEmitter"]), b_force_no_rotation: f.bool(["this.bForceNoRotation"]), b_tick_sound_in_range_playback: f.bool(["this.bTickSoundInRangePlayback"]), b_is_high_quality_emitter: f.bool(["this.bIsHighQualityEmitter"]), b_post_update_tick_group: f.bool(["this.bPostUpdateTickGroup"]), b_force_on_dedi_server: f.bool(["this.bForceOnDediServer"]), b_currently_active: f.bool(["this.bCurrentlyActive"]), b_prevent_carry_or_passenger: f.bool(["this.bPreventCarryOrPassenger"]), b_follow_target: f.bool(["this.bFollowTarget"]), b_add_character_values: f.bool(["this.bAddCharacterValues"]), b_only_add_character_values_underwater: f.bool(["this.bOnlyAddCharacterValuesUnderwater"]), b_use_instigator_item: f.bool(["this.bUseInstigatorItem"]), b_check_prevent_input: f.bool(["this.bCheckPreventInput"]), b_bp_draw_buff_status_hud: f.bool(["this.bBPDrawBuffStatusHUD"]), b_enable_static_pathing: f.bool(["this.bEnableStaticPathing"]), b_hud_format_timer_as_timecode: f.bool(["this.bHUDFormatTimerAsTimecode"]), b_force_self_tick: f.bool(["this.bForceSelfTick"]), b_force_instigator_tick: f.bool(["this.bForceInstigatorTick"]), b_skip_instigator_tick: f.bool(["this.bSkipInstigatorTick"]), b_allow_turrets_to_target_instigator_if_trace_hits_buff: f.bool(["this.bAllowTurretsToTargetInstigatorIfTraceHitsBuff"]), b_override_inventory_weight_multipliers: f.bool(["this.bOverrideInventoryWeightMultipliers"]), b_deactivate_after_adding_xp: f.bool(["this.bDeactivateAfterAddingXP"]), b_aoe_apply_other_buff_on_players: f.bool(["this.bAOEApplyOtherBuffOnPlayers"]), b_aoe_apply_other_buff_on_dinos: f.bool(["this.bAOEApplyOtherBuffOnDinos"]), b_aoe_apply_other_buff_ignore_same_team: f.bool(["this.bAOEApplyOtherBuffIgnoreSameTeam"]), b_aoe_apply_other_buff_require_same_team: f.bool(["this.bAOEApplyOtherBuffRequireSameTeam"]), b_buff_draw_floating_hud: f.bool(["this.bBuffDrawFloatingHUD"]), b_ao_e_buff_allow_if_already_buffed: f.bool(["this.bAoEBuffAllowIfAlreadyBuffed"]), b_immobilize_target: f.bool(["this.bImmobilizeTarget"]), b_force_player_prone: f.bool(["this.bForcePlayerProne"]), b_bp_add_multi_use_entries: f.bool(["this.bBPAddMultiUseEntries"]), b_is_buff_persistent: f.bool(["this.bIsBuffPersistent"]), b_bp_use_bumped_by_pawn: f.bool(["this.bBPUseBumpedByPawn"]), b_bp_use_bumped_pawn: f.bool(["this.bBPUseBumpedPawn"]), b_allow_buff_when_instigator_dead: f.bool(["this.bAllowBuffWhenInstigatorDead"]), b_notify_damage: f.bool(["this.bNotifyDamage"]), b_allow_buff_stasis: f.bool(["this.bAllowBuffStasis"]), b_apply_stat_modifier_to_dinos: f.bool(["this.bApplyStatModifierToDinos"]), b_prevent_on_wild_dino: f.bool(["this.bPreventOnWildDino"]), b_prevent_on_dino: f.bool(["this.bPreventOnDino"]), b_prevent_on_player: f.bool(["this.bPreventOnPlayer"]), b_prevent_on_big_dino: f.bool(["this.bPreventOnBigDino"]), b_prevent_on_boss_dino: f.bool(["this.bPreventOnBossDino"]), b_prevent_on_robot_dino: f.bool(["this.bPreventOnRobotDino"]), b_is_disease: f.bool(["this.bIsDisease"]), b_use_bp_prevent_adding_other_buff: f.bool(["this.bUseBPPreventAddingOtherBuff"]), b_use_bp_prevent_running: f.bool(["this.bUseBPPreventRunning"]), b_use_bp_prevent_throwing_item: f.bool(["this.bUseBPPreventThrowingItem"]), b_notify_experience_gained: f.bool(["this.bNotifyExperienceGained"]), b_only_tick_when_visible: f.bool(["this.bOnlyTickWhenVisible"]), b_bp_adjust_status_value_modification: f.bool(["this.bBPAdjustStatusValueModification"]), b_use_bp_notify_other_buff_activated: f.bool(["this.bUseBPNotifyOtherBuffActivated"]), b_use_bp_notify_other_buff_deactivated: f.bool(["this.bUseBPNotifyOtherBuffDeactivated"]), b_use_bp_prevent_first_person: f.bool(["this.bUseBPPreventFirstPerson"]), b_force_add_underwater_character_status_values: f.bool(["this.bForceAddUnderwaterCharacterStatusValues"]), b_prevent_instigator_attack: f.bool(["this.bPreventInstigatorAttack"]), b_use_bp_on_instigator_movement_mode_changed_notify: f.bool(["this.bUseBPOnInstigatorMovementModeChangedNotify"]), b_use_bp_prevent_instigator_movement_mode: f.bool(["this.bUseBPPreventInstigatorMovementMode"]), b_use_bp_override_talker_character: f.bool(["this.bUseBPOverrideTalkerCharacter"]), b_use_bp_prevent_instigator_attack: f.bool(["this.bUseBPPreventInstigatorAttack"]), b_use_bp_prevent_on_start_jump: f.bool(["this.bUseBPPreventOnStartJump"]), b_use_bp_handle_on_stop_fire: f.bool(["this.bUseBPHandleOnStopFire"]), b_force_crosshair: f.bool(["this.bForceCrosshair"]), b_use_intercept_instigator_player_emote: f.bool(["this.bUseInterceptInstigatorPlayerEmote"]), b_trigger_bp_stasis: f.bool(["this.bTriggerBPStasis"]), b_trigger_bp_unstasis: f.bool(["this.bTriggerBPUnstasis"]), b_use_bp_on_owner_dealt_damage: f.bool(["this.bUseBP_OnOwnerDealtDamage"]), b_use_get_gravity_z_scale: f.bool(["this.bUseGetGravityZScale"]), b_use_bp_adjust_damage_ex: f.bool(["this.bUseBP_AdjustDamageEx"]), b_use_bp_override_terminal_velocity: f.bool(["this.bUseBP_OverrideTerminalVelocity"]), b_use_buff_override_final_wander_location: f.bool(["this.bUseBuffOverrideFinalWanderLocation"]), b_modify_max_acceleration: f.bool(["this.bModifyMaxAcceleration"]), b_modify_rotation_rate: f.bool(["this.bModifyRotationRate"]), b_modify_friction: f.bool(["this.bModifyFriction"]), b_disable_footsteps_particles: f.bool(["this.bDisableFootstepsParticles"]), b_force_allow_adding_without_controller: f.bool(["this.bForceAllowAddingWithoutController"]), b_force_allow_while_buried: f.bool(["this.bForceAllowWhileBuried"]), b_use_bp_on_owner_teleported: f.bool(["this.bUseBP_OnOwnerTeleported"]), b_use_bp_adjust_radial_damage: f.bool(["this.bUseBPAdjustRadialDamage"]), b_use_forced_buff_aim_override: f.bool(["this.bUseForcedBuffAimOverride"]), b_use_bp_prevent_tek_armor_buffs: f.bool(["this.bUseBPPreventTekArmorBuffs"]), b_reactivate_with_new_damage_causer: f.bool(["this.bReactivateWithNewDamageCauser"]), b_use_bp_dino_name_color_override: f.bool(["this.bUseBPDinoNameColorOverride"]), b_buff_prevents_cryo: f.bool(["this.bBuffPreventsCryo"]), b_use_buff_override_inventory_access_input: f.bool(["this.bUseBuffOverrideInventoryAccessInput"]), b_listen_for_input: f.bool(["this.bListenForInput"]), b_intercept_use_action: f.bool(["this.bInterceptUseAction"]), b_intercept_weapon_toggle: f.bool(["this.bInterceptWeaponToggle"]), b_use_bp_prevent_notify_sound: f.bool(["this.bUseBPPreventNotifySound"]), b_buff_draw_floating_hud_remote_players: f.bool(["this.bBuffDrawFloatingHUDRemotePlayers"]), b_use_consolidated_multi_use_wheel: f.bool(["this.bUseConsolidatedMultiUseWheel"]), b_allow_swimming_stamina_recovery: f.bool(["this.bAllowSwimmingStaminaRecovery"]), b_ignore_temperature_status_thresholds: f.bool(["this.bIgnoreTemperatureStatusThresholds"]), b_debug_grappling_against_surface: f.bool(["this.bDebugGrappling_AgainstSurface"]), b_allow_grapple_logic_on_remote_clients: f.bool(["this.bAllowGrappleLogicOnRemoteClients"]), b_force_idle_grapple_state: f.bool(["this.bForceIdleGrappleState"]), b_has_grapple_buff_initialized: f.bool(["this.bHasGrappleBuffInitialized"]), b_is_owner_against_surface: f.bool(["this.bIsOwnerAgainstSurface"]), b_owner_movement_affected_by_grapple_tethers: f.bool(["this.bOwnerMovementAffectedByGrappleTethers"]), b_last_is_owner_submerged: f.bool(["this.bLastIsOwnerSubmerged"]), b_last_is_owner_swinging: f.bool(["this.bLastIsOwnerSwinging"]), b_has_any_valid_tethers: f.bool(["this.bHasAnyValidTethers"]), b_has_valid_reserved_tethers: f.bool(["this.bHasValidReservedTethers"]), b_broke_any_tethers_this_frame: f.bool(["this.bBrokeAnyTethersThisFrame"]), b_has_any_grappled_chars: f.bool(["this.bHasAnyGrappledChars"]), b_has_any_tethers_attached_to_dynamic_actors: f.bool(["this.bHasAnyTethersAttachedToDynamicActors"]), b_did_override_velocity_this_frame: f.bool(["this.bDidOverrideVelocityThisFrame"]), b_should_reset_owner_vars: f.bool(["this.bShouldResetOwnerVars"]), b_use_bp_get_gravity: f.bool(["this.bUseBPGetGravity"]), b_use_bp_on_owner_mass_teleport_event: f.bool(["this.bUseBPOnOwnerMassTeleportEvent"]), class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]), name: f.number(["this.Name"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FPostConstructInitializeProperties { component_overrides_overrides_array_num: f.number(["arg0*.ComponentOverrides.Overrides.ArrayNum"]).to_i32(), component_overrides_overrides_allocator_instance_secondary_data_data: f.thing(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.SecondaryData.Data"]), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_0: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.0"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_1: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.1"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_2: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.2"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_3: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.3"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_4: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.4"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_5: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.5"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_6: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.6"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_7: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.7"]).to_u8() }
+            let n2_112 = FPostConstructInitializeProperties_FOverrides_FOverride {}
+            let n1_128 = UObject {}
+            let n27_133 = UClass {}
+            let u_audio_component = UClass {}
+            let n21_132 = UObject {}
+            let n31_16 = UClass {}
+            let n1_129 = UClass {}
+            let arr_4_u64: Vec<u64> = []
+            let arr_1199_u64: Vec<u64> = []
+            a_primal_buff_grappled_a_primal_buff_grappled(mut this, arg1, arg1_obj, n2_112, n1_128, n27_133, u_audio_component, n21_132, n31_16, n1_129, arr_4_u64, arr_1199_u64, mut f.heard)
+            f.put(["this.PrimaryActorTick.TickGroup"], "${this.primary_actor_tick_tick_group}")
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.TickVisitedGFrameCounter"], "${this.primary_actor_tick_tick_visited_g_frame_counter}")
+            f.put(["this.PrimaryActorTick.TickQueuedGFrameCounter"], "${this.primary_actor_tick_tick_queued_g_frame_counter}")
+            f.put(["this.PrimaryActorTick.ActualTickGroup"], "${this.primary_actor_tick_actual_tick_group}")
+            f.put(["this.PrimaryActorTick.CompletionHandle.Reference"], f.heard.thing(this.primary_actor_tick_completion_handle_reference))
+            f.put(["this.PrimaryActorTick.Prerequisites#data"], f.heard.thing(this.primary_actor_tick_prerequisites_data))
+            f.put(["this.PrimaryActorTick.Prerequisites#num"], "${this.primary_actor_tick_prerequisites_count}")
+            f.put(["this.PrimaryActorTick.Prerequisites#max"], "${this.primary_actor_tick_prerequisites_room}")
+            f.put(["this.PrimaryActorTick.EnableParent"], f.heard.thing(this.primary_actor_tick_enable_parent))
+            f.put(["this.PrimaryActorTick.TickTaskLevel"], f.heard.thing(this.primary_actor_tick_tick_task_level))
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.CustomTimeDilation"], f.heard.f32(this.custom_time_dilation))
+            f.put(["this.bAddedPerformanceThrottledTick"], if this.b_added_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.ClientReplicationSendNowThreshold"], f.heard.f32(this.client_replication_send_now_threshold))
+            f.put(["this.bReplicateInstigator"], if this.b_replicate_instigator { "T" } else { "F" })
+            f.put(["this.bReplicateMovement"], if this.b_replicate_movement { "T" } else { "F" })
+            f.put(["this.bNetLoadOnClient"], if this.b_net_load_on_client { "T" } else { "F" })
+            f.put(["this.bBlockInput"], if this.b_block_input { "T" } else { "F" })
+            f.put(["this.bPreventSaving"], if this.b_prevent_saving { "T" } else { "F" })
+            f.put(["this.bUseAttachmentReplication"], if this.b_use_attachment_replication { "T" } else { "F" })
+            f.put(["this.bUseNetworkSpatialization"], if this.b_use_network_spatialization { "T" } else { "F" })
+            f.put(["this.bReplicates"], if this.b_replicates { "T" } else { "F" })
+            f.put(["this.bDeferredBeginPlay"], if this.b_deferred_begin_play { "T" } else { "F" })
+            f.put(["this.bHasReplicatedProperties"], if this.b_has_replicated_properties { "T" } else { "F" })
+            f.put(["this.bActorEnableCollision"], if this.b_actor_enable_collision { "T" } else { "F" })
+            f.put(["this.RemoteRole"], "${this.remote_role}")
+            f.put(["this.TimerStasisStore#data"], f.heard.thing(this.timer_stasis_store_data))
+            f.put(["this.TimerStasisStore#num"], "${this.timer_stasis_store_count}")
+            f.put(["this.TimerStasisStore#max"], "${this.timer_stasis_store_room}")
+            f.put(["this.LastReplicatedMovement"], f.heard.f64(this.last_replicated_movement))
+            f.put(["this.LastFrameForceNetUpdate"], "${this.last_frame_force_net_update}")
+            f.put(["this.ReplicatedMovement.LinearVelocity.X"], f.heard.f32(this.replicated_movement_linear_velocity_x))
+            f.put(["this.ReplicatedMovement.LinearVelocity.Y"], f.heard.f32(this.replicated_movement_linear_velocity_y))
+            f.put(["this.ReplicatedMovement.LinearVelocity.Z"], f.heard.f32(this.replicated_movement_linear_velocity_z))
+            f.put(["this.ReplicatedMovement.AngularVelocity.X"], f.heard.f32(this.replicated_movement_angular_velocity_x))
+            f.put(["this.ReplicatedMovement.AngularVelocity.Y"], f.heard.f32(this.replicated_movement_angular_velocity_y))
+            f.put(["this.ReplicatedMovement.AngularVelocity.Z"], f.heard.f32(this.replicated_movement_angular_velocity_z))
+            f.put(["this.ReplicatedMovement.Location.X"], f.heard.f32(this.replicated_movement_location_x))
+            f.put(["this.ReplicatedMovement.Location.Y"], f.heard.f32(this.replicated_movement_location_y))
+            f.put(["this.ReplicatedMovement.Location.Z"], f.heard.f32(this.replicated_movement_location_z))
+            f.put(["this.ReplicatedMovement.Rotation.Pitch"], f.heard.f32(this.replicated_movement_rotation_pitch))
+            f.put(["this.ReplicatedMovement.Rotation.Yaw"], f.heard.f32(this.replicated_movement_rotation_yaw))
+            f.put(["this.ReplicatedMovement.Rotation.Roll"], f.heard.f32(this.replicated_movement_rotation_roll))
+            f.put(["this.ReplicatedMovement.bSimulatedPhysicSleep"], if this.replicated_movement_b_simulated_physic_sleep { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepPhysics"], if this.replicated_movement_b_rep_physics { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepCompressedRotation"], if this.replicated_movement_b_rep_compressed_rotation { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepCompressedRotationPitch"], if this.replicated_movement_b_rep_compressed_rotation_pitch { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepLinearVelocityHQ"], if this.replicated_movement_b_rep_linear_velocity_hq { "T" } else { "F" })
+            f.put(["this.AttachmentReplication.AttachParent"], f.heard.thing(this.attachment_replication_attach_parent))
+            f.put(["this.AttachmentReplication.LocationOffset.X"], f.heard.f32(this.attachment_replication_location_offset_x))
+            f.put(["this.AttachmentReplication.LocationOffset.Y"], f.heard.f32(this.attachment_replication_location_offset_y))
+            f.put(["this.AttachmentReplication.LocationOffset.Z"], f.heard.f32(this.attachment_replication_location_offset_z))
+            f.put(["this.AttachmentReplication.RelativeScale3D.X"], f.heard.f32(this.attachment_replication_relative_scale3_d_x))
+            f.put(["this.AttachmentReplication.RelativeScale3D.Y"], f.heard.f32(this.attachment_replication_relative_scale3_d_y))
+            f.put(["this.AttachmentReplication.RelativeScale3D.Z"], f.heard.f32(this.attachment_replication_relative_scale3_d_z))
+            f.put(["this.AttachmentReplication.RotationOffset.Pitch"], f.heard.f32(this.attachment_replication_rotation_offset_pitch))
+            f.put(["this.AttachmentReplication.RotationOffset.Yaw"], f.heard.f32(this.attachment_replication_rotation_offset_yaw))
+            f.put(["this.AttachmentReplication.RotationOffset.Roll"], f.heard.f32(this.attachment_replication_rotation_offset_roll))
+            f.put(["this.AttachmentReplication.AttachSocket"], f.heard.name(this.attachment_replication_attach_socket))
+            f.put(["this.AttachmentReplication.AttachComponent"], f.heard.thing(this.attachment_replication_attach_component))
+            f.put(["this.Role"], "${this.role}")
+            f.put(["this.NetDormancy"], "${this.net_dormancy}")
+            f.put(["this.ReplicatedComponents#data"], f.heard.thing(this.replicated_components_data))
+            f.put(["this.ReplicatedComponents#num"], "${this.replicated_components_count}")
+            f.put(["this.ReplicatedComponents#max"], "${this.replicated_components_room}")
+            f.put(["this.LastPostProcessVolumeSound.ObjectIndex"], "${this.last_post_process_volume_sound_object_index}")
+            f.put(["this.LastPostProcessVolumeSound.ObjectSerialNumber"], "${this.last_post_process_volume_sound_object_serial_number}")
+            f.put(["this.NetworkSpatializationChildren#data"], f.heard.thing(this.network_spatialization_children_data))
+            f.put(["this.NetworkSpatializationChildren#num"], "${this.network_spatialization_children_count}")
+            f.put(["this.NetworkSpatializationChildren#max"], "${this.network_spatialization_children_room}")
+            f.put(["this.LastEnterStasisTime"], f.heard.f64(this.last_enter_stasis_time))
+            f.put(["this.LastExitStasisTime"], f.heard.f64(this.last_exit_stasis_time))
+            f.put(["this.CustomTag"], f.heard.name(this.custom_tag))
+            f.put(["this.ReplicationIntervalMultiplier"], f.heard.f32(this.replication_interval_multiplier))
+            f.put(["this.ForceImmediateReplicationFrame"], "${this.force_immediate_replication_frame}")
+            f.put(["this.StasisSetIndex"], "${this.stasis_set_index}")
+            f.put(["this.LastFrameUnStasis"], "${this.last_frame_un_stasis}")
+            f.put(["this.StasisUnRegisteredComponents#data"], f.heard.thing(this.stasis_un_registered_components_data))
+            f.put(["this.StasisUnRegisteredComponents#num"], "${this.stasis_un_registered_components_count}")
+            f.put(["this.StasisUnRegisteredComponents#max"], "${this.stasis_un_registered_components_room}")
+            f.put(["this.InputConsumeOption_DEPRECATED"], "${this.input_consume_option_deprecated}")
+            f.put(["this.NetCullDistanceSquared"], f.heard.f32(this.net_cull_distance_squared))
+            f.put(["this.NetCullDistanceSquaredDormant"], f.heard.f32(this.net_cull_distance_squared_dormant))
+            f.put(["this.NetUpdateFrequency"], f.heard.f32(this.net_update_frequency))
+            f.put(["this.NetPriority"], f.heard.f32(this.net_priority))
+            f.put(["this.NetDriverName"], f.heard.name(this.net_driver_name))
+            f.put(["this.bCanBeDamaged"], if this.b_can_be_damaged { "T" } else { "F" })
+            f.put(["this.bPreventOnDedicatedServer"], if this.b_prevent_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.bNetMulticasting"], if this.b_net_multicasting { "T" } else { "F" })
+            f.put(["this.bNetConnectionDidInitialSort"], if this.b_net_connection_did_initial_sort { "T" } else { "F" })
+            f.put(["this.bDormantNetMulticastForceFullReplication"], if this.b_dormant_net_multicast_force_full_replication { "T" } else { "F" })
+            f.put(["this.bDoOverrideHiddenShadow"], if this.b_do_override_hidden_shadow { "T" } else { "F" })
+            f.put(["this.bOverrideHiddenShadowValue"], if this.b_override_hidden_shadow_value { "T" } else { "F" })
+            f.put(["this.bAllowReceiveTickEventOnDedicatedServer"], if this.b_allow_receive_tick_event_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.bLoadedFromSaveGame"], if this.b_loaded_from_save_game { "T" } else { "F" })
+            f.put(["this.bPreventLevelBoundsRelevant"], if this.b_prevent_level_bounds_relevant { "T" } else { "F" })
+            f.put(["this.bFindCameraComponentWhenViewTarget"], if this.b_find_camera_component_when_view_target { "T" } else { "F" })
+            f.put(["this.bActorSeamlessTraveled"], if this.b_actor_seamless_traveled { "T" } else { "F" })
+            f.put(["this.bReplicateHidden"], if this.b_replicate_hidden { "T" } else { "F" })
+            f.put(["this.Children#data"], f.heard.thing(this.children_data))
+            f.put(["this.Children#num"], "${this.children_count}")
+            f.put(["this.Children#max"], "${this.children_room}")
+            f.put(["this.AnimUpdateRateShiftTag"], "${this.anim_update_rate_shift_tag}")
+            f.put(["this.AnimUpdateRateFrameCount"], "${this.anim_update_rate_frame_count}")
+            f.put(["this.RootComponent"], f.heard.thing(this.root_component))
+            f.put(["this.ControllingMatineeActors#data"], f.heard.thing(this.controlling_matinee_actors_data))
+            f.put(["this.ControllingMatineeActors#num"], "${this.controlling_matinee_actors_count}")
+            f.put(["this.ControllingMatineeActors#max"], "${this.controlling_matinee_actors_room}")
+            f.put(["this.Layers#data"], f.heard.thing(this.layers_data))
+            f.put(["this.Layers#num"], "${this.layers_count}")
+            f.put(["this.Layers#max"], "${this.layers_room}")
+            f.put(["this.ParentComponentActor.ObjectIndex"], "${this.parent_component_actor_object_index}")
+            f.put(["this.ParentComponentActor.ObjectSerialNumber"], "${this.parent_component_actor_object_serial_number}")
+            f.put(["this.LastRenderTime"], f.heard.f64(this.last_render_time))
+            f.put(["this.LastRenderTimeIgnoreShadow"], f.heard.f64(this.last_render_time_ignore_shadow))
+            f.put(["this.Tags#data"], f.heard.thing(this.tags_data))
+            f.put(["this.Tags#num"], "${this.tags_count}")
+            f.put(["this.Tags#max"], "${this.tags_room}")
+            f.put(["this.OnTakeAnyDamage.InvocationList#data"], f.heard.thing(this.on_take_any_damage_invocation_list_data))
+            f.put(["this.OnTakeAnyDamage.InvocationList#num"], "${this.on_take_any_damage_invocation_list_count}")
+            f.put(["this.OnTakeAnyDamage.InvocationList#max"], "${this.on_take_any_damage_invocation_list_room}")
+            f.put(["this.OnTakePointDamage.InvocationList#data"], f.heard.thing(this.on_take_point_damage_invocation_list_data))
+            f.put(["this.OnTakePointDamage.InvocationList#num"], "${this.on_take_point_damage_invocation_list_count}")
+            f.put(["this.OnTakePointDamage.InvocationList#max"], "${this.on_take_point_damage_invocation_list_room}")
+            f.put(["this.OnActorBeginOverlap.InvocationList#data"], f.heard.thing(this.on_actor_begin_overlap_invocation_list_data))
+            f.put(["this.OnActorBeginOverlap.InvocationList#num"], "${this.on_actor_begin_overlap_invocation_list_count}")
+            f.put(["this.OnActorBeginOverlap.InvocationList#max"], "${this.on_actor_begin_overlap_invocation_list_room}")
+            f.put(["this.OnActorEndOverlap.InvocationList#data"], f.heard.thing(this.on_actor_end_overlap_invocation_list_data))
+            f.put(["this.OnActorEndOverlap.InvocationList#num"], "${this.on_actor_end_overlap_invocation_list_count}")
+            f.put(["this.OnActorEndOverlap.InvocationList#max"], "${this.on_actor_end_overlap_invocation_list_room}")
+            f.put(["this.OnBeginCursorOver.InvocationList#data"], f.heard.thing(this.on_begin_cursor_over_invocation_list_data))
+            f.put(["this.OnBeginCursorOver.InvocationList#num"], "${this.on_begin_cursor_over_invocation_list_count}")
+            f.put(["this.OnBeginCursorOver.InvocationList#max"], "${this.on_begin_cursor_over_invocation_list_room}")
+            f.put(["this.OnEndCursorOver.InvocationList#data"], f.heard.thing(this.on_end_cursor_over_invocation_list_data))
+            f.put(["this.OnEndCursorOver.InvocationList#num"], "${this.on_end_cursor_over_invocation_list_count}")
+            f.put(["this.OnEndCursorOver.InvocationList#max"], "${this.on_end_cursor_over_invocation_list_room}")
+            f.put(["this.OnClicked.InvocationList#data"], f.heard.thing(this.on_clicked_invocation_list_data))
+            f.put(["this.OnClicked.InvocationList#num"], "${this.on_clicked_invocation_list_count}")
+            f.put(["this.OnClicked.InvocationList#max"], "${this.on_clicked_invocation_list_room}")
+            f.put(["this.OnReleased.InvocationList#data"], f.heard.thing(this.on_released_invocation_list_data))
+            f.put(["this.OnReleased.InvocationList#num"], "${this.on_released_invocation_list_count}")
+            f.put(["this.OnReleased.InvocationList#max"], "${this.on_released_invocation_list_room}")
+            f.put(["this.OnInputTouchBegin.InvocationList#data"], f.heard.thing(this.on_input_touch_begin_invocation_list_data))
+            f.put(["this.OnInputTouchBegin.InvocationList#num"], "${this.on_input_touch_begin_invocation_list_count}")
+            f.put(["this.OnInputTouchBegin.InvocationList#max"], "${this.on_input_touch_begin_invocation_list_room}")
+            f.put(["this.OnInputTouchEnd.InvocationList#data"], f.heard.thing(this.on_input_touch_end_invocation_list_data))
+            f.put(["this.OnInputTouchEnd.InvocationList#num"], "${this.on_input_touch_end_invocation_list_count}")
+            f.put(["this.OnInputTouchEnd.InvocationList#max"], "${this.on_input_touch_end_invocation_list_room}")
+            f.put(["this.OnInputTouchEnter.InvocationList#data"], f.heard.thing(this.on_input_touch_enter_invocation_list_data))
+            f.put(["this.OnInputTouchEnter.InvocationList#num"], "${this.on_input_touch_enter_invocation_list_count}")
+            f.put(["this.OnInputTouchEnter.InvocationList#max"], "${this.on_input_touch_enter_invocation_list_room}")
+            f.put(["this.OnInputTouchLeave.InvocationList#data"], f.heard.thing(this.on_input_touch_leave_invocation_list_data))
+            f.put(["this.OnInputTouchLeave.InvocationList#num"], "${this.on_input_touch_leave_invocation_list_count}")
+            f.put(["this.OnInputTouchLeave.InvocationList#max"], "${this.on_input_touch_leave_invocation_list_room}")
+            f.put(["this.OnActorHit.InvocationList#data"], f.heard.thing(this.on_actor_hit_invocation_list_data))
+            f.put(["this.OnActorHit.InvocationList#num"], "${this.on_actor_hit_invocation_list_count}")
+            f.put(["this.OnActorHit.InvocationList#max"], "${this.on_actor_hit_invocation_list_room}")
+            f.put(["this.OnTargetingTeamChanged.InvocationList#data"], f.heard.thing(this.on_targeting_team_changed_invocation_list_data))
+            f.put(["this.OnTargetingTeamChanged.InvocationList#num"], "${this.on_targeting_team_changed_invocation_list_count}")
+            f.put(["this.OnTargetingTeamChanged.InvocationList#max"], "${this.on_targeting_team_changed_invocation_list_room}")
+            f.put(["this.UniqueGuidId.A"], "${this.unique_guid_id_a}")
+            f.put(["this.UniqueGuidId.B"], "${this.unique_guid_id_b}")
+            f.put(["this.UniqueGuidId.C"], "${this.unique_guid_id_c}")
+            f.put(["this.UniqueGuidId.D"], "${this.unique_guid_id_d}")
+            f.put(["this.OnDestroyed.InvocationList#data"], f.heard.thing(this.on_destroyed_invocation_list_data))
+            f.put(["this.OnDestroyed.InvocationList#num"], "${this.on_destroyed_invocation_list_count}")
+            f.put(["this.OnDestroyed.InvocationList#max"], "${this.on_destroyed_invocation_list_room}")
+            f.put(["this.OnActorCustomEvent.InvocationList#data"], f.heard.thing(this.on_actor_custom_event_invocation_list_data))
+            f.put(["this.OnActorCustomEvent.InvocationList#num"], "${this.on_actor_custom_event_invocation_list_count}")
+            f.put(["this.OnActorCustomEvent.InvocationList#max"], "${this.on_actor_custom_event_invocation_list_room}")
+            f.put(["this.OnEndPlay.InvocationList#data"], f.heard.thing(this.on_end_play_invocation_list_data))
+            f.put(["this.OnEndPlay.InvocationList#num"], "${this.on_end_play_invocation_list_count}")
+            f.put(["this.OnEndPlay.InvocationList#max"], "${this.on_end_play_invocation_list_room}")
+            f.put(["this.CachedStasisGridIndex"], "${this.cached_stasis_grid_index}")
+            f.put(["this.OnMatineeUpdated.InvocationList#data"], f.heard.thing(this.on_matinee_updated_invocation_list_data))
+            f.put(["this.OnMatineeUpdated.InvocationList#num"], "${this.on_matinee_updated_invocation_list_count}")
+            f.put(["this.OnMatineeUpdated.InvocationList#max"], "${this.on_matinee_updated_invocation_list_room}")
+            f.put(["this.OnMatineeUpdatedRaw.CompactionThreshold"], "${this.on_matinee_updated_raw_compaction_threshold}")
+            f.put(["this.OnMatineeUpdatedRaw.InvocationList#data"], f.heard.thing(this.on_matinee_updated_raw_invocation_list_data))
+            f.put(["this.OnMatineeUpdatedRaw.InvocationList#num"], "${this.on_matinee_updated_raw_invocation_list_count}")
+            f.put(["this.OnMatineeUpdatedRaw.InvocationList#max"], "${this.on_matinee_updated_raw_invocation_list_room}")
+            f.put(["this.OnMatineeUpdatedRaw.InvocationListLockCount"], "${this.on_matinee_updated_raw_invocation_list_lock_count}")
+            f.put(["this.OnSemaphoreTaken.InvocationList#data"], f.heard.thing(this.on_semaphore_taken_invocation_list_data))
+            f.put(["this.OnSemaphoreTaken.InvocationList#num"], "${this.on_semaphore_taken_invocation_list_count}")
+            f.put(["this.OnSemaphoreTaken.InvocationList#max"], "${this.on_semaphore_taken_invocation_list_room}")
+            f.put(["this.OwnedComponents#data"], f.heard.thing(this.owned_components_data))
+            f.put(["this.OwnedComponents#num"], "${this.owned_components_count}")
+            f.put(["this.OwnedComponents#max"], "${this.owned_components_room}")
+            f.put(["this.SerializedComponents#data"], f.heard.thing(this.serialized_components_data))
+            f.put(["this.SerializedComponents#num"], "${this.serialized_components_count}")
+            f.put(["this.SerializedComponents#max"], "${this.serialized_components_room}")
+            f.put(["this.DetachFence.CompletionEvent.Reference"], f.heard.thing(this.detach_fence_completion_event_reference))
+            f.put(["this.LastFrameCalculcatedNetworkRangeMultiplier"], "${this.last_frame_calculcated_network_range_multiplier}")
+            f.put(["this.ParticleSystemComponent.Object"], f.heard.thing(this.particle_system_component_object))
+            f.put(["this.bDestroyOnSystemFinish"], if this.b_destroy_on_system_finish { "T" } else { "F" })
+            f.put(["this.OnParticleSpawn.InvocationList#data"], f.heard.thing(this.on_particle_spawn_invocation_list_data))
+            f.put(["this.OnParticleSpawn.InvocationList#num"], "${this.on_particle_spawn_invocation_list_count}")
+            f.put(["this.OnParticleSpawn.InvocationList#max"], "${this.on_particle_spawn_invocation_list_room}")
+            f.put(["this.OnParticleBurst.InvocationList#data"], f.heard.thing(this.on_particle_burst_invocation_list_data))
+            f.put(["this.OnParticleBurst.InvocationList#num"], "${this.on_particle_burst_invocation_list_count}")
+            f.put(["this.OnParticleBurst.InvocationList#max"], "${this.on_particle_burst_invocation_list_room}")
+            f.put(["this.OnParticleDeath.InvocationList#data"], f.heard.thing(this.on_particle_death_invocation_list_data))
+            f.put(["this.OnParticleDeath.InvocationList#num"], "${this.on_particle_death_invocation_list_count}")
+            f.put(["this.OnParticleDeath.InvocationList#max"], "${this.on_particle_death_invocation_list_room}")
+            f.put(["this.OnParticleCollide.InvocationList#data"], f.heard.thing(this.on_particle_collide_invocation_list_data))
+            f.put(["this.OnParticleCollide.InvocationList#num"], "${this.on_particle_collide_invocation_list_count}")
+            f.put(["this.OnParticleCollide.InvocationList#max"], "${this.on_particle_collide_invocation_list_room}")
+            f.put(["this.RootTransformComp.Object"], f.heard.thing(this.root_transform_comp_object))
+            f.put(["this.SoundToPlay.Object"], f.heard.thing(this.sound_to_play_object))
+            f.put(["this.CameraShake.Class"], f.heard.thing(this.camera_shake_class))
+            f.put(["this.CameraShakeInnerRadius"], f.heard.f32(this.camera_shake_inner_radius))
+            f.put(["this.CameraShakeOuterRadius"], f.heard.f32(this.camera_shake_outer_radius))
+            f.put(["this.CameraShakeFalloff"], f.heard.f32(this.camera_shake_falloff))
+            f.put(["this.CameraShakeScaleMultiplier"], f.heard.f32(this.camera_shake_scale_multiplier))
+            f.put(["this.DecalToSpawn.DecalMaterial"], f.heard.thing(this.decal_to_spawn_decal_material))
+            f.put(["this.DecalToSpawn.DecalSize"], f.heard.f32(this.decal_to_spawn_decal_size))
+            f.put(["this.DecalToSpawn.DecalDepth"], f.heard.f32(this.decal_to_spawn_decal_depth))
+            f.put(["this.DecalToSpawn.DecalImpactNormalOffset"], f.heard.f32(this.decal_to_spawn_decal_impact_normal_offset))
+            f.put(["this.DecalToSpawn.LifeSpan"], f.heard.f32(this.decal_to_spawn_life_span))
+            f.put(["this.DecalToSpawn.RandomAngleRange"], f.heard.f32(this.decal_to_spawn_random_angle_range))
+            f.put(["this.bShallowEmitterSpawnable"], if this.b_shallow_emitter_spawnable { "T" } else { "F" })
+            f.put(["this.bShallowEmitterDontSpawnOutOfView"], if this.b_shallow_emitter_dont_spawn_out_of_view { "T" } else { "F" })
+            f.put(["this.bWasActivated"], if this.b_was_activated { "T" } else { "F" })
+            f.put(["this.bAddedToArray"], if this.b_added_to_array { "T" } else { "F" })
+            f.put(["this.ShallowEmitterDontSpawnOutOfViewCheckRadius"], f.heard.f32(this.shallow_emitter_dont_spawn_out_of_view_check_radius))
+            f.put(["this.ShallowEmitterOverrideSecondsBeforeInactive"], f.heard.f32(this.shallow_emitter_override_seconds_before_inactive))
+            f.put(["this.ActivateSoundFadeInDuration"], f.heard.f32(this.activate_sound_fade_in_duration))
+            f.put(["this.DeactivateSoundFadeOutDuration"], f.heard.f32(this.deactivate_sound_fade_out_duration))
+            f.put(["this.DeactivationLifespan"], f.heard.f32(this.deactivation_lifespan))
+            f.put(["this.InstigatorAttachmentSocket"], f.heard.name(this.instigator_attachment_socket))
+            f.put(["this.InstigatorAttachmentSocket_PlayerOverride"], f.heard.name(this.instigator_attachment_socket_player_override))
+            f.put(["this.bDeactivated"], if this.b_deactivated { "T" } else { "F" })
+            f.put(["this.bUsesInstigator"], if this.b_uses_instigator { "T" } else { "F" })
+            f.put(["this.bDisableIfCharacterUnderwater"], if this.b_disable_if_character_underwater { "T" } else { "F" })
+            f.put(["this.RemoteForcedFleeDuration"], f.heard.f32(this.remote_forced_flee_duration))
+            f.put(["this.Target.ObjectIndex"], "${this.target_object_index}")
+            f.put(["this.Target.ObjectSerialNumber"], "${this.target_object_serial_number}")
+            f.put(["this.InstigatorItem.ObjectIndex"], "${this.instigator_item_object_index}")
+            f.put(["this.InstigatorItem.ObjectSerialNumber"], "${this.instigator_item_object_serial_number}")
+            f.put(["this.WeaponRecoilMultiplier"], f.heard.f32(this.weapon_recoil_multiplier))
+            f.put(["this.ReceiveDamageMultiplier"], f.heard.f32(this.receive_damage_multiplier))
+            f.put(["this.MeleeDamageMultiplier"], f.heard.f32(this.melee_damage_multiplier))
+            f.put(["this.BuffDescription.ModifierIcon"], f.heard.thing(this.buff_description_modifier_icon))
+            f.put(["this.BuffDescription.ModifierName#data"], f.heard.thing(this.buff_description_modifier_name_data))
+            f.put(["this.BuffDescription.ModifierName#num"], "${this.buff_description_modifier_name_count}")
+            f.put(["this.BuffDescription.ModifierName#max"], "${this.buff_description_modifier_name_room}")
+            f.put(["this.BuffDescription.ModifierDescription#data"], f.heard.thing(this.buff_description_modifier_description_data))
+            f.put(["this.BuffDescription.ModifierDescription#num"], "${this.buff_description_modifier_description_count}")
+            f.put(["this.BuffDescription.ModifierDescription#max"], "${this.buff_description_modifier_description_room}")
+            f.put(["this.BuffDescription.bDisplayHUDMessage"], if this.buff_description_b_display_hud_message { "T" } else { "F" })
+            f.put(["this.BuffDescription.HUDMessage#data"], f.heard.thing(this.buff_description_hud_message_data))
+            f.put(["this.BuffDescription.HUDMessage#num"], "${this.buff_description_hud_message_count}")
+            f.put(["this.BuffDescription.HUDMessage#max"], "${this.buff_description_hud_message_room}")
+            f.put(["this.BuffDescription.bPreventDrawingBuffDescription"], if this.buff_description_b_prevent_drawing_buff_description { "T" } else { "F" })
+            f.put(["this.BuffDescription.BuffType"], "${this.buff_description_buff_type}")
+            f.put(["this.CharacterAdd_DefaultHyperthermicInsulation"], f.heard.f32(this.character_add_default_hyperthermic_insulation))
+            f.put(["this.CharacterAdd_DefaultHypothermicInsulation"], f.heard.f32(this.character_add_default_hypothermic_insulation))
+            f.put(["this.CharacterMultiplier_ExtraWaterConsumptionMultiplier"], f.heard.f32(this.character_multiplier_extra_water_consumption_multiplier))
+            f.put(["this.CharacterMultiplier_ExtraFoodConsumptionMultiplier"], f.heard.f32(this.character_multiplier_extra_food_consumption_multiplier))
+            f.put(["this.CharacterMultiplier_SubmergedOxygenDecreaseSpeed"], f.heard.f32(this.character_multiplier_submerged_oxygen_decrease_speed))
+            f.put(["this.DinoColorizationPriority"], "${this.dino_colorization_priority}")
+            f.put(["this.DinoColorizationInterpSpeed"], f.heard.f32(this.dino_colorization_interp_speed))
+            f.put(["this.bUseBPDinoRefreshColorization"], if this.b_use_bp_dino_refresh_colorization { "T" } else { "F" })
+            f.put(["this.bOnlyOverrideInventoryWeightMultipliersUnderwater"], if this.b_only_override_inventory_weight_multipliers_underwater { "T" } else { "F" })
+            f.put(["this.OverrideInventoryItemClassWeightMultipliers#data"], f.heard.thing(this.override_inventory_item_class_weight_multipliers_data))
+            f.put(["this.OverrideInventoryItemClassWeightMultipliers#num"], "${this.override_inventory_item_class_weight_multipliers_count}")
+            f.put(["this.OverrideInventoryItemClassWeightMultipliers#max"], "${this.override_inventory_item_class_weight_multipliers_room}")
+            f.put(["this.bUseInventoryWeightMultipliers"], if this.b_use_inventory_weight_multipliers { "T" } else { "F" })
+            f.put(["this.bOnlyUseInventoryWeightMultipliersUnderwater"], if this.b_only_use_inventory_weight_multipliers_underwater { "T" } else { "F" })
+            f.put(["this.bIsSubmerged"], if this.b_is_submerged { "T" } else { "F" })
+            f.put(["this.InventoryItemClassWeightMultipliers#data"], f.heard.thing(this.inventory_item_class_weight_multipliers_data))
+            f.put(["this.InventoryItemClassWeightMultipliers#num"], "${this.inventory_item_class_weight_multipliers_count}")
+            f.put(["this.InventoryItemClassWeightMultipliers#max"], "${this.inventory_item_class_weight_multipliers_room}")
+            f.put(["this.CharacterStatusValueModifiers#data"], f.heard.thing(this.character_status_value_modifiers_data))
+            f.put(["this.CharacterStatusValueModifiers#num"], "${this.character_status_value_modifiers_count}")
+            f.put(["this.CharacterStatusValueModifiers#max"], "${this.character_status_value_modifiers_room}")
+            f.put(["this.ForcedOnSpectatorPlayerController.ObjectIndex"], "${this.forced_on_spectator_player_controller_object_index}")
+            f.put(["this.ForcedOnSpectatorPlayerController.ObjectSerialNumber"], "${this.forced_on_spectator_player_controller_object_serial_number}")
+            f.put(["this.PreventActorClassesTargeting#data"], f.heard.thing(this.prevent_actor_classes_targeting_data))
+            f.put(["this.PreventActorClassesTargeting#num"], "${this.prevent_actor_classes_targeting_count}")
+            f.put(["this.PreventActorClassesTargeting#max"], "${this.prevent_actor_classes_targeting_room}")
+            f.put(["this.PreventActorClassesTargetingRanges#data"], f.heard.thing(this.prevent_actor_classes_targeting_ranges_data))
+            f.put(["this.PreventActorClassesTargetingRanges#num"], "${this.prevent_actor_classes_targeting_ranges_count}")
+            f.put(["this.PreventActorClassesTargetingRanges#max"], "${this.prevent_actor_classes_targeting_ranges_room}")
+            f.put(["this.bHasRelatedMission"], if this.b_has_related_mission { "T" } else { "F" })
+            f.put(["this.bAddResetsBuffTime"], if this.b_add_resets_buff_time { "T" } else { "F" })
+            f.put(["this.bNetResetBuffStart"], if this.b_net_reset_buff_start { "T" } else { "F" })
+            f.put(["this.bHideBuffFromHUD"], if this.b_hide_buff_from_hud { "T" } else { "F" })
+            f.put(["this.bHideTimerFromHUD"], if this.b_hide_timer_from_hud { "T" } else { "F" })
+            f.put(["this.bApplyStatModifierToPlayers"], if this.b_apply_stat_modifier_to_players { "T" } else { "F" })
+            f.put(["this.AOEOtherBuffToApply.Class"], f.heard.thing(this.aoe_other_buff_to_apply_class))
+            f.put(["this.PostprocessBlendablesToExclude#data"], f.heard.thing(this.postprocess_blendables_to_exclude_data))
+            f.put(["this.PostprocessBlendablesToExclude#num"], "${this.postprocess_blendables_to_exclude_count}")
+            f.put(["this.PostprocessBlendablesToExclude#max"], "${this.postprocess_blendables_to_exclude_room}")
+            f.put(["this.BuffedCharacters#data"], f.heard.thing(this.buffed_characters_data))
+            f.put(["this.BuffedCharacters#num"], "${this.buffed_characters_count}")
+            f.put(["this.BuffedCharacters#max"], "${this.buffed_characters_room}")
+            f.put(["this.LastItemDurabilityDepletionTime"], f.heard.f64(this.last_item_durability_depletion_time))
+            f.put(["this.BuffToGiveOnDeactivation.Class"], f.heard.thing(this.buff_to_give_on_deactivation_class))
+            f.put(["this.BuffClassesToCancelOnActivation#data"], f.heard.thing(this.buff_classes_to_cancel_on_activation_data))
+            f.put(["this.BuffClassesToCancelOnActivation#num"], "${this.buff_classes_to_cancel_on_activation_count}")
+            f.put(["this.BuffClassesToCancelOnActivation#max"], "${this.buff_classes_to_cancel_on_activation_room}")
+            f.put(["this.ActivePreventsBuffClasses#data"], f.heard.thing(this.active_prevents_buff_classes_data))
+            f.put(["this.ActivePreventsBuffClasses#num"], "${this.active_prevents_buff_classes_count}")
+            f.put(["this.ActivePreventsBuffClasses#max"], "${this.active_prevents_buff_classes_room}")
+            f.put(["this.BuffRequiresOwnerClass#data"], f.heard.thing(this.buff_requires_owner_class_data))
+            f.put(["this.BuffRequiresOwnerClass#num"], "${this.buff_requires_owner_class_count}")
+            f.put(["this.BuffRequiresOwnerClass#max"], "${this.buff_requires_owner_class_room}")
+            f.put(["this.BuffPreventsOwnerClass#data"], f.heard.thing(this.buff_prevents_owner_class_data))
+            f.put(["this.BuffPreventsOwnerClass#num"], "${this.buff_prevents_owner_class_count}")
+            f.put(["this.BuffPreventsOwnerClass#max"], "${this.buff_prevents_owner_class_room}")
+            f.put(["this.XPEarningMultiplier"], f.heard.f32(this.xp_earning_multiplier))
+            f.put(["this.bUseTickingDeactivation"], if this.b_use_ticking_deactivation { "T" } else { "F" })
+            f.put(["this.bPreventInputDoesOffset"], if this.b_prevent_input_does_offset { "T" } else { "F" })
+            f.put(["this.bWasDestroyed"], if this.b_was_destroyed { "T" } else { "F" })
+            f.put(["this.bBuffHandleInstigatorMultiUseEntries"], if this.b_buff_handle_instigator_multi_use_entries { "T" } else { "F" })
+            f.put(["this.BuffPersistentDataClass.Class"], f.heard.thing(this.buff_persistent_data_class_class))
+            f.put(["this.MaxStatScalers#data"], f.heard.thing(this.max_stat_scalers_data))
+            f.put(["this.MaxStatScalers#num"], "${this.max_stat_scalers_count}")
+            f.put(["this.MaxStatScalers#max"], "${this.max_stat_scalers_room}")
+            f.put(["this.DamageCauser.ObjectIndex"], "${this.damage_causer_object_index}")
+            f.put(["this.DamageCauser.ObjectSerialNumber"], "${this.damage_causer_object_serial_number}")
+            f.put(["this.AoEApplyDamageType.Class"], f.heard.thing(this.ao_e_apply_damage_type_class))
+            f.put(["this.ForceNetworkSpatializationMaxLimitBuffType.Class"], f.heard.thing(this.force_network_spatialization_max_limit_buff_type_class))
+            f.put(["this.AoEClassesToInclude#data"], f.heard.thing(this.ao_e_classes_to_include_data))
+            f.put(["this.AoEClassesToInclude#num"], "${this.ao_e_classes_to_include_count}")
+            f.put(["this.AoEClassesToInclude#max"], "${this.ao_e_classes_to_include_room}")
+            f.put(["this.AoEClassesToExclude#data"], f.heard.thing(this.ao_e_classes_to_exclude_data))
+            f.put(["this.AoEClassesToExclude#num"], "${this.ao_e_classes_to_exclude_count}")
+            f.put(["this.AoEClassesToExclude#max"], "${this.ao_e_classes_to_exclude_room}")
+            f.put(["this.LastAoEApplyDamageTime"], f.heard.f64(this.last_ao_e_apply_damage_time))
+            f.put(["this.bContinueTickingServerAfterDeactivate"], if this.b_continue_ticking_server_after_deactivate { "T" } else { "F" })
+            f.put(["this.bContinueTickingClientAfterDeactivate"], if this.b_continue_ticking_client_after_deactivate { "T" } else { "F" })
+            f.put(["this.LastBuffTickTimeServer"], f.heard.f64(this.last_buff_tick_time_server))
+            f.put(["this.LastBuffTickTimeClient"], f.heard.f64(this.last_buff_tick_time_client))
+            f.put(["this.NextBuffTickTimeServer"], f.heard.f64(this.next_buff_tick_time_server))
+            f.put(["this.NextBuffTickTimeClient"], f.heard.f64(this.next_buff_tick_time_client))
+            f.put(["this.bTickFunctionDisabled"], if this.b_tick_function_disabled { "T" } else { "F" })
+            f.put(["this.bWasStasised"], if this.b_was_stasised { "T" } else { "F" })
+            f.put(["this.PostProcessInterpSpeedDown"], f.heard.f32(this.post_process_interp_speed_down))
+            f.put(["this.PostProcessInterpSpeedUp"], f.heard.f32(this.post_process_interp_speed_up))
+            f.put(["this.TPVCameraSpeedInterpolationMultiplier"], f.heard.f32(this.tpv_camera_speed_interpolation_multiplier))
+            f.put(["this.PostprocessMaterialAdjusters#data"], f.heard.thing(this.postprocess_material_adjusters_data))
+            f.put(["this.PostprocessMaterialAdjusters#num"], "${this.postprocess_material_adjusters_count}")
+            f.put(["this.PostprocessMaterialAdjusters#max"], "${this.postprocess_material_adjusters_room}")
+            f.put(["this.TimeForNextAOECheck"], f.heard.f64(this.time_for_next_aoe_check))
+            f.put(["this.MaximumVelocityZForSlowingFall"], f.heard.f32(this.maximum_velocity_z_for_slowing_fall))
+            f.put(["this.FNameInt"], "${this.f_name_int}")
+            f.put(["this.bPreventLogoutSleeping"], if this.b_prevent_logout_sleeping { "T" } else { "F" })
+            f.put(["this.bUseBPShouldForceOwnerDedicatedMovementTickPerFrame"], if this.b_use_bp_should_force_owner_dedicated_movement_tick_per_frame { "T" } else { "F" })
+            f.put(["this.bBuffPreventsInventoryAccess"], if this.b_buff_prevents_inventory_access { "T" } else { "F" })
+            f.put(["this.CharacterMultiplier_DefaultExtraDamageMultiplier"], f.heard.f32(this.character_multiplier_default_extra_damage_multiplier))
+            f.put(["this.bForceAlwaysAllowBuff"], if this.b_force_always_allow_buff { "T" } else { "F" })
+            f.put(["this.bBuffTickByInstigator"], if this.b_buff_tick_by_instigator { "T" } else { "F" })
+            f.put(["this.bTriggeredInstigatorDie"], if this.b_triggered_instigator_die { "T" } else { "F" })
+            f.put(["this.bIsHighRiskMissionBuff"], if this.b_is_high_risk_mission_buff { "T" } else { "F" })
+            f.put(["this.StaminaDrainMultiplier"], f.heard.f32(this.stamina_drain_multiplier))
+            f.put(["this.bUseBPGetPlayerFootStepSound"], if this.b_use_bp_get_player_foot_step_sound { "T" } else { "F" })
+            f.put(["this.DisabledWeaponTags#data"], f.heard.thing(this.disabled_weapon_tags_data))
+            f.put(["this.DisabledWeaponTags#num"], "${this.disabled_weapon_tags_count}")
+            f.put(["this.DisabledWeaponTags#max"], "${this.disabled_weapon_tags_room}")
+            f.put(["this.bUseBPModifyArmorValue"], if this.b_use_bp_modify_armor_value { "T" } else { "F" })
+            f.put(["this.ExtendBuffTimeOverride"], f.heard.f32(this.extend_buff_time_override))
+            f.put(["this.bEnableUnderwaterWalking"], if this.b_enable_underwater_walking { "T" } else { "F" })
+            f.put(["this.bPreventDrowning"], if this.b_prevent_drowning { "T" } else { "F" })
+            f.put(["this.DrowningDamageMultiplier"], f.heard.f32(this.drowning_damage_multiplier))
+            f.put(["this.AddWaterPressureSicknessZoneDifference"], "${this.add_water_pressure_sickness_zone_difference}")
+            f.put(["this.WaterPressureAcclimationRateMultiplier"], f.heard.f32(this.water_pressure_acclimation_rate_multiplier))
+            f.put(["this.bAlreadyRequestedRelatedMissionData"], if this.b_already_requested_related_mission_data { "T" } else { "F" })
+            f.put(["this.bRelatedMissionWasInvalid"], if this.b_related_mission_was_invalid { "T" } else { "F" })
+            f.put(["this.CurrentGrappleTethers#data"], f.heard.thing(this.current_grapple_tethers_data))
+            f.put(["this.CurrentGrappleTethers#num"], "${this.current_grapple_tethers_count}")
+            f.put(["this.CurrentGrappleTethers#max"], "${this.current_grapple_tethers_room}")
+            f.put(["this.LastSyncedGrappleTethers#data"], f.heard.thing(this.last_synced_grapple_tethers_data))
+            f.put(["this.LastSyncedGrappleTethers#num"], "${this.last_synced_grapple_tethers_count}")
+            f.put(["this.LastSyncedGrappleTethers#max"], "${this.last_synced_grapple_tethers_room}")
+            f.put(["this.ReplicatedGrappleTethers#data"], f.heard.thing(this.replicated_grapple_tethers_data))
+            f.put(["this.ReplicatedGrappleTethers#num"], "${this.replicated_grapple_tethers_count}")
+            f.put(["this.ReplicatedGrappleTethers#max"], "${this.replicated_grapple_tethers_room}")
+            f.put(["this.DefaultGrappledBuffClass.Class"], f.heard.thing(this.default_grappled_buff_class_class))
+            f.put(["this.PullingSoundCue"], f.heard.thing(this.pulling_sound_cue))
+            f.put(["this.ReleasingSoundCue"], f.heard.thing(this.releasing_sound_cue))
+            f.put(["this.bDetachGrappledChars"], if this.b_detach_grappled_chars { "T" } else { "F" })
+            f.put(["this.bDebugGrappling"], if this.b_debug_grappling { "T" } else { "F" })
+            f.put(["this.MaxAllowedGrappleTethers"], "${this.max_allowed_grapple_tethers}")
+            f.put(["this.ForceFallingWhenDirToTetherAboveUpDot"], f.heard.f32(this.force_falling_when_dir_to_tether_above_up_dot))
+            f.put(["this.ForceFallingWhenAboveVelocityAwayFromAnchor"], f.heard.f32(this.force_falling_when_above_velocity_away_from_anchor))
+            f.put(["this.ForceFallingBelowTetherToOwnerDeltaZ"], f.heard.f32(this.force_falling_below_tether_to_owner_delta_z))
+            f.put(["this.ReduceFallDamageUnderAngleToAnchor"], f.heard.f32(this.reduce_fall_damage_under_angle_to_anchor))
+            f.put(["this.GrappledFallDamageMult_MIN"], f.heard.f32(this.grappled_fall_damage_mult_min))
+            f.put(["this.OwnerInput_SwingSpeed"], f.heard.f32(this.owner_input_swing_speed))
+            f.put(["this.SwingingVelocityDampingRate_Idle"], f.heard.f32(this.swinging_velocity_damping_rate_idle))
+            f.put(["this.SwingingVelocityDampingRate_Pulling"], f.heard.f32(this.swinging_velocity_damping_rate_pulling))
+            f.put(["this.SwingingVelocityDampingRateAxisMults_Pulling.X"], f.heard.f32(this.swinging_velocity_damping_rate_axis_mults_pulling_x))
+            f.put(["this.SwingingVelocityDampingRateAxisMults_Pulling.Y"], f.heard.f32(this.swinging_velocity_damping_rate_axis_mults_pulling_y))
+            f.put(["this.SwingingVelocityDampingRate_Releasing"], f.heard.f32(this.swinging_velocity_damping_rate_releasing))
+            f.put(["this.SwingingVelocityDampingRate_OwnerInput"], f.heard.f32(this.swinging_velocity_damping_rate_owner_input))
+            f.put(["this.TetherTensionVelocityDampingRate"], f.heard.f32(this.tether_tension_velocity_damping_rate))
+            f.put(["this.GrappleVelocityMAX"], f.heard.f32(this.grapple_velocity_max))
+            f.put(["this.SwingingClientPositionErrorOverride_Player"], f.heard.f32(this.swinging_client_position_error_override_player))
+            f.put(["this.SwingingClientPositionErrorOverride_Dino_MovingFlying"], f.heard.f32(this.swinging_client_position_error_override_dino_moving_flying))
+            f.put(["this.SwingingClientPositionErrorOverride_Dino_Stopped"], f.heard.f32(this.swinging_client_position_error_override_dino_stopped))
+            f.put(["this.SwingingClientLocationInterpSpeed"], f.heard.f32(this.swinging_client_location_interp_speed))
+            f.put(["this.SwingingClientRotationInterpSpeed"], f.heard.f32(this.swinging_client_rotation_interp_speed))
+            f.put(["this.SyncGrappleTetherLengthInterval"], f.heard.f32(this.sync_grapple_tether_length_interval))
+            f.put(["this.PullableWeightLimit"], f.heard.f32(this.pullable_weight_limit))
+            f.put(["this.TetherMaxLength"], f.heard.f32(this.tether_max_length))
+            f.put(["this.TetherMinLength"], f.heard.f32(this.tether_min_length))
+            f.put(["this.TetherAutoDetachUnderLength"], f.heard.f32(this.tether_auto_detach_under_length))
+            f.put(["this.TetherBreakLimit_OwnerPastCurrentLengthDelta"], f.heard.f32(this.tether_break_limit_owner_past_current_length_delta))
+            f.put(["this.TetherBreakLimit_OwnerPastCurrentLengthForTime"], f.heard.f32(this.tether_break_limit_owner_past_current_length_for_time))
+            f.put(["this.TetherBreakLimit_GrappledActorAboveVelocity"], f.heard.f32(this.tether_break_limit_grappled_actor_above_velocity))
+            f.put(["this.TetherWidth"], f.heard.f32(this.tether_width))
+            f.put(["this.OwnerInput_SyncInverval"], f.heard.f32(this.owner_input_sync_inverval))
+            f.put(["this.TetherPullMaxVelocity"], f.heard.f32(this.tether_pull_max_velocity))
+            f.put(["this.TetherPullAcceleration"], f.heard.f32(this.tether_pull_acceleration))
+            f.put(["this.TetherPullMaxVelocity_GrappledChar"], f.heard.f32(this.tether_pull_max_velocity_grappled_char))
+            f.put(["this.TetherPullAcceleration_GrappledChar"], f.heard.f32(this.tether_pull_acceleration_grappled_char))
+            f.put(["this.TetherReleaseMaxVelocity"], f.heard.f32(this.tether_release_max_velocity))
+            f.put(["this.TetherReleaseMaxVelocity_GrappledChar"], f.heard.f32(this.tether_release_max_velocity_grappled_char))
+            f.put(["this.ClientSuggestTetherLength_AllowedDelta"], f.heard.f32(this.client_suggest_tether_length_allowed_delta))
+            f.put(["this.ClientSuggestTetherLength_AllowedInterval"], f.heard.f32(this.client_suggest_tether_length_allowed_interval))
+            f.put(["this.ValidHitSurface_DistanceFromCapsuleEdge"], f.heard.f32(this.valid_hit_surface_distance_from_capsule_edge))
+            f.put(["this.ValidHitSurface_UpVectorAngleRange.X"], f.heard.f32(this.valid_hit_surface_up_vector_angle_range_x))
+            f.put(["this.ValidHitSurface_UpVectorAngleRange.Y"], f.heard.f32(this.valid_hit_surface_up_vector_angle_range_y))
+            f.put(["this.TetherTensionStrength"], f.heard.f32(this.tether_tension_strength))
+            f.put(["this.TetherTensionExponent"], f.heard.f32(this.tether_tension_exponent))
+            f.put(["this.ForceFallingStateImpulse"], f.heard.f32(this.force_falling_state_impulse))
+            f.put(["this.ReservedTetherTags#data"], f.heard.thing(this.reserved_tether_tags_data))
+            f.put(["this.ReservedTetherTags#num"], "${this.reserved_tether_tags_count}")
+            f.put(["this.ReservedTetherTags#max"], "${this.reserved_tether_tags_room}")
+            f.put(["this.TetherTagOwnerConnectorString#data"], f.heard.thing(this.tether_tag_owner_connector_string_data))
+            f.put(["this.TetherTagOwnerConnectorString#num"], "${this.tether_tag_owner_connector_string_count}")
+            f.put(["this.TetherTagOwnerConnectorString#max"], "${this.tether_tag_owner_connector_string_room}")
+            f.put(["this.GrappledGravityScaleRange.X"], f.heard.f32(this.grappled_gravity_scale_range_x))
+            f.put(["this.GrappledGravityScaleRange.Y"], f.heard.f32(this.grappled_gravity_scale_range_y))
+            f.put(["this.GrappledGravityScaleMult_Idle"], f.heard.f32(this.grappled_gravity_scale_mult_idle))
+            f.put(["this.GrappledGravityScaleMult_Pulling"], f.heard.f32(this.grappled_gravity_scale_mult_pulling))
+            f.put(["this.GrappledGravityScaleMult_Releasing"], f.heard.f32(this.grappled_gravity_scale_mult_releasing))
+            f.put(["this.AtTetherLimitBelowDistFromEnd"], f.heard.f32(this.at_tether_limit_below_dist_from_end))
+            f.put(["this.LookingAtAgainstSurfaceAngle"], f.heard.f32(this.looking_at_against_surface_angle))
+            f.put(["this.VelocityOverrideMaxDeltaTime"], f.heard.f32(this.velocity_override_max_delta_time))
+            f.give("-")
+        }
+        "APrimalBuff_Grappled::`scalar deleting destructor'" => {
+            let this = APrimalBuff_Grappled { primary_actor_tick_b_registered: f.bool(["this.PrimaryActorTick.bRegistered"]), primary_actor_tick_b_tick_even_when_paused: f.bool(["this.PrimaryActorTick.bTickEvenWhenPaused"]), on_end_cursor_over_invocation_list_data: f.thing(["this.OnEndCursorOver.InvocationList#data"]), primary_actor_tick_b_can_ever_tick: f.bool(["this.PrimaryActorTick.bCanEverTick"]), primary_actor_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryActorTick.bStartWithTickEnabled"]), primary_actor_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"]), primary_actor_tick_b_run_on_any_thread: f.bool(["this.PrimaryActorTick.bRunOnAnyThread"]), primary_actor_tick_b_use_fast_path: f.bool(["this.PrimaryActorTick.bUseFastPath"]), primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), on_begin_cursor_over_invocation_list_data: f.thing(["this.OnBeginCursorOver.InvocationList#data"]), on_actor_end_overlap_invocation_list_data: f.thing(["this.OnActorEndOverlap.InvocationList#data"]), on_actor_begin_overlap_invocation_list_data: f.thing(["this.OnActorBeginOverlap.InvocationList#data"]), tether_tag_owner_connector_string_data: f.thing(["this.TetherTagOwnerConnectorString#data"]), replicated_grapple_tethers_data: f.thing(["this.ReplicatedGrappleTethers#data"]), last_synced_grapple_tethers_data: f.thing(["this.LastSyncedGrappleTethers#data"]), current_grapple_tethers_data: f.thing(["this.CurrentGrappleTethers#data"]), disabled_weapon_tags_data: f.thing(["this.DisabledWeaponTags#data"]), postprocess_material_adjusters_data: f.thing(["this.PostprocessMaterialAdjusters#data"]), ao_e_classes_to_exclude_data: f.thing(["this.AoEClassesToExclude#data"]), ao_e_classes_to_include_data: f.thing(["this.AoEClassesToInclude#data"]), max_stat_scalers_data: f.thing(["this.MaxStatScalers#data"]), buff_prevents_owner_class_data: f.thing(["this.BuffPreventsOwnerClass#data"]), buff_requires_owner_class_data: f.thing(["this.BuffRequiresOwnerClass#data"]), active_prevents_buff_classes_data: f.thing(["this.ActivePreventsBuffClasses#data"]), buff_classes_to_cancel_on_activation_data: f.thing(["this.BuffClassesToCancelOnActivation#data"]), buffed_characters_data: f.thing(["this.BuffedCharacters#data"]), postprocess_blendables_to_exclude_data: f.thing(["this.PostprocessBlendablesToExclude#data"]), prevent_actor_classes_targeting_ranges_data: f.thing(["this.PreventActorClassesTargetingRanges#data"]), prevent_actor_classes_targeting_data: f.thing(["this.PreventActorClassesTargeting#data"]), character_status_value_modifiers_data: f.thing(["this.CharacterStatusValueModifiers#data"]), inventory_item_class_weight_multipliers_data: f.thing(["this.InventoryItemClassWeightMultipliers#data"]), override_inventory_item_class_weight_multipliers_data: f.thing(["this.OverrideInventoryItemClassWeightMultipliers#data"]), buff_description_hud_message_data: f.thing(["this.BuffDescription.HUDMessage#data"]), buff_description_modifier_description_data: f.thing(["this.BuffDescription.ModifierDescription#data"]), buff_description_modifier_name_data: f.thing(["this.BuffDescription.ModifierName#data"]), on_particle_collide_invocation_list_data: f.thing(["this.OnParticleCollide.InvocationList#data"]), on_particle_death_invocation_list_data: f.thing(["this.OnParticleDeath.InvocationList#data"]), on_particle_burst_invocation_list_data: f.thing(["this.OnParticleBurst.InvocationList#data"]), on_particle_spawn_invocation_list_data: f.thing(["this.OnParticleSpawn.InvocationList#data"]), detach_fence_completion_event_reference: f.thing(["this.DetachFence.CompletionEvent.Reference"]), serialized_components_data: f.thing(["this.SerializedComponents#data"]), owned_components_data: f.thing(["this.OwnedComponents#data"]), on_semaphore_taken_invocation_list_data: f.thing(["this.OnSemaphoreTaken.InvocationList#data"]) }
+            let n1_31 = FGraphEvent {}
+            let given = a_primal_buff_grappled_scalar_deleting_destructor(mut this, n1_31, mut f.heard)
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPathTickAfter"], if this.primary_actor_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "APrimalBuff_Grappled::`vector deleting destructor'" => {
+            let this = APrimalBuff_Grappled { primary_actor_tick_b_registered: f.bool(["this.PrimaryActorTick.bRegistered"]), primary_actor_tick_b_tick_even_when_paused: f.bool(["this.PrimaryActorTick.bTickEvenWhenPaused"]), on_end_cursor_over_invocation_list_data: f.thing(["this.OnEndCursorOver.InvocationList#data"]), primary_actor_tick_b_can_ever_tick: f.bool(["this.PrimaryActorTick.bCanEverTick"]), primary_actor_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryActorTick.bStartWithTickEnabled"]), primary_actor_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"]), primary_actor_tick_b_run_on_any_thread: f.bool(["this.PrimaryActorTick.bRunOnAnyThread"]), primary_actor_tick_b_use_fast_path: f.bool(["this.PrimaryActorTick.bUseFastPath"]), primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), on_begin_cursor_over_invocation_list_data: f.thing(["this.OnBeginCursorOver.InvocationList#data"]), on_actor_end_overlap_invocation_list_data: f.thing(["this.OnActorEndOverlap.InvocationList#data"]), on_actor_begin_overlap_invocation_list_data: f.thing(["this.OnActorBeginOverlap.InvocationList#data"]), tether_tag_owner_connector_string_data: f.thing(["this.TetherTagOwnerConnectorString#data"]), replicated_grapple_tethers_data: f.thing(["this.ReplicatedGrappleTethers#data"]), last_synced_grapple_tethers_data: f.thing(["this.LastSyncedGrappleTethers#data"]), current_grapple_tethers_data: f.thing(["this.CurrentGrappleTethers#data"]), disabled_weapon_tags_data: f.thing(["this.DisabledWeaponTags#data"]), postprocess_material_adjusters_data: f.thing(["this.PostprocessMaterialAdjusters#data"]), ao_e_classes_to_exclude_data: f.thing(["this.AoEClassesToExclude#data"]), ao_e_classes_to_include_data: f.thing(["this.AoEClassesToInclude#data"]), max_stat_scalers_data: f.thing(["this.MaxStatScalers#data"]), buff_prevents_owner_class_data: f.thing(["this.BuffPreventsOwnerClass#data"]), buff_requires_owner_class_data: f.thing(["this.BuffRequiresOwnerClass#data"]), active_prevents_buff_classes_data: f.thing(["this.ActivePreventsBuffClasses#data"]), buff_classes_to_cancel_on_activation_data: f.thing(["this.BuffClassesToCancelOnActivation#data"]), buffed_characters_data: f.thing(["this.BuffedCharacters#data"]), postprocess_blendables_to_exclude_data: f.thing(["this.PostprocessBlendablesToExclude#data"]), prevent_actor_classes_targeting_ranges_data: f.thing(["this.PreventActorClassesTargetingRanges#data"]), prevent_actor_classes_targeting_data: f.thing(["this.PreventActorClassesTargeting#data"]), character_status_value_modifiers_data: f.thing(["this.CharacterStatusValueModifiers#data"]), inventory_item_class_weight_multipliers_data: f.thing(["this.InventoryItemClassWeightMultipliers#data"]), override_inventory_item_class_weight_multipliers_data: f.thing(["this.OverrideInventoryItemClassWeightMultipliers#data"]), buff_description_hud_message_data: f.thing(["this.BuffDescription.HUDMessage#data"]), buff_description_modifier_description_data: f.thing(["this.BuffDescription.ModifierDescription#data"]), buff_description_modifier_name_data: f.thing(["this.BuffDescription.ModifierName#data"]), on_particle_collide_invocation_list_data: f.thing(["this.OnParticleCollide.InvocationList#data"]), on_particle_death_invocation_list_data: f.thing(["this.OnParticleDeath.InvocationList#data"]), on_particle_burst_invocation_list_data: f.thing(["this.OnParticleBurst.InvocationList#data"]), on_particle_spawn_invocation_list_data: f.thing(["this.OnParticleSpawn.InvocationList#data"]), detach_fence_completion_event_reference: f.thing(["this.DetachFence.CompletionEvent.Reference"]), serialized_components_data: f.thing(["this.SerializedComponents#data"]), owned_components_data: f.thing(["this.OwnedComponents#data"]), on_semaphore_taken_invocation_list_data: f.thing(["this.OnSemaphoreTaken.InvocationList#data"]) }
+            let n1_31 = FGraphEvent {}
+            let given = a_primal_buff_grappled_vector_deleting_destructor(mut this, n1_31, mut f.heard)
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPathTickAfter"], if this.primary_actor_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "APrimalBuff_Grappled::~APrimalBuff_Grappled" => {
+            let this = APrimalBuff_Grappled { primary_actor_tick_b_registered: f.bool(["this.PrimaryActorTick.bRegistered"]), primary_actor_tick_b_tick_even_when_paused: f.bool(["this.PrimaryActorTick.bTickEvenWhenPaused"]), on_end_cursor_over_invocation_list_data: f.thing(["this.OnEndCursorOver.InvocationList#data"]), primary_actor_tick_b_can_ever_tick: f.bool(["this.PrimaryActorTick.bCanEverTick"]), primary_actor_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryActorTick.bStartWithTickEnabled"]), primary_actor_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"]), primary_actor_tick_b_run_on_any_thread: f.bool(["this.PrimaryActorTick.bRunOnAnyThread"]), primary_actor_tick_b_use_fast_path: f.bool(["this.PrimaryActorTick.bUseFastPath"]), primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), on_begin_cursor_over_invocation_list_data: f.thing(["this.OnBeginCursorOver.InvocationList#data"]), on_actor_end_overlap_invocation_list_data: f.thing(["this.OnActorEndOverlap.InvocationList#data"]), on_actor_begin_overlap_invocation_list_data: f.thing(["this.OnActorBeginOverlap.InvocationList#data"]), tether_tag_owner_connector_string_data: f.thing(["this.TetherTagOwnerConnectorString#data"]), replicated_grapple_tethers_data: f.thing(["this.ReplicatedGrappleTethers#data"]), last_synced_grapple_tethers_data: f.thing(["this.LastSyncedGrappleTethers#data"]), current_grapple_tethers_data: f.thing(["this.CurrentGrappleTethers#data"]), disabled_weapon_tags_data: f.thing(["this.DisabledWeaponTags#data"]), postprocess_material_adjusters_data: f.thing(["this.PostprocessMaterialAdjusters#data"]), ao_e_classes_to_exclude_data: f.thing(["this.AoEClassesToExclude#data"]), ao_e_classes_to_include_data: f.thing(["this.AoEClassesToInclude#data"]), max_stat_scalers_data: f.thing(["this.MaxStatScalers#data"]), buff_prevents_owner_class_data: f.thing(["this.BuffPreventsOwnerClass#data"]), buff_requires_owner_class_data: f.thing(["this.BuffRequiresOwnerClass#data"]), active_prevents_buff_classes_data: f.thing(["this.ActivePreventsBuffClasses#data"]), buff_classes_to_cancel_on_activation_data: f.thing(["this.BuffClassesToCancelOnActivation#data"]), buffed_characters_data: f.thing(["this.BuffedCharacters#data"]), postprocess_blendables_to_exclude_data: f.thing(["this.PostprocessBlendablesToExclude#data"]), prevent_actor_classes_targeting_ranges_data: f.thing(["this.PreventActorClassesTargetingRanges#data"]), prevent_actor_classes_targeting_data: f.thing(["this.PreventActorClassesTargeting#data"]), character_status_value_modifiers_data: f.thing(["this.CharacterStatusValueModifiers#data"]), inventory_item_class_weight_multipliers_data: f.thing(["this.InventoryItemClassWeightMultipliers#data"]), override_inventory_item_class_weight_multipliers_data: f.thing(["this.OverrideInventoryItemClassWeightMultipliers#data"]), buff_description_hud_message_data: f.thing(["this.BuffDescription.HUDMessage#data"]), buff_description_modifier_description_data: f.thing(["this.BuffDescription.ModifierDescription#data"]), buff_description_modifier_name_data: f.thing(["this.BuffDescription.ModifierName#data"]), on_particle_collide_invocation_list_data: f.thing(["this.OnParticleCollide.InvocationList#data"]), on_particle_death_invocation_list_data: f.thing(["this.OnParticleDeath.InvocationList#data"]), on_particle_burst_invocation_list_data: f.thing(["this.OnParticleBurst.InvocationList#data"]), on_particle_spawn_invocation_list_data: f.thing(["this.OnParticleSpawn.InvocationList#data"]), detach_fence_completion_event_reference: f.thing(["this.DetachFence.CompletionEvent.Reference"]), serialized_components_data: f.thing(["this.SerializedComponents#data"]), owned_components_data: f.thing(["this.OwnedComponents#data"]), on_semaphore_taken_invocation_list_data: f.thing(["this.OnSemaphoreTaken.InvocationList#data"]) }
+            let n1_31 = FGraphEvent {}
+            a_primal_buff_grappled_a_primal_buff_grappled_ov2(mut this, n1_31, mut f.heard)
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPathTickAfter"], if this.primary_actor_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

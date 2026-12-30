@@ -1,0 +1,510 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_169".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_169_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterSpectatorPawn::GetCurrentSpeed" => {
+            let this = AShooterSpectatorPawn { base_speed: f.f32(["this.BaseSpeed"]), controller: f.thing(["this.Controller"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_0 = APlayerController {}
+            let given = a_shooter_spectator_pawn_get_current_speed(this, xmm1, n1_0, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "AShooterSpectatorPawn::MoveRight" => {
+            let this = AShooterSpectatorPawn { b_orbit_camera: f.bool(["this.bOrbitCamera"]), controller: f.thing(["this.Controller"]), movement_component_object: f.thing(["this.MovementComponent.Object"]), b_clear_on_consume: f.bool(["this.bClearOnConsume"]), control_input_vector_x: f.f32(["this.ControlInputVector.X"]), base_speed: f.f32(["this.BaseSpeed"]), control_input_vector_y: f.f32(["this.ControlInputVector.Y"]), control_input_vector_z: f.f32(["this.ControlInputVector.Z"]), b_active_world_collisions: f.bool(["this.bActiveWorldCollisions"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_2 = APlayerController {}
+            let n1_2_a_controller = AController {}
+            let n1_8 = UFloatingPawnMovement {}
+            let n21_9 = APawn {}
+            let n22_10 = AController {}
+            a_shooter_spectator_pawn_move_right(this, xmm1, n1_2, n1_2_a_controller, n1_8, n21_9, n22_10, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::MoveUp" => {
+            let this = AShooterSpectatorPawn { b_orbit_camera: f.bool(["this.bOrbitCamera"]), last_orbit_cam_off: f.f32(["this.LastOrbitCamOff"]), control_input_vector_x: f.f32(["this.ControlInputVector.X"]), controller: f.thing(["this.Controller"]), movement_component_object: f.thing(["this.MovementComponent.Object"]), b_clear_on_consume: f.bool(["this.bClearOnConsume"]), base_speed: f.f32(["this.BaseSpeed"]), control_input_vector_y: f.f32(["this.ControlInputVector.Y"]), control_input_vector_z: f.f32(["this.ControlInputVector.Z"]), b_active_world_collisions: f.bool(["this.bActiveWorldCollisions"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_4 = APlayerController {}
+            let n1_4_a_controller = AController {}
+            let n1_10 = UFloatingPawnMovement {}
+            let n22_11 = APawn {}
+            let n23_12 = AController {}
+            a_shooter_spectator_pawn_move_up(mut this, xmm1, world, n1_4, n1_4_a_controller, n1_10, n22_11, n23_12, mut f.heard)
+            f.put(["this.ControlInputVector.X"], f.heard.f32(this.control_input_vector_x))
+            f.put(["this.ControlInputVector.Y"], f.heard.f32(this.control_input_vector_y))
+            f.put(["this.ControlInputVector.Z"], f.heard.f32(this.control_input_vector_z))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::MoveForward" => {
+            let this = AShooterSpectatorPawn { b_orbit_camera: f.bool(["this.bOrbitCamera"]), controller: f.thing(["this.Controller"]), movement_component_object: f.thing(["this.MovementComponent.Object"]), b_clear_on_consume: f.bool(["this.bClearOnConsume"]), control_input_vector_x: f.f32(["this.ControlInputVector.X"]), base_speed: f.f32(["this.BaseSpeed"]), control_input_vector_y: f.f32(["this.ControlInputVector.Y"]), control_input_vector_z: f.f32(["this.ControlInputVector.Z"]), b_active_world_collisions: f.bool(["this.bActiveWorldCollisions"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_2 = APlayerController {}
+            let n1_2_a_controller = AController {}
+            let n1_8 = UFloatingPawnMovement {}
+            let n21_9 = APawn {}
+            let n22_10 = AController {}
+            a_shooter_spectator_pawn_move_forward(this, xmm1, n1_2, n1_2_a_controller, n1_8, n21_9, n22_10, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::TurnAtRate" => {
+            let this = AShooterSpectatorPawn { b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_yaw: f.f32(["this.OrbitCamRot.Yaw"]), base_turn_rate: f.f32(["this.BaseTurnRate"]), controller: f.thing(["this.Controller"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let world = UWorld { delta_time_seconds: f.f32(["world.DeltaTimeSeconds"]) }
+            a_shooter_spectator_pawn_turn_at_rate(mut this, xmm1, world, mut f.heard)
+            f.put(["this.OrbitCamRot.Yaw"], f.heard.f32(this.orbit_cam_rot_yaw))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LookUpAtRate" => {
+            let this = AShooterSpectatorPawn { b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_pitch: f.f32(["this.OrbitCamRot.Pitch"]), base_look_up_rate: f.f32(["this.BaseLookUpRate"]), controller: f.thing(["this.Controller"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let world = UWorld { delta_time_seconds: f.f32(["world.DeltaTimeSeconds"]) }
+            a_shooter_spectator_pawn_look_up_at_rate(mut this, xmm1, world, mut f.heard)
+            f.put(["this.OrbitCamRot.Pitch"], f.heard.f32(this.orbit_cam_rot_pitch))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::TurnInput" => {
+            let this = AShooterSpectatorPawn { b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_yaw: f.f32(["this.OrbitCamRot.Yaw"]), controller: f.thing(["this.Controller"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_2 = APlayerController {}
+            a_shooter_spectator_pawn_turn_input(mut this, xmm1, n1_2, mut f.heard)
+            f.put(["this.OrbitCamRot.Yaw"], f.heard.f32(this.orbit_cam_rot_yaw))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LookInput" => {
+            let this = AShooterSpectatorPawn { b_orbit_camera: f.bool(["this.bOrbitCamera"]), orbit_cam_rot_pitch: f.f32(["this.OrbitCamRot.Pitch"]), controller: f.thing(["this.Controller"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_2 = APlayerController {}
+            a_shooter_spectator_pawn_look_input(mut this, xmm1, n1_2, mut f.heard)
+            f.put(["this.OrbitCamRot.Pitch"], f.heard.f32(this.orbit_cam_rot_pitch))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::ZoomIn" => {
+            let this = AShooterSpectatorPawn { orbit_cam_zoom: f.f32(["this.OrbitCamZoom"]) }
+            a_shooter_spectator_pawn_zoom_in(mut this, f.heard)
+            f.put(["this.OrbitCamZoom"], f.heard.f32(this.orbit_cam_zoom))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::ZoomOut" => {
+            let this = AShooterSpectatorPawn { orbit_cam_zoom: f.f32(["this.OrbitCamZoom"]) }
+            a_shooter_spectator_pawn_zoom_out(mut this, f.heard)
+            f.put(["this.OrbitCamZoom"], f.heard.f32(this.orbit_cam_zoom))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SpectatorResetBaseSpeed" => {
+            let this = AShooterSpectatorPawn { default_base_speed: f.f32(["this.DefaultBaseSpeed"]) }
+            a_shooter_spectator_pawn_spectator_reset_base_speed(mut this, f.heard)
+            f.put(["this.BaseSpeed"], f.heard.f32(this.base_speed))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SpectatorIncreaseBaseSpeed" => {
+            let this = AShooterSpectatorPawn { b_orbit_camera: f.bool(["this.bOrbitCamera"]), base_speed: f.f32(["this.BaseSpeed"]), orbit_cam_zoom: f.f32(["this.OrbitCamZoom"]) }
+            a_shooter_spectator_pawn_spectator_increase_base_speed(mut this, mut f.heard)
+            f.put(["this.OrbitCamZoom"], f.heard.f32(this.orbit_cam_zoom))
+            f.put(["this.BaseSpeed"], f.heard.f32(this.base_speed))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SpectatorIncreaseBaseSpeedStart" => {
+            let this = AShooterSpectatorPawn {  }
+            a_shooter_spectator_pawn_spectator_increase_base_speed_start(mut this, f.heard)
+            f.put(["this.BaseSpeedAccel"], f.heard.f32(this.base_speed_accel))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SpectatorDecreaseBaseSpeedEnd" => {
+            let this = AShooterSpectatorPawn {  }
+            a_shooter_spectator_pawn_spectator_decrease_base_speed_end(mut this, f.heard)
+            f.put(["this.BaseSpeedAccel"], f.heard.f32(this.base_speed_accel))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SpectatorIncreaseBaseSpeedEnd" => {
+            let this = AShooterSpectatorPawn {  }
+            a_shooter_spectator_pawn_spectator_increase_base_speed_end(mut this, f.heard)
+            f.put(["this.BaseSpeedAccel"], f.heard.f32(this.base_speed_accel))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SpectatorDecreaseBaseSpeed" => {
+            let this = AShooterSpectatorPawn { b_orbit_camera: f.bool(["this.bOrbitCamera"]), base_speed: f.f32(["this.BaseSpeed"]), orbit_cam_zoom: f.f32(["this.OrbitCamZoom"]) }
+            a_shooter_spectator_pawn_spectator_decrease_base_speed(mut this, mut f.heard)
+            f.put(["this.OrbitCamZoom"], f.heard.f32(this.orbit_cam_zoom))
+            f.put(["this.BaseSpeed"], f.heard.f32(this.base_speed))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SpectatorDecreaseBaseSpeedStart" => {
+            let this = AShooterSpectatorPawn {  }
+            a_shooter_spectator_pawn_spectator_decrease_base_speed_start(mut this, f.heard)
+            f.put(["this.BaseSpeedAccel"], f.heard.f32(this.base_speed_accel))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::TryOrbitCamOnMousePosition" => {
+            let this = AShooterSpectatorPawn { b_orbit_camera: f.bool(["this.bOrbitCamera"]), controller: f.thing(["this.Controller"]), root_component: f.thing(["this.RootComponent"]) }
+            let n1_3 = AShooterPlayerController {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n14_2 = AShooterGameState {}
+            let n1_10 = USceneComponent {}
+            a_shooter_spectator_pawn_try_orbit_cam_on_mouse_position(this, n1_3, world, n14_2, n1_10, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::OrbitCamOn" => {
+            let this = AShooterSpectatorPawn { b_active_world_collisions: f.bool(["this.bActiveWorldCollisions"]), b_orbit_camera: f.bool(["this.bOrbitCamera"]), current_orbit_cam_target_object_serial_number: f.number(["this.CurrentOrbitCamTarget.ObjectSerialNumber"]).to_i32(), current_orbit_cam_target_object_index: f.number(["this.CurrentOrbitCamTarget.ObjectIndex"]).to_i32() }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            a_shooter_spectator_pawn_orbit_cam_on(mut this, world, mut f.heard)
+            f.put(["this.bOrbitCamera"], if this.b_orbit_camera { "T" } else { "F" })
+            f.put(["this.CurrentOrbitCamTarget.ObjectIndex"], "${this.current_orbit_cam_target_object_index}")
+            f.put(["this.CurrentOrbitCamTarget.ObjectSerialNumber"], "${this.current_orbit_cam_target_object_serial_number}")
+            f.put(["this.LastOrbitCamTargetAliveTime"], f.heard.f64(this.last_orbit_cam_target_alive_time))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::OrbitCamOff" => {
+            let this = AShooterSpectatorPawn { b_orbit_camera: f.bool(["this.bOrbitCamera"]), controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32(), b_active_world_collisions: f.bool(["this.bActiveWorldCollisions"]), current_orbit_cam_target_object_index: f.number(["this.CurrentOrbitCamTarget.ObjectIndex"]).to_i32(), current_orbit_cam_target_object_serial_number: f.number(["this.CurrentOrbitCamTarget.ObjectSerialNumber"]).to_i32(), base_speed_accel: f.f32(["this.BaseSpeedAccel"]), last_orbit_cam_off: f.f32(["this.LastOrbitCamOff"]), root_component: f.thing(["this.RootComponent"]) }
+            let n1_3 = AShooterPlayerController {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n14_2 = AShooterGameState {}
+            let n1_16 = USceneComponent {}
+            let n1_3_a_controller = AController {}
+            let n18_37 = USceneComponent {}
+            a_shooter_spectator_pawn_orbit_cam_off(mut this, n1_3, world, n14_2, n1_16, n1_3_a_controller, n18_37, mut f.heard)
+            f.put(["this.bOrbitCamera"], if this.b_orbit_camera { "T" } else { "F" })
+            f.put(["this.bActiveWorldCollisions"], if this.b_active_world_collisions { "T" } else { "F" })
+            f.put(["this.CurrentOrbitCamTarget.ObjectIndex"], "${this.current_orbit_cam_target_object_index}")
+            f.put(["this.CurrentOrbitCamTarget.ObjectSerialNumber"], "${this.current_orbit_cam_target_object_serial_number}")
+            f.put(["this.BaseSpeedAccel"], f.heard.f32(this.base_speed_accel))
+            f.put(["this.LastOrbitCamOff"], f.heard.f32(this.last_orbit_cam_off))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::TeleportSpectatorTo" => {
+            let this = AShooterSpectatorPawn { root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), last_teleport_time: f.f32(["this.LastTeleportTime"]), controller: f.thing(["this.Controller"]) }
+            let n1_0 = USceneComponent {}
+            let arg1_obj = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_27 = AController {}
+            let n16_28 = USceneComponent {}
+            a_shooter_spectator_pawn_teleport_spectator_to(mut this, n1_0, arg1_obj, world, n1_27, n16_28, mut f.heard)
+            f.put(["this.LastTeleportTime"], f.heard.f32(this.last_teleport_time))
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::GetOcclusionAlpha" => {
+            let this = AShooterSpectatorPawn { last_teleport_time: f.f32(["this.LastTeleportTime"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let given = a_shooter_spectator_pawn_get_occlusion_alpha(this, world, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "AShooterSpectatorPawn::SaveSpectatorPos<0>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n14_9 = USceneComponent {}
+            let n14_5 = APlayerCameraManager {}
+            let n14_1 = UPrimalLocalProfile {}
+            a_shooter_spectator_pawn_save_spectator_pos_0(this, n1_0, n14_9, n14_5, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SaveSpectatorPos<2>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n14_9 = USceneComponent {}
+            let n14_5 = APlayerCameraManager {}
+            let n14_1 = UPrimalLocalProfile {}
+            a_shooter_spectator_pawn_save_spectator_pos_2(this, n1_0, n14_9, n14_5, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SaveSpectatorPos<3>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n14_9 = USceneComponent {}
+            let n14_5 = APlayerCameraManager {}
+            let n14_1 = UPrimalLocalProfile {}
+            a_shooter_spectator_pawn_save_spectator_pos_3(this, n1_0, n14_9, n14_5, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SaveSpectatorPos<4>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n14_9 = USceneComponent {}
+            let n14_5 = APlayerCameraManager {}
+            let n14_1 = UPrimalLocalProfile {}
+            a_shooter_spectator_pawn_save_spectator_pos_4(this, n1_0, n14_9, n14_5, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SaveSpectatorPos<5>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n14_9 = USceneComponent {}
+            let n14_5 = APlayerCameraManager {}
+            let n14_1 = UPrimalLocalProfile {}
+            a_shooter_spectator_pawn_save_spectator_pos_5(this, n1_0, n14_9, n14_5, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SaveSpectatorPos<6>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n14_9 = USceneComponent {}
+            let n14_5 = APlayerCameraManager {}
+            let n14_1 = UPrimalLocalProfile {}
+            a_shooter_spectator_pawn_save_spectator_pos_6(this, n1_0, n14_9, n14_5, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SaveSpectatorPos<7>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n14_9 = USceneComponent {}
+            let n14_5 = APlayerCameraManager {}
+            let n14_1 = UPrimalLocalProfile {}
+            a_shooter_spectator_pawn_save_spectator_pos_7(this, n1_0, n14_9, n14_5, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SaveSpectatorPos<8>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n14_9 = USceneComponent {}
+            let n14_5 = APlayerCameraManager {}
+            let n14_1 = UPrimalLocalProfile {}
+            a_shooter_spectator_pawn_save_spectator_pos_8(this, n1_0, n14_9, n14_5, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SaveSpectatorPos<9>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n14_9 = USceneComponent {}
+            let n14_5 = APlayerCameraManager {}
+            let n14_1 = UPrimalLocalProfile {}
+            a_shooter_spectator_pawn_save_spectator_pos_9(this, n1_0, n14_9, n14_5, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SaveSpectatorPos<10>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n14_9 = USceneComponent {}
+            let n14_5 = APlayerCameraManager {}
+            let n14_1 = UPrimalLocalProfile {}
+            a_shooter_spectator_pawn_save_spectator_pos_10(this, n1_0, n14_9, n14_5, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::SaveSpectatorPos<11>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n14_9 = USceneComponent {}
+            let n14_5 = APlayerCameraManager {}
+            let n14_1 = UPrimalLocalProfile {}
+            a_shooter_spectator_pawn_save_spectator_pos_11(this, n1_0, n14_9, n14_5, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LoadSpectatorPos<0>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_4 = AShooterGameState {}
+            let n14_2 = AShooterSpectatorPawn {}
+            let n19_13 = AShooterPlayerController {}
+            let n19_25 = USceneComponent {}
+            let n19_13_a_controller = AController {}
+            let n20_46 = USceneComponent {}
+            let n19_69 = UFloatingPawnMovement {}
+            let n27_70 = APawn {}
+            let n14_85 = APrimalDinoCharacter {}
+            let n14_92 = USceneComponent {}
+            a_shooter_spectator_pawn_load_spectator_pos_0(this, n1_0, n14_1, world, n16_4, n14_2, n19_13, n19_25, n19_13_a_controller, n20_46, n19_69, n27_70, n14_85, n14_92, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LoadSpectatorPos<2>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_4 = AShooterGameState {}
+            let n14_2 = AShooterSpectatorPawn {}
+            let n19_13 = AShooterPlayerController {}
+            let n19_25 = USceneComponent {}
+            let n19_13_a_controller = AController {}
+            let n20_46 = USceneComponent {}
+            let n19_63 = UFloatingPawnMovement {}
+            let n27_64 = APawn {}
+            let n14_79 = APrimalDinoCharacter {}
+            let n14_86 = USceneComponent {}
+            a_shooter_spectator_pawn_load_spectator_pos_2(this, n1_0, n14_1, world, n16_4, n14_2, n19_13, n19_25, n19_13_a_controller, n20_46, n19_63, n27_64, n14_79, n14_86, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LoadSpectatorPos<3>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_4 = AShooterGameState {}
+            let n14_2 = AShooterSpectatorPawn {}
+            let n19_13 = AShooterPlayerController {}
+            let n19_25 = USceneComponent {}
+            let n19_13_a_controller = AController {}
+            let n20_46 = USceneComponent {}
+            let n19_63 = UFloatingPawnMovement {}
+            let n27_64 = APawn {}
+            let n14_79 = APrimalDinoCharacter {}
+            let n14_86 = USceneComponent {}
+            a_shooter_spectator_pawn_load_spectator_pos_3(this, n1_0, n14_1, world, n16_4, n14_2, n19_13, n19_25, n19_13_a_controller, n20_46, n19_63, n27_64, n14_79, n14_86, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LoadSpectatorPos<4>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_4 = AShooterGameState {}
+            let n14_2 = AShooterSpectatorPawn {}
+            let n19_13 = AShooterPlayerController {}
+            let n19_25 = USceneComponent {}
+            let n19_13_a_controller = AController {}
+            let n20_46 = USceneComponent {}
+            let n19_63 = UFloatingPawnMovement {}
+            let n27_64 = APawn {}
+            let n14_79 = APrimalDinoCharacter {}
+            let n14_86 = USceneComponent {}
+            a_shooter_spectator_pawn_load_spectator_pos_4(this, n1_0, n14_1, world, n16_4, n14_2, n19_13, n19_25, n19_13_a_controller, n20_46, n19_63, n27_64, n14_79, n14_86, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LoadSpectatorPos<5>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_4 = AShooterGameState {}
+            let n14_2 = AShooterSpectatorPawn {}
+            let n19_13 = AShooterPlayerController {}
+            let n19_25 = USceneComponent {}
+            let n19_13_a_controller = AController {}
+            let n20_46 = USceneComponent {}
+            let n19_63 = UFloatingPawnMovement {}
+            let n27_64 = APawn {}
+            let n14_79 = APrimalDinoCharacter {}
+            let n14_86 = USceneComponent {}
+            a_shooter_spectator_pawn_load_spectator_pos_5(this, n1_0, n14_1, world, n16_4, n14_2, n19_13, n19_25, n19_13_a_controller, n20_46, n19_63, n27_64, n14_79, n14_86, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LoadSpectatorPos<6>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_4 = AShooterGameState {}
+            let n14_2 = AShooterSpectatorPawn {}
+            let n19_13 = AShooterPlayerController {}
+            let n19_25 = USceneComponent {}
+            let n19_13_a_controller = AController {}
+            let n20_46 = USceneComponent {}
+            let n19_63 = UFloatingPawnMovement {}
+            let n27_64 = APawn {}
+            let n14_79 = APrimalDinoCharacter {}
+            let n14_86 = USceneComponent {}
+            a_shooter_spectator_pawn_load_spectator_pos_6(this, n1_0, n14_1, world, n16_4, n14_2, n19_13, n19_25, n19_13_a_controller, n20_46, n19_63, n27_64, n14_79, n14_86, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LoadSpectatorPos<7>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_4 = AShooterGameState {}
+            let n14_2 = AShooterSpectatorPawn {}
+            let n19_13 = AShooterPlayerController {}
+            let n19_25 = USceneComponent {}
+            let n19_13_a_controller = AController {}
+            let n20_46 = USceneComponent {}
+            let n19_63 = UFloatingPawnMovement {}
+            let n27_64 = APawn {}
+            let n14_79 = APrimalDinoCharacter {}
+            let n14_86 = USceneComponent {}
+            a_shooter_spectator_pawn_load_spectator_pos_7(this, n1_0, n14_1, world, n16_4, n14_2, n19_13, n19_25, n19_13_a_controller, n20_46, n19_63, n27_64, n14_79, n14_86, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LoadSpectatorPos<8>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_4 = AShooterGameState {}
+            let n14_2 = AShooterSpectatorPawn {}
+            let n19_13 = AShooterPlayerController {}
+            let n19_25 = USceneComponent {}
+            let n19_13_a_controller = AController {}
+            let n20_46 = USceneComponent {}
+            let n19_63 = UFloatingPawnMovement {}
+            let n27_64 = APawn {}
+            let n14_79 = APrimalDinoCharacter {}
+            let n14_86 = USceneComponent {}
+            a_shooter_spectator_pawn_load_spectator_pos_8(this, n1_0, n14_1, world, n16_4, n14_2, n19_13, n19_25, n19_13_a_controller, n20_46, n19_63, n27_64, n14_79, n14_86, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LoadSpectatorPos<9>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_4 = AShooterGameState {}
+            let n14_2 = AShooterSpectatorPawn {}
+            let n19_13 = AShooterPlayerController {}
+            let n19_25 = USceneComponent {}
+            let n19_13_a_controller = AController {}
+            let n20_46 = USceneComponent {}
+            let n19_63 = UFloatingPawnMovement {}
+            let n27_64 = APawn {}
+            let n14_79 = APrimalDinoCharacter {}
+            let n14_86 = USceneComponent {}
+            a_shooter_spectator_pawn_load_spectator_pos_9(this, n1_0, n14_1, world, n16_4, n14_2, n19_13, n19_25, n19_13_a_controller, n20_46, n19_63, n27_64, n14_79, n14_86, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LoadSpectatorPos<10>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_4 = AShooterGameState {}
+            let n14_2 = AShooterSpectatorPawn {}
+            let n19_13 = AShooterPlayerController {}
+            let n19_25 = USceneComponent {}
+            let n19_13_a_controller = AController {}
+            let n20_46 = USceneComponent {}
+            let n19_63 = UFloatingPawnMovement {}
+            let n27_64 = APawn {}
+            let n14_79 = APrimalDinoCharacter {}
+            let n14_86 = USceneComponent {}
+            a_shooter_spectator_pawn_load_spectator_pos_10(this, n1_0, n14_1, world, n16_4, n14_2, n19_13, n19_25, n19_13_a_controller, n20_46, n19_63, n27_64, n14_79, n14_86, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LoadSpectatorPos<11>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_4 = AShooterGameState {}
+            let n14_2 = AShooterSpectatorPawn {}
+            let n19_13 = AShooterPlayerController {}
+            let n19_25 = USceneComponent {}
+            let n19_13_a_controller = AController {}
+            let n20_46 = USceneComponent {}
+            let n19_63 = UFloatingPawnMovement {}
+            let n27_64 = APawn {}
+            let n14_79 = APrimalDinoCharacter {}
+            let n14_86 = USceneComponent {}
+            a_shooter_spectator_pawn_load_spectator_pos_11(this, n1_0, n14_1, world, n16_4, n14_2, n19_13, n19_25, n19_13_a_controller, n20_46, n19_63, n27_64, n14_79, n14_86, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::LoadSpectatorPos<12>" => {
+            let this = AShooterSpectatorPawn { controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_4 = AShooterGameState {}
+            let n14_2 = AShooterSpectatorPawn {}
+            let n19_13 = AShooterPlayerController {}
+            let n19_25 = USceneComponent {}
+            let n19_13_a_controller = AController {}
+            let n20_46 = USceneComponent {}
+            let n19_63 = UFloatingPawnMovement {}
+            let n27_64 = APawn {}
+            let n14_79 = APrimalDinoCharacter {}
+            let n14_86 = USceneComponent {}
+            a_shooter_spectator_pawn_load_spectator_pos_12(this, n1_0, n14_1, world, n16_4, n14_2, n19_13, n19_25, n19_13_a_controller, n20_46, n19_63, n27_64, n14_79, n14_86, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

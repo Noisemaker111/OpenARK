@@ -1,0 +1,697 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_159".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_159_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterPlayerController::PingNearbyPlayers" => {
+            let this = AShooterPlayerController { role: f.number(["this.Role"]).to_u8(), ping_notify_radius: f.f32(["this.PingNotifyRadius"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FReplicatePingData { rep_pinged_component: f.thing(["arg0*.Rep_PingedComponent"]), rep_pinged_location_z: f.f32(["arg0*.Rep_PingedLocation.Z"]), rep_pinged_location_y: f.f32(["arg0*.Rep_PingedLocation.Y"]), rep_pinged_location_x: f.f32(["arg0*.Rep_PingedLocation.X"]) }
+            let n2_1 = UPrimitiveComponent {}
+            let n16_22 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n17_35 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_38 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_41 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_44 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_47 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_50 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_53 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_56 = TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n26_69 = UPrimitiveComponent {}
+            a_shooter_player_controller_ping_nearby_players(this, arg1, arg1_obj, n2_1, n16_22, n17_35, n17_38, n17_41, n17_44, n17_47, n17_50, n17_53, n17_56, n26_69, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::RespondToPing" => {
+            let this = AShooterPlayerController { role: f.number(["this.Role"]).to_u8(), player_state: f.thing(["this.PlayerState"]), pawn: f.thing(["this.Pawn"]) }
+            a_shooter_player_controller_respond_to_ping(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::InitPing" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2_obj = FReplicatePingData { rep_pinged_by_player_id: f.number(["arg1*.Rep_PingedByPlayerID"]).to_u32(), rep_pinged_component: f.thing(["arg1*.Rep_PingedComponent"]) }
+            let n3_9 = UPrimitiveComponent {}
+            let n15_15 = ADroppedItem {}
+            let n16_16 = UPrimalItem {}
+            let given = a_shooter_player_controller_init_ping(this, arg1, arg2_obj, n3_9, n15_15, n16_16, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::GetPingIconForComponent" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimitiveComponent { cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let n2_0 = ADroppedItem {}
+            let n13_1 = UPrimalItem {}
+            let given = a_shooter_player_controller_get_ping_icon_for_component(this, arg1, arg1_obj, n2_0, n13_1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterPlayerController::GetPingTitleForActor" => {
+            let this = AShooterPlayerController {  }
+            let given = a_shooter_player_controller_get_ping_title_for_actor(mut this, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.InternalIndex"], "${this.internal_index}")
+            f.give("${given}")
+        }
+        "AShooterPlayerController::IsPlayerViewingPing" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg1_obj = FPingData {}
+            let given = a_shooter_player_controller_is_player_viewing_ping(this, arg1, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::DoesPlayerOwnPing" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let arg1 = f.number(["arg1"])
+            let n1_0 = AShooterPlayerState {}
+            let given = a_shooter_player_controller_does_player_own_ping(this, arg1, n1_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::IsPingedItem" => {
+            let this = AShooterPlayerController { cached_owner: f.thing(["this.CachedOwner"]) }
+            let n1_0 = ADroppedItem {}
+            let given = a_shooter_player_controller_is_pinged_item(this, n1_0, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::GetFocalLocation" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]), player_camera_manager: f.thing(["this.PlayerCameraManager"]), state_name: f.number(["this.StateName"]), spectator_pawn: f.thing(["this.SpectatorPawn"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), spawn_location_x: f.f32(["this.SpawnLocation.X"]), spawn_location_y: f.f32(["this.SpawnLocation.Y"]), spawn_location_z: f.f32(["this.SpawnLocation.Z"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_36 = USceneComponent {}
+            let n1_25 = APlayerCameraManager {}
+            let n1_0 = APawn {}
+            let n14_1 = USceneComponent {}
+            let given = a_shooter_player_controller_get_focal_location(this, arg1, n1_36, n1_25, n1_0, n14_1, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterPlayerController::GetNearbyPOIs" => {
+            let this = AShooterPlayerController { nearby_points_of_interest_count: f.number(["this.NearbyPointsOfInterest#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_player_controller_get_nearby_po_is(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterPlayerController::Tick_SearchForPOIs" => {
+            let this = AShooterPlayerController { poi_search_tick_interval_rand_ranges_x: f.f32(["this.POI_SearchTickInterval_RandRanges.X"]), poi_search_tick_interval_rand_ranges_y: f.f32(["this.POI_SearchTickInterval_RandRanges.Y"]), nearby_points_of_interest_room: f.number(["this.NearbyPointsOfInterest#max"]).to_i32(), nearby_points_of_interest_data: f.number(["this.NearbyPointsOfInterest#data"]), spawned_point_widgets_room: f.number(["this.SpawnedPointWidgets#max"]).to_i32(), spawned_point_widgets_data: f.number(["this.SpawnedPointWidgets#data"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            a_shooter_player_controller_tick_search_for_po_is(mut this, world, mut f.heard)
+            f.put(["this.POI_SearchTickInterval_Current"], f.heard.f32(this.poi_search_tick_interval_current))
+            f.put(["this.POI_LastSearchTickTime"], f.heard.f64(this.poi_last_search_tick_time))
+            f.put(["this.SpawnedPointWidgets#data"], f.heard.thing(this.spawned_point_widgets_data))
+            f.put(["this.SpawnedPointWidgets#num"], "${this.spawned_point_widgets_count}")
+            f.put(["this.SpawnedPointWidgets#max"], "${this.spawned_point_widgets_room}")
+            f.put(["this.NearbyPointsOfInterest#data"], f.heard.thing(this.nearby_points_of_interest_data))
+            f.put(["this.NearbyPointsOfInterest#num"], "${this.nearby_points_of_interest_count}")
+            f.put(["this.NearbyPointsOfInterest#max"], "${this.nearby_points_of_interest_room}")
+            f.give("-")
+        }
+        "AShooterPlayerController::VerifyNearbyPOIActors" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_verify_nearby_poi_actors(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::SetMissionWaypointInfo" => {
+            let this = AShooterPlayerController { mission_waypoint_waypoint_title_data: f.number(["this.MissionWaypoint.WaypointTitle#data"]), mission_waypoint_waypoint_title_count: f.number(["this.MissionWaypoint.WaypointTitle#num"]).to_i32(), mission_waypoint_waypoint_title_room: f.number(["this.MissionWaypoint.WaypointTitle#max"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.name(["arg2"])
+            let arg1_obj = FString { count: f.number(["arg0#num"]).to_i32(), data: f.thing(["arg0#data"]) }
+            let arg2_obj = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            a_shooter_player_controller_set_mission_waypoint_info(mut this, arg1, arg3, arg1_obj, arg2_obj, mut f.heard)
+            f.put(["this.MissionWaypoint.WaypointDestination.X"], f.heard.f32(this.mission_waypoint_waypoint_destination_x))
+            f.put(["this.MissionWaypoint.WaypointDestination.Y"], f.heard.f32(this.mission_waypoint_waypoint_destination_y))
+            f.put(["this.MissionWaypoint.WaypointDestination.Z"], f.heard.f32(this.mission_waypoint_waypoint_destination_z))
+            f.put(["this.MissionWaypoint.WaypointTitle#data"], f.heard.thing(this.mission_waypoint_waypoint_title_data))
+            f.put(["this.MissionWaypoint.WaypointTitle#num"], "${this.mission_waypoint_waypoint_title_count}")
+            f.put(["this.MissionWaypoint.WaypointTitle#max"], "${this.mission_waypoint_waypoint_title_room}")
+            f.put(["this.MissionWaypoint.WaypointID"], f.heard.name(this.mission_waypoint_waypoint_id))
+            f.give("-")
+        }
+        "AShooterPlayerController::SetMissionWaypointVisible" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            a_shooter_player_controller_set_mission_waypoint_visible(mut this, arg1, f.heard)
+            f.put(["this.MissionWaypoint.bWaypointActive"], if this.mission_waypoint_b_waypoint_active { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::GetIsMissionWaypointActive" => {
+            let this = AShooterPlayerController { mission_waypoint_b_waypoint_active: f.bool(["this.MissionWaypoint.bWaypointActive"]) }
+            let given = a_shooter_player_controller_get_is_mission_waypoint_active(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::GetMissionWaypointID" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_player_controller_get_mission_waypoint_id(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "AShooterPlayerController::NotifyPawnBuffsOfDamageEvent" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]) }
+            let arg1 = f.thing(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            a_shooter_player_controller_notify_pawn_buffs_of_damage_event(this, arg1, xmm2, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::GetLevelStreamingPawnViewLocation" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]), player_camera_manager: f.thing(["this.PlayerCameraManager"]), root_component: f.thing(["this.RootComponent"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_31 = USceneComponent {}
+            let n1_0 = APawn {}
+            let n14_3 = USceneComponent {}
+            let given = a_shooter_player_controller_get_level_streaming_pawn_view_location(this, arg1, n1_31, n1_0, n14_3, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterPlayerController::ServerLoginToVivox_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.number(["arg0"])
+            a_shooter_player_controller_server_login_to_vivox_implementation(mut this, arg1, mut f.heard)
+            f.put(["this.VivoxUsername#data"], f.heard.thing(this.vivox_username_data))
+            f.put(["this.VivoxUsername#num"], "${this.vivox_username_count}")
+            f.put(["this.VivoxUsername#max"], "${this.vivox_username_room}")
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSuccessfullyLoggedIntoVivox_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
+            let n14_0 = AShooterGameMode {}
+            let n14_2 = AShooterGameState {}
+            a_shooter_player_controller_server_successfully_logged_into_vivox_implementation(this, world, n14_0, n14_2, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::Vivox_SetPlayerMuted" => {
+            let this = AShooterPlayerController { vivox_username_count: f.number(["this.VivoxUsername#num"]).to_i32(), vivox_username_data: f.thing(["this.VivoxUsername#data"]) }
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32() }
+            a_shooter_player_controller_vivox_set_player_muted(this, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::Vivox_IsPlayerMuted" => {
+            let this = AShooterPlayerController { vivox_username_count: f.number(["this.VivoxUsername#num"]).to_i32(), vivox_username_data: f.thing(["this.VivoxUsername#data"]) }
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32() }
+            let given = a_shooter_player_controller_vivox_is_player_muted(this, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::VivoxLogout" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_vivox_logout(this, f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::Update3DPosition" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_update3_d_position(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::Get3DValuesAreDirty" => {
+            let this = AShooterPlayerController { cached_position_m_dirty: f.bool(["this.CachedPosition.m_dirty"]), cached_forward_vector_m_dirty: f.bool(["this.CachedForwardVector.m_dirty"]), cached_up_vector_m_dirty: f.bool(["this.CachedUpVector.m_dirty"]) }
+            let given = a_shooter_player_controller_get3_d_values_are_dirty(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::Clear3DValuesAreDirty" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_clear3_d_values_are_dirty(mut this, f.heard)
+            f.put(["this.CachedPosition.m_dirty"], if this.cached_position_m_dirty { "T" } else { "F" })
+            f.put(["this.CachedForwardVector.m_dirty"], if this.cached_forward_vector_m_dirty { "T" } else { "F" })
+            f.put(["this.CachedUpVector.m_dirty"], if this.cached_up_vector_m_dirty { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::RetryLoginToVivox" => {
+            let this = AShooterPlayerController { vivox_login_attempts: f.number(["this.VivoxLoginAttempts"]).to_i32() }
+            let arg2 = f.number(["arg1"])
+            a_shooter_player_controller_retry_login_to_vivox(mut this, arg2, mut f.heard)
+            f.put(["this.VivoxLoginAttempts"], "${this.vivox_login_attempts}")
+            f.give("-")
+        }
+        "AShooterPlayerController::RetryJoinVivoxChannel" => {
+            let this = AShooterPlayerController { vivox_join_channel_attempts: f.number(["this.VivoxJoinChannelAttempts"]).to_i32() }
+            let arg2 = f.number(["arg1"])
+            a_shooter_player_controller_retry_join_vivox_channel(mut this, arg2, mut f.heard)
+            f.put(["this.VivoxJoinChannelAttempts"], "${this.vivox_join_channel_attempts}")
+            f.give("-")
+        }
+        "AShooterPlayerController::ClearVivoxRetryTimers" => {
+            let this = AShooterPlayerController { internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_shooter_player_controller_clear_vivox_retry_timers(this, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClearVivoxRetryCounters" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_clear_vivox_retry_counters(mut this, f.heard)
+            f.put(["this.VivoxLoginAttempts"], "${this.vivox_login_attempts}")
+            f.put(["this.VivoxJoinChannelAttempts"], "${this.vivox_join_channel_attempts}")
+            f.give("-")
+        }
+        "AShooterPlayerController::SetCharacterVivoxUsername" => {
+            let this = AShooterPlayerController { vivox_username_data: f.number(["this.VivoxUsername#data"]), vivox_username_count: f.number(["this.VivoxUsername#num"]).to_i32(), vivox_username_room: f.number(["this.VivoxUsername#max"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_set_character_vivox_username(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.VivoxUsername#data"], f.heard.thing(this.vivox_username_data))
+            f.put(["this.VivoxUsername#num"], "${this.vivox_username_count}")
+            f.put(["this.VivoxUsername#max"], "${this.vivox_username_room}")
+            f.give("-")
+        }
+        "AShooterPlayerController::MulticastCharacterVivoxUsername" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_multicast_character_vivox_username(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::SetSyncTamingDinosWithoutUI" => {
+            let this = AShooterPlayerController { active_waypoints_pairs_elements_data_count: f.number(["this.ActiveWaypoints.Pairs.Elements.Data#num"]).to_i32(), active_waypoints_pairs_elements_num_free_indices: f.number(["this.ActiveWaypoints.Pairs.Elements.NumFreeIndices"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_shooter_player_controller_set_sync_taming_dinos_without_ui(mut this, arg1, world, mut f.heard)
+            f.put(["this.bSyncTamingWithoutUI"], if this.b_sync_taming_without_ui { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::RawSyncTamingDinoWaypoints" => {
+            let this = AShooterPlayerController { active_waypoints_pairs_elements_allocation_flags_num_bits: f.number(["this.ActiveWaypoints.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            a_shooter_player_controller_raw_sync_taming_dino_waypoints(mut this, arg1, arg3, mut f.heard)
+            f.put(["this.TamingWaypoints#data"], f.heard.thing(this.taming_waypoints_data))
+            f.put(["this.TamingWaypoints#num"], "${this.taming_waypoints_count}")
+            f.put(["this.TamingWaypoints#max"], "${this.taming_waypoints_room}")
+            f.give("-")
+        }
+        "AShooterPlayerController::PurchaseEngramPoint" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_purchase_engram_point(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::TestPurchaseEP" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_test_purchase_ep(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ProcessedSyncTamingDinoWaypoints" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_processed_sync_taming_dino_waypoints(mut this, arg1, mut f.heard)
+            f.put(["this.TamingWaypoints#data"], f.heard.thing(this.taming_waypoints_data))
+            f.put(["this.TamingWaypoints#num"], "${this.taming_waypoints_count}")
+            f.put(["this.TamingWaypoints#max"], "${this.taming_waypoints_room}")
+            f.give("-")
+        }
+        "AShooterPlayerController::SetTamingWaypoints" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), taming_waypoints_room: f.number(["this.TamingWaypoints#max"]).to_i32(), taming_waypoints_data: f.number(["this.TamingWaypoints#data"]), taming_waypoints_count: f.number(["this.TamingWaypoints#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            a_shooter_player_controller_set_taming_waypoints(mut this, arg1, mut f.heard)
+            f.put(["this.TamingWaypoints#data"], f.heard.thing(this.taming_waypoints_data))
+            f.put(["this.TamingWaypoints#num"], "${this.taming_waypoints_count}")
+            f.put(["this.TamingWaypoints#max"], "${this.taming_waypoints_room}")
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestStructuresPlacedOnFloor_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_server_request_structures_placed_on_floor_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveStructuresPlacedOnFloor_Implementation" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_receive_structures_placed_on_floor_implementation(this, f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::GetHeldItemSlots" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_player_controller_get_held_item_slots(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterPlayerController::SetCinematicModeAdvanced" => {
+            let this = AShooterPlayerController { b_is_using_streaming_volumes: f.bool(["this.bIsUsingStreamingVolumes"]), b_player_is_waiting: f.bool(["this.bPlayerIsWaiting"]), b_cheat_player: f.bool(["this.bCheatPlayer"]), b_is_admin: f.bool(["this.bIsAdmin"]), b_cinema_disable_input_move: f.bool(["this.bCinemaDisableInputMove"]), ignore_move_input: f.number(["this.IgnoreMoveInput"]).to_u8(), b_cinema_disable_input_look: f.bool(["this.bCinemaDisableInputLook"]), b_acknowledged_client_received_actor: f.bool(["this.bAcknowledgedClientReceivedActor"]), b_input_enabled: f.bool(["this.bInputEnabled"]), b_should_perform_full_tick_when_paused: f.bool(["this.bShouldPerformFullTickWhenPaused"]), ignore_look_input: f.number(["this.IgnoreLookInput"]).to_u8(), pawn: f.thing(["this.Pawn"]), class: f.thing(["this.Class"]), my_hud: f.thing(["this.MyHUD"]), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), b_cinematic_mode: f.bool(["this.bCinematicMode"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let n1_7 = APawn {}
+            let n1_7_a_shooter_character = AShooterCharacter {}
+            let n14_39 = AShooterWeapon {}
+            let n1_64 = AShooterHUD {}
+            let n22_83 = APlayerController {}
+            let arg6 = f.number(["arg5"])
+            let n30_94 = UEditableTextBox {}
+            let n22_93 = UUI_ChatBox {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_shooter_player_controller_set_cinematic_mode_advanced(mut this, arg1, arg3, n1_7, n1_7_a_shooter_character, n14_39, n1_64, n22_83, arg6, n30_94, n22_93, world, mut f.heard)
+            f.put(["this.bCinematicMode"], if this.b_cinematic_mode { "T" } else { "F" })
+            f.put(["this.bCinemaDisableInputMove"], if this.b_cinema_disable_input_move { "T" } else { "F" })
+            f.put(["this.bCinemaDisableInputLook"], if this.b_cinema_disable_input_look { "T" } else { "F" })
+            f.put(["this.bAcknowledgedClientReceivedActor"], if this.b_acknowledged_client_received_actor { "T" } else { "F" })
+            f.put(["this.bInputEnabled"], if this.b_input_enabled { "T" } else { "F" })
+            f.put(["this.bShouldPerformFullTickWhenPaused"], if this.b_should_perform_full_tick_when_paused { "T" } else { "F" })
+            f.put(["this.IgnoreMoveInput"], "${this.ignore_move_input}")
+            f.put(["this.IgnoreLookInput"], "${this.ignore_look_input}")
+            f.put(["this.bIsInAdvancedCinematicMode"], if this.b_is_in_advanced_cinematic_mode { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSelectedCustomItemAction_Implementation" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_allow_remote_inventory: f.bool(["arg0*.bAllowRemoteInventory"]), b_can_inventory_items: f.bool(["arg0*.bCanInventoryItems"]), b_can_equip_items: f.bool(["arg0*.bCanEquipItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            a_shooter_player_controller_server_selected_custom_item_action_implementation(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestUpdateActiveMissionTags_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let world = UWorld { game_state: f.thing(["world.GameState"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n17_4 = AActor {}
+            let n18_5 = AWorldSettings {}
+            a_shooter_player_controller_server_request_update_active_mission_tags_implementation(this, world, n17_4, n18_5, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::IsPawnAcknowledged" => {
+            let this = AShooterPlayerController { role: f.number(["this.Role"]).to_u8(), acknowledged_pawn: f.thing(["this.AcknowledgedPawn"]), pawn: f.thing(["this.Pawn"]) }
+            let given = a_shooter_player_controller_is_pawn_acknowledged(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::DoDestroyTribeIdStructures" => {
+            let this = AShooterPlayerController { cheat_manager: f.thing(["this.CheatManager"]) }
+            let n1_0 = UShooterCheatManager {}
+            let n13_3 = AShooterPlayerController {}
+            a_shooter_player_controller_do_destroy_tribe_id_structures(this, n1_0, n13_3, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::EnforcementHighlight" => {
+            let this = AShooterPlayerController { b_is_admin: f.bool(["this.bIsAdmin"]), b_highlight_enforcement_structures: f.bool(["this.bHighlightEnforcementStructures"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            a_shooter_player_controller_enforcement_highlight(mut this, arg1, f.heard)
+            f.put(["this.bHighlightEnforcementStructures"], if this.b_highlight_enforcement_structures { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::GiveCryoItemAndCaptureDino" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_give_cryo_item_and_capture_dino(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::UndermeshSphere" => {
+            let this = AShooterPlayerController { b_is_admin: f.bool(["this.bIsAdmin"]) }
+            let arg1 = f.number(["arg0"])
+            a_shooter_player_controller_undermesh_sphere(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::GetLastInventoryRetrievalTime" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let n1_0 = AShooterPlayerState {}
+            let n14_1 = UPrimalPlayerData {}
+            let given = a_shooter_player_controller_get_last_inventory_retrieval_time(this, n1_0, n14_1, mut f.heard)
+            f.give(f.heard.f64(given))
+        }
+        "AShooterPlayerController::SetLastInventoryRetrievalTime" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let n1_0 = AShooterPlayerState {}
+            a_shooter_player_controller_set_last_inventory_retrieval_time(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::UnlockExplorerNote_NextSpawn" => {
+            let this = AShooterPlayerController { primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), explorer_notes_to_unlock_at_next_spawn_count: f.number(["this.ExplorerNotesToUnlockAtNextSpawn#num"]).to_i32(), explorer_notes_to_unlock_at_next_spawn_room: f.number(["this.ExplorerNotesToUnlockAtNextSpawn#max"]).to_i32(), explorer_notes_to_unlock_at_next_spawn_data: f.number(["this.ExplorerNotesToUnlockAtNextSpawn#data"]) }
+            a_shooter_player_controller_unlock_explorer_note_next_spawn(mut this, mut f.heard)
+            f.put(["this.ExplorerNotesToUnlockAtNextSpawn#data"], f.heard.thing(this.explorer_notes_to_unlock_at_next_spawn_data))
+            f.put(["this.ExplorerNotesToUnlockAtNextSpawn#num"], "${this.explorer_notes_to_unlock_at_next_spawn_count}")
+            f.put(["this.ExplorerNotesToUnlockAtNextSpawn#max"], "${this.explorer_notes_to_unlock_at_next_spawn_room}")
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientDisplayNotificationDialog_Implementation" => {
+            let this = AShooterPlayerController { player: f.thing(["this.Player"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]), net_cull_distance_squared_dormant: f.f32(["this.NetCullDistanceSquaredDormant"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            let obj_2 = UUI_Notification {}
+            let n29_11 = UWidgetBlueprintGeneratedClass {}
+            let n29_50 = UUMGSequencePlayer {}
+            let n76_52 = UUMGSequencePlayer {}
+            let engine = UEngine { game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_user_settings: f.thing(["engine.GameUserSettings"]) }
+            let cdo_u_input_settings = UInputSettings {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), owning_game_instance: f.thing(["world.OwningGameInstance"]) }
+            let obj_3 = UWidgetTree {}
+            let obj_2_u_user_widget = UUserWidget {}
+            let n30_12 = UWidgetTree {}
+            let n34_40 = UPanelWidget {}
+            let n25_7 = UGameInstance {}
+            a_shooter_player_controller_client_display_notification_dialog_implementation(this, arg1, arg2, arg3, arg2_obj, arg1_obj, obj_2, n29_11, n29_50, n76_52, engine, cdo_u_input_settings, world, obj_3, obj_2_u_user_widget, n30_12, n34_40, n25_7, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::UseWasPressedFromGamepad" => {
+            let this = AShooterPlayerController { b_use_pressed_from_gamepad: f.bool(["this.bUsePressedFromGamepad"]) }
+            let given = a_shooter_player_controller_use_was_pressed_from_gamepad(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::OnSelectOrderGroup<0>" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_1 = AShooterPlayerState {}
+            a_shooter_player_controller_on_select_order_group_0(mut this, world, n1_1, mut f.heard)
+            f.put(["this.ForceDrawCurrentGroupsUntilTime"], f.heard.f64(this.force_draw_current_groups_until_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnSelectOrderGroup<1>" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_1 = AShooterPlayerState {}
+            a_shooter_player_controller_on_select_order_group_1(mut this, world, n1_1, mut f.heard)
+            f.put(["this.ForceDrawCurrentGroupsUntilTime"], f.heard.f64(this.force_draw_current_groups_until_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnSelectOrderGroup<2>" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_1 = AShooterPlayerState {}
+            a_shooter_player_controller_on_select_order_group_2(mut this, world, n1_1, mut f.heard)
+            f.put(["this.ForceDrawCurrentGroupsUntilTime"], f.heard.f64(this.force_draw_current_groups_until_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnSelectOrderGroup<3>" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_1 = AShooterPlayerState {}
+            a_shooter_player_controller_on_select_order_group_3(mut this, world, n1_1, mut f.heard)
+            f.put(["this.ForceDrawCurrentGroupsUntilTime"], f.heard.f64(this.force_draw_current_groups_until_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnSelectOrderGroup<4>" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_1 = AShooterPlayerState {}
+            a_shooter_player_controller_on_select_order_group_4(mut this, world, n1_1, mut f.heard)
+            f.put(["this.ForceDrawCurrentGroupsUntilTime"], f.heard.f64(this.force_draw_current_groups_until_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnSelectOrderGroup<5>" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_1 = AShooterPlayerState {}
+            a_shooter_player_controller_on_select_order_group_5(mut this, world, n1_1, mut f.heard)
+            f.put(["this.ForceDrawCurrentGroupsUntilTime"], f.heard.f64(this.force_draw_current_groups_until_time))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_gameplay_159_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterPlayerController::OnSelectOrderGroup<6>" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_1 = AShooterPlayerState {}
+            a_shooter_player_controller_on_select_order_group_6(mut this, world, n1_1, mut f.heard)
+            f.put(["this.ForceDrawCurrentGroupsUntilTime"], f.heard.f64(this.force_draw_current_groups_until_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnSelectOrderGroup<7>" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_1 = AShooterPlayerState {}
+            a_shooter_player_controller_on_select_order_group_7(mut this, world, n1_1, mut f.heard)
+            f.put(["this.ForceDrawCurrentGroupsUntilTime"], f.heard.f64(this.force_draw_current_groups_until_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnSelectOrderGroup<8>" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_1 = AShooterPlayerState {}
+            a_shooter_player_controller_on_select_order_group_8(mut this, world, n1_1, mut f.heard)
+            f.put(["this.ForceDrawCurrentGroupsUntilTime"], f.heard.f64(this.force_draw_current_groups_until_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnSelectOrderGroup<9>" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_1 = AShooterPlayerState {}
+            a_shooter_player_controller_on_select_order_group_9(mut this, world, n1_1, mut f.heard)
+            f.put(["this.ForceDrawCurrentGroupsUntilTime"], f.heard.f64(this.force_draw_current_groups_until_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnUseItemSlot<0>" => {
+            let this = AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), held_item_slot_0: f.number(["this.HeldItemSlot.0"]).to_u8(), held_item_slot_time_0: f.f64(["this.HeldItemSlotTime.0"]), used_item_slot_0: f.number(["this.UsedItemSlot.0"]).to_u8(), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]), pawn: f.thing(["this.Pawn"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_viewport: f.thing(["engine.GameViewport"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n15_2 = UShooterGameUserSettings {}
+            let obj_5 = UShooterGameUserSettings {}
+            let n15_400 = UShooterGameUserSettings {}
+            let obj_11 = UShooterGameUserSettings {}
+            let obj_8 = UShooterGameUserSettings {}
+            a_shooter_player_controller_on_use_item_slot_0(mut this, world, engine, obj_2, n15_2, obj_5, n15_400, obj_11, obj_8, mut f.heard)
+            f.put(["this.HeldItemSlot.0"], "${this.held_item_slot_0}")
+            f.put(["this.UsedItemSlot.0"], "${this.used_item_slot_0}")
+            f.put(["this.HeldItemSlotTime.0"], f.heard.f64(this.held_item_slot_time_0))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnUseItemSlot<1>" => {
+            let this = AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), held_item_slot_1: f.number(["this.HeldItemSlot.1"]).to_u8(), held_item_slot_time_1: f.f64(["this.HeldItemSlotTime.1"]), used_item_slot_1: f.number(["this.UsedItemSlot.1"]).to_u8(), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]), pawn: f.thing(["this.Pawn"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_viewport: f.thing(["engine.GameViewport"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n15_2 = UShooterGameUserSettings {}
+            let obj_5 = UShooterGameUserSettings {}
+            let n15_400 = UShooterGameUserSettings {}
+            let obj_11 = UShooterGameUserSettings {}
+            let obj_8 = UShooterGameUserSettings {}
+            a_shooter_player_controller_on_use_item_slot_1(mut this, world, engine, obj_2, n15_2, obj_5, n15_400, obj_11, obj_8, mut f.heard)
+            f.put(["this.HeldItemSlot.1"], "${this.held_item_slot_1}")
+            f.put(["this.UsedItemSlot.1"], "${this.used_item_slot_1}")
+            f.put(["this.HeldItemSlotTime.1"], f.heard.f64(this.held_item_slot_time_1))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnUseItemSlot<2>" => {
+            let this = AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), held_item_slot_2: f.number(["this.HeldItemSlot.2"]).to_u8(), held_item_slot_time_2: f.f64(["this.HeldItemSlotTime.2"]), used_item_slot_2: f.number(["this.UsedItemSlot.2"]).to_u8(), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]), pawn: f.thing(["this.Pawn"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_viewport: f.thing(["engine.GameViewport"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n15_2 = UShooterGameUserSettings {}
+            let obj_5 = UShooterGameUserSettings {}
+            let n15_400 = UShooterGameUserSettings {}
+            let obj_11 = UShooterGameUserSettings {}
+            let obj_8 = UShooterGameUserSettings {}
+            a_shooter_player_controller_on_use_item_slot_2(mut this, world, engine, obj_2, n15_2, obj_5, n15_400, obj_11, obj_8, mut f.heard)
+            f.put(["this.HeldItemSlot.2"], "${this.held_item_slot_2}")
+            f.put(["this.UsedItemSlot.2"], "${this.used_item_slot_2}")
+            f.put(["this.HeldItemSlotTime.2"], f.heard.f64(this.held_item_slot_time_2))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnUseItemSlot<3>" => {
+            let this = AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), held_item_slot_3: f.number(["this.HeldItemSlot.3"]).to_u8(), held_item_slot_time_3: f.f64(["this.HeldItemSlotTime.3"]), used_item_slot_3: f.number(["this.UsedItemSlot.3"]).to_u8(), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]), pawn: f.thing(["this.Pawn"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_viewport: f.thing(["engine.GameViewport"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n15_2 = UShooterGameUserSettings {}
+            let obj_5 = UShooterGameUserSettings {}
+            let n15_400 = UShooterGameUserSettings {}
+            let obj_11 = UShooterGameUserSettings {}
+            let obj_8 = UShooterGameUserSettings {}
+            a_shooter_player_controller_on_use_item_slot_3(mut this, world, engine, obj_2, n15_2, obj_5, n15_400, obj_11, obj_8, mut f.heard)
+            f.put(["this.HeldItemSlot.3"], "${this.held_item_slot_3}")
+            f.put(["this.UsedItemSlot.3"], "${this.used_item_slot_3}")
+            f.put(["this.HeldItemSlotTime.3"], f.heard.f64(this.held_item_slot_time_3))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnUseItemSlot<4>" => {
+            let this = AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), held_item_slot_4: f.number(["this.HeldItemSlot.4"]).to_u8(), held_item_slot_time_4: f.f64(["this.HeldItemSlotTime.4"]), used_item_slot_4: f.number(["this.UsedItemSlot.4"]).to_u8(), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]), pawn: f.thing(["this.Pawn"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_viewport: f.thing(["engine.GameViewport"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n15_2 = UShooterGameUserSettings {}
+            let obj_5 = UShooterGameUserSettings {}
+            let n15_400 = UShooterGameUserSettings {}
+            let obj_11 = UShooterGameUserSettings {}
+            let obj_8 = UShooterGameUserSettings {}
+            a_shooter_player_controller_on_use_item_slot_4(mut this, world, engine, obj_2, n15_2, obj_5, n15_400, obj_11, obj_8, mut f.heard)
+            f.put(["this.HeldItemSlot.4"], "${this.held_item_slot_4}")
+            f.put(["this.UsedItemSlot.4"], "${this.used_item_slot_4}")
+            f.put(["this.HeldItemSlotTime.4"], f.heard.f64(this.held_item_slot_time_4))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnUseItemSlot<5>" => {
+            let this = AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), held_item_slot_5: f.number(["this.HeldItemSlot.5"]).to_u8(), held_item_slot_time_5: f.f64(["this.HeldItemSlotTime.5"]), used_item_slot_5: f.number(["this.UsedItemSlot.5"]).to_u8(), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]), pawn: f.thing(["this.Pawn"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_viewport: f.thing(["engine.GameViewport"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n15_2 = UShooterGameUserSettings {}
+            let obj_5 = UShooterGameUserSettings {}
+            let n15_400 = UShooterGameUserSettings {}
+            let obj_11 = UShooterGameUserSettings {}
+            let obj_8 = UShooterGameUserSettings {}
+            a_shooter_player_controller_on_use_item_slot_5(mut this, world, engine, obj_2, n15_2, obj_5, n15_400, obj_11, obj_8, mut f.heard)
+            f.put(["this.HeldItemSlot.5"], "${this.held_item_slot_5}")
+            f.put(["this.UsedItemSlot.5"], "${this.used_item_slot_5}")
+            f.put(["this.HeldItemSlotTime.5"], f.heard.f64(this.held_item_slot_time_5))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnUseItemSlot<6>" => {
+            let this = AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), held_item_slot_6: f.number(["this.HeldItemSlot.6"]).to_u8(), held_item_slot_time_6: f.f64(["this.HeldItemSlotTime.6"]), used_item_slot_6: f.number(["this.UsedItemSlot.6"]).to_u8(), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]), pawn: f.thing(["this.Pawn"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_viewport: f.thing(["engine.GameViewport"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n15_2 = UShooterGameUserSettings {}
+            let obj_5 = UShooterGameUserSettings {}
+            let n15_400 = UShooterGameUserSettings {}
+            let obj_11 = UShooterGameUserSettings {}
+            let obj_8 = UShooterGameUserSettings {}
+            a_shooter_player_controller_on_use_item_slot_6(mut this, world, engine, obj_2, n15_2, obj_5, n15_400, obj_11, obj_8, mut f.heard)
+            f.put(["this.HeldItemSlot.6"], "${this.held_item_slot_6}")
+            f.put(["this.UsedItemSlot.6"], "${this.used_item_slot_6}")
+            f.put(["this.HeldItemSlotTime.6"], f.heard.f64(this.held_item_slot_time_6))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnUseItemSlot<7>" => {
+            let this = AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), held_item_slot_7: f.number(["this.HeldItemSlot.7"]).to_u8(), held_item_slot_time_7: f.f64(["this.HeldItemSlotTime.7"]), used_item_slot_7: f.number(["this.UsedItemSlot.7"]).to_u8(), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]), pawn: f.thing(["this.Pawn"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_viewport: f.thing(["engine.GameViewport"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n15_2 = UShooterGameUserSettings {}
+            let obj_5 = UShooterGameUserSettings {}
+            let n15_400 = UShooterGameUserSettings {}
+            let obj_11 = UShooterGameUserSettings {}
+            let obj_8 = UShooterGameUserSettings {}
+            a_shooter_player_controller_on_use_item_slot_7(mut this, world, engine, obj_2, n15_2, obj_5, n15_400, obj_11, obj_8, mut f.heard)
+            f.put(["this.HeldItemSlot.7"], "${this.held_item_slot_7}")
+            f.put(["this.UsedItemSlot.7"], "${this.used_item_slot_7}")
+            f.put(["this.HeldItemSlotTime.7"], f.heard.f64(this.held_item_slot_time_7))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnUseItemSlot<8>" => {
+            let this = AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), held_item_slot_8: f.number(["this.HeldItemSlot.8"]).to_u8(), held_item_slot_time_8: f.f64(["this.HeldItemSlotTime.8"]), used_item_slot_8: f.number(["this.UsedItemSlot.8"]).to_u8(), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]), pawn: f.thing(["this.Pawn"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_viewport: f.thing(["engine.GameViewport"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n15_2 = UShooterGameUserSettings {}
+            let obj_5 = UShooterGameUserSettings {}
+            let n15_400 = UShooterGameUserSettings {}
+            let obj_11 = UShooterGameUserSettings {}
+            let obj_8 = UShooterGameUserSettings {}
+            a_shooter_player_controller_on_use_item_slot_8(mut this, world, engine, obj_2, n15_2, obj_5, n15_400, obj_11, obj_8, mut f.heard)
+            f.put(["this.HeldItemSlot.8"], "${this.held_item_slot_8}")
+            f.put(["this.UsedItemSlot.8"], "${this.used_item_slot_8}")
+            f.put(["this.HeldItemSlotTime.8"], f.heard.f64(this.held_item_slot_time_8))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnUseItemSlot<9>" => {
+            let this = AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), held_item_slot_9: f.number(["this.HeldItemSlot.9"]).to_u8(), held_item_slot_time_9: f.f64(["this.HeldItemSlotTime.9"]), used_item_slot_9: f.number(["this.UsedItemSlot.9"]).to_u8(), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), pawn: f.thing(["this.Pawn"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n17_4 = AWorldSettings {}
+            a_shooter_player_controller_on_use_item_slot_9(mut this, world, n17_4, mut f.heard)
+            f.put(["this.HeldItemSlot.9"], "${this.held_item_slot_9}")
+            f.put(["this.UsedItemSlot.9"], "${this.used_item_slot_9}")
+            f.put(["this.HeldItemSlotTime.9"], f.heard.f64(this.held_item_slot_time_9))
+            f.put(["this.DoFSettingCurrentTimer"], f.heard.f32(this.do_f_setting_current_timer))
+            f.give("-")
+        }
+        "AShooterPlayerController::OnReleaseItemSlot<0>" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]), used_item_slot_0: f.number(["this.UsedItemSlot.0"]).to_u8() }
+            a_shooter_player_controller_on_release_item_slot_0(mut this, mut f.heard)
+            f.put(["this.HeldItemSlot.0"], "${this.held_item_slot_0}")
+            f.put(["this.UsedItemSlot.0"], "${this.used_item_slot_0}")
+            f.give("-")
+        }
+        "AShooterPlayerController::OnReleaseItemSlot<1>" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]), used_item_slot_1: f.number(["this.UsedItemSlot.1"]).to_u8() }
+            a_shooter_player_controller_on_release_item_slot_1(mut this, mut f.heard)
+            f.put(["this.HeldItemSlot.1"], "${this.held_item_slot_1}")
+            f.put(["this.UsedItemSlot.1"], "${this.used_item_slot_1}")
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

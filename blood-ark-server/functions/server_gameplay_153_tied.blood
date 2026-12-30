@@ -1,0 +1,419 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_153".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_153_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterPlayerController::PawnPendingDestroy" => {
+            let this = AShooterPlayerController { state_name: f.number(["this.StateName"]), pawn: f.thing(["this.Pawn"]), player_state: f.thing(["this.PlayerState"]), player_camera_manager: f.thing(["this.PlayerCameraManager"]), spawn_location_x: f.f32(["this.SpawnLocation.X"]), spawn_location_y: f.f32(["this.SpawnLocation.Y"]), spawn_location_z: f.f32(["this.SpawnLocation.Z"]), character: f.number(["this.Character"]), current_character_transfer_state: f.number(["this.CurrentCharacterTransferState"]).to_u32(), temp_last_lost_pawn: f.number(["this.TempLastLostPawn"]), b_cinematic_mode: f.bool(["this.bCinematicMode"]), b_is_using_streaming_volumes: f.bool(["this.bIsUsingStreamingVolumes"]), b_cheat_player: f.bool(["this.bCheatPlayer"]), b_is_admin: f.bool(["this.bIsAdmin"]), control_rotation_yaw: f.f32(["this.ControlRotation.Yaw"]), spectator_pawn: f.number(["this.SpectatorPawn"]), entered_spectating_state_time: f.f64(["this.EnteredSpectatingStateTime"]), inactive_state_input_component: f.thing(["this.InactiveStateInputComponent"]), current_input_stack_count: f.number(["this.CurrentInputStack#num"]).to_i32(), current_input_stack_data: f.thing(["this.CurrentInputStack#data"]), in_progress_non_cluster_character_uploads_pairs_elements_data_data: f.number(["this.InProgressNonClusterCharacterUploads.Pairs.Elements.Data#data"]), role: f.number(["this.Role"]).to_u8(), b_auto_manage_active_camera_target: f.bool(["this.bAutoManageActiveCameraTarget"]), last_large_move_location_x: f.f32(["this.LastLargeMoveLocation.X"]), last_large_move_location_y: f.f32(["this.LastLargeMoveLocation.Y"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_109 = APlayerCameraManager {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_1 = APrimalCharacter {}
+            let n14_42 = AActor {}
+            let n14_52 = UInputComponent {}
+            let n28_61 = AActor {}
+            let n36_111 = APlayerController {}
+            a_shooter_player_controller_pawn_pending_destroy(mut this, arg1, n1_109, world, n1_1, n14_42, n14_52, n28_61, n36_111, mut f.heard)
+            f.put(["this.Character"], f.heard.thing(this.character))
+            f.put(["this.Pawn"], f.heard.thing(this.pawn))
+            f.give("-")
+        }
+        "AShooterPlayerController::BeginSpectatingState" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]), spawn_location_x: f.f32(["this.SpawnLocation.X"]), player_camera_manager: f.thing(["this.PlayerCameraManager"]), spawn_location_y: f.f32(["this.SpawnLocation.Y"]), spawn_location_z: f.f32(["this.SpawnLocation.Z"]), character: f.number(["this.Character"]), current_character_transfer_state: f.number(["this.CurrentCharacterTransferState"]).to_u32(), state_name: f.number(["this.StateName"]), spectator_pawn: f.number(["this.SpectatorPawn"]), entered_spectating_state_time: f.f64(["this.EnteredSpectatingStateTime"]), in_progress_non_cluster_character_uploads_pairs_elements_data_data: f.number(["this.InProgressNonClusterCharacterUploads.Pairs.Elements.Data#data"]), role: f.number(["this.Role"]).to_u8(), b_auto_manage_active_camera_target: f.bool(["this.bAutoManageActiveCameraTarget"]), last_large_move_location_x: f.f32(["this.LastLargeMoveLocation.X"]), last_large_move_location_y: f.f32(["this.LastLargeMoveLocation.Y"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_attach_to_pawn: f.bool(["this.bAttachToPawn"]), root_component: f.thing(["this.RootComponent"]), replicated_movement_linear_velocity_y: f.f32(["this.ReplicatedMovement.LinearVelocity.Y"]), replicated_movement_linear_velocity_z: f.f32(["this.ReplicatedMovement.LinearVelocity.Z"]), acknowledged_pawn: f.thing(["this.AcknowledgedPawn"]), class: f.thing(["this.Class"]), player_state: f.thing(["this.PlayerState"]), my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = APlayerState {}
+            let n1_115 = APlayerCameraManager {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_7 = APrimalCharacter {}
+            let n15_48 = AActor {}
+            let n15_58 = UInputComponent {}
+            let n29_67 = AActor {}
+            let n37_117 = APlayerController {}
+            let n1_153 = USceneComponent {}
+            let n1_159 = ASpectatorPawn {}
+            a_shooter_player_controller_begin_spectating_state(mut this, arg1, n1_0, n1_115, world, n1_7, n15_48, n15_58, n29_67, n37_117, n1_153, n1_159, mut f.heard)
+            f.put(["this.Character"], f.heard.thing(this.character))
+            f.put(["this.Pawn"], f.heard.thing(this.pawn))
+            f.put(["this.SpectatorPawn"], f.heard.thing(this.spectator_pawn))
+            f.put(["this.SpawnLocation.X"], f.heard.f32(this.spawn_location_x))
+            f.put(["this.SpawnLocation.Y"], f.heard.f32(this.spawn_location_y))
+            f.put(["this.SpawnLocation.Z"], f.heard.f32(this.spawn_location_z))
+            f.put(["this.EnteredSpectatingStateTime"], f.heard.f64(this.entered_spectating_state_time))
+            f.put(["this.CurrentCharacterTransferState"], "${this.current_character_transfer_state}")
+            f.give("-")
+        }
+        "AShooterPlayerController::GetUserSettings" => {
+            let this = AShooterPlayerController {  }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let given = a_shooter_player_controller_get_user_settings(this, engine, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterPlayerController::ResetSpawnTime" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let n1_0 = AShooterPlayerState {}
+            let world = UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]) }
+            a_shooter_player_controller_reset_spawn_time(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::GetPlayerViewPoint" => {
+            let this = AShooterPlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]), pawn: f.thing(["this.Pawn"]), state_name: f.number(["this.StateName"]), spectator_pawn: f.thing(["this.SpectatorPawn"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), spawn_location_x: f.f32(["this.SpawnLocation.X"]), spawn_location_y: f.f32(["this.SpawnLocation.Y"]), spawn_location_z: f.f32(["this.SpawnLocation.Z"]), last_death_primal_character_object_serial_number: f.number(["this.LastDeathPrimalCharacter.ObjectSerialNumber"]).to_i32(), last_death_primal_character_object_index: f.number(["this.LastDeathPrimalCharacter.ObjectIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let n1_12 = USceneComponent {}
+            let n1_0 = APlayerCameraManager {}
+            a_shooter_player_controller_get_player_view_point(mut this, arg1, arg2, n1_12, n1_0, mut f.heard)
+            f.put(["this.DefaultActorLocation.X"], f.heard.f32(this.default_actor_location_x))
+            f.put(["this.DefaultActorLocation.Y"], f.heard.f32(this.default_actor_location_y))
+            f.put(["this.DefaultActorLocation.Z"], f.heard.f32(this.default_actor_location_z))
+            f.give("-")
+        }
+        "AShooterPlayerController::GetPlayerViewPointNoModifiers" => {
+            let this = AShooterPlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]), pawn: f.thing(["this.Pawn"]), spectator_pawn: f.thing(["this.SpectatorPawn"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let n1_17 = USceneComponent {}
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            let n1_0 = AShooterPlayerCameraManager {}
+            a_shooter_player_controller_get_player_view_point_no_modifiers(this, arg1, arg2, arg3, n1_17, arg4, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyEditText_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = AShooterHUD {}
+            let world = UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n14_2 = APlayerController {}
+            let n18_4 = UPlayer {}
+            let obj_0 = UUserWidget {}
+            let n23_8 = UWidgetBlueprintGeneratedClass {}
+            let n27_9 = UWidgetTree {}
+            let obj_0_u_primal_ui = UPrimalUI {}
+            let cdo_u_input_settings = UInputSettings {}
+            let obj_1 = UWidgetTree {}
+            let n31_40 = UPanelWidget {}
+            let n2_26 = UClass {}
+            a_shooter_player_controller_client_notify_edit_text_implementation(this, arg1, n1_0, world, n14_2, n18_4, obj_0, n23_8, n27_9, obj_0_u_primal_ui, cdo_u_input_settings, obj_1, n31_40, n2_26, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerNotifyEditText_Implementation" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]) }
+            let arg3 = f.number(["arg2"])
+            a_shooter_player_controller_server_notify_edit_text_implementation(this, arg3, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientChatMessage_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]), stasis_check_component: f.number(["this.StasisCheckComponent"]), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = FChatMessage { sender_name_count: f.number(["arg0.SenderName#num"]).to_i32(), sender_name_data: f.thing(["arg0.SenderName#data"]), sender_steam_name_count: f.number(["arg0.SenderSteamName#num"]).to_i32(), sender_steam_name_data: f.thing(["arg0.SenderSteamName#data"]), sender_tribe_name_count: f.number(["arg0.SenderTribeName#num"]).to_i32(), sender_tribe_name_data: f.thing(["arg0.SenderTribeName#data"]), message_count: f.number(["arg0.Message#num"]).to_i32(), message_data: f.thing(["arg0.Message#data"]), receiver_count: f.number(["arg0.Receiver#num"]).to_i32(), receiver_data: f.thing(["arg0.Receiver#data"]), user_id_count: f.number(["arg0.UserId#num"]).to_i32(), user_id_data: f.thing(["arg0.UserId#data"]), chat_type: f.number(["arg0.ChatType"]).to_u8() }
+            let n1_0 = AShooterHUD {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]), owning_game_instance: f.thing(["world.OwningGameInstance"]) }
+            let n29_22 = UShooterGameInstance {}
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let n13_25 = UUI_ChatBox {}
+            a_shooter_player_controller_client_chat_message_implementation(this, arg1, arg1_obj, n1_0, world, n29_22, engine, n13_25, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientServerSOTFNotification_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = FLinearColor { b: f.f32(["arg2.B"]), g: f.f32(["arg2.G"]), r: f.f32(["arg2.R"]), a: f.f32(["arg2.A"]) }
+            let world = UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]) }
+            a_shooter_player_controller_client_server_sotf_notification_implementation(this, arg2, arg3, arg3_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerGetOriginalHairColor_Implementation" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_get_original_hair_color_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveOriginalHairColor_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            a_shooter_player_controller_client_receive_original_hair_color_implementation(this, engine, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::OrganizeSOTFQueue" => {
+            let this = AShooterPlayerController {  }
+            let world = UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]) }
+            let arg5_obj = TArray_FPrimalPlayerCharacterConfigStructReplicated_TSizedDefaultAllocator_32 {}
+            let arg5 = f.number(["arg4"])
+            a_shooter_player_controller_organize_sotf_queue(this, world, arg5_obj, arg5, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::WritePNTScreenshot" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let given = a_shooter_player_controller_write_pnt_screenshot(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterPlayerController::TestNotification" => {
+            let this = AShooterPlayerController {  }
+            let world = UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]) }
+            a_shooter_player_controller_test_notification(this, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::TestPhysxPerf" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_test_physx_perf(this, f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::SetDoFInterpTime" => {
+            let this = AShooterPlayerController { last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            a_shooter_player_controller_set_do_f_interp_time(this, engine, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReset_Implementation" => {
+            let this = AShooterPlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]) }
+            let n1_0 = APlayerCameraManager {}
+            let n14_3 = APlayerController {}
+            a_shooter_player_controller_client_reset_implementation(this, n1_0, n14_3, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::Reset" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]), spawn_location_x: f.f32(["this.SpawnLocation.X"]), player_camera_manager: f.thing(["this.PlayerCameraManager"]), spawn_location_y: f.f32(["this.SpawnLocation.Y"]), spawn_location_z: f.f32(["this.SpawnLocation.Z"]), character: f.number(["this.Character"]), current_character_transfer_state: f.number(["this.CurrentCharacterTransferState"]).to_u32(), temp_last_lost_pawn: f.number(["this.TempLastLostPawn"]), state_name: f.number(["this.StateName"]), b_cinematic_mode: f.bool(["this.bCinematicMode"]), b_is_using_streaming_volumes: f.bool(["this.bIsUsingStreamingVolumes"]), b_cheat_player: f.bool(["this.bCheatPlayer"]), b_is_admin: f.bool(["this.bIsAdmin"]), spectator_pawn: f.number(["this.SpectatorPawn"]), control_rotation_yaw: f.f32(["this.ControlRotation.Yaw"]), player_state: f.thing(["this.PlayerState"]), entered_spectating_state_time: f.f64(["this.EnteredSpectatingStateTime"]), current_input_stack_count: f.number(["this.CurrentInputStack#num"]).to_i32(), inactive_state_input_component: f.thing(["this.InactiveStateInputComponent"]), current_input_stack_data: f.thing(["this.CurrentInputStack#data"]), in_progress_non_cluster_character_uploads_pairs_elements_data_data: f.number(["this.InProgressNonClusterCharacterUploads.Pairs.Elements.Data#data"]), role: f.number(["this.Role"]).to_u8(), b_auto_manage_active_camera_target: f.bool(["this.bAutoManageActiveCameraTarget"]), last_large_move_location_x: f.f32(["this.LastLargeMoveLocation.X"]), last_large_move_location_y: f.f32(["this.LastLargeMoveLocation.Y"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_attach_to_pawn: f.bool(["this.bAttachToPawn"]), root_component: f.thing(["this.RootComponent"]), acknowledged_pawn: f.thing(["this.AcknowledgedPawn"]), class: f.thing(["this.Class"]) }
+            let n1_109 = APlayerCameraManager {}
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_0 = APrimalCharacter {}
+            let n14_42 = AActor {}
+            let n14_52 = UInputComponent {}
+            let n28_61 = AActor {}
+            let n36_111 = APlayerController {}
+            let n1_147 = USceneComponent {}
+            let n1_186 = UInputComponent {}
+            a_shooter_player_controller_reset(mut this, n1_109, world, n1_0, n14_42, n14_52, n28_61, n36_111, n1_147, n1_186, mut f.heard)
+            f.put(["this.Character"], f.heard.thing(this.character))
+            f.put(["this.Pawn"], f.heard.thing(this.pawn))
+            f.put(["this.StartSpot.ObjectIndex"], "${this.start_spot_object_index}")
+            f.put(["this.StartSpot.ObjectSerialNumber"], "${this.start_spot_object_serial_number}")
+            f.give("-")
+        }
+        "AShooterPlayerController::SCP" => {
+            let this = AShooterPlayerController { b_is_admin: f.bool(["this.bIsAdmin"]), b_cinematic_mode: f.bool(["this.bCinematicMode"]), b_is_using_streaming_volumes: f.bool(["this.bIsUsingStreamingVolumes"]), b_player_is_waiting: f.bool(["this.bPlayerIsWaiting"]), b_cheat_player: f.bool(["this.bCheatPlayer"]) }
+            a_shooter_player_controller_scp(mut this, mut f.heard)
+            f.put(["this.bCinematicMode"], if this.b_cinematic_mode { "T" } else { "F" })
+            f.put(["this.bIsUsingStreamingVolumes"], if this.b_is_using_streaming_volumes { "T" } else { "F" })
+            f.put(["this.bPlayerIsWaiting"], if this.b_player_is_waiting { "T" } else { "F" })
+            f.put(["this.bCheatPlayer"], if this.b_cheat_player { "T" } else { "F" })
+            f.put(["this.bIsAdmin"], if this.b_is_admin { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::SetCheatPlayer" => {
+            let this = AShooterPlayerController { b_is_admin: f.bool(["this.bIsAdmin"]), b_cinematic_mode: f.bool(["this.bCinematicMode"]), b_is_using_streaming_volumes: f.bool(["this.bIsUsingStreamingVolumes"]), b_player_is_waiting: f.bool(["this.bPlayerIsWaiting"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            a_shooter_player_controller_set_cheat_player(mut this, arg1, f.heard)
+            f.put(["this.bCinematicMode"], if this.b_cinematic_mode { "T" } else { "F" })
+            f.put(["this.bIsUsingStreamingVolumes"], if this.b_is_using_streaming_volumes { "T" } else { "F" })
+            f.put(["this.bPlayerIsWaiting"], if this.b_player_is_waiting { "T" } else { "F" })
+            f.put(["this.bCheatPlayer"], if this.b_cheat_player { "T" } else { "F" })
+            f.put(["this.bIsAdmin"], if this.b_is_admin { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::SetAutoPlayer" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_set_auto_player(this, f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::CopyCoordsToClipboard" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_copy_coords_to_clipboard(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::CCC" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_ccc(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerGlobalCommand_Implementation" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_server_global_command_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::GlobalCommand" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_global_command(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::GetAllMatinees" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.number(["arg0"])
+            a_shooter_player_controller_get_all_matinees(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::IsRidingDino" => {
+            let this = AShooterPlayerController {  }
+            let given = a_shooter_player_controller_is_riding_dino(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::IsOnSeatingStructure" => {
+            let this = AShooterPlayerController {  }
+            let given = a_shooter_player_controller_is_on_seating_structure(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::SendUseItemSlotToStructure" => {
+            let this = AShooterPlayerController {  }
+            let given = a_shooter_player_controller_send_use_item_slot_to_structure(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerController::SpectatorUseItem" => {
+            let this = AShooterPlayerController { last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]) }
+            let arg1 = f.number(["arg0"])
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_viewport: f.thing(["engine.GameViewport"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n19_4 = UShooterGameUserSettings {}
+            let obj_8 = UShooterGameUserSettings {}
+            let obj_5 = UShooterGameUserSettings {}
+            let n19_400 = UShooterGameUserSettings {}
+            let n16_2 = AWorldSettings {}
+            let obj_11 = UShooterGameUserSettings {}
+            a_shooter_player_controller_spectator_use_item(mut this, arg1, engine, obj_2, n19_4, obj_8, obj_5, n19_400, n16_2, obj_11, mut f.heard)
+            f.put(["this.DoFSettingCurrentTimer"], f.heard.f32(this.do_f_setting_current_timer))
+            f.put(["this.DoFSettingTargetTimer"], f.heard.f32(this.do_f_setting_target_timer))
+            f.give("-")
+        }
+        "AShooterPlayerController::ExportDinoData" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = APrimalDinoCharacter { class: f.thing(["arg0*.Class"]), tamer_string_count: f.number(["arg0*.TamerString#num"]).to_i32(), tamer_string_data: f.thing(["arg0*.TamerString#data"]), tamed_name_count: f.number(["arg0*.TamedName#num"]).to_i32(), tamed_name_data: f.thing(["arg0*.TamedName#data"]), imprinter_name_count: f.number(["arg0*.ImprinterName#num"]).to_i32(), imprinter_name_data: f.thing(["arg0*.ImprinterName#data"]), dino_ancestors_count: f.number(["arg0*.DinoAncestors#num"]).to_i32(), dino_ancestors_male_count: f.number(["arg0*.DinoAncestorsMale#num"]).to_i32(), b_taking_off: f.bool(["arg0*.bTakingOff"]), b_prevent_mating: f.bool(["arg0*.bPreventMating"]), b_attack_stops_rotation: f.bool(["arg0*.bAttackStopsRotation"]), b_flyer_dino_allow_backwards_flight: f.bool(["arg0*.bFlyerDinoAllowBackwardsFlight"]), b_flyer_dino_allow_strafing: f.bool(["arg0*.bFlyerDinoAllowStrafing"]), b_ignore_targeting_live_unridden_dinos: f.bool(["arg0*.bIgnoreTargetingLiveUnriddenDinos"]), b_sleeped_force_create_inventory: f.bool(["arg0*.bSleepedForceCreateInventory"]), b_local_force_nearby_skel_mesh_update: f.bool(["arg0*.bLocalForceNearbySkelMeshUpdate"]), b_use_colorization: f.bool(["arg0*.bUseColorization"]), b_is_manual_food_eat: f.bool(["arg0*.bIsManualFoodEat"]), b_dont_play_attacking_music: f.bool(["arg0*.bDontPlayAttackingMusic"]), b_force_ignore_ragdoll_harvesting: f.bool(["arg0*.bForceIgnoreRagdollHarvesting"]), b_bp_modify_aim_offset_target_location: f.bool(["arg0*.bBPModifyAimOffsetTargetLocation"]), b_bp_modify_aim_offset_no_target: f.bool(["arg0*.bBPModifyAimOffsetNoTarget"]), b_is_vehicle: f.bool(["arg0*.bIsVehicle"]), b_disallow_post_net_replication: f.bool(["arg0*.bDisallowPostNetReplication"]), color_set_indices_0: f.number(["arg0*.ColorSetIndices.0"]).to_u8(), color_set_indices_1: f.number(["arg0*.ColorSetIndices.1"]).to_u8(), color_set_indices_2: f.number(["arg0*.ColorSetIndices.2"]).to_u8(), color_set_indices_3: f.number(["arg0*.ColorSetIndices.3"]).to_u8(), color_set_indices_4: f.number(["arg0*.ColorSetIndices.4"]).to_u8(), color_set_indices_5: f.number(["arg0*.ColorSetIndices.5"]).to_u8(), my_character_status_component: f.thing(["arg0*.MyCharacterStatusComponent"]) }
+            let n2_2 = UClass {}
+            let n14_3 = UObjectBaseUtility {}
+            let n15_5 = UObject {}
+            let n27_40 = UPrimalGameData {}
+            let n27_48 = UPrimalGameData {}
+            let arr_1177_u64: Vec<u64> = []
+            let arr_1178_u64: Vec<u64> = []
+            a_shooter_player_controller_export_dino_data(this, arg1, arg1_obj, n2_2, n14_3, n15_5, n27_40, n27_48, arr_1177_u64, arr_1178_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ApplyDepthOfFieldSetting" => {
+            let this = AShooterPlayerController { do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let arg1 = f.number(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n13_0 = UShooterGameUserSettings {}
+            let n25_6 = AWorldSettings {}
+            let obj_5 = UShooterGameUserSettings {}
+            let n13_400 = UShooterGameUserSettings {}
+            a_shooter_player_controller_apply_depth_of_field_setting(mut this, arg1, xmm2, engine, obj_2, n13_0, n25_6, obj_5, n13_400, mut f.heard)
+            f.put(["this.DoFSettingCurrentTimer"], f.heard.f32(this.do_f_setting_current_timer))
+            f.put(["this.DoFSettingTargetTimer"], f.heard.f32(this.do_f_setting_target_timer))
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerReleaseSeatingStructure_Implementation" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_release_seating_structure_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::AdminCheat" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_admin_cheat(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::Cheat" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_cheat(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::OnExtendedInfoPress" => {
+            let this = AShooterPlayerController { b_short_connect_time_out: f.bool(["this.bShortConnectTimeOut"]), b_is_ansel_active: f.bool(["this.bIsAnselActive"]), b_force_spawned_notification: f.bool(["this.bForceSpawnedNotification"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n13_0 = UShooterGameUserSettings {}
+            a_shooter_player_controller_on_extended_info_press(mut this, engine, obj_2, n13_0, mut f.heard)
+            f.put(["this.bShortConnectTimeOut"], if this.b_short_connect_time_out { "T" } else { "F" })
+            f.put(["this.bShowExtendedInfoKey"], if this.b_show_extended_info_key { "T" } else { "F" })
+            f.put(["this.bIsAnselActive"], if this.b_is_ansel_active { "T" } else { "F" })
+            f.put(["this.bForceSpawnedNotification"], if this.b_force_spawned_notification { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::OnExtendedInfoRelease" => {
+            let this = AShooterPlayerController { b_short_connect_time_out: f.bool(["this.bShortConnectTimeOut"]), b_show_extended_info_key: f.bool(["this.bShowExtendedInfoKey"]), b_is_ansel_active: f.bool(["this.bIsAnselActive"]), b_force_spawned_notification: f.bool(["this.bForceSpawnedNotification"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let obj_2 = UShooterGameUserSettings {}
+            let n14_2 = UShooterGameUserSettings {}
+            a_shooter_player_controller_on_extended_info_release(mut this, engine, obj_2, n14_2, mut f.heard)
+            f.put(["this.bShowExtendedInfoKey"], if this.b_show_extended_info_key { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyRemotePlayerDeath_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32() }
+            a_shooter_player_controller_client_notify_remote_player_death_implementation(this, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyPlayerKill_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let xmm1 = f.number(["xmm1"])
+            let arg2_obj = APrimalDinoCharacter { b_is_vehicle: f.bool(["arg1*.bIsVehicle"]), wild_random_scale: f.f32(["arg1*.WildRandomScale"]), my_character_status_component: f.thing(["arg1*.MyCharacterStatusComponent"]), b_is_baby: f.bool(["arg1*.bIsBaby"]), baby_age: f.f32(["arg1*.BabyAge"]), tamed_name_count: f.number(["arg1*.TamedName#num"]).to_i32(), tamed_name_data: f.thing(["arg1*.TamedName#data"]), descriptive_name_count: f.number(["arg1*.DescriptiveName#num"]).to_i32(), descriptive_name_data: f.thing(["arg1*.DescriptiveName#data"]), b_use_bp_override_dino_name: f.bool(["arg1*.bUseBP_OverrideDinoName"]) }
+            let n3_39 = UPrimalCharacterStatusComponent {}
+            let arr_45772_u16: Vec<u16> = []
+            let arr_45511_u16: Vec<u16> = []
+            let arr_45605_u16: Vec<u16> = []
+            let arr_46448_u16: Vec<u16> = []
+            a_shooter_player_controller_client_notify_player_kill_implementation(this, arg1, arg2, xmm1, arg2_obj, n3_39, arr_45772_u16, arr_45511_u16, arr_45605_u16, arr_46448_u16, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyDinoKill_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]), primal_local_profile: f.thing(["this.PrimalLocalProfile"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let xmm1 = f.number(["xmm1"])
+            let arg2_obj = APrimalDinoCharacter { b_can_be_tamed: f.bool(["arg1*.bCanBeTamed"]), b_is_vehicle: f.bool(["arg1*.bIsVehicle"]), wild_random_scale: f.f32(["arg1*.WildRandomScale"]), my_character_status_component: f.thing(["arg1*.MyCharacterStatusComponent"]), b_is_baby: f.bool(["arg1*.bIsBaby"]), baby_age: f.f32(["arg1*.BabyAge"]), tamed_name_count: f.number(["arg1*.TamedName#num"]).to_i32(), tamed_name_data: f.thing(["arg1*.TamedName#data"]), descriptive_name_count: f.number(["arg1*.DescriptiveName#num"]).to_i32(), descriptive_name_data: f.thing(["arg1*.DescriptiveName#data"]), b_use_bp_override_dino_name: f.bool(["arg1*.bUseBP_OverrideDinoName"]) }
+            let n3_38 = UPrimalCharacterStatusComponent {}
+            let arr_48789_u16: Vec<u16> = []
+            let arr_48528_u16: Vec<u16> = []
+            let arr_48622_u16: Vec<u16> = []
+            let arr_49463_u16: Vec<u16> = []
+            a_shooter_player_controller_client_notify_dino_kill_implementation(this, arg1, arg2, xmm1, arg2_obj, n3_38, arr_48789_u16, arr_48528_u16, arr_48622_u16, arr_49463_u16, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyDinoDeath_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32() }
+            a_shooter_player_controller_client_notify_dino_death_implementation(this, arg3, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestDinoCharStats_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = APrimalDinoCharacter { my_character_status_component: f.thing(["arg0*.MyCharacterStatusComponent"]) }
+            a_shooter_player_controller_server_request_dino_char_stats_implementation(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::HandleRespawned_Implementation" => {
+            let this = AShooterPlayerController { player_inventory_items_room: f.number(["this.PlayerInventoryItems#max"]).to_i32(), b_hide_gun: f.bool(["this.bHideGun"]), b_is_admin_pause_ui_enabled: f.bool(["this.bIsAdminPauseUIEnabled"]), b_use_pressed: f.bool(["this.bUsePressed"]), b_force_craft_button_held: f.bool(["this.bForceCraftButtonHeld"]), b_gamepad_hotbar_modifier_pressed: f.bool(["this.bGamepadHotbarModifierPressed"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_shooter_player_controller_handle_respawned_implementation(mut this, arg2, world, mut f.heard)
+            f.put(["this.bHideGun"], if this.b_hide_gun { "T" } else { "F" })
+            f.put(["this.bEnemyInvisible"], if this.b_enemy_invisible { "T" } else { "F" })
+            f.put(["this.bIsAdminPauseUIEnabled"], if this.b_is_admin_pause_ui_enabled { "T" } else { "F" })
+            f.put(["this.bUsePressed"], if this.b_use_pressed { "T" } else { "F" })
+            f.put(["this.bForceCraftButtonHeld"], if this.b_force_craft_button_held { "T" } else { "F" })
+            f.put(["this.bGamepadHotbarModifierPressed"], if this.b_gamepad_hotbar_modifier_pressed { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::DisableEnemyInvisible" => {
+            let this = AShooterPlayerController { b_hide_gun: f.bool(["this.bHideGun"]), b_is_admin_pause_ui_enabled: f.bool(["this.bIsAdminPauseUIEnabled"]), b_use_pressed: f.bool(["this.bUsePressed"]), b_force_craft_button_held: f.bool(["this.bForceCraftButtonHeld"]), b_gamepad_hotbar_modifier_pressed: f.bool(["this.bGamepadHotbarModifierPressed"]) }
+            a_shooter_player_controller_disable_enemy_invisible(mut this, f.heard)
+            f.put(["this.bEnemyInvisible"], if this.b_enemy_invisible { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

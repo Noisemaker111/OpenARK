@@ -1,0 +1,793 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_54".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_54_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPrimalLocalProfile::LoadFromFile" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]), my_ark_data_ark_items_data: f.number(["this.MyArkData.ArkItems#data"]), my_ark_data_ark_items_count: f.number(["this.MyArkData.ArkItems#num"]).to_i32(), my_ark_data_ark_items_room: f.number(["this.MyArkData.ArkItems#max"]).to_i32(), my_ark_data_ark_tamed_dinos_data_data: f.number(["this.MyArkData.ArkTamedDinosData#data"]), my_ark_data_ark_tamed_dinos_data_count: f.number(["this.MyArkData.ArkTamedDinosData#num"]).to_i32(), my_ark_data_ark_tamed_dinos_data_room: f.number(["this.MyArkData.ArkTamedDinosData#max"]).to_i32(), my_ark_data_ark_player_data_data: f.number(["this.MyArkData.ArkPlayerData#data"]), my_ark_data_ark_player_data_count: f.number(["this.MyArkData.ArkPlayerData#num"]).to_i32(), my_ark_data_ark_player_data_room: f.number(["this.MyArkData.ArkPlayerData#max"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n2_50 = TArray_unsigned_char_TSizedDefaultAllocator_32 {}
+            let arg1_obj = FObjectReader { ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]), ar_is_error: f.bool(["arg0*.ArIsError"]), offset: f.number(["arg0*.Offset"]).to_i64(), custom_version_container: f.thing(["arg0*.CustomVersionContainer"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n16_1 = AShooterGameState {}
+            let obj_0 = UArkCloudInventoryData {}
+            let heap14 = TArray_FCustomVersion_TSizedDefaultAllocator_32 {}
+            let n2_36 = FCustomVersionContainer {}
+            let heap17 = TArray_TMap_void_ptr64_unsigned_int_FDefaultSetAllocator_TDefaultMapKeyFuncs_void_ptr64_unsigned_int_0_TSizedDefaultAllocator_32 {}
+            let arr_1763_u8: Vec<u8> = []
+            let given = u_primal_local_profile_load_from_file(mut this, arg1, arg2, n2_50, arg1_obj, world, n1_0, n16_1, obj_0, heap14, n2_36, heap17, arr_1763_u8, mut f.heard)
+            f.put(["this.MyArkData.ArkItems#data"], f.heard.thing(this.my_ark_data_ark_items_data))
+            f.put(["this.MyArkData.ArkItems#num"], "${this.my_ark_data_ark_items_count}")
+            f.put(["this.MyArkData.ArkItems#max"], "${this.my_ark_data_ark_items_room}")
+            f.put(["this.MyArkData.ArkTamedDinosData#data"], f.heard.thing(this.my_ark_data_ark_tamed_dinos_data_data))
+            f.put(["this.MyArkData.ArkTamedDinosData#num"], "${this.my_ark_data_ark_tamed_dinos_data_count}")
+            f.put(["this.MyArkData.ArkTamedDinosData#max"], "${this.my_ark_data_ark_tamed_dinos_data_room}")
+            f.put(["this.MyArkData.ArkPlayerData#data"], f.heard.thing(this.my_ark_data_ark_player_data_data))
+            f.put(["this.MyArkData.ArkPlayerData#num"], "${this.my_ark_data_ark_player_data_count}")
+            f.put(["this.MyArkData.ArkPlayerData#max"], "${this.my_ark_data_ark_player_data_room}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalLocalProfile::SaveProfile" => {
+            let this = UPrimalLocalProfile {  }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            u_primal_local_profile_save_profile(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalLocalProfile::OnProfileFinishedSaving" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]), last_loaded_or_saved_time: f.f64(["this.LastLoadedOrSavedTime"]), ark_items_to_remove_room: f.number(["this.ArkItemsToRemove#max"]).to_i32(), ark_items_to_remove_data: f.number(["this.ArkItemsToRemove#data"]), ark_items_to_add_room: f.number(["this.ArkItemsToAdd#max"]).to_i32(), ark_items_to_add_data: f.number(["this.ArkItemsToAdd#data"]), cached_account_id_count: f.number(["this.CachedAccountId#num"]).to_i32(), cached_account_id_data: f.thing(["this.CachedAccountId#data"]), on_save_ark_tribute_finished_invocation_list_count: f.number(["this.OnSaveArkTributeFinished.InvocationList#num"]).to_i32() }
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n16_2 = AShooterGameMode {}
+            u_primal_local_profile_on_profile_finished_saving(mut this, n1_0, world, n16_2, mut f.heard)
+            f.put(["this.CurrentSavingState"], "${this.current_saving_state}")
+            f.put(["this.ArkItemsToRemove#data"], f.heard.thing(this.ark_items_to_remove_data))
+            f.put(["this.ArkItemsToRemove#num"], "${this.ark_items_to_remove_count}")
+            f.put(["this.ArkItemsToRemove#max"], "${this.ark_items_to_remove_room}")
+            f.put(["this.ArkItemsToAdd#data"], f.heard.thing(this.ark_items_to_add_data))
+            f.put(["this.ArkItemsToAdd#num"], "${this.ark_items_to_add_count}")
+            f.put(["this.ArkItemsToAdd#max"], "${this.ark_items_to_add_room}")
+            f.put(["this.LastLoadedOrSavedTime"], f.heard.f64(this.last_loaded_or_saved_time))
+            f.give("-")
+        }
+        "UPrimalLocalProfile::Load" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]), b_loaded_profile: f.bool(["this.bLoadedProfile"]), on_load_ark_tribute_players_data_finished_invocation_list_count: f.number(["this.OnLoadArkTributePlayersDataFinished.InvocationList#num"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_0 = AShooterPlayerController {}
+            let n14_1 = UPrimalLocalProfile {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n17_17 = AShooterGameState {}
+            let n17_5 = AShooterGameMode {}
+            u_primal_local_profile_load(this, arg1, n1_0, n14_1, world, n17_17, n17_5, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalLocalProfile::IsLoading" => {
+            let this = UPrimalLocalProfile { s3_downloader: f.thing(["this.S3Downloader"]) }
+            let given = u_primal_local_profile_is_loading(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalLocalProfile::HasSeenGen2Intro" => {
+            let this = UPrimalLocalProfile { cached_account_id_count: f.number(["this.CachedAccountId#num"]).to_i32() }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let given = u_primal_local_profile_has_seen_gen2_intro(this, engine, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalLocalProfile::MarkGen2IntroAsSeen" => {
+            let this = UPrimalLocalProfile { cached_account_id_count: f.number(["this.CachedAccountId#num"]).to_i32(), s3_uploader: f.number(["this.S3Uploader"]) }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            u_primal_local_profile_mark_gen2_intro_as_seen(this, engine, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalLocalProfile::OnFinishedLoadingAllClustersItems" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]), b_loaded_profile: f.bool(["this.bLoadedProfile"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg3 = f.thing(["arg2"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n17_4 = AShooterGameMode {}
+            let n1_0 = AShooterPlayerController {}
+            let n14_8 = UPrimalLocalProfile {}
+            u_primal_local_profile_on_finished_loading_all_clusters_items(mut this, arg3, world, n17_4, n1_0, n14_8, mut f.heard)
+            f.put(["this.bLoadedProfile"], if this.b_loaded_profile { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalLocalProfile::SetLastReadBytes" => {
+            let this = UPrimalLocalProfile { last_read_bytes_data: f.number(["this.LastReadBytes#data"]), last_read_bytes_count: f.number(["this.LastReadBytes#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), last_read_bytes_room: f.number(["this.LastReadBytes#max"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            u_primal_local_profile_set_last_read_bytes(mut this, arg1, mut f.heard)
+            f.put(["this.LastReadBytes#data"], f.heard.thing(this.last_read_bytes_data))
+            f.put(["this.LastReadBytes#num"], "${this.last_read_bytes_count}")
+            f.put(["this.LastReadBytes#max"], "${this.last_read_bytes_room}")
+            f.put(["this.HasReadBytes"], if this.has_read_bytes { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalLocalProfile::SyncAchievementDataToLocalProfile" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = AShooterPlayerController {}
+            u_primal_local_profile_sync_achievement_data_to_local_profile(this, arg1, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalLocalProfile::ShouldUploadToS3" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]) }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n16_1 = AShooterGameMode {}
+            let given = u_primal_local_profile_should_upload_to_s3(this, world, n16_1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalLocalProfile::GetClusterPlayerPath" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
+            let n16_1 = AShooterGameMode {}
+            let n16_4 = AShooterGameState {}
+            let given = u_primal_local_profile_get_cluster_player_path(this, arg1, world, n16_1, n16_4, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalLocalProfile::GetNumArkTributeItems" => {
+            let this = UPrimalLocalProfile {  }
+            let given = u_primal_local_profile_get_num_ark_tribute_items(this, f.heard)
+            f.give("${given}")
+        }
+        "UPrimalLocalProfile::HasReachedTributeItemsLimit" => {
+            let this = UPrimalLocalProfile {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_local_profile_has_reached_tribute_items_limit(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalLocalProfile::GetArkTributeInventoryCount" => {
+            let this = UPrimalLocalProfile {  }
+            let given = u_primal_local_profile_get_ark_tribute_inventory_count(this, f.heard)
+            f.give("${given}")
+        }
+        "UPrimalLocalProfile::GetArkTributeInventoryItems" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n16_1 = AShooterGameMode {}
+            let given = u_primal_local_profile_get_ark_tribute_inventory_items(this, arg1, world, n16_1, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalLocalProfile::RemoveArkTributeItem" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]), spectator_saved_ids_data: f.number(["this.SpectatorSavedIds#data"]), spectator_positions_data: f.number(["this.SpectatorPositions#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let world = UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n16_1 = AShooterGameState {}
+            let n1_0 = AShooterPlayerController {}
+            let arg1_obj = FItemNetInfo { b_is_from_all_clusters_inventory: f.bool(["arg0*.bIsFromAllClustersInventory"]), egg_random_mutations_male: f.number(["arg0*.EggRandomMutationsMale"]).to_i32(), item_profile_version: f.number(["arg0*.ItemProfileVersion"]).to_u8(), b_net_info_from_client: f.bool(["arg0*.bNetInfoFromClient"]), cluster_spoiling_time_utc: f.f64(["arg0*.ClusterSpoilingTimeUTC"]), egg_dino_ancestors_count: f.number(["arg0*.EggDinoAncestors#num"]).to_i32(), egg_dino_ancestors_data: f.thing(["arg0*.EggDinoAncestors#data"]), egg_dino_ancestors_male_count: f.number(["arg0*.EggDinoAncestorsMale#num"]).to_i32(), egg_dino_ancestors_male_data: f.thing(["arg0*.EggDinoAncestorsMale#data"]), egg_random_mutations_female: f.number(["arg0*.EggRandomMutationsFemale"]).to_i32(), custom_item_name_count: f.number(["arg0*.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg0*.CustomItemName#data"]), custom_item_description_count: f.number(["arg0*.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg0*.CustomItemDescription#data"]), steam_user_item_id_count: f.number(["arg0*.SteamUserItemID#num"]).to_i32(), steam_user_item_id_data: f.thing(["arg0*.SteamUserItemID#data"]), crafter_character_name_count: f.number(["arg0*.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg0*.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg0*.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg0*.CrafterTribeName#data"]), custom_item_datas_count: f.number(["arg0*.CustomItemDatas#num"]).to_i32(), custom_item_colors_count: f.number(["arg0*.CustomItemColors#num"]).to_i32(), custom_item_colors_data: f.thing(["arg0*.CustomItemColors#data"]), custom_resource_requirements_count: f.number(["arg0*.CustomResourceRequirements#num"]).to_i32(), custom_resource_requirements_data: f.thing(["arg0*.CustomResourceRequirements#data"]) }
+            let n16_5 = AShooterGameMode {}
+            let n19_20 = UAllClustersInventory {}
+            let heap5 = TArray_wchar_t_TSizedDefaultAllocator_32 {}
+            let heap10 = FItemNetInfo {}
+            let arr_1248_u64: Vec<u64> = []
+            let arr_4016_u64: Vec<u64> = []
+            let arr_1248_u32: Vec<u32> = []
+            let arr_4016_u32: Vec<u32> = []
+            u_primal_local_profile_remove_ark_tribute_item(this, arg1, arg3, world, n16_1, n1_0, arg1_obj, n16_5, n19_20, heap5, heap10, arr_1248_u64, arr_4016_u64, arr_1248_u32, arr_4016_u32, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalLocalProfile::UpdateArkTributeDino" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]), my_ark_data_ark_tamed_dinos_data_count: f.number(["this.MyArkData.ArkTamedDinosData#num"]).to_i32() }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_1 = AShooterGameState {}
+            let n1_0 = AShooterPlayerController {}
+            let arg4_obj = FString {}
+            u_primal_local_profile_update_ark_tribute_dino(this, world, n16_1, n1_0, arg4_obj, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalLocalProfile::HasReachedTributePlayerCharactersLimit" => {
+            let this = UPrimalLocalProfile {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_local_profile_has_reached_tribute_player_characters_limit(this, arg1, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalLocalProfile::GetArkTributeDinosData" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n16_1 = AShooterGameMode {}
+            let given = u_primal_local_profile_get_ark_tribute_dinos_data(this, arg1, world, n16_1, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalLocalProfile::GetNumArkTributeDinos" => {
+            let this = UPrimalLocalProfile {  }
+            let given = u_primal_local_profile_get_num_ark_tribute_dinos(this, f.heard)
+            f.give("${given}")
+        }
+        "UPrimalLocalProfile::HasReachedTributeDinosLimit" => {
+            let this = UPrimalLocalProfile {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_local_profile_has_reached_tribute_dinos_limit(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalLocalProfile::RemoveArkTributeDinoDataAtIndex" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_1 = AShooterGameState {}
+            let n1_0 = AShooterPlayerController {}
+            u_primal_local_profile_remove_ark_tribute_dino_data_at_index(this, arg1, arg2, world, n16_1, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalLocalProfile::FindArkTributeDinoDataIndexById" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_1 = AShooterGameState {}
+            let n1_0 = AShooterPlayerController {}
+            let given = u_primal_local_profile_find_ark_tribute_dino_data_index_by_id(this, world, n16_1, n1_0, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalLocalProfile::RemoveArkTributePlayerDataAtIndex" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]), my_ark_data_ark_player_data_count: f.number(["this.MyArkData.ArkPlayerData#num"]).to_i32(), my_ark_data_ark_player_data_room: f.number(["this.MyArkData.ArkPlayerData#max"]).to_i32(), my_ark_data_ark_player_data_data: f.number(["this.MyArkData.ArkPlayerData#data"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_1 = AShooterGameState {}
+            let n1_0 = AShooterPlayerController {}
+            let arr_611_u64: Vec<u64> = []
+            u_primal_local_profile_remove_ark_tribute_player_data_at_index(mut this, arg1, world, n16_1, n1_0, arr_611_u64, mut f.heard)
+            f.put(["this.MyArkData.ArkPlayerData#data"], f.heard.thing(this.my_ark_data_ark_player_data_data))
+            f.put(["this.MyArkData.ArkPlayerData#num"], "${this.my_ark_data_ark_player_data_count}")
+            f.put(["this.MyArkData.ArkPlayerData#max"], "${this.my_ark_data_ark_player_data_room}")
+            f.give("-")
+        }
+        "UPrimalLocalProfile::GetArkTributePlayerData" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n16_1 = AShooterGameMode {}
+            let given = u_primal_local_profile_get_ark_tribute_player_data(this, arg1, world, n16_1, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalLocalProfile::ShouldHandleArkTribute" => {
+            let this = UPrimalLocalProfile { outer: f.thing(["this.Outer"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n16_1 = AShooterGameState {}
+            let n1_0 = AShooterPlayerController {}
+            let given = u_primal_local_profile_should_handle_ark_tribute(this, world, n16_1, n1_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalLocalProfile::AddCustomFolder" => {
+            let this = UPrimalLocalProfile { custom_folders_count: f.number(["this.CustomFolders#num"]).to_i32(), custom_folders_room: f.number(["this.CustomFolders#max"]).to_i32(), custom_folders_data: f.number(["this.CustomFolders#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0#num"]).to_i32(), data: f.thing(["arg0#data"]) }
+            let heap2 = FEngramCustomFolder {}
+            u_primal_local_profile_add_custom_folder(mut this, arg1, arg1_obj, heap2, mut f.heard)
+            f.put(["this.CustomFolders#data"], f.heard.thing(this.custom_folders_data))
+            f.put(["this.CustomFolders#num"], "${this.custom_folders_count}")
+            f.put(["this.CustomFolders#max"], "${this.custom_folders_room}")
+            f.give("-")
+        }
+        "UPrimalLocalProfile::AddCustomFolderItem" => {
+            let this = UPrimalLocalProfile {  }
+            let arg1_obj = FString { data: f.thing(["arg0#data"]) }
+            u_primal_local_profile_add_custom_folder_item(this, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalLocalProfile::RemoveCustomFolder" => {
+            let this = UPrimalLocalProfile {  }
+            let arg1_obj = FString { data: f.thing(["arg0#data"]) }
+            u_primal_local_profile_remove_custom_folder(this, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalLocalProfile::RemoveCustomFolderItem" => {
+            let this = UPrimalLocalProfile {  }
+            let arg1_obj = FString { data: f.thing(["arg0#data"]) }
+            u_primal_local_profile_remove_custom_folder_item(this, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalLocalProfile::SwapCustomFolders" => {
+            let this = UPrimalLocalProfile {  }
+            let arg1_obj = FString { data: f.thing(["arg0#data"]) }
+            let arg2_obj = FString { data: f.thing(["arg1#data"]) }
+            u_primal_local_profile_swap_custom_folders(this, arg1_obj, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalLocalProfile::IsGlobalExplorerNoteUnlocked" => {
+            let this = UPrimalLocalProfile { global_explorer_note_unlocks_count: f.number(["this.GlobalExplorerNoteUnlocks#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arr_164_u32: Vec<u32> = []
+            let given = u_primal_local_profile_is_global_explorer_note_unlocked(this, arg1, arr_164_u32, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalLocalProfile::UnlockGlobalExplorerNote" => {
+            let this = UPrimalLocalProfile { global_explorer_note_unlocks_count: f.number(["this.GlobalExplorerNoteUnlocks#num"]).to_i32(), global_explorer_note_unlocks_room: f.number(["this.GlobalExplorerNoteUnlocks#max"]).to_i32(), global_explorer_note_unlocks_data: f.number(["this.GlobalExplorerNoteUnlocks#data"]) }
+            let arg1 = f.number(["arg0"])
+            u_primal_local_profile_unlock_global_explorer_note(mut this, arg1, mut f.heard)
+            f.put(["this.GlobalExplorerNoteUnlocks#data"], f.heard.thing(this.global_explorer_note_unlocks_data))
+            f.put(["this.GlobalExplorerNoteUnlocks#num"], "${this.global_explorer_note_unlocks_count}")
+            f.put(["this.GlobalExplorerNoteUnlocks#max"], "${this.global_explorer_note_unlocks_room}")
+            f.give("-")
+        }
+        "FPrimalMapMarkerEntryData::FPrimalMapMarkerEntryData" => {
+            let this = FPrimalMapMarkerEntryData { name_data: f.thing(["this.name#data"]), coord1: f.number(["this.coord1"]).to_i32(), coord2: f.number(["this.coord2"]).to_i32(), name_count: f.number(["this.name#num"]).to_i32(), b_override_marker_text_color: f.bool(["this.bOverrideMarkerTextColor"]), override_marker_text_color_b: f.number(["this.OverrideMarkerTextColor.B"]).to_u8(), override_marker_text_color_g: f.number(["this.OverrideMarkerTextColor.G"]).to_u8(), override_marker_text_color_r: f.number(["this.OverrideMarkerTextColor.R"]).to_u8(), override_marker_text_color_a: f.number(["this.OverrideMarkerTextColor.A"]).to_u8(), coord1f: f.f32(["this.coord1f"]), coord2f: f.f32(["this.coord2f"]) }
+            let arg1 = f.thing(["arg0"])
+            f_primal_map_marker_entry_data_f_primal_map_marker_entry_data_ov2(mut this, arg1, mut f.heard)
+            f.put(["this.coord1"], "${this.coord1}")
+            f.put(["this.coord2"], "${this.coord2}")
+            f.put(["this.name#data"], f.heard.thing(this.name_data))
+            f.put(["this.name#num"], "${this.name_count}")
+            f.put(["this.name#max"], "${this.name_room}")
+            f.put(["this.bOverrideMarkerTextColor"], if this.b_override_marker_text_color { "T" } else { "F" })
+            f.put(["this.coord1f"], f.heard.f32(this.coord1f))
+            f.put(["this.coord2f"], f.heard.f32(this.coord2f))
+            f.give("-")
+        }
+        "APrimalNoClimbingVolume::APrimalNoClimbingVolume" => {
+            let this = APrimalNoClimbingVolume { primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), b_wants_performance_throttled_tick: f.bool(["this.bWantsPerformanceThrottledTick"]), b_force_infinite_draw_distance: f.bool(["this.bForceInfiniteDrawDistance"]), b_use_bp_check_for_errors: f.bool(["this.bUseBPCheckForErrors"]), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), b_use_bp_override_targeting_location: f.bool(["this.bUseBPOverrideTargetingLocation"]), b_use_bp_get_hud_draw_location_offset: f.bool(["this.bUseBPGetHUDDrawLocationOffset"]), b_prevent_npc_spawn_floor: f.bool(["this.bPreventNPCSpawnFloor"]), b_net_critical: f.bool(["this.bNetCritical"]), b_use_bp_custom_is_relevant_for_client: f.bool(["this.bUseBPCustomIsRelevantForClient"]), b_use_stasis_grid: f.bool(["this.bUseStasisGrid"]), b_prevent_cliff_platforms: f.bool(["this.bPreventCliffPlatforms"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_replicate_instigator: f.bool(["this.bReplicateInstigator"]), b_suppress_destroyed_event: f.bool(["this.bSuppressDestroyedEvent"]), b_use_only_point_for_level_bounds: f.bool(["this.bUseOnlyPointForLevelBounds"]), b_tear_off: f.bool(["this.bTearOff"]), b_exchanged_roles: f.bool(["this.bExchangedRoles"]), b_stasised: f.bool(["this.bStasised"]), b_pending_unstasis: f.bool(["this.bPendingUnstasis"]), b_pending_net_update: f.bool(["this.bPendingNetUpdate"]), b_net_use_owner_relevancy: f.bool(["this.bNetUseOwnerRelevancy"]), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_do_not_cook: f.bool(["this.bDoNotCook"]), b_hibernate_change: f.bool(["this.bHibernateChange"]), b_auto_stasis: f.bool(["this.bAutoStasis"]), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]), b_enable_multi_use: f.bool(["this.bEnableMultiUse"]), b_use_bp_get_multi_use_center_text: f.bool(["this.bUseBPGetMultiUseCenterText"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), b_multi_use_center_hud: f.bool(["this.bMultiUseCenterHUD"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_network_spatialization_force_relevancy_check: f.bool(["this.bNetworkSpatializationForceRelevancyCheck"]), b_running_user_construction_script: f.bool(["this.bRunningUserConstructionScript"]), b_has_finished_spawning: f.bool(["this.bHasFinishedSpawning"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), b_only_damage_components: f.bool(["this.bOnlyDamageComponents"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), b_collide_when_placing: f.bool(["this.bCollideWhenPlacing"]), b_prevent_on_dedicated_server: f.bool(["this.bPreventOnDedicatedServer"]), b_prevent_level_bounds_relevant: f.bool(["this.bPreventLevelBoundsRelevant"]), b_force_replicate_dormant_children_without_spatial_relevancy: f.bool(["this.bForceReplicateDormantChildrenWithoutSpatialRelevancy"]), b_bp_pre_initialize_components: f.bool(["this.bBPPreInitializeComponents"]), b_bp_post_initialize_components: f.bool(["this.bBPPostInitializeComponents"]), b_force_network_spatialization: f.bool(["this.bForceNetworkSpatialization"]), b_stasis_component_radius_force_distance_check: f.bool(["this.bStasisComponentRadiusForceDistanceCheck"]), b_use_bp_inventory_item_used: f.bool(["this.bUseBPInventoryItemUsed"]), b_use_bp_inventory_item_dropped: f.bool(["this.bUseBPInventoryItemDropped"]), b_bp_inventory_item_used_handles_durability: f.bool(["this.bBPInventoryItemUsedHandlesDurability"]), b_use_bp_force_allows_inventory_use: f.bool(["this.bUseBPForceAllowsInventoryUse"]), b_always_create_physics_state: f.bool(["this.bAlwaysCreatePhysicsState"]), b_replicate_rotation_high_quality: f.bool(["this.bReplicateRotationHighQuality"]), b_replicate_velocity_high_quality: f.bool(["this.bReplicateVelocityHighQuality"]), b_only_replicate_on_net_forced_update: f.bool(["this.bOnlyReplicateOnNetForcedUpdate"]), b_actor_initialized: f.bool(["this.bActorInitialized"]), b_ignores_origin_shifting: f.bool(["this.bIgnoresOriginShifting"]), root_component: f.number(["this.RootComponent"]), b_colored: f.bool(["this.bColored"]), b_solid_when_selected: f.bool(["this.bSolidWhenSelected"]), b_placeable_from_class_browser: f.bool(["this.bPlaceableFromClassBrowser"]), class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]), name: f.number(["this.Name"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = FPostConstructInitializeProperties { component_overrides_overrides_array_num: f.number(["arg0*.ComponentOverrides.Overrides.ArrayNum"]).to_i32(), component_overrides_overrides_allocator_instance_secondary_data_data: f.thing(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.SecondaryData.Data"]), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_0: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.0"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_1: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.1"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_2: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.2"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_3: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.3"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_4: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.4"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_5: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.5"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_6: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.6"]).to_u8(), component_overrides_overrides_allocator_instance_inline_data_0_padding_pad_7: f.number(["arg0*.ComponentOverrides.Overrides.AllocatorInstance.InlineData.0.Padding.Pad.7"]).to_u8() }
+            let n2_112 = FPostConstructInitializeProperties_FOverrides_FOverride {}
+            let n1_128 = UObject {}
+            let n30_136 = UClass {}
+            let obj_0 = UBrushComponent {}
+            let n23_135 = UObject {}
+            let n34_16 = UClass {}
+            let arr_4_u64: Vec<u64> = []
+            let arr_2043_u64: Vec<u64> = []
+            a_primal_no_climbing_volume_a_primal_no_climbing_volume(mut this, arg1, arg3, arg1_obj, n2_112, n1_128, n30_136, obj_0, n23_135, n34_16, arr_4_u64, arr_2043_u64, mut f.heard)
+            f.put(["this.PrimaryActorTick.TickGroup"], "${this.primary_actor_tick_tick_group}")
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.TickVisitedGFrameCounter"], "${this.primary_actor_tick_tick_visited_g_frame_counter}")
+            f.put(["this.PrimaryActorTick.TickQueuedGFrameCounter"], "${this.primary_actor_tick_tick_queued_g_frame_counter}")
+            f.put(["this.PrimaryActorTick.ActualTickGroup"], "${this.primary_actor_tick_actual_tick_group}")
+            f.put(["this.PrimaryActorTick.CompletionHandle.Reference"], f.heard.thing(this.primary_actor_tick_completion_handle_reference))
+            f.put(["this.PrimaryActorTick.Prerequisites#data"], f.heard.thing(this.primary_actor_tick_prerequisites_data))
+            f.put(["this.PrimaryActorTick.Prerequisites#num"], "${this.primary_actor_tick_prerequisites_count}")
+            f.put(["this.PrimaryActorTick.Prerequisites#max"], "${this.primary_actor_tick_prerequisites_room}")
+            f.put(["this.PrimaryActorTick.EnableParent"], f.heard.thing(this.primary_actor_tick_enable_parent))
+            f.put(["this.PrimaryActorTick.TickTaskLevel"], f.heard.thing(this.primary_actor_tick_tick_task_level))
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.CustomTimeDilation"], f.heard.f32(this.custom_time_dilation))
+            f.put(["this.bAddedPerformanceThrottledTick"], if this.b_added_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.ClientReplicationSendNowThreshold"], f.heard.f32(this.client_replication_send_now_threshold))
+            f.put(["this.bReplicateMovement"], if this.b_replicate_movement { "T" } else { "F" })
+            f.put(["this.bNetLoadOnClient"], if this.b_net_load_on_client { "T" } else { "F" })
+            f.put(["this.bBlockInput"], if this.b_block_input { "T" } else { "F" })
+            f.put(["this.bUseAttachmentReplication"], if this.b_use_attachment_replication { "T" } else { "F" })
+            f.put(["this.bReplicates"], if this.b_replicates { "T" } else { "F" })
+            f.put(["this.bDeferredBeginPlay"], if this.b_deferred_begin_play { "T" } else { "F" })
+            f.put(["this.bHasReplicatedProperties"], if this.b_has_replicated_properties { "T" } else { "F" })
+            f.put(["this.bActorEnableCollision"], if this.b_actor_enable_collision { "T" } else { "F" })
+            f.put(["this.RemoteRole"], "${this.remote_role}")
+            f.put(["this.TimerStasisStore#data"], f.heard.thing(this.timer_stasis_store_data))
+            f.put(["this.TimerStasisStore#num"], "${this.timer_stasis_store_count}")
+            f.put(["this.TimerStasisStore#max"], "${this.timer_stasis_store_room}")
+            f.put(["this.LastReplicatedMovement"], f.heard.f64(this.last_replicated_movement))
+            f.put(["this.LastFrameForceNetUpdate"], "${this.last_frame_force_net_update}")
+            f.put(["this.ReplicatedMovement.LinearVelocity.X"], f.heard.f32(this.replicated_movement_linear_velocity_x))
+            f.put(["this.ReplicatedMovement.LinearVelocity.Y"], f.heard.f32(this.replicated_movement_linear_velocity_y))
+            f.put(["this.ReplicatedMovement.LinearVelocity.Z"], f.heard.f32(this.replicated_movement_linear_velocity_z))
+            f.put(["this.ReplicatedMovement.AngularVelocity.X"], f.heard.f32(this.replicated_movement_angular_velocity_x))
+            f.put(["this.ReplicatedMovement.AngularVelocity.Y"], f.heard.f32(this.replicated_movement_angular_velocity_y))
+            f.put(["this.ReplicatedMovement.AngularVelocity.Z"], f.heard.f32(this.replicated_movement_angular_velocity_z))
+            f.put(["this.ReplicatedMovement.Location.X"], f.heard.f32(this.replicated_movement_location_x))
+            f.put(["this.ReplicatedMovement.Location.Y"], f.heard.f32(this.replicated_movement_location_y))
+            f.put(["this.ReplicatedMovement.Location.Z"], f.heard.f32(this.replicated_movement_location_z))
+            f.put(["this.ReplicatedMovement.Rotation.Pitch"], f.heard.f32(this.replicated_movement_rotation_pitch))
+            f.put(["this.ReplicatedMovement.Rotation.Yaw"], f.heard.f32(this.replicated_movement_rotation_yaw))
+            f.put(["this.ReplicatedMovement.Rotation.Roll"], f.heard.f32(this.replicated_movement_rotation_roll))
+            f.put(["this.ReplicatedMovement.bSimulatedPhysicSleep"], if this.replicated_movement_b_simulated_physic_sleep { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepPhysics"], if this.replicated_movement_b_rep_physics { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepCompressedRotation"], if this.replicated_movement_b_rep_compressed_rotation { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepCompressedRotationPitch"], if this.replicated_movement_b_rep_compressed_rotation_pitch { "T" } else { "F" })
+            f.put(["this.ReplicatedMovement.bRepLinearVelocityHQ"], if this.replicated_movement_b_rep_linear_velocity_hq { "T" } else { "F" })
+            f.put(["this.AttachmentReplication.AttachParent"], f.heard.thing(this.attachment_replication_attach_parent))
+            f.put(["this.AttachmentReplication.LocationOffset.X"], f.heard.f32(this.attachment_replication_location_offset_x))
+            f.put(["this.AttachmentReplication.LocationOffset.Y"], f.heard.f32(this.attachment_replication_location_offset_y))
+            f.put(["this.AttachmentReplication.LocationOffset.Z"], f.heard.f32(this.attachment_replication_location_offset_z))
+            f.put(["this.AttachmentReplication.RelativeScale3D.X"], f.heard.f32(this.attachment_replication_relative_scale3_d_x))
+            f.put(["this.AttachmentReplication.RelativeScale3D.Y"], f.heard.f32(this.attachment_replication_relative_scale3_d_y))
+            f.put(["this.AttachmentReplication.RelativeScale3D.Z"], f.heard.f32(this.attachment_replication_relative_scale3_d_z))
+            f.put(["this.AttachmentReplication.RotationOffset.Pitch"], f.heard.f32(this.attachment_replication_rotation_offset_pitch))
+            f.put(["this.AttachmentReplication.RotationOffset.Yaw"], f.heard.f32(this.attachment_replication_rotation_offset_yaw))
+            f.put(["this.AttachmentReplication.RotationOffset.Roll"], f.heard.f32(this.attachment_replication_rotation_offset_roll))
+            f.put(["this.AttachmentReplication.AttachSocket"], f.heard.name(this.attachment_replication_attach_socket))
+            f.put(["this.AttachmentReplication.AttachComponent"], f.heard.thing(this.attachment_replication_attach_component))
+            f.put(["this.Role"], "${this.role}")
+            f.put(["this.NetDormancy"], "${this.net_dormancy}")
+            f.put(["this.ReplicatedComponents#data"], f.heard.thing(this.replicated_components_data))
+            f.put(["this.ReplicatedComponents#num"], "${this.replicated_components_count}")
+            f.put(["this.ReplicatedComponents#max"], "${this.replicated_components_room}")
+            f.put(["this.LastPostProcessVolumeSound.ObjectIndex"], "${this.last_post_process_volume_sound_object_index}")
+            f.put(["this.LastPostProcessVolumeSound.ObjectSerialNumber"], "${this.last_post_process_volume_sound_object_serial_number}")
+            f.put(["this.NetworkSpatializationChildren#data"], f.heard.thing(this.network_spatialization_children_data))
+            f.put(["this.NetworkSpatializationChildren#num"], "${this.network_spatialization_children_count}")
+            f.put(["this.NetworkSpatializationChildren#max"], "${this.network_spatialization_children_room}")
+            f.put(["this.LastEnterStasisTime"], f.heard.f64(this.last_enter_stasis_time))
+            f.put(["this.LastExitStasisTime"], f.heard.f64(this.last_exit_stasis_time))
+            f.put(["this.CustomTag"], f.heard.name(this.custom_tag))
+            f.put(["this.ReplicationIntervalMultiplier"], f.heard.f32(this.replication_interval_multiplier))
+            f.put(["this.ForceImmediateReplicationFrame"], "${this.force_immediate_replication_frame}")
+            f.put(["this.StasisSetIndex"], "${this.stasis_set_index}")
+            f.put(["this.LastFrameUnStasis"], "${this.last_frame_un_stasis}")
+            f.put(["this.StasisUnRegisteredComponents#data"], f.heard.thing(this.stasis_un_registered_components_data))
+            f.put(["this.StasisUnRegisteredComponents#num"], "${this.stasis_un_registered_components_count}")
+            f.put(["this.StasisUnRegisteredComponents#max"], "${this.stasis_un_registered_components_room}")
+            f.put(["this.InputConsumeOption_DEPRECATED"], "${this.input_consume_option_deprecated}")
+            f.put(["this.NetCullDistanceSquared"], f.heard.f32(this.net_cull_distance_squared))
+            f.put(["this.NetCullDistanceSquaredDormant"], f.heard.f32(this.net_cull_distance_squared_dormant))
+            f.put(["this.NetUpdateFrequency"], f.heard.f32(this.net_update_frequency))
+            f.put(["this.NetPriority"], f.heard.f32(this.net_priority))
+            f.put(["this.NetDriverName"], f.heard.name(this.net_driver_name))
+            f.put(["this.bCanBeDamaged"], if this.b_can_be_damaged { "T" } else { "F" })
+            f.put(["this.bNetMulticasting"], if this.b_net_multicasting { "T" } else { "F" })
+            f.put(["this.bNetConnectionDidInitialSort"], if this.b_net_connection_did_initial_sort { "T" } else { "F" })
+            f.put(["this.bDormantNetMulticastForceFullReplication"], if this.b_dormant_net_multicast_force_full_replication { "T" } else { "F" })
+            f.put(["this.bDoOverrideHiddenShadow"], if this.b_do_override_hidden_shadow { "T" } else { "F" })
+            f.put(["this.bOverrideHiddenShadowValue"], if this.b_override_hidden_shadow_value { "T" } else { "F" })
+            f.put(["this.bAllowReceiveTickEventOnDedicatedServer"], if this.b_allow_receive_tick_event_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.bLoadedFromSaveGame"], if this.b_loaded_from_save_game { "T" } else { "F" })
+            f.put(["this.bFindCameraComponentWhenViewTarget"], if this.b_find_camera_component_when_view_target { "T" } else { "F" })
+            f.put(["this.bActorSeamlessTraveled"], if this.b_actor_seamless_traveled { "T" } else { "F" })
+            f.put(["this.bReplicateHidden"], if this.b_replicate_hidden { "T" } else { "F" })
+            f.put(["this.Children#data"], f.heard.thing(this.children_data))
+            f.put(["this.Children#num"], "${this.children_count}")
+            f.put(["this.Children#max"], "${this.children_room}")
+            f.put(["this.AnimUpdateRateShiftTag"], "${this.anim_update_rate_shift_tag}")
+            f.put(["this.AnimUpdateRateFrameCount"], "${this.anim_update_rate_frame_count}")
+            f.put(["this.RootComponent"], f.heard.thing(this.root_component))
+            f.put(["this.ControllingMatineeActors#data"], f.heard.thing(this.controlling_matinee_actors_data))
+            f.put(["this.ControllingMatineeActors#num"], "${this.controlling_matinee_actors_count}")
+            f.put(["this.ControllingMatineeActors#max"], "${this.controlling_matinee_actors_room}")
+            f.put(["this.Layers#data"], f.heard.thing(this.layers_data))
+            f.put(["this.Layers#num"], "${this.layers_count}")
+            f.put(["this.Layers#max"], "${this.layers_room}")
+            f.put(["this.ParentComponentActor.ObjectIndex"], "${this.parent_component_actor_object_index}")
+            f.put(["this.ParentComponentActor.ObjectSerialNumber"], "${this.parent_component_actor_object_serial_number}")
+            f.put(["this.LastRenderTime"], f.heard.f64(this.last_render_time))
+            f.put(["this.LastRenderTimeIgnoreShadow"], f.heard.f64(this.last_render_time_ignore_shadow))
+            f.put(["this.Tags#data"], f.heard.thing(this.tags_data))
+            f.put(["this.Tags#num"], "${this.tags_count}")
+            f.put(["this.Tags#max"], "${this.tags_room}")
+            f.put(["this.OnTakeAnyDamage.InvocationList#data"], f.heard.thing(this.on_take_any_damage_invocation_list_data))
+            f.put(["this.OnTakeAnyDamage.InvocationList#num"], "${this.on_take_any_damage_invocation_list_count}")
+            f.put(["this.OnTakeAnyDamage.InvocationList#max"], "${this.on_take_any_damage_invocation_list_room}")
+            f.put(["this.OnTakePointDamage.InvocationList#data"], f.heard.thing(this.on_take_point_damage_invocation_list_data))
+            f.put(["this.OnTakePointDamage.InvocationList#num"], "${this.on_take_point_damage_invocation_list_count}")
+            f.put(["this.OnTakePointDamage.InvocationList#max"], "${this.on_take_point_damage_invocation_list_room}")
+            f.put(["this.OnActorBeginOverlap.InvocationList#data"], f.heard.thing(this.on_actor_begin_overlap_invocation_list_data))
+            f.put(["this.OnActorBeginOverlap.InvocationList#num"], "${this.on_actor_begin_overlap_invocation_list_count}")
+            f.put(["this.OnActorBeginOverlap.InvocationList#max"], "${this.on_actor_begin_overlap_invocation_list_room}")
+            f.put(["this.OnActorEndOverlap.InvocationList#data"], f.heard.thing(this.on_actor_end_overlap_invocation_list_data))
+            f.put(["this.OnActorEndOverlap.InvocationList#num"], "${this.on_actor_end_overlap_invocation_list_count}")
+            f.put(["this.OnActorEndOverlap.InvocationList#max"], "${this.on_actor_end_overlap_invocation_list_room}")
+            f.put(["this.OnBeginCursorOver.InvocationList#data"], f.heard.thing(this.on_begin_cursor_over_invocation_list_data))
+            f.put(["this.OnBeginCursorOver.InvocationList#num"], "${this.on_begin_cursor_over_invocation_list_count}")
+            f.put(["this.OnBeginCursorOver.InvocationList#max"], "${this.on_begin_cursor_over_invocation_list_room}")
+            f.put(["this.OnEndCursorOver.InvocationList#data"], f.heard.thing(this.on_end_cursor_over_invocation_list_data))
+            f.put(["this.OnEndCursorOver.InvocationList#num"], "${this.on_end_cursor_over_invocation_list_count}")
+            f.put(["this.OnEndCursorOver.InvocationList#max"], "${this.on_end_cursor_over_invocation_list_room}")
+            f.put(["this.OnClicked.InvocationList#data"], f.heard.thing(this.on_clicked_invocation_list_data))
+            f.put(["this.OnClicked.InvocationList#num"], "${this.on_clicked_invocation_list_count}")
+            f.put(["this.OnClicked.InvocationList#max"], "${this.on_clicked_invocation_list_room}")
+            f.put(["this.OnReleased.InvocationList#data"], f.heard.thing(this.on_released_invocation_list_data))
+            f.put(["this.OnReleased.InvocationList#num"], "${this.on_released_invocation_list_count}")
+            f.put(["this.OnReleased.InvocationList#max"], "${this.on_released_invocation_list_room}")
+            f.put(["this.OnInputTouchBegin.InvocationList#data"], f.heard.thing(this.on_input_touch_begin_invocation_list_data))
+            f.put(["this.OnInputTouchBegin.InvocationList#num"], "${this.on_input_touch_begin_invocation_list_count}")
+            f.put(["this.OnInputTouchBegin.InvocationList#max"], "${this.on_input_touch_begin_invocation_list_room}")
+            f.put(["this.OnInputTouchEnd.InvocationList#data"], f.heard.thing(this.on_input_touch_end_invocation_list_data))
+            f.put(["this.OnInputTouchEnd.InvocationList#num"], "${this.on_input_touch_end_invocation_list_count}")
+            f.put(["this.OnInputTouchEnd.InvocationList#max"], "${this.on_input_touch_end_invocation_list_room}")
+            f.put(["this.OnInputTouchEnter.InvocationList#data"], f.heard.thing(this.on_input_touch_enter_invocation_list_data))
+            f.put(["this.OnInputTouchEnter.InvocationList#num"], "${this.on_input_touch_enter_invocation_list_count}")
+            f.put(["this.OnInputTouchEnter.InvocationList#max"], "${this.on_input_touch_enter_invocation_list_room}")
+            f.put(["this.OnInputTouchLeave.InvocationList#data"], f.heard.thing(this.on_input_touch_leave_invocation_list_data))
+            f.put(["this.OnInputTouchLeave.InvocationList#num"], "${this.on_input_touch_leave_invocation_list_count}")
+            f.put(["this.OnInputTouchLeave.InvocationList#max"], "${this.on_input_touch_leave_invocation_list_room}")
+            f.put(["this.OnActorHit.InvocationList#data"], f.heard.thing(this.on_actor_hit_invocation_list_data))
+            f.put(["this.OnActorHit.InvocationList#num"], "${this.on_actor_hit_invocation_list_count}")
+            f.put(["this.OnActorHit.InvocationList#max"], "${this.on_actor_hit_invocation_list_room}")
+            f.put(["this.OnTargetingTeamChanged.InvocationList#data"], f.heard.thing(this.on_targeting_team_changed_invocation_list_data))
+            f.put(["this.OnTargetingTeamChanged.InvocationList#num"], "${this.on_targeting_team_changed_invocation_list_count}")
+            f.put(["this.OnTargetingTeamChanged.InvocationList#max"], "${this.on_targeting_team_changed_invocation_list_room}")
+            f.put(["this.UniqueGuidId.A"], "${this.unique_guid_id_a}")
+            f.put(["this.UniqueGuidId.B"], "${this.unique_guid_id_b}")
+            f.put(["this.UniqueGuidId.C"], "${this.unique_guid_id_c}")
+            f.put(["this.UniqueGuidId.D"], "${this.unique_guid_id_d}")
+            f.put(["this.OnDestroyed.InvocationList#data"], f.heard.thing(this.on_destroyed_invocation_list_data))
+            f.put(["this.OnDestroyed.InvocationList#num"], "${this.on_destroyed_invocation_list_count}")
+            f.put(["this.OnDestroyed.InvocationList#max"], "${this.on_destroyed_invocation_list_room}")
+            f.put(["this.OnActorCustomEvent.InvocationList#data"], f.heard.thing(this.on_actor_custom_event_invocation_list_data))
+            f.put(["this.OnActorCustomEvent.InvocationList#num"], "${this.on_actor_custom_event_invocation_list_count}")
+            f.put(["this.OnActorCustomEvent.InvocationList#max"], "${this.on_actor_custom_event_invocation_list_room}")
+            f.put(["this.OnEndPlay.InvocationList#data"], f.heard.thing(this.on_end_play_invocation_list_data))
+            f.put(["this.OnEndPlay.InvocationList#num"], "${this.on_end_play_invocation_list_count}")
+            f.put(["this.OnEndPlay.InvocationList#max"], "${this.on_end_play_invocation_list_room}")
+            f.put(["this.CachedStasisGridIndex"], "${this.cached_stasis_grid_index}")
+            f.put(["this.OnMatineeUpdated.InvocationList#data"], f.heard.thing(this.on_matinee_updated_invocation_list_data))
+            f.put(["this.OnMatineeUpdated.InvocationList#num"], "${this.on_matinee_updated_invocation_list_count}")
+            f.put(["this.OnMatineeUpdated.InvocationList#max"], "${this.on_matinee_updated_invocation_list_room}")
+            f.put(["this.OnMatineeUpdatedRaw.CompactionThreshold"], "${this.on_matinee_updated_raw_compaction_threshold}")
+            f.put(["this.OnMatineeUpdatedRaw.InvocationList#data"], f.heard.thing(this.on_matinee_updated_raw_invocation_list_data))
+            f.put(["this.OnMatineeUpdatedRaw.InvocationList#num"], "${this.on_matinee_updated_raw_invocation_list_count}")
+            f.put(["this.OnMatineeUpdatedRaw.InvocationList#max"], "${this.on_matinee_updated_raw_invocation_list_room}")
+            f.put(["this.OnMatineeUpdatedRaw.InvocationListLockCount"], "${this.on_matinee_updated_raw_invocation_list_lock_count}")
+            f.put(["this.OnSemaphoreTaken.InvocationList#data"], f.heard.thing(this.on_semaphore_taken_invocation_list_data))
+            f.put(["this.OnSemaphoreTaken.InvocationList#num"], "${this.on_semaphore_taken_invocation_list_count}")
+            f.put(["this.OnSemaphoreTaken.InvocationList#max"], "${this.on_semaphore_taken_invocation_list_room}")
+            f.put(["this.OwnedComponents#data"], f.heard.thing(this.owned_components_data))
+            f.put(["this.OwnedComponents#num"], "${this.owned_components_count}")
+            f.put(["this.OwnedComponents#max"], "${this.owned_components_room}")
+            f.put(["this.SerializedComponents#data"], f.heard.thing(this.serialized_components_data))
+            f.put(["this.SerializedComponents#num"], "${this.serialized_components_count}")
+            f.put(["this.SerializedComponents#max"], "${this.serialized_components_room}")
+            f.put(["this.DetachFence.CompletionEvent.Reference"], f.heard.thing(this.detach_fence_completion_event_reference))
+            f.put(["this.LastFrameCalculcatedNetworkRangeMultiplier"], "${this.last_frame_calculcated_network_range_multiplier}")
+            f.put(["this.bNotForClientOrServer"], if this.b_not_for_client_or_server { "T" } else { "F" })
+            f.put(["this.BrushComponent.Object"], f.heard.thing(this.brush_component_object))
+            f.put(["this.SavedSelections#data"], f.heard.thing(this.saved_selections_data))
+            f.put(["this.SavedSelections#num"], "${this.saved_selections_count}")
+            f.put(["this.SavedSelections#max"], "${this.saved_selections_room}")
+            f.give("-")
+        }
+        "UPrimalPlayerData::UPrimalPlayerData" => {
+            let this = UPrimalPlayerData {  }
+            let arg1 = f.thing(["arg0"])
+            u_primal_player_data_u_primal_player_data(mut this, arg1, mut f.heard)
+            f.put(["this.MyData.UniqueID.UniqueNetId.Object"], f.heard.thing(this.my_data_unique_id_unique_net_id_object))
+            f.put(["this.MyData.UniqueID.UniqueNetId.SharedReferenceCount.ReferenceController"], f.heard.thing(this.my_data_unique_id_unique_net_id_shared_reference_count_reference_controller))
+            f.put(["this.MyData.SavedNetworkAddress#data"], f.heard.thing(this.my_data_saved_network_address_data))
+            f.put(["this.MyData.SavedNetworkAddress#num"], "${this.my_data_saved_network_address_count}")
+            f.put(["this.MyData.SavedNetworkAddress#max"], "${this.my_data_saved_network_address_room}")
+            f.put(["this.MyData.PlayerName#data"], f.heard.thing(this.my_data_player_name_data))
+            f.put(["this.MyData.PlayerName#num"], "${this.my_data_player_name_count}")
+            f.put(["this.MyData.PlayerName#max"], "${this.my_data_player_name_room}")
+            f.put(["this.MyData.MyPlayerCharacterConfig.bIsFemale"], if this.my_data_my_player_character_config_b_is_female { "T" } else { "F" })
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.0.R"], f.heard.f32(this.my_data_my_player_character_config_body_colors_0_r))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.0.G"], f.heard.f32(this.my_data_my_player_character_config_body_colors_0_g))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.0.B"], f.heard.f32(this.my_data_my_player_character_config_body_colors_0_b))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.0.A"], f.heard.f32(this.my_data_my_player_character_config_body_colors_0_a))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.1.R"], f.heard.f32(this.my_data_my_player_character_config_body_colors_1_r))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.1.G"], f.heard.f32(this.my_data_my_player_character_config_body_colors_1_g))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.1.B"], f.heard.f32(this.my_data_my_player_character_config_body_colors_1_b))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.1.A"], f.heard.f32(this.my_data_my_player_character_config_body_colors_1_a))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.2.R"], f.heard.f32(this.my_data_my_player_character_config_body_colors_2_r))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.2.G"], f.heard.f32(this.my_data_my_player_character_config_body_colors_2_g))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.2.B"], f.heard.f32(this.my_data_my_player_character_config_body_colors_2_b))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.2.A"], f.heard.f32(this.my_data_my_player_character_config_body_colors_2_a))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.3.R"], f.heard.f32(this.my_data_my_player_character_config_body_colors_3_r))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.3.G"], f.heard.f32(this.my_data_my_player_character_config_body_colors_3_g))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.3.B"], f.heard.f32(this.my_data_my_player_character_config_body_colors_3_b))
+            f.put(["this.MyData.MyPlayerCharacterConfig.BodyColors.3.A"], f.heard.f32(this.my_data_my_player_character_config_body_colors_3_a))
+            f.put(["this.MyData.MyPlayerCharacterConfig.OverrideHeadHairColor.R"], f.heard.f32(this.my_data_my_player_character_config_override_head_hair_color_r))
+            f.put(["this.MyData.MyPlayerCharacterConfig.OverrideHeadHairColor.G"], f.heard.f32(this.my_data_my_player_character_config_override_head_hair_color_g))
+            f.put(["this.MyData.MyPlayerCharacterConfig.OverrideHeadHairColor.B"], f.heard.f32(this.my_data_my_player_character_config_override_head_hair_color_b))
+            f.put(["this.MyData.MyPlayerCharacterConfig.OverrideHeadHairColor.A"], f.heard.f32(this.my_data_my_player_character_config_override_head_hair_color_a))
+            f.put(["this.MyData.MyPlayerCharacterConfig.OverrideFacialHairColor.R"], f.heard.f32(this.my_data_my_player_character_config_override_facial_hair_color_r))
+            f.put(["this.MyData.MyPlayerCharacterConfig.OverrideFacialHairColor.G"], f.heard.f32(this.my_data_my_player_character_config_override_facial_hair_color_g))
+            f.put(["this.MyData.MyPlayerCharacterConfig.OverrideFacialHairColor.B"], f.heard.f32(this.my_data_my_player_character_config_override_facial_hair_color_b))
+            f.put(["this.MyData.MyPlayerCharacterConfig.OverrideFacialHairColor.A"], f.heard.f32(this.my_data_my_player_character_config_override_facial_hair_color_a))
+            f.put(["this.MyData.MyPlayerCharacterConfig.PlayerCharacterName#data"], f.heard.thing(this.my_data_my_player_character_config_player_character_name_data))
+            f.put(["this.MyData.MyPlayerCharacterConfig.PlayerCharacterName#num"], "${this.my_data_my_player_character_config_player_character_name_count}")
+            f.put(["this.MyData.MyPlayerCharacterConfig.PlayerCharacterName#max"], "${this.my_data_my_player_character_config_player_character_name_room}")
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.0"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_0))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.1"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_1))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.2"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_2))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.3"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_3))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.4"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_4))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.5"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_5))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.6"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_6))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.7"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_7))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.8"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_8))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.9"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_9))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.10"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_10))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.11"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_11))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.12"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_12))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.13"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_13))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.14"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_14))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.15"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_15))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.16"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_16))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.17"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_17))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.18"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_18))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.19"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_19))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.20"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_20))
+            f.put(["this.MyData.MyPlayerCharacterConfig.RawBoneModifiers.21"], f.heard.f32(this.my_data_my_player_character_config_raw_bone_modifiers_21))
+            f.put(["this.MyData.MyPlayerCharacterConfig.MerpersonAttribute"], f.heard.f32(this.my_data_my_player_character_config_merperson_attribute))
+            f.put(["this.MyData.MyPlayerCharacterConfig.PlayerSpawnRegionIndex"], "${this.my_data_my_player_character_config_player_spawn_region_index}")
+            f.put(["this.MyData.LastPinCodeUsed"], "${this.my_data_last_pin_code_used}")
+            f.put(["this.MyData.MyPersistentCharacterStats.PerMapExplorerNoteUnlocks#data"], f.heard.thing(this.my_data_my_persistent_character_stats_per_map_explorer_note_unlocks_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.PerMapExplorerNoteUnlocks#num"], "${this.my_data_my_persistent_character_stats_per_map_explorer_note_unlocks_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.PerMapExplorerNoteUnlocks#max"], "${this.my_data_my_persistent_character_stats_per_map_explorer_note_unlocks_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.EmoteUnlocks#data"], f.heard.thing(this.my_data_my_persistent_character_stats_emote_unlocks_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.EmoteUnlocks#num"], "${this.my_data_my_persistent_character_stats_emote_unlocks_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.EmoteUnlocks#max"], "${this.my_data_my_persistent_character_stats_emote_unlocks_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_EngramBlueprints#data"], f.heard.thing(this.my_data_my_persistent_character_stats_player_state_engram_blueprints_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_EngramBlueprints#num"], "${this.my_data_my_persistent_character_stats_player_state_engram_blueprints_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_EngramBlueprints#max"], "${this.my_data_my_persistent_character_stats_player_state_engram_blueprints_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_DefaultItemSlotClasses.0.Class"], f.heard.thing(this.my_data_my_persistent_character_stats_player_state_default_item_slot_classes_0_class))
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_DefaultItemSlotClasses.1.Class"], f.heard.thing(this.my_data_my_persistent_character_stats_player_state_default_item_slot_classes_1_class))
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_DefaultItemSlotClasses.2.Class"], f.heard.thing(this.my_data_my_persistent_character_stats_player_state_default_item_slot_classes_2_class))
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_DefaultItemSlotClasses.3.Class"], f.heard.thing(this.my_data_my_persistent_character_stats_player_state_default_item_slot_classes_3_class))
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_DefaultItemSlotClasses.4.Class"], f.heard.thing(this.my_data_my_persistent_character_stats_player_state_default_item_slot_classes_4_class))
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_DefaultItemSlotClasses.5.Class"], f.heard.thing(this.my_data_my_persistent_character_stats_player_state_default_item_slot_classes_5_class))
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_DefaultItemSlotClasses.6.Class"], f.heard.thing(this.my_data_my_persistent_character_stats_player_state_default_item_slot_classes_6_class))
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_DefaultItemSlotClasses.7.Class"], f.heard.thing(this.my_data_my_persistent_character_stats_player_state_default_item_slot_classes_7_class))
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_DefaultItemSlotClasses.8.Class"], f.heard.thing(this.my_data_my_persistent_character_stats_player_state_default_item_slot_classes_8_class))
+            f.put(["this.MyData.MyPersistentCharacterStats.PlayerState_DefaultItemSlotClasses.9.Class"], f.heard.thing(this.my_data_my_persistent_character_stats_player_state_default_item_slot_classes_9_class))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.0.DinoOrderGroupName#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_0_dino_order_group_name_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.0.DinoOrderGroupName#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_0_dino_order_group_name_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.0.DinoOrderGroupName#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_0_dino_order_group_name_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.0.DinoOrderClasses#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_0_dino_order_classes_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.0.DinoOrderClasses#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_0_dino_order_classes_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.0.DinoOrderClasses#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_0_dino_order_classes_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.0.DinoOrderIDs#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_0_dino_order_i_ds_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.0.DinoOrderIDs#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_0_dino_order_i_ds_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.0.DinoOrderIDs#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_0_dino_order_i_ds_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.1.DinoOrderGroupName#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_1_dino_order_group_name_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.1.DinoOrderGroupName#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_1_dino_order_group_name_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.1.DinoOrderGroupName#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_1_dino_order_group_name_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.1.DinoOrderClasses#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_1_dino_order_classes_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.1.DinoOrderClasses#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_1_dino_order_classes_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.1.DinoOrderClasses#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_1_dino_order_classes_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.1.DinoOrderIDs#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_1_dino_order_i_ds_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.1.DinoOrderIDs#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_1_dino_order_i_ds_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.1.DinoOrderIDs#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_1_dino_order_i_ds_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderGroupName#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_group_name_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderGroupName#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_group_name_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderGroupName#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_group_name_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderClasses#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_classes_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderClasses#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_classes_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderClasses#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_classes_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderIDs#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_i_ds_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderIDs#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_i_ds_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderIDs#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_i_ds_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderGroupName#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_group_name_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderGroupName#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_group_name_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderGroupName#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_group_name_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderClasses#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_classes_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderClasses#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_classes_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderClasses#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_classes_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderIDs#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_i_ds_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderIDs#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_i_ds_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderIDs#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_i_ds_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderGroupName#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_group_name_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderGroupName#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_group_name_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderGroupName#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_group_name_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderClasses#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_classes_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderClasses#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_classes_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderClasses#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_classes_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderIDs#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_i_ds_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderIDs#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_i_ds_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderIDs#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_i_ds_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderGroupName#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_group_name_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderGroupName#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_group_name_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderGroupName#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_group_name_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderClasses#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_classes_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderClasses#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_classes_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderClasses#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_classes_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderIDs#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_i_ds_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderIDs#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_i_ds_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderIDs#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_i_ds_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderGroupName#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_group_name_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderGroupName#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_group_name_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderGroupName#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_group_name_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderClasses#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_classes_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderClasses#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_classes_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderClasses#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_classes_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderIDs#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_i_ds_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderIDs#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_i_ds_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderIDs#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_i_ds_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderGroupName#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_group_name_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderGroupName#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_group_name_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderGroupName#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_group_name_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderClasses#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_classes_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderClasses#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_classes_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderClasses#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_classes_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderIDs#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_i_ds_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderIDs#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_i_ds_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderIDs#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_i_ds_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderGroupName#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_group_name_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderGroupName#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_group_name_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderGroupName#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_group_name_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderClasses#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_classes_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderClasses#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_classes_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderClasses#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_classes_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderIDs#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_i_ds_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderIDs#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_i_ds_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderIDs#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_i_ds_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderGroupName#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_group_name_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderGroupName#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_group_name_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderGroupName#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_group_name_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderClasses#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_classes_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderClasses#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_classes_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderClasses#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_classes_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderIDs#data"], f.heard.thing(this.my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_i_ds_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderIDs#num"], "${this.my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_i_ds_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderIDs#max"], "${this.my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_i_ds_room}")
+            f.put(["this.MyData.MyPersistentCharacterStats.PercentageOfHeadHairGrowth"], f.heard.f32(this.my_data_my_persistent_character_stats_percentage_of_head_hair_growth))
+            f.put(["this.MyData.MyPersistentCharacterStats.PercentageOfFacialHairGrowth"], f.heard.f32(this.my_data_my_persistent_character_stats_percentage_of_facial_hair_growth))
+            f.put(["this.MyData.MyPersistentCharacterStats.FacialHairIndex"], "${this.my_data_my_persistent_character_stats_facial_hair_index}")
+            f.put(["this.MyData.MyPersistentCharacterStats.HeadHairIndex"], "${this.my_data_my_persistent_character_stats_head_hair_index}")
+            f.put(["this.MyData.MyPersistentCharacterStats.ForcedUnlockDefaultCosmetics#data"], f.heard.thing(this.my_data_my_persistent_character_stats_forced_unlock_default_cosmetics_data))
+            f.put(["this.MyData.MyPersistentCharacterStats.ForcedUnlockDefaultCosmetics#num"], "${this.my_data_my_persistent_character_stats_forced_unlock_default_cosmetics_count}")
+            f.put(["this.MyData.MyPersistentCharacterStats.ForcedUnlockDefaultCosmetics#max"], "${this.my_data_my_persistent_character_stats_forced_unlock_default_cosmetics_room}")
+            f.put(["this.MyData.NumPersonalDinos"], "${this.my_data_num_personal_dinos}")
+            f.put(["this.MyData.AppIDSet#data"], f.heard.thing(this.my_data_app_id_set_data))
+            f.put(["this.MyData.AppIDSet#num"], "${this.my_data_app_id_set_count}")
+            f.put(["this.MyData.AppIDSet#max"], "${this.my_data_app_id_set_room}")
+            f.put(["this.MyData.LoginTime"], f.heard.f64(this.my_data_login_time))
+            f.put(["this.MyData.LastLoginTime"], f.heard.f64(this.my_data_last_login_time))
+            f.put(["this.MyData.LastInventoryRetrievalUTCTime"], f.heard.f64(this.my_data_last_inventory_retrieval_utc_time))
+            f.put(["this.MyData.LatestMissionScores#data"], f.heard.thing(this.my_data_latest_mission_scores_data))
+            f.put(["this.MyData.LatestMissionScores#num"], "${this.my_data_latest_mission_scores_count}")
+            f.put(["this.MyData.LatestMissionScores#max"], "${this.my_data_latest_mission_scores_room}")
+            f.put(["this.MyPersistentBuffDatas#data"], f.heard.thing(this.my_persistent_buff_datas_data))
+            f.put(["this.MyPersistentBuffDatas#num"], "${this.my_persistent_buff_datas_count}")
+            f.put(["this.MyPersistentBuffDatas#max"], "${this.my_persistent_buff_datas_room}")
+            f.put(["this.bIsLocalPlayer"], if this.b_is_local_player { "T" } else { "F" })
+            f.put(["this.LastXPWritePercent"], f.heard.f32(this.last_xp_write_percent))
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#data"], f.heard.thing(this.mission_tag_to_latest_mission_score_pairs_elements_data_data))
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#num"], "${this.mission_tag_to_latest_mission_score_pairs_elements_data_count}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#max"], "${this.mission_tag_to_latest_mission_score_pairs_elements_data_room}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.NumBits"], "${this.mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.MaxBits"], "${this.mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.FirstFreeIndex"], "${this.mission_tag_to_latest_mission_score_pairs_elements_first_free_index}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.NumFreeIndices"], "${this.mission_tag_to_latest_mission_score_pairs_elements_num_free_indices}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Hash.SecondaryData.Data"], f.heard.thing(this.mission_tag_to_latest_mission_score_pairs_hash_secondary_data_data))
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.HashSize"], "${this.mission_tag_to_latest_mission_score_pairs_hash_size}")
+            f.put(["this.BossEngramReferenceMap#data"], f.heard.thing(this.boss_engram_reference_map_data))
+            f.put(["this.BossEngramReferenceMap#num"], "${this.boss_engram_reference_map_count}")
+            f.put(["this.BossEngramReferenceMap#max"], "${this.boss_engram_reference_map_room}")
+            f.put(["this.RedeemedWorldItemSets#data"], f.heard.thing(this.redeemed_world_item_sets_data))
+            f.put(["this.RedeemedWorldItemSets#num"], "${this.redeemed_world_item_sets_count}")
+            f.put(["this.RedeemedWorldItemSets#max"], "${this.redeemed_world_item_sets_room}")
+            f.put(["this.RedeemedWorldEquipSets#data"], f.heard.thing(this.redeemed_world_equip_sets_data))
+            f.put(["this.RedeemedWorldEquipSets#num"], "${this.redeemed_world_equip_sets_count}")
+            f.put(["this.RedeemedWorldEquipSets#max"], "${this.redeemed_world_equip_sets_room}")
+            f.give("-")
+        }
+        "UPrimalPlayerData::`scalar deleting destructor'" => {
+            let this = UPrimalPlayerData { mission_tag_to_latest_mission_score_pairs_elements_data_room: f.number(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#max"]).to_i32(), mission_tag_to_latest_mission_score_pairs_elements_data_data: f.number(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#data"]), mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_max_bits: f.number(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_secondary_data_data: f.number(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), redeemed_world_equip_sets_data: f.thing(["this.RedeemedWorldEquipSets#data"]), redeemed_world_item_sets_data: f.thing(["this.RedeemedWorldItemSets#data"]), boss_engram_reference_map_data: f.thing(["this.BossEngramReferenceMap#data"]), mission_tag_to_latest_mission_score_pairs_hash_secondary_data_data: f.thing(["this.MissionTagToLatestMissionScore.Pairs.Hash.SecondaryData.Data"]), my_persistent_buff_datas_data: f.thing(["this.MyPersistentBuffDatas#data"]), my_data_latest_mission_scores_data: f.thing(["this.MyData.LatestMissionScores#data"]), my_data_app_id_set_data: f.thing(["this.MyData.AppIDSet#data"]), my_data_my_persistent_character_stats_forced_unlock_default_cosmetics_data: f.thing(["this.MyData.MyPersistentCharacterStats.ForcedUnlockDefaultCosmetics#data"]), my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderGroupName#data"]) }
+            let arg3 = f.number(["arg2"])
+            let given = u_primal_player_data_scalar_deleting_destructor(mut this, arg3, mut f.heard)
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#data"], f.heard.thing(this.mission_tag_to_latest_mission_score_pairs_elements_data_data))
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#num"], "${this.mission_tag_to_latest_mission_score_pairs_elements_data_count}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#max"], "${this.mission_tag_to_latest_mission_score_pairs_elements_data_room}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.NumBits"], "${this.mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.MaxBits"], "${this.mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.FirstFreeIndex"], "${this.mission_tag_to_latest_mission_score_pairs_elements_first_free_index}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.NumFreeIndices"], "${this.mission_tag_to_latest_mission_score_pairs_elements_num_free_indices}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.HashSize"], "${this.mission_tag_to_latest_mission_score_pairs_hash_size}")
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalPlayerData::`vector deleting destructor'" => {
+            let this = UPrimalPlayerData { mission_tag_to_latest_mission_score_pairs_elements_data_room: f.number(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#max"]).to_i32(), mission_tag_to_latest_mission_score_pairs_elements_data_data: f.number(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#data"]), mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_max_bits: f.number(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_secondary_data_data: f.number(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), redeemed_world_equip_sets_data: f.thing(["this.RedeemedWorldEquipSets#data"]), redeemed_world_item_sets_data: f.thing(["this.RedeemedWorldItemSets#data"]), boss_engram_reference_map_data: f.thing(["this.BossEngramReferenceMap#data"]), mission_tag_to_latest_mission_score_pairs_hash_secondary_data_data: f.thing(["this.MissionTagToLatestMissionScore.Pairs.Hash.SecondaryData.Data"]), my_persistent_buff_datas_data: f.thing(["this.MyPersistentBuffDatas#data"]), my_data_latest_mission_scores_data: f.thing(["this.MyData.LatestMissionScores#data"]), my_data_app_id_set_data: f.thing(["this.MyData.AppIDSet#data"]), my_data_my_persistent_character_stats_forced_unlock_default_cosmetics_data: f.thing(["this.MyData.MyPersistentCharacterStats.ForcedUnlockDefaultCosmetics#data"]), my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_9_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_8_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_7_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_6_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_5_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_4_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_3_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderGroupName#data"]), my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_i_ds_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderIDs#data"]), my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_classes_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderClasses#data"]), my_data_my_persistent_character_stats_dino_order_groups_2_dino_order_group_name_data: f.thing(["this.MyData.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderGroupName#data"]) }
+            let arg3 = f.number(["arg2"])
+            let given = u_primal_player_data_vector_deleting_destructor(mut this, arg3, mut f.heard)
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#data"], f.heard.thing(this.mission_tag_to_latest_mission_score_pairs_elements_data_data))
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#num"], "${this.mission_tag_to_latest_mission_score_pairs_elements_data_count}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.Data#max"], "${this.mission_tag_to_latest_mission_score_pairs_elements_data_room}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.NumBits"], "${this.mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.AllocationFlags.MaxBits"], "${this.mission_tag_to_latest_mission_score_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.FirstFreeIndex"], "${this.mission_tag_to_latest_mission_score_pairs_elements_first_free_index}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.Elements.NumFreeIndices"], "${this.mission_tag_to_latest_mission_score_pairs_elements_num_free_indices}")
+            f.put(["this.MissionTagToLatestMissionScore.Pairs.HashSize"], "${this.mission_tag_to_latest_mission_score_pairs_hash_size}")
+            f.give(f.heard.thing(given))
+        }
+        "FPrimalPlayerDataStruct::~FPrimalPlayerDataStruct" => {
+            let this = FPrimalPlayerDataStruct { latest_mission_scores_data: f.thing(["this.LatestMissionScores#data"]), app_id_set_data: f.thing(["this.AppIDSet#data"]), my_persistent_character_stats_forced_unlock_default_cosmetics_data: f.thing(["this.MyPersistentCharacterStats.ForcedUnlockDefaultCosmetics#data"]), my_persistent_character_stats_dino_order_groups_9_dino_order_i_ds_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderIDs#data"]), my_persistent_character_stats_dino_order_groups_9_dino_order_classes_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderClasses#data"]), my_persistent_character_stats_dino_order_groups_9_dino_order_group_name_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.9.DinoOrderGroupName#data"]), my_persistent_character_stats_dino_order_groups_8_dino_order_i_ds_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderIDs#data"]), my_persistent_character_stats_dino_order_groups_8_dino_order_classes_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderClasses#data"]), my_persistent_character_stats_dino_order_groups_8_dino_order_group_name_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.8.DinoOrderGroupName#data"]), my_persistent_character_stats_dino_order_groups_7_dino_order_i_ds_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderIDs#data"]), my_persistent_character_stats_dino_order_groups_7_dino_order_classes_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderClasses#data"]), my_persistent_character_stats_dino_order_groups_7_dino_order_group_name_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.7.DinoOrderGroupName#data"]), my_persistent_character_stats_dino_order_groups_6_dino_order_i_ds_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderIDs#data"]), my_persistent_character_stats_dino_order_groups_6_dino_order_classes_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderClasses#data"]), my_persistent_character_stats_dino_order_groups_6_dino_order_group_name_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.6.DinoOrderGroupName#data"]), my_persistent_character_stats_dino_order_groups_5_dino_order_i_ds_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderIDs#data"]), my_persistent_character_stats_dino_order_groups_5_dino_order_classes_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderClasses#data"]), my_persistent_character_stats_dino_order_groups_5_dino_order_group_name_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.5.DinoOrderGroupName#data"]), my_persistent_character_stats_dino_order_groups_4_dino_order_i_ds_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderIDs#data"]), my_persistent_character_stats_dino_order_groups_4_dino_order_classes_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderClasses#data"]), my_persistent_character_stats_dino_order_groups_4_dino_order_group_name_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.4.DinoOrderGroupName#data"]), my_persistent_character_stats_dino_order_groups_3_dino_order_i_ds_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderIDs#data"]), my_persistent_character_stats_dino_order_groups_3_dino_order_classes_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderClasses#data"]), my_persistent_character_stats_dino_order_groups_3_dino_order_group_name_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.3.DinoOrderGroupName#data"]), my_persistent_character_stats_dino_order_groups_2_dino_order_i_ds_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderIDs#data"]), my_persistent_character_stats_dino_order_groups_2_dino_order_classes_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderClasses#data"]), my_persistent_character_stats_dino_order_groups_2_dino_order_group_name_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.2.DinoOrderGroupName#data"]), my_persistent_character_stats_dino_order_groups_1_dino_order_i_ds_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.1.DinoOrderIDs#data"]), my_persistent_character_stats_dino_order_groups_1_dino_order_classes_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.1.DinoOrderClasses#data"]), my_persistent_character_stats_dino_order_groups_1_dino_order_group_name_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.1.DinoOrderGroupName#data"]), my_persistent_character_stats_dino_order_groups_0_dino_order_i_ds_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.0.DinoOrderIDs#data"]), my_persistent_character_stats_dino_order_groups_0_dino_order_classes_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.0.DinoOrderClasses#data"]), my_persistent_character_stats_dino_order_groups_0_dino_order_group_name_data: f.thing(["this.MyPersistentCharacterStats.DinoOrderGroups.0.DinoOrderGroupName#data"]), my_persistent_character_stats_player_state_engram_blueprints_data: f.thing(["this.MyPersistentCharacterStats.PlayerState_EngramBlueprints#data"]), my_persistent_character_stats_emote_unlocks_data: f.thing(["this.MyPersistentCharacterStats.EmoteUnlocks#data"]), my_persistent_character_stats_per_map_explorer_note_unlocks_data: f.thing(["this.MyPersistentCharacterStats.PerMapExplorerNoteUnlocks#data"]), my_player_character_config_player_character_name_data: f.thing(["this.MyPlayerCharacterConfig.PlayerCharacterName#data"]) }
+            f_primal_player_data_struct_f_primal_player_data_struct(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

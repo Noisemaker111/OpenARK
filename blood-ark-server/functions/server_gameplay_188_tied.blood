@@ -1,0 +1,1901 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_188".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_188_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterPlayerController::ServerNotifyEditText" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_server_notify_edit_text(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerPaint" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            a_shooter_player_controller_server_paint(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerPermaAttachConfirmationResult" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_perma_attach_confirmation_result(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerProcessItemNetExecCommandBP" => {
+            let this = AShooterPlayerController {  }
+            let arg5 = f.number(["arg4"])
+            let arg5_obj = FBPNetExecParams {}
+            a_shooter_player_controller_server_process_item_net_exec_command_bp(this, arg5, arg5_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerProcessItemNetExecCommandUnreliableBP" => {
+            let this = AShooterPlayerController {  }
+            let arg5 = f.number(["arg4"])
+            let arg5_obj = FBPNetExecParams {}
+            a_shooter_player_controller_server_process_item_net_exec_command_unreliable_bp(this, arg5, arg5_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerReadMessageOFTheDay" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_read_message_of_the_day(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRecieveSpectatorLocationAndRotation" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_recieve_spectator_location_and_rotation(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRefreshSteamInventory" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_refresh_steam_inventory(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerReleaseSeatingStructure" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_release_seating_structure(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRemovePassenger" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_remove_passenger(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRemovePawnItem" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_remove_pawn_item(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRemoveSteamItemSucceeded" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_remove_steam_item_succeeded(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRepairItem" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_repair_item(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRepeatMultiUse" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_repeat_multi_use(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestActorItems" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_actor_items(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestCreateMissionDataBuff" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_create_mission_data_buff(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestDinoAncestors" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_dino_ancestors(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestDownloadDino" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = FARKTributeDino { dino_class_name_count: f.number(["arg0.DinoClassName#num"]).to_i32(), dino_class_name_data: f.thing(["arg0.DinoClassName#data"]), dino_data_count: f.number(["arg0.DinoData#num"]).to_i32(), dino_data_data: f.thing(["arg0.DinoData#data"]), dino_name_count: f.number(["arg0.DinoName#num"]).to_i32(), dino_name_data: f.thing(["arg0.DinoName#data"]), dino_name_in_map_count: f.number(["arg0.DinoNameInMap#num"]).to_i32(), dino_name_in_map_data: f.thing(["arg0.DinoNameInMap#data"]), dino_stats_0_count: f.number(["arg0.DinoStats.0#num"]).to_i32(), dino_stats_0_data: f.thing(["arg0.DinoStats.0#data"]), dino_stats_1_count: f.number(["arg0.DinoStats.1#num"]).to_i32(), dino_stats_1_data: f.thing(["arg0.DinoStats.1#data"]), dino_stats_2_count: f.number(["arg0.DinoStats.2#num"]).to_i32(), dino_stats_2_data: f.thing(["arg0.DinoStats.2#data"]), dino_stats_3_count: f.number(["arg0.DinoStats.3#num"]).to_i32(), dino_stats_3_data: f.thing(["arg0.DinoStats.3#data"]), dino_stats_4_count: f.number(["arg0.DinoStats.4#num"]).to_i32(), dino_stats_4_data: f.thing(["arg0.DinoStats.4#data"]), dino_stats_5_count: f.number(["arg0.DinoStats.5#num"]).to_i32(), dino_stats_5_data: f.thing(["arg0.DinoStats.5#data"]), dino_stats_6_count: f.number(["arg0.DinoStats.6#num"]).to_i32(), dino_stats_6_data: f.thing(["arg0.DinoStats.6#data"]), dino_stats_7_count: f.number(["arg0.DinoStats.7#num"]).to_i32(), dino_stats_7_data: f.thing(["arg0.DinoStats.7#data"]), dino_stats_8_count: f.number(["arg0.DinoStats.8#num"]).to_i32(), dino_stats_8_data: f.thing(["arg0.DinoStats.8#data"]), dino_stats_9_count: f.number(["arg0.DinoStats.9#num"]).to_i32(), dino_stats_9_data: f.thing(["arg0.DinoStats.9#data"]), dino_stats_10_count: f.number(["arg0.DinoStats.10#num"]).to_i32(), dino_stats_10_data: f.thing(["arg0.DinoStats.10#data"]), dino_stats_11_count: f.number(["arg0.DinoStats.11#num"]).to_i32(), dino_stats_11_data: f.thing(["arg0.DinoStats.11#data"]) }
+            a_shooter_player_controller_server_request_download_dino(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestDownloadPlayerCharacter" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = FArkTributePlayerData { player_data_bytes_count: f.number(["arg0.PlayerDataBytes#num"]).to_i32(), player_data_bytes_data: f.thing(["arg0.PlayerDataBytes#data"]), player_name_count: f.number(["arg0.PlayerName#num"]).to_i32(), player_name_data: f.thing(["arg0.PlayerName#data"]), player_stats_0_count: f.number(["arg0.PlayerStats.0#num"]).to_i32(), player_stats_0_data: f.thing(["arg0.PlayerStats.0#data"]), player_stats_1_count: f.number(["arg0.PlayerStats.1#num"]).to_i32(), player_stats_1_data: f.thing(["arg0.PlayerStats.1#data"]), player_stats_2_count: f.number(["arg0.PlayerStats.2#num"]).to_i32(), player_stats_2_data: f.thing(["arg0.PlayerStats.2#data"]), player_stats_3_count: f.number(["arg0.PlayerStats.3#num"]).to_i32(), player_stats_3_data: f.thing(["arg0.PlayerStats.3#data"]), player_stats_4_count: f.number(["arg0.PlayerStats.4#num"]).to_i32(), player_stats_4_data: f.thing(["arg0.PlayerStats.4#data"]), player_stats_5_count: f.number(["arg0.PlayerStats.5#num"]).to_i32(), player_stats_5_data: f.thing(["arg0.PlayerStats.5#data"]), player_stats_6_count: f.number(["arg0.PlayerStats.6#num"]).to_i32(), player_stats_6_data: f.thing(["arg0.PlayerStats.6#data"]), player_stats_7_count: f.number(["arg0.PlayerStats.7#num"]).to_i32(), player_stats_7_data: f.thing(["arg0.PlayerStats.7#data"]), player_stats_8_count: f.number(["arg0.PlayerStats.8#num"]).to_i32(), player_stats_8_data: f.thing(["arg0.PlayerStats.8#data"]), player_stats_9_count: f.number(["arg0.PlayerStats.9#num"]).to_i32(), player_stats_9_data: f.thing(["arg0.PlayerStats.9#data"]), player_stats_10_count: f.number(["arg0.PlayerStats.10#num"]).to_i32(), player_stats_10_data: f.thing(["arg0.PlayerStats.10#data"]), player_stats_11_count: f.number(["arg0.PlayerStats.11#num"]).to_i32(), player_stats_11_data: f.thing(["arg0.PlayerStats.11#data"]), uploading_server_map_name_count: f.number(["arg0.UploadingServerMapName#num"]).to_i32(), uploading_server_map_name_data: f.thing(["arg0.UploadingServerMapName#data"]), uploading_server_name_count: f.number(["arg0.UploadingServerName#num"]).to_i32(), uploading_server_name_data: f.thing(["arg0.UploadingServerName#data"]) }
+            a_shooter_player_controller_server_request_download_player_character(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestDropAllItems" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_shooter_player_controller_server_request_drop_all_items(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestFastTravelToPoint" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_fast_travel_to_point(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestInventorySwapItems" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_inventory_swap_items(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestInventoryUseItem" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_inventory_use_item(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestInventoryUseItemWithActor" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_inventory_use_item_with_actor(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestInventoryUseItemWithItem" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_inventory_use_item_with_item(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestInventoryUseItemWithTransform" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_inventory_use_item_with_transform(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestLevelUp" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_level_up(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestMyTribeOnlineList" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_my_tribe_online_list(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestPlaceStructure" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_place_structure(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoteDropAllItems" => {
+            let this = AShooterPlayerController {  }
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            let arg3_obj = FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
+            a_shooter_player_controller_server_request_remote_drop_all_items(this, arg2, arg3, arg2_obj, arg3_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoveDinoFromTamingListByID" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_remove_dino_from_taming_list_by_id(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoveItemSkin" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_remove_item_skin(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoveItemSkinOnly" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_remove_item_skin_only(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoveWeaponAccessoryOnly" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_remove_weapon_accessory_only(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoveWeaponClipAmmo" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_remove_weapon_clip_ammo(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRespawnAtPoint" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_respawn_at_point(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestSetPin" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_set_pin(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestShowLeaderboards" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_show_leaderboards(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestTamingInfoList" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_taming_info_list(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestTribeLog" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_tribe_log(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestUpdateActiveMissionTags" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_update_active_mission_tags(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSelectedCustomItemAction" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_selected_custom_item_action(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSendArkDataPayload" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let arg1_obj = FGuid { a: f.number(["arg0.A"]).to_u32(), b: f.number(["arg0.B"]).to_u32(), c: f.number(["arg0.C"]).to_u32(), d: f.number(["arg0.D"]).to_u32() }
+            a_shooter_player_controller_server_send_ark_data_payload(this, arg1, arg3, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSendArkDataPayloadBegin" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = FString {}
+            let arg5 = f.thing(["arg4"])
+            let arg5_obj = FString {}
+            let arg6 = f.thing(["arg5"])
+            a_shooter_player_controller_server_send_ark_data_payload_begin(this, arg3, arg3_obj, arg4, arg4_obj, arg5, arg5_obj, arg6, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSendArkDataPayloadEnd" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_send_ark_data_payload_end(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSendChatMessage" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_server_send_chat_message(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSendDirectMessage" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_shooter_player_controller_server_send_direct_message(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSetSubscribedApp" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_set_subscribed_app(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSetSupressAdminIcon" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_set_supress_admin_icon(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSetVRPlayer" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_set_vr_player(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSpectateToPlayerByID" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_spectate_to_player_by_id(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerStartWeaponAltFire" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_start_weapon_alt_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerStartWeaponFire" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_start_weapon_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerStayAlive" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_stay_alive(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerStopSpectating" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_stop_spectating(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerStopWeaponAltFire" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_stop_weapon_alt_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerStopWeaponFire" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_stop_weapon_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSuccessfullyLoggedIntoVivox" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_successfully_logged_into_vivox(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerTransferAllFromRemoteInventory" => {
+            let this = AShooterPlayerController {  }
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            let arg3_obj = FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = FString {}
+            a_shooter_player_controller_server_transfer_all_from_remote_inventory(this, arg2, arg3, arg2_obj, arg3_obj, arg4, arg4_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerTransferAllToRemoteInventory" => {
+            let this = AShooterPlayerController {  }
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            let arg3_obj = FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = FString {}
+            a_shooter_player_controller_server_transfer_all_to_remote_inventory(this, arg2, arg3, arg2_obj, arg3_obj, arg4, arg4_obj, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_gameplay_188_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterPlayerController::ServerTransferFromRemoteInventory" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_transfer_from_remote_inventory(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerTransferredPlayerConfirmationResult" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_transferred_player_confirmation_result(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerTransferToRemoteInventory" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_transfer_to_remote_inventory(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerUnbanPlayer" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_shooter_player_controller_server_unban_player(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerUnlockPerMapExplorerNote" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_unlock_per_map_explorer_note(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerUploadCharaterDataToArk" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_upload_charater_data_to_ark(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerUploadCurrentCharacterAndItems" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_upload_current_character_and_items(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerUploadDino" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_upload_dino(this, mut f.heard)
+            f.give("-")
+        }
+        "FPrimalFolderIcons::StaticStruct" => {
+            let this = FPrimalFolderIcons {  }
+            let heap2 = UScriptStruct_ICppStructOps {}
+            let obj_6 = UByteProperty {}
+            let obj_7 = UByteProperty {}
+            let obj_8 = UByteProperty {}
+            let obj_9 = UByteProperty {}
+            let obj_3 = UStructProperty {}
+            let obj_10 = UObjectProperty {}
+            let obj_11 = UObjectProperty {}
+            let obj_12 = UObjectProperty {}
+            let given = f_primal_folder_icons_static_struct(this, heap2, obj_6, obj_7, obj_8, obj_9, obj_3, obj_10, obj_11, obj_12, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalTargetableActor::StaticRegisterNativesAPrimalTargetableActor" => {
+            let this = APrimalTargetableActor {  }
+            let arg3 = f.number(["arg3"])
+            a_primal_targetable_actor_static_register_natives_a_primal_targetable_actor(this, arg3, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::GetPrivateStaticClass" => {
+            let this = APrimalTargetableActor {  }
+            let given = a_primal_targetable_actor_get_private_static_class(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalCharacter::BPAdjustDamage" => {
+            let this = APrimalCharacter {  }
+            let arg2 = f.number(["arg1"])
+            let arg6 = f.number(["arg5"])
+            let given = a_primal_character_bp_adjust_damage(this, arg2, arg6, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalTargetableActor::BPAdjustDamage" => {
+            let this = APrimalTargetableActor {  }
+            let arg2 = f.number(["arg1"])
+            let arg6 = f.number(["arg5"])
+            let given = a_primal_targetable_actor_bp_adjust_damage(this, arg2, arg6, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalTargetableActor::BPDied" => {
+            let this = APrimalTargetableActor {  }
+            let arg2 = f.thing(["arg1"])
+            a_primal_targetable_actor_bp_died(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::BPHitEffect" => {
+            let this = APrimalTargetableActor {  }
+            let arg2 = f.thing(["arg1"])
+            a_primal_targetable_actor_bp_hit_effect(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::BPSupressImpactEffects" => {
+            let this = APrimalTargetableActor {  }
+            let arg2 = f.thing(["arg1"])
+            let given = a_primal_targetable_actor_bp_supress_impact_effects(this, arg2, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalTargetableActor::OverrideDestroyedMeshTextures" => {
+            let this = APrimalTargetableActor {  }
+            a_primal_targetable_actor_override_destroyed_mesh_textures(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayDyingGeneric" => {
+            let this = APrimalCharacter {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_character_play_dying_generic(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayDyingGeneric" => {
+            let this = APrimalTargetableActor {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_targetable_actor_play_dying_generic(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayDyingPoint" => {
+            let this = APrimalCharacter {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_character_play_dying_point(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayDyingPoint" => {
+            let this = APrimalTargetableActor {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_targetable_actor_play_dying_point(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayDyingRadial" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
+            a_primal_character_play_dying_radial(this, arg1, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayDyingRadial" => {
+            let this = APrimalTargetableActor {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
+            a_primal_targetable_actor_play_dying_radial(this, arg1, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayHitEffectGeneric" => {
+            let this = APrimalCharacter {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_character_play_hit_effect_generic(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayHitEffectGeneric" => {
+            let this = APrimalTargetableActor {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_targetable_actor_play_hit_effect_generic(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayHitEffectPoint" => {
+            let this = APrimalCharacter {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_character_play_hit_effect_point(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayHitEffectPoint" => {
+            let this = APrimalTargetableActor {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_targetable_actor_play_hit_effect_point(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayHitEffectRadial" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
+            a_primal_character_play_hit_effect_radial(this, arg1, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayHitEffectRadial" => {
+            let this = APrimalTargetableActor {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
+            a_primal_targetable_actor_play_hit_effect_radial(this, arg1, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "FPrimalStructureSnapTagSettings::StaticStruct" => {
+            let this = FPrimalStructureSnapTagSettings {  }
+            let heap2 = UScriptStruct_ICppStructOps {}
+            let obj_3 = UArrayProperty {}
+            let obj_4 = UNameProperty {}
+            let obj_5 = UArrayProperty {}
+            let obj_6 = UNameProperty {}
+            let obj_7 = UArrayProperty {}
+            let obj_8 = UNameProperty {}
+            let obj_9 = UArrayProperty {}
+            let obj_10 = UNameProperty {}
+            let given = f_primal_structure_snap_tag_settings_static_struct(this, heap2, obj_3, obj_4, obj_5, obj_6, obj_7, obj_8, obj_9, obj_10, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FPrimalStructureSnapPoint::StaticStruct" => {
+            let this = FPrimalStructureSnapPoint {  }
+            let heap2 = UScriptStruct_ICppStructOps {}
+            let heap6 = UScriptStruct_ICppStructOps {}
+            let obj_7 = UArrayProperty {}
+            let obj_8 = UNameProperty {}
+            let obj_9 = UArrayProperty {}
+            let obj_10 = UNameProperty {}
+            let obj_11 = UArrayProperty {}
+            let obj_12 = UNameProperty {}
+            let obj_13 = UArrayProperty {}
+            let obj_14 = UNameProperty {}
+            let obj_3 = UStructProperty {}
+            let obj_15 = UArrayProperty {}
+            let obj_16 = UClassProperty {}
+            let given = f_primal_structure_snap_point_static_struct(this, heap2, heap6, obj_7, obj_8, obj_9, obj_10, obj_11, obj_12, obj_13, obj_14, obj_3, obj_15, obj_16, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalStructure::StaticRegisterNativesAPrimalStructure" => {
+            let this = APrimalStructure {  }
+            let arg3 = f.number(["arg3"])
+            a_primal_structure_static_register_natives_a_primal_structure(this, arg3, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::GetPrivateStaticClass" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_get_private_static_class(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalCharacter::BlueprintAnimNotifyCustomEvent" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_blueprint_anim_notify_custom_event(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BlueprintAnimNotifyCustomEvent" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_blueprint_anim_notify_custom_event(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BlueprintDrawHUD" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_blueprint_draw_hud(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BlueprintDrawPreviewHUD" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_blueprint_draw_preview_hud(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BP_CanPlaceCriticalShipStructure" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_can_place_critical_ship_structure(this, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::BP_OnAttachedToValidShip" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_on_attached_to_valid_ship(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BP_OnFailedToAttachToValidShip" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_on_failed_to_attach_to_valid_ship(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BP_OnManualAttachedToValidShip" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_on_manual_attached_to_valid_ship(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::BP_OnPaintingComponentInitialized" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_bp_on_painting_component_initialized(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BP_OnPaintingComponentInitialized" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_on_painting_component_initialized(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BP_TickCriticalShipStructure" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_tick_critical_ship_structure(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPAllowPickupGiveItem" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_allow_pickup_give_item(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPAllowSnappingWith" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_allow_snapping_with(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPAllowSnapRotationForStructure" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_allow_snap_rotation_for_structure(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPAllowSwitchToVariant" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_allow_switch_to_variant(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPApplyCustomDurabilityOnPickup" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_apply_custom_durability_on_pickup(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPBeginPreview" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_begin_preview(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPCheckItemRequiementsToBuild" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_check_item_requiements_to_build(this, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::BPDefaultProcessEditText" => {
+            let this = APrimalStructure {  }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_primal_structure_bp_default_process_edit_text(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPForceConsideredEnemyFoundation" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_force_considered_enemy_foundation(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPGetAggroDinoOnDamageSettings" => {
+            let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_primal_structure_bp_get_aggro_dino_on_damage_settings(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPGetAmmoBoxReloadPercent" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_get_ammo_box_reload_percent(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalStructure::BPGetInfoFromConsumedItemForPlacedStructure" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_get_info_from_consumed_item_for_placed_structure(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPHandleBedFastTravel" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_handle_bed_fast_travel(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPHandleStructureEnabled" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_handle_structure_enabled(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPImpactEffect" => {
+            let this = APrimalStructure {  }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_structure_bp_impact_effect(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPIsAllowedToBuild" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_is_allowed_to_build(this, mut f.heard)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_gameplay_188_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalStructure::BPIsAllowedToBuildEx" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_is_allowed_to_build_ex(this, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::BPNotifyAmmoBoxReloadedStructure" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_notify_ammo_box_reloaded_structure(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPOnDemolish" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_on_demolish(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPOnStructurePickup" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_on_structure_pickup(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPOnVariantSwitch" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_on_variant_switch(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPOverrideAllowStructureAccess" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_override_allow_structure_access(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPOverrideCantBuildReasonString" => {
+            let this = APrimalStructure {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_structure_bp_override_cant_build_reason_string(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::BPOverrideDemolish" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_override_demolish(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPOverridePlacementRotation" => {
+            let this = APrimalStructure {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_structure_bp_override_placement_rotation(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::BPOverrideSnappedFromTransform" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_override_snapped_from_transform(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPOverrideSnappedToTransform" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_override_snapped_to_transform(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPOverrideTargetLocation" => {
+            let this = APrimalStructure {  }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_structure_bp_override_target_location(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::BPPlacedStructure" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_placed_structure(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::BPPlayDying" => {
+            let this = APrimalCharacter {  }
+            let arg2 = f.thing(["arg1"])
+            a_primal_character_bp_play_dying(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPPlayDying" => {
+            let this = APrimalStructure {  }
+            let arg2 = f.thing(["arg1"])
+            a_primal_structure_bp_play_dying(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::BPPostLoadedFromSaveGame" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_bp_post_loaded_from_save_game(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPPostLoadedFromSaveGame" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_post_loaded_from_save_game(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPPostSetStructureCollisionChannels" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_post_set_structure_collision_channels(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPPreventCharacterBasing" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_prevent_character_basing(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPPreventPlacementOnPawn" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_prevent_placement_on_pawn(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPPreventPlacingOnFloorStructure" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_prevent_placing_on_floor_structure(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPPreventPlacingStructureOntoMe" => {
+            let this = APrimalStructure {  }
+            let arg3 = f.thing(["arg2"])
+            let given = a_primal_structure_bp_prevent_placing_structure_onto_me(this, arg3, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPPreventSpawnForPlayer" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_prevent_spawn_for_player(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::BPPreventStasis" => {
+            let this = APrimalCharacter {  }
+            let given = a_primal_character_bp_prevent_stasis(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPPreventStasis" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_prevent_stasis(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPPreventUsingAsFloorForStructure" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_prevent_using_as_floor_for_structure(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::BPRefreshedStructureColors" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_refreshed_structure_colors(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPStructurePreGetMultiUseEntries" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_structure_pre_get_multi_use_entries(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPTreatAsFoundationForSnappedStructure" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_treat_as_foundation_for_snapped_structure(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::BPTriggerStasisEvent" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_bp_trigger_stasis_event(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPTriggerStasisEvent" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_trigger_stasis_event(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPUnstasis" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_unstasis(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::BPUnstasis" => {
+            let this = APrimalDinoCharacter {  }
+            a_primal_dino_character_bp_unstasis(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPUnstasis" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_unstasis(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::BPUnstasis" => {
+            let this = AShooterCharacter {  }
+            a_shooter_character_bp_unstasis(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPUpdatedHealth" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_bp_updated_health(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::BPUseCountStructureInRange" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_bp_use_count_structure_in_range(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::GetAdditionalComponentForDyePreview" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_get_additional_component_for_dye_preview(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalStructure::GetBedFilterClass" => {
+            let this = APrimalStructure {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_structure_get_bed_filter_class(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructure::IsValidForSnappingFrom" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_is_valid_for_snapping_from(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::IsValidSnapPointFrom" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_is_valid_snap_point_from(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::IsValidSnapPointTo" => {
+            let this = APrimalStructure {  }
+            let given = a_primal_structure_is_valid_snap_point_to(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructure::NetSpawnCoreStructureDeathActor" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_net_spawn_core_structure_death_actor(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::NetUpdateTeamAndOwnerName" => {
+            let this = APrimalStructure {  }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_primal_structure_net_update_team_and_owner_name(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::OnStructurePlacementRefreshed" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_on_structure_placement_refreshed(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::PlacedOnDino" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_placed_on_dino(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::SetEnabledPrimarySnappedStructureParent" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_set_enabled_primary_snapped_structure_parent(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::StaticRegisterNativesAPrimalStructureItemContainer" => {
+            let this = APrimalStructureItemContainer {  }
+            let arg3 = f.number(["arg3"])
+            a_primal_structure_item_container_static_register_natives_a_primal_structure_item_container(this, arg3, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::GetPrivateStaticClass" => {
+            let this = APrimalStructureItemContainer {  }
+            let given = a_primal_structure_item_container_get_private_static_class(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalStructureItemContainer::BPApplyPinCode" => {
+            let this = APrimalStructureItemContainer {  }
+            let given = a_primal_structure_item_container_bp_apply_pin_code(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructureItemContainer::BPCanBeActivated" => {
+            let this = APrimalStructureItemContainer {  }
+            let given = a_primal_structure_item_container_bp_can_be_activated(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructureItemContainer::BPCanBeActivatedByPlayer" => {
+            let this = APrimalStructureItemContainer {  }
+            let given = a_primal_structure_item_container_bp_can_be_activated_by_player(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructureItemContainer::BPContainerActivated" => {
+            let this = APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_bp_container_activated(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::BPContainerDeactivated" => {
+            let this = APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_bp_container_deactivated(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::BPGetFuelConsumptionMultiplier" => {
+            let this = APrimalStructureItemContainer {  }
+            let given = a_primal_structure_item_container_bp_get_fuel_consumption_multiplier(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalStructureItemContainer::BPGetQuantityOfItemWithoutCheckingInventory" => {
+            let this = APrimalStructureItemContainer {  }
+            let given = a_primal_structure_item_container_bp_get_quantity_of_item_without_checking_inventory(this, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructureItemContainer::BPIsValidWaterSourceForPipe" => {
+            let this = APrimalStructureItemContainer {  }
+            let given = a_primal_structure_item_container_bp_is_valid_water_source_for_pipe(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::BPNotifyInventoryItemChange" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_bp_notify_inventory_item_change(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::BPNotifyInventoryItemChange" => {
+            let this = APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_bp_notify_inventory_item_change(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::BPNotifyPowerChanged" => {
+            let this = APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_bp_notify_power_changed(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_gameplay_188_tied_4(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalStructureItemContainer::BPNotifyRemoteViewerChange" => {
+            let this = APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_bp_notify_remote_viewer_change(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::BPOnContainerActiveHealthDecrease" => {
+            let this = APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_bp_on_container_active_health_decrease(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::BPOverrideDescriptiveName" => {
+            let this = APrimalStructureItemContainer {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_structure_item_container_bp_override_descriptive_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStructureItemContainer::BPPreGetMultiUseEntries" => {
+            let this = APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_bp_pre_get_multi_use_entries(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::BPSetPlayerConstructor" => {
+            let this = APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_bp_set_player_constructor(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::IsValidForDinoFeedingContainer" => {
+            let this = APrimalStructureItemContainer {  }
+            let given = a_primal_structure_item_container_is_valid_for_dino_feeding_container(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalStructureItemContainer::NetSetContainerActive" => {
+            let this = APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_net_set_container_active(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::OnContainerRenamed" => {
+            let this = APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_on_container_renamed(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::PowerGeneratorBuiltNearbyPoweredStructure" => {
+            let this = APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_power_generator_built_nearby_powered_structure(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ServerRequestToggleWeapon" => {
+            let this = APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_server_request_toggle_weapon(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalEmitterSpawnable::GetPrivateStaticClass" => {
+            let this = APrimalEmitterSpawnable {  }
+            let given = a_primal_emitter_spawnable_get_private_static_class(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalBuff::StaticRegisterNativesAPrimalBuff" => {
+            let this = APrimalBuff {  }
+            let arg3 = f.number(["arg3"])
+            a_primal_buff_static_register_natives_a_primal_buff(this, arg3, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::GetPrivateStaticClass" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_get_private_static_class(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalBuff::AllowPostProcessEffect" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_allow_post_process_effect(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BP_ModifyCharacterFOV" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_modify_character_fov(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BP_OnBuffLifetimeUpdated" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_on_buff_lifetime_updated(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BP_OnOwnerDealtDamage" => {
+            let this = APrimalBuff {  }
+            let arg3 = f.thing(["arg2"])
+            a_primal_buff_bp_on_owner_dealt_damage(this, arg3, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BP_OnOwnerTeleported" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_on_owner_teleported(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BP_OverrideCharacterFlyingVelocity" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_buff_bp_override_character_flying_velocity(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BP_OverrideCharacterSwimmingBuoyancy" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_override_character_swimming_buoyancy(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BP_OverrideCharacterSwimmingVelocity" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_buff_bp_override_character_swimming_velocity(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BP_OverrideCharacterWalkingVelocity" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_buff_bp_override_character_walking_velocity(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BP_OverrideMoveForwardInput" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_override_move_forward_input(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BP_OverrideMoveRightInput" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_override_move_right_input(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BP_OverrideTerminalVelocity" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_override_terminal_velocity(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalCharacter::BP_OverrideTerminalVelocity" => {
+            let this = APrimalCharacter {  }
+            let given = a_primal_character_bp_override_terminal_velocity(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPActivated" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_activated(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPAdjustCharacterMovementImpulse" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_buff_bp_adjust_character_movement_impulse(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalCharacter::BPAdjustCharacterMovementImpulse" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_character_bp_adjust_character_movement_impulse(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BPAdjustDamage_Ex" => {
+            let this = APrimalBuff {  }
+            let arg2 = f.thing(["arg1"])
+            let given = a_primal_buff_bp_adjust_damage_ex(this, arg2, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPAdjustImpulseFromDamage" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.number(["arg0"])
+            let arg4 = f.thing(["arg3"])
+            let given = a_primal_buff_bp_adjust_impulse_from_damage(this, arg1, arg4, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalCharacter::BPAdjustImpulseFromDamage" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.number(["arg0"])
+            let arg4 = f.thing(["arg3"])
+            let given = a_primal_character_bp_adjust_impulse_from_damage(this, arg1, arg4, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BPAdjustRadialDamage" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = FRadialDamageEvent { component_hits_count: f.number(["arg2*.ComponentHits#num"]).to_i32() }
+            let given = a_primal_buff_bp_adjust_radial_damage(this, arg1, arg3, arg3_obj, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPAdjustStatusValueModification" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_adjust_status_value_modification(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPBPGetCameraShakeScalar" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bpbp_get_camera_shake_scalar(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPBuffPreventUploading" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_buff_prevent_uploading(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPCanBeCarried" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_can_be_carried(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPCharacterDetach" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_character_detach(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::BPCharacterDetach" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_bp_character_detach(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPCheckPreventInput" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_check_prevent_input(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPCustomAllowAddBuff" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_custom_allow_add_buff(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPDeactivated" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_deactivated(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPDinoRefreshColorization" => {
+            let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            a_primal_buff_bp_dino_refresh_colorization(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPDrawBuffStatusHUD" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_draw_buff_status_hud(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPExcludeAoEActor" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_exclude_ao_e_actor(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPForceCameraStyle" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_force_camera_style(this, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalCharacter::BPForceCameraStyle" => {
+            let this = APrimalCharacter {  }
+            let given = a_primal_character_bp_force_camera_style(this, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BPForceDinoNameTargetingTeamOverride" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_force_dino_name_targeting_team_override(this, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BPGetBabyImprintingSpeedMultiplier" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_get_baby_imprinting_speed_multiplier(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPGetCrosshairColor" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_buff_bp_get_crosshair_color(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterWeapon::BPGetCrosshairColor" => {
+            let this = AShooterWeapon {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_weapon_bp_get_crosshair_color(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BPGetDebugInfoString" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_buff_bp_get_debug_info_string(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalCharacter::BPGetDebugInfoString" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_character_bp_get_debug_info_string(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterWeapon::BPGetDebugInfoString" => {
+            let this = AShooterWeapon {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_weapon_bp_get_debug_info_string(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalAIState::BPGetDebugInfoString" => {
+            let this = UPrimalAIState {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_ai_state_bp_get_debug_info_string(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BPGetDinoNameColorOverride" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_buff_bp_get_dino_name_color_override(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BPGetDinoTargetingRangeMultiplier" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_get_dino_targeting_range_multiplier(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPGetGravityZScale" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_get_gravity_z_scale(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPGetHUDElements" => {
+            let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            a_primal_buff_bp_get_hud_elements(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::BPGetHUDElements" => {
+            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            a_primal_character_bp_get_hud_elements(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_gameplay_188_tied_5(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalBuff::BPGetMoveAnimRate" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_get_move_anim_rate(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPGetPlayerFootStepSound" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_get_player_foot_step_sound(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalBuff::BPHandleOnStartAltFire" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_handle_on_start_alt_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPHandleOnStartFire" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_handle_on_start_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPHandleOnStopAltFire" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_handle_on_stop_alt_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPHandleOnStopFire" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_handle_on_stop_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPInitializedCharacterAnimScriptInstance" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_initialized_character_anim_script_instance(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPInstigatorDied" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_instigator_died(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPInstigatorLocalPossessed" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_instigator_local_possessed(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPInstigatorPossessed" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_instigator_possessed(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPInstigatorReceivedKillingDamage" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_instigator_received_killing_damage(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPInstigatorSleeped" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_instigator_sleeped(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPInstigatorUnpossessed" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_instigator_unpossessed(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPInterceptUseAction" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_intercept_use_action(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPInterceptWeaponToggle" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_intercept_weapon_toggle(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPIsCharacterHardAttached" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_is_character_hard_attached(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPIsValidUnStasisCaster" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_is_valid_un_stasis_caster(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoCharacter::BPIsValidUnStasisCaster" => {
+            let this = APrimalDinoCharacter {  }
+            let given = a_primal_dino_character_bp_is_valid_un_stasis_caster(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterWeapon::BPIsValidUnStasisCaster" => {
+            let this = AShooterWeapon {  }
+            let given = a_shooter_weapon_bp_is_valid_un_stasis_caster(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPModifyArmorValue" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_modify_armor_value(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPModifyPlayerBoneModifiers" => {
+            let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let given = a_primal_buff_bp_modify_player_bone_modifiers(this, arg1, arg2, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BPNotifyExperienceGained" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_notify_experience_gained(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPNotifyOtherBuffActivated" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_notify_other_buff_activated(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPNotifyOtherBuffDeactivated" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_notify_other_buff_deactivated(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPNotifyPreventDismounting" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_notify_prevent_dismounting(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPOnDinoDealDamage" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.thing(["arg0"])
+            a_primal_buff_bp_on_dino_deal_damage(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPOnInputEvent" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_on_input_event(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPOnInstigatorCapsuleComponentHit" => {
+            let this = APrimalBuff {  }
+            let arg4 = f.thing(["arg3"])
+            a_primal_buff_bp_on_instigator_capsule_component_hit(this, arg4, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPOnInstigatorMovementModeChangedNotify" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_on_instigator_movement_mode_changed_notify(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPOnOwnerMassTeleportEvent" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_on_owner_mass_teleport_event(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPOnPreventedFiringDisabledWeapon" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_on_prevented_firing_disabled_weapon(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPOverrideBuffToGiveOnDeactivation" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_buff_bp_override_buff_to_give_on_deactivation(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BPOverrideCameraViewTarget" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_override_camera_view_target(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::BPOverrideCameraViewTarget" => {
+            let this = APrimalDinoCharacter {  }
+            a_primal_dino_character_bp_override_camera_view_target(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPOverrideCharacterNewFallVelocity" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_buff_bp_override_character_new_fall_velocity(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalCharacter::BPOverrideCharacterNewFallVelocity" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_character_bp_override_character_new_fall_velocity(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BPOverrideExtraMaxSpeedModifier" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_override_extra_max_speed_modifier(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPOverrideIsNetRelevantFor" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_override_is_net_relevant_for(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPOverrideTalkerCharacter" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_override_talker_character(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalBuff::BPOverrideTargetingDesire" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_override_targeting_desire(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPOverrideValuesToAddPerSecond" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_override_values_to_add_per_second(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BPOverrideWeaponBob" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.thing(["arg0"])
+            let given = a_primal_buff_bp_override_weapon_bob(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::BPPreSerializeForInstigator" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_pre_serialize_for_instigator(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPPreSetupForInstigator" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_pre_setup_for_instigator(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPPreventAddingOtherBuff" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_prevent_adding_other_buff(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPPreventCharacterLanding" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_prevent_character_landing(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPPreventCharacterStatusValueModifiers" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_prevent_character_status_value_modifiers(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPPreventFirstPerson" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_prevent_first_person(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::BPPreventFirstPerson" => {
+            let this = APrimalCharacter {  }
+            let given = a_primal_character_bp_prevent_first_person(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPPreventflight" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_preventflight(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPPreventInstigatorAttack" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_prevent_instigator_attack(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPPreventInstigatorMovementMode" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_prevent_instigator_movement_mode(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPPreventNotifySound" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_prevent_notify_sound(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCharacter::BPPreventNotifySound" => {
+            let this = APrimalCharacter {  }
+            let given = a_primal_character_bp_prevent_notify_sound(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPPreventOnStartJump" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_prevent_on_start_jump(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPPreventRidingInstigator" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_prevent_riding_instigator(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPPreventRunning" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_prevent_running(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPPreventThrowingItem" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_prevent_throwing_item(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPReactivateWithDamageCauser" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_reactivate_with_damage_causer(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPResetBuffStart" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_reset_buff_start(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_gameplay_188_tied_6(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalBuff::BPSetupForInstigator" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_setup_for_instigator(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BPShouldForceOwnerDedicatedMovementTickPerFrame" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_bp_should_force_owner_dedicated_movement_tick_per_frame(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BPStasis" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_bp_stasis(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BuffAdjustDamage" => {
+            let this = APrimalBuff {  }
+            let arg2 = f.thing(["arg1"])
+            let given = a_primal_buff_buff_adjust_damage(this, arg2, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::BuffOverrideFinalWanderLocation" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_buff_override_final_wander_location(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BuffOverrideInventoryAccessInput" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_buff_override_inventory_access_input(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::BuffPostAdjustDamage" => {
+            let this = APrimalBuff {  }
+            let arg2 = f.thing(["arg1"])
+            a_primal_buff_buff_post_adjust_damage(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BuffTickClient" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_buff_tick_client(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::BuffTickServer" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_buff_tick_server(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::ClientReceiveRelatedMissionData" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_client_receive_related_mission_data(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::DinoInstigatorClearedRider" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_dino_instigator_cleared_rider(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::DinoInstigatorReceivedRider" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_dino_instigator_received_rider(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::DrawBuffFloatingHUD" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_draw_buff_floating_hud(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::GetBuffDescription" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_buff_get_buff_description(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::GetBuffPostprocessIntensity" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_get_buff_postprocess_intensity(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::GetBuffType" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_get_buff_type(this, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::GetEnabledGestationMonitoringTargets" => {
+            let this = APrimalBuff {  }
+            let arg1 = f.number(["arg0"])
+            let given = a_primal_buff_get_enabled_gestation_monitoring_targets(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::GetForcedBuffAimOverride" => {
+            let this = APrimalBuff {  }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let given = a_primal_buff_get_forced_buff_aim_override(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalBuff::GetHUDProgressBarPercent" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_get_hud_progress_bar_percent(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::GetOverrideWaterJumpVelocity" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_get_override_water_jump_velocity(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "APrimalBuff::HideBuffFromHUD" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_hide_buff_from_hud(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::InstigatorDie" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_instigator_die(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::InterceptInstigatorPlayerEmoteAnim" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_intercept_instigator_player_emote_anim(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::NetDeactivate" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_net_deactivate(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::NotifyBumpedByPawn" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_notify_bumped_by_pawn(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::NotifyBumpedPawn" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_notify_bumped_pawn(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::NotifyDamage" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_notify_damage(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::PreventActorTargeting" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_prevent_actor_targeting(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::PreventBlockingWithShield" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_prevent_blocking_with_shield(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::PreventJump" => {
+            let this = APrimalBuff {  }
+            let given = a_primal_buff_prevent_jump(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalBuff::ServerRequestRelatedMissionData" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_server_request_related_mission_data(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::SetBuffCauser" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_set_buff_causer(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::SetGestationMonitoringTarget" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_set_gestation_monitoring_target(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::UpdateBuffPersistentData" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_update_buff_persistent_data(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::StaticRegisterNativesAPrimalBuff_Companion" => {
+            let this = APrimalBuff_Companion {  }
+            let arg3 = f.number(["arg3"])
+            a_primal_buff_companion_static_register_natives_a_primal_buff_companion(this, arg3, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::GetPrivateStaticClass" => {
+            let this = APrimalBuff_Companion {  }
+            let given = a_primal_buff_companion_get_private_static_class(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "APrimalBuff_Companion::CanPlayCompanionReaction" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FCompanionReactionData { reaction_sfx_array_count: f.number(["arg0*.ReactionSFXArray#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_count: f.number(["arg0*.FallbackSharedAnimTexture.AssetLongPathname#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_data: f.thing(["arg0*.FallbackSharedAnimTexture.AssetLongPathname#data"]), localized_sound_waves_count: f.number(["arg0*.LocalizedSoundWaves#num"]).to_i32() }
+            let given = a_primal_buff_companion_can_play_companion_reaction(this, arg1, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

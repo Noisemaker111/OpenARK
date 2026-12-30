@@ -1,0 +1,301 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_163".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_163_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterPlayerState::ServerRequestSetTribeMemberGroupRank_Implementation" => {
+            let this = AShooterPlayerState { my_player_data: f.thing(["this.MyPlayerData"]), my_tribe_data_members_player_data_id_count: f.number(["this.MyTribeData.MembersPlayerDataID#num"]).to_i32(), last_tribe_request_time: f.f64(["this.LastTribeRequestTime"]), my_tribe_data_tribe_rank_groups_count: f.number(["this.MyTribeData.TribeRankGroups#num"]).to_i32(), my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32(), my_tribe_data_owner_player_data_id: f.number(["this.MyTribeData.OwnerPlayerDataID"]).to_u32(), my_player_data_struct_player_data_id: f.number(["this.MyPlayerDataStruct.PlayerDataID"]), my_tribe_data_members_rank_groups_count: f.number(["this.MyTribeData.MembersRankGroups#num"]).to_i32(), my_tribe_data_members_player_name_count: f.number(["this.MyTribeData.MembersPlayerName#num"]).to_i32(), targeting_team: f.number(["this.TargetingTeam"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_23 = AShooterGameMode {}
+            a_shooter_player_state_server_request_set_tribe_member_group_rank_implementation(mut this, arg1, arg2, world, n14_23, mut f.heard)
+            f.put(["this.LastTribeRequestTime"], f.heard.f64(this.last_tribe_request_time))
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerTribeRequestAddRankGroup_Implementation" => {
+            let this = AShooterPlayerState { my_player_data: f.thing(["this.MyPlayerData"]), my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32(), my_tribe_data_owner_player_data_id: f.number(["this.MyTribeData.OwnerPlayerDataID"]).to_u32(), my_player_data_struct_player_data_id: f.number(["this.MyPlayerDataStruct.PlayerDataID"]), last_tribe_request_time: f.f64(["this.LastTribeRequestTime"]), my_tribe_data_tribe_rank_groups_count: f.number(["this.MyTribeData.TribeRankGroups#num"]).to_i32(), my_tribe_data_tribe_rank_groups_room: f.number(["this.MyTribeData.TribeRankGroups#max"]).to_i32(), my_tribe_data_tribe_rank_groups_data: f.number(["this.MyTribeData.TribeRankGroups#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_11 = AShooterGameMode {}
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_server_tribe_request_add_rank_group_implementation(mut this, arg1, world, n14_11, arg1_obj, mut f.heard)
+            f.put(["this.MyTribeData.TribeRankGroups#data"], f.heard.thing(this.my_tribe_data_tribe_rank_groups_data))
+            f.put(["this.MyTribeData.TribeRankGroups#num"], "${this.my_tribe_data_tribe_rank_groups_count}")
+            f.put(["this.MyTribeData.TribeRankGroups#max"], "${this.my_tribe_data_tribe_rank_groups_room}")
+            f.put(["this.LastTribeRequestTime"], f.heard.f64(this.last_tribe_request_time))
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerTribeRequestRemoveRankGroup_Implementation" => {
+            let this = AShooterPlayerState { my_player_data: f.thing(["this.MyPlayerData"]), my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32(), my_tribe_data_owner_player_data_id: f.number(["this.MyTribeData.OwnerPlayerDataID"]).to_u32(), my_player_data_struct_player_data_id: f.number(["this.MyPlayerDataStruct.PlayerDataID"]), last_tribe_request_time: f.f64(["this.LastTribeRequestTime"]), my_tribe_data_tribe_rank_groups_count: f.number(["this.MyTribeData.TribeRankGroups#num"]).to_i32(), my_tribe_data_tribe_rank_groups_room: f.number(["this.MyTribeData.TribeRankGroups#max"]).to_i32(), my_tribe_data_tribe_rank_groups_data: f.number(["this.MyTribeData.TribeRankGroups#data"]), my_tribe_data_members_rank_groups_count: f.number(["this.MyTribeData.MembersRankGroups#num"]).to_i32(), my_tribe_data_members_rank_groups_room: f.number(["this.MyTribeData.MembersRankGroups#max"]).to_i32(), my_tribe_data_members_rank_groups_data: f.number(["this.MyTribeData.MembersRankGroups#data"]), my_tribe_data_tribe_name_count: f.number(["this.MyTribeData.TribeName#num"]).to_i32(), my_tribe_data_tribe_name_data: f.thing(["this.MyTribeData.TribeName#data"]), my_tribe_data_members_player_name_count: f.number(["this.MyTribeData.MembersPlayerName#num"]).to_i32(), my_tribe_data_members_player_data_id_count: f.number(["this.MyTribeData.MembersPlayerDataID#num"]).to_i32(), my_tribe_data_members_player_data_id_data: f.thing(["this.MyTribeData.MembersPlayerDataID#data"]), my_tribe_data_slot_freed_time_count: f.number(["this.MyTribeData.SlotFreedTime#num"]).to_i32(), my_tribe_data_slot_freed_time_data: f.thing(["this.MyTribeData.SlotFreedTime#data"]), my_tribe_data_tribe_admins_count: f.number(["this.MyTribeData.TribeAdmins#num"]).to_i32(), my_tribe_data_tribe_admins_data: f.thing(["this.MyTribeData.TribeAdmins#data"]), my_tribe_data_tribe_alliances_count: f.number(["this.MyTribeData.TribeAlliances#num"]).to_i32(), my_tribe_data_members_configs_count: f.number(["this.MyTribeData.MembersConfigs#num"]).to_i32(), my_tribe_data_tribe_wars_count: f.number(["this.MyTribeData.TribeWars#num"]).to_i32(), my_tribe_data_tribe_log_count: f.number(["this.MyTribeData.TribeLog#num"]).to_i32(), my_tribe_data_members_player_data_id_set_server_elements_data_count: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.Data#num"]).to_i32(), my_tribe_data_members_player_data_id_set_server_elements_num_free_indices: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.NumFreeIndices"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_15 = AShooterGameMode {}
+            let arr_827_u64: Vec<u64> = []
+            a_shooter_player_state_server_tribe_request_remove_rank_group_implementation(mut this, arg1, world, n14_15, arr_827_u64, mut f.heard)
+            f.put(["this.MyTribeData.MembersRankGroups#data"], f.heard.thing(this.my_tribe_data_members_rank_groups_data))
+            f.put(["this.MyTribeData.MembersRankGroups#num"], "${this.my_tribe_data_members_rank_groups_count}")
+            f.put(["this.MyTribeData.MembersRankGroups#max"], "${this.my_tribe_data_members_rank_groups_room}")
+            f.put(["this.MyTribeData.TribeRankGroups#data"], f.heard.thing(this.my_tribe_data_tribe_rank_groups_data))
+            f.put(["this.MyTribeData.TribeRankGroups#num"], "${this.my_tribe_data_tribe_rank_groups_count}")
+            f.put(["this.MyTribeData.TribeRankGroups#max"], "${this.my_tribe_data_tribe_rank_groups_room}")
+            f.put(["this.LastTribeRequestTime"], f.heard.f64(this.last_tribe_request_time))
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerTribeRequestApplyRankGroupSettings_Implementation" => {
+            let this = AShooterPlayerState { my_player_data: f.thing(["this.MyPlayerData"]), my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32(), my_tribe_data_owner_player_data_id: f.number(["this.MyTribeData.OwnerPlayerDataID"]).to_u32(), my_player_data_struct_player_data_id: f.number(["this.MyPlayerDataStruct.PlayerDataID"]), last_tribe_request_time: f.f64(["this.LastTribeRequestTime"]), my_tribe_data_tribe_rank_groups_count: f.number(["this.MyTribeData.TribeRankGroups#num"]).to_i32(), my_tribe_data_tribe_rank_groups_data: f.thing(["this.MyTribeData.TribeRankGroups#data"]), my_tribe_data_tribe_name_count: f.number(["this.MyTribeData.TribeName#num"]).to_i32(), my_tribe_data_tribe_name_data: f.thing(["this.MyTribeData.TribeName#data"]), my_tribe_data_members_player_name_count: f.number(["this.MyTribeData.MembersPlayerName#num"]).to_i32(), my_tribe_data_members_player_data_id_count: f.number(["this.MyTribeData.MembersPlayerDataID#num"]).to_i32(), my_tribe_data_members_player_data_id_data: f.thing(["this.MyTribeData.MembersPlayerDataID#data"]), my_tribe_data_members_rank_groups_count: f.number(["this.MyTribeData.MembersRankGroups#num"]).to_i32(), my_tribe_data_members_rank_groups_data: f.thing(["this.MyTribeData.MembersRankGroups#data"]), my_tribe_data_slot_freed_time_count: f.number(["this.MyTribeData.SlotFreedTime#num"]).to_i32(), my_tribe_data_slot_freed_time_data: f.thing(["this.MyTribeData.SlotFreedTime#data"]), my_tribe_data_tribe_admins_count: f.number(["this.MyTribeData.TribeAdmins#num"]).to_i32(), my_tribe_data_tribe_admins_data: f.thing(["this.MyTribeData.TribeAdmins#data"]), my_tribe_data_tribe_alliances_count: f.number(["this.MyTribeData.TribeAlliances#num"]).to_i32(), my_tribe_data_members_configs_count: f.number(["this.MyTribeData.MembersConfigs#num"]).to_i32(), my_tribe_data_tribe_wars_count: f.number(["this.MyTribeData.TribeWars#num"]).to_i32(), my_tribe_data_tribe_log_count: f.number(["this.MyTribeData.TribeLog#num"]).to_i32(), my_tribe_data_members_player_data_id_set_server_elements_data_count: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.Data#num"]).to_i32(), my_tribe_data_members_player_data_id_set_server_elements_num_free_indices: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.NumFreeIndices"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let arg2_obj = FTribeRankGroup { rank_group_name_data: f.thing(["arg1.RankGroupName#data"]), rank_group_name_count: f.number(["arg1.RankGroupName#num"]).to_i32() }
+            let n14_53 = AShooterGameMode {}
+            let arr_812_u64: Vec<u64> = []
+            let arr_812_i32: Vec<i32> = []
+            a_shooter_player_state_server_tribe_request_apply_rank_group_settings_implementation(mut this, arg1, arg2, world, arg2_obj, n14_53, arr_812_u64, arr_812_i32, mut f.heard)
+            f.put(["this.LastTribeRequestTime"], f.heard.f64(this.last_tribe_request_time))
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerRequestTransferOwnershipInMyTribe_Implementation" => {
+            let this = AShooterPlayerState { my_player_data: f.thing(["this.MyPlayerData"]), my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32(), my_tribe_data_owner_player_data_id: f.number(["this.MyTribeData.OwnerPlayerDataID"]).to_u32(), my_player_data_struct_player_data_id: f.number(["this.MyPlayerDataStruct.PlayerDataID"]), my_tribe_data_members_player_data_id_count: f.number(["this.MyTribeData.MembersPlayerDataID#num"]).to_i32(), last_tribe_request_time: f.f64(["this.LastTribeRequestTime"]), my_tribe_data_tribe_admins_count: f.number(["this.MyTribeData.TribeAdmins#num"]).to_i32(), my_tribe_data_tribe_admins_room: f.number(["this.MyTribeData.TribeAdmins#max"]).to_i32(), my_tribe_data_tribe_admins_data: f.number(["this.MyTribeData.TribeAdmins#data"]), my_tribe_data_tribe_name_count: f.number(["this.MyTribeData.TribeName#num"]).to_i32(), my_tribe_data_tribe_name_data: f.thing(["this.MyTribeData.TribeName#data"]), my_tribe_data_members_player_name_count: f.number(["this.MyTribeData.MembersPlayerName#num"]).to_i32(), my_tribe_data_members_player_data_id_data: f.thing(["this.MyTribeData.MembersPlayerDataID#data"]), my_tribe_data_members_rank_groups_count: f.number(["this.MyTribeData.MembersRankGroups#num"]).to_i32(), my_tribe_data_members_rank_groups_data: f.thing(["this.MyTribeData.MembersRankGroups#data"]), my_tribe_data_slot_freed_time_count: f.number(["this.MyTribeData.SlotFreedTime#num"]).to_i32(), my_tribe_data_slot_freed_time_data: f.thing(["this.MyTribeData.SlotFreedTime#data"]), my_tribe_data_tribe_alliances_count: f.number(["this.MyTribeData.TribeAlliances#num"]).to_i32(), my_tribe_data_members_configs_count: f.number(["this.MyTribeData.MembersConfigs#num"]).to_i32(), my_tribe_data_tribe_wars_count: f.number(["this.MyTribeData.TribeWars#num"]).to_i32(), my_tribe_data_tribe_log_count: f.number(["this.MyTribeData.TribeLog#num"]).to_i32(), my_tribe_data_tribe_rank_groups_count: f.number(["this.MyTribeData.TribeRankGroups#num"]).to_i32(), my_tribe_data_members_player_data_id_set_server_elements_data_count: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.Data#num"]).to_i32(), my_tribe_data_members_player_data_id_set_server_elements_num_free_indices: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.NumFreeIndices"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_9 = AShooterGameMode {}
+            let arr_366_u32: Vec<u32> = []
+            a_shooter_player_state_server_request_transfer_ownership_in_my_tribe_implementation(mut this, arg1, world, n14_9, arr_366_u32, mut f.heard)
+            f.put(["this.MyTribeData.OwnerPlayerDataID"], "${this.my_tribe_data_owner_player_data_id}")
+            f.put(["this.MyTribeData.TribeAdmins#data"], f.heard.thing(this.my_tribe_data_tribe_admins_data))
+            f.put(["this.MyTribeData.TribeAdmins#num"], "${this.my_tribe_data_tribe_admins_count}")
+            f.put(["this.MyTribeData.TribeAdmins#max"], "${this.my_tribe_data_tribe_admins_room}")
+            f.put(["this.LastTribeRequestTime"], f.heard.f64(this.last_tribe_request_time))
+            f.give("-")
+        }
+        "AShooterPlayerState::GetPlayerName" => {
+            let this = AShooterPlayerState { my_player_data_struct_my_player_character_config_player_character_name_count: f.number(["this.MyPlayerDataStruct.MyPlayerCharacterConfig.PlayerCharacterName#num"]).to_i32(), my_player_data_struct_my_player_character_config_player_character_name_data: f.thing(["this.MyPlayerDataStruct.MyPlayerCharacterConfig.PlayerCharacterName#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_player_state_get_player_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterPlayerState::ServerRequestMySpawnPoints_Implementation" => {
+            let this = AShooterPlayerState {  }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n15_1 = AActor {}
+            a_shooter_player_state_server_request_my_spawn_points_implementation(this, arg1, world, n15_1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ClientReceiveSpawnPoints_Implementation" => {
+            let this = AShooterPlayerState { cached_spawn_point_infos_data: f.number(["this.CachedSpawnPointInfos#data"]), cached_spawn_point_infos_count: f.number(["this.CachedSpawnPointInfos#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), cached_spawn_point_infos_room: f.number(["this.CachedSpawnPointInfos#max"]).to_i32(), class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), default_item_slot_engrams_8: f.number(["this.DefaultItemSlotEngrams.8"]).to_u8(), default_item_slot_engrams_9: f.number(["this.DefaultItemSlotEngrams.9"]).to_u8(), my_tribe_data_tribe_name_data: f.thing(["this.MyTribeData.TribeName#data"]) }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_state_client_receive_spawn_points_implementation(mut this, arg1, mut f.heard)
+            f.put(["this.CachedSpawnPointInfos#data"], f.heard.thing(this.cached_spawn_point_infos_data))
+            f.put(["this.CachedSpawnPointInfos#num"], "${this.cached_spawn_point_infos_count}")
+            f.put(["this.CachedSpawnPointInfos#max"], "${this.cached_spawn_point_infos_room}")
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerRequestApplyEngramPoints_Implementation" => {
+            let this = AShooterPlayerState { class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]) }
+            let arg1 = f.number(["arg0"])
+            a_shooter_player_state_server_request_apply_engram_points_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerUnlockEngram" => {
+            let this = AShooterPlayerState { role: f.number(["this.Role"]).to_u8(), primary_actor_tick_enable_parent: f.number(["this.PrimaryActorTick.EnableParent"]), server_engram_item_blueprints_set_hash_size: f.number(["this.ServerEngramItemBlueprintsSet.HashSize"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            a_shooter_player_state_server_unlock_engram(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::GetShooterController" => {
+            let this = AShooterPlayerState { class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]) }
+            let given = a_shooter_player_state_get_shooter_controller(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterPlayerState::GetDataListEntries" => {
+            let this = AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let engine = UEngine { game_singleton: f.thing(["engine.GameSingleton"]) }
+            a_shooter_player_state_get_data_list_entries(this, world, engine, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::GetObjectW" => {
+            let this = AShooterPlayerState {  }
+            let given = a_shooter_player_state_get_object_w(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterPlayerState::HasEngram" => {
+            let this = AShooterPlayerState { primary_actor_tick_enable_parent: f.number(["this.PrimaryActorTick.EnableParent"]), server_engram_item_blueprints_set_hash_size: f.number(["this.ServerEngramItemBlueprintsSet.HashSize"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_player_state_has_engram(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterPlayerState::ReceivedPlayerCharacter" => {
+            let this = AShooterPlayerState { my_player_data: f.thing(["this.MyPlayerData"]) }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_state_received_player_character(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::NotifyPlayerJoinedTribe_Implementation" => {
+            let this = AShooterPlayerState { network_spatialization_children_data: f.number(["this.NetworkSpatializationChildren#data"]), class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_notify_player_joined_tribe_implementation(this, arg1, engine, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::NotifyPlayerLeftTribe_Implementation" => {
+            let this = AShooterPlayerState { network_spatialization_children_data: f.number(["this.NetworkSpatializationChildren#data"]), class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_notify_player_left_tribe_implementation(this, arg1, engine, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::NotifyPlayerJoined_Implementation" => {
+            let this = AShooterPlayerState { network_spatialization_children_data: f.number(["this.NetworkSpatializationChildren#data"]), class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_notify_player_joined_implementation(this, arg1, engine, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::NotifyTribememberJoined_Implementation" => {
+            let this = AShooterPlayerState { network_spatialization_children_data: f.number(["this.NetworkSpatializationChildren#data"]), class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_notify_tribemember_joined_implementation(this, arg1, engine, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::NotifyPlayerLeft_Implementation" => {
+            let this = AShooterPlayerState { network_spatialization_children_data: f.number(["this.NetworkSpatializationChildren#data"]), class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_notify_player_left_implementation(this, arg1, engine, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::NotifyTribememberLeft_Implementation" => {
+            let this = AShooterPlayerState { network_spatialization_children_data: f.number(["this.NetworkSpatializationChildren#data"]), class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_notify_tribemember_left_implementation(this, arg1, engine, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::NotifyUniqueDinoDownloaded_Implementation" => {
+            let this = AShooterPlayerState { class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_notify_unique_dino_downloaded_implementation(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::NotifyUniqueDinoDownloadAllowed_Implementation" => {
+            let this = AShooterPlayerState { class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_notify_unique_dino_download_allowed_implementation(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::GetShooterHUD" => {
+            let this = AShooterPlayerState { class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), my_hud: f.thing(["this.MyHUD"]) }
+            let given = a_shooter_player_state_get_shooter_hud(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "AShooterPlayerState::GetPlayerOrTribeName" => {
+            let this = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32(), player_name_count: f.number(["this.PlayerName#num"]).to_i32(), player_name_data: f.thing(["this.PlayerName#data"]), my_tribe_data_tribe_name_count: f.number(["this.MyTribeData.TribeName#num"]).to_i32(), my_tribe_data_tribe_name_data: f.thing(["this.MyTribeData.TribeName#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = a_shooter_player_state_get_player_or_tribe_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterPlayerState::ServerSetDefaultItemSlotClass_Implementation" => {
+            let this = AShooterPlayerState { my_player_data: f.thing(["this.MyPlayerData"]), default_item_slot_classes_0_class: f.thing(["this.DefaultItemSlotClasses.0.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n17_22 = UClass {}
+            a_shooter_player_state_server_set_default_item_slot_class_implementation(this, arg1, world, n17_22, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::GetCharacterLevel" => {
+            let this = AShooterPlayerState { class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]) }
+            let given = a_shooter_player_state_get_character_level(this, mut f.heard)
+            f.give("${given}")
+        }
+        "AShooterPlayerState::SetTribeTamingDinoSettings" => {
+            let this = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32(), my_tribe_data_tribe_government_tribe_govern_dino_taming: f.number(["this.MyTribeData.TribeGovernment.TribeGovern_DinoTaming"]).to_i32(), my_player_data_struct_my_player_character_config_player_character_name_count: f.number(["this.MyPlayerDataStruct.MyPlayerCharacterConfig.PlayerCharacterName#num"]).to_i32(), my_player_data_struct_my_player_character_config_player_character_name_data: f.thing(["this.MyPlayerDataStruct.MyPlayerCharacterConfig.PlayerCharacterName#data"]), my_player_data_struct_player_data_id: f.number(["this.MyPlayerDataStruct.PlayerDataID"]) }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_state_set_tribe_taming_dino_settings(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::SendTribeInviteData_Implementation" => {
+            let this = AShooterPlayerState { last_tribe_invite_data_tribe_name_data: f.number(["this.LastTribeInviteData.TribeName#data"]), last_tribe_invite_data_tribe_name_count: f.number(["this.LastTribeInviteData.TribeName#num"]).to_i32(), last_tribe_invite_data_tribe_name_room: f.number(["this.LastTribeInviteData.TribeName#max"]).to_i32(), last_tribe_invite_data_members_player_name_data: f.number(["this.LastTribeInviteData.MembersPlayerName#data"]), last_tribe_invite_data_members_player_name_count: f.number(["this.LastTribeInviteData.MembersPlayerName#num"]).to_i32(), last_tribe_invite_data_members_player_name_room: f.number(["this.LastTribeInviteData.MembersPlayerName#max"]).to_i32(), last_tribe_invite_data_members_player_data_id_data: f.number(["this.LastTribeInviteData.MembersPlayerDataID#data"]), last_tribe_invite_data_members_player_data_id_count: f.number(["this.LastTribeInviteData.MembersPlayerDataID#num"]).to_i32(), last_tribe_invite_data_members_player_data_id_room: f.number(["this.LastTribeInviteData.MembersPlayerDataID#max"]).to_i32(), last_tribe_invite_data_members_rank_groups_data: f.number(["this.LastTribeInviteData.MembersRankGroups#data"]), last_tribe_invite_data_members_rank_groups_count: f.number(["this.LastTribeInviteData.MembersRankGroups#num"]).to_i32(), last_tribe_invite_data_members_rank_groups_room: f.number(["this.LastTribeInviteData.MembersRankGroups#max"]).to_i32(), last_tribe_invite_data_slot_freed_time_data: f.number(["this.LastTribeInviteData.SlotFreedTime#data"]), last_tribe_invite_data_slot_freed_time_count: f.number(["this.LastTribeInviteData.SlotFreedTime#num"]).to_i32(), last_tribe_invite_data_slot_freed_time_room: f.number(["this.LastTribeInviteData.SlotFreedTime#max"]).to_i32(), last_tribe_invite_data_tribe_admins_data: f.number(["this.LastTribeInviteData.TribeAdmins#data"]), last_tribe_invite_data_tribe_admins_count: f.number(["this.LastTribeInviteData.TribeAdmins#num"]).to_i32(), last_tribe_invite_data_tribe_admins_room: f.number(["this.LastTribeInviteData.TribeAdmins#max"]).to_i32(), last_tribe_invite_data_tribe_alliances_data: f.number(["this.LastTribeInviteData.TribeAlliances#data"]), last_tribe_invite_data_tribe_alliances_count: f.number(["this.LastTribeInviteData.TribeAlliances#num"]).to_i32(), last_tribe_invite_data_tribe_alliances_room: f.number(["this.LastTribeInviteData.TribeAlliances#max"]).to_i32(), last_tribe_invite_data_members_configs_data: f.number(["this.LastTribeInviteData.MembersConfigs#data"]), last_tribe_invite_data_members_configs_count: f.number(["this.LastTribeInviteData.MembersConfigs#num"]).to_i32(), last_tribe_invite_data_members_configs_room: f.number(["this.LastTribeInviteData.MembersConfigs#max"]).to_i32(), last_tribe_invite_data_tribe_wars_data: f.number(["this.LastTribeInviteData.TribeWars#data"]), last_tribe_invite_data_tribe_wars_count: f.number(["this.LastTribeInviteData.TribeWars#num"]).to_i32(), last_tribe_invite_data_tribe_wars_room: f.number(["this.LastTribeInviteData.TribeWars#max"]).to_i32(), last_tribe_invite_data_tribe_log_data: f.number(["this.LastTribeInviteData.TribeLog#data"]), last_tribe_invite_data_tribe_log_count: f.number(["this.LastTribeInviteData.TribeLog#num"]).to_i32(), last_tribe_invite_data_tribe_log_room: f.number(["this.LastTribeInviteData.TribeLog#max"]).to_i32(), last_tribe_invite_data_tribe_rank_groups_data: f.number(["this.LastTribeInviteData.TribeRankGroups#data"]), last_tribe_invite_data_tribe_rank_groups_count: f.number(["this.LastTribeInviteData.TribeRankGroups#num"]).to_i32(), last_tribe_invite_data_tribe_rank_groups_room: f.number(["this.LastTribeInviteData.TribeRankGroups#max"]).to_i32(), last_tribe_invite_data_members_player_data_id_set_server_elements_data_count: f.number(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.Data#num"]).to_i32(), last_tribe_invite_data_members_player_data_id_set_server_elements_data_room: f.number(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.Data#max"]).to_i32(), last_tribe_invite_data_members_player_data_id_set_server_elements_data_data: f.number(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.Data#data"]), last_tribe_invite_data_members_player_data_id_set_server_elements_first_free_index: f.number(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.FirstFreeIndex"]).to_i32(), last_tribe_invite_data_members_player_data_id_set_server_elements_num_free_indices: f.number(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.NumFreeIndices"]).to_i32(), last_tribe_invite_data_members_player_data_id_set_server_elements_allocation_flags_num_bits: f.number(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.NumBits"]).to_i32(), last_tribe_invite_data_members_player_data_id_set_server_elements_allocation_flags_max_bits: f.number(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.MaxBits"]).to_i32(), last_tribe_invite_data_members_player_data_id_set_server_elements_allocation_flags_secondary_data_data: f.number(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.SecondaryData.Data"]), last_tribe_invite_data_members_player_data_id_set_server_hash_size: f.number(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.HashSize"]).to_i32(), attachment_replication_rotation_offset_pitch: f.f32(["this.AttachmentReplication.RotationOffset.Pitch"]), attachment_replication_rotation_offset_yaw: f.f32(["this.AttachmentReplication.RotationOffset.Yaw"]), attachment_replication_attach_parent: f.number(["this.AttachmentReplication.AttachParent"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = FTribeData { tribe_name_count: f.number(["arg0.TribeName#num"]).to_i32(), last_name_change_time: f.f64(["arg0.LastNameChangeTime"]), owner_player_data_id: f.number(["arg0.OwnerPlayerDataID"]).to_u32(), tribe_id: f.number(["arg0.TribeID"]).to_i32(), members_player_name_count: f.number(["arg0.MembersPlayerName#num"]).to_i32(), members_player_data_id_count: f.number(["arg0.MembersPlayerDataID#num"]).to_i32(), members_rank_groups_count: f.number(["arg0.MembersRankGroups#num"]).to_i32(), slot_freed_time_count: f.number(["arg0.SlotFreedTime#num"]).to_i32(), tribe_admins_count: f.number(["arg0.TribeAdmins#num"]).to_i32(), tribe_alliances_count: f.number(["arg0.TribeAlliances#num"]).to_i32(), b_set_government: f.bool(["arg0.bSetGovernment"]), tribe_government_tribe_govern_pin_code: f.number(["arg0.TribeGovernment.TribeGovern_PINCode"]).to_i32(), tribe_government_tribe_govern_dino_ownership: f.number(["arg0.TribeGovernment.TribeGovern_DinoOwnership"]).to_i32(), tribe_government_tribe_govern_structure_ownership: f.number(["arg0.TribeGovernment.TribeGovern_StructureOwnership"]).to_i32(), tribe_government_tribe_govern_dino_taming: f.number(["arg0.TribeGovernment.TribeGovern_DinoTaming"]).to_i32(), tribe_government_tribe_govern_dino_unclaim_admin_only: f.number(["arg0.TribeGovernment.TribeGovern_DinoUnclaimAdminOnly"]).to_i32(), members_configs_count: f.number(["arg0.MembersConfigs#num"]).to_i32(), tribe_wars_count: f.number(["arg0.TribeWars#num"]).to_i32(), tribe_log_count: f.number(["arg0.TribeLog#num"]).to_i32(), log_index: f.number(["arg0.LogIndex"]).to_i32(), tribe_rank_groups_count: f.number(["arg0.TribeRankGroups#num"]).to_i32(), num_tribe_dinos: f.number(["arg0.NumTribeDinos"]).to_i32(), last_merged_time: f.f64(["arg0.LastMergedTime"]), members_player_data_id_set_server_elements_data_count: f.number(["arg0.MembersPlayerDataIDSet_Server.Elements.Data#num"]).to_i32(), members_player_data_id_set_server_elements_num_free_indices: f.number(["arg0.MembersPlayerDataIDSet_Server.Elements.NumFreeIndices"]).to_i32(), tribe_name_data: f.thing(["arg0.TribeName#data"]), members_player_data_id_data: f.thing(["arg0.MembersPlayerDataID#data"]), members_rank_groups_data: f.thing(["arg0.MembersRankGroups#data"]), slot_freed_time_data: f.thing(["arg0.SlotFreedTime#data"]), tribe_admins_data: f.thing(["arg0.TribeAdmins#data"]), members_player_data_id_set_server_hash_secondary_data_data: f.thing(["arg0.MembersPlayerDataIDSet_Server.Hash.SecondaryData.Data"]), members_player_data_id_set_server_elements_allocation_flags_max_bits: f.number(["arg0.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.MaxBits"]).to_i32(), members_player_data_id_set_server_elements_data_room: f.number(["arg0.MembersPlayerDataIDSet_Server.Elements.Data#max"]).to_i32(), members_player_data_id_set_server_elements_allocation_flags_secondary_data_data: f.thing(["arg0.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.SecondaryData.Data"]), tribe_rank_groups_data: f.thing(["arg0.TribeRankGroups#data"]), tribe_wars_data: f.thing(["arg0.TribeWars#data"]), members_configs_data: f.thing(["arg0.MembersConfigs#data"]), tribe_alliances_data: f.thing(["arg0.TribeAlliances#data"]) }
+            a_shooter_player_state_send_tribe_invite_data_implementation(mut this, arg1, arg3, arg1_obj, mut f.heard)
+            f.put(["this.LastTribeInviteData.TribeName#data"], f.heard.thing(this.last_tribe_invite_data_tribe_name_data))
+            f.put(["this.LastTribeInviteData.TribeName#num"], "${this.last_tribe_invite_data_tribe_name_count}")
+            f.put(["this.LastTribeInviteData.TribeName#max"], "${this.last_tribe_invite_data_tribe_name_room}")
+            f.put(["this.LastTribeInviteData.LastNameChangeTime"], f.heard.f64(this.last_tribe_invite_data_last_name_change_time))
+            f.put(["this.LastTribeInviteData.OwnerPlayerDataID"], "${this.last_tribe_invite_data_owner_player_data_id}")
+            f.put(["this.LastTribeInviteData.TribeID"], "${this.last_tribe_invite_data_tribe_id}")
+            f.put(["this.LastTribeInviteData.MembersPlayerName#data"], f.heard.thing(this.last_tribe_invite_data_members_player_name_data))
+            f.put(["this.LastTribeInviteData.MembersPlayerName#num"], "${this.last_tribe_invite_data_members_player_name_count}")
+            f.put(["this.LastTribeInviteData.MembersPlayerName#max"], "${this.last_tribe_invite_data_members_player_name_room}")
+            f.put(["this.LastTribeInviteData.MembersPlayerDataID#data"], f.heard.thing(this.last_tribe_invite_data_members_player_data_id_data))
+            f.put(["this.LastTribeInviteData.MembersPlayerDataID#num"], "${this.last_tribe_invite_data_members_player_data_id_count}")
+            f.put(["this.LastTribeInviteData.MembersPlayerDataID#max"], "${this.last_tribe_invite_data_members_player_data_id_room}")
+            f.put(["this.LastTribeInviteData.MembersRankGroups#data"], f.heard.thing(this.last_tribe_invite_data_members_rank_groups_data))
+            f.put(["this.LastTribeInviteData.MembersRankGroups#num"], "${this.last_tribe_invite_data_members_rank_groups_count}")
+            f.put(["this.LastTribeInviteData.MembersRankGroups#max"], "${this.last_tribe_invite_data_members_rank_groups_room}")
+            f.put(["this.LastTribeInviteData.SlotFreedTime#data"], f.heard.thing(this.last_tribe_invite_data_slot_freed_time_data))
+            f.put(["this.LastTribeInviteData.SlotFreedTime#num"], "${this.last_tribe_invite_data_slot_freed_time_count}")
+            f.put(["this.LastTribeInviteData.SlotFreedTime#max"], "${this.last_tribe_invite_data_slot_freed_time_room}")
+            f.put(["this.LastTribeInviteData.TribeAdmins#data"], f.heard.thing(this.last_tribe_invite_data_tribe_admins_data))
+            f.put(["this.LastTribeInviteData.TribeAdmins#num"], "${this.last_tribe_invite_data_tribe_admins_count}")
+            f.put(["this.LastTribeInviteData.TribeAdmins#max"], "${this.last_tribe_invite_data_tribe_admins_room}")
+            f.put(["this.LastTribeInviteData.TribeAlliances#data"], f.heard.thing(this.last_tribe_invite_data_tribe_alliances_data))
+            f.put(["this.LastTribeInviteData.TribeAlliances#num"], "${this.last_tribe_invite_data_tribe_alliances_count}")
+            f.put(["this.LastTribeInviteData.TribeAlliances#max"], "${this.last_tribe_invite_data_tribe_alliances_room}")
+            f.put(["this.LastTribeInviteData.bSetGovernment"], if this.last_tribe_invite_data_b_set_government { "T" } else { "F" })
+            f.put(["this.LastTribeInviteData.TribeGovernment.TribeGovern_PINCode"], "${this.last_tribe_invite_data_tribe_government_tribe_govern_pin_code}")
+            f.put(["this.LastTribeInviteData.TribeGovernment.TribeGovern_DinoOwnership"], "${this.last_tribe_invite_data_tribe_government_tribe_govern_dino_ownership}")
+            f.put(["this.LastTribeInviteData.TribeGovernment.TribeGovern_StructureOwnership"], "${this.last_tribe_invite_data_tribe_government_tribe_govern_structure_ownership}")
+            f.put(["this.LastTribeInviteData.TribeGovernment.TribeGovern_DinoTaming"], "${this.last_tribe_invite_data_tribe_government_tribe_govern_dino_taming}")
+            f.put(["this.LastTribeInviteData.TribeGovernment.TribeGovern_DinoUnclaimAdminOnly"], "${this.last_tribe_invite_data_tribe_government_tribe_govern_dino_unclaim_admin_only}")
+            f.put(["this.LastTribeInviteData.MembersConfigs#data"], f.heard.thing(this.last_tribe_invite_data_members_configs_data))
+            f.put(["this.LastTribeInviteData.MembersConfigs#num"], "${this.last_tribe_invite_data_members_configs_count}")
+            f.put(["this.LastTribeInviteData.MembersConfigs#max"], "${this.last_tribe_invite_data_members_configs_room}")
+            f.put(["this.LastTribeInviteData.TribeWars#data"], f.heard.thing(this.last_tribe_invite_data_tribe_wars_data))
+            f.put(["this.LastTribeInviteData.TribeWars#num"], "${this.last_tribe_invite_data_tribe_wars_count}")
+            f.put(["this.LastTribeInviteData.TribeWars#max"], "${this.last_tribe_invite_data_tribe_wars_room}")
+            f.put(["this.LastTribeInviteData.TribeLog#data"], f.heard.thing(this.last_tribe_invite_data_tribe_log_data))
+            f.put(["this.LastTribeInviteData.TribeLog#num"], "${this.last_tribe_invite_data_tribe_log_count}")
+            f.put(["this.LastTribeInviteData.TribeLog#max"], "${this.last_tribe_invite_data_tribe_log_room}")
+            f.put(["this.LastTribeInviteData.LogIndex"], "${this.last_tribe_invite_data_log_index}")
+            f.put(["this.LastTribeInviteData.TribeRankGroups#data"], f.heard.thing(this.last_tribe_invite_data_tribe_rank_groups_data))
+            f.put(["this.LastTribeInviteData.TribeRankGroups#num"], "${this.last_tribe_invite_data_tribe_rank_groups_count}")
+            f.put(["this.LastTribeInviteData.TribeRankGroups#max"], "${this.last_tribe_invite_data_tribe_rank_groups_room}")
+            f.put(["this.LastTribeInviteData.NumTribeDinos"], "${this.last_tribe_invite_data_num_tribe_dinos}")
+            f.put(["this.LastTribeInviteData.LastMergedTime"], f.heard.f64(this.last_tribe_invite_data_last_merged_time))
+            f.put(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.Data#data"], f.heard.thing(this.last_tribe_invite_data_members_player_data_id_set_server_elements_data_data))
+            f.put(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.Data#num"], "${this.last_tribe_invite_data_members_player_data_id_set_server_elements_data_count}")
+            f.put(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.Data#max"], "${this.last_tribe_invite_data_members_player_data_id_set_server_elements_data_room}")
+            f.put(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.last_tribe_invite_data_members_player_data_id_set_server_elements_allocation_flags_secondary_data_data))
+            f.put(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.NumBits"], "${this.last_tribe_invite_data_members_player_data_id_set_server_elements_allocation_flags_num_bits}")
+            f.put(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.MaxBits"], "${this.last_tribe_invite_data_members_player_data_id_set_server_elements_allocation_flags_max_bits}")
+            f.put(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.FirstFreeIndex"], "${this.last_tribe_invite_data_members_player_data_id_set_server_elements_first_free_index}")
+            f.put(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.Elements.NumFreeIndices"], "${this.last_tribe_invite_data_members_player_data_id_set_server_elements_num_free_indices}")
+            f.put(["this.LastTribeInviteData.MembersPlayerDataIDSet_Server.HashSize"], "${this.last_tribe_invite_data_members_player_data_id_set_server_hash_size}")
+            f.give("-")
+        }
+        "AShooterPlayerState::GetHexCostToPurchaseNextEngramPoint" => {
+            let this = AShooterPlayerState { primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), last_tribe_invite_data_tribe_admins_data: f.number(["this.LastTribeInviteData.TribeAdmins#data"]), my_player_data_struct_my_persistent_character_stats_player_state_purchased_engram_points: f.number(["this.MyPlayerDataStruct.MyPersistentCharacterStats.PlayerState_PurchasedEngramPoints"]).to_i32() }
+            let arr_203_u32: Vec<u32> = []
+            let arr_212_u32: Vec<u32> = []
+            let given = a_shooter_player_state_get_hex_cost_to_purchase_next_engram_point(this, arr_203_u32, arr_212_u32, f.heard)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}

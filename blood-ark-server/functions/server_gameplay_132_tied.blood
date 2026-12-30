@@ -1,0 +1,1416 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_gameplay_132".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn server_gameplay_132_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "UShooterCheatManager::LessThan" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_less_than(this, arg1, arg2, arg3, world, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SetInstantHarvest" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            u_shooter_cheat_manager_set_instant_harvest(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ReloadAdminIPs" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_reload_admin_i_ps(this, n1_1, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DestroyFoliage" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_destroy_foliage(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::RegrowFoliage" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_regrow_foliage(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ExportTargetPlayerData" => {
+            let this = UShooterCheatManager { outer: f.thing(["this.Outer"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n1_4 = APlayerController {}
+            u_shooter_cheat_manager_export_target_player_data(this, n1_0, n1_4, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ExportCurrentPlayerData" => {
+            let this = UShooterCheatManager { outer: f.thing(["this.Outer"]) }
+            let n1_0 = AShooterPlayerController {}
+            let n1_2 = APlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_export_current_player_data(this, n1_0, n1_2, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ExportPlayerData" => {
+            let this = UShooterCheatManager { outer: f.thing(["this.Outer"]) }
+            let n1_0 = APlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_export_player_data(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ToggleLowGravSpin" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            u_shooter_cheat_manager_toggle_low_grav_spin(this, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ForceCheckInMesh" => {
+            let this = UShooterCheatManager {  }
+            u_shooter_cheat_manager_force_check_in_mesh(this, f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ForceEnableMeshCheckingOnMe" => {
+            let this = UShooterCheatManager {  }
+            u_shooter_cheat_manager_force_enable_mesh_checking_on_me(this, f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::FEMCOM" => {
+            let this = UShooterCheatManager {  }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            u_shooter_cheat_manager_femcom(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SetPlayerLevel" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]), debug_camera_controller_class_class: f.number(["this.DebugCameraControllerClass.Class"]), debug_camera_controller_ref: f.number(["this.DebugCameraControllerRef"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n13_2 = UShooterGameViewportClient {}
+            let n17_3 = UWorld {}
+            let n14_48 = UPrimalGameData {}
+            let n14_40 = UPrimalGameData {}
+            let n20_1800 = FLevelExperienceRamp {}
+            u_shooter_cheat_manager_set_player_level(this, arg1, arg2, engine, n13_2, n17_3, n14_48, n14_40, n20_1800, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::MaxAscend" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_max_ascend(this, arg1, arg3, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DefeatAllBosses" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_defeat_all_bosses(this, arg1, arg3, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ReassertColorization" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_1 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n23_10 = AWorldSettings {}
+            u_shooter_cheat_manager_reassert_colorization(this, n1_1, world, n23_10, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DebugAllowVRMissionTeleport" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]), b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_debug_allow_vr_mission_teleport(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::SetAllAvailableMissionsComplete" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]), b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            u_shooter_cheat_manager_set_all_available_missions_complete(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DebugToggleHLNAMonologue" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]), b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_debug_toggle_hlna_monologue(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ToggleClawStepping" => {
+            let this = UShooterCheatManager {  }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_toggle_claw_stepping(this, arg1, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::God" => {
+            let this = UShooterCheatManager { outer: f.thing(["this.Outer"]) }
+            let n1_0 = APlayerController {}
+            let n14_1 = APawn {}
+            u_shooter_cheat_manager_god(this, n1_0, n14_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DupeLastItem" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_dupe_last_item(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ForceCompleteActiveMission" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_force_complete_active_mission(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GetEgg" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_get_egg(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::AddWorldBuff" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_add_world_buff(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::RemoveWorldBuff" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_remove_world_buff(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::RemoveAllWorldBuffs" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_remove_all_world_buffs(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::EnableAllMating" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_enable_all_mating(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DisableAllMating" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_disable_all_mating(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::Impregnate" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_impregnate(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DrawDebugBoxForVolumes" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_draw_debug_box_for_volumes(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::FindMutagenDrops" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_find_mutagen_drops(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GoToFirstMutagenDrop" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_go_to_first_mutagen_drop(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ForceMutagenSpawn" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_force_mutagen_spawn(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DCMSet" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]) }
+            u_shooter_cheat_manager_dcm_set(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GiveItemSkins" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_give_item_skins(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ForceReturnIsXboxOneBuildOnPC" => {
+            let this = UShooterCheatManager {  }
+            u_shooter_cheat_manager_force_return_is_xbox_one_build_on_pc(this, f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ForceReturnIsPS4BuildOnPC" => {
+            let this = UShooterCheatManager {  }
+            u_shooter_cheat_manager_force_return_is_ps4_build_on_pc(this, f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DumpFallbackSeeds" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_dump_fallback_seeds(this, arg1, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::AddBuffPreventTagToSelf" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_add_buff_prevent_tag_to_self(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::RepairArea" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_repair_area(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::AddChibiExpToPlayer" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_add_chibi_exp_to_player(this, arg1, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::TeleportCreatureToMe" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.thing(["arg0"])
+            u_shooter_cheat_manager_teleport_creature_to_me(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::TCTM" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.thing(["arg0"])
+            u_shooter_cheat_manager_tctm(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::TeleportToCreature" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.thing(["arg0"])
+            u_shooter_cheat_manager_teleport_to_creature(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::TTC" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.thing(["arg0"])
+            u_shooter_cheat_manager_ttc(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::Cryo" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]) }
+            let arg1 = f.thing(["arg0"])
+            u_shooter_cheat_manager_cryo(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::CryoAOE" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            u_shooter_cheat_manager_cryo_aoe(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::CryoMyTarget" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_cryo_my_target(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ListAllItems" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            u_shooter_cheat_manager_list_all_items(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GetAllStructuresNumber" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_get_all_structures_number(this, arg1, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GetAllItemsNumber" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = AShooterPlayerController {}
+            u_shooter_cheat_manager_get_all_items_number(this, arg1, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GetAllTamesNumber" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let n1_1 = AShooterPlayerController {}
+            let world = UWorld { persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n16_8 = AActor {}
+            u_shooter_cheat_manager_get_all_tames_number(this, n1_1, world, n16_8, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GetAllNumbers" => {
+            let this = UShooterCheatManager { b_is_rcon_cheat_manager: f.bool(["this.bIsRCONCheatManager"]), my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = AShooterPlayerController {}
+            let world = UWorld { persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n23_12 = AActor {}
+            u_shooter_cheat_manager_get_all_numbers(this, arg1, n1_1, world, n23_12, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GiveBossEngrams" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.name(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_give_boss_engrams(this, arg1, arg2, arg3, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GiveMaxLevel" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n13_12 = AShooterPlayerState {}
+            let n21_13 = UPrimalPlayerData {}
+            let n21_21 = SharedPointerInternals_FReferenceControllerState {}
+            u_shooter_cheat_manager_give_max_level(this, arg1, arg3, n1_0, world, n13_12, n21_13, n21_21, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ActivateLesserRifts" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_activate_lesser_rifts(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ActivateGreaterRifts" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_activate_greater_rifts(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ActivateRiftwalkerRifts" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_activate_riftwalker_rifts(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::ActivateAllRifts" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_activate_all_rifts(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_gameplay_132_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "UShooterCheatManager::StartChargingLesserRifts" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_start_charging_lesser_rifts(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::StartChargingGreaterRifts" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_start_charging_greater_rifts(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::StartChargingRiftwalkerRifts" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_start_charging_riftwalker_rifts(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::StartChargingAllRifts" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_start_charging_all_rifts(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::DeactivateAllRifts" => {
+            let this = UShooterCheatManager { my_pc: f.thing(["this.MyPC"]) }
+            let n1_0 = AShooterPlayerController {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_shooter_cheat_manager_deactivate_all_rifts(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "UShooterCheatManager::GetOuterAShooterPlayerController" => {
+            let this = UShooterCheatManager { outer: f.thing(["this.Outer"]) }
+            let given = u_shooter_cheat_manager_get_outer_a_shooter_player_controller(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UShooterDamageType::UShooterDamageType" => {
+            let this = UShooterDamageType { b_is_physical_damage: f.bool(["this.bIsPhysicalDamage"]), b_caused_by_world: f.bool(["this.bCausedByWorld"]), b_is_passive_damage: f.bool(["this.bIsPassiveDamage"]), b_radial_damage_vel_change: f.bool(["this.bRadialDamageVelChange"]), b_dino_on_dino_damage_causer_allow_same_team: f.bool(["this.bDinoOnDinoDamageCauserAllowSameTeam"]), b_force_respawn_cooldown: f.bool(["this.bForceRespawnCooldown"]), b_force_allow_friendly_fire: f.bool(["this.bForceAllowFriendlyFire"]), b_force_allow_pv_e_damage: f.bool(["this.bForceAllowPvEDamage"]), b_destroy_on_kill: f.bool(["this.bDestroyOnKill"]), b_prevent_dino_kill_victim_item_collection: f.bool(["this.bPreventDinoKillVictimItemCollection"]), b_is_instant_damage: f.bool(["this.bIsInstantDamage"]), b_prevent_hurt_anim: f.bool(["this.bPreventHurtAnim"]), b_prevent_hurt_sound_and_camera_shake: f.bool(["this.bPreventHurtSoundAndCameraShake"]) }
+            let arg1 = f.thing(["arg0"])
+            u_shooter_damage_type_u_shooter_damage_type(mut this, arg1, mut f.heard)
+            f.put(["this.bAllowPerBoneDamageAdjustment"], if this.b_allow_per_bone_damage_adjustment { "T" } else { "F" })
+            f.put(["this.bScaleMomentumByMass"], if this.b_scale_momentum_by_mass { "T" } else { "F" })
+            f.put(["this.bImpulseAffectsLivePawns"], if this.b_impulse_affects_live_pawns { "T" } else { "F" })
+            f.put(["this.ImpulseMinimumZPercent"], f.heard.f32(this.impulse_minimum_z_percent))
+            f.put(["this.DestructibleImpulseScale"], f.heard.f32(this.destructible_impulse_scale))
+            f.put(["this.ImpulseRagdollScale"], f.heard.f32(this.impulse_ragdoll_scale))
+            f.put(["this.PointDamageArmorEffectiveness"], f.heard.f32(this.point_damage_armor_effectiveness))
+            f.put(["this.GeneralDamageArmorEffectiveness"], f.heard.f32(this.general_damage_armor_effectiveness))
+            f.put(["this.ArmorDurabilityDegradationMultiplier"], f.heard.f32(this.armor_durability_degradation_multiplier))
+            f.put(["this.RadialPartiallyObstructedDamagePercent"], f.heard.f32(this.radial_partially_obstructed_damage_percent))
+            f.put(["this.HitTargetableActorImpactEffects.Class"], f.heard.thing(this.hit_targetable_actor_impact_effects_class))
+            f.put(["this.KillIcon.Texture"], f.heard.thing(this.kill_icon_texture))
+            f.put(["this.KillIcon.U"], f.heard.f32(this.kill_icon_u))
+            f.put(["this.KillIcon.V"], f.heard.f32(this.kill_icon_v))
+            f.put(["this.KillIcon.UL"], f.heard.f32(this.kill_icon_ul))
+            f.put(["this.KillIcon.VL"], f.heard.f32(this.kill_icon_vl))
+            f.put(["this.DamageCharacterStatusValueModifiers#data"], f.heard.thing(this.damage_character_status_value_modifiers_data))
+            f.put(["this.DamageCharacterStatusValueModifiers#num"], "${this.damage_character_status_value_modifiers_count}")
+            f.put(["this.DamageCharacterStatusValueModifiers#max"], "${this.damage_character_status_value_modifiers_room}")
+            f.put(["this.bAllowDamageCorpses"], if this.b_allow_damage_corpses { "T" } else { "F" })
+            f.put(["this.BuffToGiveVictimCharacter.Class"], f.heard.thing(this.buff_to_give_victim_character_class))
+            f.put(["this.MassScaleDamageImpulseExponent"], f.heard.f32(this.mass_scale_damage_impulse_exponent))
+            f.put(["this.DamageIgnoreActorClasses#data"], f.heard.thing(this.damage_ignore_actor_classes_data))
+            f.put(["this.DamageIgnoreActorClasses#num"], "${this.damage_ignore_actor_classes_count}")
+            f.put(["this.DamageIgnoreActorClasses#max"], "${this.damage_ignore_actor_classes_room}")
+            f.put(["this.DamageOnlyActorClasses#data"], f.heard.thing(this.damage_only_actor_classes_data))
+            f.put(["this.DamageOnlyActorClasses#num"], "${this.damage_only_actor_classes_count}")
+            f.put(["this.DamageOnlyActorClasses#max"], "${this.damage_only_actor_classes_room}")
+            f.put(["this.OverrideDamageHarvestEntries#data"], f.heard.thing(this.override_damage_harvest_entries_data))
+            f.put(["this.OverrideDamageHarvestEntries#num"], "${this.override_damage_harvest_entries_count}")
+            f.put(["this.OverrideDamageHarvestEntries#max"], "${this.override_damage_harvest_entries_room}")
+            f.put(["this.InvalidHarvestOverrideDamageType.Class"], f.heard.thing(this.invalid_harvest_override_damage_type_class))
+            f.put(["this.TargetClassDamageScalers#data"], f.heard.thing(this.target_class_damage_scalers_data))
+            f.put(["this.TargetClassDamageScalers#num"], "${this.target_class_damage_scalers_count}")
+            f.put(["this.TargetClassDamageScalers#max"], "${this.target_class_damage_scalers_room}")
+            f.put(["this.OverrideDamageForResourceHarvestingItems#data"], f.heard.thing(this.override_damage_for_resource_harvesting_items_data))
+            f.put(["this.OverrideDamageForResourceHarvestingItems#num"], "${this.override_damage_for_resource_harvesting_items_count}")
+            f.put(["this.OverrideDamageForResourceHarvestingItems#max"], "${this.override_damage_for_resource_harvesting_items_room}")
+            f.put(["this.OverrideDamageForResourceHarvestingDamageTypes#data"], f.heard.thing(this.override_damage_for_resource_harvesting_damage_types_data))
+            f.put(["this.OverrideDamageForResourceHarvestingDamageTypes#num"], "${this.override_damage_for_resource_harvesting_damage_types_count}")
+            f.put(["this.OverrideDamageForResourceHarvestingDamageTypes#max"], "${this.override_damage_for_resource_harvesting_damage_types_room}")
+            f.give("-")
+        }
+        "UShooterDamageType::`scalar deleting destructor'" => {
+            let this = UShooterDamageType { override_damage_for_resource_harvesting_damage_types_data: f.thing(["this.OverrideDamageForResourceHarvestingDamageTypes#data"]), override_damage_for_resource_harvesting_items_data: f.thing(["this.OverrideDamageForResourceHarvestingItems#data"]), target_class_damage_scalers_data: f.thing(["this.TargetClassDamageScalers#data"]), override_damage_harvest_entries_data: f.thing(["this.OverrideDamageHarvestEntries#data"]), damage_only_actor_classes_data: f.thing(["this.DamageOnlyActorClasses#data"]), damage_ignore_actor_classes_data: f.thing(["this.DamageIgnoreActorClasses#data"]), damage_character_status_value_modifiers_data: f.thing(["this.DamageCharacterStatusValueModifiers#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_shooter_damage_type_scalar_deleting_destructor(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UShooterDamageType::`vector deleting destructor'" => {
+            let this = UShooterDamageType { override_damage_for_resource_harvesting_damage_types_data: f.thing(["this.OverrideDamageForResourceHarvestingDamageTypes#data"]), override_damage_for_resource_harvesting_items_data: f.thing(["this.OverrideDamageForResourceHarvestingItems#data"]), target_class_damage_scalers_data: f.thing(["this.TargetClassDamageScalers#data"]), override_damage_harvest_entries_data: f.thing(["this.OverrideDamageHarvestEntries#data"]), damage_only_actor_classes_data: f.thing(["this.DamageOnlyActorClasses#data"]), damage_ignore_actor_classes_data: f.thing(["this.DamageIgnoreActorClasses#data"]), damage_character_status_value_modifiers_data: f.thing(["this.DamageCharacterStatusValueModifiers#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_shooter_damage_type_vector_deleting_destructor(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UShooterDamageType::~UShooterDamageType" => {
+            let this = UShooterDamageType { override_damage_for_resource_harvesting_damage_types_data: f.thing(["this.OverrideDamageForResourceHarvestingDamageTypes#data"]), override_damage_for_resource_harvesting_items_data: f.thing(["this.OverrideDamageForResourceHarvestingItems#data"]), target_class_damage_scalers_data: f.thing(["this.TargetClassDamageScalers#data"]), override_damage_harvest_entries_data: f.thing(["this.OverrideDamageHarvestEntries#data"]), damage_only_actor_classes_data: f.thing(["this.DamageOnlyActorClasses#data"]), damage_ignore_actor_classes_data: f.thing(["this.DamageIgnoreActorClasses#data"]), damage_character_status_value_modifiers_data: f.thing(["this.DamageCharacterStatusValueModifiers#data"]) }
+            u_shooter_damage_type_u_shooter_damage_type_ov2(this, mut f.heard)
+            f.give("-")
+        }
+        "UShooterEngine::UShooterEngine" => {
+            let this = UShooterEngine { b_subtitles_enabled: f.bool(["this.bSubtitlesEnabled"]), b_subtitles_forced_off: f.bool(["this.bSubtitlesForcedOff"]) }
+            let arg1 = f.thing(["arg0"])
+            u_shooter_engine_u_shooter_engine(mut this, arg1, mut f.heard)
+            f.put(["this.TinyFontName.AssetLongPathname#data"], f.heard.thing(this.tiny_font_name_asset_long_pathname_data))
+            f.put(["this.TinyFontName.AssetLongPathname#num"], "${this.tiny_font_name_asset_long_pathname_count}")
+            f.put(["this.TinyFontName.AssetLongPathname#max"], "${this.tiny_font_name_asset_long_pathname_room}")
+            f.put(["this.SmallFontName.AssetLongPathname#data"], f.heard.thing(this.small_font_name_asset_long_pathname_data))
+            f.put(["this.SmallFontName.AssetLongPathname#num"], "${this.small_font_name_asset_long_pathname_count}")
+            f.put(["this.SmallFontName.AssetLongPathname#max"], "${this.small_font_name_asset_long_pathname_room}")
+            f.put(["this.MediumFontName.AssetLongPathname#data"], f.heard.thing(this.medium_font_name_asset_long_pathname_data))
+            f.put(["this.MediumFontName.AssetLongPathname#num"], "${this.medium_font_name_asset_long_pathname_count}")
+            f.put(["this.MediumFontName.AssetLongPathname#max"], "${this.medium_font_name_asset_long_pathname_room}")
+            f.put(["this.LargeFontName.AssetLongPathname#data"], f.heard.thing(this.large_font_name_asset_long_pathname_data))
+            f.put(["this.LargeFontName.AssetLongPathname#num"], "${this.large_font_name_asset_long_pathname_count}")
+            f.put(["this.LargeFontName.AssetLongPathname#max"], "${this.large_font_name_asset_long_pathname_room}")
+            f.put(["this.SubtitleFontName.AssetLongPathname#data"], f.heard.thing(this.subtitle_font_name_asset_long_pathname_data))
+            f.put(["this.SubtitleFontName.AssetLongPathname#num"], "${this.subtitle_font_name_asset_long_pathname_count}")
+            f.put(["this.SubtitleFontName.AssetLongPathname#max"], "${this.subtitle_font_name_asset_long_pathname_room}")
+            f.put(["this.AdditionalFonts#data"], f.heard.thing(this.additional_fonts_data))
+            f.put(["this.AdditionalFonts#num"], "${this.additional_fonts_count}")
+            f.put(["this.AdditionalFonts#max"], "${this.additional_fonts_room}")
+            f.put(["this.ActiveMatinee.ObjectIndex"], "${this.active_matinee_object_index}")
+            f.put(["this.ActiveMatinee.ObjectSerialNumber"], "${this.active_matinee_object_serial_number}")
+            f.put(["this.AdditionalFontNames#data"], f.heard.thing(this.additional_font_names_data))
+            f.put(["this.AdditionalFontNames#num"], "${this.additional_font_names_count}")
+            f.put(["this.AdditionalFontNames#max"], "${this.additional_font_names_room}")
+            f.put(["this.ConsoleClass.Class"], f.heard.thing(this.console_class_class))
+            f.put(["this.ConsoleClassName.AssetLongPathname#data"], f.heard.thing(this.console_class_name_asset_long_pathname_data))
+            f.put(["this.ConsoleClassName.AssetLongPathname#num"], "${this.console_class_name_asset_long_pathname_count}")
+            f.put(["this.ConsoleClassName.AssetLongPathname#max"], "${this.console_class_name_asset_long_pathname_room}")
+            f.put(["this.GameViewportClientClass.Class"], f.heard.thing(this.game_viewport_client_class_class))
+            f.put(["this.GameViewportClientClassName.AssetLongPathname#data"], f.heard.thing(this.game_viewport_client_class_name_asset_long_pathname_data))
+            f.put(["this.GameViewportClientClassName.AssetLongPathname#num"], "${this.game_viewport_client_class_name_asset_long_pathname_count}")
+            f.put(["this.GameViewportClientClassName.AssetLongPathname#max"], "${this.game_viewport_client_class_name_asset_long_pathname_room}")
+            f.put(["this.LocalPlayerClass.Class"], f.heard.thing(this.local_player_class_class))
+            f.put(["this.LocalPlayerClassName.AssetLongPathname#data"], f.heard.thing(this.local_player_class_name_asset_long_pathname_data))
+            f.put(["this.LocalPlayerClassName.AssetLongPathname#num"], "${this.local_player_class_name_asset_long_pathname_count}")
+            f.put(["this.LocalPlayerClassName.AssetLongPathname#max"], "${this.local_player_class_name_asset_long_pathname_room}")
+            f.put(["this.WorldSettingsClass.Class"], f.heard.thing(this.world_settings_class_class))
+            f.put(["this.WorldSettingsClassName.AssetLongPathname#data"], f.heard.thing(this.world_settings_class_name_asset_long_pathname_data))
+            f.put(["this.WorldSettingsClassName.AssetLongPathname#num"], "${this.world_settings_class_name_asset_long_pathname_count}")
+            f.put(["this.WorldSettingsClassName.AssetLongPathname#max"], "${this.world_settings_class_name_asset_long_pathname_room}")
+            f.put(["this.NavigationSystemClassName.AssetLongPathname#data"], f.heard.thing(this.navigation_system_class_name_asset_long_pathname_data))
+            f.put(["this.NavigationSystemClassName.AssetLongPathname#num"], "${this.navigation_system_class_name_asset_long_pathname_count}")
+            f.put(["this.NavigationSystemClassName.AssetLongPathname#max"], "${this.navigation_system_class_name_asset_long_pathname_room}")
+            f.put(["this.NavigationSystemClass.Class"], f.heard.thing(this.navigation_system_class_class))
+            f.put(["this.AvoidanceManagerClassName.AssetLongPathname#data"], f.heard.thing(this.avoidance_manager_class_name_asset_long_pathname_data))
+            f.put(["this.AvoidanceManagerClassName.AssetLongPathname#num"], "${this.avoidance_manager_class_name_asset_long_pathname_count}")
+            f.put(["this.AvoidanceManagerClassName.AssetLongPathname#max"], "${this.avoidance_manager_class_name_asset_long_pathname_room}")
+            f.put(["this.AvoidanceManagerClass.Class"], f.heard.thing(this.avoidance_manager_class_class))
+            f.put(["this.PhysicsCollisionHandlerClass.Class"], f.heard.thing(this.physics_collision_handler_class_class))
+            f.put(["this.PhysicsCollisionHandlerClassName.AssetLongPathname#data"], f.heard.thing(this.physics_collision_handler_class_name_asset_long_pathname_data))
+            f.put(["this.PhysicsCollisionHandlerClassName.AssetLongPathname#num"], "${this.physics_collision_handler_class_name_asset_long_pathname_count}")
+            f.put(["this.PhysicsCollisionHandlerClassName.AssetLongPathname#max"], "${this.physics_collision_handler_class_name_asset_long_pathname_room}")
+            f.put(["this.GameUserSettingsClassName.AssetLongPathname#data"], f.heard.thing(this.game_user_settings_class_name_asset_long_pathname_data))
+            f.put(["this.GameUserSettingsClassName.AssetLongPathname#num"], "${this.game_user_settings_class_name_asset_long_pathname_count}")
+            f.put(["this.GameUserSettingsClassName.AssetLongPathname#max"], "${this.game_user_settings_class_name_asset_long_pathname_room}")
+            f.put(["this.GameUserSettingsClass.Class"], f.heard.thing(this.game_user_settings_class_class))
+            f.put(["this.LevelScriptActorClass.Class"], f.heard.thing(this.level_script_actor_class_class))
+            f.put(["this.LevelScriptActorClassName.AssetLongPathname#data"], f.heard.thing(this.level_script_actor_class_name_asset_long_pathname_data))
+            f.put(["this.LevelScriptActorClassName.AssetLongPathname#num"], "${this.level_script_actor_class_name_asset_long_pathname_count}")
+            f.put(["this.LevelScriptActorClassName.AssetLongPathname#max"], "${this.level_script_actor_class_name_asset_long_pathname_room}")
+            f.put(["this.DefaultBlueprintBaseClassName.AssetLongPathname#data"], f.heard.thing(this.default_blueprint_base_class_name_asset_long_pathname_data))
+            f.put(["this.DefaultBlueprintBaseClassName.AssetLongPathname#num"], "${this.default_blueprint_base_class_name_asset_long_pathname_count}")
+            f.put(["this.DefaultBlueprintBaseClassName.AssetLongPathname#max"], "${this.default_blueprint_base_class_name_asset_long_pathname_room}")
+            f.put(["this.GameSingletonClassName.AssetLongPathname#data"], f.heard.thing(this.game_singleton_class_name_asset_long_pathname_data))
+            f.put(["this.GameSingletonClassName.AssetLongPathname#num"], "${this.game_singleton_class_name_asset_long_pathname_count}")
+            f.put(["this.GameSingletonClassName.AssetLongPathname#max"], "${this.game_singleton_class_name_asset_long_pathname_room}")
+            f.put(["this.DefaultTireTypeName.AssetLongPathname#data"], f.heard.thing(this.default_tire_type_name_asset_long_pathname_data))
+            f.put(["this.DefaultTireTypeName.AssetLongPathname#num"], "${this.default_tire_type_name_asset_long_pathname_count}")
+            f.put(["this.DefaultTireTypeName.AssetLongPathname#max"], "${this.default_tire_type_name_asset_long_pathname_room}")
+            f.put(["this.DefaultPreviewPawnClass.Class"], f.heard.thing(this.default_preview_pawn_class_class))
+            f.put(["this.DefaultPreviewPawnClassName.AssetLongPathname#data"], f.heard.thing(this.default_preview_pawn_class_name_asset_long_pathname_data))
+            f.put(["this.DefaultPreviewPawnClassName.AssetLongPathname#num"], "${this.default_preview_pawn_class_name_asset_long_pathname_count}")
+            f.put(["this.DefaultPreviewPawnClassName.AssetLongPathname#max"], "${this.default_preview_pawn_class_name_asset_long_pathname_room}")
+            f.put(["this.PlayOnConsoleSaveDir#data"], f.heard.thing(this.play_on_console_save_dir_data))
+            f.put(["this.PlayOnConsoleSaveDir#num"], "${this.play_on_console_save_dir_count}")
+            f.put(["this.PlayOnConsoleSaveDir#max"], "${this.play_on_console_save_dir_room}")
+            f.put(["this.DefaultTextureName.AssetLongPathname#data"], f.heard.thing(this.default_texture_name_asset_long_pathname_data))
+            f.put(["this.DefaultTextureName.AssetLongPathname#num"], "${this.default_texture_name_asset_long_pathname_count}")
+            f.put(["this.DefaultTextureName.AssetLongPathname#max"], "${this.default_texture_name_asset_long_pathname_room}")
+            f.put(["this.DefaultDiffuseTextureName.AssetLongPathname#data"], f.heard.thing(this.default_diffuse_texture_name_asset_long_pathname_data))
+            f.put(["this.DefaultDiffuseTextureName.AssetLongPathname#num"], "${this.default_diffuse_texture_name_asset_long_pathname_count}")
+            f.put(["this.DefaultDiffuseTextureName.AssetLongPathname#max"], "${this.default_diffuse_texture_name_asset_long_pathname_room}")
+            f.put(["this.DefaultBSPVertexTextureName.AssetLongPathname#data"], f.heard.thing(this.default_bsp_vertex_texture_name_asset_long_pathname_data))
+            f.put(["this.DefaultBSPVertexTextureName.AssetLongPathname#num"], "${this.default_bsp_vertex_texture_name_asset_long_pathname_count}")
+            f.put(["this.DefaultBSPVertexTextureName.AssetLongPathname#max"], "${this.default_bsp_vertex_texture_name_asset_long_pathname_room}")
+            f.put(["this.HighFrequencyNoiseTextureName.AssetLongPathname#data"], f.heard.thing(this.high_frequency_noise_texture_name_asset_long_pathname_data))
+            f.put(["this.HighFrequencyNoiseTextureName.AssetLongPathname#num"], "${this.high_frequency_noise_texture_name_asset_long_pathname_count}")
+            f.put(["this.HighFrequencyNoiseTextureName.AssetLongPathname#max"], "${this.high_frequency_noise_texture_name_asset_long_pathname_room}")
+            f.put(["this.DefaultBokehTextureName.AssetLongPathname#data"], f.heard.thing(this.default_bokeh_texture_name_asset_long_pathname_data))
+            f.put(["this.DefaultBokehTextureName.AssetLongPathname#num"], "${this.default_bokeh_texture_name_asset_long_pathname_count}")
+            f.put(["this.DefaultBokehTextureName.AssetLongPathname#max"], "${this.default_bokeh_texture_name_asset_long_pathname_room}")
+            f.put(["this.WireframeMaterialName.AssetLongPathname#data"], f.heard.thing(this.wireframe_material_name_asset_long_pathname_data))
+            f.put(["this.WireframeMaterialName.AssetLongPathname#num"], "${this.wireframe_material_name_asset_long_pathname_count}")
+            f.put(["this.WireframeMaterialName.AssetLongPathname#max"], "${this.wireframe_material_name_asset_long_pathname_room}")
+            f.put(["this.DebugMeshMaterialName.AssetLongPathname#data"], f.heard.thing(this.debug_mesh_material_name_asset_long_pathname_data))
+            f.put(["this.DebugMeshMaterialName.AssetLongPathname#num"], "${this.debug_mesh_material_name_asset_long_pathname_count}")
+            f.put(["this.DebugMeshMaterialName.AssetLongPathname#max"], "${this.debug_mesh_material_name_asset_long_pathname_room}")
+            f.put(["this.LevelColorationLitMaterialName.AssetLongPathname#data"], f.heard.thing(this.level_coloration_lit_material_name_asset_long_pathname_data))
+            f.put(["this.LevelColorationLitMaterialName.AssetLongPathname#num"], "${this.level_coloration_lit_material_name_asset_long_pathname_count}")
+            f.put(["this.LevelColorationLitMaterialName.AssetLongPathname#max"], "${this.level_coloration_lit_material_name_asset_long_pathname_room}")
+            f.put(["this.LevelColorationUnlitMaterialName.AssetLongPathname#data"], f.heard.thing(this.level_coloration_unlit_material_name_asset_long_pathname_data))
+            f.put(["this.LevelColorationUnlitMaterialName.AssetLongPathname#num"], "${this.level_coloration_unlit_material_name_asset_long_pathname_count}")
+            f.put(["this.LevelColorationUnlitMaterialName.AssetLongPathname#max"], "${this.level_coloration_unlit_material_name_asset_long_pathname_room}")
+            f.put(["this.LightingTexelDensityName.AssetLongPathname#data"], f.heard.thing(this.lighting_texel_density_name_asset_long_pathname_data))
+            f.put(["this.LightingTexelDensityName.AssetLongPathname#num"], "${this.lighting_texel_density_name_asset_long_pathname_count}")
+            f.put(["this.LightingTexelDensityName.AssetLongPathname#max"], "${this.lighting_texel_density_name_asset_long_pathname_room}")
+            f.put(["this.ShadedLevelColorationLitMaterialName.AssetLongPathname#data"], f.heard.thing(this.shaded_level_coloration_lit_material_name_asset_long_pathname_data))
+            f.put(["this.ShadedLevelColorationLitMaterialName.AssetLongPathname#num"], "${this.shaded_level_coloration_lit_material_name_asset_long_pathname_count}")
+            f.put(["this.ShadedLevelColorationLitMaterialName.AssetLongPathname#max"], "${this.shaded_level_coloration_lit_material_name_asset_long_pathname_room}")
+            f.put(["this.ShadedLevelColorationUnlitMaterialName.AssetLongPathname#data"], f.heard.thing(this.shaded_level_coloration_unlit_material_name_asset_long_pathname_data))
+            f.put(["this.ShadedLevelColorationUnlitMaterialName.AssetLongPathname#num"], "${this.shaded_level_coloration_unlit_material_name_asset_long_pathname_count}")
+            f.put(["this.ShadedLevelColorationUnlitMaterialName.AssetLongPathname#max"], "${this.shaded_level_coloration_unlit_material_name_asset_long_pathname_room}")
+            f.put(["this.RemoveSurfaceMaterialName.AssetLongPathname#data"], f.heard.thing(this.remove_surface_material_name_asset_long_pathname_data))
+            f.put(["this.RemoveSurfaceMaterialName.AssetLongPathname#num"], "${this.remove_surface_material_name_asset_long_pathname_count}")
+            f.put(["this.RemoveSurfaceMaterialName.AssetLongPathname#max"], "${this.remove_surface_material_name_asset_long_pathname_room}")
+            f.put(["this.VertexColorMaterialName.AssetLongPathname#data"], f.heard.thing(this.vertex_color_material_name_asset_long_pathname_data))
+            f.put(["this.VertexColorMaterialName.AssetLongPathname#num"], "${this.vertex_color_material_name_asset_long_pathname_count}")
+            f.put(["this.VertexColorMaterialName.AssetLongPathname#max"], "${this.vertex_color_material_name_asset_long_pathname_room}")
+            f.put(["this.VertexColorViewModeMaterialName_ColorOnly.AssetLongPathname#data"], f.heard.thing(this.vertex_color_view_mode_material_name_color_only_asset_long_pathname_data))
+            f.put(["this.VertexColorViewModeMaterialName_ColorOnly.AssetLongPathname#num"], "${this.vertex_color_view_mode_material_name_color_only_asset_long_pathname_count}")
+            f.put(["this.VertexColorViewModeMaterialName_ColorOnly.AssetLongPathname#max"], "${this.vertex_color_view_mode_material_name_color_only_asset_long_pathname_room}")
+            f.put(["this.VertexColorViewModeMaterialName_AlphaAsColor.AssetLongPathname#data"], f.heard.thing(this.vertex_color_view_mode_material_name_alpha_as_color_asset_long_pathname_data))
+            f.put(["this.VertexColorViewModeMaterialName_AlphaAsColor.AssetLongPathname#num"], "${this.vertex_color_view_mode_material_name_alpha_as_color_asset_long_pathname_count}")
+            f.put(["this.VertexColorViewModeMaterialName_AlphaAsColor.AssetLongPathname#max"], "${this.vertex_color_view_mode_material_name_alpha_as_color_asset_long_pathname_room}")
+            f.put(["this.VertexColorViewModeMaterialName_RedOnly.AssetLongPathname#data"], f.heard.thing(this.vertex_color_view_mode_material_name_red_only_asset_long_pathname_data))
+            f.put(["this.VertexColorViewModeMaterialName_RedOnly.AssetLongPathname#num"], "${this.vertex_color_view_mode_material_name_red_only_asset_long_pathname_count}")
+            f.put(["this.VertexColorViewModeMaterialName_RedOnly.AssetLongPathname#max"], "${this.vertex_color_view_mode_material_name_red_only_asset_long_pathname_room}")
+            f.put(["this.VertexColorViewModeMaterialName_GreenOnly.AssetLongPathname#data"], f.heard.thing(this.vertex_color_view_mode_material_name_green_only_asset_long_pathname_data))
+            f.put(["this.VertexColorViewModeMaterialName_GreenOnly.AssetLongPathname#num"], "${this.vertex_color_view_mode_material_name_green_only_asset_long_pathname_count}")
+            f.put(["this.VertexColorViewModeMaterialName_GreenOnly.AssetLongPathname#max"], "${this.vertex_color_view_mode_material_name_green_only_asset_long_pathname_room}")
+            f.put(["this.VertexColorViewModeMaterialName_BlueOnly.AssetLongPathname#data"], f.heard.thing(this.vertex_color_view_mode_material_name_blue_only_asset_long_pathname_data))
+            f.put(["this.VertexColorViewModeMaterialName_BlueOnly.AssetLongPathname#num"], "${this.vertex_color_view_mode_material_name_blue_only_asset_long_pathname_count}")
+            f.put(["this.VertexColorViewModeMaterialName_BlueOnly.AssetLongPathname#max"], "${this.vertex_color_view_mode_material_name_blue_only_asset_long_pathname_room}")
+            f.put(["this.ConstraintLimitMaterialName.AssetLongPathname#data"], f.heard.thing(this.constraint_limit_material_name_asset_long_pathname_data))
+            f.put(["this.ConstraintLimitMaterialName.AssetLongPathname#num"], "${this.constraint_limit_material_name_asset_long_pathname_count}")
+            f.put(["this.ConstraintLimitMaterialName.AssetLongPathname#max"], "${this.constraint_limit_material_name_asset_long_pathname_room}")
+            f.put(["this.InvalidLightmapSettingsMaterialName.AssetLongPathname#data"], f.heard.thing(this.invalid_lightmap_settings_material_name_asset_long_pathname_data))
+            f.put(["this.InvalidLightmapSettingsMaterialName.AssetLongPathname#num"], "${this.invalid_lightmap_settings_material_name_asset_long_pathname_count}")
+            f.put(["this.InvalidLightmapSettingsMaterialName.AssetLongPathname#max"], "${this.invalid_lightmap_settings_material_name_asset_long_pathname_room}")
+            f.put(["this.PreviewShadowsIndicatorMaterialName.AssetLongPathname#data"], f.heard.thing(this.preview_shadows_indicator_material_name_asset_long_pathname_data))
+            f.put(["this.PreviewShadowsIndicatorMaterialName.AssetLongPathname#num"], "${this.preview_shadows_indicator_material_name_asset_long_pathname_count}")
+            f.put(["this.PreviewShadowsIndicatorMaterialName.AssetLongPathname#max"], "${this.preview_shadows_indicator_material_name_asset_long_pathname_room}")
+            f.put(["this.ArrowMaterialName.AssetLongPathname#data"], f.heard.thing(this.arrow_material_name_asset_long_pathname_data))
+            f.put(["this.ArrowMaterialName.AssetLongPathname#num"], "${this.arrow_material_name_asset_long_pathname_count}")
+            f.put(["this.ArrowMaterialName.AssetLongPathname#max"], "${this.arrow_material_name_asset_long_pathname_room}")
+            f.put(["this.LightComplexityColors#data"], f.heard.thing(this.light_complexity_colors_data))
+            f.put(["this.LightComplexityColors#num"], "${this.light_complexity_colors_count}")
+            f.put(["this.LightComplexityColors#max"], "${this.light_complexity_colors_room}")
+            f.put(["this.ShaderComplexityColors#data"], f.heard.thing(this.shader_complexity_colors_data))
+            f.put(["this.ShaderComplexityColors#num"], "${this.shader_complexity_colors_count}")
+            f.put(["this.ShaderComplexityColors#max"], "${this.shader_complexity_colors_room}")
+            f.put(["this.StationaryLightOverlapColors#data"], f.heard.thing(this.stationary_light_overlap_colors_data))
+            f.put(["this.StationaryLightOverlapColors#num"], "${this.stationary_light_overlap_colors_count}")
+            f.put(["this.StationaryLightOverlapColors#max"], "${this.stationary_light_overlap_colors_room}")
+            f.put(["this.StatColorMappings#data"], f.heard.thing(this.stat_color_mappings_data))
+            f.put(["this.StatColorMappings#num"], "${this.stat_color_mappings_count}")
+            f.put(["this.StatColorMappings#max"], "${this.stat_color_mappings_room}")
+            f.put(["this.DefaultPhysMaterialName.AssetLongPathname#data"], f.heard.thing(this.default_phys_material_name_asset_long_pathname_data))
+            f.put(["this.DefaultPhysMaterialName.AssetLongPathname#num"], "${this.default_phys_material_name_asset_long_pathname_count}")
+            f.put(["this.DefaultPhysMaterialName.AssetLongPathname#max"], "${this.default_phys_material_name_asset_long_pathname_room}")
+            f.put(["this.ActiveGameNameRedirects#data"], f.heard.thing(this.active_game_name_redirects_data))
+            f.put(["this.ActiveGameNameRedirects#num"], "${this.active_game_name_redirects_count}")
+            f.put(["this.ActiveGameNameRedirects#max"], "${this.active_game_name_redirects_room}")
+            f.put(["this.ActiveClassRedirects#data"], f.heard.thing(this.active_class_redirects_data))
+            f.put(["this.ActiveClassRedirects#num"], "${this.active_class_redirects_count}")
+            f.put(["this.ActiveClassRedirects#max"], "${this.active_class_redirects_room}")
+            f.put(["this.ActivePluginRedirects#data"], f.heard.thing(this.active_plugin_redirects_data))
+            f.put(["this.ActivePluginRedirects#num"], "${this.active_plugin_redirects_count}")
+            f.put(["this.ActivePluginRedirects#max"], "${this.active_plugin_redirects_room}")
+            f.put(["this.ActiveStructRedirects#data"], f.heard.thing(this.active_struct_redirects_data))
+            f.put(["this.ActiveStructRedirects#num"], "${this.active_struct_redirects_count}")
+            f.put(["this.ActiveStructRedirects#max"], "${this.active_struct_redirects_room}")
+            f.put(["this.PreIntegratedSkinBRDFTextureName.AssetLongPathname#data"], f.heard.thing(this.pre_integrated_skin_brdf_texture_name_asset_long_pathname_data))
+            f.put(["this.PreIntegratedSkinBRDFTextureName.AssetLongPathname#num"], "${this.pre_integrated_skin_brdf_texture_name_asset_long_pathname_count}")
+            f.put(["this.PreIntegratedSkinBRDFTextureName.AssetLongPathname#max"], "${this.pre_integrated_skin_brdf_texture_name_asset_long_pathname_room}")
+            f.put(["this.MiniFontTextureName.AssetLongPathname#data"], f.heard.thing(this.mini_font_texture_name_asset_long_pathname_data))
+            f.put(["this.MiniFontTextureName.AssetLongPathname#num"], "${this.mini_font_texture_name_asset_long_pathname_count}")
+            f.put(["this.MiniFontTextureName.AssetLongPathname#max"], "${this.mini_font_texture_name_asset_long_pathname_room}")
+            f.put(["this.WeightMapPlaceholderTextureName.AssetLongPathname#data"], f.heard.thing(this.weight_map_placeholder_texture_name_asset_long_pathname_data))
+            f.put(["this.WeightMapPlaceholderTextureName.AssetLongPathname#num"], "${this.weight_map_placeholder_texture_name_asset_long_pathname_count}")
+            f.put(["this.WeightMapPlaceholderTextureName.AssetLongPathname#max"], "${this.weight_map_placeholder_texture_name_asset_long_pathname_room}")
+            f.put(["this.LightMapDensityTextureName.AssetLongPathname#data"], f.heard.thing(this.light_map_density_texture_name_asset_long_pathname_data))
+            f.put(["this.LightMapDensityTextureName.AssetLongPathname#num"], "${this.light_map_density_texture_name_asset_long_pathname_count}")
+            f.put(["this.LightMapDensityTextureName.AssetLongPathname#max"], "${this.light_map_density_texture_name_asset_long_pathname_room}")
+            f.put(["this.DeferredCommands#data"], f.heard.thing(this.deferred_commands_data))
+            f.put(["this.DeferredCommands#num"], "${this.deferred_commands_count}")
+            f.put(["this.DeferredCommands#max"], "${this.deferred_commands_room}")
+            f.put(["this.bEditorAnalyticsEnabled"], if this.b_editor_analytics_enabled { "T" } else { "F" })
+            f.put(["this.bHardwareSurveyEnabled"], if this.b_hardware_survey_enabled { "T" } else { "F" })
+            f.put(["this.AsyncLoadingTimeLimit"], f.heard.f32(this.async_loading_time_limit))
+            f.put(["this.bAsyncLoadingUseFullTimeLimit"], if this.b_async_loading_use_full_time_limit { "T" } else { "F" })
+            f.put(["this.PriorityAsyncLoadingExtraTime"], f.heard.f32(this.priority_async_loading_extra_time))
+            f.put(["this.SmoothedFrameRateRange.LowerBound.Type"], "${this.smoothed_frame_rate_range_lower_bound_type}")
+            f.put(["this.SmoothedFrameRateRange.LowerBound.Value"], f.heard.f32(this.smoothed_frame_rate_range_lower_bound_value))
+            f.put(["this.SmoothedFrameRateRange.UpperBound.Type"], "${this.smoothed_frame_rate_range_upper_bound_type}")
+            f.put(["this.SmoothedFrameRateRange.UpperBound.Value"], f.heard.f32(this.smoothed_frame_rate_range_upper_bound_value))
+            f.put(["this.C_WorldBox.B"], "${this.c_world_box_b}")
+            f.put(["this.C_WorldBox.G"], "${this.c_world_box_g}")
+            f.put(["this.C_WorldBox.R"], "${this.c_world_box_r}")
+            f.put(["this.C_WorldBox.A"], "${this.c_world_box_a}")
+            f.put(["this.C_BrushWire.B"], "${this.c_brush_wire_b}")
+            f.put(["this.C_BrushWire.G"], "${this.c_brush_wire_g}")
+            f.put(["this.C_BrushWire.R"], "${this.c_brush_wire_r}")
+            f.put(["this.C_BrushWire.A"], "${this.c_brush_wire_a}")
+            f.put(["this.C_AddWire.B"], "${this.c_add_wire_b}")
+            f.put(["this.C_AddWire.G"], "${this.c_add_wire_g}")
+            f.put(["this.C_AddWire.R"], "${this.c_add_wire_r}")
+            f.put(["this.C_AddWire.A"], "${this.c_add_wire_a}")
+            f.put(["this.C_SubtractWire.B"], "${this.c_subtract_wire_b}")
+            f.put(["this.C_SubtractWire.G"], "${this.c_subtract_wire_g}")
+            f.put(["this.C_SubtractWire.R"], "${this.c_subtract_wire_r}")
+            f.put(["this.C_SubtractWire.A"], "${this.c_subtract_wire_a}")
+            f.put(["this.C_SemiSolidWire.B"], "${this.c_semi_solid_wire_b}")
+            f.put(["this.C_SemiSolidWire.G"], "${this.c_semi_solid_wire_g}")
+            f.put(["this.C_SemiSolidWire.R"], "${this.c_semi_solid_wire_r}")
+            f.put(["this.C_SemiSolidWire.A"], "${this.c_semi_solid_wire_a}")
+            f.put(["this.C_NonSolidWire.B"], "${this.c_non_solid_wire_b}")
+            f.put(["this.C_NonSolidWire.G"], "${this.c_non_solid_wire_g}")
+            f.put(["this.C_NonSolidWire.R"], "${this.c_non_solid_wire_r}")
+            f.put(["this.C_NonSolidWire.A"], "${this.c_non_solid_wire_a}")
+            f.put(["this.C_WireBackground.B"], "${this.c_wire_background_b}")
+            f.put(["this.C_WireBackground.G"], "${this.c_wire_background_g}")
+            f.put(["this.C_WireBackground.R"], "${this.c_wire_background_r}")
+            f.put(["this.C_WireBackground.A"], "${this.c_wire_background_a}")
+            f.put(["this.C_ScaleBoxHi.B"], "${this.c_scale_box_hi_b}")
+            f.put(["this.C_ScaleBoxHi.G"], "${this.c_scale_box_hi_g}")
+            f.put(["this.C_ScaleBoxHi.R"], "${this.c_scale_box_hi_r}")
+            f.put(["this.C_ScaleBoxHi.A"], "${this.c_scale_box_hi_a}")
+            f.put(["this.C_VolumeCollision.B"], "${this.c_volume_collision_b}")
+            f.put(["this.C_VolumeCollision.G"], "${this.c_volume_collision_g}")
+            f.put(["this.C_VolumeCollision.R"], "${this.c_volume_collision_r}")
+            f.put(["this.C_VolumeCollision.A"], "${this.c_volume_collision_a}")
+            f.put(["this.C_BSPCollision.B"], "${this.c_bsp_collision_b}")
+            f.put(["this.C_BSPCollision.G"], "${this.c_bsp_collision_g}")
+            f.put(["this.C_BSPCollision.R"], "${this.c_bsp_collision_r}")
+            f.put(["this.C_BSPCollision.A"], "${this.c_bsp_collision_a}")
+            f.put(["this.C_OrthoBackground.B"], "${this.c_ortho_background_b}")
+            f.put(["this.C_OrthoBackground.G"], "${this.c_ortho_background_g}")
+            f.put(["this.C_OrthoBackground.R"], "${this.c_ortho_background_r}")
+            f.put(["this.C_OrthoBackground.A"], "${this.c_ortho_background_a}")
+            f.put(["this.C_Volume.B"], "${this.c_volume_b}")
+            f.put(["this.C_Volume.G"], "${this.c_volume_g}")
+            f.put(["this.C_Volume.R"], "${this.c_volume_r}")
+            f.put(["this.C_Volume.A"], "${this.c_volume_a}")
+            f.put(["this.C_BrushShape.B"], "${this.c_brush_shape_b}")
+            f.put(["this.C_BrushShape.G"], "${this.c_brush_shape_g}")
+            f.put(["this.C_BrushShape.R"], "${this.c_brush_shape_r}")
+            f.put(["this.C_BrushShape.A"], "${this.c_brush_shape_a}")
+            f.put(["this.TransitionDescription#data"], f.heard.thing(this.transition_description_data))
+            f.put(["this.TransitionDescription#num"], "${this.transition_description_count}")
+            f.put(["this.TransitionDescription#max"], "${this.transition_description_room}")
+            f.put(["this.TransitionGameMode#data"], f.heard.thing(this.transition_game_mode_data))
+            f.put(["this.TransitionGameMode#num"], "${this.transition_game_mode_count}")
+            f.put(["this.TransitionGameMode#max"], "${this.transition_game_mode_room}")
+            f.put(["this.PendingDroppedNotes#data"], f.heard.thing(this.pending_dropped_notes_data))
+            f.put(["this.PendingDroppedNotes#num"], "${this.pending_dropped_notes_count}")
+            f.put(["this.PendingDroppedNotes#max"], "${this.pending_dropped_notes_room}")
+            f.put(["this.PhysicErrorCorrection.LinearDeltaThresholdSq"], f.heard.f32(this.physic_error_correction_linear_delta_threshold_sq))
+            f.put(["this.PhysicErrorCorrection.LinearInterpAlpha"], f.heard.f32(this.physic_error_correction_linear_interp_alpha))
+            f.put(["this.PhysicErrorCorrection.LinearRecipFixTime"], f.heard.f32(this.physic_error_correction_linear_recip_fix_time))
+            f.put(["this.PhysicErrorCorrection.AngularDeltaThreshold"], f.heard.f32(this.physic_error_correction_angular_delta_threshold))
+            f.put(["this.PhysicErrorCorrection.AngularInterpAlpha"], f.heard.f32(this.physic_error_correction_angular_interp_alpha))
+            f.put(["this.PhysicErrorCorrection.AngularRecipFixTime"], f.heard.f32(this.physic_error_correction_angular_recip_fix_time))
+            f.put(["this.PhysicErrorCorrection.BodySpeedThresholdSq"], f.heard.f32(this.physic_error_correction_body_speed_threshold_sq))
+            f.put(["this.bUseSound"], if this.b_use_sound { "T" } else { "F" })
+            f.put(["this.MatineeCaptureName#data"], f.heard.thing(this.matinee_capture_name_data))
+            f.put(["this.MatineeCaptureName#num"], "${this.matinee_capture_name_count}")
+            f.put(["this.MatineeCaptureName#max"], "${this.matinee_capture_name_room}")
+            f.put(["this.MatineePackageCaptureName#data"], f.heard.thing(this.matinee_package_capture_name_data))
+            f.put(["this.MatineePackageCaptureName#num"], "${this.matinee_package_capture_name_count}")
+            f.put(["this.MatineePackageCaptureName#max"], "${this.matinee_package_capture_name_room}")
+            f.put(["this.ParticleEventManagerClassPath#data"], f.heard.thing(this.particle_event_manager_class_path_data))
+            f.put(["this.ParticleEventManagerClassPath#num"], "${this.particle_event_manager_class_path_count}")
+            f.put(["this.ParticleEventManagerClassPath#max"], "${this.particle_event_manager_class_path_room}")
+            f.put(["this.PriorityScreenMessages#data"], f.heard.thing(this.priority_screen_messages_data))
+            f.put(["this.PriorityScreenMessages#num"], "${this.priority_screen_messages_count}")
+            f.put(["this.PriorityScreenMessages#max"], "${this.priority_screen_messages_room}")
+            f.put(["this.SelectionHighlightIntensity"], f.heard.f32(this.selection_highlight_intensity))
+            f.put(["this.BSPSelectionHighlightIntensity"], f.heard.f32(this.bsp_selection_highlight_intensity))
+            f.put(["this.HoverHighlightIntensity"], f.heard.f32(this.hover_highlight_intensity))
+            f.put(["this.SelectionHighlightIntensityBillboards"], f.heard.f32(this.selection_highlight_intensity_billboards))
+            f.put(["this.BeginStreamingPauseDelegate"], f.heard.thing(this.begin_streaming_pause_delegate))
+            f.put(["this.EndStreamingPauseDelegate"], f.heard.thing(this.end_streaming_pause_delegate))
+            f.put(["this.LastModDownloadText#data"], f.heard.thing(this.last_mod_download_text_data))
+            f.put(["this.LastModDownloadText#num"], "${this.last_mod_download_text_count}")
+            f.put(["this.LastModDownloadText#max"], "${this.last_mod_download_text_room}")
+            f.put(["this.PrimalNetAuth_MyIPStr#data"], f.heard.thing(this.primal_net_auth_my_ip_str_data))
+            f.put(["this.PrimalNetAuth_MyIPStr#num"], "${this.primal_net_auth_my_ip_str_count}")
+            f.put(["this.PrimalNetAuth_MyIPStr#max"], "${this.primal_net_auth_my_ip_str_room}")
+            f.put(["this.PrimalNetAuth_Token#data"], f.heard.thing(this.primal_net_auth_token_data))
+            f.put(["this.PrimalNetAuth_Token#num"], "${this.primal_net_auth_token_count}")
+            f.put(["this.PrimalNetAuth_Token#max"], "${this.primal_net_auth_token_room}")
+            f.put(["this.Primal_SteelShieldToken#data"], f.heard.thing(this.primal_steel_shield_token_data))
+            f.put(["this.Primal_SteelShieldToken#num"], "${this.primal_steel_shield_token_count}")
+            f.put(["this.Primal_SteelShieldToken#max"], "${this.primal_steel_shield_token_room}")
+            f.put(["this.TravelFailureEvent.CompactionThreshold"], "${this.travel_failure_event_compaction_threshold}")
+            f.put(["this.TravelFailureEvent.InvocationList#data"], f.heard.thing(this.travel_failure_event_invocation_list_data))
+            f.put(["this.TravelFailureEvent.InvocationList#num"], "${this.travel_failure_event_invocation_list_count}")
+            f.put(["this.TravelFailureEvent.InvocationList#max"], "${this.travel_failure_event_invocation_list_room}")
+            f.put(["this.TravelFailureEvent.InvocationListLockCount"], "${this.travel_failure_event_invocation_list_lock_count}")
+            f.put(["this.NetworkFailureEvent.CompactionThreshold"], "${this.network_failure_event_compaction_threshold}")
+            f.put(["this.NetworkFailureEvent.InvocationList#data"], f.heard.thing(this.network_failure_event_invocation_list_data))
+            f.put(["this.NetworkFailureEvent.InvocationList#num"], "${this.network_failure_event_invocation_list_count}")
+            f.put(["this.NetworkFailureEvent.InvocationList#max"], "${this.network_failure_event_invocation_list_room}")
+            f.put(["this.NetworkFailureEvent.InvocationListLockCount"], "${this.network_failure_event_invocation_list_lock_count}")
+            f.put(["this.bIsInitialized"], if this.b_is_initialized { "T" } else { "F" })
+            f.put(["this.ScreenMessages.Pairs.Elements.Data#data"], f.heard.thing(this.screen_messages_pairs_elements_data_data))
+            f.put(["this.ScreenMessages.Pairs.Elements.Data#num"], "${this.screen_messages_pairs_elements_data_count}")
+            f.put(["this.ScreenMessages.Pairs.Elements.Data#max"], "${this.screen_messages_pairs_elements_data_room}")
+            f.put(["this.ScreenMessages.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.screen_messages_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.ScreenMessages.Pairs.Elements.AllocationFlags.NumBits"], "${this.screen_messages_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.ScreenMessages.Pairs.Elements.AllocationFlags.MaxBits"], "${this.screen_messages_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.ScreenMessages.Pairs.Elements.FirstFreeIndex"], "${this.screen_messages_pairs_elements_first_free_index}")
+            f.put(["this.ScreenMessages.Pairs.Elements.NumFreeIndices"], "${this.screen_messages_pairs_elements_num_free_indices}")
+            f.put(["this.ScreenMessages.Pairs.Hash.SecondaryData.Data"], f.heard.thing(this.screen_messages_pairs_hash_secondary_data_data))
+            f.put(["this.ScreenMessages.Pairs.HashSize"], "${this.screen_messages_pairs_hash_size}")
+            f.put(["this.StereoRenderingDevice.Object"], f.heard.thing(this.stereo_rendering_device_object))
+            f.put(["this.StereoRenderingDevice.SharedReferenceCount.ReferenceController"], f.heard.thing(this.stereo_rendering_device_shared_reference_count_reference_controller))
+            f.put(["this.HMDDevice.Object"], f.heard.thing(this.hmd_device_object))
+            f.put(["this.HMDDevice.SharedReferenceCount.ReferenceController"], f.heard.thing(this.hmd_device_shared_reference_count_reference_controller))
+            f.put(["this.WorldAddedEvent.CompactionThreshold"], "${this.world_added_event_compaction_threshold}")
+            f.put(["this.WorldAddedEvent.InvocationList#data"], f.heard.thing(this.world_added_event_invocation_list_data))
+            f.put(["this.WorldAddedEvent.InvocationList#num"], "${this.world_added_event_invocation_list_count}")
+            f.put(["this.WorldAddedEvent.InvocationList#max"], "${this.world_added_event_invocation_list_room}")
+            f.put(["this.WorldAddedEvent.InvocationListLockCount"], "${this.world_added_event_invocation_list_lock_count}")
+            f.put(["this.WorldDestroyedEvent.CompactionThreshold"], "${this.world_destroyed_event_compaction_threshold}")
+            f.put(["this.WorldDestroyedEvent.InvocationList#data"], f.heard.thing(this.world_destroyed_event_invocation_list_data))
+            f.put(["this.WorldDestroyedEvent.InvocationList#num"], "${this.world_destroyed_event_invocation_list_count}")
+            f.put(["this.WorldDestroyedEvent.InvocationList#max"], "${this.world_destroyed_event_invocation_list_room}")
+            f.put(["this.WorldDestroyedEvent.InvocationListLockCount"], "${this.world_destroyed_event_invocation_list_lock_count}")
+            f.put(["this.bPendingHardwareSurveyResults"], if this.b_pending_hardware_survey_results { "T" } else { "F" })
+            f.put(["this.NetDriverDefinitions#data"], f.heard.thing(this.net_driver_definitions_data))
+            f.put(["this.NetDriverDefinitions#num"], "${this.net_driver_definitions_count}")
+            f.put(["this.NetDriverDefinitions#max"], "${this.net_driver_definitions_room}")
+            f.put(["this.ServerActors#data"], f.heard.thing(this.server_actors_data))
+            f.put(["this.ServerActors#num"], "${this.server_actors_count}")
+            f.put(["this.ServerActors#max"], "${this.server_actors_room}")
+            f.put(["this.WorldList.Array#data"], f.heard.thing(this.world_list_array_data))
+            f.put(["this.WorldList.Array#num"], "${this.world_list_array_count}")
+            f.put(["this.WorldList.Array#max"], "${this.world_list_array_room}")
+            f.put(["this.EngineStats#data"], f.heard.thing(this.engine_stats_data))
+            f.put(["this.EngineStats#num"], "${this.engine_stats_count}")
+            f.put(["this.EngineStats#max"], "${this.engine_stats_room}")
+            f.put(["this.GameViewportWindow.Object"], f.heard.thing(this.game_viewport_window_object))
+            f.put(["this.GameViewportWindow.WeakReferenceCount.ReferenceController"], f.heard.thing(this.game_viewport_window_weak_reference_count_reference_controller))
+            f.put(["this.SceneViewport.Object"], f.heard.thing(this.scene_viewport_object))
+            f.put(["this.SceneViewport.SharedReferenceCount.ReferenceController"], f.heard.thing(this.scene_viewport_shared_reference_count_reference_controller))
+            f.put(["this.GameViewportWidget.Object"], f.heard.thing(this.game_viewport_widget_object))
+            f.put(["this.GameViewportWidget.SharedReferenceCount.ReferenceController"], f.heard.thing(this.game_viewport_widget_shared_reference_count_reference_controller))
+            f.put(["this.LastConnectionErrorString#data"], f.heard.thing(this.last_connection_error_string_data))
+            f.put(["this.LastConnectionErrorString#num"], "${this.last_connection_error_string_count}")
+            f.put(["this.LastConnectionErrorString#max"], "${this.last_connection_error_string_room}")
+            f.put(["this.LastNotInstalledDLCMapName#data"], f.heard.thing(this.last_not_installed_dlc_map_name_data))
+            f.put(["this.LastNotInstalledDLCMapName#num"], "${this.last_not_installed_dlc_map_name_count}")
+            f.put(["this.LastNotInstalledDLCMapName#max"], "${this.last_not_installed_dlc_map_name_room}")
+            f.give("-")
+        }
+        "UShooterEngine::`scalar deleting destructor'" => {
+            let this = UShooterEngine { world_list_array_room: f.number(["this.WorldList.Array#max"]).to_i32(), world_list_array_data: f.number(["this.WorldList.Array#data"]), screen_messages_pairs_elements_data_room: f.number(["this.ScreenMessages.Pairs.Elements.Data#max"]).to_i32(), screen_messages_pairs_elements_data_data: f.number(["this.ScreenMessages.Pairs.Elements.Data#data"]), screen_messages_pairs_elements_allocation_flags_max_bits: f.number(["this.ScreenMessages.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), screen_messages_pairs_elements_allocation_flags_secondary_data_data: f.number(["this.ScreenMessages.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), last_not_installed_dlc_map_name_data: f.thing(["this.LastNotInstalledDLCMapName#data"]), last_connection_error_string_data: f.thing(["this.LastConnectionErrorString#data"]), game_viewport_window_weak_reference_count_reference_controller: f.thing(["this.GameViewportWindow.WeakReferenceCount.ReferenceController"]), engine_stats_data: f.thing(["this.EngineStats#data"]), net_driver_definitions_data: f.thing(["this.NetDriverDefinitions#data"]), world_destroyed_event_invocation_list_data: f.thing(["this.WorldDestroyedEvent.InvocationList#data"]), world_added_event_invocation_list_data: f.thing(["this.WorldAddedEvent.InvocationList#data"]), screen_messages_pairs_hash_secondary_data_data: f.thing(["this.ScreenMessages.Pairs.Hash.SecondaryData.Data"]), network_failure_event_invocation_list_data: f.thing(["this.NetworkFailureEvent.InvocationList#data"]), travel_failure_event_invocation_list_data: f.thing(["this.TravelFailureEvent.InvocationList#data"]), primal_steel_shield_token_data: f.thing(["this.Primal_SteelShieldToken#data"]), primal_net_auth_token_data: f.thing(["this.PrimalNetAuth_Token#data"]), primal_net_auth_my_ip_str_data: f.thing(["this.PrimalNetAuth_MyIPStr#data"]), last_mod_download_text_data: f.thing(["this.LastModDownloadText#data"]), priority_screen_messages_data: f.thing(["this.PriorityScreenMessages#data"]), particle_event_manager_class_path_data: f.thing(["this.ParticleEventManagerClassPath#data"]), matinee_package_capture_name_data: f.thing(["this.MatineePackageCaptureName#data"]), matinee_capture_name_data: f.thing(["this.MatineeCaptureName#data"]), pending_dropped_notes_data: f.thing(["this.PendingDroppedNotes#data"]), transition_game_mode_data: f.thing(["this.TransitionGameMode#data"]), transition_description_data: f.thing(["this.TransitionDescription#data"]), light_map_density_texture_name_asset_long_pathname_data: f.thing(["this.LightMapDensityTextureName.AssetLongPathname#data"]), weight_map_placeholder_texture_name_asset_long_pathname_data: f.thing(["this.WeightMapPlaceholderTextureName.AssetLongPathname#data"]), mini_font_texture_name_asset_long_pathname_data: f.thing(["this.MiniFontTextureName.AssetLongPathname#data"]), pre_integrated_skin_brdf_texture_name_asset_long_pathname_data: f.thing(["this.PreIntegratedSkinBRDFTextureName.AssetLongPathname#data"]), active_struct_redirects_data: f.thing(["this.ActiveStructRedirects#data"]), active_plugin_redirects_data: f.thing(["this.ActivePluginRedirects#data"]), active_class_redirects_data: f.thing(["this.ActiveClassRedirects#data"]), active_game_name_redirects_data: f.thing(["this.ActiveGameNameRedirects#data"]), default_phys_material_name_asset_long_pathname_data: f.thing(["this.DefaultPhysMaterialName.AssetLongPathname#data"]), stat_color_mappings_data: f.thing(["this.StatColorMappings#data"]), stationary_light_overlap_colors_data: f.thing(["this.StationaryLightOverlapColors#data"]), shader_complexity_colors_data: f.thing(["this.ShaderComplexityColors#data"]), light_complexity_colors_data: f.thing(["this.LightComplexityColors#data"]) }
+            let arg3 = f.number(["arg2"])
+            let n1_2 = SharedPointerInternals_FReferenceControllerState {}
+            let given = u_shooter_engine_scalar_deleting_destructor(mut this, arg3, n1_2, mut f.heard)
+            f.put(["this.ScreenMessages.Pairs.Elements.Data#data"], f.heard.thing(this.screen_messages_pairs_elements_data_data))
+            f.put(["this.ScreenMessages.Pairs.Elements.Data#num"], "${this.screen_messages_pairs_elements_data_count}")
+            f.put(["this.ScreenMessages.Pairs.Elements.Data#max"], "${this.screen_messages_pairs_elements_data_room}")
+            f.put(["this.ScreenMessages.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.screen_messages_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.ScreenMessages.Pairs.Elements.AllocationFlags.NumBits"], "${this.screen_messages_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.ScreenMessages.Pairs.Elements.AllocationFlags.MaxBits"], "${this.screen_messages_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.ScreenMessages.Pairs.Elements.FirstFreeIndex"], "${this.screen_messages_pairs_elements_first_free_index}")
+            f.put(["this.ScreenMessages.Pairs.Elements.NumFreeIndices"], "${this.screen_messages_pairs_elements_num_free_indices}")
+            f.put(["this.ScreenMessages.Pairs.HashSize"], "${this.screen_messages_pairs_hash_size}")
+            f.put(["this.WorldList.Array#data"], f.heard.thing(this.world_list_array_data))
+            f.put(["this.WorldList.Array#num"], "${this.world_list_array_count}")
+            f.put(["this.WorldList.Array#max"], "${this.world_list_array_room}")
+            f.give(f.heard.thing(given))
+        }
+        "UShooterEngine::`vector deleting destructor'" => {
+            let this = UShooterEngine { world_list_array_room: f.number(["this.WorldList.Array#max"]).to_i32(), world_list_array_data: f.number(["this.WorldList.Array#data"]), screen_messages_pairs_elements_data_room: f.number(["this.ScreenMessages.Pairs.Elements.Data#max"]).to_i32(), screen_messages_pairs_elements_data_data: f.number(["this.ScreenMessages.Pairs.Elements.Data#data"]), screen_messages_pairs_elements_allocation_flags_max_bits: f.number(["this.ScreenMessages.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), screen_messages_pairs_elements_allocation_flags_secondary_data_data: f.number(["this.ScreenMessages.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), last_not_installed_dlc_map_name_data: f.thing(["this.LastNotInstalledDLCMapName#data"]), last_connection_error_string_data: f.thing(["this.LastConnectionErrorString#data"]), game_viewport_window_weak_reference_count_reference_controller: f.thing(["this.GameViewportWindow.WeakReferenceCount.ReferenceController"]), engine_stats_data: f.thing(["this.EngineStats#data"]), net_driver_definitions_data: f.thing(["this.NetDriverDefinitions#data"]), world_destroyed_event_invocation_list_data: f.thing(["this.WorldDestroyedEvent.InvocationList#data"]), world_added_event_invocation_list_data: f.thing(["this.WorldAddedEvent.InvocationList#data"]), screen_messages_pairs_hash_secondary_data_data: f.thing(["this.ScreenMessages.Pairs.Hash.SecondaryData.Data"]), network_failure_event_invocation_list_data: f.thing(["this.NetworkFailureEvent.InvocationList#data"]), travel_failure_event_invocation_list_data: f.thing(["this.TravelFailureEvent.InvocationList#data"]), primal_steel_shield_token_data: f.thing(["this.Primal_SteelShieldToken#data"]), primal_net_auth_token_data: f.thing(["this.PrimalNetAuth_Token#data"]), primal_net_auth_my_ip_str_data: f.thing(["this.PrimalNetAuth_MyIPStr#data"]), last_mod_download_text_data: f.thing(["this.LastModDownloadText#data"]), priority_screen_messages_data: f.thing(["this.PriorityScreenMessages#data"]), particle_event_manager_class_path_data: f.thing(["this.ParticleEventManagerClassPath#data"]), matinee_package_capture_name_data: f.thing(["this.MatineePackageCaptureName#data"]), matinee_capture_name_data: f.thing(["this.MatineeCaptureName#data"]), pending_dropped_notes_data: f.thing(["this.PendingDroppedNotes#data"]), transition_game_mode_data: f.thing(["this.TransitionGameMode#data"]), transition_description_data: f.thing(["this.TransitionDescription#data"]), light_map_density_texture_name_asset_long_pathname_data: f.thing(["this.LightMapDensityTextureName.AssetLongPathname#data"]), weight_map_placeholder_texture_name_asset_long_pathname_data: f.thing(["this.WeightMapPlaceholderTextureName.AssetLongPathname#data"]), mini_font_texture_name_asset_long_pathname_data: f.thing(["this.MiniFontTextureName.AssetLongPathname#data"]), pre_integrated_skin_brdf_texture_name_asset_long_pathname_data: f.thing(["this.PreIntegratedSkinBRDFTextureName.AssetLongPathname#data"]), active_struct_redirects_data: f.thing(["this.ActiveStructRedirects#data"]), active_plugin_redirects_data: f.thing(["this.ActivePluginRedirects#data"]), active_class_redirects_data: f.thing(["this.ActiveClassRedirects#data"]), active_game_name_redirects_data: f.thing(["this.ActiveGameNameRedirects#data"]), default_phys_material_name_asset_long_pathname_data: f.thing(["this.DefaultPhysMaterialName.AssetLongPathname#data"]), stat_color_mappings_data: f.thing(["this.StatColorMappings#data"]), stationary_light_overlap_colors_data: f.thing(["this.StationaryLightOverlapColors#data"]), shader_complexity_colors_data: f.thing(["this.ShaderComplexityColors#data"]), light_complexity_colors_data: f.thing(["this.LightComplexityColors#data"]) }
+            let arg3 = f.number(["arg2"])
+            let n1_2 = SharedPointerInternals_FReferenceControllerState {}
+            let given = u_shooter_engine_vector_deleting_destructor(mut this, arg3, n1_2, mut f.heard)
+            f.put(["this.ScreenMessages.Pairs.Elements.Data#data"], f.heard.thing(this.screen_messages_pairs_elements_data_data))
+            f.put(["this.ScreenMessages.Pairs.Elements.Data#num"], "${this.screen_messages_pairs_elements_data_count}")
+            f.put(["this.ScreenMessages.Pairs.Elements.Data#max"], "${this.screen_messages_pairs_elements_data_room}")
+            f.put(["this.ScreenMessages.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.screen_messages_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.ScreenMessages.Pairs.Elements.AllocationFlags.NumBits"], "${this.screen_messages_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.ScreenMessages.Pairs.Elements.AllocationFlags.MaxBits"], "${this.screen_messages_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.ScreenMessages.Pairs.Elements.FirstFreeIndex"], "${this.screen_messages_pairs_elements_first_free_index}")
+            f.put(["this.ScreenMessages.Pairs.Elements.NumFreeIndices"], "${this.screen_messages_pairs_elements_num_free_indices}")
+            f.put(["this.ScreenMessages.Pairs.HashSize"], "${this.screen_messages_pairs_hash_size}")
+            f.put(["this.WorldList.Array#data"], f.heard.thing(this.world_list_array_data))
+            f.put(["this.WorldList.Array#num"], "${this.world_list_array_count}")
+            f.put(["this.WorldList.Array#max"], "${this.world_list_array_room}")
+            f.give(f.heard.thing(given))
+        }
+        "AShooterGameSession::FOnJoinSessionComplete::~FOnJoinSessionComplete" => {
+            let this = AShooterGameSession_FOnJoinSessionComplete { invocation_list_data: f.thing(["this.InvocationList#data"]) }
+            let given = a_shooter_game_session_f_on_join_session_complete_f_on_join_session_complete(this, mut f.heard)
+            f.give("${given}")
+        }
+        "UShooterEngine::GetCurrentModPath" => {
+            let this = UShooterEngine { game_singleton: f.thing(["this.GameSingleton"]), tiny_font: f.number(["this.TinyFont"]), class: f.number(["this.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let n14_16 = UObjectBaseUtility {}
+            let n15_1 = UObjectBaseUtility {}
+            let n16_3 = UObject {}
+            let given = u_shooter_engine_get_current_mod_path(this, arg1, n14_16, n15_1, n16_3, mut f.heard)
+            f.give("${given}")
+        }
+        "UShooterEngine::HasModInstalled" => {
+            let this = UShooterEngine {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_shooter_engine_has_mod_installed(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UShooterEngine::ShowLoadingScreenUI" => {
+            let this = UShooterEngine { game_instance: f.thing(["this.GameInstance"]), default_tire_type_name_asset_long_pathname_count: f.number(["this.DefaultTireTypeName.AssetLongPathname#num"]).to_i32() }
+            let n1_0 = UShooterGameInstance {}
+            let n13_1 = FWorldContext {}
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            u_shooter_engine_show_loading_screen_ui(this, n1_0, n13_1, engine, mut f.heard)
+            f.give("-")
+        }
+        "UShooterEngine::RequestAuthTokenThenNotifyPendingNetGame" => {
+            let this = UShooterEngine { game_instance: f.thing(["this.GameInstance"]) }
+            let arg1 = f.thing(["arg0"])
+            u_shooter_engine_request_auth_token_then_notify_pending_net_game(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UShooterEngine::PostLoadedMods" => {
+            let this = UShooterEngine {  }
+            u_shooter_engine_post_loaded_mods(this, f.heard)
+            f.give("-")
+        }
+        "UShooterEngine::UseHighQualityVFX" => {
+            let this = UShooterEngine { level_script_actor_class_name_asset_long_pathname_room: f.number(["this.LevelScriptActorClassName.AssetLongPathname#max"]).to_i32() }
+            let given = u_shooter_engine_use_high_quality_vfx(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalCableActor::StaticRegisterNativesAPrimalCableActor" => {
+            let this = APrimalCableActor {  }
+            a_primal_cable_actor_static_register_natives_a_primal_cable_actor(this, f.heard)
+            f.give("-")
+        }
+        "APrimalEmitterSpawnable::StaticRegisterNativesAPrimalEmitterSpawnable" => {
+            let this = APrimalEmitterSpawnable {  }
+            a_primal_emitter_spawnable_static_register_natives_a_primal_emitter_spawnable(this, f.heard)
+            f.give("-")
+        }
+        "APrimalNoClimbingVolume::StaticRegisterNativesAPrimalNoClimbingVolume" => {
+            let this = APrimalNoClimbingVolume {  }
+            a_primal_no_climbing_volume_static_register_natives_a_primal_no_climbing_volume(this, f.heard)
+            f.give("-")
+        }
+        "APrimalProjectileBoomerang::StaticRegisterNativesAPrimalProjectileBoomerang" => {
+            let this = APrimalProjectileBoomerang {  }
+            a_primal_projectile_boomerang_static_register_natives_a_primal_projectile_boomerang(this, f.heard)
+            f.give("-")
+        }
+        "APrimalProjectileDilo::StaticRegisterNativesAPrimalProjectileDilo" => {
+            let this = APrimalProjectileDilo {  }
+            a_primal_projectile_dilo_static_register_natives_a_primal_projectile_dilo(this, f.heard)
+            f.give("-")
+        }
+        "APrimalProjectileFlare::StaticRegisterNativesAPrimalProjectileFlare" => {
+            let this = APrimalProjectileFlare {  }
+            a_primal_projectile_flare_static_register_natives_a_primal_projectile_flare(this, f.heard)
+            f.give("-")
+        }
+        "APrimalProjectileGrapplingHook::StaticRegisterNativesAPrimalProjectileGrapplingHook" => {
+            let this = APrimalProjectileGrapplingHook {  }
+            a_primal_projectile_grappling_hook_static_register_natives_a_primal_projectile_grappling_hook(this, f.heard)
+            f.give("-")
+        }
+        "APrimalProjectileSpiderAcid::StaticRegisterNativesAPrimalProjectileSpiderAcid" => {
+            let this = APrimalProjectileSpiderAcid {  }
+            a_primal_projectile_spider_acid_static_register_natives_a_primal_projectile_spider_acid(this, f.heard)
+            f.give("-")
+        }
+        "APrimalStructureMovingContainer::StaticRegisterNativesAPrimalStructureMovingContainer" => {
+            let this = APrimalStructureMovingContainer {  }
+            a_primal_structure_moving_container_static_register_natives_a_primal_structure_moving_container(this, f.heard)
+            f.give("-")
+        }
+        "APrimalStructureSeatingMusic::StaticRegisterNativesAPrimalStructureSeatingMusic" => {
+            let this = APrimalStructureSeatingMusic {  }
+            a_primal_structure_seating_music_static_register_natives_a_primal_structure_seating_music(this, f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponGrapplingHook::StaticRegisterNativesAPrimalWeaponGrapplingHook" => {
+            let this = APrimalWeaponGrapplingHook {  }
+            a_primal_weapon_grappling_hook_static_register_natives_a_primal_weapon_grappling_hook(this, f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponUncookGrenade::StaticRegisterNativesAPrimalWeaponUncookGrenade" => {
+            let this = APrimalWeaponUncookGrenade {  }
+            a_primal_weapon_uncook_grenade_static_register_natives_a_primal_weapon_uncook_grenade(this, f.heard)
+            f.give("-")
+        }
+        "AShooterGameSession::StaticRegisterNativesAShooterGameSession" => {
+            let this = AShooterGameSession {  }
+            a_shooter_game_session_static_register_natives_a_shooter_game_session(this, f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController_Menu::StaticRegisterNativesAShooterPlayerController_Menu" => {
+            let this = AShooterPlayerController_Menu {  }
+            a_shooter_player_controller_menu_static_register_natives_a_shooter_player_controller_menu(this, f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::StaticRegisterNativesAShooterSpectatorPawn" => {
+            let this = AShooterSpectatorPawn {  }
+            a_shooter_spectator_pawn_static_register_natives_a_shooter_spectator_pawn(this, f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Melee::StaticRegisterNativesAShooterWeapon_Melee" => {
+            let this = AShooterWeapon_Melee {  }
+            a_shooter_weapon_melee_static_register_natives_a_shooter_weapon_melee(this, f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Whip::StaticRegisterNativesAShooterWeapon_Whip" => {
+            let this = AShooterWeapon_Whip {  }
+            a_shooter_weapon_whip_static_register_natives_a_shooter_weapon_whip(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateBotRangedState::StaticRegisterNativesUPrimalAIStateBotRangedState" => {
+            let this = UPrimalAIStateBotRangedState {  }
+            u_primal_ai_state_bot_ranged_state_static_register_natives_u_primal_ai_state_bot_ranged_state(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoFlyerGrab::StaticRegisterNativesUPrimalAIStateDinoFlyerGrab" => {
+            let this = UPrimalAIStateDinoFlyerGrab {  }
+            u_primal_ai_state_dino_flyer_grab_static_register_natives_u_primal_ai_state_dino_flyer_grab(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoGrabAndReleaseState::StaticRegisterNativesUPrimalAIStateDinoGrabAndReleaseState" => {
+            let this = UPrimalAIStateDinoGrabAndReleaseState {  }
+            u_primal_ai_state_dino_grab_and_release_state_static_register_natives_u_primal_ai_state_dino_grab_and_release_state(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoMeleeState::StaticRegisterNativesUPrimalAIStateDinoMeleeState" => {
+            let this = UPrimalAIStateDinoMeleeState {  }
+            u_primal_ai_state_dino_melee_state_static_register_natives_u_primal_ai_state_dino_melee_state(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderMinions::StaticRegisterNativesUPrimalAIStateDinoSpiderMinions" => {
+            let this = UPrimalAIStateDinoSpiderMinions {  }
+            u_primal_ai_state_dino_spider_minions_static_register_natives_u_primal_ai_state_dino_spider_minions(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedAcidState::StaticRegisterNativesUPrimalAIStateDinoSpiderRangedAcidState" => {
+            let this = UPrimalAIStateDinoSpiderRangedAcidState {  }
+            u_primal_ai_state_dino_spider_ranged_acid_state_static_register_natives_u_primal_ai_state_dino_spider_range_04824652(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpiderRangedWebState::StaticRegisterNativesUPrimalAIStateDinoSpiderRangedWebState" => {
+            let this = UPrimalAIStateDinoSpiderRangedWebState {  }
+            u_primal_ai_state_dino_spider_ranged_web_state_static_register_natives_u_primal_ai_state_dino_spider_ranged_7a3e2f44(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalAIStateDinoSpineyLizardTailRangeState::StaticRegisterNativesUPrimalAIStateDinoSpineyLizardTailRangeState" => {
+            let this = UPrimalAIStateDinoSpineyLizardTailRangeState {  }
+            u_primal_ai_state_dino_spiney_lizard_tail_range_state_static_register_natives_u_primal_ai_state_dino_spiney_e0c0d23e(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalBotRidingComponent::StaticRegisterNativesUPrimalBotRidingComponent" => {
+            let this = UPrimalBotRidingComponent {  }
+            u_primal_bot_riding_component_static_register_natives_u_primal_bot_riding_component(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalBuffPersistentData::StaticRegisterNativesUPrimalBuffPersistentData" => {
+            let this = UPrimalBuffPersistentData {  }
+            u_primal_buff_persistent_data_static_register_natives_u_primal_buff_persistent_data(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalCharacterSetting::StaticRegisterNativesUPrimalCharacterSetting" => {
+            let this = UPrimalCharacterSetting {  }
+            u_primal_character_setting_static_register_natives_u_primal_character_setting(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalCheatInventoryDataAsset::StaticRegisterNativesUPrimalCheatInventoryDataAsset" => {
+            let this = UPrimalCheatInventoryDataAsset {  }
+            u_primal_cheat_inventory_data_asset_static_register_natives_u_primal_cheat_inventory_data_asset(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalCryopodTooltipWidget::StaticRegisterNativesUPrimalCryopodTooltipWidget" => {
+            let this = UPrimalCryopodTooltipWidget {  }
+            u_primal_cryopod_tooltip_widget_static_register_natives_u_primal_cryopod_tooltip_widget(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalDinoEntry::StaticRegisterNativesUPrimalDinoEntry" => {
+            let this = UPrimalDinoEntry {  }
+            u_primal_dino_entry_static_register_natives_u_primal_dino_entry(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalDinoSettings::StaticRegisterNativesUPrimalDinoSettings" => {
+            let this = UPrimalDinoSettings {  }
+            u_primal_dino_settings_static_register_natives_u_primal_dino_settings(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalDinoStatusComponent::StaticRegisterNativesUPrimalDinoStatusComponent" => {
+            let this = UPrimalDinoStatusComponent {  }
+            u_primal_dino_status_component_static_register_natives_u_primal_dino_status_component(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalDinoToolTipWidget::StaticRegisterNativesUPrimalDinoToolTipWidget" => {
+            let this = UPrimalDinoToolTipWidget {  }
+            u_primal_dino_tool_tip_widget_static_register_natives_u_primal_dino_tool_tip_widget(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalEggToolTipWidget::StaticRegisterNativesUPrimalEggToolTipWidget" => {
+            let this = UPrimalEggToolTipWidget {  }
+            u_primal_egg_tool_tip_widget_static_register_natives_u_primal_egg_tool_tip_widget(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalGlobalUIData::StaticRegisterNativesUPrimalGlobalUIData" => {
+            let this = UPrimalGlobalUIData {  }
+            u_primal_global_ui_data_static_register_natives_u_primal_global_ui_data(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent_Static::StaticRegisterNativesUPrimalInventoryComponent_Static" => {
+            let this = UPrimalInventoryComponent_Static {  }
+            u_primal_inventory_component_static_static_register_natives_u_primal_inventory_component_static(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalItemInventoryToolTipWidget::StaticRegisterNativesUPrimalItemInventoryToolTipWidget" => {
+            let this = UPrimalItemInventoryToolTipWidget {  }
+            u_primal_item_inventory_tool_tip_widget_static_register_natives_u_primal_item_inventory_tool_tip_widget(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalItemToolTipWidget::StaticRegisterNativesUPrimalItemToolTipWidget" => {
+            let this = UPrimalItemToolTipWidget {  }
+            u_primal_item_tool_tip_widget_static_register_natives_u_primal_item_tool_tip_widget(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalItem_CruiseMissile::StaticRegisterNativesUPrimalItem_CruiseMissile" => {
+            let this = UPrimalItem_CruiseMissile {  }
+            u_primal_item_cruise_missile_static_register_natives_u_primal_item_cruise_missile(this, f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn server_gameplay_132_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
+        "UPrimalItem_Dye::StaticRegisterNativesUPrimalItem_Dye" => {
+            let this = UPrimalItem_Dye {  }
+            u_primal_item_dye_static_register_natives_u_primal_item_dye(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalItem_Radio::StaticRegisterNativesUPrimalItem_Radio" => {
+            let this = UPrimalItem_Radio {  }
+            u_primal_item_radio_static_register_natives_u_primal_item_radio(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalPlayerStatusComponent::StaticRegisterNativesUPrimalPlayerStatusComponent" => {
+            let this = UPrimalPlayerStatusComponent {  }
+            u_primal_player_status_component_static_register_natives_u_primal_player_status_component(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbility::StaticRegisterNativesUPrimalShipAbility" => {
+            let this = UPrimalShipAbility {  }
+            u_primal_ship_ability_static_register_natives_u_primal_ship_ability(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalShipShieldAbility::StaticRegisterNativesUPrimalShipShieldAbility" => {
+            let this = UPrimalShipShieldAbility {  }
+            u_primal_ship_shield_ability_static_register_natives_u_primal_ship_shield_ability(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalShipStunAbility::StaticRegisterNativesUPrimalShipStunAbility" => {
+            let this = UPrimalShipStunAbility {  }
+            u_primal_ship_stun_ability_static_register_natives_u_primal_ship_stun_ability(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalStaticData_MissionCompanionData::StaticRegisterNativesUPrimalStaticData_MissionCompanionData" => {
+            let this = UPrimalStaticData_MissionCompanionData {  }
+            u_primal_static_data_mission_companion_data_static_register_natives_u_primal_static_data_mission_companion_data(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalStaticData_MissionCompanionReactionData::StaticRegisterNativesUPrimalStaticData_MissionCompanionReactionData" => {
+            let this = UPrimalStaticData_MissionCompanionReactionData {  }
+            u_primal_static_data_mission_companion_reaction_data_static_register_natives_u_primal_static_data_mission_c_50093f24(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalStructureSettings::StaticRegisterNativesUPrimalStructureSettings" => {
+            let this = UPrimalStructureSettings {  }
+            u_primal_structure_settings_static_register_natives_u_primal_structure_settings(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalStructureToolTipWidget::StaticRegisterNativesUPrimalStructureToolTipWidget" => {
+            let this = UPrimalStructureToolTipWidget {  }
+            u_primal_structure_tool_tip_widget_static_register_natives_u_primal_structure_tool_tip_widget(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalSubMenuUI::StaticRegisterNativesUPrimalSubMenuUI" => {
+            let this = UPrimalSubMenuUI {  }
+            u_primal_sub_menu_ui_static_register_natives_u_primal_sub_menu_ui(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalSupplyCrateItemSet::StaticRegisterNativesUPrimalSupplyCrateItemSet" => {
+            let this = UPrimalSupplyCrateItemSet {  }
+            u_primal_supply_crate_item_set_static_register_natives_u_primal_supply_crate_item_set(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalSupplyCrateItemSets::StaticRegisterNativesUPrimalSupplyCrateItemSets" => {
+            let this = UPrimalSupplyCrateItemSets {  }
+            u_primal_supply_crate_item_sets_static_register_natives_u_primal_supply_crate_item_sets(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalTribeData::StaticRegisterNativesUPrimalTribeData" => {
+            let this = UPrimalTribeData {  }
+            u_primal_tribe_data_static_register_natives_u_primal_tribe_data(this, f.heard)
+            f.give("-")
+        }
+        "UPrimalWheeledVehicleDustType::StaticRegisterNativesUPrimalWheeledVehicleDustType" => {
+            let this = UPrimalWheeledVehicleDustType {  }
+            u_primal_wheeled_vehicle_dust_type_static_register_natives_u_primal_wheeled_vehicle_dust_type(this, f.heard)
+            f.give("-")
+        }
+        "UShooterEngine::StaticRegisterNativesUShooterEngine" => {
+            let this = UShooterEngine {  }
+            u_shooter_engine_static_register_natives_u_shooter_engine(this, f.heard)
+            f.give("-")
+        }
+        "UShooterLaserBeamComponent::StaticRegisterNativesUShooterLaserBeamComponent" => {
+            let this = UShooterLaserBeamComponent {  }
+            u_shooter_laser_beam_component_static_register_natives_u_shooter_laser_beam_component(this, f.heard)
+            f.give("-")
+        }
+        "UShooterLocalPlayer::StaticRegisterNativesUShooterLocalPlayer" => {
+            let this = UShooterLocalPlayer {  }
+            u_shooter_local_player_static_register_natives_u_shooter_local_player(this, f.heard)
+            f.give("-")
+        }
+        "UShooterOnlineSessionClient::StaticRegisterNativesUShooterOnlineSessionClient" => {
+            let this = UShooterOnlineSessionClient {  }
+            u_shooter_online_session_client_static_register_natives_u_shooter_online_session_client(this, f.heard)
+            f.give("-")
+        }
+        "UShooterPersistentUser::StaticRegisterNativesUShooterPersistentUser" => {
+            let this = UShooterPersistentUser {  }
+            u_shooter_persistent_user_static_register_natives_u_shooter_persistent_user(this, f.heard)
+            f.give("-")
+        }
+        "UShooterGameInstance::UShooterGameInstance" => {
+            let this = UShooterGameInstance {  }
+            let arg1 = f.thing(["arg0"])
+            u_shooter_game_instance_u_shooter_game_instance(mut this, arg1, mut f.heard)
+            f.put(["this.LocalPlayers#data"], f.heard.thing(this.local_players_data))
+            f.put(["this.LocalPlayers#num"], "${this.local_players_count}")
+            f.put(["this.LocalPlayers#max"], "${this.local_players_room}")
+            f.put(["this.PIEMapName#data"], f.heard.thing(this.pie_map_name_data))
+            f.put(["this.PIEMapName#num"], "${this.pie_map_name_count}")
+            f.put(["this.PIEMapName#max"], "${this.pie_map_name_room}")
+            f.put(["this.CurrentState"], f.heard.name(this.current_state))
+            f.put(["this.bCanUseUserGeneratedContent"], if this.b_can_use_user_generated_content { "T" } else { "F" })
+            f.put(["this.bHasCommunicationPrivilige"], if this.b_has_communication_privilige { "T" } else { "F" })
+            f.put(["this.OnGetUserCommunicationPrivilegeCompleteDelegate.DelegateInstance"], f.heard.thing(this.on_get_user_communication_privilege_complete_delegate_delegate_instance))
+            f.put(["this.OnAsyncAssetLoaded.InvocationList#data"], f.heard.thing(this.on_async_asset_loaded_invocation_list_data))
+            f.put(["this.OnAsyncAssetLoaded.InvocationList#num"], "${this.on_async_asset_loaded_invocation_list_count}")
+            f.put(["this.OnAsyncAssetLoaded.InvocationList#max"], "${this.on_async_asset_loaded_invocation_list_room}")
+            f.put(["this.AsyncLoadededAssetReferences#data"], f.heard.thing(this.async_loadeded_asset_references_data))
+            f.put(["this.AsyncLoadededAssetReferences#num"], "${this.async_loadeded_asset_references_count}")
+            f.put(["this.AsyncLoadededAssetReferences#max"], "${this.async_loadeded_asset_references_room}")
+            f.put(["this.WelcomeScreenMap#data"], f.heard.thing(this.welcome_screen_map_data))
+            f.put(["this.WelcomeScreenMap#num"], "${this.welcome_screen_map_count}")
+            f.put(["this.WelcomeScreenMap#max"], "${this.welcome_screen_map_room}")
+            f.put(["this.MainMenuMap#data"], f.heard.thing(this.main_menu_map_data))
+            f.put(["this.MainMenuMap#num"], "${this.main_menu_map_count}")
+            f.put(["this.MainMenuMap#max"], "${this.main_menu_map_room}")
+            f.put(["this.PendingState"], f.heard.name(this.pending_state))
+            f.put(["this.PendingMessage.DisplayString#data"], f.heard.thing(this.pending_message_display_string_data))
+            f.put(["this.PendingMessage.DisplayString#num"], "${this.pending_message_display_string_count}")
+            f.put(["this.PendingMessage.DisplayString#max"], "${this.pending_message_display_string_room}")
+            f.put(["this.PendingMessage.OKButtonString#data"], f.heard.thing(this.pending_message_ok_button_string_data))
+            f.put(["this.PendingMessage.OKButtonString#num"], "${this.pending_message_ok_button_string_count}")
+            f.put(["this.PendingMessage.OKButtonString#max"], "${this.pending_message_ok_button_string_room}")
+            f.put(["this.PendingMessage.CancelButtonString#data"], f.heard.thing(this.pending_message_cancel_button_string_data))
+            f.put(["this.PendingMessage.CancelButtonString#num"], "${this.pending_message_cancel_button_string_count}")
+            f.put(["this.PendingMessage.CancelButtonString#max"], "${this.pending_message_cancel_button_string_room}")
+            f.put(["this.PendingMessage.NextState"], f.heard.name(this.pending_message_next_state))
+            f.put(["this.PendingMessage.PlayerOwner.ObjectIndex"], "${this.pending_message_player_owner_object_index}")
+            f.put(["this.PendingMessage.PlayerOwner.ObjectSerialNumber"], "${this.pending_message_player_owner_object_serial_number}")
+            f.put(["this.PendingInvite.ControllerId"], "${this.pending_invite_controller_id}")
+            f.put(["this.PendingInvite.UserId.Object"], f.heard.thing(this.pending_invite_user_id_object))
+            f.put(["this.PendingInvite.UserId.SharedReferenceCount.ReferenceController"], f.heard.thing(this.pending_invite_user_id_shared_reference_count_reference_controller))
+            f.put(["this.PendingInvite.InviteResult.Session.OwningUserId.Object"], f.heard.thing(this.pending_invite_invite_result_session_owning_user_id_object))
+            f.put(["this.PendingInvite.InviteResult.Session.OwningUserId.SharedReferenceCount.ReferenceController"], f.heard.thing(this.pending_invite_invite_result_session_owning_user_id_shared_reference_count_reference_controller))
+            f.put(["this.PendingInvite.InviteResult.Session.OwningUserName#data"], f.heard.thing(this.pending_invite_invite_result_session_owning_user_name_data))
+            f.put(["this.PendingInvite.InviteResult.Session.OwningUserName#num"], "${this.pending_invite_invite_result_session_owning_user_name_count}")
+            f.put(["this.PendingInvite.InviteResult.Session.OwningUserName#max"], "${this.pending_invite_invite_result_session_owning_user_name_room}")
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.NumPublicConnections"], "${this.pending_invite_invite_result_session_session_settings_num_public_connections}")
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.NumPrivateConnections"], "${this.pending_invite_invite_result_session_session_settings_num_private_connections}")
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.bShouldAdvertise"], if this.pending_invite_invite_result_session_session_settings_b_should_advertise { "T" } else { "F" })
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.bAllowJoinInProgress"], if this.pending_invite_invite_result_session_session_settings_b_allow_join_in_progress { "T" } else { "F" })
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.bIsLANMatch"], if this.pending_invite_invite_result_session_session_settings_b_is_lan_match { "T" } else { "F" })
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.bIsDedicated"], if this.pending_invite_invite_result_session_session_settings_b_is_dedicated { "T" } else { "F" })
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.bUsesStats"], if this.pending_invite_invite_result_session_session_settings_b_uses_stats { "T" } else { "F" })
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.bAllowInvites"], if this.pending_invite_invite_result_session_session_settings_b_allow_invites { "T" } else { "F" })
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.bUsesPresence"], if this.pending_invite_invite_result_session_session_settings_b_uses_presence { "T" } else { "F" })
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.bAllowJoinViaPresence"], if this.pending_invite_invite_result_session_session_settings_b_allow_join_via_presence { "T" } else { "F" })
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.bAllowJoinViaPresenceFriendsOnly"], if this.pending_invite_invite_result_session_session_settings_b_allow_join_via_presence_friends_only { "T" } else { "F" })
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.bAntiCheatProtected"], if this.pending_invite_invite_result_session_session_settings_b_anti_cheat_protected { "T" } else { "F" })
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.bUsingVivox"], if this.pending_invite_invite_result_session_session_settings_b_using_vivox { "T" } else { "F" })
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.BuildUniqueId"], "${this.pending_invite_invite_result_session_session_settings_build_unique_id}")
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.Settings.KeyValuePairs#data"], f.heard.thing(this.pending_invite_invite_result_session_session_settings_settings_key_value_pairs_data))
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.Settings.KeyValuePairs#num"], "${this.pending_invite_invite_result_session_session_settings_settings_key_value_pairs_count}")
+            f.put(["this.PendingInvite.InviteResult.Session.SessionSettings.Settings.KeyValuePairs#max"], "${this.pending_invite_invite_result_session_session_settings_settings_key_value_pairs_room}")
+            f.put(["this.PendingInvite.InviteResult.Session.SessionInfo.Object"], f.heard.thing(this.pending_invite_invite_result_session_session_info_object))
+            f.put(["this.PendingInvite.InviteResult.Session.SessionInfo.SharedReferenceCount.ReferenceController"], f.heard.thing(this.pending_invite_invite_result_session_session_info_shared_reference_count_reference_controller))
+            f.put(["this.PendingInvite.InviteResult.Session.NumOpenPrivateConnections"], "${this.pending_invite_invite_result_session_num_open_private_connections}")
+            f.put(["this.PendingInvite.InviteResult.Session.NumOpenPublicConnections"], "${this.pending_invite_invite_result_session_num_open_public_connections}")
+            f.put(["this.PendingInvite.InviteResult.Session.MultihomePublicIPOverride#data"], f.heard.thing(this.pending_invite_invite_result_session_multihome_public_ip_override_data))
+            f.put(["this.PendingInvite.InviteResult.Session.MultihomePublicIPOverride#num"], "${this.pending_invite_invite_result_session_multihome_public_ip_override_count}")
+            f.put(["this.PendingInvite.InviteResult.Session.MultihomePublicIPOverride#max"], "${this.pending_invite_invite_result_session_multihome_public_ip_override_room}")
+            f.put(["this.PendingInvite.InviteResult.Session.ServerPort"], "${this.pending_invite_invite_result_session_server_port}")
+            f.put(["this.PendingInvite.InviteResult.Session.SessionBucket"], "${this.pending_invite_invite_result_session_session_bucket}")
+            f.put(["this.PendingInvite.InviteResult.PingInMs"], "${this.pending_invite_invite_result_ping_in_ms}")
+            f.put(["this.TravelURL#data"], f.heard.thing(this.travel_url_data))
+            f.put(["this.TravelURL#num"], "${this.travel_url_count}")
+            f.put(["this.TravelURL#max"], "${this.travel_url_room}")
+            f.put(["this.bIsOnline"], if this.b_is_online { "T" } else { "F" })
+            f.put(["this.bIsLicensed"], if this.b_is_licensed { "T" } else { "F" })
+            f.put(["this.TickDelegate.DelegateInstance"], f.heard.thing(this.tick_delegate_delegate_instance))
+            f.put(["this.OnEndSessionCompleteDelegate.DelegateInstance"], f.heard.thing(this.on_end_session_complete_delegate_delegate_instance))
+            f.put(["this.TimeTillNextSTSTokenRequest"], f.heard.f64(this.time_till_next_sts_token_request))
+            f.put(["this.CurrentSTS_RetryFailureCount"], "${this.current_sts_retry_failure_count}")
+            f.put(["this.RagdollKinematicActor.ObjectIndex"], "${this.ragdoll_kinematic_actor_object_index}")
+            f.put(["this.RagdollKinematicActor.ObjectSerialNumber"], "${this.ragdoll_kinematic_actor_object_serial_number}")
+            f.put(["this.DayCycleManager.ObjectIndex"], "${this.day_cycle_manager_object_index}")
+            f.put(["this.DayCycleManager.ObjectSerialNumber"], "${this.day_cycle_manager_object_serial_number}")
+            f.put(["this.SOTFNotificationManager.ObjectIndex"], "${this.sotf_notification_manager_object_index}")
+            f.put(["this.SOTFNotificationManager.ObjectSerialNumber"], "${this.sotf_notification_manager_object_serial_number}")
+            f.put(["this.bOnReturnToMainMenuNotification"], "${this.b_on_return_to_main_menu_notification}")
+            f.put(["this.OnReturnToMainMenuNotificationMessage#data"], f.heard.thing(this.on_return_to_main_menu_notification_message_data))
+            f.put(["this.OnReturnToMainMenuNotificationMessage#num"], "${this.on_return_to_main_menu_notification_message_count}")
+            f.put(["this.OnReturnToMainMenuNotificationMessage#max"], "${this.on_return_to_main_menu_notification_message_room}")
+            f.put(["this.OnReturnToMainMenuNotificationTitle#data"], f.heard.thing(this.on_return_to_main_menu_notification_title_data))
+            f.put(["this.OnReturnToMainMenuNotificationTitle#num"], "${this.on_return_to_main_menu_notification_title_count}")
+            f.put(["this.OnReturnToMainMenuNotificationTitle#max"], "${this.on_return_to_main_menu_notification_title_room}")
+            f.put(["this.GlobalMainMenuMessage#data"], f.heard.thing(this.global_main_menu_message_data))
+            f.put(["this.GlobalMainMenuMessage#num"], "${this.global_main_menu_message_count}")
+            f.put(["this.GlobalMainMenuMessage#max"], "${this.global_main_menu_message_room}")
+            f.put(["this.GlobalMainMenuTitle#data"], f.heard.thing(this.global_main_menu_title_data))
+            f.put(["this.GlobalMainMenuTitle#num"], "${this.global_main_menu_title_count}")
+            f.put(["this.GlobalMainMenuTitle#max"], "${this.global_main_menu_title_room}")
+            f.put(["this.GlobalMainMenuDialogDelegate.DelegateInstance"], f.heard.thing(this.global_main_menu_dialog_delegate_delegate_instance))
+            f.put(["this.bHasReceivedNewsMessage"], if this.b_has_received_news_message { "T" } else { "F" })
+            f.put(["this.bHasOfficialStatusMessage"], if this.b_has_official_status_message { "T" } else { "F" })
+            f.put(["this.NewsMessage#data"], f.heard.thing(this.news_message_data))
+            f.put(["this.NewsMessage#num"], "${this.news_message_count}")
+            f.put(["this.NewsMessage#max"], "${this.news_message_room}")
+            f.put(["this.OfficialStatusMessage#data"], f.heard.thing(this.official_status_message_data))
+            f.put(["this.OfficialStatusMessage#num"], "${this.official_status_message_count}")
+            f.put(["this.OfficialStatusMessage#max"], "${this.official_status_message_room}")
+            f.put(["this.LiveTuningOverloadBaselineValues.Pairs.Elements.Data#data"], f.heard.thing(this.live_tuning_overload_baseline_values_pairs_elements_data_data))
+            f.put(["this.LiveTuningOverloadBaselineValues.Pairs.Elements.Data#num"], "${this.live_tuning_overload_baseline_values_pairs_elements_data_count}")
+            f.put(["this.LiveTuningOverloadBaselineValues.Pairs.Elements.Data#max"], "${this.live_tuning_overload_baseline_values_pairs_elements_data_room}")
+            f.put(["this.LiveTuningOverloadBaselineValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.live_tuning_overload_baseline_values_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.LiveTuningOverloadBaselineValues.Pairs.Elements.AllocationFlags.NumBits"], "${this.live_tuning_overload_baseline_values_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.LiveTuningOverloadBaselineValues.Pairs.Elements.AllocationFlags.MaxBits"], "${this.live_tuning_overload_baseline_values_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.LiveTuningOverloadBaselineValues.Pairs.Elements.FirstFreeIndex"], "${this.live_tuning_overload_baseline_values_pairs_elements_first_free_index}")
+            f.put(["this.LiveTuningOverloadBaselineValues.Pairs.Elements.NumFreeIndices"], "${this.live_tuning_overload_baseline_values_pairs_elements_num_free_indices}")
+            f.put(["this.LiveTuningOverloadBaselineValues.Pairs.Hash.SecondaryData.Data"], f.heard.thing(this.live_tuning_overload_baseline_values_pairs_hash_secondary_data_data))
+            f.put(["this.LiveTuningOverloadBaselineValues.Pairs.HashSize"], "${this.live_tuning_overload_baseline_values_pairs_hash_size}")
+            f.put(["this.TerrainGenerationProgressBarMsg#data"], f.heard.thing(this.terrain_generation_progress_bar_msg_data))
+            f.put(["this.TerrainGenerationProgressBarMsg#num"], "${this.terrain_generation_progress_bar_msg_count}")
+            f.put(["this.TerrainGenerationProgressBarMsg#max"], "${this.terrain_generation_progress_bar_msg_room}")
+            f.put(["this.SecondsSpentGeneratingTerrain"], f.heard.f32(this.seconds_spent_generating_terrain))
+            f.put(["this.TerrainIsGenerating"], if this.terrain_is_generating { "T" } else { "F" })
+            f.put(["this.ActiveEvent"], f.heard.name(this.active_event))
+            f.put(["this.WorldModifierConfigOverride#data"], f.heard.thing(this.world_modifier_config_override_data))
+            f.put(["this.WorldModifierConfigOverride#num"], "${this.world_modifier_config_override_count}")
+            f.put(["this.WorldModifierConfigOverride#max"], "${this.world_modifier_config_override_room}")
+            f.put(["this.VivoxUserMap.Pairs.Elements.Data#data"], f.heard.thing(this.vivox_user_map_pairs_elements_data_data))
+            f.put(["this.VivoxUserMap.Pairs.Elements.Data#num"], "${this.vivox_user_map_pairs_elements_data_count}")
+            f.put(["this.VivoxUserMap.Pairs.Elements.Data#max"], "${this.vivox_user_map_pairs_elements_data_room}")
+            f.put(["this.VivoxUserMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.vivox_user_map_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.VivoxUserMap.Pairs.Elements.AllocationFlags.NumBits"], "${this.vivox_user_map_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.VivoxUserMap.Pairs.Elements.AllocationFlags.MaxBits"], "${this.vivox_user_map_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.VivoxUserMap.Pairs.Elements.FirstFreeIndex"], "${this.vivox_user_map_pairs_elements_first_free_index}")
+            f.put(["this.VivoxUserMap.Pairs.Elements.NumFreeIndices"], "${this.vivox_user_map_pairs_elements_num_free_indices}")
+            f.put(["this.VivoxUserMap.Pairs.Hash.SecondaryData.Data"], f.heard.thing(this.vivox_user_map_pairs_hash_secondary_data_data))
+            f.put(["this.VivoxUserMap.Pairs.HashSize"], "${this.vivox_user_map_pairs_hash_size}")
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
