@@ -4,7 +4,7 @@ name: scripts
 # only for new, changed, or non-exact scripts. Our half runs over what changed since the last run, and over all of it
 # once a night. Verdicts go to `script-verdicts` (`verdicts.tsv` and `client-verdicts.tsv`), which `server-list.yml` reads.
 on:
-  workflow_dispatch: # trunk.yml starts it at most every forty minutes, when a push to main touched either interpreter or what is asked
+  workflow_dispatch: # trunk.yml starts it at most every five minutes, when a push to main touched either interpreter or what is asked
     inputs:
       all:
         description: run our interpreter over every script (not only what changed)
@@ -138,7 +138,7 @@ jobs:
     if: ${{ needs.plan.outputs.parts != '[]' }}
     strategy:
       fail-fast: false
-      max-parallel: ${{ github.ref_name == 'main' && 5 || 2 }} # of the 20 free machines every repo shares
+      max-parallel: ${{ github.ref_name == 'main' && 20 || 2 }} # all 20 free machines on main; the shared ARK cache restores read-only
       matrix:
         part: ${{ fromJSON(needs.plan.outputs.parts) }}
     runs-on: ubuntu-24.04
@@ -195,14 +195,18 @@ jobs:
           name: part-${{ matrix.part }}
           path: ${{ runner.temp }}/plan/part-${{ matrix.part }}-*.gz
           retention-days: 1
-  # Never publish stale verdicts or score.json when any ask part failed or was cancelled.
+  # Four shards shelve four shelves each and run our interpreter for them; the final job merges and publishes.
   keep:
     needs: [plan, programs, ask]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.programs.result == 'success' && (needs.ask.result == 'success' || needs.ask.result == 'skipped') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
-      GH_TOKEN: ${{ github.token }}
+      SHARD: ${{ matrix.shard }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -219,6 +223,18 @@ jobs:
           path: ${{ env.KEPT }}
           key: script-answers-${{ github.sha }}
           restore-keys: script-answers-
+      - id: ark-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ env.CACHE }}/steam
+            ${{ env.CACHE }}/venv
+            ${{ env.CACHE }}/server
+            ${{ env.CACHE }}/content
+          key: scripts-ark-${{ hashFiles('tools/runner-content.sh') }}
+          restore-keys: |
+            scripts-ark-${{ hashFiles('tools/runner-content.sh') }}-
+            scripts-ark-
       - uses: actions/download-artifact@v4
         with:
           name: programs
@@ -233,12 +249,145 @@ jobs:
           pattern: part-*
           path: ${{ env.KEPT }}
           merge-multiple: true
-      - name: Shelve ARK stock answers before running our interpreter
+      - name: Shelve ARK stock answers for this shard
         run: |
+          start=$((SHARD * 4))
+          end=$((start + 3))
           chmod +x programs/*
           export PATH="$PWD/programs:$PATH" BPVM=$PWD/programs/bpvm STOCK_ANSWERS_CACHE=$CACHE
-          bash tools/script-answers.sh --shelve "$KEPT" "${{ needs.plan.outputs.since }}" "${{ needs.plan.outputs.all }}"
-      # Persist the stock-answer cache BEFORE running bpvm so a Blood crash or timeout never discards emulator work.
+          mkdir -p "$CACHE/script-runs"
+          out="$CACHE/script-runs"
+          export kept="$KEPT" out
+          python3 stock-answers/kept_answers.py reach "$KEPT" "$KEPT/last.tsv" "${{ needs.plan.outputs.since }}" ${{ needs.plan.outputs.all }}
+          rm -f "$out"/run-*.txt "$out"/need-*.txt "$out"/verdicts-*.tsv
+          prepare_shelf() {
+            set -euo pipefail
+            local shelf=$1 old=$out/old-$1.txt now=$out/now-$1.txt
+            mode=$(python3 stock-answers/kept_answers.py touch "$shelf" "$kept")
+            if [ "$mode" = skip ]; then
+              : >"$out/run-$shelf.txt"
+              : >"$out/need-$shelf.txt"
+              return 0
+            fi
+            if [ -e "$kept/$shelf.xz" ]; then xz -dc "$kept/$shelf.xz" >"$old"; else : >"$old"; fi
+            if [ "$mode" = write ]; then
+              python3 stock-answers/kept_answers.py shelve "$shelf" "$kept" "$old" "$out/run-$shelf.txt" "$out/need-$shelf.txt" $(find "$kept" -maxdepth 1 -name 'part-*.gz' | sort) >"$now"
+              xz -2 -c "$now" >"$kept/$shelf.xz.part" && mv "$kept/$shelf.xz.part" "$kept/$shelf.xz"
+              rm -f "$now"
+            else
+              python3 stock-answers/kept_answers.py shelve "$shelf" "$kept" "$old" "$out/run-$shelf.txt" "$out/need-$shelf.txt" >/dev/null
+            fi
+            rm -f "$old"
+          }
+          export -f prepare_shelf
+          for shelf in $(seq "$start" "$end"); do echo "$shelf"; done | xargs -P "$(nproc)" -I{} bash -c 'prepare_shelf {}'
+          mkdir -p "$RUNNER_TEMP/shelf-out"
+          for shelf in $(seq "$start" "$end"); do
+            [ ! -e "$KEPT/$shelf.xz" ] || cp "$KEPT/$shelf.xz" "$RUNNER_TEMP/shelf-out/"
+            [ ! -e "$KEPT/index-$shelf.tsv" ] || cp "$KEPT/index-$shelf.tsv" "$RUNNER_TEMP/shelf-out/"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shelves-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shelf-out
+          retention-days: 1
+      - name: Run our interpreter over this shard's shelves
+        run: |
+          start=$((SHARD * 4))
+          end=$((start + 3))
+          out="$CACHE/script-runs"
+          content="$CACHE/content/ShooterGame/Content"
+          export PATH="$PWD/programs:$PATH" BPVM=$PWD/programs/bpvm STOCK_ANSWERS_CACHE=$CACHE kept="$KEPT" content out
+          if [ -z "${ARK_CONTENT:-}" ]; then
+            sort -u "$out"/need-*.txt >"$RUNNER_TEMP/need.txt"
+            grep -v '^MODS$' "$RUNNER_TEMP/need.txt" >"$RUNNER_TEMP/need-files.txt" || true
+            if [ -s "$RUNNER_TEMP/need-files.txt" ] || grep -qx 'MODS' "$RUNNER_TEMP/need.txt"; then
+              if [ ! -x "$CACHE/steam/DepotDownloader" ]; then
+                mkdir -p "$CACHE/steam"
+                curl -fsSL --retry 6 --retry-all-errors -o "$CACHE/steam.zip" https://github.com/SteamRE/DepotDownloader/releases/download/DepotDownloader_3.4.0/DepotDownloader-linux-x64.zip
+                echo "a999dec66b4850fc961bd50366696d23c2d0fad7b18790e6a5647b2f19097a53  $CACHE/steam.zip" | sha256sum -c --quiet -
+                python3 -I -m zipfile -e "$CACHE/steam.zip" "$CACHE/steam"
+                chmod +x "$CACHE/steam/DepotDownloader"
+              fi
+              here=""
+              if [ -s "$RUNNER_TEMP/need-files.txt" ]; then
+                (cd "$CACHE/steam" && ./DepotDownloader -app 376030 -os linux -dir "$CACHE/content" -filelist "$RUNNER_TEMP/need-files.txt" -max-downloads 64) >"$RUNNER_TEMP/steam.log" 2>&1 &
+                here=$!
+              fi
+              if grep -qx 'MODS' "$RUNNER_TEMP/need.txt"; then
+                mod_ids=$(sed -nE 's/.*ARK_MODS:-([0-9 ]+)\}.*/\1/p' tools/runner-content.sh)
+                waits=""
+                mkdir -p "$content/Mods"
+                for id in $mod_ids; do
+                  [ ! -e "$content/Mods/$id/mod.info" ] || continue
+                  { for try in 1 2 3; do (cd "$CACHE/steam" && ./DepotDownloader -app 346110 -pubfile "$id" -dir "$CACHE/mod-$id") >"$CACHE/mod-$id.log" 2>&1 && break; done
+                    bun tools/workshop-unpack.ts "$CACHE/mod-$id" "$content/Mods" "$id" || { tail -5 "$CACHE/mod-$id.log"; exit 1; }
+                    rm -rf "$CACHE/mod-$id" "$CACHE/mod-$id.log"; } &
+                  waits="$waits $!"
+                done
+                for id in $waits; do wait "$id"; done
+              fi
+              if [ -n "$here" ]; then wait "$here" || { tail -5 "$RUNNER_TEMP/steam.log"; exit 1; }; fi
+            fi
+          fi
+          run_shelf() {
+            set -euo pipefail
+            local shelf=$1
+            if [ -s "$out/run-$shelf.txt" ]; then
+              "$BPVM" script-answers "$content" "$out/run-$shelf.txt" >"$out/verdicts-$shelf.tsv"
+            else
+              : >"$out/verdicts-$shelf.tsv"
+            fi
+            rm -f "$out/run-$shelf.txt" "$out/need-$shelf.txt"
+          }
+          export -f run_shelf
+          for shelf in $(seq "$start" "$end"); do echo "$shelf"; done | xargs -P "$(nproc)" -I{} bash -c 'run_shelf {}'
+          mkdir -p "$RUNNER_TEMP/verdict-out"
+          for shelf in $(seq "$start" "$end"); do cp "$out/verdicts-$shelf.tsv" "$RUNNER_TEMP/verdict-out/"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verdicts-${{ matrix.shard }}
+          path: ${{ runner.temp }}/verdict-out
+          retention-days: 1
+  # Never publish stale verdicts or score.json when any ask part failed or was cancelled.
+  publish:
+    needs: [plan, programs, ask, keep]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.programs.result == 'success' && (needs.ask.result == 'success' || needs.ask.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/stock-answers/answers/
+            !/client-answers/answers/
+      - uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.KEPT }}
+          key: script-answers-${{ github.sha }}
+          restore-keys: script-answers-
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+          path: ${{ env.KEPT }}
+      - continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: shelves-*
+          path: ${{ runner.temp }}/shelves
+          merge-multiple: true
+      - name: Merge shelved stock answers from the four shards
+        run: |
+          for f in "$RUNNER_TEMP"/shelves/*.xz; do [ ! -e "$f" ] || cp "$f" "$KEPT/"; done
+          for f in "$RUNNER_TEMP"/shelves/index-*.tsv; do [ ! -e "$f" ] || cp "$f" "$KEPT/"; done
+          python3 stock-answers/kept_answers.py index "$KEPT"
+      # Persist the stock-answer cache BEFORE merging verdicts so a Blood crash or timeout never discards emulator work.
       - if: github.ref == 'refs/heads/main' && needs.plan.outputs.parts != '[]'
         uses: actions/cache/save@v4
         with:
@@ -246,11 +395,23 @@ jobs:
             ${{ env.KEPT }}/*.xz
             ${{ env.KEPT }}/index.tsv
           key: script-answers-${{ github.run_id }}
-      - name: Run our interpreter over reachable scripts and merge verdicts
+      - if: needs.keep.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: programs
+          path: programs
+      - if: needs.keep.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          pattern: verdicts-*
+          path: ${{ runner.temp }}/verdicts
+          merge-multiple: true
+      - if: needs.keep.result == 'success'
+        name: Run our interpreter over reachable scripts and merge verdicts
         run: |
           chmod +x programs/*
           export PATH="$PWD/programs:$PATH" BPVM=$PWD/programs/bpvm STOCK_ANSWERS_CACHE=$CACHE
-          bash tools/script-answers.sh --run-kept "$KEPT"
+          python3 stock-answers/kept_answers.py merge "$KEPT" "$KEPT/last.tsv" stock-answers/script-verdicts.tsv "$KEPT/client-last.tsv" client-answers/script-verdicts.tsv "$RUNNER_TEMP"/verdicts/verdicts-*.tsv
           programs/bpvm script-verdicts stock-answers/script-verdicts.tsv >"$RUNNER_TEMP/sum.txt"
           { echo '```'; cat "$RUNNER_TEMP/sum.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
           head -1 "$RUNNER_TEMP/sum.txt"
@@ -259,7 +420,7 @@ jobs:
             { echo '### Client-only scripts'; echo '```'; head -30 "$RUNNER_TEMP/client-sum.txt"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
             head -1 "$RUNNER_TEMP/client-sum.txt"
           fi
-      - if: github.ref == 'refs/heads/main'
+      - if: github.ref == 'refs/heads/main' && needs.keep.result == 'success'
         run: |
           commit=$(git rev-parse HEAD)
           cp stock-answers/script-verdicts.tsv "$RUNNER_TEMP/verdicts.tsv"

@@ -65,6 +65,13 @@ jobs:
           key: list-verdicts-${{ matrix.side }}-${{ github.sha }}
           restore-keys: list-verdicts-${{ matrix.side }}-
       - uses: ./.github/actions/setup-blood
+      - if: matrix.side == 'server'
+        id: dead-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /var/tmp/ark-server-list-dead
+          key: ark-server-list-dead-${{ hashFiles('.github/actions/setup-blood/action.yml', 'workspace.blood', 'package.lock', 'blood-ark-server/**', 'blood-ark-bpvm/**', 'blood-ark-core/**', 'blood-ark-client/mod-host/**', 'ark-server-list/**') }}
+          restore-keys: ark-server-list-dead-
       - id: mark
         run: |
           full_sweep="${{ (github.event_name == 'schedule' || inputs.all) && 'all' || '' }}"
@@ -96,6 +103,11 @@ jobs:
             rm -rf ~/.cache/blood/objs
             echo save_blood=true >>"$GITHUB_OUTPUT"
           fi
+      - if: matrix.side == 'server' && steps.dead-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /var/tmp/ark-server-list-dead
+          key: ark-server-list-dead-${{ hashFiles('.github/actions/setup-blood/action.yml', 'workspace.blood', 'package.lock', 'blood-ark-server/**', 'blood-ark-bpvm/**', 'blood-ark-core/**', 'blood-ark-client/mod-host/**', 'ark-server-list/**') }}
       - if: steps.verdict-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
