@@ -231,6 +231,7 @@ pub fn BuildMode.place(mut bm: BuildMode, mut sess: LiveUdpSession) -> bool need
     if bm.kind == 0u16 { return false }
     let p = bm.pose
     let (px, py, pz, pyaw) = build_placer_last_placement(p.x, p.y, p.z, p.yaw_deg)
+    let _ = structure_net_flags_and_turret_warn(false)
     let sent = sess.send_place_item_rpc(bm.kind, px, py, pz, pyaw, p.snapped, bm.item_id1, bm.item_id2)
     if sent { bm.kind = 0u16 }
     sent
@@ -452,6 +453,24 @@ test "structure_kind_for_item_class maps beds, torches, and tek structures" {
     assert build_placer_item_flippable(1u64, true) && !build_placer_item_flippable(0u64, true)
     let (lx, ly, lz, lyaw) = build_placer_last_placement(10.0f32, 20.0f32, 30.0f32, 90.0f32)
     assert std.f32.abs(lx - 10.0f32) < 1.0e-4f32 && std.f32.abs(ly - 20.0f32) < 1.0e-4f32 && std.f32.abs(lz - 30.0f32) < 1.0e-4f32 && std.f32.abs(lyaw - 90.0f32) < 1.0e-4f32
+    let (recv_floor, ign_fx, has_plat, exp_ign, warned) = structure_net_flags_and_turret_warn(true)
+    assert !recv_floor && ign_fx && has_plat && exp_ign && warned
+}
+
+/// Applies structure floor/destruction/platform/turret flags via lifted `ShooterGame.exe` `APrimalStructure*`.
+/// @derived ShooterGame.exe APrimalStructure::NetSetIgnoreDestructionEffects_Implementation
+@budget(max_heap_allocs: 0)
+pub fn structure_net_flags_and_turret_warn(ignore_fx: bool) -> (bool, bool, bool, bool, bool) {
+    let st = blood_ark_functions.APrimalStructure { b_client_received_structures_placed_on_floor: true }
+    st.net_reset_client_received_structuers_placed_on_floors_implementation()
+    st.net_set_ignore_destruction_effects_implementation(ignore_fx)
+    let track = blood_ark_functions.APrimalStructureElevatorTrack {}
+    track.client_has_platform_implementation()
+    let exp = blood_ark_functions.APrimalStructureExplosive {}
+    exp.net_ignore_destruction_events_implementation()
+    let turret = blood_ark_functions.APrimalStructureTurret {}
+    turret.finish_warning()
+    (st.b_client_received_structures_placed_on_floor, st.b_ignore_destruction_effects, track.b_has_base, exp.b_ignore_destruction_effects, turret.b_warned)
 }
 
 /// Checks whether a structure placer item can be flipped via lifted `ShooterGame.exe` `APrimalStructurePlacer::IsItemFlippable`.

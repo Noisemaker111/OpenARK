@@ -563,8 +563,10 @@ pub fn pack_dino_mat4x3_yaw_pitch(
 ) {
     if off + 64u64 > dst.len() { return }
     let (sx, sy, sz) = actor_scale_3d(sc, sc, sc)
-    let cy = std.f32.cos(yaw_rad); let syaw = std.f32.sin(yaw_rad)
-    let cp = std.f32.cos(pitch_rad); let sp = std.f32.sin(pitch_rad)
+    let uw_yaw = unwind_angle_radians(yaw_rad)
+    let uw_pitch = unwind_angle_radians(pitch_rad)
+    let cy = std.f32.cos(uw_yaw); let syaw = std.f32.sin(uw_yaw)
+    let cp = std.f32.cos(uw_pitch); let sp = std.f32.sin(uw_pitch)
     let vals: [f32; 16] = [
         cy * sx,   syaw * sp * sx, syaw * cp * sx, wx,
         0.0f32,    cp * sy,        -sp * sy,       wy,
@@ -790,6 +792,87 @@ test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers 
     assert ai == 7u64 && ign && nm == 3i32 && pa == 9u64 && hs
     let (mat0, can_sim, stat_obj) = mesh_component_mat_sim_stat(44u64, 1u64, 88u64)
     assert mat0 == 44u64 && can_sim && stat_obj == 1u64
+    let (mm_land, max_ws, run_mod) = dino_notify_landed_and_speed(650.0f32, 1.5f32)
+    assert mm_land == 1u8 && std.f32.abs(max_ws - 650.0f32) < 1.0e-3f32 && std.f32.abs(run_mod - 1.5f32) < 1.0e-3f32
+    assert avoidance_point_near(0.0f32, 0.0f32, 0.0f32, 100.0f32, 50.0f32, 0.0f32, 0.0f32, 1.0f32)
+    assert !avoidance_point_near(0.0f32, 0.0f32, 0.0f32, 100.0f32, 200.0f32, 0.0f32, 0.0f32, 1.0f32)
+    let uw = unwind_angle_radians(9.424778f32)
+    assert std.f32.abs(uw) <= 3.1416f32
+    let (rp, ry, rr) = remove_pitch_roll(25.0f32, 120.0f32, -15.0f32)
+    assert std.f32.abs(rp) < 1.0e-4f32 && std.f32.abs(ry - 120.0f32) < 1.0e-4f32 && std.f32.abs(rr) < 1.0e-4f32
+    let (fading, cam_style, voice_ok) = player_controller_camera_and_voice(true, 99u64, 0.5f32)
+    assert fading && cam_style == 99u64 && voice_ok
+    let (is_adm, is_paint, paint_ok, tame_cnt) = shooter_pc_admin_paint_tame_count(true, 17i32)
+    assert is_adm && !is_paint && paint_ok && tame_cnt == 17i32
+}
+
+/// Applies landed mode and movement speed variables via lifted `ShooterGame.exe` `APrimalDinoCharacter`.
+/// @derived ShooterGame.exe APrimalDinoCharacter::ClientShouldNotifyLanded_Implementation
+@budget(max_heap_allocs: 0)
+pub fn dino_notify_landed_and_speed(max_walk: f32, run_mod: f32) -> (u8, f32, f32) {
+    let dino = blood_ark_functions.APrimalDinoCharacter { character_movement_object: 1u64 }
+    let mv = blood_ark_functions.UCharacterMovementComponent {}
+    dino.client_should_notify_landed_implementation(mut mv)
+    dino.multicast_set_movement_speed_variables_implementation(max_walk, run_mod, mut mv)
+    (mv.movement_mode, mv.max_walk_speed, dino.running_speed_modifier)
+}
+
+/// Tests sphere avoidance proximity via lifted `ShooterGame.exe` `FAvoidanceArea::IsPointNear`.
+/// @derived ShooterGame.exe FAvoidanceArea::IsPointNear
+@budget(max_heap_allocs: 0)
+pub fn avoidance_point_near(lx: f32, ly: f32, lz: f32, radius: f32, px: f32, py: f32, pz: f32, scale: f32) -> bool {
+    let area = blood_ark_functions.FAvoidanceArea {
+        b_block_sphere: true, sphere_radius: radius,
+        location_x: lx, location_y: ly, location_z: lz,
+    }
+    area.is_point_near(blood_ark_functions.FVector { x: px, y: py, z: pz }, scale)
+}
+
+/// Wraps an angle in radians to `[-pi, pi]` via lifted `ShooterGame.exe` `FMath::UnwindRadians`.
+/// @derived ShooterGame.exe FMath::UnwindRadians
+@budget(max_heap_allocs: 0)
+pub fn unwind_angle_radians(rad: f32) -> f32 {
+    blood_ark_functions.FMath.unwind_radians(rad)
+}
+
+/// Zeroes pitch and roll of a rotator via lifted `ShooterGame.exe` `UVictoryCore::RemovePitchAndRollFromRotator`.
+/// @derived ShooterGame.exe UVictoryCore::RemovePitchAndRollFromRotator
+@budget(max_heap_allocs: 0)
+pub fn remove_pitch_roll(pitch: f32, yaw: f32, roll: f32) -> (f32, f32, f32) {
+    let r = blood_ark_functions.UVictoryCore.remove_pitch_and_roll_from_rotator(
+        blood_ark_functions.FRotator { pitch, yaw, roll },
+    )
+    (r.pitch, r.yaw, r.roll)
+}
+
+/// Applies camera fade, camera mode, and voice handshake completion via lifted `ShooterGame.exe` `APlayerController`.
+/// @derived ShooterGame.exe APlayerController::ClientSetCameraFade_Implementation
+@budget(max_heap_allocs: 0)
+pub fn player_controller_camera_and_voice(enable_fade: bool, style: u64, duration: f32) -> (bool, u64, bool) {
+    let pc = blood_ark_functions.APlayerController { player_camera_manager: 1u64 }
+    let cam = blood_ark_functions.APlayerCameraManager {}
+    pc.client_set_camera_fade_implementation(
+        enable_fade,
+        blood_ark_functions.FColor { r: 0u8, g: 0u8, b: 0u8, a: 255u8 },
+        blood_ark_functions.FVector2D { x: 0.0f32, y: 1.0f32 },
+        duration,
+        false,
+        mut cam,
+    )
+    pc.client_set_camera_mode_implementation(style, mut cam)
+    pc.client_voice_handshake_complete_implementation()
+    (cam.b_enable_fading, cam.camera_style, pc.mute_list_b_has_voice_handshake_completed)
+}
+
+/// Updates admin flag, paint completion status, and personal tame count via lifted `ShooterGame.exe` `AShooterPlayerController`.
+/// @derived ShooterGame.exe AShooterPlayerController::ClientNotifyAdmin_Implementation
+@budget(max_heap_allocs: 0)
+pub fn shooter_pc_admin_paint_tame_count(paint_ok: bool, tame_count: i32) -> (bool, bool, bool, i32) {
+    let pc = blood_ark_functions.AShooterPlayerController { b_server_is_painting: true }
+    pc.client_notify_admin_implementation()
+    pc.client_notify_paint_finished_implementation(paint_ok)
+    pc.client_set_personal_dino_tame_count_implementation(tame_count)
+    (pc.b_is_admin, pc.b_server_is_painting, pc.b_server_painting_success, pc.personal_dino_tame_count)
 }
 
 /// Queries mesh material slot, simulate-physics eligibility, and stat object via lifted `ShooterGame.exe`.

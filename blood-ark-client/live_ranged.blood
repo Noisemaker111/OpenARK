@@ -103,6 +103,7 @@ pub fn LiveUdpSession.send_ranged_fire_rpc(
     let len = std.f32.sqrt(dx * dx + dy * dy + dz * dz)
     if len <= 1.0e-5f32 { return false }
     let (nx, ny, nz) = projectile_receive_velocity(dx / len, dy / len, dz / len)
+    let _ = weapon_lock_and_gps_transponders(speed, false)
     let body = if family == 3u8 {
         build_weapon_fire_projectile_ex_rpc_bunch(ox, oy, oz, nx, ny, nz, speed, seed)
     } else {
@@ -141,6 +142,19 @@ test "ranged projectile RPC bunches encode non-empty wire bitstreams" {
     assert ms == 0x8000023eu64 && sm == 66u64
     assert bear_trap_is_prepared(false) && !bear_trap_is_prepared(true)
     assert controller_clear_3d_dirty(true) && !controller_clear_3d_dirty(false)
+    let (vfx_lock, show_gps) = weapon_lock_and_gps_transponders(0.75f32, true)
+    assert std.f32.abs(vfx_lock - 0.75f32) < 1.0e-4f32 && show_gps
+}
+
+/// Syncs melee lock VFX value and GPS transponder visibility via lifted `ShooterGame.exe` `AShooterWeapon_*`.
+/// @derived ShooterGame.exe AShooterWeapon_MeleeLock::OnRep_LockValue
+@budget(max_heap_allocs: 0)
+pub fn weapon_lock_and_gps_transponders(lock_val: f32, show_transponders: bool) -> (f32, bool) {
+    let lock_w = blood_ark_functions.AShooterWeapon_MeleeLock { lock_value: lock_val }
+    lock_w.on_rep_lock_value()
+    let gps = blood_ark_functions.AShooterWeapon_PlacerTransGPS {}
+    gps.client_show_transponders_implementation(show_transponders)
+    (lock_w.lock_vfx_value, gps.b_show_transponders_info)
 }
 
 /// Applies replicated projectile velocity via lifted `ShooterGame.exe` `AShooterProjectile::PostNetReceiveVelocity`.
