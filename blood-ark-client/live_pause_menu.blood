@@ -315,6 +315,7 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
         sl.off_right = 400.0f32; sl.off_bottom = 26.0f32
         sl.z_order = 23i32
         let fnt = UmgFontInfo.default_ark(); fnt.size = 16i32
+        let (csa, csx, csy) = umg_text_style_shadow(0.0f32, 0.0f32, 0.0f32, 0.9f32, 1.0f32, 1.0f32)
         doc.nodes.push(UmgWidgetNode {
             id: nid, export_idx: 0u64, name: "HudCraftBanner", scope_path: "hud/craft_banner",
             class_name: "TextBlock", parent_id: .Some(root_id), children: [], slot: move sl,
@@ -329,7 +330,7 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
             is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark(),
             text: st.craft_banner.clone(), hint_text: "", font: move fnt,
             justify: .Center, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
-            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.9f32),
+            shadow_off_x: csx, shadow_off_y: csy, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, csa),
             has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
             width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
             max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
@@ -366,9 +367,11 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
         sl.off_left = -210.0f32; sl.off_top = -85.0f32 + ri.to_f32() * 34.0f32
         sl.off_right = 420.0f32; sl.off_bottom = 30.0f32
         sl.z_order = 28i32
-        let col = if ri == 0u64 { UmgColor.rgba(0.50f32, 0.92f32, 1.0f32, 1.0f32) }
-            else if ri == 4u64 { UmgColor.rgba(1.0f32, 0.45f32, 0.40f32, 1.0f32) }
-            else { UmgColor.rgba(0.96f32, 0.98f32, 1.0f32, 1.0f32) }
+        let (pr, pg, pb, pa) = if ri == 0u64 { umg_custom_canvas_tint_color(1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.50f32, 0.92f32, 1.0f32, 1.0f32, 1.0f32) }
+            else if ri == 4u64 { umg_custom_canvas_tint_color(1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.45f32, 0.40f32, 1.0f32, 1.0f32) }
+            else { umg_custom_canvas_tint_color(1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.96f32, 0.98f32, 1.0f32, 1.0f32, 1.0f32) }
+        let col = UmgColor.rgba(pr, pg, pb, pa)
+        let (psa, psx, psy) = umg_text_style_shadow(0.0f32, 0.0f32, 0.0f32, 0.95f32, 1.0f32, 1.0f32)
         let fnt = UmgFontInfo.default_ark(); fnt.size = if ri == 0u64 { 20i32 } else { 17i32 }
         doc.nodes.push(UmgWidgetNode {
             id: nid, export_idx: 0u64, name: "HudPauseRow_$ri", scope_path: "hud/pause_row_$ri",
@@ -384,7 +387,7 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
             is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark(),
             text: rows[ri].clone(), hint_text: "", font: move fnt,
             justify: .Center, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
-            shadow_off_x: 1.0f32, shadow_off_y: 1.0f32, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.95f32),
+            shadow_off_x: psx, shadow_off_y: psy, shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, psa),
             has_shadow: true, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
             width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
             max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,

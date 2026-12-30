@@ -504,7 +504,7 @@ pub fn LiveDinoBank.reskin_live(
             let ks = ls.actors.keys_view()
             for ki in 0..ks.len() {
                 let .Some(st) = ls.actors.lookup(ks[ki]) else { continue }
-                if st.is_dead || st.species_kind != p.species { continue }
+                if actor_is_pending_kill_pending(st.is_dead, 0u32) || st.species_kind != p.species { continue }
                 let (as_st, rate) = classify_dino_anim_state(st)
                 if as_st > best_state { best_state = as_st; best_rate = rate }
             }
@@ -513,9 +513,10 @@ pub fn LiveDinoBank.reskin_live(
         let clip_opt = if use_move && p.anim_move.is_some() { p.anim_move } else { p.anim }
         if clip_opt is .Some(a) {
             let pcs = evaluate_anim_pose_cs(p.sk.bones.view_of(), a, sim_t * best_rate)
+            let (psx, _, _) = skel_mesh_scale_multiplier(1u64, p.scale, p.scale, p.scale)
             let gb = pack_animated_skeletal_mesh_section_to_gpu(
                 p.sk, p.bind_cs.view_of(), pcs.view_of(),
-                p.section, 0.0f32, 0.0f32, 0.0f32, p.scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+                p.section, 0.0f32, 0.0f32, 0.0f32, psx, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
             )
             let _ = upload_slot(p.slot, gb)
         }
@@ -529,9 +530,10 @@ pub fn LiveDinoBank.reskin(bank: LiveDinoBank, sim_t: f32) needs { ArkWgpuHost, 
         let p = bank.parts[i]
         if p.anim is .Some(a) {
             let pcs = evaluate_anim_pose_cs(p.sk.bones.view_of(), a, sim_t)
+            let (psx, _, _) = skel_mesh_scale_multiplier(1u64, p.scale, p.scale, p.scale)
             let gb = pack_animated_skeletal_mesh_section_to_gpu(
                 p.sk, p.bind_cs.view_of(), pcs.view_of(),
-                p.section, 0.0f32, 0.0f32, 0.0f32, p.scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+                p.section, 0.0f32, 0.0f32, 0.0f32, psx, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
             )
             let _ = upload_slot(p.slot, gb)
         }
