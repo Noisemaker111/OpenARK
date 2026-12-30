@@ -193,6 +193,7 @@ fn handle_e_interact(
     mut live_sess_opt: Option<LiveUdpSession>,
     mut umg_hud: UmgHudUi,
     mut inv_ui_on: bool,
+    blocked_ui: bool,
     mut inv_active_tab: u32,
     mut active_remote_struct_guid: u32,
     mut inv_ui_dirty: bool,
@@ -200,7 +201,7 @@ fn handle_e_interact(
     mut mounted_dino_guid: u32,
 ) needs { std.sys.Net, std.sys.Stdio, ArkWin32Host } {
     let e_down = (pst.key_mask & WIN_KEY_E) != 0u32
-    if e_down && !prev_e_down && !inv_ui_on {
+    if e_down && !prev_e_down && !inv_ui_on && !blocked_ui {
         if flyer_ctrl.mounted {
             let dg_out = mounted_dino_guid
             let leaving = true
