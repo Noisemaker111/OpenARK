@@ -375,3 +375,24 @@ pub fn ts_plugin_config(enabled: bool, cloud_shadow_rt: u64) -> (bool, u64) {
     plugin.set_cloud_shadow_render_target(cloud_shadow_rt)
     (plugin.rendering_enabled, plugin.cloud_shadow_render_target)
 }
+
+/// Queries weather rain state via lifted `ShooterGame.exe` `ADayCycleManager::IsRainingAtLocation_Implementation`.
+/// @derived ShooterGame.exe ADayCycleManager::IsRainingAtLocation_Implementation
+@budget(max_heap_allocs: 0)
+pub fn ts_day_cycle_is_raining(raining: bool) -> bool {
+    let dcm = blood_ark_functions.ADayCycleManager { b_is_raining: raining }
+    dcm.is_raining_at_location_implementation(blood_ark_functions.FVector {})
+}
+
+/// Queries TrueSKY active sequence and shader/sky component type metadata via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FTrueSkyPlugin::GetActiveSequence
+@budget(max_heap_allocs: 0)
+pub fn ts_sky_type_metadata() -> (u64, u64, u64, u32, u32) {
+    (
+        blood_ark_functions.FTrueSkyPlugin {}.get_active_sequence(),
+        blood_ark_functions.UAtmosphericFogComponent {}.get_component_instance_data_type(),
+        blood_ark_functions.USkyLightComponent {}.get_component_instance_data_type(),
+        blood_ark_functions.FCullObjectsForShadowCS_1 {}.get_type_size(),
+        blood_ark_functions.FShader {}.get_type_size(),
+    )
+}

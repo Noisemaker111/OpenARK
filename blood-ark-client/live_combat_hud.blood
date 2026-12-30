@@ -595,4 +595,65 @@ test "HudRadialState delegates to lifted AShooterHUD radial selector state machi
     assert !player_is_dead_status(alive)
     alive.current_health = 0.0f32
     assert player_is_dead_status(alive)
+
+    let (am, vx0, vy0, vx1, vy1) = hud_canvas_setup(3u32, 0i32, 0i32, 1920i32, 1080i32)
+    assert am == 3u32 && vx0 == 0i32 && vy0 == 0i32 && vx1 == 1920i32 && vy1 == 1080i32
+    let (sc_a, sx, sy) = hud_canvas_text_shadow(0.0f32, 0.0f32, 0.0f32, 0.85f32, 1.5f32, 2.0f32)
+    assert std.f32.abs(sc_a - 0.85f32) < 1.0e-4f32 && std.f32.abs(sx - 1.5f32) < 1.0e-4f32 && std.f32.abs(sy - 2.0f32) < 1.0e-4f32
+    let (itex, iu, iv, iul, ivl) = hud_canvas_make_icon(42u64, 0.1f32, 0.2f32, 0.5f32, 0.6f32)
+    assert itex == 42u64 && std.f32.abs(iu - 0.1f32) < 1.0e-4f32 && std.f32.abs(iv - 0.2f32) < 1.0e-4f32 && std.f32.abs(iul - 0.5f32) < 1.0e-4f32 && std.f32.abs(ivl - 0.6f32) < 1.0e-4f32
+    let (ntex, _, _, _, _) = hud_canvas_make_icon(0u64, 0.1f32, 0.2f32, 0.5f32, 0.6f32)
+    assert ntex == 0u64
+    let (cr, cg, cb, ca) = hud_canvas_draw_color(10u8, 20u8, 30u8, 200u8)
+    assert cr == 10u8 && cg == 20u8 && cb == 30u8 && ca == 200u8
+    assert hud_has_active_mission(9u64, 1u8) && !hud_has_active_mission(9u64, 0u8) && !hud_has_active_mission(0u64, 1u8)
+}
+
+/// Configures canvas allowed modes and render target rect via lifted `ShooterGame.exe` `FCanvas` methods.
+/// @derived ShooterGame.exe FCanvas::SetAllowedModes
+@budget(max_heap_allocs: 0)
+pub fn hud_canvas_setup(modes: u32, min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> (u32, i32, i32, i32, i32) {
+    let c = blood_ark_functions.FCanvas {}
+    c.set_allowed_modes(modes)
+    c.set_render_target_rect(blood_ark_functions.FIntRect { min_x, min_y, max_x, max_y })
+    (c.allowed_modes, c.view_rect_min_x, c.view_rect_min_y, c.view_rect_max_x, c.view_rect_max_y)
+}
+
+/// Enables drop shadow on a canvas text item via lifted `ShooterGame.exe` `FCanvasTextItem::EnableShadow`.
+/// @derived ShooterGame.exe FCanvasTextItem::EnableShadow
+@budget(max_heap_allocs: 0)
+pub fn hud_canvas_text_shadow(r: f32, g: f32, b: f32, a: f32, ox: f32, oy: f32) -> (f32, f32, f32) {
+    let item = blood_ark_functions.FCanvasTextItem {}
+    item.enable_shadow(
+        blood_ark_functions.FLinearColor { r, g, b, a },
+        blood_ark_functions.FVector2D { x: ox, y: oy },
+    )
+    (item.shadow_color_a, item.shadow_offset_x, item.shadow_offset_y)
+}
+
+/// Constructs a canvas icon descriptor via lifted `ShooterGame.exe` `UCanvas::MakeIcon`.
+/// @derived ShooterGame.exe UCanvas::MakeIcon
+@budget(max_heap_allocs: 0)
+pub fn hud_canvas_make_icon(tex: u64, u: f32, v: f32, ul: f32, vl: f32) -> (u64, f32, f32, f32, f32) {
+    let ic = blood_ark_functions.UCanvas.make_icon(tex, u, v, ul, vl)
+    (ic.texture, ic.u, ic.v, ic.ul, ic.vl)
+}
+
+/// Sets canvas draw color via lifted `ShooterGame.exe` `UCanvas::SetDrawColor#1` and `#2`.
+/// @derived ShooterGame.exe UCanvas::SetDrawColor
+@budget(max_heap_allocs: 0)
+pub fn hud_canvas_draw_color(r: u8, g: u8, b: u8, a: u8) -> (u8, u8, u8, u8) {
+    let c = blood_ark_functions.UCanvas {}
+    c.set_draw_color_1(0u8, 0u8, 0u8, 0u8)
+    c.set_draw_color_2(blood_ark_functions.FColor { r, g, b, a })
+    (c.draw_color_r, c.draw_color_g, c.draw_color_b, c.draw_color_a)
+}
+
+/// Checks whether a mission widget has an active mission via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UHUDActiveMissionWidget::HaveActiveMission
+@budget(max_heap_allocs: 0)
+pub fn hud_has_active_mission(mission_ptr: u64, mission_state: u8) -> bool {
+    let w = blood_ark_functions.UHUDActiveMissionWidget { active_mission: mission_ptr }
+    let m = blood_ark_functions.AMissionType { mission_state }
+    w.have_active_mission(m)
 }
