@@ -222,3 +222,57 @@ test "a named program flag reports only changes to its incoming value" {
     let after = before.replace("Overriden=F", "Overriden=T")
     assert blood_ark_server_functions.answer(name, after) == .Some("-$calls")
 }
+
+test "buff lifetime sync and reset RPCs dispatch through generated server Blood" {
+    let srv = ArkServer.new("NativeBuffTest", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    let buff_guid = NetworkGuid.from_u32(301u32)
+    srv.tick_count = 60u64
+    srv.native_runtime.set_field(buff_guid, "bDeactivated", "F")
+    srv.native_runtime.set_field(buff_guid, "Role", "2")
+    srv.native_runtime.set_field(buff_guid, "DeactivateAfterTime", frame_f32(10.0f32))
+    srv.dispatch_generated_outbound_rpc(buff_guid, "Multi_SyncBuffLifetime", [RepPropValue.Float { v: 42.0f32 }])
+    assert srv.native_runtime.calls_run >= 1u64
+
+    srv.native_runtime.set_field(buff_guid, "BuffStartTime", frame_f64(1.0))
+    srv.dispatch_generated_outbound_rpc(buff_guid, "NetResetBuffStart", Vec.new<RepPropValue>())
+    assert srv.native_runtime.calls_run >= 2u64
+    assert srv.native_runtime.get_field(buff_guid, "BuffStartTime") == .Some(frame_f64(srv.world_time_secs()))
+}
+
+test "BPGetFuelConsumptionMultiplier scales container processor fuel burn" {
+    let book = RecipeBook.empty()
+    let fuels: Vec<ContainerFuel> = [ContainerFuel { kind: ITEM_WOOD, seconds: 30.0, residue: ITEM_NONE }]
+    let spec = ContainerProcessor {
+        fuels,
+        recipe_indices: Vec.new<u64>(),
+        capacity: 12i32,
+        activation_cooldown: 0.0,
+        disable_underwater: false,
+        activation_distance: 300.0f32,
+        can_toggle: true,
+        auto_activate: false,
+        replenishments: Vec.new<ContainerReplenishment>(),
+        craft_speed: 1.0f32,
+    }
+    let srv = ArkServer.new("FuelMultTest", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    let col = CollisionWorld.build_island_beach_fixture()
+    let placed = srv.structures.place_structure(PlaceStructureRequest {
+        kind: STRUCT_CAMPFIRE,
+        build_location: Vec3.new(600.0f32, 0.0f32, 180.0f32),
+        build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(),
+        snap_point_cycle: 0i32,
+        want_snap: false,
+        owner_tribe_id: TEAM_PLAYER_BASE + 1i32,
+        owner_steam_id: 1u64,
+    }, "Jon", "Tribe of Jon", col, mut srv.guid_cache)
+    assert placed is .Placed { .. }
+    let inv = ActorInventory.new(0u64, srv.structures.structures[0].inv_guid, 100.0f32)
+    let _ = inv.add_item(ITEM_WOOD, 1u32, -1i32)
+    srv.structures.structures[0].inventory = .Some(move inv)
+    srv.structures.structures[0].processor.active = true
+    srv.structures.structures[0].bp_fuel_mult_override = 2.0f32
+    let mods = WorkshopModState.empty()
+    assert srv.structures.structures[0].step_processor(spec, book, mods, 5.0, false)
+    assert f32_abs(srv.structures.structures[0].processor.fuel_remaining.to_f32() - 20.0f32) < 0.01f32
+}

@@ -8,6 +8,9 @@ namespace blood_ark_server
 pub struct BpEvents {
     pub tek_class: str
     priv tek_seen_revision: u64
+    /// Loaded Blueprint class name per structure kind whose `bUseBPGetFuelConsumptionMultiplier` is set.
+    pub fuel_mult_classes: Map<u16, str>
+    priv fuel_mult_seen_revision: u64
     /// `(key, detail)` not yet reported.
     pub errors: Vec<(str, str)>
     priv reported_tick_errors: u64
@@ -15,7 +18,14 @@ pub struct BpEvents {
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::BPGetFuelConsumptionMultiplier: nothing is bound until a cooked class is read
 pub fn BpEvents.new() -> BpEvents {
-    BpEvents { tek_class: "", tek_seen_revision: std.u64.MAX, errors: Vec.new<(str, str)>(), reported_tick_errors: 0u64 }
+    BpEvents {
+        tek_class: "",
+        tek_seen_revision: std.u64.MAX,
+        fuel_mult_classes: Map.new<u16, str>(),
+        fuel_mult_seen_revision: std.u64.MAX,
+        errors: Vec.new<(str, str)>(),
+        reported_tick_errors: 0u64,
+    }
 }
 
 /// `BP_EVENTS` line for the RCON `BpAotStats` reply and the boot log.
@@ -47,17 +57,50 @@ pub fn ArkServer.load_bp_events(mut srv: ArkServer, roots: ArkMapRoots) needs { 
 
 const TEK_GENERATOR_BLUEPRINT: str = "/Game/PrimalEarth/Structures/StorageBox_TekGenerator"
 
-/// Binds every standing Tek Generator that has no Blueprint instance yet to its cooked
+/// Registers a cooked container Blueprint that sets `bUseBPGetFuelConsumptionMultiplier`.
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::UpdateContainerActiveHealthDecrease (0x009baa20) bUseBPGetFuelConsumptionMultiplier
+pub fn ArkServer.register_fuel_mult_bp(mut srv: ArkServer, roots: ArkMapRoots, kind: u16, package: str) needs { std.sys.Fs } {
+    if roots.content_root.is_empty() || srv.bp_runtime.events.fuel_mult_classes.contains(kind) { return }
+    let .Some(path) = resolve_game_uasset_path(roots, package) else {
+        srv.not_1to1("bp:${class_name_of(package)}", "cooked Blueprint not found; container burns the native fuel rate")
+        return
+    }
+    let loaded: Result<LoadedBpPackageInfo, str> = try {
+        .Ok(srv.bp_runtime.load_uasset_file(path)?)
+    } catch {
+        BpRuntimeError { detail } => .Err(detail)
+    }
+    match loaded {
+        .Err(detail) => srv.not_1to1("bp:${class_name_of(package)}", detail)
+        .Ok(info) => if !info.classes.is_empty() {
+            srv.bp_runtime.events.fuel_mult_classes.insert(kind, info.classes[0].clone())
+            srv.bp_runtime.events.fuel_mult_seen_revision = std.u64.MAX
+        }
+    }
+}
+
+/// Binds every standing container structure that enables `bUseBPGetFuelConsumptionMultiplier`
+/// (including Tek Generators and mod forcefields/shields) to its cooked
 /// `BPGetFuelConsumptionMultiplier`, and reports whatever Blueprint runs failed since last tick.
-/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::BPGetFuelConsumptionMultiplier
-/// @runs /Game/PrimalEarth/Structures/StorageBox_TekGenerator::BPGetFuelConsumptionMultiplier
+/// @derived ShooterGameServer.pdb APrimalStructureItemContainer::BPGetFuelConsumptionMultiplier, APrimalStructureItemContainer::UpdateContainerActiveHealthDecrease (0x009baa20)
+/// @runs APrimalStructureItemContainer::BPGetFuelConsumptionMultiplier
+/// @runs mods APrimalStructureItemContainer::BPGetFuelConsumptionMultiplier
 pub fn ArkServer.step_bp_events(mut srv: ArkServer) {
-    if !srv.bp_runtime.events.tek_class.is_empty() && srv.bp_runtime.events.tek_seen_revision != srv.structures.rep_revision {
+    let has_any_fuel_bp = !srv.bp_runtime.events.tek_class.is_empty() || !srv.bp_runtime.events.fuel_mult_classes.is_empty()
+    let rev_changed = srv.bp_runtime.events.tek_seen_revision != srv.structures.rep_revision
+        || srv.bp_runtime.events.fuel_mult_seen_revision != srv.structures.rep_revision
+    if has_any_fuel_bp && rev_changed {
         srv.bp_runtime.events.tek_seen_revision = srv.structures.rep_revision
+        srv.bp_runtime.events.fuel_mult_seen_revision = srv.structures.rep_revision
         for i in 0..srv.structures.structures.len() {
             let s = srv.structures.structures[i]
-            if s.destroyed || s.kind != STRUCT_TEK_GENERATOR || s.bp_object_id != 0u64 { continue }
-            let obj = srv.bp_runtime.spawn_bp_actor(srv.bp_runtime.events.tek_class.clone(), Vec3.new(s.x, s.y, s.z), .None)
+            if s.destroyed || s.bp_object_id != 0u64 { continue }
+            let bp_class = match srv.bp_runtime.events.fuel_mult_classes.lookup(s.kind) {
+                .Some(cls) => cls
+                .None => if s.kind == STRUCT_TEK_GENERATOR { srv.bp_runtime.events.tek_class.clone() } else { "" }
+            }
+            if bp_class.is_empty() { continue }
+            let obj = srv.bp_runtime.spawn_bp_actor(bp_class, Vec3.new(s.x, s.y, s.z), .None)
             srv.structures.structures[i].bp_object_id = obj.id
             srv.bp_runtime.register_bound_tick_hook(obj, "BPGetFuelConsumptionMultiplier", Vec.new<blood_ark_bpvm.Value>(), 1u64, BP_HOOK_TEK_GENERATOR_FUEL, i.to_i64())
         }

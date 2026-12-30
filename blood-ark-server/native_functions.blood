@@ -436,6 +436,8 @@ fn ArkServer.dispatch_generated_outbound_rpc(mut srv: ArkServer, actor_guid: Net
         ("ClientSetCameraFade", ["APlayerController", "AActor"]),
         ("ClientTeleportSucceeded", ["APlayerController", "AActor"]),
         ("ClientUpdateLevelStreamingStatus", ["APlayerController", "AActor"]),
+        ("Multi_SyncBuffLifetime", ["APrimalBuff", "AActor"]),
+        ("NetResetBuffStart", ["APrimalBuff", "AActor"]),
         ("ClientAllowVRTeleport", ["APrimalBuff_Companion", "APrimalBuff", "AActor"]),
         ("ClientToggleForceMonologue", ["APrimalBuff_Companion", "APrimalBuff", "AActor"]),
         ("ClientSpawnEmitter", ["APrimalBuff_MissionData", "APrimalBuff", "AActor"]),
@@ -557,7 +559,8 @@ pub fn ArkServer.schedule_netgun_dissolve(mut srv: ArkServer, projectile_guid: N
 /// @derived ShooterGameServer.pdb AActor::ProcessEvent, AActor::GetFunctionCallspace
 fn ArkServer.world_outbound_context(srv: ArkServer) -> str {
     let count = srv.actors.len() + srv.structures.structures.len() + srv.structures.death_bags.len() + srv.structures.ground.len()
-    "|.Role=3|.Outer.OwningWorld=@world;|.Outer.OwningWorld.PersistentLevel=@level;|.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num=$count|.Outer.OwningWorld.bActorsInitialized=${if count > 0u64 { "T" } else { "F" }}|.Outer.OwningWorld.TimeSeconds=${frame_f64(srv.world_time_secs())}"
+    let now = frame_f64(srv.world_time_secs())
+    "|.Role=3|.Outer.OwningWorld=@world;|.Outer.OwningWorld.PersistentLevel=@level;|.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num=$count|.Outer.OwningWorld.bActorsInitialized=${if count > 0u64 { "T" } else { "F" }}|.Outer.OwningWorld.TimeSeconds=$now|.Outer.OwningWorld.GameState=@gamestate;|.Outer.OwningWorld.GameState.Class=@class AShooterGameState;|.Outer.OwningWorld.GameState.NetworkTime=$now"
 }
 
 /// Dispatches an outbound native RPC on a world actor (egg, hazard, mission, ship, beacon, or buff).

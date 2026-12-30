@@ -246,7 +246,12 @@ fn ArkServer.load_structure_script(mut srv: ArkServer, roots: ArkMapRoots, kind:
     if !native.is_empty() {
         srv.structure_scripts.native_classes.insert(kind, native.clone())
         let chain = Vec.new<ChainLink>()
-        if native_is_a(native, "PrimalStructureItemContainer") { push_class_chain(roots, package.clone(), mut chain) }
+        if native_is_a(native, "PrimalStructureItemContainer") {
+            push_class_chain(roots, package.clone(), mut chain)
+            if chain_mark(chain, "bUseBPGetFuelConsumptionMultiplier", false) {
+                srv.register_fuel_mult_bp(roots, kind, package)
+            }
+        }
         srv.structure_scripts.layouts.insert(kind, piece_layout_with(native, chain))
     }
     srv.load_seats(roots, kind, package, native)

@@ -237,7 +237,14 @@ pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerPro
             s.processor.craft_remaining = 0.0
             continue
         }
-        let elapsed = if remaining < s.processor.fuel_remaining { remaining } else { s.processor.fuel_remaining }
+        // @derived ShooterGameServer.pdb APrimalStructureItemContainer::UpdateContainerActiveHealthDecrease (0x009baa20) BPGetFuelConsumptionMultiplier
+        let fuel_mult = if s.bp_fuel_mult_override > 0.0f32 && std.f32.is_finite(s.bp_fuel_mult_override) {
+            s.bp_fuel_mult_override.to_f64()
+        } else {
+            1.0
+        }
+        let fuel_secs_left = s.processor.fuel_remaining / fuel_mult
+        let elapsed = if remaining < fuel_secs_left { remaining } else { fuel_secs_left }
         if recipe is .Some(ri) {
             let r = book.recipes[ri]
             if s.processor.recipe == ITEM_NONE {
@@ -261,7 +268,8 @@ pub fn PlacedStructure.step_processor(mut s: PlacedStructure, spec: ContainerPro
                 s.processor.craft_remaining -= elapsed
             }
         }
-        s.processor.fuel_remaining -= elapsed
+        s.processor.fuel_remaining -= elapsed * fuel_mult
+        if s.processor.fuel_remaining < 0.0 { s.processor.fuel_remaining = 0.0 }
         remaining -= elapsed
     }
     s.inventory = .Some(move inv)
