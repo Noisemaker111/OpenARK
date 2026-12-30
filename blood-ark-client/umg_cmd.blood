@@ -483,7 +483,7 @@ priv fn handle_island_ui_input(
                         if slot_idx < cur_ui.remote_items.len() && sess.rpc_events.remote_inventory_guid != 0u32 {
                             let rit = cur_ui.remote_items[slot_idx]
                             if sess.send_transfer_from_remote_rpc(sess.rpc_events.remote_inventory_guid, rit.item_id1, rit.item_id2, rit.quantity.to_i32(), -1i32, false) {
-                                umg_hud.hud_state.toasts.push(format_transfer_toast("Took", rit.quantity, rit.class_name))
+                                push_hud_toast_capped(mut umg_hud.hud_state.toasts, format_transfer_toast("Took", rit.quantity, rit.class_name))
                             }
                         }
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
@@ -505,6 +505,9 @@ priv fn handle_island_ui_input(
                                 if sess.send_transfer_to_remote_rpc(rguid, it.item_id1, it.item_id2, false, it.quantity.to_i32()) {
                                     moved += 1u32
                                 }
+                            }
+                            if moved > 0u32 {
+                                push_hud_toast_capped(mut umg_hud.hud_state.toasts, "Moved $moved stacks")
                             }
                             write_line("ui_action: transfer_all_to_remote inv_guid=$rguid moved=$moved")
                         }
@@ -528,6 +531,9 @@ priv fn handle_island_ui_input(
                                     moved += 1u32
                                 }
                             }
+                            if moved > 0u32 {
+                                push_hud_toast_capped(mut umg_hud.hud_state.toasts, "Took $moved stacks")
+                            }
                             write_line("ui_action: transfer_all_from_remote inv_guid=$rguid moved=$moved")
                         }
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
@@ -547,7 +553,9 @@ priv fn handle_island_ui_input(
                                 if st.inv_comp_guid == sess.rpc_events.remote_inventory_guid { target_ag = st.actor_guid; break }
                             }
                         }
-                        if target_ag != 0u32 { let _ = sess.send_toggle_container_rpc(target_ag) }
+                        if target_ag != 0u32 && sess.send_toggle_container_rpc(target_ag) {
+                            push_hud_toast_capped(mut umg_hud.hud_state.toasts, "Toggled container")
+                        }
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                     }
                     .None => {}
@@ -742,4 +750,24 @@ pub fn format_transfer_toast(action: str, qty: u32, class_name: str) -> str {
 test "format_transfer_toast formats clean transfer feedback messages" {
     assert format_transfer_toast("Took", 5u32, "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood.PrimalItemResource_Wood_C").contains("Took 5x")
     assert format_transfer_toast("Moved", 1u32, "") == "Moved 1x item"
+}
+
+/// Appends a HUD toast message while capping the visible stack to at most 5 entries.
+pub fn push_hud_toast_capped(mut toasts: Vec<str>, msg: str) {
+    if msg.is_empty() { return }
+    while toasts.len() >= 5u64 {
+        try { let _ = toasts.remove(0u64)? } catch { std.NotFound { .. } => { break } }
+    }
+    toasts.push(msg.clone())
+}
+
+test "push_hud_toast_capped ignores empty messages and caps visible stack at 5" {
+    let ts: Vec<str> = []
+    push_hud_toast_capped(mut ts, "")
+    assert ts.is_empty()
+    for i in 0u32..7u32 {
+        push_hud_toast_capped(mut ts, "msg-$i")
+    }
+    assert ts.len() == 5u64
+    assert ts[0u64] == "msg-2" && ts[4u64] == "msg-6"
 }

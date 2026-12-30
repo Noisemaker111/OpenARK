@@ -254,11 +254,15 @@ fn handle_hotbar_and_fire(
                             let oy = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_y + (surv.z - eye.z) * 100.0f32 } else { surv.z * 100.0f32 }
                             let muzzle_dz = ranged_muzzle_z_offset_uu(surv.eye_height)
                             let oz = if sess.player_status.has_spawn_pos { sess.player_status.spawn_ue_z + (surv.y - eye.y) * 100.0f32 + muzzle_dz } else { surv.y * 100.0f32 + muzzle_dz }
-                            let _ = sess.send_ranged_fire_rpc(2u8, ox, oy, oz, sy * cp, cy * cp, sp, 4500.0f32, 1i32)
+                            let rsent = sess.send_ranged_fire_rpc(2u8, ox, oy, oz, sy * cp, cy * cp, sp, 4500.0f32, 1i32)
+                            if rsent { write_line("ranged_fire: projectile weapon='$active_wname'") }
                         }
-                        let _ = sess.send_weapon_fire_rpc()
+                        let wsent = sess.send_weapon_fire_rpc()
                         if !is_ranged {
-                            let _ = sess.send_harvest_rpc()
+                            let hsent = sess.send_harvest_rpc()
+                            if hsent { write_line("weapon_harvest: fired=$wsent") }
+                        } else if !wsent {
+                            write_line("weapon_fire: rpc_not_sent")
                         }
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                     }
@@ -299,8 +303,8 @@ fn handle_e_interact(
                     let target_dg = if dg_out != 0u32 { dg_out } else { sess.first_replicated_dino_guid() ?? 0u32 }
                     if target_dg != 0u32 { leaving = sess.send_dismount_dino_rpc(target_dg) }
                     if leaving && target_dg != 0u32 {
-                        let _ = sess.send_clear_rider_rpc(target_dg, 1i32)
-                        write_line("dino_dismount: dino_guid=$target_dg")
+                        let cleared = sess.send_clear_rider_rpc(target_dg, 1i32)
+                        write_line("dino_dismount: dino_guid=$target_dg cleared=$cleared")
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                 }

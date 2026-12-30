@@ -1521,3 +1521,26 @@ pub fn controller_force_craft_state(pressed: bool) -> bool {
     if pressed { pc.force_craft_pressed() } else { pc.force_craft_released() }
     pc.b_force_craft_button_held
 }
+
+/// Formats a compact item tooltip line (`Wood x50 | 82% dur [EQUIPPED]`).
+pub fn format_item_tooltip(class_name: str, qty: u32, durability_pct: f32, equipped: bool) -> str {
+    let label = clean_toast_item_name(class_name)
+    let name = if label.is_empty() { "Item" } else { label }
+    let qty_part = if qty > 1u32 { " x$qty" } else { "" }
+    let dur_part = if durability_pct >= 0.0f32 && std.f32.is_finite(durability_pct) {
+        let pct = std.f32.round(std.f32.clamp(durability_pct, 0.0f32, 1.0f32) * 100.0f32).to_i32()
+        " | ${pct}% dur"
+    } else {
+        ""
+    }
+    let eq_part = if equipped { " [EQUIPPED]" } else { "" }
+    "$name$qty_part$dur_part$eq_part"
+}
+
+test "format_item_tooltip formats name, stack count, durability, and equipped badge" {
+    assert format_item_tooltip("", 1u32, -1.0f32, false) == "Item"
+    let wood = format_item_tooltip("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood.PrimalItemResource_Wood_C", 50u32, -1.0f32, false)
+    assert wood.contains("x50") && !wood.contains("dur") && !wood.contains("EQUIPPED")
+    let pick = format_item_tooltip("WeapStonePick_C", 1u32, 0.82f32, true)
+    assert pick.contains("82% dur") && pick.contains("[EQUIPPED]")
+}
