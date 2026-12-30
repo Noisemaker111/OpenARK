@@ -2502,8 +2502,16 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UPrimitiveComponent::UnWeldFromParent"
         || cname == "UPrimitiveComponent::UpdateOverlaps"
         || cname == "UClass::AddNativeFunction"
-        || cname == "USphereComponent::SetSphereRadius"
-        || cname.starts_with("FConfigCacheIni::")
+        || cname == "USphereComponent::SetSphereRadius" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname.starts_with("FConfigCacheIni::")
         || cname.starts_with("FRemoteConfig::")
         || cname.starts_with("FSeverityToken::")
         || cname.starts_with("FTokenizedMessage::")
@@ -2539,11 +2547,16 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "USkeletalMeshComponent::CreateBodySetup"
         || cname == "USkeletalMeshComponent::GetBodySetup"
         || cname == "USkeletalMeshComponent::WakeAllRigidBodies"
+        || cname == "USkeletalMeshComponent::SetAllBodiesSleepThreshold"
         || cname == "USkeletalMeshComponent::SetAnimInstanceClass"
         || cname == "USkeletalMeshComponent::ClearAnimScriptInstance"
         || cname == "UPrimitiveComponent::GetCollisionEnabled"
+        || cname == "UPrimitiveComponent::CreatePhysicsState"
+        || cname == "UPrimitiveComponent::OnRegister"
         || cname == "USceneComponent::AttachTo"
         || cname == "USceneComponent::DetachFromParent"
+        || cname == "USceneComponent::SetHiddenInGame"
+        || cname == "USceneComponent::MoveComponentImpl"
         || cname == "USceneComponent::SetWorldLocation"
         || cname == "USceneComponent::SetWorldRotation"
         || cname == "USceneComponent::SetWorldScale3D"
@@ -2551,11 +2564,20 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "AActor::RegisterActorTickFunctions"
         || cname == "AActor::Stasis"
         || cname == "AActor::Unstasis"
-        || cname == "AActor::PreReplication"
-        || cname == "FAIMessage::Send"
+        || cname == "AActor::PreReplication" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "FAIMessage::Send"
         || cname == "AShooterGameMode::LoadPlayerData"
         || cname == "APlayerController::GetPlayerViewPoint"
         || cname == "APlayerController::DestroySpectatorPawn"
+        || cname == "ULocalPlayer::GetViewPoint"
         || cname == "APawn::GetActorEyesViewPoint"
         || cname == "APrimalStructureItemContainer::DrawHUD"
         || cname == "UUI_Hub::GetOrCreateSubMenu"
@@ -2566,7 +2588,11 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FCanvasTextItem::Draw"
         || cname == "FCanvasTileItem::Draw"
         || cname == "FLocalVertexFactory::InitRHI"
+        || cname == "FName::StaticInit"
+        || cname == "TCString<wchar_t>::Stristr"
+        || cname == "FDelegateBase<FWeakObjectPtr>::GetUObject"
         || cname == "UVictoryCore::GetTwoLetterISOLanguageName"
+        || cname == "UVictoryCore::GetLocaleSpecificSoundWaveAnimTexturePairArrays"
         || cname == "UObject::SaveConfig"
         || cname.starts_with("FText::AsNumber")
         || cname == "FText::ToString"
@@ -2689,6 +2715,14 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let _ = try { r.store_mem(mut pl, rcx, z64, mut s)? } catch { _ => {} }
         s.set_reg(mut r.arena, REG_RAX, rcx)
         return true
+    }
+    if cname == "FWeakObjectPtr::IsValid" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        if r.arena.is_const_any(rcx) && (r.arena.const_val(rcx) < 0x10000u64 || r.arena.const_val(rcx) >= 0xffffffffffff0000u64) {
+            let z = r.arena.const_u64(0u64, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, z)
+            return true
+        }
     }
     if cname == "UShooterGameViewportClient::GetUISceneFromClass" {
         let uisym = r.arena.intern_sym("ui_scene")
