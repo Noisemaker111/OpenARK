@@ -210,3 +210,35 @@ pub fn load_biome_climate(seekfree_root: str) -> BiomeClimate needs { std.sys.Fs
         zones: bc_read_zones(std.path.join(maps, "persistentgameplaysublevel_biomes.umap")),
     }
 }
+
+/// Converts UE4 world centimeters on TheIsland to ARK GPS `(latitude, longitude)` degrees.
+/// TheIsland spans 800,000 cm centered at `(0, 0)` -> `(50.0, 50.0)`.
+@budget(max_heap_allocs: 0)
+pub fn compute_island_gps_lat_lon(ue_x: f32, ue_y: f32) -> (f32, f32) {
+    let lat = 50.0f32 + ue_y / 8000.0f32
+    let lon = 50.0f32 + ue_x / 8000.0f32
+    (lat, lon)
+}
+
+/// Formats a compact HUD temperature & exposure status badge (`FREEZING`, `COLD`, `HEATWAVE`, `HOT`, `SWIM`, or neutral).
+pub fn format_climate_status_badge(temp_c: f32, in_water: bool) -> str {
+    let t_i = std.f32.round(temp_c).to_i32()
+    let tag = if temp_c <= 0.0f32 { " [FREEZING]" }
+        else if temp_c <= 10.0f32 { " [COLD]" }
+        else if temp_c >= 40.0f32 { " [HEATWAVE]" }
+        else if temp_c >= 32.0f32 { " [HOT]" }
+        else { "" }
+    let wet = if in_water { " [WET]" } else { "" }
+    "${t_i}C$tag$wet"
+}
+
+test "compute_island_gps_lat_lon and format_climate_status_badge match TheIsland GPS and exposure bands" {
+    let (lat0, lon0) = compute_island_gps_lat_lon(0.0f32, 0.0f32)
+    assert std.f32.abs(lat0 - 50.0f32) < 1.0e-4f32 && std.f32.abs(lon0 - 50.0f32) < 1.0e-4f32
+    let (lat1, lon1) = compute_island_gps_lat_lon(-80000.0f32, 160000.0f32)
+    assert std.f32.abs(lat1 - 70.0f32) < 1.0e-4f32 && std.f32.abs(lon1 - 40.0f32) < 1.0e-4f32
+    assert format_climate_status_badge(-4.0f32, false) == "-4C [FREEZING]"
+    assert format_climate_status_badge(6.0f32, true) == "6C [COLD] [WET]"
+    assert format_climate_status_badge(22.0f32, false) == "22C"
+    assert format_climate_status_badge(45.0f32, false) == "45C [HEATWAVE]"
+}
