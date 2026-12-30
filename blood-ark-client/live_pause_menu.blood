@@ -239,7 +239,7 @@ pub fn handle_pause_and_craft_progress(
                 std.f32.round((sim_t - ls.rpc_events.last_ack_timestamp) * 1000.0f32).to_i32()
             } else { 1i32 }
             let sf = std.f32.round(blood_ark_functions.AShooterGameState { server_framerate: ls.rpc_events.server_fps }.get_server_framerate()).to_i32()
-            (ls.actors.len().to_i32(), ls.structures.len().to_i32(), p_ms, sf)
+            (world_net_relevant_actor_count(ls.actors.len().to_i32(), 0i32), ls.structures.len().to_i32(), p_ms, sf)
         } else {
             (0i32, 0i32, 0i32, 0i32)
         }

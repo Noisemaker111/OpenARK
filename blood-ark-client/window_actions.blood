@@ -187,6 +187,7 @@ fn handle_hotbar_and_fire(
             let wstate = WeaponLiveState.new(proj_fam > 0u8, true, if proj_fam > 0u8 { 1i32 } else { 0i32 })
             wstate.raw.current_state = if lmb_down { 1u32 } else { 0u32 }
             let _ = wstate.current_state()
+            let _ = wstate.consume_durability_per_shot()
             let input_blocked = inv_ui_on || ui_busy || hotbar_clicked
             if lmb_down && !prev_lmb_down && !input_blocked && build.kind != 0u16 {
                 match std.mem.replace(mut live_sess_opt, .None) {

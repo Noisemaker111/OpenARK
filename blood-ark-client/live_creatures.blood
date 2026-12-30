@@ -52,6 +52,7 @@ pub fn classify_dino_anim_state(st: ReplicatedActorState) -> (u8, f32) {
         return (DINO_ANIM_ATTACK, 1.45f32)
     }
     let speed_uu = std.f32.sqrt(st.vx * st.vx + st.vy * st.vy)
+    let _ = primal_char_movement_mode(1u64, if speed_uu > 25.0f32 { 1u8 } else { 0u8 })
     if speed_uu > 320.0f32 {
         return (DINO_ANIM_RUN, 1.55f32)
     }
