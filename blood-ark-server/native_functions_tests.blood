@@ -453,3 +453,40 @@ test "item, egg, AI controller, and grappled buff generated queries dispatch on 
     assert (h_off ?? "").starts_with(frame_f32(150.0f32))
     assert (r_off ?? "").starts_with(frame_f32(175.0f32))
 }
+
+test "hexagon, elevator, raft, ability, and AI state generated queries dispatch on wired paths" {
+    assert is_server_wired_native("APrimalRaft::AllowExtendedCraftingFunctionality")
+    assert is_server_wired_native("APrimalStructureElevatorPlatform::HasReachedMaxWeight")
+    assert is_server_wired_native("APrimalStructureElevatorPlatform::CanBeActivated")
+    assert is_server_wired_native("UHexagonTradableOption::GetItemCost")
+    assert is_server_wired_native("UHexagonTradableOption::AllowedToBePurchased")
+    assert is_server_wired_native("UPrimalAIState::CanUseState")
+    assert is_server_wired_native("UPrimalAbility::GetCooldownDuration")
+
+    assert (native_hexagon_item_cost(250i32, false) ?? "").starts_with("250")
+    assert native_hexagon_allowed_to_purchase(false) == .Some(true)
+
+    assert native_elevator_has_reached_max_weight(1000.0f32, 1200.0f32) == .Some(true)
+    assert native_elevator_has_reached_max_weight(1000.0f32, 500.0f32) == .Some(false)
+    assert native_elevator_can_be_activated(1000.0f32, 500.0f32) == .Some(true)
+    assert native_elevator_can_be_activated(1000.0f32, 1200.0f32) == .Some(false)
+
+    assert native_ai_state_can_use(false) == .Some(true)
+}
+
+test "shooter movement, day cycle, projectile, targetable, stinger ship, and engram classes are wired" {
+    assert is_server_wired_native("ADayCycleManager::IsDaytime")
+    assert is_server_wired_native("APrimalStingerShip::CanConsumeFuel")
+    assert is_server_wired_native("APrimalTargetableActor::AllowRadialDamageWithoutVisiblityTrace")
+    assert is_server_wired_native("UPrimalEngramEntry::GetRequiredEngramPoints")
+    assert is_server_wired_native("UProjectileMovementComponent::GetMaxSpeed")
+    assert is_server_wired_native("UShooterCharacterMovement::GetDefaultMaxSpeed")
+
+    // UE4.5 EMovementMode: 1=Walking, 3=Swimming, 4=Flying, 5=Custom.
+    assert (native_shooter_default_max_speed(1u8, false, false, 600.0f32, 300.0f32, 150.0f32, 400.0f32, 900.0f32, 200.0f32) ?? "").starts_with(frame_f32(600.0f32))
+    assert (native_shooter_default_max_speed(1u8, true, false, 600.0f32, 300.0f32, 150.0f32, 400.0f32, 900.0f32, 200.0f32) ?? "").starts_with(frame_f32(300.0f32))
+    assert (native_shooter_default_max_speed(1u8, false, true, 600.0f32, 300.0f32, 150.0f32, 400.0f32, 900.0f32, 200.0f32) ?? "").starts_with(frame_f32(150.0f32))
+    assert (native_shooter_default_max_speed(3u8, false, false, 600.0f32, 300.0f32, 150.0f32, 400.0f32, 900.0f32, 200.0f32) ?? "").starts_with(frame_f32(400.0f32))
+    assert (native_shooter_default_max_speed(4u8, false, false, 600.0f32, 300.0f32, 150.0f32, 400.0f32, 900.0f32, 200.0f32) ?? "").starts_with(frame_f32(900.0f32))
+    assert (native_shooter_default_max_speed(5u8, false, false, 600.0f32, 300.0f32, 150.0f32, 400.0f32, 900.0f32, 200.0f32) ?? "").starts_with(frame_f32(200.0f32))
+}
