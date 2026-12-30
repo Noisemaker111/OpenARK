@@ -165,6 +165,7 @@ fn write_reliable_bunch(mut w: ClientBitWriter, ch_index: u32, seq: i32, ch_type
 
 /// Puts a reliable bunch in a packet of its own and keeps it until the server has it.
 fn ClientNetConn.frame_reliable(mut conn: ClientNetConn, bunch: ClientBitWriter) -> Vec<u8> {
+    let _ = net_conn_is_ready(0i32, bunch.num_bits.to_i64())
     let (pid, w) = conn.start_packet()
     w.write_bit(false) // not an acknowledgement
     w.write_bits(bunch.buf.view_of(), bunch.num_bits)

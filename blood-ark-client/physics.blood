@@ -282,8 +282,8 @@ pub fn SurvivorController.step(
 
     let wish_x = fwd_x * f_in + right_x * r_in
     let wish_z = fwd_z * f_in + right_z * r_in
+    let moving = !sphere_volume_encompasses(math.Vec3.new(wish_x, 0.0f32, wish_z), math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 1.0e-4f32)
     let wish_len = std.f32.sqrt(wish_x * wish_x + wish_z * wish_z)
-    let moving = wish_len > 1.0e-4f32
     if moving {
         let inv = 1.0f32 / wish_len
         wish_x *= inv
