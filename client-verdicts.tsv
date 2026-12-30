@@ -84,7 +84,7 @@
 /Game/Aberration/CoreBlueprints/Items/Armor/PrimalItemArmor_ZiplineMotor	BPGetSkinnedCustomInventoryWidgetText	exact	9	9	3		
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	AnimNotify_FinishParticle	exact	14	14	4		
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	BPTimerNonDedicated	exact	198	198	20		
-/Game/Aberration/CoreBlueprints/LanternPet_Character_BP	BlueprintDrawFloatingHUD	differs	75	75	6	Conv_ColorToLinearColor	BlueprintDrawFloatingHUD:704: at R ours is Value.Float { 0: 0.17343903 }; ARK (LinearColor R=f3e319a01,G=f3f57e714,B=f3f426175,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.17343903 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.8433697 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.7592996 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Aberration/CoreBlueprints/LanternPet_Character_BP	BlueprintDrawFloatingHUD	exact	75	75	10		
 /Game/Aberration/Dinos/Basilisk/Basilisk_Character_BP	AnimNotify_Death	exact	11	11	3		
 /Game/Aberration/Dinos/Basilisk/Basilisk_Character_BP	AnimNotify_EndBury	exact	20	20	5		
 /Game/Aberration/Dinos/Basilisk/Basilisk_Character_BP	AnimNotify_StartBury	exact	21	21	6		
@@ -701,7 +701,7 @@
 /Game/Fjordur/Dinos/HatiSkoll/BossSpawnEmitterFJ_FenrirMiniBoss	SetupSpawnMesh	unasked	0	14	0	AddComponent: read of asset SkeletalMesh'/Game/Fjordur/Dinos/Fenrir/Fenrir_Spines.Fenrir_Spines'.0x228, which nothing filled, by USkeletalMeshComponent::CalcNewComponentToWorld+0x21	
 /Game/Fjordur/Dinos/HatiSkoll/Buff_FenrirBossSpectralDam	LocalParticleFadeout__FinishedFunc	exact	16	16	5		
 /Game/Fjordur/Dinos/HatiSkoll/Buff_FenrirBossSpectralDam	LocalParticleFadeout__UpdateFunc	exact	13	13	4		
-/Game/Fjordur/Dinos/Steinbjorn/BossSpawnEmitterFJ_Steinbjorn	SetupSMAttachments	exact	56	56	5		
+/Game/Fjordur/Dinos/Steinbjorn/BossSpawnEmitterFJ_Steinbjorn	SetupSMAttachments	partly	55	56	4	Array_Add: still going when its time was up	
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	InpActEvt_Prone_K2Node_InputActionEvent_905	exact	11	11	1		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	Timeline_ShrinkAttachedMeshComps__FinishedFunc	exact	9	9	1		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	Timeline_ShrinkAttachedMeshComps__UpdateFunc	exact	55	55	8		
@@ -990,7 +990,7 @@
 /Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP	BPOverrideCameraViewTarget	exact	105	105	9		
 /Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP	BPShouldLimitForwardDirection	exact	5	5	1		
 /Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP	BPShouldLimitRightDirection	exact	5	5	1		
-/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP	BPTimerNonDedicated	differs	61	61	7	QInterpTo	Tick_Crashing:767: at Yaw ours is Value.Float { 0: 87.75 }; ARK (Rotator Pitch=f00000000,Yaw=f42af7ffe,Roll=f80000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 87.75, roll: -0.0 } }
+/Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP	BPTimerNonDedicated	exact	61	61	8		
 /Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP	BP_InterceptMoveRight	exact	13	13	4		
 /Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP	BlueprintDrawFloatingHUD	exact	77	77	6		
 /Game/Genesis/Dinos/TEKHoverSkiff/TekHoverSkiff_Character_BP	InpAxisEvt_MoveUp_K2Node_InputAxisEvent_180	exact	27	27	5		
@@ -1096,8 +1096,8 @@
 /Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall	OnThrottledClientTick	exact	3	3	4		
 /Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall	Timeline_0__FinishedFunc	exact	21	21	6		
 /Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall	Timeline_0__UpdateFunc	exact	23	23	6		
-/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall	client spawn 3point lines	differs	49	49	5	PointOnCircle	ExecuteUbergraph_MissionType_Sport_BasketBall:12351: at X ours is Value.Float { 0: 450.78152 }; ARK (Vector2D X=f43e16408,Y=fc456b91c), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 450.78152 } }, StructFieldEntry { name: Y, val: Value.Float { 0: -858.89233 } }] }
-/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall	client spawn circle at court center	differs	42	42	5	PointsOnACircle	ExecuteUbergraph_MissionType_Sport_BasketBall:13240: [2] at Y ours is Value.Float { 0: 411.49197 }; ARK [(Vector X=f43fa0000,Y=f00000000,Z=f00000000),(Vector X=f43dd5d30,Y=f43685c92,Z=f00000000),(Vector X=f438e0424,Y=f43cdbef8,Z=f00000000),(Vector X=f427112b9,Y=f43f82d5e,Z=f00000000),(Vector X=fc3314d6f,Y=f43e9c10a,Z=f00000000),(Vector X=fc3bb20b1,Y=f43a5c7da,Z=f00000000),(Vector X=fc3f2bc48,Y=f42ef50c1,Z=f00000000),(Vector X=fc3f2bc46,Y=fc2ef50dc,Z=f00000000),(Vector X=fc3bb20af,Y=fc3a5c7dc,Z=f00000000),(Vector X=fc3314d71,Y=fc3e9c10a,Z=f00000000),(Vector X=f427112d0,Y=fc3f82d5e,Z=f00000000),(Vector X=f438e0422,Y=fc3cdbefa,Z=f00000000),(Vector X=f43dd5d33,Y=fc3685c84,Z=f00000000)], ours Value.Array { 0: [Value.Vector { 0: Vec3 { x: 500.0, y: 0.0, z: 0.0 } }, Value.Vector { 0: Vec3 { x: 442.72803, y: 232.3616, z: 0.0 } }, Value.Vector { 0: Vec3 { x: 284.03235, y: 411.49197, z: 0.0 } }, Value.Vector { 0: Vec3 { x: 60.268284, y: 496.35443, z: 0.0 } }, Value.Vector { 0: Vec3 { x: -177.30246, y: 467.50812, z: 0.0 } }, Value.Vector { 0: Vec3 { x: -374.25537, y: 331.56134, z: 0.0 } }, Value.Vector { 0: Vec3 { x: -485.47095, y: 119.657715, z: 0.0 } }, Value.Vector { 0: Vec3 { x: -485.4709, y: -119.65793, z: 0.0 } }, Value.Vector { 0: Vec3 { x: -374.25537, y: -331.5614, z: 0.0 } }, Value.Vector { 0: Vec3 { x: -177.3025, y: -467.50812, z: 0.0 } }, Value.Vector { 0: Vec3 { x: 60.26837, y: -496.35443, z: 0.0 } }, Value.Vector { 0: Vec3 { x: 284.0323, y: -411.492, z: 0.0 } }, Value.Vector { 0: Vec3 { x: 442.7281, y: -232.36137, z: 0.0 } }] }
+/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall	client spawn 3point lines	exact	49	49	5		
+/Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall	client spawn circle at court center	differs	42	42	5	PointsOnACircle	ExecuteUbergraph_MissionType_Sport_BasketBall:13240: [7] at Y ours is Value.Float { 0: -119.65792 }; ARK [(Vector X=f43fa0000,Y=f00000000,Z=f00000000),(Vector X=f43dd5d30,Y=f43685c92,Z=f00000000),(Vector X=f438e0424,Y=f43cdbef8,Z=f00000000),(Vector X=f427112b9,Y=f43f82d5e,Z=f00000000),(Vector X=fc3314d6f,Y=f43e9c10a,Z=f00000000),(Vector X=fc3bb20b1,Y=f43a5c7da,Z=f00000000),(Vector X=fc3f2bc48,Y=f42ef50c1,Z=f00000000),(Vector X=fc3f2bc46,Y=fc2ef50dc,Z=f00000000),(Vector X=fc3bb20af,Y=fc3a5c7dc,Z=f00000000),(Vector X=fc3314d71,Y=fc3e9c10a,Z=f00000000),(Vector X=f427112d0,Y=fc3f82d5e,Z=f00000000),(Vector X=f438e0422,Y=fc3cdbefa,Z=f00000000),(Vector X=f43dd5d33,Y=fc3685c84,Z=f00000000)], ours Value.Array { 0: [Value.Vector { 0: Vec3 { x: 500.0, y: 0.0, z: 0.0 } }, Value.Vector { 0: Vec3 { x: 442.72803, y: 232.3616, z: 0.0 } }, Value.Vector { 0: Vec3 { x: 284.03235, y: 411.49194, z: 0.0 } }, Value.Vector { 0: Vec3 { x: 60.268284, y: 496.35443, z: 0.0 } }, Value.Vector { 0: Vec3 { x: -177.30247, y: 467.50812, z: 0.0 } }, Value.Vector { 0: Vec3 { x: -374.2554, y: 331.56134, z: 0.0 } }, Value.Vector { 0: Vec3 { x: -485.47095, y: 119.65772, z: 0.0 } }, Value.Vector { 0: Vec3 { x: -485.4709, y: -119.65792, z: 0.0 } }, Value.Vector { 0: Vec3 { x: -374.25534, y: -331.5614, z: 0.0 } }, Value.Vector { 0: Vec3 { x: -177.3025, y: -467.50812, z: 0.0 } }, Value.Vector { 0: Vec3 { x: 60.26837, y: -496.35443, z: 0.0 } }, Value.Vector { 0: Vec3 { x: 284.0323, y: -411.492, z: 0.0 } }, Value.Vector { 0: Vec3 { x: 442.72812, y: -232.36139, z: 0.0 } }] }
 /Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall	create spline across midpoint of court	exact	24	24	5		
 /Game/Genesis/Missions/Sports/DodoBall/MissionType_Sport_BasketBall	fix UI for player	exact	14	14	5		
 /Game/Genesis/Missions/TestMission/Buff_DebugMissionWeapon	BuffTickClient	partly	53	75	8	FormatTextureAsRichText: read of asset Texture2D'/Game/PrimalEarth/UI/Textures/T_UI_Infinity.T_UI_Infinity'.0x20, which nothing filled, by UObjectBaseUtility::GetPathName+0x2c	
@@ -1108,7 +1108,7 @@
 /Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_Player	DoSpawnPortalFX	exact	24	24	4		
 /Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_TeleportPlayer	BuffTickClient	exact	11	11	6		
 /Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_TeleportPlayer	Force_OwningClientDoneTeleporting	exact	18	18	5		
-/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_TeleportPlayer	OwningClient_StartTeleporting	missing	51	52	5	engine function SetViewTargetWithBlend	ours stopped after ExecuteUbergraph_Buff_VRBattle_TeleportPlayer:3960
+/Game/Genesis/Missions/VRBattle/Buffs/Buff_VRBattle_TeleportPlayer	OwningClient_StartTeleporting	partly	51	52	5	its own bIsPlaying is never true	
 /Game/Genesis/Missions/VRBattle/MissionType_TeleportToVR	OnThrottledClientTick	exact	3	3	4		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	BPGetMissionTimerText	exact	21	21	5		
 /Game/Genesis/Missions/VRBattle/VRBattle_MatineeActor	Intro_Timeline__FinishedFunc	exact	11	11	1		
@@ -1407,7 +1407,7 @@
 /Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP	BPOverrideCameraViewTarget	exact	61	61	5		
 /Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP	BPShouldLimitForwardDirection	exact	5	5	1		
 /Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP	BPShouldLimitRightDirection	exact	5	5	1		
-/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP	BPTimerNonDedicated	differs	218	218	12	QInterpTo	Tick_Crashing:767: at Yaw ours is Value.Float { 0: 87.75 }; ARK (Rotator Pitch=f00000000,Yaw=f42af7ffe,Roll=f80000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 87.75, roll: -0.0 } }
+/Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP	BPTimerNonDedicated	exact	218	218	13		
 /Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP	BP_InterceptMoveRight	exact	36	36	7		
 /Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP	BlueprintDrawFloatingHUD	exact	113	113	8		
 /Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP	MultiTrickActivationText	exact	22	22	4		
@@ -1516,7 +1516,7 @@
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	BPOverrideHurtAnim	exact	30	30	8		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	BPTimerNonDedicated	exact	90	90	10		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	BP_InterceptMoveRight	exact	9	9	4		
-/Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	BlueprintDrawFloatingHUD	differs	143	143	10	Conv_ColorToLinearColor	BlueprintDrawFloatingHUD:4267: at R ours is Value.Float { 0: 0.17343903 }; ARK (LinearColor R=f3e319a01,G=f3f57e714,B=f3f426175,A=f3f800000), ours Value.Struct { type_name: LinearColor, fields: [StructFieldEntry { name: R, val: Value.Float { 0: 0.17343903 } }, StructFieldEntry { name: G, val: Value.Float { 0: 0.8433697 } }, StructFieldEntry { name: B, val: Value.Float { 0: 0.7592996 } }, StructFieldEntry { name: A, val: Value.Float { 0: 1.0 } }] }
+/Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	BlueprintDrawFloatingHUD	exact	143	143	14		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Timeline_0__FinishedFunc	exact	9	9	1		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Timeline_0__UpdateFunc	exact	23	23	4		
 /Game/Genesis2/Dinos/TekWyvern/Buff_TekWyvernTameRiding	BPDrawBuffStatusHUD	exact	66	66	5		
@@ -1559,7 +1559,7 @@
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/RockwellNode_Character_BP_Boss	Timeline_AOEBuildUp__FinishedFunc	exact	18	18	5		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/RockwellNode_Character_BP_Boss	Timeline_AOEBuildUp__UpdateFunc	exact	22	22	6		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	BPGetMissionTimerText	exact	13	13	3		
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	Client_PlayRockwellFaceAnim	exact	16	16	5		
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	Client_PlayRockwellFaceAnim	exact	16	16	4		
 /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/LionfishLion_Character_BP_STA	BPDinoTooltipCustomTamingProgressBar	exact	8	8	4		
 /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Shapeshifter_Large_Character_BP_STA	AnimNotify_ChargingMeleeStart	exact	9	9	1		
 /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/TekStrider_Character_BP_STA	BPDinoTooltipCustomTamingProgressBar	exact	8	8	4		
@@ -2478,19 +2478,19 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Donate Button_K2Node_ComponentBoundEvent_609_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Done Admin Settings Button_K2Node_ComponentBoundEvent_1501_OnButtonClickedEvent__DelegateSignature	exact	22	22	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Done Button_K2Node_ComponentBoundEvent_130_OnButtonClickedEvent__DelegateSignature	exact	11	11	1		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Aggression Outline Check_K2Node_ComponentBoundEvent_687_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Aggression Outline Check_K2Node_ComponentBoundEvent_687_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Buff List Check_K2Node_ComponentBoundEvent_6496_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crate Targeting Check_K2Node_ComponentBoundEvent_7037_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crosshair Check_K2Node_ComponentBoundEvent_55_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crosshair Check_K2Node_ComponentBoundEvent_55_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Custom Info Check_K2Node_ComponentBoundEvent_61_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Egg Check_K2Node_ComponentBoundEvent_1323_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Food List Check_K2Node_ComponentBoundEvent_547_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Egg Check_K2Node_ComponentBoundEvent_1323_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Food List Check_K2Node_ComponentBoundEvent_547_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable GPS Check_K2Node_ComponentBoundEvent_44_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Item List Check_K2Node_ComponentBoundEvent_4549_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Loot Check_K2Node_ComponentBoundEvent_2111_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Loot Check_K2Node_ComponentBoundEvent_2111_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Player Targeting Check_K2Node_ComponentBoundEvent_7010_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Structure Check_K2Node_ComponentBoundEvent_4598_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Zoom Check_K2Node_ComponentBoundEvent_28_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Zoom Check_K2Node_ComponentBoundEvent_28_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Force Zoom Dropdown_K2Node_ComponentBoundEvent_1514_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Alpha_K2Node_ComponentBoundEvent_1488_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Blue_K2Node_ComponentBoundEvent_1450_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
@@ -2501,7 +2501,7 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Keybind Drop Down_K2Node_ComponentBoundEvent_1008_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Outline Thickness Slider_K2Node_ComponentBoundEvent_2236_OnFloatValueChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Patreon Button_K2Node_ComponentBoundEvent_775_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Show Info On Tames Check_K2Node_ComponentBoundEvent_242_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Show Info On Tames Check_K2Node_ComponentBoundEvent_242_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Steam Icon_K2Node_ComponentBoundEvent_890_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Construct	exact	20	20	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Get Buffs	exact	38	38	6		
@@ -6257,7 +6257,7 @@
 /Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP	AnimNotify_AttackTurnFinished	exact	11	11	4		
 /Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP	AnimNotify_Lunge	exact	30	30	6		
 /Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP	AnimNotify_Roll	exact	47	47	5		
-/Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP	AnimNotify_TurnForAttack	differs	26	26	5	RLerp	ExecuteUbergraph_Sarco_Character_BP:757: at Yaw ours is Value.Float { 0: 80.999985 }; ARK (Rotator Pitch=f00000000,Yaw=f42a1fffd,Roll=f80000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 80.999985, roll: -0.0 } }
+/Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP	AnimNotify_TurnForAttack	exact	26	26	5		
 /Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP	BPGetCrosshairAlpha	exact	11	11	1		
 /Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP	InpActEvt_Crouch_K2Node_InputActionEvent_100	exact	13	13	3		
 /Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP	InpActEvt_Crouch_K2Node_InputActionEvent_101	exact	25	25	5		
