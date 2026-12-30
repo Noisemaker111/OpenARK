@@ -136,6 +136,9 @@ pub struct ExprArena {
     cat_cache: Map<Vec<u32>, u32>
     linear_cache: Map<u32, LinearForm>
     no_cache: Map<u32, u32>
+    ext_cache: Map<u64, u32>
+    same_cache: Map<u64, u32>
+    both_cache: Map<u64, u32>
     pub syms: Vec<str>
     sym_map: Map<str, u32>
     pub sym_stack: u32
@@ -235,6 +238,9 @@ pub fn ExprArena.new() -> ExprArena {
         cat_cache: Map.new<Vec<u32>, u32>()
         linear_cache: Map.new<u32, LinearForm>()
         no_cache: Map.new<u32, u32>()
+        ext_cache: Map.new<u64, u32>()
+        same_cache: Map.new<u64, u32>()
+        both_cache: Map.new<u64, u32>()
         syms: Vec.with_capacity<str>(64u64)
         sym_map: Map.new<str, u32>()
         sym_stack: 0u32
@@ -661,6 +667,16 @@ pub fn ExprArena.ext(mut ea: ExprArena, n: u32, lo: u32, w: u32) -> u32 {
     if lo == 0u32 && w == nw {
         return n
     }
+    let key = (n.to_u64() << 32u64) | ((lo & 0xffffu32).to_u64() << 16u64) | (w & 0xffffu32).to_u64()
+    if ea.ext_cache.lookup(key) is .Some(cached) {
+        return cached
+    }
+    let res = ea.ext_inner(n, lo, w)
+    ea.ext_cache.insert(key, res)
+    res
+}
+
+fn ExprArena.ext_inner(mut ea: ExprArena, n: u32, lo: u32, w: u32) -> u32 {
     let op = ea.nodes[n.to_u64()].op.clone()
     match op {
         .Const { lo: clo, hi: chi } => {
@@ -1079,15 +1095,25 @@ pub fn ExprArena.both(mut ea: ExprArena, a: u32, b: u32) -> u32 {
     if ea.is_const_val(a, 0u64) || ea.is_const_val(b, 0u64) {
         return NODE_ZERO
     }
-    if !ea.has_hole(a) {
-        let nb = ea.no(b)
-        if a == nb { return NODE_ZERO }
-    }
     if ea.is_const_val(a, 1u64) || a == b {
         return b
     }
     if ea.is_const_val(b, 1u64) {
         return a
+    }
+    let key = (a.to_u64() << 32u64) | b.to_u64()
+    if ea.both_cache.lookup(key) is .Some(cached) {
+        return cached
+    }
+    let res = ea.both_inner(a, b)
+    ea.both_cache.insert(key, res)
+    res
+}
+
+fn ExprArena.both_inner(mut ea: ExprArena, a: u32, b: u32) -> u32 {
+    if !ea.has_hole(a) {
+        let nb = ea.no(b)
+        if a == nb { return NODE_ZERO }
     }
     if ea.nodes[a.to_u64()].op.clone() is .Ite { cond: ac, t: at, f: af } {
         if ea.nodes[b.to_u64()].op.clone() is .Ite { cond: bc, t: bt, f: bf } {
@@ -2053,9 +2079,19 @@ fn ExprArena.is_heap_sym(ea: ExprArena, sym: u32) -> bool {
 }
 
 pub fn ExprArena.same(mut ea: ExprArena, a_in: u32, b_in: u32) -> u32 {
+    if a_in == b_in && !ea.has_hole(a_in) { return NODE_ONE }
+    let key = (a_in.to_u64() << 32u64) | b_in.to_u64()
+    if ea.same_cache.lookup(key) is .Some(cached) {
+        return cached
+    }
+    let res = ea.same_inner(a_in, b_in)
+    ea.same_cache.insert(key, res)
+    res
+}
+
+fn ExprArena.same_inner(mut ea: ExprArena, a_in: u32, b_in: u32) -> u32 {
     let a = a_in
     let b = b_in
-    if a == b && !ea.has_hole(a) { return NODE_ONE }
     if ea.nodes[a.to_u64()].op.clone() is .Binary { op: BOP_PAIR, a: a0, b: a1 } {
         if ea.nodes[b.to_u64()].op.clone() is .Binary { op: BOP_PAIR, a: b0, b: b1 } {
             let s0 = ea.same(a0, b0)
