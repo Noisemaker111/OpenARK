@@ -353,4 +353,8 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     let (ls0, ls1, ls2, ls3) = light_scissor_rect(0i32, 0i32, 1920i32, 1080i32)
     assert(ls0 == 0i32 && ls1 == 0i32 && ls2 == 1920i32 && ls3 == 1080i32)
     assert(df_scene_has_pending_remove(42u64, 42u64) && !df_scene_has_pending_remove(42u64, 99u64))
+    let (vf0, vf1, vf2, vf3, vf4, vf5) = gpu_vertex_factory_types()
+    assert(vf0 > 0u64 && vf1 > 0u64 && vf2 > 0u64 && vf3 > 0u64 && vf4 > 0u64 && vf5 > 0u64)
+    let (bs_sm, _, dt_sm) = mesh_component_body_and_data_type(55u64)
+    assert(bs_sm == 55u64 && dt_sm > 0u64)
 }

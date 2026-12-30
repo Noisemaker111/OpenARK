@@ -518,6 +518,26 @@ pub fn fx_emitter_source_handles(inst_data: u64, offset: i32) -> (u64, u64, u64)
     (b.get_source(), r.get_source_data(), e.get_type_data_module_instance_data())
 }
 
+/// Computes active byte footprints for beam, mesh, ribbon, and sprite emitters via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FParticleSpriteEmitterInstance::GetAllocatedSize
+@budget(max_heap_allocs: 0)
+pub fn fx_emitter_allocated_sizes(active: i32, max_active: i32, stride: i32) -> (i32, i32, i32, i32, u64) {
+    let cur = 0i32
+    let mx = 0i32
+    let beam = blood_ark_functions.FParticleBeam2EmitterInstance { particle_data: 1u64, active_particles: active, max_active_particles: max_active, particle_stride: stride }
+    beam.get_allocated_size(mut cur, mut mx)
+    let beam_cur = cur
+    let mesh = blood_ark_functions.FParticleMeshEmitterInstance { particle_data: 1u64, particle_indices: 1u64, active_particles: active, max_active_particles: max_active, particle_stride: stride }
+    mesh.get_allocated_size(mut cur, mut mx)
+    let mesh_cur = cur
+    let rib = blood_ark_functions.FParticleRibbonEmitterInstance { particle_data: 1u64, particle_indices: 1u64, active_particles: active, max_active_particles: max_active, particle_stride: stride }
+    rib.get_allocated_size(mut cur, mut mx)
+    let rib_cur = cur
+    let spr = blood_ark_functions.FParticleSpriteEmitterInstance { particle_data: 1u64, particle_indices: 1u64, active_particles: active, max_active_particles: max_active, particle_stride: stride }
+    spr.get_allocated_size(mut cur, mut mx)
+    (beam_cur, mesh_cur, rib_cur, cur, blood_ark_functions.FParticleSpriteVertexFactory {}.get_type())
+}
+
 /// Computes the alpha-weighted mean RGB emissive color across all 80-byte FX vertices
 /// so untextured `SLOT_KIND_BEAM` particle batches emit their real particle color in `ge_encode_fx`.
 @budget(max_heap_allocs: 0)

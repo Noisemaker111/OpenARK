@@ -181,4 +181,6 @@ test "fx_mean_emissive_rgb and lifted particle vertex strides match UE4" {
     assert ts1 == 11u64 && ts2 == 22u64 && twm == 1u32 && std.f32.abs(tw - 3.5f32) < 1.0e-4f32
     let (bs, rs, td) = fx_emitter_source_handles(100u64, 16i32)
     assert bs > 0u64 && rs > 0u64 && td == 116u64
+    let (bc, mc, rc, sc, svf) = fx_emitter_allocated_sizes(2i32, 4i32, 80i32)
+    assert bc == 1184i32 && mc == 836i32 && rc == 1204i32 && sc == 772i32 && svf > 0u64
 }

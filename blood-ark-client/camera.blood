@@ -1920,6 +1920,31 @@ pub fn df_scene_has_pending_remove(queued_prim: u64, target_prim: u64) -> bool {
     blood_ark_functions.FDistanceFieldSceneData { pending_remove_operations_count: 1i32, pending_remove_operations: ops }.has_pending_remove_primitive(target_prim)
 }
 
+/// Queries UE4 vertex factory type descriptors via lifted `ShooterGame.exe` `GetType` methods.
+/// @derived ShooterGame.exe FInstancedStaticMeshVertexFactory::GetType
+@budget(max_heap_allocs: 0)
+pub fn gpu_vertex_factory_types() -> (u64, u64, u64, u64, u64, u64) {
+    (
+        blood_ark_functions.FInstancedStaticMeshVertexFactory {}.get_type(),
+        blood_ark_functions.FLandscapeVertexFactory {}.get_type(),
+        blood_ark_functions.FLandscapeXYOffsetVertexFactory {}.get_type(),
+        blood_ark_functions.FGPUSkinPassthroughVertexFactory {}.get_type(),
+        blood_ark_functions.FGroundClutterVertexFactory {}.get_type(),
+        blood_ark_functions.FParticleBeamTrailVertexFactory {}.get_type(),
+    )
+}
+
+/// Queries static/spline mesh body setups and instance data type via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UStaticMeshComponent::GetBodySetup
+@budget(max_heap_allocs: 0)
+pub fn mesh_component_body_and_data_type(body_setup: u64) -> (u64, u64, u64) {
+    let sm = blood_ark_functions.UStaticMesh { body_setup }
+    let smc = blood_ark_functions.UStaticMeshComponent { static_mesh: 1u64 }
+    let spc = blood_ark_functions.USplineMeshComponent { body_setup: 1u64 }
+    let bs = blood_ark_functions.UBodySetup {}
+    (smc.get_body_setup(sm), spc.get_body_setup(bs), smc.get_component_instance_data_type())
+}
+
 /// Packs 384-byte frame uniforms with default neutral environment FX (zero heap allocations).
 @budget(max_heap_allocs: 0)
 pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {
