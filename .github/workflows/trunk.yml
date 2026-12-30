@@ -382,14 +382,14 @@ jobs:
 
           scripts=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/scripts.yml/runs?branch=main&per_page=20" --jq '[.workflow_runs[] | select(.status != "completed") | .id][-1] // ""')
           if [ -z "$scripts" ]; then
-            if rested script-verdicts 2400 && moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv ark-client-list/scripts.tsv tools/script-answers.sh && started script-verdicts; then
+            if rested script-verdicts 300 && moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv ark-client-list/scripts.tsv tools/script-answers.sh && started script-verdicts; then
               gh workflow run scripts.yml --ref main
             fi
           fi
 
           sides=""
-          if rested whole-list 600 && moved whole-list blood-ark-server blood-ark-bpvm blood-ark-core ark-server-list stock-answers && started whole-list; then sides='"server"'; fi
-          if rested client-list 600 && moved client-list blood-ark-client blood-ark-core ark-client-list ark-server-list client-answers && started client-list; then sides=$sides${sides:+,}'"client"'; fi
+          if rested whole-list 300 && moved whole-list blood-ark-server blood-ark-bpvm blood-ark-core ark-server-list stock-answers && started whole-list; then sides='"server"'; fi
+          if rested client-list 300 && moved client-list blood-ark-client blood-ark-core ark-client-list ark-server-list client-answers && started client-list; then sides=$sides${sides:+,}'"client"'; fi
           if [ -n "$sides" ]; then
             gh workflow run server-list.yml --ref main -f sides="[$sides]"
           fi
