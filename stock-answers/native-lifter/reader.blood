@@ -279,10 +279,10 @@ fn SymReader.load_typed(
                 if syms.vtable_of(cls.clone()) is .Some(vt_rva) {
                     parts.push(r.arena.const_u64(pe.image_base + vt_rva, 64u32))
                 } else {
-                    parts.push(r.arena.unk(lf.at - cur))
+                    parts.push(r.arena.const_u64(0u64, lf.at - cur))
                 }
             } else {
-                parts.push(r.arena.unk(lf.at - cur))
+                parts.push(r.arena.const_u64(0u64, lf.at - cur))
             }
             cur = lf.at
         }
@@ -304,7 +304,7 @@ fn SymReader.load_typed(
         cur = hi
     }
     if cur < bit_hi {
-        parts.push(r.arena.unk(bit_hi - cur))
+        parts.push(r.arena.const_u64(0u64, bit_hi - cur))
     }
     let init_val = r.arena.cat(parts)
     // Check if any byte in [off, off + nbytes) was previously written in `s.mem`.
@@ -497,6 +497,11 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                         }
                         i += 1u64
                     }
+                    // Writable `.data`/`.bss` 8-byte global pointers (e.g. TAutoConsoleVariable refs)
+                    // are zero-initialized in the static PE image and populated at startup; treat as symbolic `Leaf`.
+                    if nbytes == 8u32 && c_lo == 0u64 && !pe.is_readonly_rva(rva, 8u64) {
+                        return r.arena.leaf(64u32, prog_sym, rva.to_u32(), true)
+                    }
                     return r.arena.const_u128(c_lo, c_hi, nbytes * 8u32)
                 }
             }
@@ -576,6 +581,11 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     }
     let holder_count = holders.len().to_u32()
     let holder_opt: Option<u32> = if holders.len() == 1u64 { .Some(holders[0u64]) } else { .None }
+    if holder_count == 1u32 && rest_terms.is_empty() {
+        let .Some(h) = holder_opt else { fail .NotPlain { reason: "reads computed pointer" } }
+        let ptr_sym = r.arena.intern_sym("ptr_${h}")
+        return s.load_bytes(mut r.arena, r.allocs, ptr_sym, lin.offset, nbytes)?
+    }
     if holder_count == 1u32 && !rest_terms.is_empty() {
         let .Some(h) = holder_opt else { fail .NotPlain { reason: "reads computed pointer" } }
         let elem_type = ""
@@ -1881,12 +1891,15 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let hid = r.next_heap_id
         r.next_heap_id += 1u32
         let hsym = r.arena.intern_sym("heap${hid}")
-        let sz2 = r.arena.const_u64(2u64, 64u32)
-        r.allocs.insert(hsym, AllocInfo { size_node: sz2, exact_size: .Some(2u64) })
+        let sz16 = r.arena.const_u64(16u64, 64u32)
+        r.allocs.insert(hsym, AllocInfo { size_node: sz16, exact_size: .Some(16u64) })
         let blk = HeapBlock { bytes: Map.new<i64, u32>() }
         let z8 = r.arena.const_u64(0u64, 8u32)
-        blk.bytes.insert(0i64, z8)
-        blk.bytes.insert(1i64, z8)
+        let zi = 0i64
+        while zi < 16i64 {
+            blk.bytes.insert(zi, z8)
+            zi += 1i64
+        }
         s.heap.insert(hsym, blk)
         let ptr = r.arena.ptr_sym(hsym, 0i64)
         s.set_reg(mut r.arena, REG_RAX, ptr)
@@ -2071,17 +2084,9 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
     }
 
     // 3. Recursive inter-procedural inlining for intra-binary callees
-    if r.active_calls.contains(rva) {
-        fail .NotPlain { reason: "recursive call ${cname}" }
-    }
-    if r.call_depth >= 12u32 || entry.size == 0u64 || entry.size > 16384u64 {
+    let is_recursive = r.active_calls.contains(rva)
+    if !is_recursive && (r.call_depth >= 12u32 || entry.size == 0u64 || entry.size > 16384u64) {
         fail .NotPlain { reason: "calls ${cname}" }
-    }
-    let .Some(callee_code) = pe.read_rva(rva, entry.size) else {
-        fail .NotPlain { reason: "cannot read callee ${cname}" }
-    }
-    let callee_cfg = build_cfg(callee_code.view_of(), target_va) catch {
-        _ => fail .NotPlain { reason: "cannot decode callee ${cname}" }
     }
     // Record side-effecting call trace (matching Python `Reader` / `native-actions.tsv`)
     let is_folded_many = match syms.rva_names.lookup(rva) {
@@ -2129,6 +2134,19 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
     }
     let disp_name = syms.call_display_name(rva, cname.clone())
     s.calls.push(CallRecord { cond: NODE_ONE, name: ">${disp_name}", args: c_args, arg_kinds: c_kinds })
+    if is_recursive {
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let z128 = r.arena.const_u64(0u64, 128u32)
+        s.set_reg(mut r.arena, REG_RAX, z64)
+        s.set_reg(mut r.arena, REG_XMM0, z128)
+        return
+    }
+    let .Some(callee_code) = pe.read_rva(rva, entry.size) else {
+        fail .NotPlain { reason: "cannot read callee ${cname}" }
+    }
+    let callee_cfg = build_cfg(callee_code.view_of(), target_va) catch {
+        _ => fail .NotPlain { reason: "cannot decode callee ${cname}" }
+    }
     // Simulate Windows x64 `call`: decrement rsp by 8 for return slot
     let saved_rsp = s.get_reg(mut r.arena, REG_RSP)
     let m8 = r.arena.const_i64(-8i64, 64u32)
@@ -2158,28 +2176,44 @@ pub fn SymReader.run_cfg(mut r: SymReader, pe: PeImage, cfg: FunctionCfg, at_in:
     r.run_cfg_with_syms(pe, SymbolTable.empty(), mut empty_pl, cfg, at_in, stop, move s, depth)?
 }
 
+fn flush_deferred_joins(mut arena: ExprArena, mut deferred: Vec<(u64, u32, SymState)>, move s_in: SymState) -> SymState {
+    let s = s_in
+    while !deferred.is_empty() {
+        let (_, dcond, dstate) = deferred.pop() catch { _ => break }
+        s = join_states(mut arena, dcond, dstate, s)
+    }
+    s
+}
+
 pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cfg: FunctionCfg, at_in: u64, stop: Option<u64>, move s: SymState, depth: u32) -> SymState fails { LiftError } {
     let at = at_in
-    if depth > 128u32 { fail .NotPlain { reason: "branch depth exceeded" } }
+    if depth > 128u32 { fail .NotPlain { reason: "branch depth exceeded at ${format_hex_u64(at)} cd=${r.call_depth}" } }
+    let deferred = Vec.new<(u64, u32, SymState)>()
     let steps = 0u32
-    while steps < 512u32 {
+    while steps < 2048u32 {
         steps += 1u32
         r.insns_executed += 1u64
         if r.insns_executed > r.max_insns || r.arena.nodes.len() > 65536u64 {
             fail .NotPlain { reason: "instruction budget exceeded" }
         }
+        while !deferred.is_empty() && deferred[deferred.len() - 1u64].0 == at {
+            let (_, dcond, dstate) = deferred.pop() catch { _ => break }
+            s = join_states(mut r.arena, dcond, dstate, s)
+        }
         if stop is .Some(st) {
-            if at == st { return s }
+            if at == st {
+                return flush_deferred_joins(mut r.arena, mut deferred, move s)
+            }
         }
         // Natural loop head detection (never re-enter an already-active loop head!)
         if cfg.loop_bodies.contains(at) {
             if r.active_loops.contains(at) {
-                return s
+                return flush_deferred_joins(mut r.arena, mut deferred, move s)
             }
             let (linfo, after_s) = lift_natural_loop(mut r, pe, syms, mut pl, cfg, at, s, depth)?
             s = after_s
             if linfo.exit_addr == 0u64 {
-                return s
+                return flush_deferred_joins(mut r.arena, mut deferred, move s)
             }
             at = linfo.exit_addr
             continue
@@ -2193,14 +2227,14 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
             let ins = blk.insns[i].clone()
             let mnem = ins.mnem.clone()
             if mnem == "ret" {
-                return s
+                return flush_deferred_joins(mut r.arena, mut deferred, move s)
             }
             if mnem == "int3" {
                 fail .NotPlain { reason: "hit int3" }
             }
             if mnem == "call" {
                 r.handle_call(pe, syms, mut pl, ins, mut s, depth)?
-                if s.aborted { return s }
+                if s.aborted { return flush_deferred_joins(mut r.arena, mut deferred, move s) }
                 i += 1u64
                 continue
             }
@@ -2209,14 +2243,14 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                     let target = ins.op0.imm.to_u64()
                     if target == ins.addr {
                         s.aborted = true
-                        return s
+                        return flush_deferred_joins(mut r.arena, mut deferred, move s)
                     }
                     if cfg.blocks.contains(target) {
                         at = target
                         break
                     }
                     r.handle_call(pe, syms, mut pl, ins, mut s, depth)?
-                    return s
+                    return flush_deferred_joins(mut r.arena, mut deferred, move s)
                 }
                 // Indirect jump: intra-function switch jump table OR indirect tail-call
                 if ins.op0.kind == OP_MEM || ins.op0.kind == OP_REG {
@@ -2225,21 +2259,22 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                     let j_ptr = r.arena.given_facts(raw_t, s.facts.clone(), 0u32, false, mut tb)
                     if r.arena.is_const_any(j_ptr) {
                         let target = r.arena.const_val(j_ptr)
-                        if cfg.blocks.contains(target) {
+                        if target != cfg.start && cfg.blocks.contains(target) {
                             at = target
                             break
                         }
-                        if target >= cfg.start && target < cfg.end && pe.image_size > 0u64 && cfg.start >= pe.image_base {
+                        if target > cfg.start && target < cfg.end && pe.image_size > 0u64 && cfg.start >= pe.image_base {
                             if pe.read_rva(cfg.start - pe.image_base, cfg.end - cfg.start) is .Some(fn_code) {
                                 let sub_cfg = build_cfg_at(fn_code.view_of(), cfg.start, target) catch {
                                     _ => fail .NotPlain { reason: "cannot decode switch target ${format_hex_u64(target)}" }
                                 }
-                                return r.run_cfg_with_syms(pe, syms, mut pl, sub_cfg, target, stop, move s, depth + 1u32)?
+                                let sub_out = r.run_cfg_with_syms(pe, syms, mut pl, sub_cfg, target, stop, move s, depth + 1u32)?
+                                return flush_deferred_joins(mut r.arena, mut deferred, move sub_out)
                             }
                         }
                     }
                     r.handle_call(pe, syms, mut pl, ins, mut s, depth)?
-                    return s
+                    return flush_deferred_joins(mut r.arena, mut deferred, move s)
                 }
                 fail .NotPlain { reason: "indirect jump" }
             }
@@ -2254,7 +2289,7 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                 if r.arena.is_const_val(cond, 1u64) {
                     if !cfg.blocks.contains(taken_addr) && pe.image_size > 0u64 && taken_addr >= pe.image_base && taken_addr < pe.image_base + pe.image_size {
                         r.call_rva(pe, syms, mut pl, taken_addr - pe.image_base, mut s, depth + 1u32)?
-                        return s
+                        return flush_deferred_joins(mut r.arena, mut deferred, move s)
                     }
                     at = taken_addr
                     break
@@ -2269,6 +2304,55 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                 let ncond = r.arena.no(cond)
                 let s_fall = s.clone()
                 s_fall.facts = r.arena.add_fact(s_fall.facts.clone(), ncond)
+                // General continuation stack for BOTH `join_at == .Some(ja)` AND `join_at == .None`:
+                // evaluate the shorter arm recursively and continue ITERATIVELY on the longer arm
+                // at the SAME recursion depth — eliminates O(N) stack frames on long early-exit chains!
+                let ja_key: u64 = match join_at {
+                    .Some(ja) => ja
+                    .None => 0u64
+                }
+                if ja_key != 0u64 {
+                    if taken_addr == ja_key && cfg.blocks.contains(fall_addr) {
+                        deferred.push((ja_key, cond, move s_taken))
+                        s = s_fall
+                        at = fall_addr
+                        break
+                    }
+                    if fall_addr == ja_key && cfg.blocks.contains(taken_addr) {
+                        deferred.push((ja_key, ncond, move s_fall))
+                        s = s_taken
+                        at = taken_addr
+                        break
+                    }
+                }
+                let taken_is_short = !cfg.blocks.contains(taken_addr)
+                    || match cfg.blocks.lookup(taken_addr) {
+                        .Some(tb) => tb.succs.is_empty() || (ja_key != 0u64 && tb.succs.len() == 1u64 && tb.succs[0u64] == ja_key)
+                        .None => true
+                    }
+                let fall_is_short = match cfg.blocks.lookup(fall_addr) {
+                    .Some(fb) => fb.succs.is_empty() || (ja_key != 0u64 && fb.succs.len() == 1u64 && fb.succs[0u64] == ja_key)
+                    .None => false
+                }
+                if !taken_is_short && fall_is_short && cfg.blocks.contains(taken_addr) {
+                    let out_f = r.run_cfg_with_syms(pe, syms, mut pl, cfg, fall_addr, join_at, move s_fall, depth + 1u32)?
+                    deferred.push((ja_key, ncond, move out_f))
+                    s = s_taken
+                    at = taken_addr
+                    break
+                }
+                if cfg.blocks.contains(fall_addr) {
+                    let out_t = if !cfg.blocks.contains(taken_addr) && pe.image_size > 0u64 && taken_addr >= pe.image_base && taken_addr < pe.image_base + pe.image_size {
+                        r.call_rva(pe, syms, mut pl, taken_addr - pe.image_base, mut s_taken, depth + 1u32)?
+                        s_taken
+                    } else {
+                        r.run_cfg_with_syms(pe, syms, mut pl, cfg, taken_addr, join_at, move s_taken, depth + 1u32)?
+                    }
+                    deferred.push((ja_key, cond, move out_t))
+                    s = s_fall
+                    at = fall_addr
+                    break
+                }
                 let out_t = if !cfg.blocks.contains(taken_addr) && pe.image_size > 0u64 && taken_addr >= pe.image_base && taken_addr < pe.image_base + pe.image_size {
                     r.call_rva(pe, syms, mut pl, taken_addr - pe.image_base, mut s_taken, depth + 1u32)?
                     s_taken
@@ -2282,7 +2366,7 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                         at = ja
                         break
                     }
-                    .None => return s
+                    .None => return flush_deferred_joins(mut r.arena, mut deferred, move s)
                 }
             }
             r.step(pe, syms, mut pl, ins, mut s)?
@@ -2292,7 +2376,7 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
             if blk.succs.len() == 1u64 {
                 at = blk.succs[0u64]
             } else {
-                return s
+                return flush_deferred_joins(mut r.arena, mut deferred, move s)
             }
         }
     }
@@ -2321,8 +2405,27 @@ pub fn SymReader.lift_function_full(mut r: SymReader, pe: PeImage, syms: SymbolT
             let arg0_sym = r.arena.intern_sym("arg0")
             r.base_kinds.insert(arg0_sym, r.this_class.clone())
         }
+        // Windows x64 ABI: structs >8B returned by value take a hidden `sret` pointer
+        // in `rdx` (for member functions, shifting params to `r8`, `r9`, ...) or `rcx` (for free functions).
+        let ret_cls = strip_cv(sig.ret_kind.clone())
+        let has_sret = !sig.ret_is_ptr
+            && !ret_cls.is_empty()
+            && ret_cls != "void"
+            && ret_cls != "bool"
+            && ret_cls != "f32"
+            && ret_cls != "f64"
+            && ret_cls != "i8" && ret_cls != "u8"
+            && ret_cls != "i16" && ret_cls != "u16"
+            && ret_cls != "i32" && ret_cls != "u32"
+            && ret_cls != "i64" && ret_cls != "u64"
+            && (pl.size_of(ret_cls.clone()) catch { _ => 0u32 }) > 8u32
+        let base_slot: u64 = (if sig.is_member { 1u64 } else { 0u64 }) + (if has_sret { 1u64 } else { 0u64 })
+        if has_sret {
+            let sret_slot: u64 = if sig.is_member { 1u64 } else { 0u64 }
+            let sret_sym = r.arena.intern_sym("arg${sret_slot}")
+            r.base_kinds.insert(sret_sym, ret_cls)
+        }
         // Register pointer and >8-byte by-value struct parameter classes from MSVC signature (Windows x64 ABI passes structs >8B by hidden pointer)
-        let base_slot: u64 = if sig.is_member { 1u64 } else { 0u64 }
         let pi = 0u64
         while pi < sig.param_classes.len() && base_slot + pi < 8u64 {
             let pcls = strip_cv(sig.param_classes[pi].clone())

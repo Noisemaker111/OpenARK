@@ -28,4 +28,20 @@ test "parse_msvc_sig decodes real ARK member and free function signatures" {
     assert(s4.param_kinds.len() == 2u64)
     assert(s4.param_kinds[0u64] == "i32")
     assert(s4.param_kinds[1u64] == "f64")
+
+    // MSVC name backrefs (1 = APrimalCharacter, 2 = FTransform) and type backrefs (0, 1)
+    let s5 = parse_msvc_sig("?ShouldDealDamageTo@APrimalCharacter@@QEAA_NPEAV1@_N11@Z", true)
+    assert(s5.param_classes.len() == 4u64)
+    assert(s5.param_classes[0u64] == "APrimalCharacter")
+    assert(s5.param_is_ptr[0u64])
+    assert(s5.param_kinds[1u64] == "bool")
+    assert(s5.param_kinds[2u64] == "bool")
+    assert(s5.param_kinds[3u64] == "bool")
+
+    let s6 = parse_msvc_sig("?CalcNewComponentToWorld@USceneComponent@@MEBA?AVFTransform@@AEBV2@PEBV1@@Z", true)
+    assert(s6.ret_kind == "FTransform")
+    assert(!s6.ret_is_ptr)
+    assert(s6.param_classes.len() == 2u64)
+    assert(s6.param_classes[0u64] == "FTransform")
+    assert(s6.param_classes[1u64] == "USceneComponent")
 }

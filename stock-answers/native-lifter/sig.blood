@@ -24,6 +24,8 @@ pub fn FnSig.unknown(is_member: bool) -> FnSig {
 struct MsvcCursor {
     buf: [u8]
     pos: u64
+    name_backrefs: Vec<str>
+    type_backrefs: Vec<(str, bool, str)>
 }
 
 fn MsvcCursor.peek(c: MsvcCursor) -> u8 {
@@ -40,6 +42,12 @@ fn MsvcCursor.next(mut c: MsvcCursor) -> u8 {
     }
 }
 
+fn MsvcCursor.record_name(mut c: MsvcCursor, name: str) {
+    if !name.is_empty() && c.name_backrefs.len() < 10u64 {
+        c.name_backrefs.push(name.clone())
+    }
+}
+
 fn MsvcCursor.read_ident(mut c: MsvcCursor) -> str {
     let start = c.pos
     while c.pos < c.buf.len() && c.buf[c.pos] != 64u8 { // '@'
@@ -49,7 +57,9 @@ fn MsvcCursor.read_ident(mut c: MsvcCursor) -> str {
     if c.pos < c.buf.len() && c.buf[c.pos] == 64u8 {
         c.pos += 1u64
     }
-    std.text.from_utf8_slice(c.buf[start..end]) catch { _ => "" }
+    let s = std.text.from_utf8_slice(c.buf[start..end]) catch { _ => "" }
+    c.record_name(s.clone())
+    s
 }
 
 fn MsvcCursor.read_qual_name(mut c: MsvcCursor) -> str {
@@ -60,11 +70,24 @@ fn MsvcCursor.read_qual_name(mut c: MsvcCursor) -> str {
         if ch >= 48u8 && ch <= 57u8 {
             // Backref digit (0..9)
             c.pos += 1u64
-            parts.push("")
+            let idx = (ch - 48u8).to_u64()
+            if idx < c.name_backrefs.len() {
+                parts.push(c.name_backrefs[idx].clone())
+            } else {
+                parts.push("")
+            }
         } else if ch == 63u8 && c.pos + 1u64 < c.buf.len() && c.buf[c.pos + 1u64] == 36u8 {
             // Template name `?$Name@...@`
+            let tstart = c.pos
             c.pos += 2u64
-            let tname = c.read_ident()
+            let name_start = c.pos
+            while c.pos < c.buf.len() && c.buf[c.pos] != 64u8 {
+                c.pos += 1u64
+            }
+            let tname = std.text.from_utf8_slice(c.buf[name_start..c.pos]) catch { _ => "" }
+            if c.pos < c.buf.len() && c.buf[c.pos] == 64u8 {
+                c.pos += 1u64
+            }
             // Skip template args until matching '@'
             let depth = 1i32
             while c.pos < c.buf.len() && depth > 0i32 {
@@ -83,6 +106,8 @@ fn MsvcCursor.read_qual_name(mut c: MsvcCursor) -> str {
                     c.pos += 1u64
                 }
             }
+            let _ = tstart
+            c.record_name(tname.clone())
             parts.push(tname)
         } else {
             parts.push(c.read_ident())
@@ -140,7 +165,11 @@ fn MsvcCursor.read_type(mut c: MsvcCursor) -> (str, bool, str) {
         let _ = c.read_qual_name()
         return ("i32", false, "")
     }
-    if b >= 48u8 && b <= 57u8 { // backref 0..9
+    if b >= 48u8 && b <= 57u8 { // type backref 0..9
+        let idx = (b - 48u8).to_u64()
+        if idx < c.type_backrefs.len() {
+            return c.type_backrefs[idx].clone()
+        }
         return ("u64", false, "")
     }
     ("u64", false, "")
@@ -185,7 +214,15 @@ pub fn parse_msvc_sig(mangled: str, fallback_is_member: bool) -> FnSig {
     if at == 0u64 {
         at = mangled.find("@@") catch { _ => return FnSig.unknown(fallback_is_member) }
     }
-    let c = MsvcCursor { buf: v, pos: at + 2u64 }
+    let c = MsvcCursor {
+        buf: v
+        pos: 1u64
+        name_backrefs: Vec.new<str>()
+        type_backrefs: Vec.new<(str, bool, str)>()
+    }
+    // Populate MSVC name_backrefs from the function's own qualified name (`?Method@Class@@`)
+    let _ = c.read_qual_name()
+    c.pos = at + 2u64
     let access = c.next()
     // Member functions start with access code: A-V (non-static), static member S/K/C/..., free function Y
     let is_member = access != 89u8 && access != 83u8 && access != 75u8 && access != 67u8
@@ -221,7 +258,12 @@ pub fn parse_msvc_sig(mangled: str, fallback_is_member: bool) -> FnSig {
         while c.pos < c.buf.len() {
             let p = c.peek()
             if p == 64u8 || p == 90u8 || p == 0u8 { break }
+            let start_pos = c.pos
+            let is_bref = p >= 48u8 && p <= 57u8
             let (pk, pis_ptr, pcls) = c.read_type()
+            if !is_bref && c.pos > start_pos + 1u64 && c.type_backrefs.len() < 10u64 {
+                c.type_backrefs.push((pk.clone(), pis_ptr, pcls.clone()))
+            }
             param_kinds.push(pk)
             param_is_ptr.push(pis_ptr)
             param_classes.push(pcls)

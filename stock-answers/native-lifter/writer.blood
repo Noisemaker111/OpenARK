@@ -235,7 +235,7 @@ pub fn ExprWriter.new() -> ExprWriter {
 
 fn ExprWriter.bump_size(mut ew: ExprWriter) -> () fails { EmitError } {
     ew.size += 1u64
-    if ew.size > 24000u64 {
+    if ew.size > 96000u64 {
         fail .NotPlain { reason: "too long" }
     }
 }

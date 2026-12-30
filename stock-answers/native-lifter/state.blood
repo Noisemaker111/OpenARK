@@ -328,6 +328,23 @@ pub fn join_states(mut arena: ExprArena, cond: u32, a: SymState, b: SymState) ->
     if b.aborted && !a.aborted { return a.clone() }
     if a.aborted && b.aborted { return a.clone() }
     let out = SymState.new()
+    // Flags: preserve when both branches have matching flag kinds and operand widths
+    if a.flags.kind == b.flags.kind && a.flags.kind != FLAGS_NONE {
+        if arena.width(a.flags.a) == arena.width(b.flags.a) {
+            let fa = arena.ite(cond, a.flags.a, b.flags.a)
+            let fb = if a.flags.b == 0u32 && b.flags.b == 0u32 {
+                0u32
+            } else if a.flags.b != 0u32 && b.flags.b != 0u32 && arena.width(a.flags.b) == arena.width(b.flags.b) {
+                arena.ite(cond, a.flags.b, b.flags.b)
+            } else {
+                0u32
+            }
+            if fb != 0u32 || (a.flags.b == 0u32 && b.flags.b == 0u32) {
+                out.flags = FlagsState { kind: a.flags.kind, a: fa, b: fb }
+            }
+        }
+    }
+
     // Registers
     let rkeys = Set.new<u8>()
     let aks = a.regs.keys_view()

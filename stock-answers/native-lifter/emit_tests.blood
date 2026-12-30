@@ -38,3 +38,17 @@ test "owner_class extracts class name from C++ method and handles templates" {
     assert(owner_class("TArray<AActor*,FDefaultAllocator>::Num") == "TArray<AActor*,FDefaultAllocator>")
     assert(owner_class("FreeFunction") == "")
 }
+
+test "emit_call_stmts gates heard.call behind heard.on" {
+    let arena = ExprArena.new()
+    let w = ExprWriter.new()
+    let calls = Vec.new<CallRecord>()
+    calls.push(CallRecord { name: ">Foo::Bar", args: [], arg_kinds: [], cond: NODE_ONE })
+    let cond = arena.no(arena.same(arena.named(64u32, "arg1"), NODE_ZERO))
+    calls.push(CallRecord { name: ">Foo::Baz", args: [arena.named(64u32, "arg0")], arg_kinds: ["thing"], cond: cond })
+    let stmts = emit_call_stmts(mut w, arena, calls)
+    assert(stmts.len() == 2u64)
+    assert(stmts[0u64].contains("if heard.on { heard.call(\">Foo::Bar()\") }"))
+    assert(stmts[1u64].contains("if heard.on && ("))
+    assert(stmts[1u64].contains("heard.call(\">Foo::Baz($${heard.thing(arg0)})\")"))
+}

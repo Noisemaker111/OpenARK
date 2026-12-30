@@ -54,6 +54,8 @@ fn count_refs(arena: ExprArena, root: u32, mut counts: Map<u32, u32>, mut order:
             count_refs(arena, f, mut counts, mut order)
         }
         .Ext { src, .. } => count_refs(arena, src, mut counts, mut order)
+        .Elem { idx, .. } => count_refs(arena, idx, mut counts, mut order)
+        .Table { idx, .. } => count_refs(arena, idx, mut counts, mut order)
         .Cat { parts } => {
             let i = 0u64
             while i < parts.len() {
@@ -68,7 +70,8 @@ fn count_refs(arena: ExprArena, root: u32, mut counts: Map<u32, u32>, mut order:
 
 fn is_trivial_node(arena: ExprArena, id: u32) -> bool {
     match arena.nodes[id.to_u64()].op {
-        .Const { .. } | .Leaf { .. } | .Named { .. } | .Ptr { .. } | .Unk { .. } | .Ext { .. } => true
+        .Const { .. } | .Leaf { .. } | .Named { .. } | .Ptr { .. } | .Unk { .. } => true
+        .Ext { src, .. } => is_trivial_node(arena, src)
         _ => false
     }
 }
@@ -189,15 +192,15 @@ fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) 
         let safe_name = rec.name.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "$$$$")
         let call_line = "heard.call(\"${safe_name}(${arg_str})\")"
         if rec.cond == NODE_ONE {
-            stmts.push("    ${call_line}\n")
+            stmts.push("    if heard.on { ${call_line} }\n")
         } else {
             let c_opt: Option<str> = try { .Some(w.b(arena, rec.cond)?) } catch { _ => .None }
             match c_opt {
                 .Some(cs) => {
-                    stmts.push("    if ${cs} {\n        ${call_line}\n    }\n")
+                    stmts.push("    if heard.on && (${cs}) {\n        ${call_line}\n    }\n")
                 }
                 .None => {
-                    stmts.push("    ${call_line}\n")
+                    stmts.push("    if heard.on { ${call_line} }\n")
                 }
             }
         }

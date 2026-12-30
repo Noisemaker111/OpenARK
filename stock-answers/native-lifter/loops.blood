@@ -49,12 +49,18 @@ pub fn lift_natural_loop(
             hsi += 1u64
         }
     }
+    let max_exit = 0u64
+    let exi = 0u64
+    while exi < exit_items.len() {
+        if exit_items[exi] > max_exit { max_exit = exit_items[exi] }
+        exi += 1u64
+    }
     let primary_exit = if head_exit != 0u64 {
         head_exit
     } else {
         match cfg.meet.lookup(head) ?? .None {
-            .Some(m) => if exits.contains(m) { m } else if !exit_items.is_empty() { exit_items[0u64] } else if !body.contains(m) { m } else { 0u64 }
-            .None => if !exit_items.is_empty() { exit_items[0u64] } else { 0u64 }
+            .Some(m) => if exits.contains(m) { m } else if max_exit != 0u64 { max_exit } else if !body.contains(m) { m } else { 0u64 }
+            .None => max_exit
         }
     }
 
@@ -146,6 +152,59 @@ pub fn lift_natural_loop(
             first.insert(vid, v_in)
             next_map.insert(vid, v_after)
             sym_state.regs.insert(reg, vid)
+        }
+    }
+    // Also lift modified stack bytes (grouped into 8/4/2/1-byte chunks) so MSVC stack-homed loop results
+    // don't stay UNK_UNWRITTEN after the loop exits!
+    let mod_stack = Vec.new<i64>()
+    let csks = cur_s.stack.keys_view()
+    let csi = 0u64
+    while csi < csks.len() {
+        let soff = csks[csi]
+        csi += 1u64
+        let v_after = cur_s.stack.lookup(soff) ?? 0u32
+        let changed = match entry_state.stack.lookup(soff) {
+            .Some(v_in) => v_in != v_after
+            .None => true
+        }
+        if changed {
+            mod_stack.push(soff)
+        }
+    }
+    if !mod_stack.is_empty() {
+        mod_stack.sort()
+        let msi = 0u64
+        while msi < mod_stack.len() {
+            let base_off = mod_stack[msi]
+            let run_len = 1u64
+            while run_len < 8u64 && msi + run_len < mod_stack.len() && mod_stack[msi + run_len] == base_off + run_len.to_i64() {
+                run_len += 1u64
+            }
+            let chunk: u64 = if run_len >= 8u64 { 8u64 } else if run_len >= 4u64 { 4u64 } else if run_len >= 2u64 { 2u64 } else { 1u64 }
+            let cw = (chunk * 8u64).to_u32()
+            let in_parts = Vec.new<u32>()
+            let after_parts = Vec.new<u32>()
+            let bi = 0u64
+            while bi < chunk {
+                let boff = base_off + bi.to_i64()
+                in_parts.push(entry_state.stack.lookup(boff) ?? r.arena.const_u64(0u64, 8u32))
+                after_parts.push(cur_s.stack.lookup(boff) ?? r.arena.const_u64(0u64, 8u32))
+                bi += 1u64
+            }
+            let v_in = r.arena.cat(in_parts)
+            let v_after = r.arena.cat(after_parts)
+            let vid = r.arena.raw_node(cw, ExprOp.Var { loop_id: lid, slot: slot })
+            slot += 1u32
+            var_ids.push(vid)
+            first.insert(vid, v_in)
+            next_map.insert(vid, v_after)
+            let sj = 0u64
+            while sj < chunk {
+                let b = r.arena.ext(vid, (sj * 8u64).to_u32(), 8u32)
+                sym_state.stack.insert(base_off + sj.to_i64(), b)
+                sj += 1u64
+            }
+            msi += chunk
         }
     }
     let info = LoopInfo {
