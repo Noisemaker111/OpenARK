@@ -198,8 +198,12 @@ jobs:
               echo "=== blood test: $dir ==="
               (
                 cd "$dir"
-                took=0; BLOOD_TEST_TIMEOUT_MS=120000 timeout 240 blood test . 2>&1 | tee "$RUNNER_TEMP/tests" || took=$?
-                if [ $took != 0 ] && ! grep -q '^listed=0 picked=0 ' "$RUNNER_TEMP/tests"; then
+                took=0; BLOOD_TEST_TIMEOUT_MS=120000 timeout 600 blood test . 2>&1 | tee "$RUNNER_TEMP/tests" || took=$?
+                if [ "$took" = 124 ]; then
+                  echo "::error::blood test: $dir timed out after 600 s"
+                  [ -s "$RUNNER_TEMP/tests" ] && tail -40 "$RUNNER_TEMP/tests"
+                  exit 1
+                elif [ "$took" != 0 ] && ! grep -q '^listed=0 picked=0 ' "$RUNNER_TEMP/tests"; then
                   timeout 90 blood check . || true
                   exit 1
                 fi
@@ -209,11 +213,23 @@ jobs:
             all_pkgs=false
             grep -qE '(^|/)(package|workspace)\.blood$|^package\.lock$' <<<"$diff_files" && all_pkgs=true
             if $all_pkgs || grep -qE '^(blood-ark-(server|bpvm|core)/|blood-ark-client/mod-host/)' <<<"$diff_files"; then
+              echo "=== blood build: blood-ark-server ==="
+              took=0
+              (cd blood-ark-server && timeout 360 blood build --dev -o "$RUNNER_TEMP/server") >"$RUNNER_TEMP/served" 2>&1 || took=$?
+              if [ "$took" = 124 ]; then
+                echo "::error::blood build: blood-ark-server timed out after 360 s on a cold cache; this is not a compile error"
+                tail -30 "$RUNNER_TEMP/served"
+                fail=1
+              elif [ "$took" != 0 ]; then
+                echo "::error::blood build: blood-ark-server failed (exit $took)"
+                tail -30 "$RUNNER_TEMP/served"
+                fail=1
+              else
+                (cd blood-ark-server &&
+                  timeout 60 "$RUNNER_TEMP/server" serve --game-port 17977 --query-port 27915 --rcon-port 27920 --actors 50 --max-ticks 5) >>"$RUNNER_TEMP/served" 2>&1 ||
+                  { fail=1; echo "The server does not start:"; tail -30 "$RUNNER_TEMP/served"; }
+              fi
               run_pkg blood-ark-server
-              (cd blood-ark-server &&
-                blood build --dev -o "$RUNNER_TEMP/server" &&
-                timeout 60 "$RUNNER_TEMP/server" serve --game-port 17977 --query-port 27915 --rcon-port 27920 --actors 50 --max-ticks 5) >"$RUNNER_TEMP/served" 2>&1 ||
-                { fail=1; echo "The server does not build, or does not start:"; tail -30 "$RUNNER_TEMP/served"; }
             fi
             if $all_pkgs || grep -qE '^blood-ark-bpvm/' <<<"$diff_files"; then run_pkg blood-ark-bpvm; fi
             if $all_pkgs || grep -qE '^blood-ark-core/' <<<"$diff_files"; then run_pkg blood-ark-core; fi
