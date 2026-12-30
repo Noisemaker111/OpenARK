@@ -482,7 +482,9 @@ priv fn handle_island_ui_input(
                         )
                         if slot_idx < cur_ui.remote_items.len() && sess.rpc_events.remote_inventory_guid != 0u32 {
                             let rit = cur_ui.remote_items[slot_idx]
-                            let _ = sess.send_transfer_from_remote_rpc(sess.rpc_events.remote_inventory_guid, rit.item_id1, rit.item_id2, rit.quantity.to_i32(), -1i32, false)
+                            if sess.send_transfer_from_remote_rpc(sess.rpc_events.remote_inventory_guid, rit.item_id1, rit.item_id2, rit.quantity.to_i32(), -1i32, false) {
+                                umg_hud.hud_state.toasts.push(format_transfer_toast("Took", rit.quantity, rit.class_name))
+                            }
                         }
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                     }
@@ -585,7 +587,9 @@ priv fn handle_island_ui_input(
         let rk = umg_inv.recipes[sel_recipe % umg_inv.recipes.len()].recipe_item_kind
         match std.mem.replace(mut live_sess_opt, .None) {
             .Some(sess) => {
-                let _ = sess.send_craft_item_rpc(rk)
+                if sess.send_craft_item_rpc(rk) {
+                    umg_hud.hud_state.craft_queue.enqueue(1u32, 2.0f32)
+                }
                 close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
             }
             .None => {}
@@ -726,4 +730,16 @@ test "build_remote_container_header formats container, campfire, and uncapped di
     assert build_remote_container_header("", 0u32, 15u32, false) == "Container  (0/15)"
     assert build_remote_container_header("Campfire", 4u32, 8u32, true) == "Campfire [LIT]  (4/8)"
     assert build_remote_container_header("Raptor", 3u32, 0u32, false) == "Raptor  (3 items)"
+}
+
+/// Formats a compact inventory transfer toast message using the cleaned cooked item name.
+pub fn format_transfer_toast(action: str, qty: u32, class_name: str) -> str {
+    let label = clean_toast_item_name(class_name)
+    let item_str = if label.is_empty() { "item" } else { label }
+    "$action ${qty}x $item_str"
+}
+
+test "format_transfer_toast formats clean transfer feedback messages" {
+    assert format_transfer_toast("Took", 5u32, "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood.PrimalItemResource_Wood_C").contains("Took 5x")
+    assert format_transfer_toast("Moved", 1u32, "") == "Moved 1x item"
 }
