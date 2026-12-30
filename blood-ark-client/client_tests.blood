@@ -481,3 +481,12 @@ test "WeatherVisualState smoothly blends rain/fog/clouds and darkens/hazes SkyPa
     assert(stormy.shadow_strength < base.shadow_strength)
     assert(stormy.fog_density > base.fog_density)
 }
+
+test "compute_firelight_flicker returns zero when unlit and modulates smoothly when lit" {
+    assert(compute_firelight_flicker(1.5f32, 0.0f32) == 0.0f32)
+    let a = compute_firelight_flicker(0.1f32, 2.0f32)
+    let b = compute_firelight_flicker(0.5f32, 2.0f32)
+    assert(a > 1.6f32 && a < 2.4f32)
+    assert(b > 1.6f32 && b < 2.4f32)
+    assert(std.f32.abs(a - b) > 0.001f32)
+}

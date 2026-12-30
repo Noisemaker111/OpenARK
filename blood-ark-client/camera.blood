@@ -2273,3 +2273,14 @@ pub fn WeatherVisualState.apply_to_sky(w: WeatherVisualState, sky: SkyParams) ->
         shadow_half_extent: sky.shadow_half_extent,
     }
 }
+
+/// Computes organic multi-harmonic flicker for held torches and campfires (zero heap allocations).
+/// Returns `0.0` when `base_intensity <= 0.0`, and stays smoothly near `base_intensity`.
+@budget(max_heap_allocs: 0)
+pub fn compute_firelight_flicker(sim_t: f32, base_intensity: f32) -> f32 {
+    if base_intensity <= 0.0f32 { return 0.0f32 }
+    let w1 = std.f32.sin(sim_t * 7.3f32) * 0.08f32
+    let w2 = std.f32.sin(sim_t * 17.9f32 + 1.4f32) * 0.05f32
+    let w3 = std.f32.cos(sim_t * 31.1f32 + 0.7f32) * 0.02f32
+    base_intensity * (1.0f32 + w1 + w2 + w3)
+}

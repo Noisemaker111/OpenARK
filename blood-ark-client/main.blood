@@ -2227,7 +2227,8 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 bank.step_tool(dt)
                 bank.step_hands(surv.hands_motion(inv_ui_on), dt)
                 if bank.update_frame(cam, sim_t) is .Some((tx, ty, tz)) {
-                    env_fx.set_held_torch_light(tx, ty, tz, bank.active_light_intensity())
+                    let flicker = compute_firelight_flicker(sim_t, bank.active_light_intensity())
+                    env_fx.set_held_torch_light(tx, ty, tz, flicker)
                 } else {
                     env_fx.set_held_torch_light(0.0f32, 0.0f32, 0.0f32, 0.0f32)
                 }
