@@ -175,6 +175,25 @@ pub fn HudUiState.show_own_stats(mut st: HudUiState, stats: SurvivorStats) {
     st.values = stats.times(st.most)
 }
 
+/// Updates client-predicted HUD stats and returns `true` only when a visible bar changed
+/// by more than `0.001` (avoiding full UMG widget tree rebuilds on idle or server-authoritative frames).
+/// @derived UPlayerHUDStatusBarsWidget::Tick_Implementation (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn HudUiState.show_own_stats_if_changed(mut st: HudUiState, stats: SurvivorStats) -> bool {
+    if st.from_server { return false }
+    let prev = st.stats
+    let changed = std.f32.abs(stats.health - prev.health) > 0.001f32
+        || std.f32.abs(stats.stamina - prev.stamina) > 0.001f32
+        || std.f32.abs(stats.oxygen - prev.oxygen) > 0.001f32
+        || std.f32.abs(stats.food - prev.food) > 0.001f32
+        || std.f32.abs(stats.water - prev.water) > 0.001f32
+        || std.f32.abs(stats.weight - prev.weight) > 0.001f32
+    if !changed { return false }
+    st.stats = stats
+    st.values = stats.times(st.most)
+    true
+}
+
 /// The day, the time and the player's name, as the server tells them.
 /// @derived UPlayerHUDUI::Tick_Implementation, AShooterCharacter::GetDescriptiveName (ShooterGame.pdb)
 pub fn HudUiState.show_session(mut st: HudUiState, ls: LiveUdpSession) {

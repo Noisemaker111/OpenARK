@@ -75,6 +75,16 @@ test "the clock and the server's values reach the HUD, and stay" {
     hud.hud_state.show_own_stats(SurvivorStats.healthy_default())
     assert hud.hud_state.values.health == 57.0f32 && hud.hud_state.most.health == 130.0f32
     assert hud.hud_state.torpor_pct == 0.25f32
+    // Server-authoritative HUD must never trigger local stat dirty rebuilds
+    assert !hud.hud_state.show_own_stats_if_changed(SurvivorStats.healthy_default())
+
+    // Offline HUD dirties only when a bar actually moves beyond 0.001
+    let local = HudUiState.new(SurvivorStats.healthy_default(), true, true, 99u32)
+    assert !local.show_own_stats_if_changed(SurvivorStats.healthy_default())
+    let drained = SurvivorStats.healthy_default()
+    drained.stamina = 0.85f32
+    assert local.show_own_stats_if_changed(drained)
+    assert !local.show_own_stats_if_changed(drained)
 }
 
 priv fn bt_font() -> UmgFont {

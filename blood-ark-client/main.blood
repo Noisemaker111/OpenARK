@@ -1944,8 +1944,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
             if flyer_ctrl.mounted {
                 flyer_ctrl.step(cam_pst, dt, terrain, all_colliders.view_of())
                 surv.stats.stamina = flyer_ctrl.stamina
-                umg_hud.hud_state.show_own_stats(surv.stats)
-                inv_ui_dirty = true
+                if umg_hud.hud_state.show_own_stats_if_changed(surv.stats) { inv_ui_dirty = true }
             } else if cfg.fly_camera || cfg.aerial_cam {
                 let floor_y = terrain.sample_y_m(fly_cam.x, fly_cam.z) + 1.8f32
                 fly_cam.step(cam_pst, dt, floor_y)
@@ -1956,12 +1955,10 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                     base_hud_stats.oxygen += 0.24f32 * dt
                     if base_hud_stats.oxygen > 1.0f32 { base_hud_stats.oxygen = 1.0f32 }
                 }
-                umg_hud.hud_state.show_own_stats(base_hud_stats)
-                inv_ui_dirty = true
+                if umg_hud.hud_state.show_own_stats_if_changed(base_hud_stats) { inv_ui_dirty = true }
             } else {
                 surv.step(cam_pst, dt, terrain, all_colliders.view_of())
-                umg_hud.hud_state.show_own_stats(surv.stats)
-                inv_ui_dirty = true
+                if umg_hud.hud_state.show_own_stats_if_changed(surv.stats) { inv_ui_dirty = true }
             }
 
             // Re-skin active live replicated dinos & mounted flyer
