@@ -118,8 +118,20 @@ fn kind_bits(rk: str) -> u32 {
     else { 64u32 }
 }
 
+fn frame_write_stmt(kind: str, path: str, expr: str) -> str {
+    if kind == "bool" {
+        "f.put([\"${path}\"], if ${expr} { \"T\" } else { \"F\" })"
+    } else if kind == "f32" {
+        "f.put([\"${path}\"], f.heard.f32(${expr}))"
+    } else if kind == "f64" {
+        "f.put([\"${path}\"], f.heard.f64(${expr}))"
+    } else {
+        "f.put([\"${path}\"], \"$${${expr}}\")"
+    }
+}
+
 /// Emits a typed Blood method using resolved PDB `Places` leaves for `this` (`arg0`),
-/// MSVC signature return type (`sig`), and field writes, registering touched struct fields into `mp`.
+/// MSVC signature return type (`sig`), field writes, and `heard.call` records.
 pub fn emit_typed_fn(
     mut arena: ExprArena,
     leaf_meta: Vec<LeafMeta>,
@@ -185,7 +197,13 @@ pub fn emit_typed_fn(
                     let fname = snake(raw_p.replace("#num", " count").replace("#max", " room").replace("#data", " data"))
                     let fkind = blood_kind_of(lf.clone())
                     let obj_name = arena.sym_str(lm.obj_sym)
-                    let prefix = if obj_name == "arg0" { "this" } else { snake(obj_name) }
+                    let prefix = if obj_name == "arg0" {
+                        "this"
+                    } else if obj_name == "arg1" || obj_name == "arg2" || obj_name == "arg3" {
+                        "${obj_name}_obj"
+                    } else {
+                        snake(obj_name)
+                    }
                     w.leaf_names.insert(leaf_id, "${prefix}.${fname}")
                     w.leaf_kinds.insert(leaf_id, fkind.clone())
                     if obj_name == "arg0" {
@@ -217,7 +235,7 @@ pub fn emit_typed_fn(
                     }
                     resolved = true
                 }
-                if !resolved && !this_kind.is_empty() {
+                if !resolved && !this_kind.is_empty() && leaf_id < 0x10000000u32 {
                     let byte_off = leaf_id
                     let bit_off = byte_off * 8u32
                     let pcs = pl.pieces(this_kind.clone(), bit_off, arena.nodes[i].w) catch { _ => Vec.new<LeafDef>() }
@@ -253,10 +271,84 @@ pub fn emit_typed_fn(
         }
         i += 1u64
     }
+    // Collect field writes on `this` (`arg0`) and emit real assignments + `f.put(...)` Frame bindings!
+    let write_stmts = Vec.new<str>()
+    let written_fields = Vec.new<(str, str, str)>() // (blood_name, blood_kind, cpp_path)
+    let arg0_sym = arena.intern_sym("arg0")
+    if !this_kind.is_empty() && !lifted.writes.is_empty() {
+        let written_offs = Set.new<i64>()
+        let wks = lifted.writes.keys_view()
+        let wi = 0u64
+        while wi < wks.len() {
+            let mk = wks[wi]
+            wi += 1u64
+            if mk.base_sym == arg0_sym && mk.off >= 0i64 {
+                let _ = written_offs.insert(mk.off)
+            }
+        }
+        if !written_offs.is_empty() {
+            let all_leaves = pl.of(this_kind.clone()) catch { _ => Vec.new<LeafDef>() }
+            let li = 0u64
+            while li < all_leaves.len() {
+                let lf = all_leaves[li].clone()
+                li += 1u64
+                let b0 = (lf.at / 8u32).to_i64()
+                let b1 = ((lf.at + lf.width + 7u32) / 8u32).to_i64()
+                let all_hit = b1 > b0
+                let bi = b0
+                while bi < b1 {
+                    if !written_offs.contains(bi) { all_hit = false; break }
+                    bi += 1i64
+                }
+                if !all_hit { continue }
+                let parts = Vec.new<u32>()
+                let bj = b0
+                while bj < b1 {
+                    let bv = lifted.writes.lookup(MemKey { base_sym: arg0_sym, off: bj }) ?? arena.const_u64(0u64, 8u32)
+                    parts.push(bv)
+                    bj += 1i64
+                }
+                let raw_v = arena.cat(parts)
+                let bit_shift = lf.at % 8u32
+                let fval = if bit_shift > 0u32 || lf.width < arena.width(raw_v) {
+                    arena.ext(raw_v, bit_shift, lf.width)
+                } else {
+                    raw_v
+                }
+                let raw_p = if !lf.paths.is_empty() { lf.paths[0u64].clone() } else { "f_${format_hex_u64(b0.to_u64())}" }
+                let fname = snake(raw_p.replace("#num", " count").replace("#max", " room").replace("#data", " data"))
+                let fkind = blood_kind_of(lf.clone())
+                let rhs_opt: Option<str> = try {
+                    let rs = if fkind == "f32" || fkind == "f64" {
+                        w.f(arena, fval)?
+                    } else if fkind == "bool" {
+                        let b1n = if arena.width(fval) == 1u32 { fval } else { arena.ext(fval, 0u32, 1u32) }
+                        w.b(arena, b1n)?
+                    } else if fkind.starts_with("i") {
+                        w.s(arena, fval)?
+                    } else {
+                        w.u(arena, fval)?
+                    }
+                    .Some(rs)
+                } catch { _ => .None }
+                if rhs_opt is .Some(rhs) {
+                    if rhs == "this.${fname}" { continue }
+                    if !seen_names.contains(fname.clone()) {
+                        let _ = seen_names.insert(fname.clone())
+                        existing.push(FieldSpec { off: b0, width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                    }
+                    write_stmts.push("    this.${fname} = ${rhs}\n")
+                    written_fields.push((fname, fkind, "this${raw_p}"))
+                }
+            }
+        }
+    }
     if !bclass.is_empty() {
         mp.fields.insert(bclass.clone(), existing)
     }
 
+    let this_mut = !write_stmts.is_empty()
+    let has_calls = !lifted.calls.is_empty()
     let ret_kind = normalize_ret_kind(sig.ret_kind.clone())
     let raw_ret = if ret_kind == "f32" || ret_kind == "f64" { lifted.ret_xmm0 } else { lifted.ret_rax }
     let rk_bits = kind_bits(ret_kind.clone())
@@ -270,7 +362,11 @@ pub fn emit_typed_fn(
     let fn_name = snake(lifted.name)
     let this_ty = if !bclass.is_empty() { bclass.clone() } else { "u64" }
     let param_decls = Vec.new<str>()
-    param_decls.push("this: ${this_ty}")
+    if this_mut {
+        param_decls.push("mut this: ${this_ty}")
+    } else {
+        param_decls.push("this: ${this_ty}")
+    }
     param_decls.push("arg1: u64")
     param_decls.push("arg2: u64")
     param_decls.push("arg3: u64")
@@ -284,15 +380,34 @@ pub fn emit_typed_fn(
         param_decls.push("${epn}: ${ept}")
         epi += 1u64
     }
-    param_decls.push("heard: Heard")
+    if has_calls {
+        param_decls.push("mut heard: Heard")
+    } else {
+        param_decls.push("heard: Heard")
+    }
     let sig_params = std.text.join(param_decls, ", ")
 
     let out = std.bytes.Bytes.with_capacity(512u64)
     out.push_str("/// @derived pure-blood ${lifted.name}\n")
     if is_void {
         out.push_str("pub fn ${fn_name}(${sig_params}) {\n")
+        let lvi = 0u64
+        while lvi < loop_vars.len() {
+            out.push_str("    let ${loop_vars[lvi]}: u64 = 0u64\n")
+            lvi += 1u64
+        }
+        let ci = 0u64
+        while ci < lifted.calls.len() {
+            out.push_str("    heard.call(\"${lifted.calls[ci].name}()\")\n")
+            ci += 1u64
+        }
+        let wsi = 0u64
+        while wsi < write_stmts.len() {
+            out.push_str(write_stmts[wsi])
+            wsi += 1u64
+        }
         out.push_str("}\n")
-        let bind = emit_frame_binding_full(lifted.name, this_kind, true, "void", read_fields, extra_params)
+        let bind = emit_frame_binding_full(lifted.name, this_kind, true, "void", read_fields, written_fields, extra_params, this_mut, has_calls)
         return (out.to_str() catch { _ => "" }, bind)
     }
     let counts = Map.new<u32, u32>()
@@ -303,6 +418,16 @@ pub fn emit_typed_fn(
     while lvi < loop_vars.len() {
         out.push_str("    let ${loop_vars[lvi]}: u64 = 0u64\n")
         lvi += 1u64
+    }
+    let ci = 0u64
+    while ci < lifted.calls.len() {
+        out.push_str("    heard.call(\"${lifted.calls[ci].name}()\")\n")
+        ci += 1u64
+    }
+    let wsi = 0u64
+    while wsi < write_stmts.len() {
+        out.push_str(write_stmts[wsi])
+        wsi += 1u64
     }
 
     let next_tmp = 1u32
@@ -341,7 +466,7 @@ pub fn emit_typed_fn(
     }
     out.push_str("    ${ret_s}\n")
     out.push_str("}\n")
-    let bind = emit_frame_binding_full(lifted.name, this_kind, false, ret_kind, read_fields, extra_params)
+    let bind = emit_frame_binding_full(lifted.name, this_kind, false, ret_kind, read_fields, written_fields, extra_params, this_mut, has_calls)
     (out.to_str() catch { _ => "" }, bind)
 }
 
@@ -364,7 +489,10 @@ pub fn emit_frame_binding_full(
     is_void: bool,
     ret_kind: str,
     read_fields: Vec<(str, str, str)>,
-    extra_params: Vec<(str, str)>
+    written_fields: Vec<(str, str, str)>,
+    extra_params: Vec<(str, str)>,
+    this_mut: bool,
+    has_calls: bool
 ) -> Vec<str> {
     let lines = Vec.new<str>()
     let fn_name = snake(name)
@@ -390,7 +518,11 @@ pub fn emit_frame_binding_full(
     lines.push("let xmm2 = f.number([\"xmm2\"])")
     lines.push("let xmm3 = f.number([\"xmm3\"])")
     let call_args = Vec.new<str>()
-    call_args.push("this")
+    if this_mut {
+        call_args.push("mut this")
+    } else {
+        call_args.push("this")
+    }
     call_args.push("arg1")
     call_args.push("arg2")
     call_args.push("arg3")
@@ -409,29 +541,40 @@ pub fn emit_frame_binding_full(
         call_args.push(epn)
         ei += 1u64
     }
-    call_args.push("f.heard")
+    if has_calls {
+        call_args.push("mut f.heard")
+    } else {
+        call_args.push("f.heard")
+    }
     let joined_args = std.text.join(call_args, ", ")
     if is_void {
         lines.push("${fn_name}(${joined_args})")
-        lines.push("f.give(\"-\")")
     } else {
         lines.push("let given = ${fn_name}(${joined_args})")
-        if ret_kind == "f32" {
-            lines.push("f.give(f.heard.f32(given))")
-        } else if ret_kind == "f64" {
-            lines.push("f.give(f.heard.f64(given))")
-        } else if ret_kind == "bool" {
-            lines.push("f.give(if given { \"T\" } else { \"F\" })")
-        } else {
-            lines.push("f.give(\"$${given}\")")
-        }
+    }
+    let wi = 0u64
+    while wi < written_fields.len() {
+        let (wname, wkind, wpath) = written_fields[wi].clone()
+        lines.push(frame_write_stmt(wkind, wpath, "this.${wname}"))
+        wi += 1u64
+    }
+    if is_void {
+        lines.push("f.give(\"-\")")
+    } else if ret_kind == "f32" {
+        lines.push("f.give(f.heard.f32(given))")
+    } else if ret_kind == "f64" {
+        lines.push("f.give(f.heard.f64(given))")
+    } else if ret_kind == "bool" {
+        lines.push("f.give(if given { \"T\" } else { \"F\" })")
+    } else {
+        lines.push("f.give(\"$${given}\")")
     }
     lines
 }
 
 /// Convenience wrapper for `Frame` binding lines without explicit field list.
 pub fn emit_frame_binding(name: str, this_kind: str, is_void: bool, ret_kind: str) -> Vec<str> {
-    emit_frame_binding_full(name, this_kind, is_void, ret_kind, Vec.new<(str, str, str)>(), Vec.new<(str, str)>())
+    emit_frame_binding_full(name, this_kind, is_void, ret_kind, Vec.new<(str, str, str)>(), Vec.new<(str, str, str)>(), Vec.new<(str, str)>(), false, false)
 }
 
 /// Emits a complete Blood function from a lifted symbolic function (`LiftedFunction`),

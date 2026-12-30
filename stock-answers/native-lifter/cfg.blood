@@ -149,7 +149,7 @@ pub fn build_cfg(code: [u8], start: u64) -> FunctionCfg fails { CfgError } {
             if mnem.starts_with("j") {
                 if op0.kind == OP_IMM {
                     let t = op0.imm.to_u64()
-                    if idx_map.contains(t) { succs.push(t) }
+                    if idx_map.contains(t) && !(mnem == "jmp" && t == cur) { succs.push(t) }
                     if is_cond_jump(mnem) && idx_map.contains(next_a) && next_a != t {
                         succs.push(next_a)
                     }

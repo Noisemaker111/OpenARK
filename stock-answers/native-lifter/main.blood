@@ -173,7 +173,7 @@ pub fn main() -> u8 {
                 }
                 let sig = parse_msvc_sig(mangled, !owner.is_empty())
                 let res: Result<(str, Vec<str>), str> = try {
-                    let lifted = r.lift_function_full(pe, syms, mut pl, true, name.clone(), code.view_of(), start)?
+                    let lifted = r.lift_function_full(pe, syms, mut pl, true, sig.clone(), name.clone(), code.view_of(), start)?
                     let (fn_src, bind_lines) = emit_typed_fn(mut r.arena, r.leaf_meta, lifted, owner, mut pl, mut mp, sig) catch {
                         EmitError.NotPlain { reason } => fail LiftError.NotPlain { reason: reason }
                     }

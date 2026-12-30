@@ -96,3 +96,18 @@ test "expr float const folding" {
     assert(a.nan(f1) == NODE_ZERO)
     assert(a.nan(fnan) == NODE_ONE)
 }
+
+test "expr linear memoizes deep shared DAG in O(N)" {
+    let a = ExprArena.new()
+    let x = a.named(64u32, "x")
+    let cur = x
+    let i = 0u32
+    while i < 40u32 {
+        cur = a.raw_node(64u32, ExprOp.Binary { op: BOP_ADD, a: cur, b: cur })
+        i += 1u32
+    }
+    let lf = a.linear(cur)
+    let coeff = lf.terms.lookup(x) ?? 0i64
+    assert(coeff == (1i64 << 40i64))
+    assert(lf.offset == 0i64)
+}

@@ -34,21 +34,25 @@ pub fn lift_natural_loop(
         fail .NotPlain { reason: "missing loop exits" }
     }
     let exit_items = exits.items_view()
-    if exit_items.is_empty() {
-        fail .NotPlain { reason: "loop with no exit" }
-    }
-    // Primary continuation target for multi-exit loops: post-dominator `meet[head]` if present, else first exit.
+    // Primary continuation target: post-dominator `meet[head]` if present, else first exit,
+    // else 0 (a loop whose exits are `ret` instructions directly inside the loop body).
     let primary_exit = match cfg.meet.lookup(head) ?? .None {
         .Some(m) => m
-        .None => exit_items[0u64]
+        .None => if !exit_items.is_empty() { exit_items[0u64] } else { 0u64 }
     }
 
-    // Fast path: unroll small constant-trip-count loops directly (up to 64 iterations),
+    if primary_exit == head {
+        fail .NotPlain { reason: "loop exit equals head" }
+    }
     // handling single-exit AND multi-exit loops (early return / break).
     let cur_s = entry_state.clone()
     let iters = 0u32
-    while iters < 64u32 {
+    while iters < 32u32 {
         iters += 1u32
+        r.insns_executed += 1u64
+        if r.insns_executed > r.max_insns || r.arena.nodes.len() > 16000u64 {
+            fail .NotPlain { reason: "instruction budget exceeded" }
+        }
         let (next_addr, after_s) = run_loop_iteration(mut r, pe, syms, mut pl, cfg, body, exits, head, primary_exit, move cur_s, depth + 1u32)?
         if exits.contains(next_addr) || next_addr == primary_exit || !body.contains(next_addr) {
             let info = LoopInfo {
@@ -123,6 +127,10 @@ fn run_loop_iteration(
     let steps = 0u32
     while steps < 256u32 {
         steps += 1u32
+        r.insns_executed += 1u64
+        if r.insns_executed > r.max_insns || r.arena.nodes.len() > 16000u64 {
+            fail .NotPlain { reason: "instruction budget exceeded" }
+        }
         if !first_block && (at == head || exits.contains(at) || !body.contains(at)) {
             return (at, s)
         }

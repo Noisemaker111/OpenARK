@@ -134,6 +134,7 @@ pub struct ExprArena {
     pub nodes: Vec<NodeRec>
     intern: Map<NodeKey, u32>
     cat_cache: Map<Vec<u32>, u32>
+    linear_cache: Map<u32, LinearForm>
     pub syms: Vec<str>
     sym_map: Map<str, u32>
     pub sym_stack: u32
@@ -231,6 +232,7 @@ pub fn ExprArena.new() -> ExprArena {
         nodes: Vec.with_capacity<NodeRec>(256u64)
         intern: Map.new<NodeKey, u32>()
         cat_cache: Map.new<Vec<u32>, u32>()
+        linear_cache: Map.new<u32, LinearForm>()
         syms: Vec.with_capacity<str>(64u64)
         sym_map: Map.new<str, u32>()
         sym_stack: 0u32
@@ -1851,6 +1853,15 @@ pub fn ExprArena.shift_left(mut ea: ExprArena, a: u32, k: u32) -> u32 {
 // ---- linear / points ----------------------------------------------------
 
 pub fn ExprArena.linear(mut ea: ExprArena, n: u32) -> LinearForm {
+    if ea.linear_cache.lookup(n) is .Some(cached) {
+        return cached
+    }
+    let res = ea.compute_linear(n)
+    ea.linear_cache.insert(n, res.clone())
+    res
+}
+
+fn ExprArena.compute_linear(mut ea: ExprArena, n: u32) -> LinearForm {
     let nw = ea.width(n)
     match ea.nodes[n.to_u64()].op.clone() {
         .Const { lo, .. } => {
