@@ -28,6 +28,7 @@ fn ArkServer.rise(mut srv: ArkServer, ai: u64, first: bool) {
             let cg = srv.peers[pi].char_guid
             srv.native_runtime.set_field(cg, if first { "bPlayFirstSpawnAnim" } else { "bPlaySpawnAnim" }, "T")
             srv.schedule_native_timer(cg, "AShooterCharacter::ClearSpawnAnim", RISING_SECS)
+            srv.schedule_unlock_head_position(cg, RISING_SECS)
             break
         }
     }

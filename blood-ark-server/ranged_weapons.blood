@@ -743,6 +743,9 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
                 srv.leave_after_blast(BlastEnd { owner: shot.owner, profile: shot.profile, script, always: false, at, normal: off, way: shot.vel })
             }
             if best_t <= 1.0f32 { srv.stick_arrow(srv.ranged.profiles[shot.profile].pickup, shot.pos.add(delta.scale(best_t)), actor, shot.left) }
+            if srv.ranged.profiles[shot.profile].projectile_package.contains("NetGun") {
+                srv.schedule_netgun_dissolve(shot.guid, 0.5)
+            }
             let _ = srv.ranged.projectiles.swap_remove(i) catch { std.NotFound { .. } => break }
             srv.finish_shot(shot.guid, exploded)
             srv.cryo_landed(shot.guid, shot.pos.add(delta.scale(std.f32.min(best_t, 1.0f32) * 0.98f32)))

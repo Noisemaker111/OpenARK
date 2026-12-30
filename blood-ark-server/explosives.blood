@@ -85,4 +85,7 @@ pub fn ArkServer.detonate_charges(mut srv: ArkServer, pi: u64) needs { std.sys.F
         let structure = damage_of_type(roots, damage_type, amount ?? 0.0f32)
         srv.blast(ai, at, amount ?? 0.0f32, radius ?? 0.0f32, armor, structure, .None, BlastRules.native(), ShotVictim { actor: .None, structure: .None })
     }
+    if srv.peers[pi].weapon_guid.is_valid() {
+        srv.schedule_unhide_left_arm(srv.peers[pi].weapon_guid, 0.65)
+    }
 }

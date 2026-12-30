@@ -710,3 +710,15 @@ test "flamethrower EndFXDelay timer schedules and cancels cleanly, and custom_it
     srv.store_item_name(55u32, 66u32, "")
     assert srv.custom_item_name(55u32, 66u32).is_none()
 }
+
+test "head unlock, placer left-arm unhide, and netgun dissolve native timers schedule cleanly" {
+    let srv = ArkServer.new("TimerWireTest", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    let cg = NetworkGuid.from_u32(401u32)
+    let wg = NetworkGuid.from_u32(402u32)
+    let pg = NetworkGuid.from_u32(403u32)
+
+    srv.schedule_unlock_head_position(cg, 0.5)
+    srv.schedule_unhide_left_arm(wg, 0.65)
+    srv.schedule_netgun_dissolve(pg, 0.5)
+    assert srv.native_runtime.timers.len() == 3u64
+}
