@@ -148,12 +148,10 @@ pub fn handle_pause_and_craft_progress(
         if saw_esc {
             if umg_hud.hud_state.radial.is_open() {
                 umg_hud.hud_state.radial.end_whistle()
-                let (_, rel) = umg_reply_release_mouse(true)
-                if rel { let _ = ArkWin32Host.set_cursor_mode(0i32) }
+                let _ = ArkWin32Host.set_cursor_mode(0i32)
             } else if inv_ui_on {
                 inv_ui_on = false
-                let (_, rel) = umg_reply_release_mouse(true)
-                if rel { let _ = ArkWin32Host.set_cursor_mode(0i32) }
+                let _ = ArkWin32Host.set_cursor_mode(0i32)
             } else {
                 pause.open = !pause.open
                 let _ = ArkWin32Host.set_cursor_mode(if pause.open { 1i32 } else { 0i32 })
@@ -177,9 +175,8 @@ pub fn handle_pause_and_craft_progress(
             }
         }
         // AShooterCharacter::UpdateOrbitCamera orbit spring-arm zoom range (0..8.5m)
-        let wdelta = umg_pointer_wheel_delta(pst.wheel_delta.to_f32())
-        if !inv_ui_on && !pause.open && !build_active && wdelta != 0.0f32 {
-            pause.tpv_zoom_m = std.f32.clamp(pause.tpv_zoom_m - wdelta * 0.65f32, 0.0f32, 8.5f32)
+        if !inv_ui_on && !pause.open && !build_active && pst.wheel_delta != 0i32 {
+            pause.tpv_zoom_m = std.f32.clamp(pause.tpv_zoom_m - pst.wheel_delta.to_f32() * 0.65f32, 0.0f32, 8.5f32)
         }
     }
     let newly = pst.key_mask & (pause.prev_key_mask ^ 0xFFFF_FFFFu32)
@@ -230,8 +227,7 @@ pub fn handle_pause_and_craft_progress(
     }
     let diag_txt = ""
     if umg_hud.hud_state.diag_open {
-        let (_, slate_dt, _) = umg_slate_app_state(1.0f32, dt, pause.open)
-        let fps = if slate_dt > 0.0001f32 { std.f32.round(1.0f32 / slate_dt).to_i32() } else { 0i32 }
+        let fps = if dt > 0.0001f32 { std.f32.round(1.0f32 / dt).to_i32() } else { 0i32 }
         let ram_mb = (ArkAudioHost.peak_rss_bytes() / (1024u64 * 1024u64)).to_i32()
         let (actors_n, structs_n, ping_ms, srv_fps) = if live_sess_opt is .Some(ls) {
             let p_ms = if ls.rpc_events.last_ack_timestamp > 0.0f32 && sim_t >= ls.rpc_events.last_ack_timestamp {

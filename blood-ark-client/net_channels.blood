@@ -195,7 +195,6 @@ fn ChannelsIn.stuck(c: ChannelsIn) -> Vec<str> {
 fn LiveUdpSession.channel_closed(mut sess: LiveUdpSession, b: ClientBunch) {
     let .Some(guid) = sess.channel_actors.remove(b.ch_index) else { return }
     if b.dormant || guid == 0u32 { return }
-    let _ = net_channel_mark_closing()
     sess.guid_cache.script_events.push(.Closed(guid))
     sess.guid_cache.forget(guid)
     let _ = sess.actors.remove(guid)
