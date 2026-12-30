@@ -178,7 +178,14 @@ pub fn enforce_min_actor_separation(mut xs: [f32], mut zs: [f32], min_dist_m: f3
                 let dx = xs[j] - xs[i]
                 let dz = zs[j] - zs[i]
                 let d2 = dx * dx + dz * dz
-                if d2 < min_d2 {
+                let inside = math_sphere_is_inside(
+                    math.Vec3.new(xs[i], 0.0f32, zs[i]),
+                    0.0f32,
+                    math.Vec3.new(xs[j], 0.0f32, zs[j]),
+                    min_dist_m,
+                    0.0f32,
+                )
+                if d2 < min_d2 || inside {
                     let (nx, nz, push) = if d2 > 1.0e-6f32 {
                         let d = std.f32.sqrt(d2)
                         (dx / d, dz / d, (min_dist_m - d) * 0.52f32)
@@ -409,7 +416,8 @@ pub fn SurvivorController.step(
             s.vz = mvz
         } else {
             // UE4 air control driven by lifted ShooterGame.exe UCharacterMovementComponent::BoostAirControl
-            let air_ctrl = movement_boost_air_control(s.vx * 100.0f32, s.vz * 100.0f32, dt, 0.25f32, 2.0f32, 25.0f32)
+            let has_rm = movement_has_root_motion(false)
+            let air_ctrl = movement_boost_air_control(s.vx * 100.0f32, s.vz * 100.0f32, dt, if has_rm { 0.0f32 } else { 0.25f32 }, 2.0f32, 25.0f32)
             let blend = std.f32.min(1.0f32, air_ctrl * 8.0f32 * dt)
             let goal_vx = wish_x * target_speed
             let goal_vz = wish_z * target_speed
