@@ -561,13 +561,14 @@ pub fn pack_dino_mat4x3_yaw_pitch(
     tb: f32,
 ) {
     if off + 64u64 > dst.len() { return }
-    let cy = std.f32.cos(yaw_rad); let sy = std.f32.sin(yaw_rad)
+    let (sx, sy, sz) = actor_scale_3d(sc, sc, sc)
+    let cy = std.f32.cos(yaw_rad); let syaw = std.f32.sin(yaw_rad)
     let cp = std.f32.cos(pitch_rad); let sp = std.f32.sin(pitch_rad)
     let vals: [f32; 16] = [
-        cy * sc,  sy * sp * sc, sy * cp * sc, wx,
-        0.0f32,   cp * sc,      -sp * sc,     wy,
-        -sy * sc, cy * sp * sc, cy * cp * sc, wz,
-        tr,       tg,           tb,           1.0f32,
+        cy * sx,   syaw * sp * sx, syaw * cp * sx, wx,
+        0.0f32,    cp * sy,        -sp * sy,       wy,
+        -syaw * sz, cy * sp * sz,  cy * cp * sz,   wz,
+        tr,        tg,             tb,             1.0f32,
     ]
     for k in 0u64..16u64 {
         let bits = vals[k].to_bits()
@@ -606,7 +607,7 @@ pub fn LiveDinoBank.upload_instances_ex(
         for ki in 0..keys.len() {
             if all_x.len() >= 63u64 { break }
             let .Some(st) = amap.lookup(keys[ki]) else { continue }
-            if st.is_dead || st.health <= 0.0f32 { continue }
+            if actor_is_pending_kill_pending(st.is_dead, 0u32) || st.health <= 0.0f32 { continue }
             let dx_uu = st.px - origin_ue_x
             let dy_uu = st.py - origin_ue_y
             if std.f32.abs(dx_uu) > 78000.0f32 || std.f32.abs(dy_uu) > 78000.0f32 { continue }

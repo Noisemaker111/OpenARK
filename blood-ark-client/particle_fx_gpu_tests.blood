@@ -177,4 +177,8 @@ test "fx_mean_emissive_rgb and lifted particle vertex strides match UE4" {
     assert ts_day_cycle_is_raining(true) && !ts_day_cycle_is_raining(false)
     let (_, _, _, cs_sz, sh_sz) = ts_sky_type_metadata()
     assert cs_sz > 0u32 && sh_sz > 0u32
+    let (ts1, ts2, twm, tw) = fx_trail_set_source(11u64, 22u64, 1u32, 3.5f32)
+    assert ts1 == 11u64 && ts2 == 22u64 && twm == 1u32 && std.f32.abs(tw - 3.5f32) < 1.0e-4f32
+    let (bs, rs, td) = fx_emitter_source_handles(100u64, 16i32)
+    assert bs > 0u64 && rs > 0u64 && td == 116u64
 }

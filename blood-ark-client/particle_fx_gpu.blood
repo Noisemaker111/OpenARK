@@ -499,6 +499,25 @@ pub fn fx_mesh_vertex_factory_type() -> u64 {
     blood_ark_functions.FMeshParticleVertexFactory {}.get_type()
 }
 
+/// Configures anim trail sockets, width mode, and width via lifted `ShooterGame.exe` `FParticleAnimTrailEmitterInstance::SetTrailSourceData`.
+/// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::SetTrailSourceData
+@budget(max_heap_allocs: 0)
+pub fn fx_trail_set_source(s1: u64, s2: u64, width_mode: u32, width: f32) -> (u64, u64, u32, f32) {
+    let inst = blood_ark_functions.FParticleAnimTrailEmitterInstance {}
+    inst.set_trail_source_data(s1, s2, width_mode, width)
+    (inst.first_socket_name, inst.second_socket_name, inst.width_mode, inst.width)
+}
+
+/// Queries beam/ribbon emitter source handles and type-data pointer via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FDynamicBeam2EmitterData::GetSource
+@budget(max_heap_allocs: 0)
+pub fn fx_emitter_source_handles(inst_data: u64, offset: i32) -> (u64, u64, u64) {
+    let b = blood_ark_functions.FDynamicBeam2EmitterData {}
+    let r = blood_ark_functions.FDynamicRibbonEmitterData {}
+    let e = blood_ark_functions.FParticleEmitterInstance { instance_data: inst_data, type_data_instance_offset: offset }
+    (b.get_source(), r.get_source_data(), e.get_type_data_module_instance_data())
+}
+
 /// Computes the alpha-weighted mean RGB emissive color across all 80-byte FX vertices
 /// so untextured `SLOT_KIND_BEAM` particle batches emit their real particle color in `ge_encode_fx`.
 @budget(max_heap_allocs: 0)

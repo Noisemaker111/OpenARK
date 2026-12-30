@@ -428,6 +428,21 @@ test "whistle, tribe, and TheIsland GPS helpers produce valid wire payloads" {
     assert sm && !sg && ffp && compass
     let (sm2, sg2, ffp2, compass2) = gps_map_state(false, true, false, false, false)
     assert !sm2 && sg2 && !ffp2 && !compass2
+    let (wp_on, wp_id, diff_ok, diff_val) = map_mission_waypoint_and_difficulty(true, 42u64, 8u32)
+    assert wp_on && wp_id == 42u64 && diff_ok && diff_val == 3i32
+}
+
+/// Queries mission waypoint state and difficulty int via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe AShooterPlayerController::GetIsMissionWaypointActive
+@budget(max_heap_allocs: 0)
+pub fn map_mission_waypoint_and_difficulty(active: bool, waypoint_id: u64, raw_diff: u32) -> (bool, u64, bool, i32) {
+    let pc = blood_ark_functions.AShooterPlayerController {
+        mission_waypoint_b_waypoint_active: active,
+        mission_waypoint_waypoint_id: waypoint_id,
+    }
+    let out_diff = -1i32
+    let ok = blood_ark_functions.AMissionType.static_get_difficulty_as_int(raw_diff, mut out_diff)
+    (pc.get_is_mission_waypoint_active(), pc.get_mission_waypoint_id(), ok, out_diff)
 }
 
 /// @derived AShooterHUD::DrawMap (ShooterGame.pdb)
