@@ -186,4 +186,6 @@ test "fx_mean_emissive_rgb and lifted particle vertex strides match UE4" {
     let (ins, tmp, mpr) = ts_day_cycle_adjust_hooks(10.0f32, 22.5f32, 1.25f32)
     assert std.f32.abs(ins - 10.0f32) < 1.0e-4f32 && std.f32.abs(tmp - 22.5f32) < 1.0e-4f32 && std.f32.abs(mpr - 1.25f32) < 1.0e-4f32
     assert ts_render_target_resource(77u64, true) == 77u64 && ts_render_target_resource(77u64, false) == 0u64
+    let (plod, ptpl, pmod, pmt, pax, pmaxb) = fx_system_module_info(2i32, 55u64, 66u64, 3u8)
+    assert plod == 2i32 && ptpl == 55u64 && pmod == 66u64 && pmt == 7u32 && pax == 3u8 && pmaxb == 10i32
 }
