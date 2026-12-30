@@ -104,8 +104,9 @@ pub fn LiveUdpSession.send_ranged_fire_rpc(
     if len <= 1.0e-5f32 { return false }
     let (nx, ny, nz) = projectile_receive_velocity(dx / len, dy / len, dz / len)
     let _ = weapon_lock_and_gps_transponders(speed, false)
+    let (clamped_spd, _) = weapon_bow_clamp_and_aim(speed, 100.0f32, 6000.0f32, true)
     let body = if family == 3u8 {
-        build_weapon_fire_projectile_ex_rpc_bunch(ox, oy, oz, nx, ny, nz, speed, seed)
+        build_weapon_fire_projectile_ex_rpc_bunch(ox, oy, oz, nx, ny, nz, clamped_spd, seed)
     } else {
         build_weapon_fire_projectile_rpc_bunch(ox, oy, oz, nx, ny, nz)
     }
@@ -144,6 +145,56 @@ test "ranged projectile RPC bunches encode non-empty wire bitstreams" {
     assert controller_clear_3d_dirty(true) && !controller_clear_3d_dirty(false)
     let (vfx_lock, show_gps) = weapon_lock_and_gps_transponders(0.75f32, true)
     assert std.f32.abs(vfx_lock - 0.75f32) < 1.0e-4f32 && show_gps
+    let (bow_spd, bow_alt) = weapon_bow_clamp_and_aim(5000.0f32, 1000.0f32, 3500.0f32, true)
+    assert std.f32.abs(bow_spd - 3500.0f32) < 1.0e-3f32 && bow_alt
+    let (can_run, firing, melee, fpv, uses_ammo, reloaded_after, melee_after) = weapon_state_flags(1u32, true, true, true)
+    assert can_run && firing && melee && fpv && uses_ammo && !reloaded_after && !melee_after
+    let (rec, unequip, climbing, wire) = weapon_climb_and_tripwire(1u8, true)
+    assert rec && !unequip && climbing && wire
+}
+
+/// Clamps bow projectile speed and queries alternate aim offset via lifted `ShooterGame.exe` `APrimalWeaponBow`.
+/// @derived ShooterGame.exe APrimalWeaponBow::ServerClampProjectileSpeed
+@budget(max_heap_allocs: 0)
+pub fn weapon_bow_clamp_and_aim(speed: f32, min_spd: f32, max_spd: f32, pulling: bool) -> (f32, bool) {
+    let bow = blood_ark_functions.APrimalWeaponBow {
+        minimum_initial_speed: min_spd,
+        maximum_initial_speed: max_spd,
+        b_is_pulling_string: pulling,
+    }
+    (bow.server_clamp_projectile_speed(speed), bow.use_alternate_aim_offset_anim())
+}
+
+/// Queries and resets weapon run/fire/melee/reload/ammo flags via lifted `ShooterGame.exe` `AShooterWeapon`.
+/// @derived ShooterGame.exe AShooterWeapon::CanRun
+@budget(max_heap_allocs: 0)
+pub fn weapon_state_flags(state: u32, allow_run: bool, do_melee: bool, uses_ammo: bool) -> (bool, bool, bool, bool, bool, bool, bool) {
+    let w = blood_ark_functions.AShooterWeapon {
+        current_state: state,
+        b_allow_running: allow_run,
+        b_allow_running_while_melee_attacking: true,
+        b_do_melee_swing: do_melee,
+        b_client_already_reloaded: true,
+        b_playing_camera_anim_fpv: true,
+        weapon_config_b_uses_ammo: uses_ammo,
+    }
+    let can_run = w.can_run()
+    let firing = w.is_firing()
+    let melee = w.is_in_melee_attack()
+    let fpv = w.is_playing_camera_anim_fpv()
+    let ammo = w.uses_ammo()
+    w.clear_client_reload()
+    w.end_do_melee_swing()
+    (can_run, firing, melee, fpv, ammo, w.b_client_already_reloaded, w.b_do_melee_swing)
+}
+
+/// Queries climb recovery/unequip/climbing state and tripwire check flag via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe AShooterWeapon_Climb::IsClimbing
+@budget(max_heap_allocs: 0)
+pub fn weapon_climb_and_tripwire(climb_mode: u8, doing_wire: bool) -> (bool, bool, bool, bool) {
+    let c = blood_ark_functions.AShooterWeapon_Climb { climbing_mode: climb_mode }
+    let tw = blood_ark_functions.APrimalStructureTripwire { b_doing_wire_check: doing_wire }
+    (c.allow_status_recovery(), c.allow_unequip_implementation(), c.is_climbing(), tw.is_doing_wire_check())
 }
 
 /// Syncs melee lock VFX value and GPS transponder visibility via lifted `ShooterGame.exe` `AShooterWeapon_*`.

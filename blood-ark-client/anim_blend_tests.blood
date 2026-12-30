@@ -93,4 +93,12 @@ test "lifted UAnimMontage, UAnimSequence, UBlendSpace, and FCompressedOffsetData
     assert AnimSpace { line: true }.axis_to_scale_lifted(0u8) == 0u32
     assert AnimSpace { line: false }.axis_to_scale_lifted(2u8) == 2u32
     assert near(PlayingMontage { rate: 1.25f32 }.play_rate_lifted(), 1.25f32)
+    assert near(anim_segment_valid_rate(0.0f32), 1.0f32)
+    assert near(anim_segment_valid_rate(2.0f32), 2.0f32)
+    let (seg_len, seg_pos) = anim_segment_length_and_pos(0.0f32, 0.0f32, 2.0f32, 2.0f32, 1i32, 0.5f32)
+    assert near(seg_len, 1.0f32) && near(seg_pos, 1.0f32)
+    let (rm_was, rm_now, rtx, rty, rtz) = anim_instance_consume_root_motion(true, 1.0f32, 2.0f32, 3.0f32)
+    assert rm_was && !rm_now && near(rtx, 1.0f32) && near(rty, 2.0f32) && near(rtz, 3.0f32)
+    assert blend_space_grid_sample_ptr(100u64, 4i32, 1i32) == 124u64
+    assert blend_space_grid_sample_ptr(100u64, 4i32, 9i32) == 0u64
 }

@@ -247,9 +247,50 @@ pub fn anim_compressed_offset_is_valid(offset_count: i32) -> bool {
     blood_ark_functions.FCompressedOffsetData { offset_data_count: offset_count }.is_valid()
 }
 
+/// Lifted `ShooterGame.exe FAnimSegment::GetValidPlayRate`.
+@budget(max_heap_allocs: 0)
+pub fn anim_segment_valid_rate(play_rate: f32) -> f32 {
+    let seg = blood_ark_functions.FAnimSegment { anim_reference: 0u64, anim_play_rate: play_rate }
+    seg.get_valid_play_rate(blood_ark_functions.UAnimSequenceBase {})
+}
+
+/// Lifted `ShooterGame.exe FAnimSegment::GetLength` / `ConvertTrackPosToAnimPos`.
+@budget(max_heap_allocs: 0)
+pub fn anim_segment_length_and_pos(start_pos: f32, t0: f32, t1: f32, play_rate: f32, loops: i32, query_pos: f32) -> (f32, f32) {
+    let seg = blood_ark_functions.FAnimSegment {
+        anim_reference: 0u64,
+        start_pos,
+        anim_start_time: t0,
+        anim_end_time: t1,
+        anim_play_rate: play_rate,
+        looping_count: loops,
+    }
+    let sb = blood_ark_functions.UAnimSequenceBase {}
+    (seg.get_length(sb), seg.convert_track_pos_to_anim_pos(query_pos, sb))
+}
+
+/// Lifted `ShooterGame.exe UAnimInstance::ConsumeExtractedRootMotion`.
+@budget(max_heap_allocs: 0)
+pub fn anim_instance_consume_root_motion(has_rm: bool, tx: f32, ty: f32, tz: f32) -> (bool, bool, f32, f32, f32) {
+    let inst = blood_ark_functions.UAnimInstance {
+        extracted_root_motion_b_has_root_motion: has_rm,
+        extracted_root_motion_root_motion_transform_translation_x: tx,
+        extracted_root_motion_root_motion_transform_translation_y: ty,
+        extracted_root_motion_root_motion_transform_translation_z: tz,
+    }
+    let rm = inst.consume_extracted_root_motion()
+    (rm.b_has_root_motion, inst.extracted_root_motion_b_has_root_motion, rm.root_motion_transform_translation_x, rm.root_motion_transform_translation_y, rm.root_motion_transform_translation_z)
+}
+
+/// Lifted `ShooterGame.exe UBlendSpaceBase::GetGridSampleInternal`.
+@budget(max_heap_allocs: 0)
+pub fn blend_space_grid_sample_ptr(base: u64, count: i32, idx: i32) -> u64 {
+    blood_ark_functions.UBlendSpaceBase { grid_samples_data: base, grid_samples_count: count }.get_grid_sample_internal(idx)
+}
+
 priv fn PlayingMontage.advance(mut p: PlayingMontage, book: AnimBook, of: u64, dt: f32, shown: Vec<(str, f32)>, mut out: MontageStep) {
     let a = book.pictures[of]
-    let speed = a.rate * p.play_rate_lifted()
+    let speed = anim_segment_valid_rate(a.rate) * p.play_rate_lifted()
     let back = speed <= 0.0f32
     let wanted = speed * dt
     let left = wanted
