@@ -808,6 +808,83 @@ test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers 
     assert s_act && !s_done_before && s_done_after
     let (phys_ok, prev_m, ai_p, free_craft, cable_y, interp_r) = world_actor_misc_state(true, 33u64, 44u64, true, 7.0f32)
     assert phys_ok && prev_m == 33u64 && ai_p == 44u64 && free_craft && std.f32.abs(cable_y - 7.0f32) < 1.0e-3f32 && interp_r > 0.0f32
+    let (clvl, ex_lvl, tame_ok, craft_mod, xp_mod) = primal_status_level_and_craft(100i32, 25i32, 0.5f32, 1200.0f32)
+    assert clvl == 125i32 && ex_lvl == 25i32 && tame_ok && std.f32.abs(craft_mod - 1.5f32) < 1.0e-4f32 && std.f32.abs(xp_mod - 1200.0f32) < 1.0e-2f32
+    let (trib_ok, stasis_ok, eq_ok, inv_ok, cur_n, max_n, upd_f, recv_after) = primal_inventory_caps_and_flags(true, 0i32, 12i32, 2i32, 300i32, 77i32)
+    assert trib_ok && stasis_ok && eq_ok && inv_ok && cur_n == 10i32 && max_n == 302i32 && upd_f == 77i32 && !recv_after
+    let (allow_inv, allow_slot, bid1, bid2, gid1, gid2, id_match, qty) = primal_item_id_and_rules(101u32, 202u32, 15i32, true, true)
+    assert allow_inv && allow_slot && bid1 == 101i32 && bid2 == 202i32 && gid1 == 101i32 && gid2 == 202i32 && id_match && qty == 15i32
+}
+
+/// Evaluates character base/extra level, taming eligibility, crafting speed modifier, and XP hook via lifted `ShooterGame.exe` `UPrimalCharacterStatusComponent`.
+/// @derived ShooterGame.exe UPrimalCharacterStatusComponent::GetCharacterLevel
+@budget(max_heap_allocs: 0)
+pub fn primal_status_level_and_craft(base_lvl: i32, extra_lvl: i32, craft_bonus: f32, max_xp: f32) -> (i32, i32, bool, f32, f32) {
+    let sc = blood_ark_functions.UPrimalCharacterStatusComponent { current_status_values_11: craft_bonus }
+    sc.set_base_level_no_stat_change(base_lvl)
+    sc.set_extra_character_level(extra_lvl)
+    (
+        sc.get_character_level(),
+        sc.get_extra_character_level(),
+        sc.allow_taming(),
+        sc.get_crafting_speed_modifier(),
+        sc.bp_modify_max_experience_points_implementation(max_xp),
+    )
+}
+
+/// Evaluates inventory tribute/stasis/equip/item flags, item counts, max slots, and updated frame via lifted `ShooterGame.exe` `UPrimalInventoryComponent`.
+/// @derived ShooterGame.exe UPrimalInventoryComponent::GetMaxInventoryItems
+@budget(max_heap_allocs: 0)
+pub fn primal_inventory_caps_and_flags(allow_trib: bool, craft_cnt: i32, inv_cnt: i32, def_cnt: i32, max_items: i32, frame: i32) -> (bool, bool, bool, bool, i32, i32, i32, bool) {
+    let inv = blood_ark_functions.UPrimalInventoryComponent {
+        b_allow_adding_to_ark_tribute: allow_trib,
+        crafting_items_count: craft_cnt,
+        b_can_equip_items: true,
+        b_can_inventory_items: true,
+        inventory_items_count: inv_cnt,
+        default_inventory_items_count: def_cnt,
+        max_inventory_items: max_items,
+        inv_updated_frame: frame,
+        b_receiving_ark_inventory_items: true,
+    }
+    inv.finished_loading_ark_items()
+    (
+        inv.allow_adding_to_ark_tribute(),
+        inv.allow_owner_stasis(),
+        inv.can_equip_items(),
+        inv.can_inventory_items(),
+        inv.get_current_num_inventory_items(),
+        inv.get_max_inventory_items(false),
+        inv.get_inventory_updated_frame(),
+        inv.b_receiving_ark_inventory_items,
+    )
+}
+
+/// Evaluates item inventory/slotting eligibility, net ID break/get/match, and stack quantity via lifted `ShooterGame.exe` `UPrimalItem`.
+/// @derived ShooterGame.exe UPrimalItem::BPMatchesItemID
+@budget(max_heap_allocs: 0)
+pub fn primal_item_id_and_rules(id1: u32, id2: u32, qty: i32, allow_inv: bool, can_slot: bool) -> (bool, bool, i32, i32, i32, i32, bool, i32) {
+    let it = blood_ark_functions.UPrimalItem {
+        item_id_item_id1: id1,
+        item_id_item_id2: id2,
+        item_quantity: qty,
+        b_allow_inventory_item: allow_inv,
+        b_can_slot: can_slot,
+        my_item_type: 2u8,
+    }
+    let bid1 = 0i32
+    let bid2 = 0i32
+    blood_ark_functions.UPrimalItem.bp_break_item_id(blood_ark_functions.FItemNetID { item_id1: id1, item_id2: id2 }, mut bid1, mut bid2)
+    let gid1 = 0i32
+    let gid2 = 0i32
+    it.bp_get_item_id(mut gid1, mut gid2)
+    (
+        it.allow_inventory_item(0u64),
+        it.allow_slotting(0u64, false),
+        bid1, bid2, gid1, gid2,
+        it.bp_matches_item_id(id1.to_i32(), id2.to_i32()),
+        it.get_item_quantity(),
+    )
 }
 
 /// Checks slide active/complete/force-complete transitions via lifted `ShooterGame.exe` `FSlideData`.
