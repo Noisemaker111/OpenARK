@@ -203,12 +203,11 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                         let cells = ln.split("\t")
                         let subject = cells[0].replace("! ", "")
                         let _ = skipped.insert(subject.clone())
-                        if cells.len() == 2u64 {
-                            left_out_total += 1u64
-                            if !left_out_reasons.contains(cells[1]) { left_out_reasons.push(cells[1].clone()) }
-                            let prev_count = left_out_counts.lookup(subject) ?? 0u64
-                            left_out_counts.insert(subject, prev_count + 1u64)
-                        }
+                        left_out_total += 1u64
+                        let reason = if cells.len() >= 2u64 && !cells[1].is_empty() { cells[1].clone() } else { "skipped" }
+                        if !left_out_reasons.contains(reason) { left_out_reasons.push(reason) }
+                        let prev_count = left_out_counts.lookup(subject) ?? 0u64
+                        left_out_counts.insert(subject, prev_count + 1u64)
                         continue
                     }
                     if ln.starts_with("% ") {
@@ -266,8 +265,9 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                     let q = StockAnswer { function: cells[0].clone(), subject: cells[1].clone(), inputs: cells[2].split(" "), outputs: cells[3].split(" ") }
                     let answered = content.answer(function, q, of_mission, of_settings, kinds, facts)
                     let .Some(ours) = answered else {
-                        // A partially compared subject cannot prove its settings.
+                        // A partially compared subject or function cannot be marked exact.
                         let _ = left_out_set.insert(q.subject.clone())
+                        sheet.unanswered_frames += 1u64
                         break
                     }
                     sheet.compare(q, inputs, ours)
@@ -351,9 +351,10 @@ priv fn AnswerSheet.verdict(s: AnswerSheet, asked: u64, lines: Vec<str>, mut ver
     let blocks = "\t"
     for i in 0..lines.len() {
         let cells = lines[i].split("\t")
-        if lines[i].starts_with("! ") && cells.len() == 2u64 {
+        if lines[i].starts_with("! ") {
             missed += 1u64
-            if !reasons.contains(cells[1]) { reasons.push(cells[1].clone()) }
+            let reason = if cells.len() >= 2u64 && !cells[1].is_empty() { cells[1].clone() } else { "skipped" }
+            if !reasons.contains(reason) { reasons.push(reason) }
             let subject = cells[0].replace("! ", "")
             left_out.insert(subject.clone(), (left_out.lookup(subject) ?? 0u64) + 1u64)
         }

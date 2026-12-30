@@ -6,7 +6,7 @@ fn answer_damage(function: str, q: StockAnswer, n: Vec<f32>, facts: Map<str, str
         let always = facts.lookup("always ${q.subject}") ?? ""
         let hide = Hide { rows: move rows, own: Vec.new<CreatureAdjuster>(), extra: 1.0f32, always: numbers_named(always.replace(",", "="), "SinglePlayerIncomingDamageModifier")[0] * numbers_named(always.replace(",", "="), "ExtraReceiveDamageMultiplier")[0], line: ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ") }
         let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(n[2] != 0.0f32) } else { .None }
-        return .Some([scripts_change(n[4] * hide.share(damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[4]), by_dino, n[3] != 0.0f32, n[5] != 0.0f32), n, 6u64)])
+        return .Some([n[4] * hide.share(damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[4]), by_dino, n[3] != 0.0f32, n[5] != 0.0f32)])
     }
     if function == "APrimalTargetableActor::AdjustDamage" {
         let weapon = damage_given(facts.lookup("type ${q.inputs[0]}") ?? "", n[3])
@@ -14,20 +14,9 @@ fn answer_damage(function: str, q: StockAnswer, n: Vec<f32>, facts: Map<str, str
         target.ancestry = ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ")
         let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
         for i in 0..rows.len() { target.adjusters.push(DamageAdjuster { type_package: rows[i].type_package.clone(), multiplier: rows[i].multiplier }) }
-        return .Some([scripts_change(structure_damage_of(weapon, target, n[2] != 0.0f32), n, 4u64)])
+        return .Some([structure_damage_of(weapon, target, n[2] != 0.0f32)])
     }
     .None
-}
-
-/// Damage after the scripts had their say, which the question carries from `at` on: what the damage type's was given and
-/// said, then the same of whoever is hit, who is asked last. -1 is one that was not asked.
-/// @derived ShooterGameServer.pdb APrimalCharacter::AdjustDamage, APrimalTargetableActor::AdjustDamage call UShooterDamageType::BPAdjustDamage and APrimalCharacter::BPAdjustDamage
-fn scripts_change(damage: f32, n: Vec<f32>, at: u64) -> f32 {
-    let left = damage
-    if n[at] > 0.0f32 { left = left * (n[at + 1u64] / n[at]) }
-    if n[at + 2u64] == -1.0f32 { return left }
-    // One given another number than ours would be has nothing to say of ours.
-    if std.f32.abs(left - n[at + 2u64]) <= 0.00001f32 * std.f32.max(std.f32.abs(left), 1.0f32) { n[at + 3u64] } else { left }
 }
 
 /// A creature's cooked rows, as an answers file gives them: `type,multiplier` and whose hits each is for.

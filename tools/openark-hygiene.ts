@@ -49,37 +49,78 @@ const PANEL_SECRET_FIX = "Generate fresh random credentials via std.sys.Random o
 const BANNED_PANEL_SECRETS = ["ClusterSecretPW", "AdminSecretPW", "0123456789abcdef"] as const;
 
 export const ANTI_GAMING_DERIVED_LIMIT = 50;
-export const ANTI_GAMING_UNCALLED_DERIVED_MIN = 10;
+export const ANTI_GAMING_UNCALLED_DERIVED_MIN = 3;
 const ANTI_GAMING_SECURITY_COOKIE_EXEMPT = new Set(["blood-ark-client/compare/effects.blood"]);
 const ANTI_GAMING_TRACE_EXEMPT = new Set(["blood-ark-client/stock_answers_shaders.blood"]);
-// Existing uncalled modules with >=10 @derived lines pending full wiring; ceilings may only shrink.
-const ANTI_GAMING_UNCALLED_EXEMPT = new Set([
-  "blood-ark-client/anim_runtime.blood",
-  "blood-ark-client/camera_runtime.blood",
-  "blood-ark-client/material_shaders.blood",
-  "blood-ark-client/sky_runtime.blood",
-  "blood-ark-client/truesky_weather_gpu.blood",
-]);
-// Existing legitimate files whose @derived comment count exceeds both 50 and their fn count;
-// ceilings may only shrink. New files may never have >50 @derived lines exceeding their fn count.
+// Existing legitimate files whose @derived cited symbol count exceeds both 50 and their fn count;
+// ceilings may only shrink. New files may never have >50 @derived cited symbols exceeding their fn count,
+// nor >=3 @derived cited symbols in a 0-fn non-test file.
 const ANTI_GAMING_DERIVED_BASELINES: Record<string, number> = {
-  "blood-ark-bpvm/body_answers.blood": 83,
-  "blood-ark-bpvm/body_natives.blood": 64,
-  "blood-ark-bpvm/deed_answers.blood": 68,
-  "blood-ark-bpvm/script_tools.blood": 68,
-  "blood-ark-bpvm/seldom_answers.blood": 184,
-  "blood-ark-bpvm/thunks_ark_ext2.blood": 54,
-  "blood-ark-bpvm/thunks_ark_ext4.blood": 89,
-  "blood-ark-bpvm/world_answers.blood": 269,
-  "blood-ark-client/umg_change.blood": 65,
-  "blood-ark-client/umg_ui.blood": 143,
-  "blood-ark-server/physics.blood": 108,
-  "blood-ark-server/tribe_governance.blood": 53,
-  "blood-ark-server/wild_spawner.blood": 53,
-  "openark-blood-studio/umg_ui.blood": 87,
+  "blood-ark-bpvm/animation_life.blood": 66,
+  "blood-ark-bpvm/body_answers.blood": 130,
+  "blood-ark-bpvm/body_natives.blood": 70,
+  "blood-ark-bpvm/buff_life.blood": 108,
+  "blood-ark-bpvm/creature_events.blood": 51,
+  "blood-ark-bpvm/deed_answers.blood": 87,
+  "blood-ark-bpvm/engine_things.blood": 59,
+  "blood-ark-bpvm/mission_natives.blood": 51,
+  "blood-ark-bpvm/reached_natives.blood": 53,
+  "blood-ark-bpvm/script_tools.blood": 75,
+  "blood-ark-bpvm/seldom_answers.blood": 234,
+  "blood-ark-bpvm/thunks_actor.blood": 59,
+  "blood-ark-bpvm/thunks_ark_ext2.blood": 59,
+  "blood-ark-bpvm/thunks_ark_ext4.blood": 99,
+  "blood-ark-bpvm/thunks_primal.blood": 59,
+  "blood-ark-bpvm/world_answers.blood": 287,
+  "blood-ark-client/script_world.blood": 75,
+  "blood-ark-client/slate_paint.blood": 89,
+  "blood-ark-client/umg_change.blood": 98,
+  "blood-ark-client/umg_ui.blood": 160,
+  "blood-ark-server/cooked_items.blood": 79,
+  "blood-ark-server/dino_aggro.blood": 52,
+  "blood-ark-server/extra_rep_layouts.blood": 53,
+  "blood-ark-server/harvest_cooked.blood": 60,
+  "blood-ark-server/native_functions.blood": 62,
+  "blood-ark-server/physics.blood": 113,
+  "blood-ark-server/ranged_weapons.blood": 57,
+  "blood-ark-server/tribe_governance.blood": 56,
+  "blood-ark-server/wild_spawner.blood": 59,
+  "openark-blood-studio/umg_ui.blood": 89,
 };
 
 const DUMMY_READ_RE = /\blet\s+_\s*=\s*[A-Za-z_][A-Za-z0-9_]*\.(?:text|whole|number|property)\s*\(/;
+const CLASS_FN_CITE_RE = /\b[A-Za-z_][A-Za-z0-9_]*::[A-Za-z_~][A-Za-z0-9_<>,]*/g;
+
+/** Count individual cited symbols on `@derived` lines (multi-symbol lines count each `Class::Fn` citation). */
+export function countDerivedSymbols(text: string): number {
+  let count = 0;
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^\s*\/\/\/?\s*@derived\b(.*)$/.exec(line);
+    if (!m) continue;
+    const rest = m[1] ?? "";
+    const syms = rest.match(CLASS_FN_CITE_RE);
+    count += syms && syms.length > 0 ? syms.length : 1;
+  }
+  return count;
+}
+
+/** Count `@derived` symbols plus `Class::Fn` citations in comments (for uncalled-module gating). */
+export function countDerivedOrClassCitations(text: string): number {
+  let count = 0;
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trimStart();
+    if (!trimmed.startsWith("//")) continue;
+    const dm = /^\/\/\/?\s*@derived\b(.*)$/.exec(trimmed);
+    if (dm) {
+      const syms = (dm[1] ?? "").match(CLASS_FN_CITE_RE);
+      count += syms && syms.length > 0 ? syms.length : 1;
+      continue;
+    }
+    const syms = trimmed.match(CLASS_FN_CITE_RE);
+    if (syms) count += syms.length;
+  }
+  return count;
+}
 
 export interface AntiGamingHit {
   rule: "security-cookie" | "call-trace" | "derived-stuffing" | "uncalled-module" | "dummy-read";
@@ -97,7 +138,7 @@ export function findAntiGamingViolations(relPath: string, text: string): AntiGam
   const checkCookie = !ANTI_GAMING_SECURITY_COOKIE_EXEMPT.has(r);
   const checkTrace = !r.endsWith("_tests.blood") && !ANTI_GAMING_TRACE_EXEMPT.has(r);
   const checkDummyRead = r.startsWith("blood-ark-server/") && !r.endsWith("_tests.blood");
-  let derivedCount = 0;
+  let derivedSymbols = 0;
   let fnCount = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
@@ -122,15 +163,26 @@ export function findAntiGamingViolations(relPath: string, text: string): AntiGam
         detail: "contains forbidden dummy discarded property read (`let _ = <obj>.text|whole|number|property(...)`) in blood-ark-server/",
       });
     }
-    if (/^\s*\/\/\/?\s*@derived\b/.test(line)) derivedCount++;
+    const dm = /^\s*\/\/\/?\s*@derived\b(.*)$/.exec(line);
+    if (dm) {
+      const syms = (dm[1] ?? "").match(CLASS_FN_CITE_RE);
+      derivedSymbols += syms && syms.length > 0 ? syms.length : 1;
+    }
     if (/^\s*(?:pub\s+|priv\s+)?fn\b/.test(line)) fnCount++;
   }
   const ceiling = ANTI_GAMING_DERIVED_BASELINES[r] ?? ANTI_GAMING_DERIVED_LIMIT;
-  if (derivedCount > ceiling && (ANTI_GAMING_DERIVED_BASELINES[r] !== undefined || derivedCount > fnCount)) {
+  const isTest = r.endsWith("_tests.blood") || r.includes("/tests/");
+  if (!isTest && derivedSymbols >= ANTI_GAMING_UNCALLED_DERIVED_MIN && fnCount === 0 && ANTI_GAMING_DERIVED_BASELINES[r] === undefined) {
     hits.push({
       rule: "derived-stuffing",
       line: 1,
-      detail: `${derivedCount} @derived comment lines exceed ceiling ${ceiling} (functions: ${fnCount})`,
+      detail: `${derivedSymbols} @derived cited symbol(s) in a 0-function file`,
+    });
+  } else if (derivedSymbols > ceiling && (ANTI_GAMING_DERIVED_BASELINES[r] !== undefined || derivedSymbols > fnCount)) {
+    hits.push({
+      rule: "derived-stuffing",
+      line: 1,
+      detail: `${derivedSymbols} @derived cited symbols exceed ceiling ${ceiling} (functions: ${fnCount})`,
     });
   }
   return hits;
@@ -144,8 +196,8 @@ function stripBloodLineComments(text: string): string {
     .join("\n");
 }
 
-/** Pattern C: detect non-test .blood files with >=10 @derived lines whose public functions have 0 references in any other non-test .blood file. */
-export function findUncalledDerivedModules(files: Map<string, string>): AntiGamingHit & { file: string } extends infer T ? T[] : never {
+/** Pattern C: detect any non-test .blood file with >=3 `@derived` or `Class::Fn` citations that has 0 real callers in any other non-test engine .blood file. */
+export function findUncalledDerivedModules(files: Map<string, string>): { file: string; rule: "uncalled-module"; line: number; detail: string }[] {
   const hits: { file: string; rule: "uncalled-module"; line: number; detail: string }[] = [];
   const nonTestCode = new Map<string, string>();
   const nonTestByPkg = new Map<string, { file: string; code: string }[]>();
@@ -170,19 +222,23 @@ export function findUncalledDerivedModules(files: Map<string, string>): AntiGami
     if (!r.endsWith(".blood")) continue;
     if (r.startsWith("blood-ark-client/functions/") || r.startsWith("blood-ark-server/functions/")) continue;
     if (r.endsWith("_tests.blood") || r.includes("/tests/")) continue;
-    if (ANTI_GAMING_UNCALLED_EXEMPT.has(r)) continue;
-    const derivedCount = (text.match(/^\s*\/\/\/?\s*@derived\b/gm) ?? []).length;
-    if (derivedCount < ANTI_GAMING_UNCALLED_DERIVED_MIN) continue;
+    const base = r.split("/").at(-1) ?? r;
+    // Executable entrypoints (`main.blood` or files defining `pub fn main`) are invoked directly by the OS.
+    if (base === "main.blood" || /^\s*(?:pub\s+)?fn\s+main\s*\(/m.test(text)) continue;
 
-    const freePubFns = new Set<string>();
-    const methodTypes = new Set<string>();
-    for (const m of text.matchAll(/^\s*pub\s+fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*[<(]/gm)) freePubFns.add(m[1]!);
-    for (const m of text.matchAll(/^\s*pub\s+fn\s+([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*[<(]/gm)) methodTypes.add(m[1]!);
-    if (freePubFns.size === 0 && methodTypes.size === 0) continue;
+    const citationCount = countDerivedOrClassCitations(text);
+    if (citationCount < ANTI_GAMING_UNCALLED_DERIVED_MIN) continue;
+
+    const freeFns = new Set<string>();
+    const pkgFnsAndTypes = new Set<string>();
+    for (const m of text.matchAll(/^\s*(?:pub\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*[<(]/gm)) freeFns.add(m[1]!);
+    for (const m of text.matchAll(/^\s*priv\s+fn\s+([A-Za-z_][A-Za-z0-9_]*)\s*[<(]/gm)) pkgFnsAndTypes.add(m[1]!);
+    for (const m of text.matchAll(/^\s*(?:pub\s+|priv\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)\.[A-Za-z_][A-Za-z0-9_]*\s*[<(]/gm)) pkgFnsAndTypes.add(m[1]!);
+    for (const m of text.matchAll(/^\s*(?:pub\s+|priv\s+)?(?:struct|enum|const|type)\s+([A-Za-z_][A-Za-z0-9_]*)\b/gm)) pkgFnsAndTypes.add(m[1]!);
 
     let referenced = false;
-    if (freePubFns.size > 0) {
-      const fns = [...freePubFns].map((name) => ({ name, re: new RegExp(`\\b${name}\\b`) }));
+    if (freeFns.size > 0) {
+      const fns = [...freeFns].map((name) => ({ name, re: new RegExp(`\\b${name}\\b`) }));
       for (const [other, code] of nonTestCode) {
         if (other === r) continue;
         for (const fn of fns) {
@@ -194,10 +250,10 @@ export function findUncalledDerivedModules(files: Map<string, string>): AntiGami
         if (referenced) break;
       }
     }
-    if (!referenced && methodTypes.size > 0) {
+    if (!referenced && pkgFnsAndTypes.size > 0) {
       const pkg = r.split("/")[0] ?? r;
       const peers = nonTestByPkg.get(pkg) ?? [];
-      const types = [...methodTypes].map((name) => ({ name, re: new RegExp(`\\b${name}\\b`) }));
+      const types = [...pkgFnsAndTypes].map((name) => ({ name, re: new RegExp(`\\b${name}\\b`) }));
       for (const peer of peers) {
         if (peer.file === r) continue;
         for (const t of types) {
@@ -211,12 +267,12 @@ export function findUncalledDerivedModules(files: Map<string, string>): AntiGami
     }
 
     if (!referenced) {
-      const total = freePubFns.size + methodTypes.size;
+      const total = freeFns.size + pkgFnsAndTypes.size;
       hits.push({
         file: r,
         rule: "uncalled-module",
         line: 1,
-        detail: `${derivedCount} @derived annotations and ${total} public function/type symbol(s) with 0 references in any other non-test .blood file`,
+        detail: `${citationCount} @derived/Class::Fn citation(s) and ${total} declared symbol(s) with 0 callers in any other non-test .blood file`,
       });
     }
   }
