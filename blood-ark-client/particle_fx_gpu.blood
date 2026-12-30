@@ -450,6 +450,55 @@ pub fn fx_proxy_can_be_occluded() -> bool {
     proxy.can_be_occluded()
 }
 
+/// Returns the dynamic vertex stride for a mesh emitter via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FDynamicMeshEmitterData::GetDynamicVertexStride
+@budget(max_heap_allocs: 0)
+pub fn fx_mesh_vertex_stride_lifted(view_family_feature_level: u32) -> i32 {
+    blood_ark_functions.FDynamicMeshEmitterData {}.get_dynamic_vertex_stride(view_family_feature_level)
+}
+
+/// Marks an anim trail emitter dead and disabled via lifted `ShooterGame.exe` `FParticleAnimTrailEmitterInstance::EndTrail`.
+/// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::EndTrail
+@budget(max_heap_allocs: 0)
+pub fn fx_trail_end_state() -> (bool, bool) {
+    let inst = blood_ark_functions.FParticleAnimTrailEmitterInstance { b_trail_enabled: true }
+    inst.end_trail()
+    (inst.b_tag_trail_as_dead, inst.b_trail_enabled)
+}
+
+/// Computes active and max allocated byte sizes for an anim trail emitter via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::GetAllocatedSize
+@budget(max_heap_allocs: 0)
+pub fn fx_trail_allocated_size(active: i32, max_active: i32, stride: i32) -> (i32, i32) {
+    let inst = blood_ark_functions.FParticleAnimTrailEmitterInstance {
+        particle_data: 1u64,
+        particle_indices: 1u64,
+        active_particles: active,
+        max_active_particles: max_active,
+        particle_stride: stride,
+    }
+    let cur_bytes = 0i32
+    let max_bytes = 0i32
+    inst.get_allocated_size(mut cur_bytes, mut max_bytes)
+    (cur_bytes, max_bytes)
+}
+
+/// Clears a ribbon emitter's source link when its source is killed via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FParticleRibbonEmitterInstance::OnEmitterInstanceKilled
+@budget(max_heap_allocs: 0)
+pub fn fx_ribbon_clear_killed_source(source: u64, killed: u64) -> u64 {
+    let inst = blood_ark_functions.FParticleRibbonEmitterInstance { source_emitter: source }
+    inst.on_emitter_instance_killed(killed)
+    inst.source_emitter
+}
+
+/// Returns the mesh particle vertex factory type pointer via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FMeshParticleVertexFactory::GetType
+@budget(max_heap_allocs: 0)
+pub fn fx_mesh_vertex_factory_type() -> u64 {
+    blood_ark_functions.FMeshParticleVertexFactory {}.get_type()
+}
+
 /// Computes the alpha-weighted mean RGB emissive color across all 80-byte FX vertices
 /// so untextured `SLOT_KIND_BEAM` particle batches emit their real particle color in `ge_encode_fx`.
 @budget(max_heap_allocs: 0)
