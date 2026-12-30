@@ -1,0 +1,469 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "lifted_server_call_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn lifted_server_call_1_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "APlayerController::ClientPrepareMapChange_Implementation" => {
+            let this = APlayerController { pending_map_change_level_names_count: f.number(["this.PendingMapChangeLevelNames#num"]).to_i32(), pending_map_change_level_names_room: f.number(["this.PendingMapChangeLevelNames#max"]).to_i32(), pending_map_change_level_names_data: f.number(["this.PendingMapChangeLevelNames#data"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), custom_time_dilation: f.f32(["this.CustomTimeDilation"]), force_immediate_replication_frame: f.number(["this.ForceImmediateReplicationFrame"]).to_i32(), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), stasis_check_component: f.number(["this.StasisCheckComponent"]), stasis_un_registered_components_data: f.number(["this.StasisUnRegisteredComponents#data"]), stasis_un_registered_components_room: f.number(["this.StasisUnRegisteredComponents#max"]).to_i32(), stasis_un_registered_components_count: f.number(["this.StasisUnRegisteredComponents#num"]).to_i32(), stasis_set_index: f.number(["this.StasisSetIndex"]).to_u8(), random_start_byte: f.number(["this.RandomStartByte"]).to_u8(), custom_data: f.number(["this.CustomData"]).to_i32(), replication_interval_multiplier: f.f32(["this.ReplicationIntervalMultiplier"]), controlling_matinee_actors_count: f.number(["this.ControllingMatineeActors#num"]).to_i32(), controlling_matinee_actors_room: f.number(["this.ControllingMatineeActors#max"]).to_i32() }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let world = UWorld { player_controller_list_count: f.number(["world.PlayerControllerList#num"]).to_i32(), timer_manager: f.thing(["world.TimerManager"]) }
+            let n14_1 = TAutoWeakObjectPtr_APlayerController { object_serial_number: f.number(["world.PlayerControllerList#data.ObjectSerialNumber"]).to_i32(), object_index: f.number(["world.PlayerControllerList#data.ObjectIndex"]).to_i32() }
+            let engine = UEngine { world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let u_game_maps_settings = UClass {}
+            let arr_325_u64: Vec<u64> = []
+            let arr_354_u32: Vec<u32> = []
+            let arr_354_u64: Vec<u64> = []
+            let arr_2008_u64: Vec<u64> = []
+            let arr_2146_u64: Vec<u64> = []
+            let arr_7154_u64: Vec<u64> = []
+            a_player_controller_client_prepare_map_change_implementation(mut this, arg2, arg3, world, n14_1, engine, u_game_maps_settings, arr_325_u64, arr_354_u32, arr_354_u64, arr_2008_u64, arr_2146_u64, arr_7154_u64, mut f.heard)
+            f.put(["this.PendingMapChangeLevelNames#data"], f.heard.thing(this.pending_map_change_level_names_data))
+            f.put(["this.PendingMapChangeLevelNames#num"], "${this.pending_map_change_level_names_count}")
+            f.put(["this.PendingMapChangeLevelNames#max"], "${this.pending_map_change_level_names_room}")
+            f.give("-")
+        }
+        "APlayerController::ClientPrestreamTextures_Implementation" => {
+            let this = APlayerController { player: f.thing(["this.Player"]), net_driver_name: f.number(["this.NetDriverName"]), primary_actor_tick_actual_tick_group: f.number(["this.PrimaryActorTick.ActualTickGroup"]).to_u8(), net_player_index: f.number(["this.NetPlayerIndex"]).to_u8(), primary_actor_tick_tick_visited_g_frame_counter: f.number(["this.PrimaryActorTick.TickVisitedGFrameCounter"]).to_i32(), primary_actor_tick_tick_queued_g_frame_counter: f.number(["this.PrimaryActorTick.TickQueuedGFrameCounter"]).to_i32(), custom_time_dilation: f.f32(["this.CustomTimeDilation"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let n1_1 = UNetConnection { children_count: f.number(["this.Player.Children#num"]).to_i32(), class: f.thing(["this.Player.Class"]) }
+            let n1_1_u_child_connection = UChildConnection { parent: f.thing(["this.Player.Parent"]) }
+            let n13_31 = UNetConnection { children_data: f.thing(["this.Player.Parent.Children#data"]), children_count: f.number(["this.Player.Parent.Children#num"]).to_i32() }
+            let n1_1_u_local_player = ULocalPlayer { outer: f.thing(["this.Player.Outer"]) }
+            let u_game_maps_settings = UClass {}
+            let arg4 = f.number(["arg3"])
+            let arg1_obj = AActor { owned_components_count: f.number(["arg0*.OwnedComponents#num"]).to_i32() }
+            let arr_288_u64: Vec<u64> = []
+            let arr_427_u64: Vec<u64> = []
+            a_player_controller_client_prestream_textures_implementation(this, arg1, arg3, xmm2, engine, n1_1, n1_1_u_child_connection, n13_31, n1_1_u_local_player, u_game_maps_settings, arg4, arg1_obj, arr_288_u64, arr_427_u64, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientProcessNetExecCommandBP" => {
+            let this = APlayerController { class: f.thing(["this.Class"]) }
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = FBPNetExecParams { string_param1_count: f.number(["arg2.StringParam1#num"]).to_i32(), string_param1_data: f.thing(["arg2.StringParam1#data"]) }
+            a_player_controller_client_process_net_exec_command_bp(this, arg3, arg3_obj, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientProcessNetExecCommandUnreliableBP" => {
+            let this = APlayerController { class: f.thing(["this.Class"]) }
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = FBPNetExecParams { string_param1_count: f.number(["arg2.StringParam1#num"]).to_i32(), string_param1_data: f.thing(["arg2.StringParam1#data"]) }
+            a_player_controller_client_process_net_exec_command_unreliable_bp(this, arg3, arg3_obj, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientReset_Implementation" => {
+            let this = APlayerController { b_cinematic_mode: f.bool(["this.bCinematicMode"]), b_is_using_streaming_volumes: f.bool(["this.bIsUsingStreamingVolumes"]), state_name: f.number(["this.StateName"]), b_cheat_player: f.bool(["this.bCheatPlayer"]), b_is_admin: f.bool(["this.bIsAdmin"]), pawn: f.thing(["this.Pawn"]), spawn_location_x: f.f32(["this.SpawnLocation.X"]), player_camera_manager: f.thing(["this.PlayerCameraManager"]), spawn_location_y: f.f32(["this.SpawnLocation.Y"]), spawn_location_z: f.f32(["this.SpawnLocation.Z"]), character: f.number(["this.Character"]), spectator_pawn: f.number(["this.SpectatorPawn"]), inactive_state_input_component: f.thing(["this.InactiveStateInputComponent"]), current_input_stack_count: f.number(["this.CurrentInputStack#num"]).to_i32(), current_input_stack_data: f.thing(["this.CurrentInputStack#data"]), player_state: f.thing(["this.PlayerState"]), role: f.number(["this.Role"]).to_u8(), b_auto_manage_active_camera_target: f.bool(["this.bAutoManageActiveCameraTarget"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_attach_to_pawn: f.bool(["this.bAttachToPawn"]), root_component: f.thing(["this.RootComponent"]), replicated_movement_linear_velocity_y: f.f32(["this.ReplicatedMovement.LinearVelocity.Y"]), replicated_movement_linear_velocity_z: f.f32(["this.ReplicatedMovement.LinearVelocity.Z"]), acknowledged_pawn: f.thing(["this.AcknowledgedPawn"]), class: f.thing(["this.Class"]) }
+            let n1_16 = APlayerState { b_is_spectator: f.bool(["this.PlayerState.bIsSpectator"]), b_only_spectator: f.bool(["this.PlayerState.bOnlySpectator"]), b_is_a_bot: f.bool(["this.PlayerState.bIsABot"]), b_has_been_welcomed: f.bool(["this.PlayerState.bHasBeenWelcomed"]), b_is_inactive: f.bool(["this.PlayerState.bIsInactive"]), b_from_previous_level: f.bool(["this.PlayerState.bFromPreviousLevel"]) }
+            let n1_0 = APlayerCameraManager { camera_cache_pov_location_x: f.f32(["this.PlayerCameraManager.CameraCache.POV.Location.X"]), camera_cache_pov_location_y: f.f32(["this.PlayerCameraManager.CameraCache.POV.Location.Y"]), camera_cache_pov_location_z: f.f32(["this.PlayerCameraManager.CameraCache.POV.Location.Z"]), camera_style: f.name(["this.PlayerCameraManager.CameraStyle"]), pc_owner: f.thing(["this.PlayerCameraManager.PCOwner"]), pending_view_target_target: f.thing(["this.PlayerCameraManager.PendingViewTarget.Target"]), view_target_target: f.thing(["this.PlayerCameraManager.ViewTarget.Target"]) }
+            let n14_3 = APlayerController { b_pending_kill_pending: f.bool(["this.PlayerCameraManager.PCOwner.bPendingKillPending"]), object_flags: f.number(["this.PlayerCameraManager.PCOwner.ObjectFlags"]).to_u32(), class: f.thing(["this.PlayerCameraManager.PCOwner.Class"]) }
+            let n1_29 = APawn { role: f.number(["this.Pawn.Role"]).to_u8(), b_replicates: f.bool(["this.Pawn.bReplicates"]), owner: f.thing(["this.Pawn.Owner"]), object_flags: f.number(["this.Pawn.ObjectFlags"]).to_u32(), owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32(), input_component: f.thing(["this.Pawn.InputComponent"]), controller: f.thing(["this.Pawn.Controller"]), class: f.thing(["this.Pawn.Class"]) }
+            let n20_64 = AActor { children_count: f.number(["this.Pawn.Owner.Children#num"]).to_i32(), children_data: f.thing(["this.Pawn.Owner.Children#data"]) }
+            let n20_74 = UInputComponent { b_registered: f.bool(["this.Pawn.InputComponent.bRegistered"]), cached_owner: f.thing(["this.Pawn.InputComponent.CachedOwner"]), b_use_bp_on_component_destroyed: f.bool(["this.Pawn.InputComponent.bUseBPOnComponentDestroyed"]), class: f.thing(["this.Pawn.InputComponent.Class"]) }
+            let n29_83 = AActor { root_component: f.thing(["this.Pawn.InputComponent.CachedOwner.RootComponent"]) }
+            let n1_127 = USceneComponent { attach_parent: f.thing(["this.RootComponent.AttachParent"]) }
+            let n1_132 = ASpectatorPawn { movement_component_object: f.thing(["this.SpectatorPawn.MovementComponent.Object"]) }
+            let n1_146 = UInputComponent { internal_index: f.number(["this.InactiveStateInputComponent.InternalIndex"]).to_i32(), b_registered: f.bool(["this.InactiveStateInputComponent.bRegistered"]) }
+            a_player_controller_client_reset_implementation(this, n1_16, n1_0, n14_3, n1_29, n20_64, n20_74, n29_83, n1_127, n1_132, n1_146, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientRestart_Implementation" => {
+            let this = APlayerController { ignore_move_input: f.number(["this.IgnoreMoveInput"]).to_u8(), ignore_look_input: f.number(["this.IgnoreLookInput"]).to_u8(), role: f.number(["this.Role"]).to_u8(), b_auto_manage_active_camera_target: f.bool(["this.bAutoManageActiveCameraTarget"]), player: f.thing(["this.Player"]), state_name: f.number(["this.StateName"]), player_camera_manager: f.thing(["this.PlayerCameraManager"]), spawn_location_x: f.f32(["this.SpawnLocation.X"]), spawn_location_y: f.f32(["this.SpawnLocation.Y"]), spawn_location_z: f.f32(["this.SpawnLocation.Z"]), b_cinematic_mode: f.bool(["this.bCinematicMode"]), b_is_using_streaming_volumes: f.bool(["this.bIsUsingStreamingVolumes"]), b_cheat_player: f.bool(["this.bCheatPlayer"]), b_is_admin: f.bool(["this.bIsAdmin"]), spectator_pawn: f.number(["this.SpectatorPawn"]), inactive_state_input_component: f.thing(["this.InactiveStateInputComponent"]), current_input_stack_count: f.number(["this.CurrentInputStack#num"]).to_i32(), current_input_stack_data: f.thing(["this.CurrentInputStack#data"]), pawn: f.thing(["this.Pawn"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_attach_to_pawn: f.bool(["this.bAttachToPawn"]), root_component: f.thing(["this.RootComponent"]), primary_actor_tick_b_use_fast_path: f.bool(["this.PrimaryActorTick.bUseFastPath"]), primary_actor_tick_b_can_ever_tick: f.bool(["this.PrimaryActorTick.bCanEverTick"]), primary_actor_tick_b_registered: f.bool(["this.PrimaryActorTick.bRegistered"]), primary_actor_tick_b_tick_even_when_paused: f.bool(["this.PrimaryActorTick.bTickEvenWhenPaused"]), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), primary_actor_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryActorTick.bStartWithTickEnabled"]), primary_actor_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"]), primary_actor_tick_b_run_on_any_thread: f.bool(["this.PrimaryActorTick.bRunOnAnyThread"]), primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), class: f.thing(["this.Class"]), player_state: f.thing(["this.PlayerState"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = ACharacter { b_tear_off: f.bool(["arg0*.bTearOff"]), root_component: f.thing(["arg0*.RootComponent"]), b_is_crouched: f.bool(["arg0*.bIsCrouched"]), b_is_prone: f.bool(["arg0*.bIsProne"]), b_can_ever_prone: f.bool(["arg0*.bCanEverProne"]), b_can_ever_crouch: f.bool(["arg0*.bCanEverCrouch"]), b_replicate_desired_rotation: f.bool(["arg0*.bReplicateDesiredRotation"]), b_use_bp_override_character_sound: f.bool(["arg0*.bUseBPOverrideCharacterSound"]), b_use_bp_override_character_particle: f.bool(["arg0*.bUseBPOverrideCharacterParticle"]), character_movement_object: f.thing(["arg0*.CharacterMovement.Object"]), primary_actor_tick_prerequisites_room: f.number(["arg0*.PrimaryActorTick.Prerequisites#max"]).to_i32(), primary_actor_tick_prerequisites_count: f.number(["arg0*.PrimaryActorTick.Prerequisites#num"]).to_i32(), primary_actor_tick_prerequisites_data: f.thing(["arg0*.PrimaryActorTick.Prerequisites#data"]), b_prevent_movement_stopping_on_possess: f.bool(["arg0*.bPreventMovementStoppingOnPossess"]), owner: f.thing(["arg0*.Owner"]), object_flags: f.number(["arg0*.ObjectFlags"]).to_u32(), owned_components_count: f.number(["arg0*.OwnedComponents#num"]).to_i32(), input_component: f.thing(["arg0*.InputComponent"]), class: f.thing(["arg0*.Class"]) }
+            let n1_1 = APlayerCameraManager { camera_cache_pov_location_x: f.f32(["this.PlayerCameraManager.CameraCache.POV.Location.X"]), camera_cache_pov_location_y: f.f32(["this.PlayerCameraManager.CameraCache.POV.Location.Y"]), camera_cache_pov_location_z: f.f32(["this.PlayerCameraManager.CameraCache.POV.Location.Z"]), pc_owner: f.thing(["this.PlayerCameraManager.PCOwner"]), pending_view_target_target: f.thing(["this.PlayerCameraManager.PendingViewTarget.Target"]), view_target_target: f.thing(["this.PlayerCameraManager.ViewTarget.Target"]) }
+            let n17_12 = APlayerController { b_pending_kill_pending: f.bool(["this.PlayerCameraManager.PCOwner.bPendingKillPending"]), object_flags: f.number(["this.PlayerCameraManager.PCOwner.ObjectFlags"]).to_u32(), class: f.thing(["this.PlayerCameraManager.PCOwner.Class"]) }
+            let n1_39 = USceneComponent { attach_parent: f.thing(["this.RootComponent.AttachParent"]), b_world_to_component_updated: f.bool(["this.RootComponent.bWorldToComponentUpdated"]), b_allow_actor_update_callback: f.bool(["this.RootComponent.bAllowActorUpdateCallback"]), cached_owner: f.thing(["this.RootComponent.CachedOwner"]), attach_socket_name: f.name(["this.RootComponent.AttachSocketName"]) }
+            let n2_80 = UCharacterMovementComponent { primary_component_tick_prerequisites_room: f.number(["arg0*.CharacterMovement.Object.PrimaryComponentTick.Prerequisites#max"]).to_i32(), primary_component_tick_prerequisites_count: f.number(["arg0*.CharacterMovement.Object.PrimaryComponentTick.Prerequisites#num"]).to_i32(), primary_component_tick_prerequisites_data: f.thing(["arg0*.CharacterMovement.Object.PrimaryComponentTick.Prerequisites#data"]) }
+            let n2_131 = AActor { children_count: f.number(["arg0*.Owner.Children#num"]).to_i32(), children_data: f.thing(["arg0*.Owner.Children#data"]) }
+            let n2_141 = UInputComponent { b_registered: f.bool(["arg0*.InputComponent.bRegistered"]), cached_owner: f.thing(["arg0*.InputComponent.CachedOwner"]), b_use_bp_on_component_destroyed: f.bool(["arg0*.InputComponent.bUseBPOnComponentDestroyed"]), class: f.thing(["arg0*.InputComponent.Class"]) }
+            let n52_150 = AActor { root_component: f.thing(["arg0*.InputComponent.CachedOwner.RootComponent"]) }
+            a_player_controller_client_restart_implementation(this, arg1, arg1_obj, n1_1, n17_12, n1_39, n2_80, n2_131, n2_141, n52_150, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientRetryClientRestart" => {
+            let this = APlayerController { class: f.thing(["this.Class"]) }
+            a_player_controller_client_retry_client_restart(this, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientRetryClientRestart_Implementation" => {
+            let this = APlayerController { pawn: f.thing(["this.Pawn"]), acknowledged_pawn: f.thing(["this.AcknowledgedPawn"]), character: f.number(["this.Character"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_attach_to_pawn: f.bool(["this.bAttachToPawn"]), root_component: f.thing(["this.RootComponent"]), primary_actor_tick_b_use_fast_path: f.bool(["this.PrimaryActorTick.bUseFastPath"]), primary_actor_tick_b_can_ever_tick: f.bool(["this.PrimaryActorTick.bCanEverTick"]), primary_actor_tick_b_registered: f.bool(["this.PrimaryActorTick.bRegistered"]), primary_actor_tick_prerequisites_data: f.number(["this.PrimaryActorTick.Prerequisites#data"]), primary_actor_tick_prerequisites_count: f.number(["this.PrimaryActorTick.Prerequisites#num"]).to_i32(), primary_actor_tick_prerequisites_room: f.number(["this.PrimaryActorTick.Prerequisites#max"]).to_i32(), role: f.number(["this.Role"]).to_u8(), class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = APawn { controller: f.thing(["arg0*.Controller"]) }
+            let arg1_obj_a_character = ACharacter { root_component: f.thing(["arg0*.RootComponent"]), character_movement_object: f.thing(["arg0*.CharacterMovement.Object"]), primary_actor_tick_prerequisites_room: f.number(["arg0*.PrimaryActorTick.Prerequisites#max"]).to_i32(), primary_actor_tick_prerequisites_count: f.number(["arg0*.PrimaryActorTick.Prerequisites#num"]).to_i32(), primary_actor_tick_prerequisites_data: f.thing(["arg0*.PrimaryActorTick.Prerequisites#data"]) }
+            let n1_16 = USceneComponent { attach_parent: f.thing(["this.RootComponent.AttachParent"]), b_world_to_component_updated: f.bool(["this.RootComponent.bWorldToComponentUpdated"]), b_allow_actor_update_callback: f.bool(["this.RootComponent.bAllowActorUpdateCallback"]), cached_owner: f.thing(["this.RootComponent.CachedOwner"]), attach_socket_name: f.name(["this.RootComponent.AttachSocketName"]) }
+            let n2_56 = UCharacterMovementComponent { primary_component_tick_prerequisites_room: f.number(["arg0*.CharacterMovement.Object.PrimaryComponentTick.Prerequisites#max"]).to_i32(), primary_component_tick_prerequisites_count: f.number(["arg0*.CharacterMovement.Object.PrimaryComponentTick.Prerequisites#num"]).to_i32(), primary_component_tick_prerequisites_data: f.thing(["arg0*.CharacterMovement.Object.PrimaryComponentTick.Prerequisites#data"]) }
+            a_player_controller_client_retry_client_restart_implementation(mut this, arg1, arg1_obj, arg1_obj_a_character, n1_16, n2_56, mut f.heard)
+            f.put(["this.Character"], f.heard.thing(this.character))
+            f.put(["this.Pawn"], f.heard.thing(this.pawn))
+            f.give("-")
+        }
+        "APlayerController::ClientReturnToMainMenu" => {
+            let this = APlayerController { class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_player_controller_client_return_to_main_menu(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientSetCameraMode_Implementation" => {
+            let this = APlayerController {  }
+            a_player_controller_client_set_camera_mode_implementation(this, f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientSetCinematicMode_Implementation" => {
+            let this = APlayerController { b_is_using_streaming_volumes: f.bool(["this.bIsUsingStreamingVolumes"]), b_player_is_waiting: f.bool(["this.bPlayerIsWaiting"]), b_cheat_player: f.bool(["this.bCheatPlayer"]), b_is_admin: f.bool(["this.bIsAdmin"]), b_cinema_disable_input_move: f.bool(["this.bCinemaDisableInputMove"]), ignore_move_input: f.number(["this.IgnoreMoveInput"]).to_u8(), b_cinema_disable_input_look: f.bool(["this.bCinemaDisableInputLook"]), b_acknowledged_client_received_actor: f.bool(["this.bAcknowledgedClientReceivedActor"]), b_input_enabled: f.bool(["this.bInputEnabled"]), b_should_perform_full_tick_when_paused: f.bool(["this.bShouldPerformFullTickWhenPaused"]), ignore_look_input: f.number(["this.IgnoreLookInput"]).to_u8(), my_hud: f.thing(["this.MyHUD"]), virtual_joystick_object: f.thing(["this.VirtualJoystick.Object"]), player: f.thing(["this.Player"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            a_player_controller_client_set_cinematic_mode_implementation(mut this, arg1, arg2, arg3, arg4, mut f.heard)
+            f.put(["this.bCinematicMode"], if this.b_cinematic_mode { "T" } else { "F" })
+            f.put(["this.bCinemaDisableInputMove"], if this.b_cinema_disable_input_move { "T" } else { "F" })
+            f.put(["this.bCinemaDisableInputLook"], if this.b_cinema_disable_input_look { "T" } else { "F" })
+            f.put(["this.bAcknowledgedClientReceivedActor"], if this.b_acknowledged_client_received_actor { "T" } else { "F" })
+            f.put(["this.bInputEnabled"], if this.b_input_enabled { "T" } else { "F" })
+            f.put(["this.bShouldPerformFullTickWhenPaused"], if this.b_should_perform_full_tick_when_paused { "T" } else { "F" })
+            f.put(["this.IgnoreMoveInput"], "${this.ignore_move_input}")
+            f.put(["this.IgnoreLookInput"], "${this.ignore_look_input}")
+            f.give("-")
+        }
+        "APlayerController::ClientSetForceMipLevelsToBeResident_Implementation" => {
+            let this = APlayerController { player: f.thing(["this.Player"]), net_driver_name: f.number(["this.NetDriverName"]), primary_actor_tick_actual_tick_group: f.number(["this.PrimaryActorTick.ActualTickGroup"]).to_u8(), net_player_index: f.number(["this.NetPlayerIndex"]).to_u8(), primary_actor_tick_tick_visited_g_frame_counter: f.number(["this.PrimaryActorTick.TickVisitedGFrameCounter"]).to_i32(), primary_actor_tick_tick_queued_g_frame_counter: f.number(["this.PrimaryActorTick.TickQueuedGFrameCounter"]).to_i32(), custom_time_dilation: f.f32(["this.CustomTimeDilation"]) }
+            let arg1 = f.thing(["arg0"])
+            let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let n1_1 = UNetConnection { children_count: f.number(["this.Player.Children#num"]).to_i32(), class: f.thing(["this.Player.Class"]) }
+            let n1_1_u_child_connection = UChildConnection { parent: f.thing(["this.Player.Parent"]) }
+            let n13_31 = UNetConnection { children_data: f.thing(["this.Player.Parent.Children#data"]), children_count: f.number(["this.Player.Parent.Children#num"]).to_i32() }
+            let n1_1_u_local_player = ULocalPlayer { outer: f.thing(["this.Player.Outer"]) }
+            let u_game_maps_settings = UClass {}
+            let arr_295_u64: Vec<u64> = []
+            let arr_434_u64: Vec<u64> = []
+            a_player_controller_client_set_force_mip_levels_to_be_resident_implementation(this, arg1, engine, n1_1, n1_1_u_child_connection, n13_31, n1_1_u_local_player, u_game_maps_settings, arr_295_u64, arr_434_u64, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientSetHUD" => {
+            let this = APlayerController { class: f.thing(["this.Class"]) }
+            a_player_controller_client_set_hud(this, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientSetHUD_Implementation" => {
+            let this = APlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]), my_hud: f.thing(["this.MyHUD"]), instigator: f.thing(["this.Instigator"]), player_camera_manager_class_class: f.thing(["this.PlayerCameraManagerClass.Class"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), character: f.number(["this.Character"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_2 = APlayerCameraManager { class: f.thing(["this.PlayerCameraManager.Class"]), internal_index: f.number(["this.PlayerCameraManager.InternalIndex"]).to_i32() }
+            let n1_0 = AHUD { object_flags: f.number(["this.MyHUD.ObjectFlags"]).to_u32() }
+            let arr_292_u64: Vec<u64> = []
+            a_player_controller_client_set_hud_implementation(mut this, arg1, n1_2, n1_0, arr_292_u64, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.InternalIndex"], "${this.internal_index}")
+            f.put(["this.MyHUD"], f.heard.thing(this.my_hud))
+            f.put(["this.PlayerCameraManager"], f.heard.thing(this.player_camera_manager))
+            f.give("-")
+        }
+        "APlayerController::ClientSetViewTarget" => {
+            let this = APlayerController { class: f.thing(["this.Class"]) }
+            a_player_controller_client_set_view_target(this, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientSetViewTarget_Implementation" => {
+            let this = APlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]), state_name: f.number(["this.StateName"]), class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = APlayerCameraManager { b_client_simulating_view_target: f.bool(["this.PlayerCameraManager.bClientSimulatingViewTarget"]), pc_owner: f.thing(["this.PlayerCameraManager.PCOwner"]), pending_view_target_target: f.thing(["this.PlayerCameraManager.PendingViewTarget.Target"]), view_target_target: f.thing(["this.PlayerCameraManager.ViewTarget.Target"]), view_target_pov_post_process_settings_override_clutter_layers_data: f.thing(["this.PlayerCameraManager.ViewTarget.POV.PostProcessSettings.OverrideClutterLayers#data"]), last_frame_camera_cache_pov_post_process_settings_override_clutter_layers_count: f.number(["this.PlayerCameraManager.LastFrameCameraCache.POV.PostProcessSettings.OverrideClutterLayers#num"]).to_i32(), view_target_pov_post_process_settings_clutter_property_overrides_data: f.thing(["this.PlayerCameraManager.ViewTarget.POV.PostProcessSettings.ClutterPropertyOverrides#data"]), last_frame_camera_cache_pov_post_process_settings_clutter_property_overrides_count: f.number(["this.PlayerCameraManager.LastFrameCameraCache.POV.PostProcessSettings.ClutterPropertyOverrides#num"]).to_i32(), last_frame_camera_cache_pov_post_process_settings_clutter_property_overrides_data: f.thing(["this.PlayerCameraManager.LastFrameCameraCache.POV.PostProcessSettings.ClutterPropertyOverrides#data"]), view_target_pov_post_process_settings_blendables_data: f.thing(["this.PlayerCameraManager.ViewTarget.POV.PostProcessSettings.Blendables#data"]), last_frame_camera_cache_pov_post_process_settings_blendables_count: f.number(["this.PlayerCameraManager.LastFrameCameraCache.POV.PostProcessSettings.Blendables#num"]).to_i32(), last_frame_camera_cache_pov_post_process_settings_blendables_data: f.thing(["this.PlayerCameraManager.LastFrameCameraCache.POV.PostProcessSettings.Blendables#data"]), view_target_pov_post_process_settings_post_process_settings_material_adjusters_data: f.thing(["this.PlayerCameraManager.ViewTarget.POV.PostProcessSettings.PostProcessSettingsMaterialAdjusters#data"]), last_frame_camera_cache_pov_post_process_settings_post_process_settings_material_adjusters_count: f.number(["this.PlayerCameraManager.LastFrameCameraCache.POV.PostProcessSettings.PostProcessSettingsMaterialAdjusters#num"]).to_i32() }
+            let arg2_obj = FViewTargetTransitionParams { blend_time: f.f32(["arg1.BlendTime"]) }
+            let n13_16 = APlayerController { b_pending_kill_pending: f.bool(["this.PlayerCameraManager.PCOwner.bPendingKillPending"]), object_flags: f.number(["this.PlayerCameraManager.PCOwner.ObjectFlags"]).to_u32(), class: f.thing(["this.PlayerCameraManager.PCOwner.Class"]) }
+            a_player_controller_client_set_view_target_implementation(this, arg1, n1_0, arg2_obj, n13_16, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientStopCameraAnim_Implementation" => {
+            let this = APlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]) }
+            let arg1 = f.thing(["arg0"])
+            a_player_controller_client_stop_camera_anim_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientStopCameraShake" => {
+            let this = APlayerController { class: f.thing(["this.Class"]) }
+            a_player_controller_client_stop_camera_shake(this, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientStopCameraShake_Implementation" => {
+            let this = APlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]), name: f.number(["this.Name"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = APlayerCameraManager { camera_shake_cam_mod: f.thing(["this.PlayerCameraManager.CameraShakeCamMod"]) }
+            let n13_1 = UCameraModifier_CameraShake { active_shakes_count: f.number(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#num"]).to_i32(), active_shakes_room: f.number(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#max"]).to_i32(), camera_owner: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner"]), active_shakes_data: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#data"]) }
+            let n16_3 = FCameraShakeInstance { source_shake_name: f.name(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#data.SourceShakeName"]), anim_inst: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#data.AnimInst"]) }
+            let n20_23 = AActor { object_flags: f.number(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#data.AnimInst.InterpGroupInst.Object.GroupActor.ObjectFlags"]).to_u32() }
+            let n17_5 = UCameraAnimInst { b_finished: f.bool(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#data.AnimInst.bFinished"]), interp_group_inst_object: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#data.AnimInst.InterpGroupInst.Object"]) }
+            let n18_10 = UInterpGroupInst { group: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#data.AnimInst.InterpGroupInst.Object.Group"]), group_actor: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#data.AnimInst.InterpGroupInst.Object.GroupActor"]), track_inst_room: f.number(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#data.AnimInst.InterpGroupInst.Object.TrackInst#max"]).to_i32(), track_inst_count: f.number(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#data.AnimInst.InterpGroupInst.Object.TrackInst#num"]).to_i32() }
+            let n20_11 = UInterpGroup { interp_tracks_count: f.number(["this.PlayerCameraManager.CameraShakeCamMod.ActiveShakes#data.AnimInst.InterpGroupInst.Object.Group.InterpTracks#num"]).to_i32() }
+            a_player_controller_client_stop_camera_shake_implementation(this, arg1, arg3, n1_0, n13_1, n16_3, n20_23, n17_5, n18_10, n20_11, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientStopForceFeedback_Implementation" => {
+            let this = APlayerController { active_force_feedback_effects_room: f.number(["this.ActiveForceFeedbackEffects#max"]).to_i32(), active_force_feedback_effects_count: f.number(["this.ActiveForceFeedbackEffects#num"]).to_i32(), active_force_feedback_effects_data: f.number(["this.ActiveForceFeedbackEffects#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.name(["arg1"])
+            a_player_controller_client_stop_force_feedback_implementation(mut this, arg1, arg2, mut f.heard)
+            f.put(["this.ActiveForceFeedbackEffects#data"], f.heard.thing(this.active_force_feedback_effects_data))
+            f.put(["this.ActiveForceFeedbackEffects#num"], "${this.active_force_feedback_effects_count}")
+            f.put(["this.ActiveForceFeedbackEffects#max"], "${this.active_force_feedback_effects_room}")
+            f.give("-")
+        }
+        "APlayerController::ClientTeamMessage" => {
+            let this = APlayerController { class: f.thing(["this.Class"]) }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_player_controller_client_team_message(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientTravelInternal" => {
+            let this = APlayerController { class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_player_controller_client_travel_internal(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientUnmutePlayer" => {
+            let this = APlayerController { class: f.thing(["this.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = FUniqueNetIdRepl { unique_net_id_shared_reference_count_reference_controller: f.thing(["arg0.UniqueNetId.SharedReferenceCount.ReferenceController"]), unique_net_id_object: f.thing(["arg0.UniqueNetId.Object"]) }
+            let n2_0 = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["arg0.UniqueNetId.SharedReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32(), weak_reference_count: f.number(["arg0.UniqueNetId.SharedReferenceCount.ReferenceController.WeakReferenceCount"]).to_i32(), object: f.thing(["arg0.UniqueNetId.SharedReferenceCount.ReferenceController.Object"]) }
+            a_player_controller_client_unmute_player(this, arg1, arg1_obj, n2_0, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientWasKicked" => {
+            let this = APlayerController { class: f.thing(["this.Class"]) }
+            a_player_controller_client_was_kicked(this, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientWasKicked_Implementation" => {
+            let this = APlayerController {  }
+            let arg1_obj = FText { history_object: f.thing(["arg0*.History.Object"]), display_string_object: f.thing(["arg0*.DisplayString.Object"]) }
+            let n2_1 = FString { count: f.number(["arg0*.DisplayString.Object#num"]).to_i32(), data: f.thing(["arg0*.DisplayString.Object#data"]) }
+            a_player_controller_client_was_kicked_implementation(this, arg1_obj, n2_1, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::CopyStringToClipboard" => {
+            let this = APlayerController { class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_player_controller_copy_string_to_clipboard(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::NetSpawnActorAtLocation_Implementation" => {
+            let this = APlayerController {  }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let n14_0 = AGameState { role: f.number(["world.GameState.Role"]).to_u8() }
+            a_player_controller_net_spawn_actor_at_location_implementation(this, arg1, world, n14_0, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ClientAckGoodMove" => {
+            let this = UCharacterMovementComponent { class: f.thing(["this.Class"]) }
+            u_character_movement_component_client_ack_good_move(this, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ClientAckGoodMove_Implementation" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            u_character_movement_component_client_ack_good_move_implementation(mut this, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ClientAdjustPosition" => {
+            let this = UCharacterMovementComponent { class: f.thing(["this.Class"]) }
+            u_character_movement_component_client_adjust_position(this, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ClientAdjustPosition_Implementation" => {
+            let this = UCharacterMovementComponent { b_replicate_relative_to_attached_parent: f.bool(["this.bReplicateRelativeToAttachedParent"]), velocity_x: f.f32(["this.Velocity.X"]), updated_component: f.thing(["this.UpdatedComponent"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            u_character_movement_component_client_adjust_position_implementation(mut this, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ClientAdjustRootMotionPosition_Implementation" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            u_character_movement_component_client_adjust_root_motion_position_implementation(mut this, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ClientDrawDebugSphere_Implementation" => {
+            let this = UCharacterMovementComponent {  }
+            u_character_movement_component_client_draw_debug_sphere_implementation(this, f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ClientVeryShortAdjustPosition" => {
+            let this = UCharacterMovementComponent { class: f.thing(["this.Class"]) }
+            u_character_movement_component_client_very_short_adjust_position(this, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ClientVeryShortAdjustPosition_Implementation" => {
+            let this = UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            u_character_movement_component_client_very_short_adjust_position_implementation(mut this, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.give("-")
+        }
+        "UInstancedStaticMeshComponent::MulticastHideInstance" => {
+            let this = UInstancedStaticMeshComponent { class: f.thing(["this.Class"]) }
+            u_instanced_static_mesh_component_multicast_hide_instance(this, mut f.heard)
+            f.give("-")
+        }
+        "UInstancedStaticMeshComponent::MulticastHideInstance_Implementation" => {
+            let this = UInstancedStaticMeshComponent { instances_visibility_count: f.number(["this.InstancesVisibility#num"]).to_i32(), b_ignore_visibility_check: f.bool(["this.bIgnoreVisibilityCheck"]), instance_attached_components_array_count: f.number(["this.InstanceAttachedComponents.Array#num"]).to_i32(), per_instance_sm_data_count: f.number(["this.PerInstanceSMData#num"]).to_i32(), per_instance_sm_data_room: f.number(["this.PerInstanceSMData#max"]).to_i32(), per_instance_sm_data_data: f.number(["this.PerInstanceSMData#data"]), instance_bodies_count: f.number(["this.InstanceBodies#num"]).to_i32(), b_physics_state_created: f.bool(["this.bPhysicsStateCreated"]), instance_bodies_room: f.number(["this.InstanceBodies#max"]).to_i32(), instance_bodies_data: f.number(["this.InstanceBodies#data"]), b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_registered: f.bool(["this.bRegistered"]), b_render_state_created: f.bool(["this.bRenderStateCreated"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_is_active: f.bool(["this.bIsActive"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_has_been_initialized: f.bool(["this.bHasBeenInitialized"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), on_component_hit_invocation_list_data: f.number(["this.OnComponentHit.InvocationList#data"]), move_ignore_actors_count: f.number(["this.MoveIgnoreActors#num"]).to_i32(), on_component_begin_overlap_invocation_list_data: f.number(["this.OnComponentBeginOverlap.InvocationList#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let world = UWorld { components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.NumFreeIndices"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_room: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#max"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_count: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#num"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#data"]), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_max_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.MaxBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.NumBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_size: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.HashSize"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_hash_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_inline_data_0: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.InlineData.0"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_first_free_index: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.FirstFreeIndex"]).to_i32() }
+            let n37_120 = FSetElementId { index: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.SecondaryData.Data.Index"]).to_i32() }
+            let arr_117_u32: Vec<u32> = []
+            let arr_16397_u64: Vec<u64> = []
+            u_instanced_static_mesh_component_multicast_hide_instance_implementation(mut this, arg1, arg2, world, n37_120, arr_117_u32, arr_16397_u64, mut f.heard)
+            f.put(["this.bRegistered"], if this.b_registered { "T" } else { "F" })
+            f.put(["this.bRenderStateDirty"], if this.b_render_state_dirty { "T" } else { "F" })
+            f.put(["this.bRenderTransformDirty"], if this.b_render_transform_dirty { "T" } else { "F" })
+            f.put(["this.bRenderDynamicDataDirty"], if this.b_render_dynamic_data_dirty { "T" } else { "F" })
+            f.put(["this.bAutoRegister"], if this.b_auto_register { "T" } else { "F" })
+            f.put(["this.bTickInEditor"], if this.b_tick_in_editor { "T" } else { "F" })
+            f.put(["this.bNeverNeedsRenderUpdate"], if this.b_never_needs_render_update { "T" } else { "F" })
+            f.put(["this.bAllowConcurrentTick"], if this.b_allow_concurrent_tick { "T" } else { "F" })
+            f.put(["this.bCreatedByConstructionScript"], if this.b_created_by_construction_script { "T" } else { "F" })
+            f.put(["this.bAutoActivate"], if this.b_auto_activate { "T" } else { "F" })
+            f.put(["this.bIsActive"], if this.b_is_active { "T" } else { "F" })
+            f.put(["this.bWantsInitializeComponent"], if this.b_wants_initialize_component { "T" } else { "F" })
+            f.put(["this.bHasBeenCreated"], if this.b_has_been_created { "T" } else { "F" })
+            f.put(["this.bHasBeenInitialized"], if this.b_has_been_initialized { "T" } else { "F" })
+            f.put(["this.bAlwaysReplicatePropertyConditional"], if this.b_always_replicate_property_conditional { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentTick"], if this.b_use_bp_on_component_tick { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentDestroyed"], if this.b_use_bp_on_component_destroyed { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentCreated"], if this.b_use_bp_on_component_created { "T" } else { "F" })
+            f.put(["this.bOnlyInitialReplication"], if this.b_only_initial_replication { "T" } else { "F" })
+            f.put(["this.PerInstanceSMData#data"], f.heard.thing(this.per_instance_sm_data_data))
+            f.put(["this.PerInstanceSMData#num"], "${this.per_instance_sm_data_count}")
+            f.put(["this.PerInstanceSMData#max"], "${this.per_instance_sm_data_room}")
+            f.put(["this.InstanceBodies#data"], f.heard.thing(this.instance_bodies_data))
+            f.put(["this.InstanceBodies#num"], "${this.instance_bodies_count}")
+            f.put(["this.InstanceBodies#max"], "${this.instance_bodies_room}")
+            f.give("-")
+        }
+        "UInstancedStaticMeshComponent::MulticastShowInstances" => {
+            let this = UInstancedStaticMeshComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            u_instanced_static_mesh_component_multicast_show_instances(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UInstancedStaticMeshComponent::MulticastShowInstances_Implementation" => {
+            let this = UInstancedStaticMeshComponent { b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_registered: f.bool(["this.bRegistered"]), b_render_state_created: f.bool(["this.bRenderStateCreated"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_is_active: f.bool(["this.bIsActive"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_has_been_initialized: f.bool(["this.bHasBeenInitialized"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), on_component_hit_invocation_list_data: f.number(["this.OnComponentHit.InvocationList#data"]), move_ignore_actors_count: f.number(["this.MoveIgnoreActors#num"]).to_i32(), on_component_begin_overlap_invocation_list_data: f.number(["this.OnComponentBeginOverlap.InvocationList#data"]) }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let world = UWorld { components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.NumFreeIndices"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_room: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#max"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_count: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#num"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#data"]), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_max_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.MaxBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.NumBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_size: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.HashSize"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_hash_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_inline_data_0: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.InlineData.0"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_first_free_index: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.FirstFreeIndex"]).to_i32() }
+            let n14_34 = FSetElementId { index: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.SecondaryData.Data.Index"]).to_i32() }
+            u_instanced_static_mesh_component_multicast_show_instances_implementation(mut this, arg2, world, n14_34, mut f.heard)
+            f.put(["this.bRegistered"], if this.b_registered { "T" } else { "F" })
+            f.put(["this.bRenderStateDirty"], if this.b_render_state_dirty { "T" } else { "F" })
+            f.put(["this.bRenderTransformDirty"], if this.b_render_transform_dirty { "T" } else { "F" })
+            f.put(["this.bRenderDynamicDataDirty"], if this.b_render_dynamic_data_dirty { "T" } else { "F" })
+            f.put(["this.bAutoRegister"], if this.b_auto_register { "T" } else { "F" })
+            f.put(["this.bTickInEditor"], if this.b_tick_in_editor { "T" } else { "F" })
+            f.put(["this.bNeverNeedsRenderUpdate"], if this.b_never_needs_render_update { "T" } else { "F" })
+            f.put(["this.bAllowConcurrentTick"], if this.b_allow_concurrent_tick { "T" } else { "F" })
+            f.put(["this.bCreatedByConstructionScript"], if this.b_created_by_construction_script { "T" } else { "F" })
+            f.put(["this.bAutoActivate"], if this.b_auto_activate { "T" } else { "F" })
+            f.put(["this.bIsActive"], if this.b_is_active { "T" } else { "F" })
+            f.put(["this.bWantsInitializeComponent"], if this.b_wants_initialize_component { "T" } else { "F" })
+            f.put(["this.bHasBeenCreated"], if this.b_has_been_created { "T" } else { "F" })
+            f.put(["this.bHasBeenInitialized"], if this.b_has_been_initialized { "T" } else { "F" })
+            f.put(["this.bAlwaysReplicatePropertyConditional"], if this.b_always_replicate_property_conditional { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentTick"], if this.b_use_bp_on_component_tick { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentDestroyed"], if this.b_use_bp_on_component_destroyed { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentCreated"], if this.b_use_bp_on_component_created { "T" } else { "F" })
+            f.put(["this.bOnlyInitialReplication"], if this.b_only_initial_replication { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPaintingStreamingComponent::ClientBeginStreamingJob" => {
+            let this = UPaintingStreamingComponent {  }
+            u_painting_streaming_component_client_begin_streaming_job(this, mut f.heard)
+            f.give("-")
+        }
+        "UPaintingStreamingComponent::ClientBeginStreamingJob_Implementation" => {
+            let this = UPaintingStreamingComponent {  }
+            let arg1 = f.thing(["arg0"])
+            u_painting_streaming_component_client_begin_streaming_job_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UPaintingStreamingComponent::ClientCancelSteamingJob" => {
+            let this = UPaintingStreamingComponent {  }
+            u_painting_streaming_component_client_cancel_steaming_job(this, mut f.heard)
+            f.give("-")
+        }
+        "UPaintingStreamingComponent::ClientCancelSteamingJob_Implementation" => {
+            let this = UPaintingStreamingComponent {  }
+            let arg1 = f.thing(["arg0"])
+            u_painting_streaming_component_client_cancel_steaming_job_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UPaintingStreamingComponent::ClientEndStreamingJob" => {
+            let this = UPaintingStreamingComponent {  }
+            u_painting_streaming_component_client_end_streaming_job(this, mut f.heard)
+            f.give("-")
+        }
+        "UPaintingStreamingComponent::ClientEndStreamingJob_Implementation" => {
+            let this = UPaintingStreamingComponent {  }
+            let arg1 = f.thing(["arg0"])
+            u_painting_streaming_component_client_end_streaming_job_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UPaintingStreamingComponent::ClientRecieveChunk" => {
+            let this = UPaintingStreamingComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            u_painting_streaming_component_client_recieve_chunk(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UPaintingStreamingComponent::ClientRecieveChunk_Implementation" => {
+            let this = UPaintingStreamingComponent {  }
+            let arg1 = f.thing(["arg0"])
+            u_painting_streaming_component_client_recieve_chunk_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UStructurePaintingComponent::ClientPaint" => {
+            let this = UStructurePaintingComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            u_structure_painting_component_client_paint(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUploadDino_Implementation" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_upload_dino_implementation(this, f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ClientPlayHarvestAnim_Implementation" => {
+            let this = AShooterCharacter { current_weapon: f.thing(["this.CurrentWeapon"]), override_default_weapon_class: f.thing(["this.OverrideDefaultWeapon.Class"]), default_weapon_class: f.thing(["this.DefaultWeapon.Class"]) }
+            let n1_0 = AShooterWeapon { class: f.thing(["this.CurrentWeapon.Class"]), my_pawn: f.thing(["this.CurrentWeapon.MyPawn"]), harvest_anim_pawn3_p: f.thing(["this.CurrentWeapon.HarvestAnim.Pawn3P"]), b_use_bp_on_weapon_anim_played_notify: f.bool(["this.CurrentWeapon.bUseBPOnWeaponAnimPlayedNotify"]) }
+            let n13_4 = AShooterCharacter { b_is_dead: f.bool(["this.CurrentWeapon.MyPawn.bIsDead"]), seating_structure_object_serial_number: f.number(["this.CurrentWeapon.MyPawn.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["this.CurrentWeapon.MyPawn.SeatingStructure.ObjectIndex"]).to_i32(), b_can_ignore_water: f.bool(["this.CurrentWeapon.MyPawn.bCanIgnoreWater"]), controller: f.thing(["this.CurrentWeapon.MyPawn.Controller"]), b_pending_kill_pending: f.bool(["this.CurrentWeapon.MyPawn.bPendingKillPending"]), object_flags: f.number(["this.CurrentWeapon.MyPawn.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.CurrentWeapon.MyPawn.Mesh.Object"]), death_anim: f.thing(["this.CurrentWeapon.MyPawn.DeathAnim"]), b_use_bp_on_anim_played_notify: f.bool(["this.CurrentWeapon.MyPawn.bUseBPOnAnimPlayedNotify"]), b_use_bp_allow_play_montage: f.bool(["this.CurrentWeapon.MyPawn.bUseBPAllowPlayMontage"]), role: f.number(["this.CurrentWeapon.MyPawn.Role"]).to_u8(), b_sleeping_use_ragdoll: f.bool(["this.CurrentWeapon.MyPawn.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.CurrentWeapon.MyPawn.bIsSleeping"]), b_stasised: f.bool(["this.CurrentWeapon.MyPawn.bStasised"]) }
+            let n18_20 = USkeletalMeshComponent { anim_script_instance: f.thing(["this.CurrentWeapon.MyPawn.Mesh.Object.AnimScriptInstance"]), b_recently_rendered: f.bool(["this.CurrentWeapon.MyPawn.Mesh.Object.bRecentlyRendered"]), global_anim_rate_scale: f.f32(["this.CurrentWeapon.MyPawn.Mesh.Object.GlobalAnimRateScale"]), b_never_tick_on_dedi_server: f.bool(["this.CurrentWeapon.MyPawn.Mesh.Object.bNeverTickOnDediServer"]) }
+            let n13_17 = UAnimMontage { b_client_play_when_not_rendered: f.bool(["this.CurrentWeapon.HarvestAnim.Pawn3P.bClientPlayWhenNotRendered"]), b_force_tick_pose_and_server_update_mesh: f.bool(["this.CurrentWeapon.HarvestAnim.Pawn3P.bForceTickPoseAndServerUpdateMesh"]) }
+            let arr_654_u64: Vec<u64> = []
+            let arr_664_u32: Vec<u32> = []
+            let arr_664_u64: Vec<u64> = []
+            a_shooter_character_client_play_harvest_anim_implementation(this, n1_0, n13_4, n18_20, n13_17, arr_654_u64, arr_664_u32, arr_664_u64, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::SetCompaionHiddenSetting_Implementation" => {
+            let this = APrimalBuff_Companion {  }
+            let engine = UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            a_primal_buff_companion_set_compaion_hidden_setting_implementation(this, engine, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

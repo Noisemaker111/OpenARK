@@ -1,0 +1,558 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: the functions of the part "setting_extra".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+/// @derived pure-blood UPrimalItem::InitFromNetInfo
+pub fn u_primal_item_init_from_net_info(mut this: UPrimalItem, arg1: u64, engine: UEngine, arg1_obj: FItemNetInfo, world: UWorld, n16_3: AShooterGameMode, mut heard: Heard) {
+    let round2_1: u64 = 0u64
+    let b1 = (engine.game_viewport == 0u64)
+    let b2 = !arg1_obj.b_net_info_from_client
+    let b3 = (b1 || b2)
+    let b4 = (((world.authority_game_mode != 0u64) && heard.is_a(world.authority_game_mode, "AShooterGameMode")) && n16_3.b_use_secure_spawning)
+    let b5 = !b4
+    let b6 = (b3 || b5)
+    let b7 = (b6 && !this.b_uses_creation_time)
+    let b8 = std.f32.is_nan(this.spoiling_time)
+    let b9 = (std.f32.from_bits(0x0u32) < this.spoiling_time)
+    let b10 = ((b7 && (!b8 && !b9)) || ((b6 && this.b_uses_creation_time) || (b7 && (b8 || b9))))
+    let b11 = (b10 && !this.b_use_item_colors)
+    let b12 = ((b11 && !this.b_force_allow_skin_colorization) || ((b10 && this.b_use_item_colors) || (b11 && this.b_force_allow_skin_colorization)))
+    let b13 = (this.weapon_template_class == 0u64)
+    let b14 = (this.weapon_template_class != 0u64)
+    let b15 = (b12 && b14)
+    let b16 = (this.item_icon_material.to_u8() == 0u8)
+    let b17 = (((b12 && b13) || (b15 && b16)) || (b15 && (this.item_icon_material.to_u8() != 0u8)))
+    let b18 = (b17 && this.b_use_bp_init_from_item_net_info)
+    let b19 = (b17 && !this.b_use_bp_init_from_item_net_info)
+    let b20 = !arg1_obj.b_is_engram
+    let b21 = (b20 && this.b_allow_equpping_item)
+    let b22 = (b20 && this.b_can_slot)
+    let b23 = (arg1_obj.b_is_engram || arg1_obj.b_is_blueprint)
+    let b24 = (b20 && arg1_obj.b_allow_removal_from_inventory)
+    let b25 = (engine.game_viewport != 0u64)
+    let b26 = (b25 && (world.world_type != 1u8))
+    let b27 = ((b25 && arg1_obj.b_net_info_from_client) && b5)
+    let b28 = ((b3 || b4) && (b25 && b2))
+    let v29 = arg1.wrapping_add(40u64)
+    let b30 = (ark_place(1, 656) == v29)
+    let b31 = (ark_place(1, 656) != v29)
+    let b32 = (b18 && b31)
+    let v33 = (arg1_obj.custom_item_name_count.to_u32().to_u64() << 1u64)
+    let v34 = arg1_obj.custom_item_name_count.to_i64().to_u64()
+    let v35 = v34.wrapping_add(v34)
+    let b36 = (ark_place(1, 688) != arg1.wrapping_add(240u64))
+    let b37 = (b18 && b36)
+    let v38 = (arg1_obj.custom_item_colors_count.to_u32().to_u64() << 2u64)
+    let v39 = ((arg1_obj.custom_item_colors_count.to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)
+    let v40 = arg1.wrapping_add(56u64)
+    let b41 = (ark_place(1, 672) != v40)
+    let b42 = (b18 && b41)
+    let v43 = (arg1_obj.custom_item_description_count.to_u32().to_u64() << 1u64)
+    let v44 = arg1_obj.custom_item_description_count.to_i64().to_u64()
+    let v45 = v44.wrapping_add(v44)
+    let b46 = (ark_place(1, 704) != arg1.wrapping_add(256u64))
+    let b47 = (b18 && b46)
+    let v48 = arg1_obj.custom_resource_requirements_count.to_u32().to_u64().wrapping_mul(24u64)
+    let v49 = arg1_obj.custom_resource_requirements_count.to_i64().to_u64().wrapping_mul(24u64)
+    let v50 = arg1.wrapping_add(224u64)
+    let b51 = (ark_place(1, 2464) != v50)
+    let b52 = (b18 && b51)
+    let v53 = arg1_obj.custom_item_datas_count.to_u32().to_u64().wrapping_mul(120u64)
+    let v54 = arg1.wrapping_add(120u64)
+    let b55 = (ark_place(1, 2504) != v54)
+    let b56 = (b18 && b55)
+    let v57 = (arg1_obj.crafter_character_name_count.to_u32().to_u64() << 1u64)
+    let v58 = arg1_obj.crafter_character_name_count.to_i64().to_u64()
+    let v59 = v58.wrapping_add(v58)
+    let v60 = arg1.wrapping_add(136u64)
+    let b61 = (ark_place(1, 2520) != v60)
+    let b62 = (b18 && b61)
+    let v63 = (arg1_obj.crafter_tribe_name_count.to_u32().to_u64() << 1u64)
+    let v64 = arg1_obj.crafter_tribe_name_count.to_i64().to_u64()
+    let v65 = v64.wrapping_add(v64)
+    let v66 = (if b30 { this.custom_item_name_count.to_u8() } else { arg1_obj.custom_item_name_count.to_u32().to_u8() })
+    let v67 = (if b30 { this.custom_item_name_count.to_u8() } else { (arg1_obj.custom_item_name_count.to_u32() >> 8u32).to_u8() })
+    let v68 = (if b30 { this.custom_item_name_count.to_u8() } else { (arg1_obj.custom_item_name_count.to_u32() >> 16u32).to_u8() })
+    let v69 = (if b30 { this.custom_item_name_count.to_u8() } else { (arg1_obj.custom_item_name_count.to_u32() >> 24u32).to_u8() })
+    let v70 = (v66.to_u32() | (v67.to_u32() << 8u32) | (v68.to_u32() << 16u32) | (v69.to_u32() << 24u32))
+    let b71 = (1i32 < v70.to_i32())
+    let b72 = (b18 && b71)
+    let v73 = ((v66.to_u64() << 1u64) | (v67.to_u64() << 9u64) | (v68.to_u64() << 17u64) | (v69.to_u64() << 25u64))
+    let v74 = ((if b30 { this.custom_item_name_data.to_u8() } else { ark_place(6, 0).to_u8() }).to_u64() | ((if b30 { this.custom_item_name_data.to_u8() } else { (ark_place(6, 0) >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b30 { this.custom_item_name_data.to_u8() } else { (ark_place(6, 0) >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b30 { this.custom_item_name_data.to_u8() } else { (ark_place(6, 0) >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b30 { this.custom_item_name_data.to_u8() } else { (ark_place(6, 0) >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b30 { this.custom_item_name_data.to_u8() } else { (ark_place(6, 0) >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b30 { this.custom_item_name_data.to_u8() } else { (ark_place(6, 0) >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b30 { this.custom_item_name_data.to_u8() } else { (ark_place(6, 0) >> 56u64).to_u8() }).to_u64() << 56u64))
+    let v75 = v70.to_i32().to_i64().to_u64()
+    let v76 = v75.wrapping_add(v75)
+    let b77 = !(if arg1_obj.b_force_prevent_grinding { this.b_initialized_recipe_stats } else { (((if this.b_confirm_before_using { 1u8 } else { 0u8 }) & 0x8u8) != 0u8) })
+    let b78 = (b77 && b25)
+    let b79 = (world.game_state == 0u64)
+    let b80 = (((b77 && b1) || (b78 && b79)) || (b78 && (world.game_state != 0u64)))
+    let b81 = (arg1_obj.b_is_custom_recipe && (b80 && (ark_place(1, 1128) != ark_place(16, 1128))))
+    let b82 = (b18 && b81)
+    let v83 = (this.base_crafting_resource_requirements_count.to_u8().to_u64() | (this.base_crafting_resource_requirements_count.to_u8().to_u64() << 8u64) | (this.base_crafting_resource_requirements_count.to_u8().to_u64() << 16u64) | (this.base_crafting_resource_requirements_count.to_u8().to_u64() << 24u64)).wrapping_mul(24u64)
+    let v84 = (this.base_crafting_resource_requirements_data.to_u8().to_u64() | (this.base_crafting_resource_requirements_data.to_u8().to_u64() << 8u64) | (this.base_crafting_resource_requirements_data.to_u8().to_u64() << 16u64) | (this.base_crafting_resource_requirements_data.to_u8().to_u64() << 24u64) | (this.base_crafting_resource_requirements_data.to_u8().to_u64() << 32u64) | (this.base_crafting_resource_requirements_data.to_u8().to_u64() << 40u64) | (this.base_crafting_resource_requirements_data.to_u8().to_u64() << 48u64) | (this.base_crafting_resource_requirements_data.to_u8().to_u64() << 56u64))
+    let v85 = (this.base_crafting_resource_requirements_count.to_u8().to_u32() | (this.base_crafting_resource_requirements_count.to_u8().to_u32() << 8u32) | (this.base_crafting_resource_requirements_count.to_u8().to_u32() << 16u32) | (this.base_crafting_resource_requirements_count.to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64().wrapping_mul(24u64)
+    let b86 = (arg1_obj.b_is_custom_recipe && b80)
+    let b87 = (b18 && b86)
+    let b88 = (arg1_obj.b_is_custom_recipe && (b80 && b1))
+    let b89 = (arg1_obj.b_is_custom_recipe && (b80 && b25))
+    let b90 = (arg1_obj.b_is_custom_recipe && (b80 && b26))
+    let b91 = (ark_place(1, 1632) != arg1.wrapping_add(80u64))
+    let b92 = (b18 && b91)
+    let v93 = (arg1_obj.steam_user_item_id_count.to_u32().to_u64() << 3u64)
+    let v94 = ((arg1_obj.steam_user_item_id_count.to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)
+    let b95 = (this.egg_dino_class_to_spawn_class != 0u64)
+    let b96 = (b18 && b95)
+    let v97 = ark_place(5, 15)
+    let v98 = arg1.wrapping_add(384u64)
+    let b99 = (b95 && (ark_place(1, 2408) != v98))
+    let b100 = (b18 && b99)
+    let v101 = arg1_obj.egg_dino_ancestors_count.to_u32().to_u64().wrapping_mul(48u64)
+    let v102 = arg1.wrapping_add(400u64)
+    let b103 = (b95 && (ark_place(1, 2424) != v102))
+    let b104 = (b18 && b103)
+    let v105 = arg1_obj.egg_dino_ancestors_male_count.to_u32().to_u64().wrapping_mul(48u64)
+    let b106 = (b18 && b14)
+    let v107 = ark_place(5, 35)
+    let b108 = !b18
+    let b109 = (b108 && b19)
+    let b110 = (b108 && (b19 && b31))
+    let b111 = (b108 && (b19 && b36))
+    let b112 = (b108 && (b19 && b41))
+    let b113 = (b108 && (b19 && b46))
+    let b114 = (b108 && (b19 && b51))
+    let b115 = (b108 && (b19 && b55))
+    let b116 = (b108 && (b19 && b61))
+    let b117 = (b108 && (b19 && b71))
+    let b118 = (b108 && (b19 && b81))
+    let b119 = (b108 && (b19 && b86))
+    let b120 = (b108 && (b19 && b91))
+    let b121 = (b108 && (b19 && b95))
+    let b122 = (b108 && (b19 && b99))
+    let b123 = (b108 && (b19 && b103))
+    let b124 = (b108 && (b19 && b14))
+    let b125 = (!b17 || this.b_use_bp_init_from_item_net_info)
+    let b126 = (b108 && b125)
+    let v127 = round2_1.to_u32()
+    let v128 = v127.wrapping_add(1u32)
+    let b129 = (v127 == 0xffffffffu32)
+    let b130 = (b108 && (b125 && (v127 != 0xffffffffu32)))
+    let v131 = (if b129 { 0u64 } else { ark_place(6, 0) })
+    let v132 = ((v128.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64)
+    if heard.on { heard.call(">UVictoryCore::GetPrimaryWorld()") }
+    if heard.on { heard.call(">UShooterGameViewportClient::GetGameWorld()") }
+    if heard.on { heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})") }
+    if heard.on && (b1) {
+        heard.call(">UEngine::GetWorldContexts(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && (b25) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && (b26) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    }
+    if heard.on && ((b18 && b27)) {
+        heard.call(">Cast<AShooterGameMode%3e(${heard.thing(world.authority_game_mode)})")
+    }
+    if heard.on && ((b18 && b28)) {
+        heard.call(">Cast<AShooterGameMode%3e(${heard.thing(world.authority_game_mode)})")
+    }
+    if heard.on && (b18) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 656))},${heard.thing(v29)})")
+    }
+    if heard.on && (b32) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.custom_item_name_data},${v33})")
+    }
+    if heard.on && (b32) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.custom_item_name_data},${v35})")
+    }
+    if heard.on && (b37) {
+        heard.call(">folded%5bTArray<EntryType%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<EntryType%2cTSizedDefaultAllocator<32%3e %3e/+5%5d()")
+    }
+    if heard.on && (b37) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.custom_colors_data},${v38})")
+    }
+    if heard.on && (b37) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.custom_item_colors_data},${v39})")
+    }
+    if heard.on && (b18) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 672))},${heard.thing(v40)})")
+    }
+    if heard.on && (b42) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.custom_item_description_data},${v43})")
+    }
+    if heard.on && (b42) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.custom_item_description_data},${v45})")
+    }
+    if heard.on && (b47) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e/+6%5d()")
+    }
+    if heard.on && (b47) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.custom_resource_requirements_data},${v48})")
+    }
+    if heard.on && (b47) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.custom_resource_requirements_data},${v49})")
+    }
+    if heard.on && (b18) {
+        heard.call(">TArray<FCustomItemData%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 2464))},${heard.thing(v50)})")
+    }
+    if heard.on && (b52) {
+        heard.call(">TArray<FCustomItemData%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FCustomItemData%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(1, 2464))},${heard.thing(v50)},${0u64})")
+    }
+    if heard.on && (b52) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.custom_item_datas_data},${v53})")
+    }
+    if heard.on && (b18) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 2504))},${heard.thing(v54)})")
+    }
+    if heard.on && (b56) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.crafter_character_name_data},${v57})")
+    }
+    if heard.on && (b56) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.crafter_character_name_data},${v59})")
+    }
+    if heard.on && (b18) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 2520))},${heard.thing(v60)})")
+    }
+    if heard.on && (b62) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.crafter_tribe_name_data},${v63})")
+    }
+    if heard.on && (b62) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.crafter_tribe_name_data},${v65})")
+    }
+    if heard.on && (b72) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 880))},${heard.thing(ark_place(1, 656))})")
+    }
+    if heard.on && (b72) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.descriptive_name_base_data},${v73})")
+    }
+    if heard.on && (b72) {
+        heard.call(">memcpy(${ark_place(6, 0)},${v74},${v76})")
+    }
+    if heard.on && ((b18 && arg1_obj.b_is_custom_recipe)) {
+        heard.call(">UPrimalItem::CalcRecipeStats(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b82) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e/+6%5d()")
+    }
+    if heard.on && (b82) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.base_crafting_resource_requirements_data},${v83})")
+    }
+    if heard.on && (b82) {
+        heard.call(">memcpy(${ark_place(6, 0)},${v84},${v85})")
+    }
+    if heard.on && (b87) {
+        heard.call(">UShooterGameViewportClient::GetGameWorld()")
+    }
+    if heard.on && (b87) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && ((b18 && b88)) {
+        heard.call(">UEngine::GetWorldContexts(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && ((b18 && b89)) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && ((b18 && b90)) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    }
+    if heard.on && (b92) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+77%5d()")
+    }
+    if heard.on && (b92) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.steam_item_user_i_ds_data},${v93})")
+    }
+    if heard.on && (b92) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.steam_user_item_id_data},${v94})")
+    }
+    if heard.on && ((b18 && arg1_obj.b_is_engram)) {
+        heard.call(">UPrimalItem::SetEngramBlueprint(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b96) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.egg_dino_class_to_spawn_class)},${heard.thing(v97)})")
+    }
+    if heard.on && (b96) {
+        heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::operator%3d%5d(${heard.thing(ark_place(1, 2408))},${heard.thing(v98)})")
+    }
+    if heard.on && (b100) {
+        heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e%5d(${heard.thing(ark_place(1, 2408))},${heard.thing(v98)},${0u64})")
+    }
+    if heard.on && (b100) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.egg_dino_ancestors_data},${v101})")
+    }
+    if heard.on && (b96) {
+        heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::operator%3d%5d(${heard.thing(ark_place(1, 2424))},${heard.thing(v102)})")
+    }
+    if heard.on && (b104) {
+        heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e%5d(${heard.thing(ark_place(1, 2424))},${heard.thing(v102)},${0u64})")
+    }
+    if heard.on && (b104) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.egg_dino_ancestors_male_data},${v105})")
+    }
+    if heard.on && (b106) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.weapon_template_class)},${heard.thing(v107)})")
+    }
+    if heard.on && (b106) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.weapon_template_class)},${heard.thing(v107)})")
+    }
+    if heard.on && (b18) {
+        heard.call(">UPrimalItem::BPInitFromItemNetInfo(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b18) {
+        heard.call(">UObject::FindFunction(${ark_place(1, 0)},${this.f_0x4933860})")
+    }
+    if heard.on && (b18) {
+        heard.call(">UObject::ProcessEvent(${ark_place(1, 0)},${ark_place(3, 27)},${0u64})")
+    }
+    if heard.on && ((b108 && (b19 && b27))) {
+        heard.call(">Cast<AShooterGameMode%3e(${heard.thing(world.authority_game_mode)})")
+    }
+    if heard.on && ((b108 && (b19 && b28))) {
+        heard.call(">Cast<AShooterGameMode%3e(${heard.thing(world.authority_game_mode)})")
+    }
+    if heard.on && (b109) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 656))},${heard.thing(v29)})")
+    }
+    if heard.on && (b110) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.custom_item_name_data},${v33})")
+    }
+    if heard.on && (b110) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.custom_item_name_data},${v35})")
+    }
+    if heard.on && (b111) {
+        heard.call(">folded%5bTArray<EntryType%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<EntryType%2cTSizedDefaultAllocator<32%3e %3e/+5%5d()")
+    }
+    if heard.on && (b111) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.custom_colors_data},${v38})")
+    }
+    if heard.on && (b111) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.custom_item_colors_data},${v39})")
+    }
+    if heard.on && (b109) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 672))},${heard.thing(v40)})")
+    }
+    if heard.on && (b112) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.custom_item_description_data},${v43})")
+    }
+    if heard.on && (b112) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.custom_item_description_data},${v45})")
+    }
+    if heard.on && (b113) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e/+6%5d()")
+    }
+    if heard.on && (b113) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.custom_resource_requirements_data},${v48})")
+    }
+    if heard.on && (b113) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.custom_resource_requirements_data},${v49})")
+    }
+    if heard.on && (b109) {
+        heard.call(">TArray<FCustomItemData%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 2464))},${heard.thing(v50)})")
+    }
+    if heard.on && (b114) {
+        heard.call(">TArray<FCustomItemData%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FCustomItemData%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(1, 2464))},${heard.thing(v50)},${0u64})")
+    }
+    if heard.on && (b114) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.custom_item_datas_data},${v53})")
+    }
+    if heard.on && (b109) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 2504))},${heard.thing(v54)})")
+    }
+    if heard.on && (b115) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.crafter_character_name_data},${v57})")
+    }
+    if heard.on && (b115) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.crafter_character_name_data},${v59})")
+    }
+    if heard.on && (b109) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 2520))},${heard.thing(v60)})")
+    }
+    if heard.on && (b116) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.crafter_tribe_name_data},${v63})")
+    }
+    if heard.on && (b116) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.crafter_tribe_name_data},${v65})")
+    }
+    if heard.on && (b117) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(1, 880))},${heard.thing(ark_place(1, 656))})")
+    }
+    if heard.on && (b117) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.descriptive_name_base_data},${v73})")
+    }
+    if heard.on && (b117) {
+        heard.call(">memcpy(${ark_place(6, 0)},${v74},${v76})")
+    }
+    if heard.on && ((b108 && (b19 && arg1_obj.b_is_custom_recipe))) {
+        heard.call(">UPrimalItem::CalcRecipeStats(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b118) {
+        heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e/+6%5d()")
+    }
+    if heard.on && (b118) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.base_crafting_resource_requirements_data},${v83})")
+    }
+    if heard.on && (b118) {
+        heard.call(">memcpy(${ark_place(6, 0)},${v84},${v85})")
+    }
+    if heard.on && (b119) {
+        heard.call(">UShooterGameViewportClient::GetGameWorld()")
+    }
+    if heard.on && (b119) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && ((b108 && (b19 && b88))) {
+        heard.call(">UEngine::GetWorldContexts(${heard.thing(ark_place(16, 0))})")
+    }
+    if heard.on && ((b108 && (b19 && b89))) {
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+    }
+    if heard.on && ((b108 && (b19 && b90))) {
+        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    }
+    if heard.on && (b120) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+77%5d()")
+    }
+    if heard.on && (b120) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.steam_item_user_i_ds_data},${v93})")
+    }
+    if heard.on && (b120) {
+        heard.call(">memcpy(${ark_place(6, 0)},${arg1_obj.steam_user_item_id_data},${v94})")
+    }
+    if heard.on && ((b108 && (b19 && arg1_obj.b_is_engram))) {
+        heard.call(">UPrimalItem::SetEngramBlueprint(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b121) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.egg_dino_class_to_spawn_class)},${heard.thing(v97)})")
+    }
+    if heard.on && (b121) {
+        heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::operator%3d%5d(${heard.thing(ark_place(1, 2408))},${heard.thing(v98)})")
+    }
+    if heard.on && (b122) {
+        heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e%5d(${heard.thing(ark_place(1, 2408))},${heard.thing(v98)},${0u64})")
+    }
+    if heard.on && (b122) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.egg_dino_ancestors_data},${v101})")
+    }
+    if heard.on && (b121) {
+        heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::operator%3d%5d(${heard.thing(ark_place(1, 2424))},${heard.thing(v102)})")
+    }
+    if heard.on && (b123) {
+        heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e%5d(${heard.thing(ark_place(1, 2424))},${heard.thing(v102)},${0u64})")
+    }
+    if heard.on && (b123) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.egg_dino_ancestors_male_data},${v105})")
+    }
+    if heard.on && (b124) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.weapon_template_class)},${heard.thing(v107)})")
+    }
+    if heard.on && (b124) {
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.weapon_template_class)},${heard.thing(v107)})")
+    }
+    if heard.on && (b126) {
+        heard.call(">Cast<AShooterGameMode%3e(${heard.thing(world.authority_game_mode)})")
+    }
+    if heard.on && (b126) {
+        heard.call(">folded%5bFAOSampleData2::zzGetMembersBefore/+83%5d()")
+    }
+    if heard.on && (b126) {
+        heard.call(">folded%5bCXAPOBase::CalcInputFrames/+6%5d()")
+    }
+    if heard.on && (b126) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -152))},${v128.to_u64()})")
+    }
+    if heard.on && (b130) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v128.to_u64() << 1u64)})")
+    }
+    if heard.on && (b126) {
+        heard.call(">FGenericPlatformString::Memcpy(${heard.thing(v131)},${0x143a51690u64},${v132})")
+    }
+    if heard.on && (b126) {
+        heard.call(">memcpy(${v131},${0x143a51690u64},${v132})")
+    }
+    if heard.on && (b126) {
+        heard.call(">UVictoryCore::PrintMessageInShippingBuild(${heard.thing(ark_place(4, -152))})")
+    }
+    if heard.on && (b126) {
+        heard.call(">folded%5bActor_eventReceiveInput_Parms::~Actor_eventReceiveInput_Parms/+1420%5d()")
+    }
+    if heard.on && (b130) {
+        heard.call(">FMalloc::Free(${v131})")
+    }
+    if heard.on && (b126) {
+        heard.call(">Cast<AShooterGameMode%3e(${heard.thing(world.authority_game_mode)})")
+    }
+    if heard.on && (b126) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Emplace<AActor * __ptr64 const & __ptr64%3e/+244%5d()")
+    }
+    if heard.on && (b126) {
+        heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+249%5d()")
+    }
+    if heard.on && ((b108 && (b125 && (n16_3.detected_illegally_spawned_client_items_room.to_u32().wrapping_sub(n16_3.detected_illegally_spawned_client_items_count.to_u32()) == 0u32)))) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${n16_3.detected_illegally_spawned_client_items_data},${(world.authority_game_mode.to_u32().wrapping_add(12648u32).to_u64() << 3u64)})")
+    }
+    if heard.on && (b126) {
+        heard.call(">operator new(${8u64})")
+    }
+    this.b_can_build_structures = (if b18 { this.b_can_build_structures } else { (if b19 { this.b_can_build_structures } else { (((if this.b_equip_requires_dlc_extinction { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) }) })
+    this.b_use_bp_can_unequip_saddle_with_structures = (if b18 { this.b_use_bp_can_unequip_saddle_with_structures } else { (if b19 { this.b_use_bp_can_unequip_saddle_with_structures } else { (((if this.b_equip_requires_dlc_extinction { 1u8 } else { 0u8 }) & 0x2u8) != 0u8) }) })
+    this.b_allow_equpping_item = (if b18 { b21 } else { (if b19 { b21 } else { (((if this.b_equip_requires_dlc_extinction { 1u8 } else { 0u8 }) & 0x4u8) != 0u8) }) })
+    this.b_prevent_equip_on_taxidermy_base = (if b18 { this.b_prevent_equip_on_taxidermy_base } else { (if b19 { this.b_prevent_equip_on_taxidermy_base } else { (((if this.b_equip_requires_dlc_extinction { 1u8 } else { 0u8 }) & 0x8u8) != 0u8) }) })
+    this.b_allow_inventory_item = (if b18 { this.b_allow_inventory_item } else { (if b19 { this.b_allow_inventory_item } else { (((if this.b_equip_requires_dlc_extinction { 1u8 } else { 0u8 }) & 0x10u8) != 0u8) }) })
+    this.b_is_repairing = (if b18 { arg1_obj.b_is_repairing } else { (if b19 { arg1_obj.b_is_repairing } else { (((if this.b_equip_requires_dlc_extinction { 1u8 } else { 0u8 }) & 0x20u8) != 0u8) }) })
+    this.b_equipped_item = (if b18 { this.b_equipped_item } else { (if b19 { this.b_equipped_item } else { (((if this.b_equip_requires_dlc_extinction { 1u8 } else { 0u8 }) & 0x40u8) != 0u8) }) })
+    this.b_can_slot = (if b18 { b22 } else { (if b19 { b22 } else { (((if this.b_equip_requires_dlc_extinction { 1u8 } else { 0u8 }) & 0x80u8) != 0u8) }) })
+    this.b_use_item_colors = (if b18 { this.b_use_item_colors } else { (if b19 { this.b_use_item_colors } else { (((if this.b_equip_requires_dlc_genesis { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) }) })
+    this.b_use_bp_init_item_colors = (if b18 { this.b_use_bp_init_item_colors } else { (if b19 { this.b_use_bp_init_item_colors } else { (((if this.b_equip_requires_dlc_genesis { 1u8 } else { 0u8 }) & 0x2u8) != 0u8) }) })
+    this.b_refresh_on_dye_used = (if b18 { this.b_refresh_on_dye_used } else { (if b19 { this.b_refresh_on_dye_used } else { (((if this.b_equip_requires_dlc_genesis { 1u8 } else { 0u8 }) & 0x4u8) != 0u8) }) })
+    this.b_use_bp_post_add_buff_to_give_owner_character = (if b18 { this.b_use_bp_post_add_buff_to_give_owner_character } else { (if b19 { this.b_use_bp_post_add_buff_to_give_owner_character } else { (((if this.b_equip_requires_dlc_genesis { 1u8 } else { 0u8 }) & 0x8u8) != 0u8) }) })
+    this.b_force_dedi_attachments = (if b18 { this.b_force_dedi_attachments } else { (if b19 { this.b_force_dedi_attachments } else { (((if this.b_equip_requires_dlc_genesis { 1u8 } else { 0u8 }) & 0x10u8) != 0u8) }) })
+    this.b_allow_custom_colors = (if b18 { this.b_allow_custom_colors } else { (if b19 { this.b_allow_custom_colors } else { (((if this.b_equip_requires_dlc_genesis { 1u8 } else { 0u8 }) & 0x20u8) != 0u8) }) })
+    this.b_force_allow_removal_when_dead = (if b18 { this.b_force_allow_removal_when_dead } else { (if b19 { this.b_force_allow_removal_when_dead } else { (((if this.b_equip_requires_dlc_genesis { 1u8 } else { 0u8 }) & 0x40u8) != 0u8) }) })
+    this.b_auto_craft_blueprint = (if b18 { this.b_auto_craft_blueprint } else { (if b19 { this.b_auto_craft_blueprint } else { (((if this.b_equip_requires_dlc_genesis { 1u8 } else { 0u8 }) & 0x80u8) != 0u8) }) })
+    this.b_hide_from_inventory_display = (if b18 { arg1_obj.b_hide_from_inventory_display } else { (if b19 { arg1_obj.b_hide_from_inventory_display } else { (((if this.b_equip_requires_dlc_aquatica { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) }) })
+    this.b_use_item_stats = (if b18 { this.b_use_item_stats } else { (if b19 { this.b_use_item_stats } else { (((if this.b_equip_requires_dlc_aquatica { 1u8 } else { 0u8 }) & 0x2u8) != 0u8) }) })
+    this.b_use_spawn_actor_when_riding = (if b18 { this.b_use_spawn_actor_when_riding } else { (if b19 { this.b_use_spawn_actor_when_riding } else { (((if this.b_equip_requires_dlc_aquatica { 1u8 } else { 0u8 }) & 0x4u8) != 0u8) }) })
+    this.b_use_spawn_actor = (if b18 { this.b_use_spawn_actor } else { (if b19 { this.b_use_spawn_actor } else { (((if this.b_equip_requires_dlc_aquatica { 1u8 } else { 0u8 }) & 0x8u8) != 0u8) }) })
+    this.b_allow_default_character_attachment = (if b18 { this.b_allow_default_character_attachment } else { (if b19 { this.b_allow_default_character_attachment } else { (((if this.b_equip_requires_dlc_aquatica { 1u8 } else { 0u8 }) & 0x10u8) != 0u8) }) })
+    this.b_use_item_durability = (if b18 { this.b_use_item_durability } else { (if b19 { this.b_use_item_durability } else { (((if this.b_equip_requires_dlc_aquatica { 1u8 } else { 0u8 }) & 0x20u8) != 0u8) }) })
+    this.b_new_weapon_auto_fill_clip_ammo = (if b18 { this.b_new_weapon_auto_fill_clip_ammo } else { (if b19 { this.b_new_weapon_auto_fill_clip_ammo } else { (((if this.b_equip_requires_dlc_aquatica { 1u8 } else { 0u8 }) & 0x40u8) != 0u8) }) })
+    this.b_destroy_broken_item = (if b18 { this.b_destroy_broken_item } else { (if b19 { this.b_destroy_broken_item } else { (((if this.b_equip_requires_dlc_aquatica { 1u8 } else { 0u8 }) & 0x80u8) != 0u8) }) })
+    this.b_is_misssion_item = (if b18 { this.b_is_misssion_item } else { (if b19 { this.b_is_misssion_item } else { (((if this.b_equip_requires_dlc_luminati_suns { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) }) })
+    this.b_throw_on_hot_key_use = (if b18 { this.b_throw_on_hot_key_use } else { (if b19 { this.b_throw_on_hot_key_use } else { (((if this.b_equip_requires_dlc_luminati_suns { 1u8 } else { 0u8 }) & 0x2u8) != 0u8) }) })
+    this.b_is_blueprint = (if b18 { b23 } else { (if b19 { b23 } else { (((if this.b_equip_requires_dlc_luminati_suns { 1u8 } else { 0u8 }) & 0x4u8) != 0u8) }) })
+    this.b_can_be_blueprint = (if b18 { this.b_can_be_blueprint } else { (if b19 { this.b_can_be_blueprint } else { (((if this.b_equip_requires_dlc_luminati_suns { 1u8 } else { 0u8 }) & 0x8u8) != 0u8) }) })
+    this.b_prevent_upload = (if b18 { this.b_prevent_upload } else { (if b19 { this.b_prevent_upload } else { (((if this.b_equip_requires_dlc_luminati_suns { 1u8 } else { 0u8 }) & 0x10u8) != 0u8) }) })
+    this.b_is_engram = (if b18 { arg1_obj.b_is_engram } else { (if b19 { arg1_obj.b_is_engram } else { (((if this.b_equip_requires_dlc_luminati_suns { 1u8 } else { 0u8 }) & 0x20u8) != 0u8) }) })
+    this.b_is_custom_recipe = (if b18 { arg1_obj.b_is_custom_recipe } else { (if b19 { arg1_obj.b_is_custom_recipe } else { (((if this.b_equip_requires_dlc_luminati_suns { 1u8 } else { 0u8 }) & 0x40u8) != 0u8) }) })
+    this.b_is_food_recipe = (if b18 { arg1_obj.b_is_food_recipe } else { (if b19 { arg1_obj.b_is_food_recipe } else { (((if this.b_equip_requires_dlc_luminati_suns { 1u8 } else { 0u8 }) & 0x80u8) != 0u8) }) })
+    this.b_tek_item = (if b18 { this.b_tek_item } else { (if b19 { this.b_tek_item } else { (((if this.b_durability_requirement_ignored_in_water { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) }) })
+    this.b_allow_use_in_inventory = (if b18 { this.b_allow_use_in_inventory } else { (if b19 { this.b_allow_use_in_inventory } else { (((if this.b_durability_requirement_ignored_in_water { 1u8 } else { 0u8 }) & 0x2u8) != 0u8) }) })
+    this.b_allow_remote_use_in_inventory = (if b18 { this.b_allow_remote_use_in_inventory } else { (if b19 { this.b_allow_remote_use_in_inventory } else { (((if this.b_durability_requirement_ignored_in_water { 1u8 } else { 0u8 }) & 0x4u8) != 0u8) }) })
+    this.b_use_blueprint_equipped_notifications = (if b18 { this.b_use_blueprint_equipped_notifications } else { (if b19 { this.b_use_blueprint_equipped_notifications } else { (((if this.b_durability_requirement_ignored_in_water { 1u8 } else { 0u8 }) & 0x8u8) != 0u8) }) })
+    this.b_use_in_water_restore_durability = (if b18 { this.b_use_in_water_restore_durability } else { (if b19 { this.b_use_in_water_restore_durability } else { (((if this.b_durability_requirement_ignored_in_water { 1u8 } else { 0u8 }) & 0x10u8) != 0u8) }) })
+    this.b_use_in_air_restore_durability = (if b18 { this.b_use_in_air_restore_durability } else { (if b19 { this.b_use_in_air_restore_durability } else { (((if this.b_durability_requirement_ignored_in_water { 1u8 } else { 0u8 }) & 0x20u8) != 0u8) }) })
+    this.b_valid_crafting_resource = (if b18 { this.b_valid_crafting_resource } else { (if b19 { this.b_valid_crafting_resource } else { (((if this.b_durability_requirement_ignored_in_water { 1u8 } else { 0u8 }) & 0x40u8) != 0u8) }) })
+    this.b_use_bp_setup_hud_icon_material = (if b18 { this.b_use_bp_setup_hud_icon_material } else { (if b19 { this.b_use_bp_setup_hud_icon_material } else { (((if this.b_durability_requirement_ignored_in_water { 1u8 } else { 0u8 }) & 0x80u8) != 0u8) }) })
+    this.b_equip_requires_dlc_scorched_earth = (if b18 { this.b_equip_requires_dlc_scorched_earth } else { (if b19 { this.b_equip_requires_dlc_scorched_earth } else { (((if this.b_durability_requirement_ignored_in_air { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) }) })
+    this.b_equip_requires_dlc_aberration = (if b18 { this.b_equip_requires_dlc_aberration } else { (if b19 { this.b_equip_requires_dlc_aberration } else { (((if this.b_durability_requirement_ignored_in_air { 1u8 } else { 0u8 }) & 0x2u8) != 0u8) }) })
+    this.b_equip_requires_dlc_extinction = (if b18 { this.b_equip_requires_dlc_extinction } else { (if b19 { this.b_equip_requires_dlc_extinction } else { (((if this.b_durability_requirement_ignored_in_air { 1u8 } else { 0u8 }) & 0x4u8) != 0u8) }) })
+    this.b_equip_requires_dlc_genesis = (if b18 { this.b_equip_requires_dlc_genesis } else { (if b19 { this.b_equip_requires_dlc_genesis } else { (((if this.b_durability_requirement_ignored_in_air { 1u8 } else { 0u8 }) & 0x8u8) != 0u8) }) })
+    this.b_equip_requires_dlc_aquatica = (if b18 { this.b_equip_requires_dlc_aquatica } else { (if b19 { this.b_equip_requires_dlc_aquatica } else { (((if this.b_durability_requirement_ignored_in_air { 1u8 } else { 0u8 }) & 0x10u8) != 0u8) }) })
+    this.b_equip_requires_dlc_luminati_suns = (if b18 { this.b_equip_requires_dlc_luminati_suns } else { (if b19 { this.b_equip_requires_dlc_luminati_suns } else { (((if this.b_durability_requirement_ignored_in_air { 1u8 } else { 0u8 }) & 0x20u8) != 0u8) }) })
+    this.b_durability_requirement_ignored_in_water = (if b18 { this.b_durability_requirement_ignored_in_water } else { (if b19 { this.b_durability_requirement_ignored_in_water } else { (((if this.b_durability_requirement_ignored_in_air { 1u8 } else { 0u8 }) & 0x40u8) != 0u8) }) })
+    this.b_durability_requirement_ignored_in_air = (if b18 { this.b_durability_requirement_ignored_in_air } else { (if b19 { this.b_durability_requirement_ignored_in_air } else { (((if this.b_durability_requirement_ignored_in_air { 1u8 } else { 0u8 }) & 0x80u8) != 0u8) }) })
+    this.b_allow_repair = (if b18 { this.b_allow_repair } else { (if b19 { this.b_allow_repair } else { (((if this.b_allow_repair { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) }) })
+    this.b_custom_broken_icon = (if b18 { this.b_custom_broken_icon } else { (if b19 { this.b_custom_broken_icon } else { (((if this.b_allow_repair { 1u8 } else { 0u8 }) & 0x2u8) != 0u8) }) })
+    this.b_allow_removal_from_inventory = (if b18 { b24 } else { (if b19 { b24 } else { (((if this.b_allow_repair { 1u8 } else { 0u8 }) & 0x4u8) != 0u8) }) })
+    this.b_from_steam_inventory = (if b18 { arg1_obj.b_from_steam_inventory } else { (if b19 { arg1_obj.b_from_steam_inventory } else { (((if this.b_allow_repair { 1u8 } else { 0u8 }) & 0x8u8) != 0u8) }) })
+    this.b_is_from_all_clusters_inventory = (if b18 { arg1_obj.b_is_from_all_clusters_inventory } else { (if b19 { arg1_obj.b_is_from_all_clusters_inventory } else { (((if this.b_allow_repair { 1u8 } else { 0u8 }) & 0x10u8) != 0u8) }) })
+    this.b_consume_item_on_use = (if b18 { this.b_consume_item_on_use } else { (if b19 { this.b_consume_item_on_use } else { (((if this.b_allow_repair { 1u8 } else { 0u8 }) & 0x20u8) != 0u8) }) })
+    this.b_use_bp_on_item_consumed = (if b18 { this.b_use_bp_on_item_consumed } else { (if b19 { this.b_use_bp_on_item_consumed } else { (((if this.b_allow_repair { 1u8 } else { 0u8 }) & 0x40u8) != 0u8) }) })
+    this.b_confirm_before_using = (if b18 { this.b_confirm_before_using } else { (if b19 { this.b_confirm_before_using } else { (((if this.b_allow_repair { 1u8 } else { 0u8 }) & 0x80u8) != 0u8) }) })
+    this.b_only_can_use_in_water = (if b18 { this.b_only_can_use_in_water } else { (if b19 { this.b_only_can_use_in_water } else { (((if this.b_custom_broken_icon { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) }) })
+    this.b_can_use_swimming = (if b18 { this.b_can_use_swimming } else { (if b19 { this.b_can_use_swimming } else { (((if this.b_custom_broken_icon { 1u8 } else { 0u8 }) & 0x2u8) != 0u8) }) })
+    this.b_is_description_only_item = (if b18 { this.b_is_description_only_item } else { (if b19 { this.b_is_description_only_item } else { (((if this.b_custom_broken_icon { 1u8 } else { 0u8 }) & 0x4u8) != 0u8) }) })
+    this.b_restore_durability_when_colorized = (if b18 { this.b_restore_durability_when_colorized } else { (if b19 { this.b_restore_durability_when_colorized } else { (((if this.b_custom_broken_icon { 1u8 } else { 0u8 }) & 0x8u8) != 0u8) }) })
+    this.b_append_primary_color_to_name = (if b18 { this.b_append_primary_color_to_name } else { (if b19 { this.b_append_primary_color_to_name } else { (((if this.b_custom_broken_icon { 1u8 } else { 0u8 }) & 0x10u8) != 0u8) }) })
+    this.b_use_scale_stat_effectiveness_by_durability = (if b18 { this.b_use_scale_stat_effectiveness_by_durability } else { (if b19 { this.b_use_scale_stat_effectiveness_by_durability } else { (((if this.b_custom_broken_icon { 1u8 } else { 0u8 }) & 0x20u8) != 0u8) }) })
+    this.b_uses_creation_time = (if b18 { this.b_uses_creation_time } else { (if b19 { this.b_uses_creation_time } else { (((if this.b_custom_broken_icon { 1u8 } else { 0u8 }) & 0x40u8) != 0u8) }) })
+    this.b_allow_use_while_riding = (if b18 { this.b_allow_use_while_riding } else { (if b19 { this.b_allow_use_while_riding } else { (((if this.b_custom_broken_icon { 1u8 } else { 0u8 }) & 0x80u8) != 0u8) }) })
+}

@@ -1,0 +1,466 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "lifted_client_call_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn lifted_client_call_1_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterPlayerController::ServerRequestPlaceStructure_Implementation" => {
+            let this = AShooterPlayerController { structure_placer: f.thing(["this.StructurePlacer"]), pawn: f.thing(["this.Pawn"]), last_requested_place_structure_time: f.f64(["this.LastRequestedPlaceStructureTime"]), player_state: f.thing(["this.PlayerState"]), snap_point_cycle: f.number(["this.SnapPointCycle"]).to_i32(), pending_map_change_level_names_data: f.number(["this.PendingMapChangeLevelNames#data"]), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_1 = APrimalStructurePlacer { placeable_structures_count: f.number(["this.StructurePlacer.PlaceableStructures#num"]).to_i32(), placeable_structures_data: f.thing(["this.StructurePlacer.PlaceableStructures#data"]) }
+            let arg4_obj = FRotator {}
+            let arg3_obj = FRotator { pitch: f.f32(["arg2.Pitch"]), yaw: f.f32(["arg2.Yaw"]), roll: f.f32(["arg2.Roll"]) }
+            let arg2_obj = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let arr_621 = TSubclassOf_APrimalStructure {}
+            let arg6_obj = APrimalDinoCharacter {}
+            let n6_17 = USkeletalMeshComponent {}
+            let n19_18 = USkeletalMesh {}
+            let arr_922 = FSetElementId {}
+            let arg6 = f.thing(["arg5"])
+            let n1_0 = APawn { root_component: f.thing(["this.Pawn.RootComponent"]), owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32() }
+            let e_28_4294967295 = AShooterCharacter {}
+            let arr_621_u64: Vec<u64> = []
+            let arr_9791_u64: Vec<u64> = []
+            let arr_9799_u32: Vec<u32> = []
+            let arr_9799_u64: Vec<u64> = []
+            a_shooter_player_controller_server_request_place_structure_implementation(mut this, arg1, world, n1_1, arg4_obj, arg3_obj, arg2_obj, arr_621, arg6_obj, n6_17, n19_18, arr_922, arg6, n1_0, e_28_4294967295, arr_621_u64, arr_9791_u64, arr_9799_u32, arr_9799_u64, mut f.heard)
+            f.put(["this.LastRequestedPlaceStructureTime"], f.heard.f64(this.last_requested_place_structure_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerVerifyStructurePlacementItemData_Implementation" => {
+            let this = AShooterPlayerController { role: f.number(["this.Role"]).to_u8(), last_verify_structure_item_time: f.f64(["this.LastVerifyStructureItemTime"]), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let e_16_4294967295 = AShooterCharacter {}
+            let arr_223_u64: Vec<u64> = []
+            let arr_233_u32: Vec<u32> = []
+            let arr_233_u64: Vec<u64> = []
+            a_shooter_player_controller_server_verify_structure_placement_item_data_implementation(this, world, e_16_4294967295, arr_223_u64, arr_233_u32, arr_233_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerGetMessageOfTheDay_Implementation" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_get_message_of_the_day_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerReadMessageOFTheDay_Implementation" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_server_read_message_of_the_day_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestActorItems_Implementation" => {
+            let this = AShooterPlayerController { targeting_team: f.number(["this.TargetingTeam"]).to_i32(), pawn: f.thing(["this.Pawn"]), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]), player_state: f.thing(["this.PlayerState"]), player_input: f.number(["this.PlayerInput"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg1_obj = UPrimalInventoryComponent { cached_owner: f.thing(["arg0*.CachedOwner"]), b_allow_remote_inventory: f.bool(["arg0*.bAllowRemoteInventory"]), b_can_inventory_items: f.bool(["arg0*.bCanInventoryItems"]), b_can_equip_items: f.bool(["arg0*.bCanEquipItems"]), b_only_one_craft_queue_item: f.bool(["arg0*.bOnlyOneCraftQueueItem"]), b_remote_inventory_only_allow_tribe: f.bool(["arg0*.bRemoteInventoryOnlyAllowTribe"]), b_remote_inventory_only_allow_self: f.bool(["arg0*.bRemoteInventoryOnlyAllowSelf"]), max_inventory_access_distance: f.f32(["arg0*.MaxInventoryAccessDistance"]), b_use_bp_remote_inventory_allow_viewing: f.bool(["arg0*.bUseBPRemoteInventoryAllowViewing"]), b_prevent_inventory_view_trace: f.bool(["arg0*.bPreventInventoryViewTrace"]), equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32(), inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), b_use_craft_queue: f.bool(["arg0*.bUseCraftQueue"]) }
+            let n2_0 = AActor { class: f.thing(["arg0*.CachedOwner.Class"]) }
+            let n2_0_a_player_controller = APlayerController { owner: f.thing(["arg0*.CachedOwner.Owner"]), targeting_team: f.number(["arg0*.CachedOwner.TargetingTeam"]).to_i32() }
+            let n1_53 = APrimalDinoCharacter { b_force_valid_unstasis_caster: f.bool(["this.Pawn.bForceValidUnstasisCaster"]), b_use_bp_is_valid_un_stasis_caster: f.bool(["this.Pawn.bUseBPIsValidUnStasisCaster"]), controller: f.thing(["this.Pawn.Controller"]), b_has_rider: f.bool(["this.Pawn.bHasRider"]), b_allow_multi_use_by_remote_dino: f.bool(["this.Pawn.bAllowMultiUseByRemoteDino"]), b_painting_support_skins: f.bool(["this.Pawn.bPaintingSupportSkins"]) }
+            let e_21_4294967295 = AShooterCharacter {}
+            let n22_226 = AShooterWeapon {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n27_237 = AShooterGameState { b_server_pve: f.bool(["world.GameState.bServerPVE"]), b_prevent_offline_pv_p: f.bool(["world.GameState.bPreventOfflinePvP"]) }
+            let n2_0_a_primal_character = APrimalCharacter { b_is_dead: f.bool(["arg0*.CachedOwner.bIsDead"]), b_is_sleeping: f.bool(["arg0*.CachedOwner.bIsSleeping"]), root_component: f.thing(["arg0*.CachedOwner.RootComponent"]), default_actor_location_x: f.f32(["arg0*.CachedOwner.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["arg0*.CachedOwner.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["arg0*.CachedOwner.DefaultActorLocation.Z"]), controller: f.thing(["arg0*.CachedOwner.Controller"]) }
+            let n22_286 = USceneComponent {}
+            let n16_262 = USceneComponent { component_to_world_translation_x: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n16_256 = UCapsuleComponent { capsule_radius: f.f32(["arg0*.CachedOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let n1_228 = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.PlayerState.MyTribeData.TribeID"]).to_i32(), my_tribe_data_owner_player_data_id: f.number(["this.PlayerState.MyTribeData.OwnerPlayerDataID"]).to_u32(), my_player_data_struct_player_data_id: f.number(["this.PlayerState.MyPlayerDataStruct.PlayerDataID"]) }
+            let n16_424 = AController { class: f.thing(["arg0*.CachedOwner.Controller.Class"]) }
+            let n16_2 = AActor { class: f.thing(["arg0*.CachedOwner.Owner.Class"]) }
+            let n16_2_a_player_controller = APlayerController { owner: f.thing(["arg0*.CachedOwner.Owner.Owner"]) }
+            let n1_53_a_pawn = APawn { owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32(), root_component: f.thing(["this.Pawn.RootComponent"]) }
+            let n23_57 = USceneComponent { b_registered: f.bool(["this.Pawn.RootComponent.bRegistered"]), object_flags: f.number(["this.Pawn.RootComponent.ObjectFlags"]).to_u32(), cached_owner: f.thing(["this.Pawn.RootComponent.CachedOwner"]), attach_parent: f.thing(["this.Pawn.RootComponent.AttachParent"]), b_allow_actor_update_callback: f.bool(["this.Pawn.RootComponent.bAllowActorUpdateCallback"]), b_auto_activate: f.bool(["this.Pawn.RootComponent.bAutoActivate"]), b_physics_state_created: f.bool(["this.Pawn.RootComponent.bPhysicsStateCreated"]), b_use_attach_parent_bound: f.bool(["this.Pawn.RootComponent.bUseAttachParentBound"]), component_to_world_translation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n29_70 = UClass { class_flags: f.number(["this.Pawn.RootComponent.CachedOwner.Class.ClassFlags"]).to_u32() }
+            let n28_69 = AActor { b_stasised: f.bool(["this.Pawn.RootComponent.CachedOwner.bStasised"]), root_component: f.thing(["this.Pawn.RootComponent.CachedOwner.RootComponent"]) }
+            let n28_73 = USceneComponent { bounds_origin_x: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.X"]), bounds_origin_y: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.Y"]), bounds_origin_z: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.Z"]), bounds_box_extent_x: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.X"]), bounds_box_extent_y: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.Y"]), bounds_box_extent_z: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.Z"]) }
+            let n29_144 = USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.CachedOwner.RootComponent.bRequiresCustomLocation"]) }
+            let arr_1098_u64: Vec<u64> = []
+            let arr_1106_u32: Vec<u32> = []
+            let arr_1106_u64: Vec<u64> = []
+            a_shooter_player_controller_server_request_actor_items_implementation(this, arg1, arg2, arg3, arg1_obj, n2_0, n2_0_a_player_controller, n1_53, e_21_4294967295, n22_226, world, n27_237, n2_0_a_primal_character, n22_286, n16_262, n16_256, n1_228, n16_424, n16_2, n16_2_a_player_controller, n1_53_a_pawn, n23_57, n29_70, n28_69, n28_73, n29_144, arr_1098_u64, arr_1106_u32, arr_1106_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerEquipPawnItem_Implementation" => {
+            let this = AShooterPlayerController { last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]) }
+            let n16_2 = UPrimalInventoryComponent {}
+            let e_15_4294967295 = AShooterCharacter {}
+            let n17_3 = AActor {}
+            let n17_3_a_primal_structure_item_container = APrimalStructureItemContainer {}
+            let arr_169_u64: Vec<u64> = []
+            let arr_179_u32: Vec<u32> = []
+            let arr_179_u64: Vec<u64> = []
+            a_shooter_player_controller_server_equip_pawn_item_implementation(this, n16_2, e_15_4294967295, n17_3, n17_3_a_primal_structure_item_container, arr_169_u64, arr_179_u32, arr_179_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerDeleteCustomFolder_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_delete_custom_folder_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerAddItemToCustomFolder_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_add_item_to_custom_folder_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerDeleteItemFromCustomFolder_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_delete_item_from_custom_folder_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerCraftItem_Implementation" => {
+            let this = AShooterPlayerController { last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]), pawn: f.thing(["this.Pawn"]), player_state: f.thing(["this.PlayerState"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), player_input: f.number(["this.PlayerInput"]) }
+            let arg1 = f.thing(["arg0"])
+            let e_17_4294967295 = AShooterCharacter {}
+            let n18_11 = AShooterWeapon {}
+            let arg1_obj = UPrimalInventoryComponent { b_allow_remote_crafting: f.bool(["arg0*.bAllowRemoteCrafting"]), cached_owner: f.thing(["arg0*.CachedOwner"]), b_crafting_enabled: f.bool(["arg0*.bCraftingEnabled"]), b_allow_remote_inventory: f.bool(["arg0*.bAllowRemoteInventory"]), b_can_inventory_items: f.bool(["arg0*.bCanInventoryItems"]), b_can_equip_items: f.bool(["arg0*.bCanEquipItems"]), b_remote_inventory_only_allow_tribe: f.bool(["arg0*.bRemoteInventoryOnlyAllowTribe"]), b_remote_inventory_only_allow_self: f.bool(["arg0*.bRemoteInventoryOnlyAllowSelf"]), max_inventory_access_distance: f.f32(["arg0*.MaxInventoryAccessDistance"]), b_use_bp_remote_inventory_allow_viewing: f.bool(["arg0*.bUseBPRemoteInventoryAllowViewing"]), b_use_bp_remote_inventory_allow_crafting: f.bool(["arg0*.bUseBPRemoteInventoryAllowCrafting"]) }
+            let n2_42 = AActor { class: f.thing(["arg0*.CachedOwner.Class"]) }
+            let n2_42_a_player_controller = APlayerController { owner: f.thing(["arg0*.CachedOwner.Owner"]), targeting_team: f.number(["arg0*.CachedOwner.TargetingTeam"]).to_i32() }
+            let n1_64 = APrimalDinoCharacter { b_force_valid_unstasis_caster: f.bool(["this.Pawn.bForceValidUnstasisCaster"]), b_use_bp_is_valid_un_stasis_caster: f.bool(["this.Pawn.bUseBPIsValidUnStasisCaster"]), controller: f.thing(["this.Pawn.Controller"]), b_has_rider: f.bool(["this.Pawn.bHasRider"]), b_allow_multi_use_by_remote_dino: f.bool(["this.Pawn.bAllowMultiUseByRemoteDino"]), controlled_inventory_access_distance_offset: f.f32(["this.Pawn.ControlledInventoryAccessDistanceOffset"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n28_236 = AShooterGameState { b_server_pve: f.bool(["world.GameState.bServerPVE"]), b_prevent_offline_pv_p: f.bool(["world.GameState.bPreventOfflinePvP"]) }
+            let n2_42_a_primal_character = APrimalCharacter { b_is_dead: f.bool(["arg0*.CachedOwner.bIsDead"]), b_is_sleeping: f.bool(["arg0*.CachedOwner.bIsSleeping"]), root_component: f.thing(["arg0*.CachedOwner.RootComponent"]), default_actor_location_x: f.f32(["arg0*.CachedOwner.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["arg0*.CachedOwner.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["arg0*.CachedOwner.DefaultActorLocation.Z"]) }
+            let n18_287 = USceneComponent {}
+            let n20_263 = USceneComponent { component_to_world_translation_x: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n20_256 = UCapsuleComponent { capsule_radius: f.f32(["arg0*.CachedOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let n1_226 = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.PlayerState.MyTribeData.TribeID"]).to_i32() }
+            let n1_64_a_pawn = APawn { owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32(), root_component: f.thing(["this.Pawn.RootComponent"]) }
+            let n24_66 = USceneComponent { b_registered: f.bool(["this.Pawn.RootComponent.bRegistered"]), object_flags: f.number(["this.Pawn.RootComponent.ObjectFlags"]).to_u32(), cached_owner: f.thing(["this.Pawn.RootComponent.CachedOwner"]), attach_parent: f.thing(["this.Pawn.RootComponent.AttachParent"]), b_allow_actor_update_callback: f.bool(["this.Pawn.RootComponent.bAllowActorUpdateCallback"]), b_auto_activate: f.bool(["this.Pawn.RootComponent.bAutoActivate"]), b_physics_state_created: f.bool(["this.Pawn.RootComponent.bPhysicsStateCreated"]), b_use_attach_parent_bound: f.bool(["this.Pawn.RootComponent.bUseAttachParentBound"]), component_to_world_translation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n30_79 = UClass { class_flags: f.number(["this.Pawn.RootComponent.CachedOwner.Class.ClassFlags"]).to_u32() }
+            let n29_78 = AActor { b_stasised: f.bool(["this.Pawn.RootComponent.CachedOwner.bStasised"]), root_component: f.thing(["this.Pawn.RootComponent.CachedOwner.RootComponent"]) }
+            let n29_82 = USceneComponent { bounds_origin_x: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.X"]), bounds_origin_y: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.Y"]), bounds_origin_z: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.Z"]), bounds_box_extent_x: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.X"]), bounds_box_extent_y: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.Y"]), bounds_box_extent_z: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.Z"]) }
+            let n30_153 = USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.CachedOwner.RootComponent.bRequiresCustomLocation"]) }
+            let n1_64_a_primal_character = APrimalCharacter { buffs_count: f.number(["this.Pawn.Buffs#num"]).to_i32() }
+            let arr_233_u64: Vec<u64> = []
+            let arr_243_u32: Vec<u32> = []
+            let arr_243_u64: Vec<u64> = []
+            a_shooter_player_controller_server_craft_item_implementation(this, arg1, e_17_4294967295, n18_11, arg1_obj, n2_42, n2_42_a_player_controller, n1_64, world, n28_236, n2_42_a_primal_character, n18_287, n20_263, n20_256, n1_226, n1_64_a_pawn, n24_66, n30_79, n29_78, n29_82, n30_153, n1_64_a_primal_character, arr_233_u64, arr_243_u32, arr_243_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRepairItem_Implementation" => {
+            let this = AShooterPlayerController { last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]), pawn: f.thing(["this.Pawn"]), player_state: f.thing(["this.PlayerState"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), player_input: f.number(["this.PlayerInput"]) }
+            let arg1 = f.thing(["arg0"])
+            let e_17_4294967295 = AShooterCharacter {}
+            let n18_11 = AShooterWeapon {}
+            let arg1_obj = UPrimalInventoryComponent { b_allow_remote_repairing: f.bool(["arg0*.bAllowRemoteRepairing"]), cached_owner: f.thing(["arg0*.CachedOwner"]), b_repairing_enabled: f.bool(["arg0*.bRepairingEnabled"]), b_use_extended_character_crafting_functionality: f.bool(["arg0*.bUseExtendedCharacterCraftingFunctionality"]), b_allow_remote_inventory: f.bool(["arg0*.bAllowRemoteInventory"]), b_can_inventory_items: f.bool(["arg0*.bCanInventoryItems"]), b_can_equip_items: f.bool(["arg0*.bCanEquipItems"]), b_remote_inventory_only_allow_tribe: f.bool(["arg0*.bRemoteInventoryOnlyAllowTribe"]), b_remote_inventory_only_allow_self: f.bool(["arg0*.bRemoteInventoryOnlyAllowSelf"]), max_inventory_access_distance: f.f32(["arg0*.MaxInventoryAccessDistance"]), b_use_bp_remote_inventory_allow_viewing: f.bool(["arg0*.bUseBPRemoteInventoryAllowViewing"]), b_use_bp_remote_inventory_allow_crafting: f.bool(["arg0*.bUseBPRemoteInventoryAllowCrafting"]) }
+            let n2_42 = AActor { class: f.thing(["arg0*.CachedOwner.Class"]) }
+            let n2_42_a_player_controller = APlayerController { owner: f.thing(["arg0*.CachedOwner.Owner"]), targeting_team: f.number(["arg0*.CachedOwner.TargetingTeam"]).to_i32() }
+            let n1_95 = APrimalDinoCharacter { b_force_valid_unstasis_caster: f.bool(["this.Pawn.bForceValidUnstasisCaster"]), b_use_bp_is_valid_un_stasis_caster: f.bool(["this.Pawn.bUseBPIsValidUnStasisCaster"]), controller: f.thing(["this.Pawn.Controller"]), b_has_rider: f.bool(["this.Pawn.bHasRider"]), b_allow_multi_use_by_remote_dino: f.bool(["this.Pawn.bAllowMultiUseByRemoteDino"]), controlled_inventory_access_distance_offset: f.f32(["this.Pawn.ControlledInventoryAccessDistanceOffset"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n28_267 = AShooterGameState { b_server_pve: f.bool(["world.GameState.bServerPVE"]), b_prevent_offline_pv_p: f.bool(["world.GameState.bPreventOfflinePvP"]) }
+            let n2_42_a_primal_character = APrimalCharacter { b_is_dead: f.bool(["arg0*.CachedOwner.bIsDead"]), b_is_sleeping: f.bool(["arg0*.CachedOwner.bIsSleeping"]), root_component: f.thing(["arg0*.CachedOwner.RootComponent"]), default_actor_location_x: f.f32(["arg0*.CachedOwner.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["arg0*.CachedOwner.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["arg0*.CachedOwner.DefaultActorLocation.Z"]) }
+            let n18_318 = USceneComponent {}
+            let n20_294 = USceneComponent { component_to_world_translation_x: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n20_287 = UCapsuleComponent { capsule_radius: f.f32(["arg0*.CachedOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let n1_257 = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.PlayerState.MyTribeData.TribeID"]).to_i32() }
+            let n1_95_a_pawn = APawn { owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32(), root_component: f.thing(["this.Pawn.RootComponent"]) }
+            let n24_97 = USceneComponent { b_registered: f.bool(["this.Pawn.RootComponent.bRegistered"]), object_flags: f.number(["this.Pawn.RootComponent.ObjectFlags"]).to_u32(), cached_owner: f.thing(["this.Pawn.RootComponent.CachedOwner"]), attach_parent: f.thing(["this.Pawn.RootComponent.AttachParent"]), b_allow_actor_update_callback: f.bool(["this.Pawn.RootComponent.bAllowActorUpdateCallback"]), b_auto_activate: f.bool(["this.Pawn.RootComponent.bAutoActivate"]), b_physics_state_created: f.bool(["this.Pawn.RootComponent.bPhysicsStateCreated"]), b_use_attach_parent_bound: f.bool(["this.Pawn.RootComponent.bUseAttachParentBound"]), component_to_world_translation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Z"]), bounds_origin_y: f.f32(["this.Pawn.RootComponent.Bounds.Origin.Y"]) }
+            let n30_110 = UClass { class_flags: f.number(["this.Pawn.RootComponent.CachedOwner.Class.ClassFlags"]).to_u32() }
+            let n29_109 = AActor { b_stasised: f.bool(["this.Pawn.RootComponent.CachedOwner.bStasised"]), root_component: f.thing(["this.Pawn.RootComponent.CachedOwner.RootComponent"]) }
+            let n29_113 = USceneComponent { bounds_origin_x: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.X"]), bounds_origin_y: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.Y"]), bounds_origin_z: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.Z"]), bounds_box_extent_x: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.X"]), bounds_box_extent_y: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.Y"]), bounds_box_extent_z: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.Z"]) }
+            let n30_184 = USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.CachedOwner.RootComponent.bRequiresCustomLocation"]) }
+            let arr_234_u64: Vec<u64> = []
+            let arr_244_u32: Vec<u32> = []
+            let arr_244_u64: Vec<u64> = []
+            a_shooter_player_controller_server_repair_item_implementation(this, arg1, e_17_4294967295, n18_11, arg1_obj, n2_42, n2_42_a_player_controller, n1_95, world, n28_267, n2_42_a_primal_character, n18_318, n20_294, n20_287, n1_257, n1_95_a_pawn, n24_97, n30_110, n29_109, n29_113, n30_184, arr_234_u64, arr_244_u32, arr_244_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestInventorySwapItems_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_request_inventory_swap_items_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestInventoryUseItemWithItem_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_request_inventory_use_item_with_item_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestInventoryUseItem_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_request_inventory_use_item_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestInventoryUseItemWithTransform_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_request_inventory_use_item_with_transform_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerActorViewRemoteInventory_Implementation" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]), player_state: f.thing(["this.PlayerState"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), remote_viewing_inventories_count: f.number(["this.RemoteViewingInventories#num"]).to_i32(), remote_viewing_inventories_room: f.number(["this.RemoteViewingInventories#max"]).to_i32(), remote_viewing_inventories_data: f.number(["this.RemoteViewingInventories#data"]), player_input: f.number(["this.PlayerInput"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_allow_remote_inventory: f.bool(["arg0*.bAllowRemoteInventory"]), b_can_inventory_items: f.bool(["arg0*.bCanInventoryItems"]), b_can_equip_items: f.bool(["arg0*.bCanEquipItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]), b_remote_inventory_only_allow_tribe: f.bool(["arg0*.bRemoteInventoryOnlyAllowTribe"]), b_remote_inventory_only_allow_self: f.bool(["arg0*.bRemoteInventoryOnlyAllowSelf"]), max_inventory_access_distance: f.f32(["arg0*.MaxInventoryAccessDistance"]), b_use_bp_remote_inventory_allow_viewing: f.bool(["arg0*.bUseBPRemoteInventoryAllowViewing"]) }
+            let n1_49 = APrimalDinoCharacter { b_force_valid_unstasis_caster: f.bool(["this.Pawn.bForceValidUnstasisCaster"]), b_use_bp_is_valid_un_stasis_caster: f.bool(["this.Pawn.bUseBPIsValidUnStasisCaster"]), controller: f.thing(["this.Pawn.Controller"]), b_has_rider: f.bool(["this.Pawn.bHasRider"]), b_allow_multi_use_by_remote_dino: f.bool(["this.Pawn.bAllowMultiUseByRemoteDino"]), controlled_inventory_access_distance_offset: f.f32(["this.Pawn.ControlledInventoryAccessDistanceOffset"]), b_force_disable_client_gravity_sim: f.bool(["this.Pawn.bForceDisableClientGravitySim"]) }
+            let e_17_4294967295 = AShooterCharacter {}
+            let n18_222 = AShooterWeapon {}
+            let n2_48 = AActor { class: f.thing(["arg0*.CachedOwner.Class"]) }
+            let n2_48_a_player_controller = APlayerController { owner: f.thing(["arg0*.CachedOwner.Owner"]), targeting_team: f.number(["arg0*.CachedOwner.TargetingTeam"]).to_i32() }
+            let world = UWorld { game_state: f.thing(["world.GameState"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n23_236 = AShooterGameState { b_server_pve: f.bool(["world.GameState.bServerPVE"]), b_prevent_offline_pv_p: f.bool(["world.GameState.bPreventOfflinePvP"]) }
+            let n2_48_a_primal_character = APrimalCharacter { b_is_dead: f.bool(["arg0*.CachedOwner.bIsDead"]), b_is_sleeping: f.bool(["arg0*.CachedOwner.bIsSleeping"]), root_component: f.thing(["arg0*.CachedOwner.RootComponent"]), default_actor_location_x: f.f32(["arg0*.CachedOwner.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["arg0*.CachedOwner.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["arg0*.CachedOwner.DefaultActorLocation.Z"]) }
+            let n18_287 = USceneComponent {}
+            let n32_263 = USceneComponent { component_to_world_translation_x: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n32_256 = UCapsuleComponent { capsule_radius: f.f32(["arg0*.CachedOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let n1_224 = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.PlayerState.MyTribeData.TribeID"]).to_i32(), my_tribe_data_owner_player_data_id: f.number(["this.PlayerState.MyTribeData.OwnerPlayerDataID"]).to_u32(), my_player_data_struct_player_data_id: f.number(["this.PlayerState.MyPlayerDataStruct.PlayerDataID"]) }
+            let n1_49_a_pawn = APawn { owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32(), root_component: f.thing(["this.Pawn.RootComponent"]) }
+            let n19_53 = USceneComponent { b_registered: f.bool(["this.Pawn.RootComponent.bRegistered"]), object_flags: f.number(["this.Pawn.RootComponent.ObjectFlags"]).to_u32(), cached_owner: f.thing(["this.Pawn.RootComponent.CachedOwner"]), attach_parent: f.thing(["this.Pawn.RootComponent.AttachParent"]), b_allow_actor_update_callback: f.bool(["this.Pawn.RootComponent.bAllowActorUpdateCallback"]), b_auto_activate: f.bool(["this.Pawn.RootComponent.bAutoActivate"]), b_physics_state_created: f.bool(["this.Pawn.RootComponent.bPhysicsStateCreated"]), b_use_attach_parent_bound: f.bool(["this.Pawn.RootComponent.bUseAttachParentBound"]), component_to_world_translation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n25_66 = UClass { class_flags: f.number(["this.Pawn.RootComponent.CachedOwner.Class.ClassFlags"]).to_u32() }
+            let n24_65 = AActor { b_stasised: f.bool(["this.Pawn.RootComponent.CachedOwner.bStasised"]), root_component: f.thing(["this.Pawn.RootComponent.CachedOwner.RootComponent"]) }
+            let n24_69 = USceneComponent { bounds_origin_x: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.X"]), bounds_origin_y: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.Y"]), bounds_origin_z: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.Z"]), bounds_box_extent_x: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.X"]), bounds_box_extent_y: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.Y"]), bounds_box_extent_z: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.Z"]) }
+            let n25_140 = USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.CachedOwner.RootComponent.bRequiresCustomLocation"]) }
+            let arr_572_u64: Vec<u64> = []
+            let arr_580_u32: Vec<u32> = []
+            let arr_580_u64: Vec<u64> = []
+            a_shooter_player_controller_server_actor_view_remote_inventory_implementation(this, arg1, arg1_obj, n1_49, e_17_4294967295, n18_222, n2_48, n2_48_a_player_controller, world, n23_236, n2_48_a_primal_character, n18_287, n32_263, n32_256, n1_224, n1_49_a_pawn, n19_53, n25_66, n24_65, n24_69, n25_140, arr_572_u64, arr_580_u32, arr_580_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerActorCloseRemoteInventory_Implementation" => {
+            let this = AShooterPlayerController { internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { internal_index: f.number(["arg0*.InternalIndex"]).to_i32(), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let n2_6 = APrimalStructureItemContainer { b_bp_notify_remote_viewer_change: f.bool(["arg0*.CachedOwner.bBPNotifyRemoteViewerChange"]) }
+            a_shooter_player_controller_server_actor_close_remote_inventory_implementation(this, arg1, arg1_obj, n2_6, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerDropFromRemoteInventory_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_drop_from_remote_inventory_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerInventoryClearCraftQueue_Implementation" => {
+            let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]), player_state: f.thing(["this.PlayerState"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), player_input: f.number(["this.PlayerInput"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_allow_remote_crafting: f.bool(["arg0*.bAllowRemoteCrafting"]), cached_owner: f.thing(["arg0*.CachedOwner"]), b_crafting_enabled: f.bool(["arg0*.bCraftingEnabled"]), b_allow_remote_inventory: f.bool(["arg0*.bAllowRemoteInventory"]), b_can_inventory_items: f.bool(["arg0*.bCanInventoryItems"]), b_can_equip_items: f.bool(["arg0*.bCanEquipItems"]), b_remote_inventory_only_allow_tribe: f.bool(["arg0*.bRemoteInventoryOnlyAllowTribe"]), b_remote_inventory_only_allow_self: f.bool(["arg0*.bRemoteInventoryOnlyAllowSelf"]), max_inventory_access_distance: f.f32(["arg0*.MaxInventoryAccessDistance"]), b_use_bp_remote_inventory_allow_viewing: f.bool(["arg0*.bUseBPRemoteInventoryAllowViewing"]), b_use_bp_remote_inventory_allow_crafting: f.bool(["arg0*.bUseBPRemoteInventoryAllowCrafting"]) }
+            let n2_29 = AActor { class: f.thing(["arg0*.CachedOwner.Class"]) }
+            let n2_29_a_player_controller = APlayerController { owner: f.thing(["arg0*.CachedOwner.Owner"]), targeting_team: f.number(["arg0*.CachedOwner.TargetingTeam"]).to_i32() }
+            let n1_51 = APrimalDinoCharacter { b_force_valid_unstasis_caster: f.bool(["this.Pawn.bForceValidUnstasisCaster"]), b_use_bp_is_valid_un_stasis_caster: f.bool(["this.Pawn.bUseBPIsValidUnStasisCaster"]), controller: f.thing(["this.Pawn.Controller"]), b_has_rider: f.bool(["this.Pawn.bHasRider"]), b_allow_multi_use_by_remote_dino: f.bool(["this.Pawn.bAllowMultiUseByRemoteDino"]), controlled_inventory_access_distance_offset: f.f32(["this.Pawn.ControlledInventoryAccessDistanceOffset"]), b_use_bp_override_passenger_additive_anim: f.bool(["this.Pawn.bUseBPOverridePassengerAdditiveAnim"]) }
+            let e_21_4294967295 = AShooterCharacter {}
+            let n22_224 = AShooterWeapon {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n27_236 = AShooterGameState { b_server_pve: f.bool(["world.GameState.bServerPVE"]), b_prevent_offline_pv_p: f.bool(["world.GameState.bPreventOfflinePvP"]) }
+            let n2_29_a_primal_character = APrimalCharacter { b_is_dead: f.bool(["arg0*.CachedOwner.bIsDead"]), b_is_sleeping: f.bool(["arg0*.CachedOwner.bIsSleeping"]), root_component: f.thing(["arg0*.CachedOwner.RootComponent"]), default_actor_location_x: f.f32(["arg0*.CachedOwner.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["arg0*.CachedOwner.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["arg0*.CachedOwner.DefaultActorLocation.Z"]) }
+            let n22_287 = USceneComponent {}
+            let n15_263 = USceneComponent { component_to_world_translation_x: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n15_256 = UCapsuleComponent { capsule_radius: f.f32(["arg0*.CachedOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let n1_226 = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.PlayerState.MyTribeData.TribeID"]).to_i32(), my_tribe_data_owner_player_data_id: f.number(["this.PlayerState.MyTribeData.OwnerPlayerDataID"]).to_u32(), my_player_data_struct_player_data_id: f.number(["this.PlayerState.MyPlayerDataStruct.PlayerDataID"]) }
+            let n1_51_a_pawn = APawn { owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32(), root_component: f.thing(["this.Pawn.RootComponent"]) }
+            let n23_55 = USceneComponent { b_registered: f.bool(["this.Pawn.RootComponent.bRegistered"]), object_flags: f.number(["this.Pawn.RootComponent.ObjectFlags"]).to_u32(), cached_owner: f.thing(["this.Pawn.RootComponent.CachedOwner"]), attach_parent: f.thing(["this.Pawn.RootComponent.AttachParent"]), b_allow_actor_update_callback: f.bool(["this.Pawn.RootComponent.bAllowActorUpdateCallback"]), b_auto_activate: f.bool(["this.Pawn.RootComponent.bAutoActivate"]), b_physics_state_created: f.bool(["this.Pawn.RootComponent.bPhysicsStateCreated"]), b_use_attach_parent_bound: f.bool(["this.Pawn.RootComponent.bUseAttachParentBound"]), component_to_world_translation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n29_68 = UClass { class_flags: f.number(["this.Pawn.RootComponent.CachedOwner.Class.ClassFlags"]).to_u32() }
+            let n28_67 = AActor { b_stasised: f.bool(["this.Pawn.RootComponent.CachedOwner.bStasised"]), root_component: f.thing(["this.Pawn.RootComponent.CachedOwner.RootComponent"]) }
+            let n28_71 = USceneComponent { bounds_origin_x: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.X"]), bounds_origin_y: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.Y"]), bounds_origin_z: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.Z"]), bounds_box_extent_x: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.X"]), bounds_box_extent_y: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.Y"]), bounds_box_extent_z: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.Z"]) }
+            let n29_142 = USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.CachedOwner.RootComponent.bRequiresCustomLocation"]) }
+            let arr_1006_u64: Vec<u64> = []
+            let arr_1014_u32: Vec<u32> = []
+            let arr_1014_u64: Vec<u64> = []
+            a_shooter_player_controller_server_inventory_clear_craft_queue_implementation(this, arg1, arg1_obj, n2_29, n2_29_a_player_controller, n1_51, e_21_4294967295, n22_224, world, n27_236, n2_29_a_primal_character, n22_287, n15_263, n15_256, n1_226, n1_51_a_pawn, n23_55, n29_68, n28_67, n28_71, n29_142, arr_1006_u64, arr_1014_u32, arr_1014_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoveItemSkin_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_request_remove_item_skin_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoveItemSkinOnly_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_request_remove_item_skin_only_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoveWeaponAccessoryOnly_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_request_remove_weapon_accessory_only_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoveWeaponClipAmmo_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_request_remove_weapon_clip_ammo_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerEquipToRemoteInventory_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            a_shooter_player_controller_server_equip_to_remote_inventory_implementation(this, arg1, arg1_obj, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerTransferFromRemoteInventory_Implementation" => {
+            let this = AShooterPlayerController { last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_drop_physical_inventory_deposit: f.bool(["arg0*.bDropPhysicalInventoryDeposit"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let e_17_4294967295 = AShooterCharacter {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let arr_351_u64: Vec<u64> = []
+            let arr_360_u32: Vec<u32> = []
+            let arr_360_u64: Vec<u64> = []
+            a_shooter_player_controller_server_transfer_from_remote_inventory_implementation(this, arg1, arg1_obj, e_17_4294967295, world, arr_351_u64, arr_360_u32, arr_360_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerTransferAllFromRemoteInventory_Implementation" => {
+            let this = AShooterPlayerController { targeting_team: f.number(["this.TargetingTeam"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]), pawn: f.thing(["this.Pawn"]), spectator_pawn: f.thing(["this.SpectatorPawn"]), player_camera_manager: f.thing(["this.PlayerCameraManager"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_prevent_inventory_view_trace: f.bool(["arg0*.bPreventInventoryViewTrace"]), cached_owner: f.thing(["arg0*.CachedOwner"]), b_use_extended_character_crafting_functionality: f.bool(["arg0*.bUseExtendedCharacterCraftingFunctionality"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]) }
+            let n2_1 = APrimalDinoCharacter { controller: f.thing(["arg0*.CachedOwner.Controller"]), class: f.thing(["arg0*.CachedOwner.Class"]), owner: f.thing(["arg0*.CachedOwner.Owner"]), targeting_team: f.number(["arg0*.CachedOwner.TargetingTeam"]).to_i32(), root_component: f.thing(["arg0*.CachedOwner.RootComponent"]), b_prevent_inventory_access: f.bool(["arg0*.CachedOwner.bPreventInventoryAccess"]), b_force_prevent_inventory_access: f.bool(["arg0*.CachedOwner.bForcePreventInventoryAccess"]), b_prevent_uploading: f.bool(["arg0*.CachedOwner.bPreventUploading"]) }
+            let n16_33 = AController { class: f.thing(["arg0*.CachedOwner.Controller.Class"]) }
+            let n16_36 = AActor { class: f.thing(["arg0*.CachedOwner.Owner.Class"]) }
+            let n16_36_a_player_controller = APlayerController { owner: f.thing(["arg0*.CachedOwner.Owner.Owner"]) }
+            let e_33_4294967295 = AShooterCharacter {}
+            let n1_47 = USceneComponent { component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]), b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]) }
+            let n1_43 = APlayerCameraManager { camera_cache_pov_location_x: f.f32(["this.PlayerCameraManager.CameraCache.POV.Location.X"]), camera_cache_pov_location_y: f.f32(["this.PlayerCameraManager.CameraCache.POV.Location.Y"]), camera_cache_pov_location_z: f.f32(["this.PlayerCameraManager.CameraCache.POV.Location.Z"]) }
+            let n16_69 = USceneComponent { b_requires_custom_location: f.bool(["arg0*.CachedOwner.RootComponent.bRequiresCustomLocation"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let arr_5496_u64: Vec<u64> = []
+            let arr_5503_u32: Vec<u32> = []
+            let arr_5503_u64: Vec<u64> = []
+            a_shooter_player_controller_server_transfer_all_from_remote_inventory_implementation(this, arg1, arg1_obj, n2_1, n16_33, n16_36, n16_36_a_player_controller, e_33_4294967295, n1_47, n1_43, n16_69, world, arr_5496_u64, arr_5503_u32, arr_5503_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestTamingInfoList_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_0 = AShooterGameMode { actively_taming_dinos_count: f.number(["world.AuthorityGameMode.ActivelyTamingDinos#num"]).to_i32(), actively_taming_dinos_data: f.thing(["world.AuthorityGameMode.ActivelyTamingDinos#data"]) }
+            a_shooter_player_controller_server_request_taming_info_list_implementation(this, world, n14_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerTransferAllToRemoteInventory_Implementation" => {
+            let this = AShooterPlayerController { last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]), pawn: f.thing(["this.Pawn"]), player_state: f.thing(["this.PlayerState"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), player_input: f.number(["this.PlayerInput"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_only_one_craft_queue_item: f.bool(["arg0*.bOnlyOneCraftQueueItem"]), b_remote_inventory_allow_add_items: f.bool(["arg0*.bRemoteInventoryAllowAddItems"]), b_can_inventory_items: f.bool(["arg0*.bCanInventoryItems"]), b_allow_remote_inventory: f.bool(["arg0*.bAllowRemoteInventory"]), cached_owner: f.thing(["arg0*.CachedOwner"]), b_remote_inventory_only_allow_tribe: f.bool(["arg0*.bRemoteInventoryOnlyAllowTribe"]), b_remote_inventory_only_allow_self: f.bool(["arg0*.bRemoteInventoryOnlyAllowSelf"]), max_inventory_access_distance: f.f32(["arg0*.MaxInventoryAccessDistance"]), b_use_bp_remote_inventory_allow_viewing: f.bool(["arg0*.bUseBPRemoteInventoryAllowViewing"]), inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), absolute_max_inventory_items: f.number(["arg0*.AbsoluteMaxInventoryItems"]).to_i32(), max_inventory_items: f.number(["arg0*.MaxInventoryItems"]).to_i32(), b_ignore_max_inventory_items: f.bool(["arg0*.bIgnoreMaxInventoryItems"]), default_inventory_items_count: f.number(["arg0*.DefaultInventoryItems#num"]).to_i32(), b_use_bp_allow_add_inventory_item: f.bool(["arg0*.bUseBPAllowAddInventoryItem"]), b_bp_force_custom_remote_inventory_allow_add_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowAddItems"]) }
+            let e_18_4294967295 = AShooterCharacter {}
+            let n1_52 = APrimalDinoCharacter { b_force_valid_unstasis_caster: f.bool(["this.Pawn.bForceValidUnstasisCaster"]), b_use_bp_is_valid_un_stasis_caster: f.bool(["this.Pawn.bUseBPIsValidUnStasisCaster"]), controller: f.thing(["this.Pawn.Controller"]), b_has_rider: f.bool(["this.Pawn.bHasRider"]), b_allow_multi_use_by_remote_dino: f.bool(["this.Pawn.bAllowMultiUseByRemoteDino"]), controlled_inventory_access_distance_offset: f.f32(["this.Pawn.ControlledInventoryAccessDistanceOffset"]), mutagen_applied: f.bool(["this.Pawn.MutagenApplied"]) }
+            let n19_223 = AShooterWeapon {}
+            let n2_1 = AActor { class: f.thing(["arg0*.CachedOwner.Class"]) }
+            let n2_1_a_player_controller = APlayerController { owner: f.thing(["arg0*.CachedOwner.Owner"]), targeting_team: f.number(["arg0*.CachedOwner.TargetingTeam"]).to_i32() }
+            let world = UWorld { game_state: f.thing(["world.GameState"]), physics_scene: f.thing(["world.PhysicsScene"]) }
+            let n25_237 = AShooterGameState { b_server_pve: f.bool(["world.GameState.bServerPVE"]), b_prevent_offline_pv_p: f.bool(["world.GameState.bPreventOfflinePvP"]) }
+            let n2_1_a_primal_character = APrimalCharacter { b_is_dead: f.bool(["arg0*.CachedOwner.bIsDead"]), b_is_sleeping: f.bool(["arg0*.CachedOwner.bIsSleeping"]), root_component: f.thing(["arg0*.CachedOwner.RootComponent"]), default_actor_location_x: f.f32(["arg0*.CachedOwner.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["arg0*.CachedOwner.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["arg0*.CachedOwner.DefaultActorLocation.Z"]), my_character_status_component: f.thing(["arg0*.CachedOwner.MyCharacterStatusComponent"]) }
+            let n19_288 = USceneComponent {}
+            let n16_264 = USceneComponent { component_to_world_translation_x: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["arg0*.CachedOwner.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n16_257 = UCapsuleComponent { capsule_radius: f.f32(["arg0*.CachedOwner.CapsuleComponent.Object.CapsuleRadius"]) }
+            let n1_225 = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.PlayerState.MyTribeData.TribeID"]).to_i32() }
+            let n19_367 = UPrimalCharacterStatusComponent {}
+            let n16_376 = UPrimalCharacterStatusComponent { b_freeze_status_values: f.bool(["arg0*.CachedOwner.MyCharacterStatusComponent.bFreezeStatusValues"]) }
+            let arg5 = (if f.bool(["arg4"]) { 1u64 } else { 0u64 })
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32() }
+            let n1_52_a_pawn = APawn { owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32(), root_component: f.thing(["this.Pawn.RootComponent"]) }
+            let n21_63 = USceneComponent { b_registered: f.bool(["this.Pawn.RootComponent.bRegistered"]), object_flags: f.number(["this.Pawn.RootComponent.ObjectFlags"]).to_u32(), cached_owner: f.thing(["this.Pawn.RootComponent.CachedOwner"]), attach_parent: f.thing(["this.Pawn.RootComponent.AttachParent"]), b_allow_actor_update_callback: f.bool(["this.Pawn.RootComponent.bAllowActorUpdateCallback"]), b_auto_activate: f.bool(["this.Pawn.RootComponent.bAutoActivate"]), b_physics_state_created: f.bool(["this.Pawn.RootComponent.bPhysicsStateCreated"]), b_use_attach_parent_bound: f.bool(["this.Pawn.RootComponent.bUseAttachParentBound"]), component_to_world_translation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n27_76 = UClass { class_flags: f.number(["this.Pawn.RootComponent.CachedOwner.Class.ClassFlags"]).to_u32() }
+            let n26_75 = AActor { b_stasised: f.bool(["this.Pawn.RootComponent.CachedOwner.bStasised"]), root_component: f.thing(["this.Pawn.RootComponent.CachedOwner.RootComponent"]) }
+            let n26_79 = USceneComponent { bounds_origin_x: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.X"]), bounds_origin_y: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.Y"]), bounds_origin_z: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.Origin.Z"]), bounds_box_extent_x: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.X"]), bounds_box_extent_y: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.Y"]), bounds_box_extent_z: f.f32(["this.Pawn.RootComponent.AttachParent.Bounds.BoxExtent.Z"]) }
+            let n27_150 = USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.CachedOwner.RootComponent.bRequiresCustomLocation"]) }
+            let arr_444_u64: Vec<u64> = []
+            let arr_453_u32: Vec<u32> = []
+            let arr_453_u64: Vec<u64> = []
+            a_shooter_player_controller_server_transfer_all_to_remote_inventory_implementation(this, arg1, arg1_obj, e_18_4294967295, n1_52, n19_223, n2_1, n2_1_a_player_controller, world, n25_237, n2_1_a_primal_character, n19_288, n16_264, n16_257, n1_225, n19_367, n16_376, arg5, arg2_obj, n1_52_a_pawn, n21_63, n27_76, n26_75, n26_79, n27_150, arr_444_u64, arr_453_u32, arr_453_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerTransferToRemoteInventory_Implementation" => {
+            let this = AShooterPlayerController { last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]), last_transferred_to_remote_inventory_item: f.number(["this.LastTransferredToRemoteInventoryItem"]) }
+            let arg1 = f.thing(["arg0"])
+            let e_17_4294967295 = AShooterCharacter {}
+            let n18_12 = UPrimalCharacterStatusComponent {}
+            let arg1_obj = UPrimalInventoryComponent { cached_owner: f.thing(["arg0*.CachedOwner"]), b_use_bp_inventory_refresh: f.bool(["arg0*.bUseBPInventoryRefresh"]), b_last_prevent_use_item_spoiling_time_multipliers: f.bool(["arg0*.bLastPreventUseItemSpoilingTimeMultipliers"]) }
+            let n2_21 = AActor { role: f.number(["arg0*.CachedOwner.Role"]).to_u8() }
+            let n2_21_a_primal_structure_item_container = APrimalStructureItemContainer { b_only_use_spoiling_multipliers_if_activated: f.bool(["arg0*.CachedOwner.bOnlyUseSpoilingMultipliersIfActivated"]), b_container_activated: f.bool(["arg0*.CachedOwner.bContainerActivated"]) }
+            let arr_366_u64: Vec<u64> = []
+            let arr_375_u32: Vec<u32> = []
+            let arr_375_u64: Vec<u64> = []
+            a_shooter_player_controller_server_transfer_to_remote_inventory_implementation(this, arg1, e_17_4294967295, n18_12, arg1_obj, n2_21, n2_21_a_primal_structure_item_container, arr_366_u64, arr_375_u32, arr_375_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerGrindItemInRemoteInventory_Implementation" => {
+            let this = AShooterPlayerController { last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = UPrimalInventoryComponent { b_drop_physical_inventory_deposit: f.bool(["arg0*.bDropPhysicalInventoryDeposit"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["arg0*.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["arg0*.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let e_17_4294967295 = AShooterCharacter {}
+            let world = UWorld { game_state: f.thing(["world.GameState"]) }
+            let arr_242_u64: Vec<u64> = []
+            let arr_252_u32: Vec<u32> = []
+            let arr_252_u64: Vec<u64> = []
+            a_shooter_player_controller_server_grind_item_in_remote_inventory_implementation(this, arg1, arg1_obj, e_17_4294967295, world, arr_242_u64, arr_252_u32, arr_252_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerAddItemFromArkInventory_Implementation" => {
+            let this = AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]) }
+            let arg1 = f.thing(["arg0"])
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
+            let n16_0 = AShooterGameMode { b_server_allow_ark_download: f.bool(["world.AuthorityGameMode.bServerAllowArkDownload"]) }
+            let n16_1 = AShooterGameState { b_is_ark_tribute_available: f.bool(["world.GameState.bIsArkTributeAvailable"]), cluster_id_count: f.number(["world.GameState.ClusterId#num"]).to_i32() }
+            let n1_5 = UPrimalLocalProfile { current_saving_state: f.number(["this.PrimalLocalProfile.CurrentSavingState"]).to_u32(), s3_downloader: f.thing(["this.PrimalLocalProfile.S3Downloader"]) }
+            let e_23_4294967295 = AShooterCharacter {}
+            let arr_703_u64: Vec<u64> = []
+            let arr_713_u32: Vec<u32> = []
+            let arr_713_u64: Vec<u64> = []
+            a_shooter_player_controller_server_add_item_from_ark_inventory_implementation(this, arg1, world, n16_0, n16_1, n1_5, e_23_4294967295, arr_703_u64, arr_713_u32, arr_713_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSetItemBalloonLocation_Implementation" => {
+            let this = AShooterPlayerController { ark_tribute_item_net_info_custom_item_description_room: f.number(["this.ARKTributeItemNetInfo.CustomItemDescription#max"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg1_obj = APrimalStructureMovingContainer { map_marker_location_info_name_data: f.thing(["arg0*.MapMarkerLocationInfo.name#data"]) }
+            let arg2_obj = FPrimalMapMarkerEntryData { name_count: f.number(["arg1.name#num"]).to_i32(), name_data: f.thing(["arg1.name#data"]) }
+            a_shooter_player_controller_server_set_item_balloon_location_implementation(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerDataSetRPC_Implementation" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_server_data_set_rpc_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]), ark_tribute_item_net_info_item_color_id_4: f.number(["this.ARKTributeItemNetInfo.ItemColorID.4"]).to_i16(), ark_tribute_item_net_info_item_color_id_5: f.number(["this.ARKTributeItemNetInfo.ItemColorID.5"]).to_i16(), primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), class: f.thing(["this.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_4 = AShooterPlayerState { my_player_data: f.thing(["this.PlayerState.MyPlayerData"]) }
+            let n20_40 = UPrimalGameData {}
+            let n20_48 = UPrimalGameData {}
+            let n18_5 = UPrimalPlayerData { my_data_my_player_character_config_player_spawn_region_index: f.number(["this.PlayerState.MyPlayerData.MyData.MyPlayerCharacterConfig.PlayerSpawnRegionIndex"]).to_i32() }
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n25_11 = UClass { class_flags: f.number(["world.AuthorityGameMode.Class.ClassFlags"]).to_u32() }
+            let n14_0 = ULevel { actors_items_data_data: f.thing(["world.PersistentLevel.Actors.Items.Data#data"]) }
+            a_shooter_player_controller_server_request_respawn_at_point_implementation(mut this, arg1, arg2, n1_4, n20_40, n20_48, n18_5, world, n25_11, n14_0, mut f.heard)
+            f.put(["this.SpawnAtBed.ObjectIndex"], "${this.spawn_at_bed_object_index}")
+            f.put(["this.SpawnAtBed.ObjectSerialNumber"], "${this.spawn_at_bed_object_serial_number}")
+            f.put(["this.bLastSpawnWasFastTravel"], if this.b_last_spawn_was_fast_travel { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

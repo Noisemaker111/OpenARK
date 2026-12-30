@@ -710,9 +710,13 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                         i += 1u64
                     }
                     // Writable `.data`/`.bss` 8-byte global pointers (e.g. TAutoConsoleVariable refs)
-                    // are zero-initialized in the static PE image and populated at startup; treat as symbolic `Leaf`.
-                    if nbytes == 8u32 && c_lo == 0u64 && !pe.is_readonly_rva(rva, 8u64) {
-                        return r.arena.leaf(64u32, prog_sym, rva.to_u32(), true)
+                    // and `GUObjectArray` fields (e.g. `ObjObjects.NumElements`) are populated at startup;
+                    // treat as symbolic `Leaf` so `FWeakObjectPtr::IsValid` / `Get` never fold to false.
+                    let in_guobject_array = syms.guobject_array_rva > 0u64
+                        && rva >= syms.guobject_array_rva
+                        && rva < syms.guobject_array_rva + syms.guobject_array_size
+                    if (nbytes == 8u32 || in_guobject_array) && c_lo == 0u64 && !pe.is_readonly_rva(rva, nbytes.to_u64()) {
+                        return r.arena.leaf(nbytes * 8u32, prog_sym, rva.to_u32(), nbytes == 8u32)
                     }
                     return r.arena.const_u128(c_lo, c_hi, nbytes * 8u32)
                 }
@@ -3554,7 +3558,7 @@ fn dag_node_succs(cfg: FunctionCfg, node: u64, stop: Option<u64>, active_loops: 
     }
     if !is_stop && !active_loops.contains(node) {
         if cfg.loop_bodies.contains(node) {
-            if cfg.loop_exits.lookup(node) is .Some(exits) {
+            if cfg.loop_exits.get_view(node) is .Some(exits) {
                 let eitems = exits.items_view()
                 let ei = 0u64
                 while ei < eitems.len() {
@@ -3565,7 +3569,7 @@ fn dag_node_succs(cfg: FunctionCfg, node: u64, stop: Option<u64>, active_loops: 
                     ei += 1u64
                 }
             }
-        } else if cfg.blocks.lookup(node) is .Some(blk) {
+        } else if cfg.blocks.get_view(node) is .Some(blk) {
             let si = 0u64
             while si < blk.succs.len() {
                 let sc = blk.succs[si]
@@ -3585,20 +3589,19 @@ fn compute_dag_rpo(cfg: FunctionCfg, at_in: u64, stop: Option<u64>, active_loops
     let stack = Vec.new<(u64, Vec<u64>, u64)>()
     if cfg.blocks.contains(at_in) {
         let _ = visited.insert(at_in)
-        stack.push((at_in, dag_node_succs(cfg.clone(), at_in, stop, active_loops.clone()), 0u64))
+        stack.push((at_in, dag_node_succs(cfg, at_in, stop, active_loops), 0u64))
     }
     while !stack.is_empty() {
         let top_idx = stack.len() - 1u64
-        let (node, succs, idx) = stack[top_idx].clone()
-        if idx < succs.len() {
-            stack[top_idx] = (node, succs.clone(), idx + 1u64)
-            let sc = succs[idx]
+        if stack[top_idx].2 < stack[top_idx].1.len() {
+            let sc = stack[top_idx].1[stack[top_idx].2]
+            stack[top_idx].2 += 1u64
             if !visited.contains(sc) {
                 let _ = visited.insert(sc)
-                stack.push((sc, dag_node_succs(cfg.clone(), sc, stop, active_loops.clone()), 0u64))
+                stack.push((sc, dag_node_succs(cfg, sc, stop, active_loops), 0u64))
             }
         } else {
-            let _ = stack.pop() catch { _ => (0u64, Vec.new<u64>(), 0u64) }
+            let (node, _, _) = stack.pop() catch { _ => (0u64, Vec.new<u64>(), 0u64) }
             post.push(node)
         }
     }
@@ -3651,7 +3654,7 @@ fn merge_opt_state(mut arena: ExprArena, cur: Option<(u32, SymState)>, pcond: u3
 /// Runs symbolic execution on `cfg` in linear `O(|V|)` reverse-post-order with state merging at every join block.
 pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cfg: FunctionCfg, at_in: u64, stop: Option<u64>, move s_in: SymState, depth: u32) -> SymState fails { LiftError } {
     if depth > 128u32 { fail .NotPlain { reason: "branch depth exceeded at ${format_hex_u64(at_in)} cd=${r.call_depth}" } }
-    let (rpo, rpo_pos) = compute_dag_rpo(cfg.clone(), at_in, stop, r.active_loops.clone())
+    let (rpo, rpo_pos) = compute_dag_rpo(cfg, at_in, stop, r.active_loops)
     if rpo.is_empty() {
         fail .NotPlain { reason: "missing basic block" }
     }

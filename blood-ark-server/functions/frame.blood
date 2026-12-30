@@ -46,7 +46,7 @@ pub fn Heard.thing(h: Heard, v: u64) -> str {
     }
     // An address of nothing here is a wrong answer of that function, never the end of all the others.
     let listed = if who == 3u64 { ark_symbols().len() } else if who == 5u64 { ark_classes().len() } else { 0u64 }
-    if who == 0u64 || who > 6u64 && who < 16u64 || listed > 0u64 && (off < 0i64 || off.to_u64() >= listed) { return "@nobody's;" }
+    if who == 0u64 || who > 6u64 && who < 16u64 || (who == 3u64 || who == 5u64) && (off < 0i64 || off.to_u64() >= listed) { return "@nobody's;" }
     if who == 3u64 { return "@symbol ${ark_symbols()[off.to_u64()]};" }
     if who == 4u64 { return "@stack${65536i64 - off};" }
     if who == 5u64 { return "@class ${ark_classes()[off.to_u64()]};" }

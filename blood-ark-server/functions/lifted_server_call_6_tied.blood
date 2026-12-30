@@ -1,0 +1,1024 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "lifted_server_call_6".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn lifted_server_call_6_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterPlayerController::ClientReceiveDinoAncestors" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            a_shooter_player_controller_client_receive_dino_ancestors(this, arg1, arg2, arg3, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveMyTribeOnlineList" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_client_receive_my_tribe_online_list(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveOriginalHairColor" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_receive_original_hair_color(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveStructuresPlacedOnFloor" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_client_receive_structures_placed_on_floor(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveTamingInfoList" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_client_receive_taming_info_list(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveTribeLog" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_client_receive_tribe_log(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientRefreshSteamInventoryFinished" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_refresh_steam_inventory_finished(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientRemoveActorItem" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_remove_actor_item(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientRemoveItemFromArk" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_remove_item_from_ark(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientRemoveItemFromSteamInventory" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_client_remove_item_from_steam_inventory(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientRequestSpectatorLocationAndRotation" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_request_spectator_location_and_rotation(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientRunLocalConsoleCommand" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_client_run_local_console_command(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSendArkDataPayload" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let arg1_obj = FGuid { a: f.number(["arg0.A"]).to_u32(), b: f.number(["arg0.B"]).to_u32(), c: f.number(["arg0.C"]).to_u32(), d: f.number(["arg0.D"]).to_u32() }
+            a_shooter_player_controller_client_send_ark_data_payload(this, arg1, arg3, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSendArkDataPayloadBegin" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = FString {}
+            let arg5 = f.thing(["arg4"])
+            let arg5_obj = FString {}
+            let arg6 = f.thing(["arg5"])
+            a_shooter_player_controller_client_send_ark_data_payload_begin(this, arg3, arg3_obj, arg4, arg4_obj, arg5, arg5_obj, arg6, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSendArkDataPayloadEnd" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_send_ark_data_payload_end(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSendFolderData" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            a_shooter_player_controller_client_send_folder_data(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientServerChatDirectMessage" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_client_server_chat_direct_message(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientServerChatMessage" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_client_server_chat_message(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSetArkTributeLimits" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_set_ark_tribute_limits(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSetControlRotation" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_set_control_rotation(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSetHUDAndInitUIScenes" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_set_hud_and_init_ui_scenes(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSetSpectatorLocation" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_set_spectator_location(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientShowCharacterCreationUI" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_show_character_creation_ui(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientShowLeaderboard" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.number(["this.Class"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), primary_actor_tick_actual_tick_group: f.number(["this.PrimaryActorTick.ActualTickGroup"]).to_u8(), primary_actor_tick_tick_visited_g_frame_counter: f.number(["this.PrimaryActorTick.TickVisitedGFrameCounter"]).to_i32(), primary_actor_tick_tick_queued_g_frame_counter: f.number(["this.PrimaryActorTick.TickQueuedGFrameCounter"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg5 = f.number(["arg4"])
+            a_shooter_player_controller_client_show_leaderboard(this, arg1, arg3, arg5, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientShowPaintingUI" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_show_painting_ui(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientShowSpawnUI" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_show_spawn_ui(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientShowSpawnUIForTransferringPlayer" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_show_spawn_ui_for_transferring_player(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientShowTransferredPlayerConfirmationDialog" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_show_transferred_player_confirmation_dialog(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientStartReceivingActorItems" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_start_receiving_actor_items(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientStartSurfaceCameraForPassenger" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_start_surface_camera_for_passenger(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSwapActorItems" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_swap_actor_items(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientTeleportSpectator" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_teleport_spectator(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUnlockAchievement" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_client_unlock_achievement(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUnlockExplorerNote" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_unlock_explorer_note(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUpdateItemCustomData" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = FCustomItemData { custom_data_strings_count: f.number(["arg2.CustomDataStrings#num"]).to_i32(), custom_data_floats_count: f.number(["arg2.CustomDataFloats#num"]).to_i32(), custom_data_floats_data: f.thing(["arg2.CustomDataFloats#data"]), custom_data_objects_count: f.number(["arg2.CustomDataObjects#num"]).to_i32(), custom_data_objects_data: f.thing(["arg2.CustomDataObjects#data"]), custom_data_classes_count: f.number(["arg2.CustomDataClasses#num"]).to_i32(), custom_data_classes_data: f.thing(["arg2.CustomDataClasses#data"]), custom_data_names_count: f.number(["arg2.CustomDataNames#num"]).to_i32(), custom_data_names_data: f.thing(["arg2.CustomDataNames#data"]), custom_data_bytes_byte_arrays_count: f.number(["arg2.CustomDataBytes.ByteArrays#num"]).to_i32(), custom_data_doubles_doubles_count: f.number(["arg2.CustomDataDoubles.Doubles#num"]).to_i32(), custom_data_doubles_doubles_data: f.thing(["arg2.CustomDataDoubles.Doubles#data"]), custom_data_bytes_byte_arrays_data: f.thing(["arg2.CustomDataBytes.ByteArrays#data"]) }
+            a_shooter_player_controller_client_update_item_custom_data(this, arg1, arg3, arg3_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUpdateItemQuantity" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_update_item_quantity(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUploadedCharactersLoaded" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = f.thing(["arg1"])
+            a_shooter_player_controller_client_uploaded_characters_loaded(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayHitEffectGeneric_Implementation" => {
+            let this = APrimalCharacter { last_hit_damage_time: f.f64(["this.LastHitDamageTime"]), role: f.number(["this.Role"]).to_u8(), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_is_immobilized: f.bool(["this.bIsImmobilized"]), b_no_damage_impulse: f.bool(["this.bNoDamageImpulse"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), character_movement_object: f.thing(["this.CharacterMovement.Object"]), stasis_check_component: f.number(["this.StasisCheckComponent"]), root_component: f.thing(["this.RootComponent"]), b_is_flyer_dino: f.bool(["this.bIsFlyerDino"]), b_use_bp_adjust_impulse_from_damage: f.bool(["this.bUseBPAdjustImpulseFromDamage"]), character_damage_impulse_multiplier: f.f32(["this.CharacterDamageImpulseMultiplier"]), b_replicate_damage_momentum: f.bool(["this.bReplicateDamageMomentum"]), controller: f.thing(["this.Controller"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), last_frame_force_net_update: f.number(["this.LastFrameForceNetUpdate"]).to_i32() }
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let arg2_obj = FDamageEvent { damage_type_class_class: f.thing(["arg1.DamageTypeClass.Class"]), impulse: f.f32(["arg1.Impulse"]), original_damage: f.f32(["arg1.OriginalDamage"]) }
+            let n1_33 = UCharacterMovementComponent { b_enable_scoped_movement_updates: f.bool(["this.CharacterMovement.Object.bEnableScopedMovementUpdates"]), movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8(), velocity_z: f.f32(["this.CharacterMovement.Object.Velocity.Z"]), max_impulse_velocity_magnitude: f.f32(["this.CharacterMovement.Object.MaxImpulseVelocityMagnitude"]), b_force_max_accel: f.bool(["this.CharacterMovement.Object.bForceMaxAccel"]), updated_component: f.thing(["this.CharacterMovement.Object.UpdatedComponent"]), b_prevent_adding_impulse: f.bool(["this.CharacterMovement.Object.bPreventAddingImpulse"]) }
+            let arg3_obj = APawn { controller: f.thing(["arg2*.Controller"]) }
+            let n3_1 = AController { remote_role: f.number(["arg2*.Controller.RemoteRole"]).to_u8(), role: f.number(["arg2*.Controller.Role"]).to_u8() }
+            let arg3_obj_a_shooter_character = AShooterCharacter { b_is_dead: f.bool(["arg2*.bIsDead"]), seating_structure_object_serial_number: f.number(["arg2*.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["arg2*.SeatingStructure.ObjectIndex"]).to_i32(), root_component: f.thing(["arg2*.RootComponent"]), default_actor_location_y: f.f32(["arg2*.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["arg2*.DefaultActorLocation.X"]), default_actor_location_z: f.f32(["arg2*.DefaultActorLocation.Z"]) }
+            let n1_42 = USceneComponent { b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.RootComponent.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.RootComponent.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.RootComponent.bAbsoluteTranslation_DEPRECATED"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n3_59 = USceneComponent { component_to_world_translation_y: f.f32(["arg2*.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_x: f.f32(["arg2*.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_z: f.f32(["arg2*.RootComponent.ComponentToWorld.Translation.Z"]), b_requires_custom_location: f.bool(["arg2*.RootComponent.bRequiresCustomLocation"]) }
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = APrimalCharacter {}
+            let n1_183 = AController { remote_role: f.number(["this.Controller.RemoteRole"]).to_u8(), role: f.number(["this.Controller.Role"]).to_u8() }
+            let n1_42_u_primitive_component = UPrimitiveComponent { internal_index: f.number(["this.RootComponent.InternalIndex"]).to_i32() }
+            let n25_112 = UPrimitiveComponent { mobility: f.number(["this.CharacterMovement.Object.UpdatedComponent.Mobility"]).to_u8(), body_instance_b_simulate_physics: f.bool(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.bSimulatePhysics"]), body_instance_rigid_actor_sync: f.thing(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.RigidActorSync"]), body_instance_rigid_actor_async: f.thing(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.RigidActorAsync"]), body_instance_b_welded: f.bool(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.bWelded"]), attach_parent: f.thing(["this.CharacterMovement.Object.UpdatedComponent.AttachParent"]), attach_socket_name: f.name(["this.CharacterMovement.Object.UpdatedComponent.AttachSocketName"]) }
+            let arr_1020_u64: Vec<u64> = []
+            let arr_1030_u32: Vec<u32> = []
+            let arr_1030_u64: Vec<u64> = []
+            a_primal_character_play_hit_effect_generic_implementation(mut this, arg2, arg3, xmm1, world, arg2_obj, n1_33, arg3_obj, n3_1, arg3_obj_a_shooter_character, n1_42, n3_59, arg4, arg4_obj, n1_183, n1_42_u_primitive_component, n25_112, arr_1020_u64, arr_1030_u32, arr_1030_u64, mut f.heard)
+            f.put(["this.LastHitDamageTime"], f.heard.f64(this.last_hit_damage_time))
+            f.give("-")
+        }
+        "APrimalCharacter::PlayHitEffectPoint_Implementation" => {
+            let this = APrimalCharacter { last_hit_damage_time: f.f64(["this.LastHitDamageTime"]), role: f.number(["this.Role"]).to_u8(), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_is_immobilized: f.bool(["this.bIsImmobilized"]), b_no_damage_impulse: f.bool(["this.bNoDamageImpulse"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), character_movement_object: f.thing(["this.CharacterMovement.Object"]), stasis_check_component: f.number(["this.StasisCheckComponent"]), root_component: f.thing(["this.RootComponent"]), b_is_flyer_dino: f.bool(["this.bIsFlyerDino"]), b_use_bp_adjust_impulse_from_damage: f.bool(["this.bUseBPAdjustImpulseFromDamage"]), character_damage_impulse_multiplier: f.f32(["this.CharacterDamageImpulseMultiplier"]), b_replicate_damage_momentum: f.bool(["this.bReplicateDamageMomentum"]), controller: f.thing(["this.Controller"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), last_frame_force_net_update: f.number(["this.LastFrameForceNetUpdate"]).to_i32() }
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let arg2_obj = FDamageEvent { damage_type_class_class: f.thing(["arg1.DamageTypeClass.Class"]), impulse: f.f32(["arg1.Impulse"]), original_damage: f.f32(["arg1.OriginalDamage"]) }
+            let n1_33 = UCharacterMovementComponent { b_enable_scoped_movement_updates: f.bool(["this.CharacterMovement.Object.bEnableScopedMovementUpdates"]), movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8(), velocity_z: f.f32(["this.CharacterMovement.Object.Velocity.Z"]), max_impulse_velocity_magnitude: f.f32(["this.CharacterMovement.Object.MaxImpulseVelocityMagnitude"]), b_force_max_accel: f.bool(["this.CharacterMovement.Object.bForceMaxAccel"]), updated_component: f.thing(["this.CharacterMovement.Object.UpdatedComponent"]), b_prevent_adding_impulse: f.bool(["this.CharacterMovement.Object.bPreventAddingImpulse"]) }
+            let arg3_obj = APawn { controller: f.thing(["arg2*.Controller"]) }
+            let n3_1 = AController { remote_role: f.number(["arg2*.Controller.RemoteRole"]).to_u8(), role: f.number(["arg2*.Controller.Role"]).to_u8() }
+            let arg3_obj_a_shooter_character = AShooterCharacter { b_is_dead: f.bool(["arg2*.bIsDead"]), seating_structure_object_serial_number: f.number(["arg2*.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["arg2*.SeatingStructure.ObjectIndex"]).to_i32(), root_component: f.thing(["arg2*.RootComponent"]), default_actor_location_y: f.f32(["arg2*.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["arg2*.DefaultActorLocation.X"]), default_actor_location_z: f.f32(["arg2*.DefaultActorLocation.Z"]) }
+            let n1_42 = USceneComponent { b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.RootComponent.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.RootComponent.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.RootComponent.bAbsoluteTranslation_DEPRECATED"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n3_59 = USceneComponent { component_to_world_translation_y: f.f32(["arg2*.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_x: f.f32(["arg2*.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_z: f.f32(["arg2*.RootComponent.ComponentToWorld.Translation.Z"]), b_requires_custom_location: f.bool(["arg2*.RootComponent.bRequiresCustomLocation"]) }
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = APrimalCharacter {}
+            let n1_183 = AController { remote_role: f.number(["this.Controller.RemoteRole"]).to_u8(), role: f.number(["this.Controller.Role"]).to_u8() }
+            let n1_42_u_primitive_component = UPrimitiveComponent { internal_index: f.number(["this.RootComponent.InternalIndex"]).to_i32() }
+            let n25_112 = UPrimitiveComponent { mobility: f.number(["this.CharacterMovement.Object.UpdatedComponent.Mobility"]).to_u8(), body_instance_b_simulate_physics: f.bool(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.bSimulatePhysics"]), body_instance_rigid_actor_sync: f.thing(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.RigidActorSync"]), body_instance_rigid_actor_async: f.thing(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.RigidActorAsync"]), body_instance_b_welded: f.bool(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.bWelded"]), attach_parent: f.thing(["this.CharacterMovement.Object.UpdatedComponent.AttachParent"]), attach_socket_name: f.name(["this.CharacterMovement.Object.UpdatedComponent.AttachSocketName"]) }
+            let arr_1020_u64: Vec<u64> = []
+            let arr_1030_u32: Vec<u32> = []
+            let arr_1030_u64: Vec<u64> = []
+            a_primal_character_play_hit_effect_point_implementation(mut this, arg2, arg3, xmm1, world, arg2_obj, n1_33, arg3_obj, n3_1, arg3_obj_a_shooter_character, n1_42, n3_59, arg4, arg4_obj, n1_183, n1_42_u_primitive_component, n25_112, arr_1020_u64, arr_1030_u32, arr_1030_u64, mut f.heard)
+            f.put(["this.LastHitDamageTime"], f.heard.f64(this.last_hit_damage_time))
+            f.give("-")
+        }
+        "APrimalCharacter::PlayHitEffectRadial_Implementation" => {
+            let this = APrimalCharacter { last_hit_damage_time: f.f64(["this.LastHitDamageTime"]), role: f.number(["this.Role"]).to_u8(), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_is_immobilized: f.bool(["this.bIsImmobilized"]), b_no_damage_impulse: f.bool(["this.bNoDamageImpulse"]), character_movement_object: f.thing(["this.CharacterMovement.Object"]), stasis_check_component: f.number(["this.StasisCheckComponent"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), b_is_flyer_dino: f.bool(["this.bIsFlyerDino"]), b_use_bp_adjust_impulse_from_damage: f.bool(["this.bUseBPAdjustImpulseFromDamage"]), character_damage_impulse_multiplier: f.f32(["this.CharacterDamageImpulseMultiplier"]), b_replicate_damage_momentum: f.bool(["this.bReplicateDamageMomentum"]), controller: f.thing(["this.Controller"]) }
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let xmm2 = f.number(["xmm2"])
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let arg2_obj = FRadialDamageEvent { damage_type_class_class: f.thing(["arg1.DamageTypeClass.Class"]), impulse: f.f32(["arg1.Impulse"]), origin_y: f.f32(["arg1.Origin.Y"]), origin_x: f.f32(["arg1.Origin.X"]), origin_z: f.f32(["arg1.Origin.Z"]), original_damage: f.f32(["arg1.OriginalDamage"]), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
+            let n1_33 = UCharacterMovementComponent { b_use_character_interpolation_and_stops: f.bool(["this.CharacterMovement.Object.bUseCharacterInterpolationAndStops"]), movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8(), velocity_z: f.f32(["this.CharacterMovement.Object.Velocity.Z"]), max_impulse_velocity_magnitude: f.f32(["this.CharacterMovement.Object.MaxImpulseVelocityMagnitude"]), b_only_forwards_input_acceleration: f.bool(["this.CharacterMovement.Object.bOnlyForwardsInputAcceleration"]), updated_component: f.thing(["this.CharacterMovement.Object.UpdatedComponent"]), b_prevent_adding_impulse: f.bool(["this.CharacterMovement.Object.bPreventAddingImpulse"]) }
+            let arg3_obj = APawn { controller: f.thing(["arg2*.Controller"]) }
+            let n3_1 = AController { remote_role: f.number(["arg2*.Controller.RemoteRole"]).to_u8(), role: f.number(["arg2*.Controller.Role"]).to_u8() }
+            let arg3_obj_a_shooter_character = AShooterCharacter { b_is_dead: f.bool(["arg2*.bIsDead"]), seating_structure_object_serial_number: f.number(["arg2*.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["arg2*.SeatingStructure.ObjectIndex"]).to_i32() }
+            let n2_41 = FHitResult { impact_normal_y: f.f32(["arg1.ComponentHits#data.ImpactNormal.Y"]), impact_normal_z: f.f32(["arg1.ComponentHits#data.ImpactNormal.Z"]), trace_start_x: f.f32(["arg1.ComponentHits#data.TraceStart.X"]), trace_start_y: f.f32(["arg1.ComponentHits#data.TraceStart.Y"]), b_volatile_collision: f.bool(["arg1.ComponentHits#data.bVolatileCollision"]), time: f.f32(["arg1.ComponentHits#data.Time"]), location_x: f.f32(["arg1.ComponentHits#data.Location.X"]), location_y: f.f32(["arg1.ComponentHits#data.Location.Y"]) }
+            let n1_75 = USceneComponent { component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]), b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]) }
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = APrimalCharacter {}
+            let n1_202 = AController { remote_role: f.number(["this.Controller.RemoteRole"]).to_u8(), role: f.number(["this.Controller.Role"]).to_u8() }
+            let n25_131 = UPrimitiveComponent { component_to_world_rotation_z: f.f32(["this.CharacterMovement.Object.UpdatedComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.CharacterMovement.Object.UpdatedComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.CharacterMovement.Object.UpdatedComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.CharacterMovement.Object.UpdatedComponent.ComponentToWorld.Translation.Y"]), mobility: f.number(["this.CharacterMovement.Object.UpdatedComponent.Mobility"]).to_u8(), body_instance_b_simulate_physics: f.bool(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.bSimulatePhysics"]), body_instance_rigid_actor_sync: f.thing(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.RigidActorSync"]), body_instance_rigid_actor_async: f.thing(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.RigidActorAsync"]), body_instance_b_welded: f.bool(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.bWelded"]), attach_parent: f.thing(["this.CharacterMovement.Object.UpdatedComponent.AttachParent"]), attach_socket_name: f.name(["this.CharacterMovement.Object.UpdatedComponent.AttachSocketName"]) }
+            let arr_1023_u64: Vec<u64> = []
+            let arr_1033_u32: Vec<u32> = []
+            let arr_1033_u64: Vec<u64> = []
+            a_primal_character_play_hit_effect_radial_implementation(mut this, arg2, arg3, xmm1, xmm2, world, arg2_obj, n1_33, arg3_obj, n3_1, arg3_obj_a_shooter_character, n2_41, n1_75, arg4, arg4_obj, n1_202, n25_131, arr_1023_u64, arr_1033_u32, arr_1033_u64, mut f.heard)
+            f.put(["this.LastHitDamageTime"], f.heard.f64(this.last_hit_damage_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUploadedDinosLoaded" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_client_uploaded_dinos_loaded(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUsedActorItem" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_used_actor_item(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::NotifyTribeWarStatus" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_notify_tribe_war_status(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::OnDisableSpectator" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_on_disable_spectator(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::PlayHitMarkerCharacter" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_play_hit_marker_character(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::PlayHitMarkerStructure" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_play_hit_marker_structure(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::PlayHitMarkerStructureAlly" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_play_hit_marker_structure_ally(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayDyingGeneric" => {
+            let this = APrimalCharacter {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_character_play_dying_generic(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayDyingGeneric" => {
+            let this = APrimalTargetableActor {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_targetable_actor_play_dying_generic(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayDyingPoint" => {
+            let this = APrimalCharacter {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_character_play_dying_point(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayDyingPoint" => {
+            let this = APrimalTargetableActor {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_targetable_actor_play_dying_point(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayDyingRadial" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
+            a_primal_character_play_dying_radial(this, arg1, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayDyingRadial" => {
+            let this = APrimalTargetableActor {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
+            a_primal_targetable_actor_play_dying_radial(this, arg1, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayHitEffectGeneric" => {
+            let this = APrimalCharacter {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_character_play_hit_effect_generic(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayHitEffectGeneric" => {
+            let this = APrimalTargetableActor {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_targetable_actor_play_hit_effect_generic(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayHitEffectPoint" => {
+            let this = APrimalCharacter {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_character_play_hit_effect_point(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayHitEffectPoint" => {
+            let this = APrimalTargetableActor {  }
+            let arg2 = f.number(["arg1"])
+            a_primal_targetable_actor_play_hit_effect_point(this, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayHitEffectRadial" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
+            a_primal_character_play_hit_effect_radial(this, arg1, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalTargetableActor::PlayHitEffectRadial" => {
+            let this = APrimalTargetableActor {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
+            a_primal_targetable_actor_play_hit_effect_radial(this, arg1, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::NetSpawnCoreStructureDeathActor" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_net_spawn_core_structure_death_actor(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn lifted_server_call_6_tied_2(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalStructure::NetUpdateTeamAndOwnerName" => {
+            let this = APrimalStructure {  }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_primal_structure_net_update_team_and_owner_name(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructure::SetEnabledPrimarySnappedStructureParent" => {
+            let this = APrimalStructure {  }
+            a_primal_structure_set_enabled_primary_snapped_structure_parent(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::NetSetContainerActive" => {
+            let this = APrimalStructureItemContainer {  }
+            a_primal_structure_item_container_net_set_container_active(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::ClientReceiveRelatedMissionData" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_client_receive_related_mission_data(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff::NetDeactivate" => {
+            let this = APrimalBuff {  }
+            a_primal_buff_net_deactivate(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::Client_AddCompanionReaction" => {
+            let this = APrimalBuff_Companion {  }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = FCompanionReactionData { reaction_sfx_array_count: f.number(["arg0.ReactionSFXArray#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_count: f.number(["arg0.FallbackSharedAnimTexture.AssetLongPathname#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_data: f.thing(["arg0.FallbackSharedAnimTexture.AssetLongPathname#data"]), localized_sound_waves_count: f.number(["arg0.LocalizedSoundWaves#num"]).to_i32(), localized_sound_waves_data: f.thing(["arg0.LocalizedSoundWaves#data"]), reaction_sfx_array_data: f.thing(["arg0.ReactionSFXArray#data"]) }
+            a_primal_buff_companion_client_add_companion_reaction(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Companion::SetCompaionHiddenSetting" => {
+            let this = APrimalBuff_Companion {  }
+            a_primal_buff_companion_set_compaion_hidden_setting(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility" => {
+            let this = UPrimalShipAbilityComponent {  }
+            u_primal_ship_ability_component_mutlicast_set_default_ability(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientEndRagdollUpdate" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_client_end_ragdoll_update(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientOrderedAttackTarget" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_client_ordered_attack_target(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientOrderedMoveTo" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_client_ordered_move_to(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientPlayAnimation" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_client_play_animation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientRagdollUpdate" => {
+            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_primal_character_client_ragdoll_update(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientStopAnimation" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_client_stop_animation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientSyncAnimation" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_client_sync_animation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::DeathHarvestingFadeOut" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_death_harvesting_fade_out(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::DidTeleport" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_did_teleport(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::LocalUnpossessed" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_local_unpossessed(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetAddCharacterMovementImpulse" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_net_add_character_movement_impulse(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetOnJumped" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_net_on_jumped(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetSetCharacterMovementVelocity" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_net_set_character_movement_velocity(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetSetMovementModeSimulatedInternal" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_net_set_movement_mode_simulated_internal(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetStopAllAnimMontage" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_net_stop_all_anim_montage(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::OnBeginDrag" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_on_begin_drag(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::OnEndDrag" => {
+            let this = APrimalCharacter {  }
+            a_primal_character_on_end_drag(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::ClientInterruptLanding" => {
+            let this = APrimalDinoCharacter {  }
+            a_primal_dino_character_client_interrupt_landing(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::ClientStartLanding" => {
+            let this = APrimalDinoCharacter {  }
+            a_primal_dino_character_client_start_landing(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::CopySettingsToOtherDino" => {
+            let this = APrimalDinoCharacter {  }
+            a_primal_dino_character_copy_settings_to_other_dino(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::DinoFireProjectileEx" => {
+            let this = APrimalDinoCharacter {  }
+            a_primal_dino_character_dino_fire_projectile_ex(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::DoNeuter" => {
+            let this = APrimalDinoCharacter {  }
+            a_primal_dino_character_do_neuter(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::FireMultipleProjectiles" => {
+            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            a_primal_dino_character_fire_multiple_projectiles(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::FireProjectile" => {
+            let this = APrimalDinoCharacter {  }
+            a_primal_dino_character_fire_projectile(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::ServerToClientsPlayAttackAnimation" => {
+            let this = APrimalDinoCharacter {  }
+            a_primal_dino_character_server_to_clients_play_attack_animation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::UpdateBabyCuddling" => {
+            let this = APrimalDinoCharacter {  }
+            a_primal_dino_character_update_baby_cuddling(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::Multicast_ChangeLightColor" => {
+            let this = APrimalShip {  }
+            a_primal_ship_multicast_change_light_color(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::Multicast_SpawnAudioAtLocation" => {
+            let this = APrimalShip {  }
+            a_primal_ship_multicast_spawn_audio_at_location(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::Multicast_SpawnAudioAttached" => {
+            let this = APrimalShip {  }
+            a_primal_ship_multicast_spawn_audio_attached(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::Multicast_StopAllAudioWithCrossfade" => {
+            let this = APrimalShip {  }
+            a_primal_ship_multicast_stop_all_audio_with_crossfade(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::MulticastBeginDeathSink" => {
+            let this = APrimalShip {  }
+            a_primal_ship_multicast_begin_death_sink(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWheeledVehicleCharacter::NetHonk" => {
+            let this = APrimalWheeledVehicleCharacter {  }
+            a_primal_wheeled_vehicle_character_net_honk(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::AttachToLadder" => {
+            let this = AShooterCharacter {  }
+            a_shooter_character_attach_to_ladder(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ClientNetEndClimbingLadder" => {
+            let this = AShooterCharacter {  }
+            a_shooter_character_client_net_end_climbing_ladder(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ClientPlayHarvestAnim" => {
+            let this = AShooterCharacter {  }
+            a_shooter_character_client_play_harvest_anim(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ClientUpdateTranspondersInfo" => {
+            let this = AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_character_client_update_transponders_info(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::DetachFromLadder" => {
+            let this = AShooterCharacter {  }
+            a_shooter_character_detach_from_ladder(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::DetachGrapHookCable" => {
+            let this = AShooterCharacter {  }
+            a_shooter_character_detach_grap_hook_cable(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::NetSetFacialHairPercent" => {
+            let this = AShooterCharacter {  }
+            a_shooter_character_net_set_facial_hair_percent(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::NetSetHeadHairPercent" => {
+            let this = AShooterCharacter {  }
+            a_shooter_character_net_set_head_hair_percent(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::NetSimulatedForceUpdateAimedActors" => {
+            let this = AShooterCharacter {  }
+            a_shooter_character_net_simulated_force_update_aimed_actors(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ServerToClientsPlayFireBallistaAnimation" => {
+            let this = AShooterCharacter {  }
+            a_shooter_character_server_to_clients_play_fire_ballista_animation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Grappled::Multi_SyncGrappleTetherLength" => {
+            let this = APrimalBuff_Grappled {  }
+            a_primal_buff_grappled_multi_sync_grapple_tether_length(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Grappled::Multi_SyncGrappleTetherLengths" => {
+            let this = APrimalBuff_Grappled { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_primal_buff_grappled_multi_sync_grapple_tether_lengths(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ClientLoadMissionLevels" => {
+            let this = APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_client_load_mission_levels(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ClientMissionEligibilityResponse" => {
+            let this = APrimalBuff_MissionData { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_primal_buff_mission_data_client_mission_eligibility_response(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ClientMissionEvent" => {
+            let this = APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_client_mission_event(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ClientSendMissionAlert" => {
+            let this = APrimalBuff_MissionData { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_primal_buff_mission_data_client_send_mission_alert(this, arg1, arg2, arg3, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ClientSendMissionNotification" => {
+            let this = APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_client_send_mission_notification(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ClientUnloadMissionLevels" => {
+            let this = APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_client_unload_mission_levels(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::MultiUpdateMissionData_Bool" => {
+            let this = APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_multi_update_mission_data_bool(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::MultiUpdateMissionData_Int" => {
+            let this = APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_multi_update_mission_data_int(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+priv fn lifted_server_call_6_tied_3(function: str, mut f: Frame) -> bool {
+    match function {
+        "APrimalStructureExplosiveTransGPS::NetSetLocation" => {
+            let this = APrimalStructureExplosiveTransGPS {  }
+            a_primal_structure_explosive_trans_gps_net_set_location(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureTripwire::DisconnectMe" => {
+            let this = APrimalStructureTripwire {  }
+            a_primal_structure_tripwire_disconnect_me(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureTurret::ClientsFireProjectile" => {
+            let this = APrimalStructureTurret {  }
+            a_primal_structure_turret_clients_fire_projectile(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureTurretBallista::ClientsFireProjectile" => {
+            let this = APrimalStructureTurretBallista {  }
+            a_primal_structure_turret_ballista_clients_fire_projectile(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Projectile::ClientsFireProjectile" => {
+            let this = AShooterWeapon_Projectile {  }
+            a_shooter_weapon_projectile_clients_fire_projectile(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureTurretBallista::ClientsPlayFireAnim" => {
+            let this = APrimalStructureTurretBallista {  }
+            a_primal_structure_turret_ballista_clients_play_fire_anim(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureUnderwaterBase::SetPortholeState" => {
+            let this = APrimalStructureUnderwaterBase {  }
+            a_primal_structure_underwater_base_set_porthole_state(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::ClientPlayShieldHitAnim" => {
+            let this = AShooterWeapon {  }
+            a_shooter_weapon_client_play_shield_hit_anim(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::ClientSimulateWeaponFire" => {
+            let this = AShooterWeapon {  }
+            a_shooter_weapon_client_simulate_weapon_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::ClientStartMuzzleFX" => {
+            let this = AShooterWeapon {  }
+            a_shooter_weapon_client_start_muzzle_fx(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::ClientStartReload" => {
+            let this = AShooterWeapon {  }
+            a_shooter_weapon_client_start_reload(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::PlayUseHarvestAnimation" => {
+            let this = AShooterWeapon {  }
+            a_shooter_weapon_play_use_harvest_animation(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::PlayWeaponBreakAnimation" => {
+            let this = AShooterWeapon {  }
+            a_shooter_weapon_play_weapon_break_animation(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::StartUnequip" => {
+            let this = AShooterWeapon {  }
+            a_shooter_weapon_start_unequip(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Projectile::ClientsFireProjectileEx" => {
+            let this = AShooterWeapon_Projectile {  }
+            a_shooter_weapon_projectile_clients_fire_projectile_ex(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterProjectile::ClientNetDestroy" => {
+            let this = AShooterProjectile {  }
+            a_shooter_projectile_client_net_destroy(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterProjectile::ClientNetExplode" => {
+            let this = AShooterProjectile {  }
+            let arg1 = f.number(["arg0"])
+            a_shooter_projectile_client_net_explode(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterProjectile::ClientOnImpact" => {
+            let this = AShooterProjectile {  }
+            let arg3 = f.number(["arg2"])
+            a_shooter_projectile_client_on_impact(this, arg3, mut f.heard)
+            f.give("-")
+        }
+        "AShooterProjectile_Swarm::MultiPrimaryProjectileDestroyed" => {
+            let this = AShooterProjectile_Swarm {  }
+            a_shooter_projectile_swarm_multi_primary_projectile_destroyed(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterProjectile_Swarm::MultiSyncSwarm" => {
+            let this = AShooterProjectile_Swarm { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_projectile_swarm_multi_sync_swarm(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_FlameThrower::ClientSpawnHarvestFX" => {
+            let this = AShooterWeapon_FlameThrower { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_weapon_flame_thrower_client_spawn_harvest_fx(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_FlameThrower::StopShootFX" => {
+            let this = AShooterWeapon_FlameThrower {  }
+            a_shooter_weapon_flame_thrower_stop_shoot_fx(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_FlameThrower::TickShootFX" => {
+            let this = AShooterWeapon_FlameThrower {  }
+            a_shooter_weapon_flame_thrower_tick_shoot_fx(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponElectronicBinoculars::ClientSetActivateNightVision" => {
+            let this = APrimalWeaponElectronicBinoculars {  }
+            a_primal_weapon_electronic_binoculars_client_set_activate_night_vision(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Climb::SetClimbingAnchorPoint" => {
+            let this = AShooterWeapon_Climb {  }
+            a_shooter_weapon_climb_set_climbing_anchor_point(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetOnJumped_Implementation" => {
+            let this = APrimalCharacter { controller: f.thing(["this.Controller"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), jump_anim: f.thing(["this.JumpAnim"]), mesh_object: f.thing(["this.Mesh.Object"]), death_anim: f.thing(["this.DeathAnim"]), b_is_dead: f.bool(["this.bIsDead"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), role: f.number(["this.Role"]).to_u8(), creation_time: f.f64(["this.CreationTime"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]) }
+            let n1_0 = AController { remote_role: f.number(["this.Controller.RemoteRole"]).to_u8(), role: f.number(["this.Controller.Role"]).to_u8() }
+            let n1_4 = USkeletalMeshComponent { anim_script_instance: f.thing(["this.Mesh.Object.AnimScriptInstance"]), b_recently_rendered: f.bool(["this.Mesh.Object.bRecentlyRendered"]), b_never_tick_on_dedi_server: f.bool(["this.Mesh.Object.bNeverTickOnDediServer"]), global_anim_rate_scale: f.f32(["this.Mesh.Object.GlobalAnimRateScale"]), b_force_tick_pose: f.bool(["this.Mesh.Object.bForceTickPose"]) }
+            let n1_3 = UAnimMontage { b_client_play_when_not_rendered: f.bool(["this.JumpAnim.bClientPlayWhenNotRendered"]), b_force_tick_pose_and_server_update_mesh: f.bool(["this.JumpAnim.bForceTickPoseAndServerUpdateMesh"]), b_anim_pause_on_finish: f.bool(["this.JumpAnim.bAnimPauseOnFinish"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            a_primal_character_net_on_jumped_implementation(mut this, n1_0, n1_4, n1_3, world, mut f.heard)
+            f.put(["this.LastIkUpdateTime"], f.heard.f64(this.last_ik_update_time))
+            f.put(["this.MeshStopForceUpdatingAtTime"], f.heard.f64(this.mesh_stop_force_updating_at_time))
+            f.give("-")
+        }
+        "APrimalCharacter::ClientPlayAnimation_Implementation" => {
+            let this = APrimalCharacter { role: f.number(["this.Role"]).to_u8(), controller: f.thing(["this.Controller"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.Mesh.Object"]), death_anim: f.thing(["this.DeathAnim"]), b_is_dead: f.bool(["this.bIsDead"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), creation_time: f.f64(["this.CreationTime"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.name(["arg2"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            let n1_1 = AController { remote_role: f.number(["this.Controller.RemoteRole"]).to_u8(), role: f.number(["this.Controller.Role"]).to_u8() }
+            let n1_4 = USkeletalMeshComponent { anim_script_instance: f.thing(["this.Mesh.Object.AnimScriptInstance"]), b_recently_rendered: f.bool(["this.Mesh.Object.bRecentlyRendered"]), b_never_tick_on_dedi_server: f.bool(["this.Mesh.Object.bNeverTickOnDediServer"]), global_anim_rate_scale: f.f32(["this.Mesh.Object.GlobalAnimRateScale"]), b_force_tick_pose: f.bool(["this.Mesh.Object.bForceTickPose"]) }
+            let arg1_obj = UAnimMontage { b_client_play_when_not_rendered: f.bool(["arg0*.bClientPlayWhenNotRendered"]), b_force_tick_pose_and_server_update_mesh: f.bool(["arg0*.bForceTickPoseAndServerUpdateMesh"]), b_anim_pause_on_finish: f.bool(["arg0*.bAnimPauseOnFinish"]) }
+            let arg5 = (if f.bool(["arg4"]) { 1u64 } else { 0u64 })
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            a_primal_character_client_play_animation_implementation(this, arg1, arg3, xmm2, arg4, n1_1, n1_4, arg1_obj, arg5, world, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientSyncAnimation_Implementation" => {
+            let this = APrimalCharacter { role: f.number(["this.Role"]).to_u8(), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.Mesh.Object"]), death_anim: f.thing(["this.DeathAnim"]), b_is_dead: f.bool(["this.bIsDead"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), creation_time: f.f64(["this.CreationTime"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]) }
+            let arg1 = f.thing(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let n1_1 = USkeletalMeshComponent { anim_script_instance: f.thing(["this.Mesh.Object.AnimScriptInstance"]), b_recently_rendered: f.bool(["this.Mesh.Object.bRecentlyRendered"]), b_never_tick_on_dedi_server: f.bool(["this.Mesh.Object.bNeverTickOnDediServer"]), global_anim_rate_scale: f.f32(["this.Mesh.Object.GlobalAnimRateScale"]), b_force_tick_pose: f.bool(["this.Mesh.Object.bForceTickPose"]) }
+            let world = UWorld { net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n16_130 = UNetDriver { server_connection: f.thing(["world.NetDriver.ServerConnection"]) }
+            let n18_131 = UNetConnection { player_controller: f.thing(["world.NetDriver.ServerConnection.PlayerController"]) }
+            let n19_132 = APlayerController { player_state: f.thing(["world.NetDriver.ServerConnection.PlayerController.PlayerState"]) }
+            let arg1_obj = UAnimMontage { b_client_play_when_not_rendered: f.bool(["arg0*.bClientPlayWhenNotRendered"]), b_force_tick_pose_and_server_update_mesh: f.bool(["arg0*.bForceTickPoseAndServerUpdateMesh"]), b_anim_pause_on_finish: f.bool(["arg0*.bAnimPauseOnFinish"]) }
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            let arg5 = f.number(["arg4"])
+            let arg6 = f.number(["arg5"])
+            a_primal_character_client_sync_animation_implementation(this, arg1, xmm2, n1_1, world, n16_130, n18_131, n19_132, arg1_obj, arg4, arg5, arg6, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientStopAnimation_Implementation" => {
+            let this = APrimalCharacter { role: f.number(["this.Role"]).to_u8(), controller: f.thing(["this.Controller"]), synced_montage: f.number(["this.SyncedMontage"]), last_montage_sync_time: f.f64(["this.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.SyncedMontageDuration"]), mesh_object: f.thing(["this.Mesh.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let n1_1 = AController { remote_role: f.number(["this.Controller.RemoteRole"]).to_u8(), role: f.number(["this.Controller.Role"]).to_u8() }
+            let n1_5 = USkeletalMeshComponent { anim_script_instance: f.thing(["this.Mesh.Object.AnimScriptInstance"]) }
+            a_primal_character_client_stop_animation_implementation(mut this, arg1, arg2, xmm3, n1_1, n1_5, mut f.heard)
+            f.put(["this.SyncedMontage"], f.heard.thing(this.synced_montage))
+            f.put(["this.LastMontageSyncTime"], f.heard.f64(this.last_montage_sync_time))
+            f.put(["this.SyncedMontageDuration"], f.heard.f32(this.synced_montage_duration))
+            f.give("-")
+        }
+        "APrimalCharacter::ClientEndRagdollUpdate_Implementation" => {
+            let this = APrimalCharacter { replicated_ragdoll_positions_room: f.number(["this.ReplicatedRagdollPositions#max"]).to_i32(), replicated_ragdoll_positions_data: f.number(["this.ReplicatedRagdollPositions#data"]), replicated_ragdoll_rotations_room: f.number(["this.ReplicatedRagdollRotations#max"]).to_i32(), replicated_ragdoll_rotations_data: f.number(["this.ReplicatedRagdollRotations#data"]), b_was_all_bodies_sleeping: f.bool(["this.bWasAllBodiesSleeping"]), b_in_ragdoll: f.bool(["this.bInRagdoll"]), b_is_npc: f.bool(["this.bIsNPC"]), last_checked_submerged_full: f.bool(["this.LastCheckedSubmergedFull"]), b_allow_full_submerged_check: f.bool(["this.bAllowFullSubmergedCheck"]), b_ragdoll_was_in_water_volume: f.bool(["this.bRagdollWasInWaterVolume"]), b_is_buffed: f.bool(["this.bIsBuffed"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_primal_character_client_end_ragdoll_update_implementation(mut this, world, mut f.heard)
+            f.put(["this.bIsReplicatedRagdoll"], if this.b_is_replicated_ragdoll { "T" } else { "F" })
+            f.put(["this.ReplicatedRagdollPositions#data"], f.heard.thing(this.replicated_ragdoll_positions_data))
+            f.put(["this.ReplicatedRagdollPositions#num"], "${this.replicated_ragdoll_positions_count}")
+            f.put(["this.ReplicatedRagdollPositions#max"], "${this.replicated_ragdoll_positions_room}")
+            f.put(["this.ReplicatedRagdollRotations#data"], f.heard.thing(this.replicated_ragdoll_rotations_data))
+            f.put(["this.ReplicatedRagdollRotations#num"], "${this.replicated_ragdoll_rotations_count}")
+            f.put(["this.ReplicatedRagdollRotations#max"], "${this.replicated_ragdoll_rotations_room}")
+            f.give("-")
+        }
+        "APrimalCharacter::DeathHarvestingFadeOut_Implementation" => {
+            let this = APrimalCharacter { role: f.number(["this.Role"]).to_u8(), my_inventory_component: f.thing(["this.MyInventoryComponent"]), corpse_destruction_time: f.f64(["this.CorpseDestructionTime"]), current_transponder: f.thing(["this.CurrentTransponder"]), death_destruction_deposit_inventory_class_class: f.thing(["this.DeathDestructionDepositInventoryClass.Class"]), dragging_constraint_b_angular_breakable: f.bool(["this.DraggingConstraint.bAngularBreakable"]), dragging_constraint_angular_break_threshold: f.f32(["this.DraggingConstraint.AngularBreakThreshold"]), b_force_ik_on_dedicated_server: f.bool(["this.bForceIKOnDedicatedServer"]), b_ignore_all_immobilization_traps: f.bool(["this.bIgnoreAllImmobilizationTraps"]), b_force_trigger_ignored_traps: f.bool(["this.bForceTriggerIgnoredTraps"]), b_is_immobilized: f.bool(["this.bIsImmobilized"]), b_can_ignore_water: f.bool(["this.bCanIgnoreWater"]), replicate_all_bones: f.bool(["this.ReplicateAllBones"]), auto_stop_replication_when_sleeping: f.bool(["this.AutoStopReplicationWhenSleeping"]), b_replicate_instigator: f.bool(["this.bReplicateInstigator"]), b_suppress_destroyed_event: f.bool(["this.bSuppressDestroyedEvent"]), b_use_only_point_for_level_bounds: f.bool(["this.bUseOnlyPointForLevelBounds"]), b_replicate_movement: f.bool(["this.bReplicateMovement"]), b_tear_off: f.bool(["this.bTearOff"]), b_exchanged_roles: f.bool(["this.bExchangedRoles"]), b_stasised: f.bool(["this.bStasised"]), b_pending_unstasis: f.bool(["this.bPendingUnstasis"]), b_pending_net_update: f.bool(["this.bPendingNetUpdate"]), b_net_load_on_client: f.bool(["this.bNetLoadOnClient"]), b_net_use_owner_relevancy: f.bool(["this.bNetUseOwnerRelevancy"]), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_do_not_cook: f.bool(["this.bDoNotCook"]), b_hibernate_change: f.bool(["this.bHibernateChange"]), b_block_input: f.bool(["this.bBlockInput"]), b_auto_stasis: f.bool(["this.bAutoStasis"]), b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]), b_enable_multi_use: f.bool(["this.bEnableMultiUse"]), b_use_bp_get_multi_use_center_text: f.bool(["this.bUseBPGetMultiUseCenterText"]), b_multi_use_center_hud: f.bool(["this.bMultiUseCenterHUD"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), b_use_attachment_replication: f.bool(["this.bUseAttachmentReplication"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_network_spatialization_force_relevancy_check: f.bool(["this.bNetworkSpatializationForceRelevancyCheck"]), b_replicates: f.bool(["this.bReplicates"]), b_running_user_construction_script: f.bool(["this.bRunningUserConstructionScript"]), b_has_finished_spawning: f.bool(["this.bHasFinishedSpawning"]), b_deferred_begin_play: f.bool(["this.bDeferredBeginPlay"]), b_has_replicated_properties: f.bool(["this.bHasReplicatedProperties"]), b_actor_enable_collision: f.bool(["this.bActorEnableCollision"]) }
+            let arg1 = f.number(["arg0"])
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let n1_1 = UPrimalInventoryComponent { b_prevent_drop_inventory_deposit: f.bool(["this.MyInventoryComponent.bPreventDropInventoryDeposit"]), cached_owner: f.thing(["this.MyInventoryComponent.CachedOwner"]), b_override_inventory_deposit_class_dont_force_drop: f.bool(["this.MyInventoryComponent.bOverrideInventoryDepositClassDontForceDrop"]), b_drop_physical_inventory_deposit: f.bool(["this.MyInventoryComponent.bDropPhysicalInventoryDeposit"]) }
+            let n15_23 = APrimalCharacter { b_can_ignore_water: f.bool(["this.MyInventoryComponent.CachedOwner.bCanIgnoreWater"]), b_is_flyer_dino: f.bool(["this.MyInventoryComponent.CachedOwner.bIsFlyerDino"]), targeting_team: f.number(["this.MyInventoryComponent.CachedOwner.TargetingTeam"]).to_i32(), submerged_water_movement_mode: f.number(["this.MyInventoryComponent.CachedOwner.SubmergedWaterMovementMode"]).to_u8(), b_allow_full_submerged_check: f.bool(["this.MyInventoryComponent.CachedOwner.bAllowFullSubmergedCheck"]), b_underwater_walking_enabled: f.bool(["this.MyInventoryComponent.CachedOwner.bUnderwaterWalkingEnabled"]), b_underwater_walking_toggled_on: f.bool(["this.MyInventoryComponent.CachedOwner.bUnderwaterWalkingToggledOn"]), character_movement_object: f.thing(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object"]), b_can_underwater_walk: f.bool(["this.MyInventoryComponent.CachedOwner.bCanUnderwaterWalk"]) }
+            let n18_157 = UCharacterMovementComponent { movement_mode: f.number(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.MovementMode"]).to_u8(), b_prevent_water_surface_hopping: f.bool(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.bPreventWaterSurfaceHopping"]), prevent_water_hopping_last_time_at_surface: f.f64(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.PreventWaterHopping_LastTimeAtSurface"]), updated_component: f.thing(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.UpdatedComponent"]), character_owner: f.thing(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.CharacterOwner"]) }
+            let n14_177 = APhysicsVolume { b_water_volume: f.bool(["world.DefaultPhysicsVolume.bWaterVolume"]), b_prevent_water_submersion: f.bool(["world.DefaultPhysicsVolume.bPreventWaterSubmersion"]), brush_component_object: f.thing(["world.DefaultPhysicsVolume.BrushComponent.Object"]), class: f.thing(["world.DefaultPhysicsVolume.Class"]) }
+            let n22_175 = UPrimitiveComponent { physics_volume: f.thing(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.UpdatedComponent.PhysicsVolume"]) }
+            let n23_176 = APhysicsVolume { b_water_volume: f.bool(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.UpdatedComponent.PhysicsVolume.bWaterVolume"]), b_prevent_water_submersion: f.bool(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.UpdatedComponent.PhysicsVolume.bPreventWaterSubmersion"]), brush_component_object: f.thing(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.UpdatedComponent.PhysicsVolume.BrushComponent.Object"]), class: f.thing(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.UpdatedComponent.PhysicsVolume.Class"]) }
+            let n15_23_a_primal_structure_item_container = APrimalStructureItemContainer { root_component: f.thing(["this.MyInventoryComponent.CachedOwner.RootComponent"]) }
+            let n18_115 = USceneComponent { b_requires_custom_location: f.bool(["this.MyInventoryComponent.CachedOwner.RootComponent.bRequiresCustomLocation"]) }
+            let n22_228 = ACharacter { root_component: f.thing(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.CharacterOwner.RootComponent"]), owned_components_count: f.number(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.CharacterOwner.OwnedComponents#num"]).to_i32(), capsule_component_object: f.thing(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.CharacterOwner.CapsuleComponent.Object"]) }
+            let n27_229 = UCapsuleComponent { capsule_half_height: f.f32(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.CharacterOwner.CapsuleComponent.Object.CapsuleHalfHeight"]) }
+            let n25_263 = UBrushComponent { attach_socket_name: f.name(["world.DefaultPhysicsVolume.BrushComponent.Object.AttachSocketName"]), attach_parent: f.thing(["world.DefaultPhysicsVolume.BrushComponent.Object.AttachParent"]), body_instance_b_welded: f.bool(["world.DefaultPhysicsVolume.BrushComponent.Object.BodyInstance.bWelded"]) }
+            let n24_264 = UBrushComponent { attach_socket_name: f.name(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.UpdatedComponent.PhysicsVolume.BrushComponent.Object.AttachSocketName"]), attach_parent: f.thing(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.UpdatedComponent.PhysicsVolume.BrushComponent.Object.AttachParent"]), body_instance_b_welded: f.bool(["this.MyInventoryComponent.CachedOwner.CharacterMovement.Object.UpdatedComponent.PhysicsVolume.BrushComponent.Object.BodyInstance.bWelded"]) }
+            a_primal_character_death_harvesting_fade_out_implementation(mut this, arg1, world, n1_1, n15_23, n18_157, n14_177, n22_175, n23_176, n15_23_a_primal_structure_item_container, n18_115, n22_228, n27_229, n25_263, n24_264, mut f.heard)
+            f.put(["this.bPreventSaving"], if this.b_prevent_saving { "T" } else { "F" })
+            f.put(["this.InitialLifeSpan"], f.heard.f32(this.initial_life_span))
+            f.put(["this.bIsDead"], if this.b_is_dead { "T" } else { "F" })
+            f.put(["this.CurrentTransponder"], f.heard.thing(this.current_transponder))
+            f.put(["this.CorpseLifespan"], f.heard.f32(this.corpse_lifespan))
+            f.put(["this.CorpseFadeAwayTime"], f.heard.f32(this.corpse_fade_away_time))
+            f.give("-")
+        }
+        "APrimalCharacter::NetAddCharacterMovementImpulse_Implementation" => {
+            let this = APrimalCharacter { left_dynamic_actor_base_time: f.f32(["this.LeftDynamicActorBaseTime"]), character_movement_object: f.thing(["this.CharacterMovement.Object"]) }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = f.number(["arg2"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            let n1_0 = UCharacterMovementComponent { movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8(), updated_component: f.thing(["this.CharacterMovement.Object.UpdatedComponent"]), b_prevent_adding_impulse: f.bool(["this.CharacterMovement.Object.bPreventAddingImpulse"]), b_cheat_flying: f.bool(["this.CharacterMovement.Object.bCheatFlying"]), custom_movement_mode: f.number(["this.CharacterMovement.Object.CustomMovementMode"]).to_u8(), character_owner: f.thing(["this.CharacterMovement.Object.CharacterOwner"]), b_prevent_physics_mode_change: f.bool(["this.CharacterMovement.Object.bPreventPhysicsModeChange"]) }
+            let n13_5 = UPrimitiveComponent { mobility: f.number(["this.CharacterMovement.Object.UpdatedComponent.Mobility"]).to_u8(), body_instance_b_simulate_physics: f.bool(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.bSimulatePhysics"]), body_instance_rigid_actor_sync: f.thing(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.RigidActorSync"]), body_instance_rigid_actor_async: f.thing(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.RigidActorAsync"]), body_instance_b_welded: f.bool(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.bWelded"]), attach_parent: f.thing(["this.CharacterMovement.Object.UpdatedComponent.AttachParent"]), attach_socket_name: f.name(["this.CharacterMovement.Object.UpdatedComponent.AttachSocketName"]) }
+            let arg5 = f.number(["arg4"])
+            a_primal_character_net_add_character_movement_impulse_implementation(mut this, arg2, arg3, xmm3, arg4, n1_0, n13_5, arg5, mut f.heard)
+            f.put(["this.LeftDynamicActorBaseTime"], f.heard.f32(this.left_dynamic_actor_base_time))
+            f.give("-")
+        }
+        "APrimalCharacter::NetSetCharacterMovementVelocity_Implementation" => {
+            let this = APrimalCharacter { character_movement_object: f.thing(["this.CharacterMovement.Object"]) }
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg4 = f.number(["arg3"])
+            let n1_0 = UCharacterMovementComponent { b_cheat_flying: f.bool(["this.CharacterMovement.Object.bCheatFlying"]), movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8(), custom_movement_mode: f.number(["this.CharacterMovement.Object.CustomMovementMode"]).to_u8(), character_owner: f.thing(["this.CharacterMovement.Object.CharacterOwner"]), b_prevent_physics_mode_change: f.bool(["this.CharacterMovement.Object.bPreventPhysicsModeChange"]) }
+            a_primal_character_net_set_character_movement_velocity_implementation(this, arg3, arg4, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetForceUpdateAimedCharacters_Implementation" => {
+            let this = APrimalCharacter {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg5 = f.number(["arg4"])
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            a_primal_character_net_force_update_aimed_characters_implementation(this, arg1, arg2, arg3, arg5, arg4, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetStopAllAnimMontage_Implementation" => {
+            let this = APrimalCharacter { mesh_object: f.thing(["this.Mesh.Object"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = USkeletalMeshComponent { anim_script_instance: f.thing(["this.Mesh.Object.AnimScriptInstance"]) }
+            a_primal_character_net_stop_all_anim_montage_implementation(this, arg1, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::NetSetMovementModeSimulatedInternal_Implementation" => {
+            let this = APrimalCharacter { role: f.number(["this.Role"]).to_u8(), character_movement_object: f.thing(["this.CharacterMovement.Object"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = UCharacterMovementComponent { b_cheat_flying: f.bool(["this.CharacterMovement.Object.bCheatFlying"]), movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8(), custom_movement_mode: f.number(["this.CharacterMovement.Object.CustomMovementMode"]).to_u8(), character_owner: f.thing(["this.CharacterMovement.Object.CharacterOwner"]), b_prevent_physics_mode_change: f.bool(["this.CharacterMovement.Object.bPreventPhysicsModeChange"]) }
+            a_primal_character_net_set_movement_mode_simulated_internal_implementation(this, arg1, n1_1, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

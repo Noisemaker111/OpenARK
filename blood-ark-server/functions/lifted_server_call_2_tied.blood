@@ -1,0 +1,392 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own server: how the general comparer calls the functions of the part "lifted_server_call_2".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_functions
+
+priv fn lifted_server_call_2_tied_1(function: str, mut f: Frame) -> bool {
+    match function {
+        "AShooterCharacter::AttachToLadder_Implementation" => {
+            let this = AShooterCharacter { root_component: f.thing(["this.RootComponent"]), role: f.number(["this.Role"]).to_u8(), attachment_replication_attach_parent: f.number(["this.AttachmentReplication.AttachParent"]), b_replicates: f.bool(["this.bReplicates"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), attachment_replication_location_offset_z: f.f32(["this.AttachmentReplication.LocationOffset.Z"]), attachment_replication_rotation_offset_pitch: f.f32(["this.AttachmentReplication.RotationOffset.Pitch"]), attachment_replication_rotation_offset_yaw: f.f32(["this.AttachmentReplication.RotationOffset.Yaw"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), attachment_replication_relative_scale3_d_x: f.f32(["this.AttachmentReplication.RelativeScale3D.X"]), attachment_replication_relative_scale3_d_y: f.f32(["this.AttachmentReplication.RelativeScale3D.Y"]), attachment_replication_relative_scale3_d_z: f.f32(["this.AttachmentReplication.RelativeScale3D.Z"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), network_spatialization_parent: f.number(["this.NetworkSpatializationParent"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = USceneComponent { attach_parent: f.thing(["this.RootComponent.AttachParent"]), relative_location_x: f.f32(["this.RootComponent.RelativeLocation.X"]), relative_location_y: f.f32(["this.RootComponent.RelativeLocation.Y"]), relative_location_z: f.f32(["this.RootComponent.RelativeLocation.Z"]), relative_rotation_pitch: f.f32(["this.RootComponent.RelativeRotation.Pitch"]), relative_rotation_yaw: f.f32(["this.RootComponent.RelativeRotation.Yaw"]), relative_rotation_roll: f.f32(["this.RootComponent.RelativeRotation.Roll"]), relative_scale3_d_x: f.f32(["this.RootComponent.RelativeScale3D.X"]), relative_scale3_d_y: f.f32(["this.RootComponent.RelativeScale3D.Y"]), relative_scale3_d_z: f.f32(["this.RootComponent.RelativeScale3D.Z"]) }
+            let n14_1 = USceneComponent { cached_owner: f.thing(["this.RootComponent.AttachParent.CachedOwner"]) }
+            let arg1_obj = USceneComponent { cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let n2_8 = AActor { b_replicates: f.bool(["arg0*.CachedOwner.bReplicates"]), b_use_network_spatialization: f.bool(["arg0*.CachedOwner.bUseNetworkSpatialization"]), net_dormancy: f.number(["arg0*.CachedOwner.NetDormancy"]).to_u8(), network_spatialization_parent: f.thing(["arg0*.CachedOwner.NetworkSpatializationParent"]), network_spatialization_children_room: f.number(["arg0*.CachedOwner.NetworkSpatializationChildren#max"]).to_i32(), network_spatialization_children_count: f.number(["arg0*.CachedOwner.NetworkSpatializationChildren#num"]).to_i32(), network_spatialization_children_data: f.thing(["arg0*.CachedOwner.NetworkSpatializationChildren#data"]) }
+            a_shooter_character_attach_to_ladder_implementation(mut this, arg1, n1_0, n14_1, arg1_obj, n2_8, mut f.heard)
+            f.put(["this.AttachmentReplication.AttachParent"], f.heard.thing(this.attachment_replication_attach_parent))
+            f.put(["this.AttachmentReplication.LocationOffset.X"], f.heard.f32(this.attachment_replication_location_offset_x))
+            f.put(["this.AttachmentReplication.LocationOffset.Y"], f.heard.f32(this.attachment_replication_location_offset_y))
+            f.put(["this.AttachmentReplication.LocationOffset.Z"], f.heard.f32(this.attachment_replication_location_offset_z))
+            f.put(["this.AttachmentReplication.RelativeScale3D.X"], f.heard.f32(this.attachment_replication_relative_scale3_d_x))
+            f.put(["this.AttachmentReplication.RelativeScale3D.Y"], f.heard.f32(this.attachment_replication_relative_scale3_d_y))
+            f.put(["this.AttachmentReplication.RelativeScale3D.Z"], f.heard.f32(this.attachment_replication_relative_scale3_d_z))
+            f.put(["this.AttachmentReplication.RotationOffset.Pitch"], f.heard.f32(this.attachment_replication_rotation_offset_pitch))
+            f.put(["this.AttachmentReplication.RotationOffset.Yaw"], f.heard.f32(this.attachment_replication_rotation_offset_yaw))
+            f.put(["this.AttachmentReplication.RotationOffset.Roll"], f.heard.f32(this.attachment_replication_rotation_offset_roll))
+            f.put(["this.AttachmentReplication.AttachSocket"], f.heard.name(this.attachment_replication_attach_socket))
+            f.put(["this.AttachmentReplication.AttachComponent"], f.heard.thing(this.attachment_replication_attach_component))
+            f.put(["this.NetworkSpatializationParent"], f.heard.thing(this.network_spatialization_parent))
+            f.give("-")
+        }
+        "AShooterCharacter::DetachFromLadder_Implementation" => {
+            let this = AShooterCharacter { role: f.number(["this.Role"]).to_u8(), root_component: f.thing(["this.RootComponent"]), attachment_replication_attach_parent: f.number(["this.AttachmentReplication.AttachParent"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), attachment_replication_location_offset_z: f.f32(["this.AttachmentReplication.LocationOffset.Z"]), attachment_replication_relative_scale3_d_x: f.f32(["this.AttachmentReplication.RelativeScale3D.X"]), attachment_replication_relative_scale3_d_y: f.f32(["this.AttachmentReplication.RelativeScale3D.Y"]), attachment_replication_relative_scale3_d_z: f.f32(["this.AttachmentReplication.RelativeScale3D.Z"]), attachment_replication_rotation_offset_pitch: f.f32(["this.AttachmentReplication.RotationOffset.Pitch"]), attachment_replication_rotation_offset_yaw: f.f32(["this.AttachmentReplication.RotationOffset.Yaw"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), b_replicates: f.bool(["this.bReplicates"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), network_spatialization_parent: f.number(["this.NetworkSpatializationParent"]), controller: f.thing(["this.Controller"]) }
+            let n1_1 = USceneComponent { attach_parent: f.thing(["this.RootComponent.AttachParent"]) }
+            let n13_2 = USceneComponent { cached_owner: f.thing(["this.RootComponent.AttachParent.CachedOwner"]) }
+            let n1_71 = AController { root_component: f.thing(["this.Controller.RootComponent"]) }
+            let n25_75 = USceneComponent { b_absolute_rotation: f.bool(["this.Controller.RootComponent.bAbsoluteRotation"]) }
+            a_shooter_character_detach_from_ladder_implementation(mut this, n1_1, n13_2, n1_71, n25_75, mut f.heard)
+            f.put(["this.AttachmentReplication.AttachParent"], f.heard.thing(this.attachment_replication_attach_parent))
+            f.put(["this.AttachmentReplication.LocationOffset.X"], f.heard.f32(this.attachment_replication_location_offset_x))
+            f.put(["this.AttachmentReplication.LocationOffset.Y"], f.heard.f32(this.attachment_replication_location_offset_y))
+            f.put(["this.AttachmentReplication.LocationOffset.Z"], f.heard.f32(this.attachment_replication_location_offset_z))
+            f.put(["this.AttachmentReplication.RelativeScale3D.X"], f.heard.f32(this.attachment_replication_relative_scale3_d_x))
+            f.put(["this.AttachmentReplication.RelativeScale3D.Y"], f.heard.f32(this.attachment_replication_relative_scale3_d_y))
+            f.put(["this.AttachmentReplication.RelativeScale3D.Z"], f.heard.f32(this.attachment_replication_relative_scale3_d_z))
+            f.put(["this.AttachmentReplication.RotationOffset.Pitch"], f.heard.f32(this.attachment_replication_rotation_offset_pitch))
+            f.put(["this.AttachmentReplication.RotationOffset.Yaw"], f.heard.f32(this.attachment_replication_rotation_offset_yaw))
+            f.put(["this.AttachmentReplication.RotationOffset.Roll"], f.heard.f32(this.attachment_replication_rotation_offset_roll))
+            f.put(["this.AttachmentReplication.AttachSocket"], f.heard.name(this.attachment_replication_attach_socket))
+            f.put(["this.AttachmentReplication.AttachComponent"], f.heard.thing(this.attachment_replication_attach_component))
+            f.put(["this.NetworkSpatializationParent"], f.heard.thing(this.network_spatialization_parent))
+            f.give("-")
+        }
+        "AShooterCharacter::ServerToClientsPlayFireBallistaAnimation_Implementation" => {
+            let this = AShooterCharacter { seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), fire_ballista_animation: f.thing(["this.FireBallistaAnimation"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.Mesh.Object"]), death_anim: f.thing(["this.DeathAnim"]), b_is_dead: f.bool(["this.bIsDead"]), last_ik_update_time: f.f64(["this.LastIkUpdateTime"]), b_use_bp_allow_play_montage: f.bool(["this.bUseBPAllowPlayMontage"]), role: f.number(["this.Role"]).to_u8(), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_stasised: f.bool(["this.bStasised"]), mesh_stop_force_updating_at_time: f.f64(["this.MeshStopForceUpdatingAtTime"]), my_inventory_component: f.number(["this.MyInventoryComponent"]), b_use_bp_on_anim_played_notify: f.bool(["this.bUseBPOnAnimPlayedNotify"]) }
+            let e_15_4294967295 = APrimalStructureTurretBallista {}
+            let n1_30 = USkeletalMeshComponent { anim_script_instance: f.thing(["this.Mesh.Object.AnimScriptInstance"]), b_recently_rendered: f.bool(["this.Mesh.Object.bRecentlyRendered"]), global_anim_rate_scale: f.f32(["this.Mesh.Object.GlobalAnimRateScale"]), b_never_tick_on_dedi_server: f.bool(["this.Mesh.Object.bNeverTickOnDediServer"]), b_force_tick_pose: f.bool(["this.Mesh.Object.bForceTickPose"]) }
+            let n1_2 = UAnimMontage { b_client_play_when_not_rendered: f.bool(["this.FireBallistaAnimation.bClientPlayWhenNotRendered"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let arr_135_u64: Vec<u64> = []
+            let arr_145_u32: Vec<u32> = []
+            let arr_145_u64: Vec<u64> = []
+            let arr_2096_u32: Vec<u32> = []
+            let arr_2096_u64: Vec<u64> = []
+            a_shooter_character_server_to_clients_play_fire_ballista_animation_implementation(this, e_15_4294967295, n1_30, n1_2, world, arr_135_u64, arr_145_u32, arr_145_u64, arr_2096_u32, arr_2096_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ClientNetEndClimbingLadder_Implementation" => {
+            let this = AShooterCharacter { role: f.number(["this.Role"]).to_u8(), b_is_climbing: f.bool(["this.bIsClimbing"]), b_is_targeting: f.bool(["this.bIsTargeting"]), b_is_crafting: f.bool(["this.bIsCrafting"]), b_is_riding: f.bool(["this.bIsRiding"]), b_is_indoors: f.bool(["this.bIsIndoors"]), b_is_viewing_inventory: f.bool(["this.bIsViewingInventory"]), b_use_alternate_fall_blendspace: f.bool(["this.bUseAlternateFallBlendspace"]), b_is_female: f.bool(["this.bIsFemale"]), b_play_spawn_anim: f.bool(["this.bPlaySpawnAnim"]), b_play_first_spawn_anim: f.bool(["this.bPlayFirstSpawnAnim"]), b_no_physics: f.bool(["this.bNoPhysics"]), b_possession_dont_unsleep: f.bool(["this.bPossessionDontUnsleep"]), b_last_viewing_inventory: f.bool(["this.bLastViewingInventory"]), b_played_spawn_intro: f.bool(["this.bPlayedSpawnIntro"]), b_was_submerged: f.bool(["this.bWasSubmerged"]), b_check_pushed_through_walls_was_seating_structure: f.bool(["this.bCheckPushedThroughWallsWasSeatingStructure"]), b_gave_initial_items: f.bool(["this.bGaveInitialItems"]), b_received_genesis_season_pass_items: f.bool(["this.bReceivedGenesisSeasonPassItems"]), b_had_grap_hook_attach_actor: f.bool(["this.bHadGrapHookAttachActor"]), b_added_to_active_player_list: f.bool(["this.bAddedToActivePlayerList"]), climbing_ladder_object_index: f.number(["this.ClimbingLadder.ObjectIndex"]).to_i32(), climbing_ladder_object_serial_number: f.number(["this.ClimbingLadder.ObjectSerialNumber"]).to_i32(), b_enable_ik: f.bool(["this.bEnableIK"]), b_force_ik_on_dedicated_server: f.bool(["this.bForceIKOnDedicatedServer"]), b_ik_enabled: f.bool(["this.bIKEnabled"]), b_use_bp_override_camera_target_origin_location: f.bool(["this.bUseBP_OverrideCameraTargetOriginLocation"]), b_use_bp_get_override_camera_interp_speed: f.bool(["this.bUseBPGetOverrideCameraInterpSpeed"]), b_is_carried: f.bool(["this.bIsCarried"]), b_is_carried_as_passenger: f.bool(["this.bIsCarriedAsPassenger"]), b_use_bp_prevent_fall_damage: f.bool(["this.bUseBPPreventFallDamage"]), b_use_bp_notify_is_damage_causer_of_added_buff: f.bool(["this.bUseBPNotifyIsDamageCauserOfAddedBuff"]), controller: f.thing(["this.Controller"]), dragging_constraint_angular_position_target_deprecated_z: f.f32(["this.DraggingConstraint.AngularPositionTarget_DEPRECATED.Z"]), character_movement_object: f.thing(["this.CharacterMovement.Object"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), current_weapon: f.thing(["this.CurrentWeapon"]), default_weapon_class: f.thing(["this.DefaultWeapon.Class"]), b_had_weapon_when_started_climbing_ladder: f.bool(["this.bHadWeaponWhenStartedClimbingLadder"]), root_component: f.thing(["this.RootComponent"]) }
+            let n1_25 = UCharacterMovementComponent { movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8(), character_owner: f.thing(["this.CharacterMovement.Object.CharacterOwner"]), b_prevent_physics_mode_change: f.bool(["this.CharacterMovement.Object.bPreventPhysicsModeChange"]) }
+            let n1_21 = AController { remote_role: f.number(["this.Controller.RemoteRole"]).to_u8(), role: f.number(["this.Controller.Role"]).to_u8() }
+            let n1_137 = AShooterWeapon { class: f.thing(["this.CurrentWeapon.Class"]) }
+            let n1_148 = USceneComponent { attach_parent: f.thing(["this.RootComponent.AttachParent"]) }
+            let n1_21_a_shooter_player_controller = AShooterPlayerController { last_raw_input_dir_x: f.f32(["this.Controller.LastRawInputDir.X"]) }
+            let arr_415_u64: Vec<u64> = []
+            let arr_422_u32: Vec<u32> = []
+            let arr_422_u64: Vec<u64> = []
+            a_shooter_character_client_net_end_climbing_ladder_implementation(mut this, n1_25, n1_21, n1_137, n1_148, n1_21_a_shooter_player_controller, arr_415_u64, arr_422_u32, arr_422_u64, mut f.heard)
+            f.put(["this.bUseBP_OverrideCameraTargetOriginLocation"], if this.b_use_bp_override_camera_target_origin_location { "T" } else { "F" })
+            f.put(["this.bUseBPGetOverrideCameraInterpSpeed"], if this.b_use_bp_get_override_camera_interp_speed { "T" } else { "F" })
+            f.put(["this.bRecentlyUpdateIk"], if this.b_recently_update_ik { "T" } else { "F" })
+            f.put(["this.bIKEnabled"], if this.b_ik_enabled { "T" } else { "F" })
+            f.put(["this.bIsCarried"], if this.b_is_carried { "T" } else { "F" })
+            f.put(["this.bIsCarriedAsPassenger"], if this.b_is_carried_as_passenger { "T" } else { "F" })
+            f.put(["this.bUseBPPreventFallDamage"], if this.b_use_bp_prevent_fall_damage { "T" } else { "F" })
+            f.put(["this.bUseBPNotifyIsDamageCauserOfAddedBuff"], if this.b_use_bp_notify_is_damage_causer_of_added_buff { "T" } else { "F" })
+            f.put(["this.bIsTargeting"], if this.b_is_targeting { "T" } else { "F" })
+            f.put(["this.bIsCrafting"], if this.b_is_crafting { "T" } else { "F" })
+            f.put(["this.bIsRiding"], if this.b_is_riding { "T" } else { "F" })
+            f.put(["this.bIsIndoors"], if this.b_is_indoors { "T" } else { "F" })
+            f.put(["this.bIsClimbing"], if this.b_is_climbing { "T" } else { "F" })
+            f.put(["this.bIsViewingInventory"], if this.b_is_viewing_inventory { "T" } else { "F" })
+            f.put(["this.bUseAlternateFallBlendspace"], if this.b_use_alternate_fall_blendspace { "T" } else { "F" })
+            f.put(["this.bIsFemale"], if this.b_is_female { "T" } else { "F" })
+            f.put(["this.bPlaySpawnAnim"], if this.b_play_spawn_anim { "T" } else { "F" })
+            f.put(["this.bPlayFirstSpawnAnim"], if this.b_play_first_spawn_anim { "T" } else { "F" })
+            f.put(["this.bNoPhysics"], if this.b_no_physics { "T" } else { "F" })
+            f.put(["this.bPossessionDontUnsleep"], if this.b_possession_dont_unsleep { "T" } else { "F" })
+            f.put(["this.bLastViewingInventory"], if this.b_last_viewing_inventory { "T" } else { "F" })
+            f.put(["this.bPlayedSpawnIntro"], if this.b_played_spawn_intro { "T" } else { "F" })
+            f.put(["this.bWasSubmerged"], if this.b_was_submerged { "T" } else { "F" })
+            f.put(["this.bCheckPushedThroughWallsWasSeatingStructure"], if this.b_check_pushed_through_walls_was_seating_structure { "T" } else { "F" })
+            f.put(["this.bGaveInitialItems"], if this.b_gave_initial_items { "T" } else { "F" })
+            f.put(["this.bReceivedGenesisSeasonPassItems"], if this.b_received_genesis_season_pass_items { "T" } else { "F" })
+            f.put(["this.bHadGrapHookAttachActor"], if this.b_had_grap_hook_attach_actor { "T" } else { "F" })
+            f.put(["this.bAddedToActivePlayerList"], if this.b_added_to_active_player_list { "T" } else { "F" })
+            f.put(["this.ClimbingLadder.ObjectIndex"], "${this.climbing_ladder_object_index}")
+            f.put(["this.ClimbingLadder.ObjectSerialNumber"], "${this.climbing_ladder_object_serial_number}")
+            f.give("-")
+        }
+        "AShooterCharacter::ClientInviteToAlliance_Implementation" => {
+            let this = AShooterCharacter { role: f.number(["this.Role"]).to_u8(), player_state: f.thing(["this.PlayerState"]), alliance_invite_requesting_team: f.number(["this.AllianceInviteRequestingTeam"]).to_i32(), alliance_invite_id: f.number(["this.AllianceInviteID"]).to_u32(), alliance_invite_name_data: f.number(["this.AllianceInviteName#data"]), alliance_invite_name_count: f.number(["this.AllianceInviteName#num"]).to_i32(), alliance_invite_name_room: f.number(["this.AllianceInviteName#max"]).to_i32(), alliance_invite_time: f.f64(["this.AllianceInviteTime"]), controller: f.thing(["this.Controller"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let n1_5 = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.PlayerState.MyTribeData.TribeID"]).to_i32(), my_tribe_data_owner_player_data_id: f.number(["this.PlayerState.MyTribeData.OwnerPlayerDataID"]).to_u32(), my_player_data_struct_player_data_id: f.number(["this.PlayerState.MyPlayerDataStruct.PlayerDataID"]) }
+            let arg3_obj = FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = FString {}
+            let n1_13 = AController { remote_role: f.number(["this.Controller.RemoteRole"]).to_u8(), role: f.number(["this.Controller.Role"]).to_u8() }
+            let n1_13_a_shooter_player_controller = AShooterPlayerController { my_hud: f.thing(["this.Controller.MyHUD"]) }
+            a_shooter_character_client_invite_to_alliance_implementation(mut this, arg1, arg2, arg3, n1_5, arg3_obj, world, arg4, arg4_obj, n1_13, n1_13_a_shooter_player_controller, mut f.heard)
+            f.put(["this.AllianceInviteRequestingTeam"], "${this.alliance_invite_requesting_team}")
+            f.put(["this.AllianceInviteID"], "${this.alliance_invite_id}")
+            f.put(["this.AllianceInviteName#data"], f.heard.thing(this.alliance_invite_name_data))
+            f.put(["this.AllianceInviteName#num"], "${this.alliance_invite_name_count}")
+            f.put(["this.AllianceInviteName#max"], "${this.alliance_invite_name_room}")
+            f.put(["this.AllianceInviteTime"], f.heard.f64(this.alliance_invite_time))
+            f.give("-")
+        }
+        "AShooterGameState::Multi_SpawnCosmeticActor_Implementation" => {
+            let this = AShooterGameState {  }
+            a_shooter_game_state_multi_spawn_cosmetic_actor_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Grappled::Multi_SyncGrappleTetherLength_Implementation" => {
+            let this = APrimalBuff_Grappled { object_flags: f.number(["this.ObjectFlags"]).to_u32(), last_grapple_tether_length_sync_time: f.f64(["this.LastGrappleTetherLengthSyncTime"]), current_grapple_tethers_data: f.thing(["this.CurrentGrappleTethers#data"]), my_owner: f.thing(["this.MyOwner"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_1 = FGrappleTether { tether_tag_count: f.number(["this.CurrentGrappleTethers#data.TetherTag#num"]).to_i32(), grapple_owner: f.thing(["this.CurrentGrappleTethers#data.GrappleOwner"]), master_grapple_buff: f.thing(["this.CurrentGrappleTethers#data.MasterGrappleBuff"]), tether_length_current: f.f32(["this.CurrentGrappleTethers#data.TetherLength_Current"]), b_tether_broken: f.bool(["this.CurrentGrappleTethers#data.bTetherBroken"]), b_anyone_can_control: f.bool(["this.CurrentGrappleTethers#data.bAnyoneCanControl"]), tether_tag_data: f.thing(["this.CurrentGrappleTethers#data.TetherTag#data"]), tether_anchor_start_anchored_bone_name_count: f.number(["this.CurrentGrappleTethers#data.TetherAnchor_Start.AnchoredBoneName#num"]).to_i32(), tether_anchor_start_anchored_bone_name_data: f.thing(["this.CurrentGrappleTethers#data.TetherAnchor_Start.AnchoredBoneName#data"]), tether_anchor_end_anchored_bone_name_count: f.number(["this.CurrentGrappleTethers#data.TetherAnchor_End.AnchoredBoneName#num"]).to_i32(), tether_anchor_end_anchored_bone_name_data: f.thing(["this.CurrentGrappleTethers#data.TetherAnchor_End.AnchoredBoneName#data"]), tether_anchor_visual_start_anchored_bone_name_count: f.number(["this.CurrentGrappleTethers#data.TetherAnchor_Visual_Start.AnchoredBoneName#num"]).to_i32(), tether_anchor_visual_start_anchored_bone_name_data: f.thing(["this.CurrentGrappleTethers#data.TetherAnchor_Visual_Start.AnchoredBoneName#data"]), tether_anchor_visual_end_anchored_bone_name_count: f.number(["this.CurrentGrappleTethers#data.TetherAnchor_Visual_End.AnchoredBoneName#num"]).to_i32(), tether_anchor_visual_end_anchored_bone_name_data: f.thing(["this.CurrentGrappleTethers#data.TetherAnchor_Visual_End.AnchoredBoneName#data"]) }
+            let n14_3 = Wchar_t { value: f.number(["this.CurrentGrappleTethers#data.TetherTag#data"]).to_u16() }
+            let n14_5 = APrimalCharacter { object_flags: f.number(["this.CurrentGrappleTethers#data.GrappleOwner.ObjectFlags"]).to_u32() }
+            let n14_7 = APrimalBuff_Grappled { object_flags: f.number(["this.CurrentGrappleTethers#data.MasterGrappleBuff.ObjectFlags"]).to_u32() }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_11 = APrimalCharacter { role: f.number(["this.MyOwner.Role"]).to_u8() }
+            a_primal_buff_grappled_multi_sync_grapple_tether_length_implementation(mut this, xmm1, n1_1, n14_3, n14_5, n14_7, world, n1_11, mut f.heard)
+            f.put(["this.LastGrappleTetherLengthSyncTime"], f.heard.f64(this.last_grapple_tether_length_sync_time))
+            f.give("-")
+        }
+        "APrimalBuff_Grappled::Multi_SyncGrappleTetherLengths_Implementation" => {
+            let this = APrimalBuff_Grappled { object_flags: f.number(["this.ObjectFlags"]).to_u32(), last_grapple_tether_length_sync_time: f.f64(["this.LastGrappleTetherLengthSyncTime"]) }
+            let world = UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            a_primal_buff_grappled_multi_sync_grapple_tether_lengths_implementation(mut this, world, mut f.heard)
+            f.put(["this.LastGrappleTetherLengthSyncTime"], f.heard.f64(this.last_grapple_tether_length_sync_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientTeleportSpectator_Implementation" => {
+            let this = AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), target_orbited_player_id: f.number(["this.TargetOrbitedPlayerId"]), target_orbited_trial_count: f.number(["this.TargetOrbitedTrialCount"]).to_u8(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg2 = f.number(["arg1"])
+            let n1_0 = AShooterSpectatorPawn { root_component: f.thing(["this.SpectatorPawn.RootComponent"]), controller: f.thing(["this.SpectatorPawn.Controller"]) }
+            let n13_4 = USceneComponent { b_requires_custom_location: f.bool(["this.SpectatorPawn.RootComponent.bRequiresCustomLocation"]) }
+            let n13_28 = AController { root_component: f.thing(["this.SpectatorPawn.Controller.RootComponent"]) }
+            let n17_29 = USceneComponent { b_absolute_rotation: f.bool(["this.SpectatorPawn.Controller.RootComponent.bAbsoluteRotation"]) }
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_shooter_player_controller_client_teleport_spectator_implementation(mut this, arg2, n1_0, n13_4, n13_28, n17_29, world, mut f.heard)
+            f.put(["this.TargetOrbitedPlayerId"], "${this.target_orbited_player_id}")
+            f.put(["this.TargetOrbitedTrialCount"], "${this.target_orbited_trial_count}")
+            f.give("-")
+        }
+        "AShooterPlayerController::OnDisableSpectator_Implementation" => {
+            let this = AShooterPlayerController { state_name: f.number(["this.StateName"]), b_cinematic_mode: f.bool(["this.bCinematicMode"]), b_is_using_streaming_volumes: f.bool(["this.bIsUsingStreamingVolumes"]), b_cheat_player: f.bool(["this.bCheatPlayer"]), b_is_admin: f.bool(["this.bIsAdmin"]), temp_last_lost_pawn: f.number(["this.TempLastLostPawn"]), player_camera_manager: f.thing(["this.PlayerCameraManager"]), spawn_location_x: f.f32(["this.SpawnLocation.X"]), spawn_location_y: f.f32(["this.SpawnLocation.Y"]), spawn_location_z: f.f32(["this.SpawnLocation.Z"]), pawn: f.number(["this.Pawn"]), character: f.number(["this.Character"]), inactive_state_input_component: f.thing(["this.InactiveStateInputComponent"]), current_input_stack_count: f.number(["this.CurrentInputStack#num"]).to_i32(), current_input_stack_data: f.thing(["this.CurrentInputStack#data"]), player_state: f.thing(["this.PlayerState"]), role: f.number(["this.Role"]).to_u8(), b_auto_manage_active_camera_target: f.bool(["this.bAutoManageActiveCameraTarget"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_attach_to_pawn: f.bool(["this.bAttachToPawn"]), root_component: f.thing(["this.RootComponent"]), replicated_movement_linear_velocity_y: f.f32(["this.ReplicatedMovement.LinearVelocity.Y"]), replicated_movement_linear_velocity_z: f.f32(["this.ReplicatedMovement.LinearVelocity.Z"]), acknowledged_pawn: f.thing(["this.AcknowledgedPawn"]), class: f.thing(["this.Class"]) }
+            let n1_17 = APlayerCameraManager { camera_cache_pov_location_x: f.f32(["this.PlayerCameraManager.CameraCache.POV.Location.X"]), camera_cache_pov_location_y: f.f32(["this.PlayerCameraManager.CameraCache.POV.Location.Y"]), camera_cache_pov_location_z: f.f32(["this.PlayerCameraManager.CameraCache.POV.Location.Z"]), pc_owner: f.thing(["this.PlayerCameraManager.PCOwner"]), pending_view_target_target: f.thing(["this.PlayerCameraManager.PendingViewTarget.Target"]), view_target_target: f.thing(["this.PlayerCameraManager.ViewTarget.Target"]) }
+            let n17_28 = APlayerController { b_pending_kill_pending: f.bool(["this.PlayerCameraManager.PCOwner.bPendingKillPending"]), object_flags: f.number(["this.PlayerCameraManager.PCOwner.ObjectFlags"]).to_u32(), class: f.thing(["this.PlayerCameraManager.PCOwner.Class"]) }
+            let n1_54 = USceneComponent { attach_parent: f.thing(["this.RootComponent.AttachParent"]) }
+            let n1_14 = APawn { controller: f.thing(["this.Pawn.Controller"]) }
+            let world = UWorld { game_state: f.thing(["world.GameState"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let n18_59 = AGameState { game_mode_class_class: f.thing(["world.GameState.GameModeClass.Class"]) }
+            let n1_62 = UInputComponent { internal_index: f.number(["this.InactiveStateInputComponent.InternalIndex"]).to_i32(), b_registered: f.bool(["this.InactiveStateInputComponent.bRegistered"]), cached_owner: f.thing(["this.InactiveStateInputComponent.CachedOwner"]), b_use_bp_on_component_destroyed: f.bool(["this.InactiveStateInputComponent.bUseBPOnComponentDestroyed"]), class: f.thing(["this.InactiveStateInputComponent.Class"]) }
+            let n45_79 = AActor { root_component: f.thing(["this.InactiveStateInputComponent.CachedOwner.RootComponent"]) }
+            let n1_1840 = UInputComponent {}
+            let n56_113 = AActor {}
+            a_shooter_player_controller_on_disable_spectator_implementation(mut this, n1_17, n17_28, n1_54, n1_14, world, n18_59, n1_62, n45_79, n1_1840, n56_113, mut f.heard)
+            f.put(["this.Character"], f.heard.thing(this.character))
+            f.put(["this.Pawn"], f.heard.thing(this.pawn))
+            f.put(["this.StateName"], f.heard.name(this.state_name))
+            f.put(["this.bCinematicMode"], if this.b_cinematic_mode { "T" } else { "F" })
+            f.put(["this.bIsUsingStreamingVolumes"], if this.b_is_using_streaming_volumes { "T" } else { "F" })
+            f.put(["this.bPlayerIsWaiting"], if this.b_player_is_waiting { "T" } else { "F" })
+            f.put(["this.bCheatPlayer"], if this.b_cheat_player { "T" } else { "F" })
+            f.put(["this.bIsAdmin"], if this.b_is_admin { "T" } else { "F" })
+            f.put(["this.CurrentInputStack#num"], "${this.current_input_stack_count}")
+            f.put(["this.InactiveStateInputComponent"], f.heard.thing(this.inactive_state_input_component))
+            f.put(["this.SpawnLocation.X"], f.heard.f32(this.spawn_location_x))
+            f.put(["this.SpawnLocation.Y"], f.heard.f32(this.spawn_location_y))
+            f.put(["this.SpawnLocation.Z"], f.heard.f32(this.spawn_location_z))
+            f.put(["this.TempLastLostPawn"], f.heard.thing(this.temp_last_lost_pawn))
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientStartReceivingActorItems_Implementation" => {
+            let this = AShooterPlayerController { role: f.number(["this.Role"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            a_shooter_player_controller_client_start_receiving_actor_items_implementation(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientFinishedReceivingActorItems_Implementation" => {
+            let this = AShooterPlayerController { role: f.number(["this.Role"]).to_u8(), pending_response_equipped_items_queue_hash_size: f.number(["this.PendingResponseEquippedItemsQueue.HashSize"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg1_obj = UPrimalInventoryComponent { cached_owner: f.thing(["arg0*.CachedOwner"]), internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            a_shooter_player_controller_client_finished_receiving_actor_items_implementation(this, arg1, arg2, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientRemoveActorItem_Implementation" => {
+            let this = AShooterPlayerController { role: f.number(["this.Role"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_client_remove_actor_item_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSwapActorItems_Implementation" => {
+            let this = AShooterPlayerController { role: f.number(["this.Role"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_client_swap_actor_items_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveTamingInfoList_Implementation" => {
+            let this = AShooterPlayerController { b_sync_taming_without_ui: f.bool(["this.bSyncTamingWithoutUI"]), active_waypoints_pairs_elements_data_count: f.number(["this.ActiveWaypoints.Pairs.Elements.Data#num"]).to_i32(), active_waypoints_pairs_elements_num_free_indices: f.number(["this.ActiveWaypoints.Pairs.Elements.NumFreeIndices"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let ui_scene = UUI_Hub {}
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_shooter_player_controller_client_receive_taming_info_list_implementation(mut this, engine, ui_scene, world, mut f.heard)
+            f.put(["this.bSyncTamingWithoutUI"], if this.b_sync_taming_without_ui { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientDataSetRPC_Implementation" => {
+            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_client_data_set_rpc_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUpdateItemQuantity_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_client_update_item_quantity_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUpdateItemCustomData_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = FCustomItemData { custom_data_doubles_doubles_data: f.thing(["arg2.CustomDataDoubles.Doubles#data"]), custom_data_bytes_byte_arrays_data: f.thing(["arg2.CustomDataBytes.ByteArrays#data"]), custom_data_names_data: f.thing(["arg2.CustomDataNames#data"]), custom_data_classes_data: f.thing(["arg2.CustomDataClasses#data"]), custom_data_objects_data: f.thing(["arg2.CustomDataObjects#data"]), custom_data_floats_data: f.thing(["arg2.CustomDataFloats#data"]) }
+            a_shooter_player_controller_client_update_item_custom_data_implementation(this, arg1, arg3, arg3_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUsedActorItem_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_client_used_actor_item_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyTribeXP_Implementation" => {
+            let this = AShooterPlayerController { player_state: f.thing(["this.PlayerState"]), my_hud: f.thing(["this.MyHUD"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_0 = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.PlayerState.MyTribeData.TribeID"]).to_i32(), my_tribe_data_tribe_name_count: f.number(["this.PlayerState.MyTribeData.TribeName#num"]).to_i32(), my_tribe_data_tribe_name_data: f.thing(["this.PlayerState.MyTribeData.TribeName#data"]) }
+            a_shooter_player_controller_client_notify_tribe_xp_implementation(this, xmm1, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientHUDNotificationTypeParams_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.number(["arg0"])
+            let arg4 = f.thing(["arg3"])
+            let n2_0 = UClass {}
+            a_shooter_player_controller_client_hud_notification_type_params_implementation(this, arg1, arg4, n2_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientShowSpawnUI_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let n1_0 = AShooterHUD { internal_index: f.number(["this.MyHUD.InternalIndex"]).to_i32() }
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_shooter_player_controller_client_show_spawn_ui_implementation(this, n1_0, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientShowCharacterCreationUI_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]), b_draw_black_background: f.bool(["this.bDrawBlackBackground"]), b_next_show_character_creation_ui_download: f.bool(["this.bNextShowCharacterCreationUIDownload"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_0 = AShooterHUD { internal_index: f.number(["this.MyHUD.InternalIndex"]).to_i32() }
+            let world = UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_shooter_player_controller_client_show_character_creation_ui_implementation(mut this, arg1, n1_0, world, mut f.heard)
+            f.put(["this.bNextShowCharacterCreationUIDownload"], if this.b_next_show_character_creation_ui_download { "T" } else { "F" })
+            f.put(["this.bDrawBlackBackground"], if this.b_draw_black_background { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientOnAddedItemsToAllClustersInventory_Implementation" => {
+            let this = AShooterPlayerController {  }
+            a_shooter_player_controller_client_on_added_items_to_all_clusters_inventory_implementation(this, f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientServerSOTFNotification_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]), last_net_update_time: f.f64(["this.LastNetUpdateTime"]), net_priority: f.f32(["this.NetPriority"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = FLinearColor { b: f.f32(["arg2.B"]), g: f.f32(["arg2.G"]), r: f.f32(["arg2.R"]), a: f.f32(["arg2.A"]) }
+            let world = UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]) }
+            let heap0 = FPrimalPlayerCharacterConfigStructReplicated {}
+            let heap5 = TArray_wchar_t_TSizedDefaultAllocator_32 {}
+            let heap8 = FPrimalPlayerCharacterConfigStructReplicated {}
+            let e_19_4294967295 = ASOTFNotification {}
+            let arr_966_u64: Vec<u64> = []
+            let arr_976_u32: Vec<u32> = []
+            let arr_976_u64: Vec<u64> = []
+            a_shooter_player_controller_client_server_sotf_notification_implementation(this, arg1, arg2, arg3, arg3_obj, world, heap0, heap5, heap8, e_19_4294967295, arr_966_u64, arr_976_u32, arr_976_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveOriginalHairColor_Implementation" => {
+            let this = AShooterPlayerController {  }
+            let engine = UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            a_shooter_player_controller_client_receive_original_hair_color_implementation(this, engine, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyRemotePlayerDeath_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32() }
+            a_shooter_player_controller_client_notify_remote_player_death_implementation(this, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyPlayerKill_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let xmm1 = f.number(["xmm1"])
+            let e_16_4294967295 = AShooterCharacter {}
+            let arg2_obj = APrimalDinoCharacter { b_is_vehicle: f.bool(["arg1*.bIsVehicle"]), wild_random_scale: f.f32(["arg1*.WildRandomScale"]), my_character_status_component: f.thing(["arg1*.MyCharacterStatusComponent"]), b_is_baby: f.bool(["arg1*.bIsBaby"]), baby_age: f.f32(["arg1*.BabyAge"]), tamed_name_count: f.number(["arg1*.TamedName#num"]).to_i32(), tamed_name_data: f.thing(["arg1*.TamedName#data"]), descriptive_name_count: f.number(["arg1*.DescriptiveName#num"]).to_i32(), descriptive_name_data: f.thing(["arg1*.DescriptiveName#data"]), b_use_bp_override_dino_name: f.bool(["arg1*.bUseBP_OverrideDinoName"]) }
+            let n3_48 = UPrimalCharacterStatusComponent { extra_character_level: f.number(["arg1*.MyCharacterStatusComponent.ExtraCharacterLevel"]).to_u16(), base_character_level: f.number(["arg1*.MyCharacterStatusComponent.BaseCharacterLevel"]).to_i32() }
+            let arr_202_u64: Vec<u64> = []
+            let arr_212_u32: Vec<u32> = []
+            let arr_212_u64: Vec<u64> = []
+            let arr_95442_u16: Vec<u16> = []
+            let arr_95181_u16: Vec<u16> = []
+            let arr_95275_u16: Vec<u16> = []
+            let arr_96135_u16: Vec<u16> = []
+            a_shooter_player_controller_client_notify_player_kill_implementation(this, arg1, arg2, xmm1, e_16_4294967295, arg2_obj, n3_48, arr_202_u64, arr_212_u32, arr_212_u64, arr_95442_u16, arr_95181_u16, arr_95275_u16, arr_96135_u16, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyDinoKill_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]), primal_local_profile: f.thing(["this.PrimalLocalProfile"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let xmm1 = f.number(["xmm1"])
+            let arg2_obj = APrimalDinoCharacter { b_can_be_tamed: f.bool(["arg1*.bCanBeTamed"]), b_is_vehicle: f.bool(["arg1*.bIsVehicle"]), wild_random_scale: f.f32(["arg1*.WildRandomScale"]), my_character_status_component: f.thing(["arg1*.MyCharacterStatusComponent"]), b_is_baby: f.bool(["arg1*.bIsBaby"]), baby_age: f.f32(["arg1*.BabyAge"]), tamed_name_count: f.number(["arg1*.TamedName#num"]).to_i32(), tamed_name_data: f.thing(["arg1*.TamedName#data"]), descriptive_name_count: f.number(["arg1*.DescriptiveName#num"]).to_i32(), descriptive_name_data: f.thing(["arg1*.DescriptiveName#data"]), b_use_bp_override_dino_name: f.bool(["arg1*.bUseBP_OverrideDinoName"]) }
+            let n3_38 = UPrimalCharacterStatusComponent { extra_character_level: f.number(["arg1*.MyCharacterStatusComponent.ExtraCharacterLevel"]).to_u16(), base_character_level: f.number(["arg1*.MyCharacterStatusComponent.BaseCharacterLevel"]).to_i32() }
+            let arr_48789_u16: Vec<u16> = []
+            let arr_48528_u16: Vec<u16> = []
+            let arr_48622_u16: Vec<u16> = []
+            let arr_49463_u16: Vec<u16> = []
+            a_shooter_player_controller_client_notify_dino_kill_implementation(this, arg1, arg2, xmm1, arg2_obj, n3_38, arr_48789_u16, arr_48528_u16, arr_48622_u16, arr_49463_u16, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyDinoDeath_Implementation" => {
+            let this = AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg2_obj = FString { count: f.number(["arg1*#num"]).to_i32() }
+            a_shooter_player_controller_client_notify_dino_death_implementation(this, arg3, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyTamedDino_Implementation" => {
+            let this = AShooterPlayerController { primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.number(["arg0"])
+            let n21_40 = UPrimalGameData {}
+            let n21_48 = UPrimalGameData {}
+            a_shooter_player_controller_client_notify_tamed_dino_implementation(this, arg1, n21_40, n21_48, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifySummonedDino_Implementation" => {
+            let this = AShooterPlayerController { primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.number(["arg0"])
+            let n15_40 = UPrimalGameData {}
+            let n15_48 = UPrimalGameData {}
+            let cdo_u_object = UObject {}
+            let n18_7 = UObjectBaseUtility {}
+            let n25_8 = UObject {}
+            let n25_12 = UClass {}
+            let cdo_u_object_u_object_base_utility = UObjectBaseUtility {}
+            let n18_20 = UClass {}
+            let engine = UEngine { game_singleton: f.thing(["engine.GameSingleton"]) }
+            let arr_357 = FSetElementId {}
+            let arr_358 = FSetElementId {}
+            a_shooter_player_controller_client_notify_summoned_dino_implementation(this, arg1, n15_40, n15_48, cdo_u_object, n18_7, n25_8, n25_12, cdo_u_object_u_object_base_utility, n18_20, engine, arr_357, arr_358, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

@@ -875,3 +875,17 @@ pub fn Places.all_bases(mut pl: Places, cls: str) -> Vec<(u32, str)> {
     pl.layouts.collect_bases(cls, 0u32, 0u32, mut out)
     out
 }
+
+/// Returns the primary base class (at byte offset 0) of `cls`, or `""` if none.
+pub fn Places.primary_parent(mut pl: Places, cls: str) -> str {
+    let lay = pl.layouts.layout_of(cls) catch { _ => return "" }
+    let i = 0u64
+    while i < lay.bases.len() {
+        let b = lay.bases[i].clone()
+        if b.off == 0u32 && !b.name.is_empty() {
+            return b.name
+        }
+        i += 1u64
+    }
+    ""
+}
