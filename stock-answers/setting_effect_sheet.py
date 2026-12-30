@@ -146,7 +146,7 @@ def controls(fn, bound, kind, field, layouts, program, configured=False, length=
                 _, numbers, _ = program.explore(rva, size)
                 cache[fn.name] = sorted(n for n in numbers if -(1 << 31) <= n < 1 << 31)
             choices = cache[fn.name]
-            if configured or len(choices) <= 8:
+            if len(choices) <= 8:
                 yield name, choices
 
 
@@ -204,14 +204,21 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
         raise image.Unanswered("member not assigned by the cooked class")
     value = choices[target][-1]
 
-    def attempt(context, backed=False, scalar=None):
+    default_cache = {}
+
+    def attempt(context, backed=False, scalar=None, skip_unread_changed=False):
+        ck = (backed, scalar)
         rows = list(ask_one(ask, objects, fn, kind, props, key, selected=target,
-                            state=context, include_unread=True, backed=backed, scalar=scalar, identity=identity, alternate=alternate))
+                            state=context, include_unread=True, backed=backed, scalar=scalar,
+                            identity=identity, alternate=alternate,
+                            cached_default=default_cache.get(ck),
+                            skip_unread_changed=skip_unread_changed))
         if len(rows) != 1 or rows[0][0] != target:
             raise image.Unanswered("expected one receiver member")
         _, samples, why = rows[0]
         if not samples:
             raise image.Unanswered(why)
+        default_cache.setdefault(ck, samples[0])
         return samples, why != "unread"
 
     roots = bound_roots(bound)
@@ -241,12 +248,14 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
             for name, choices in controls(fn, bound, kind, field, ask.a.layouts, ask.p, configured, length, extra_names=seen):
                 if name not in seen:
                     continue
+                if emitted and configured and bound.get(name) not in ("bool", "u8"):
+                    continue
                 for n in choices:
                     word = control_token(bound[name], n) if configured else str(n)
                     if seen[name] == word.removeprefix("i") or not configured and seen[name] == ("T" if n else "F"):
                         continue
                     try:
-                        other, observed = attempt(((name, n),), backed, scalar)
+                        other, observed = attempt(((name, n),), backed, scalar, skip_unread_changed=True)
                     except FAULTS:
                         continue
                     if observed and other[1][1] != other[2][1]:
@@ -254,7 +263,7 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
                             yield emit(samples)
                         yield emit(other, [name + "=" + word] if configured else None)
                         return True
-                    if not configured and observed:
+                    if not emitted and not configured and observed:
                         other_seen = {p[1:].partition("=")[0]: p.partition("=")[2] for p in other[1][0].split("|") if p.startswith(".")}
                         opened.append((name, n, other_seen))
         # A runtime guard (e.g. bIsBaby=T) can make the subject observed while a
@@ -270,7 +279,7 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
                         if seen1[name2] == str(n2) or seen1[name2] == ("T" if n2 else "F"):
                             continue
                         try:
-                            other, observed = attempt(((name1, n1), (name2, n2)), backed, scalar)
+                            other, observed = attempt(((name1, n1), (name2, n2)), backed, scalar, skip_unread_changed=True)
                         except FAULTS:
                             continue
                         if observed and other[1][1] != other[2][1]:
@@ -327,7 +336,7 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
             read = True
             if changed:
                 return
-        if (yield from branch(other, emitted, backed, scalar)):
+        if not read and (yield from branch(other, emitted, backed, scalar)):
             return
     if not read:
         if first_fault is not None:

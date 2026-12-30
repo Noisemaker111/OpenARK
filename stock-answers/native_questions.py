@@ -1012,7 +1012,8 @@ class Ask:
                 continue
             if not self.obj or not self.obj <= at < self.obj + a.layouts.size(self.kind):
                 if self.level:
-                    region = next(((p, label, t) for p, n, label, t in self.level.regions if p <= at and at+size <= p+n), None)
+                    all_regions = self.level.regions + getattr(a, "cdo_regions", [])
+                    region = next(((p, label, t) for p, n, label, t in all_regions if p <= at and at+size <= p+n), None)
                     if region:
                         p, label, kind = region
                         fields = list(self.fields(kind, at-p, size))

@@ -207,6 +207,9 @@ class Level:
             self.objects[self.controller] = "controller", "APrimalDinoAIController"
             self.overlay_hud = construct(a, "UUI_HudOverlay")
             self.objects[self.overlay_hud] = "overlay_hud", "UUI_HudOverlay"
+            item_cdo = construct(a, "UPrimalItem")
+            a.set(class_of(a, "UPrimalItem"), "UClass", "ClassDefaultObject", item_cdo)
+            self.objects[item_cdo] = "cdo_UPrimalItem", "UPrimalItem"
         self.regions = [(p, a.layouts.size(t), label, t) for p, (label, t) in self.objects.items()]
         self.by_type = {kind: p for p, (_, kind) in self.objects.items()}
 

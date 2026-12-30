@@ -184,7 +184,7 @@ def setting_asker(a, content):
 
 
 def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), include_unread=False, alternate=None, selected=None,
-            backed=False, scalar=None, identity=None):
+            backed=False, scalar=None, identity=None, cached_default=None, skip_unread_changed=False):
     """Keep arguments fixed. Each trial changes only one leaf, even for flags sharing a byte."""
     a = ask.a
     paths = targets(fn, kind, setting, props, a.layouts, a, identity)
@@ -208,7 +208,7 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
             if len(arguments) != len(args):
                 raise ValueError("wrong argument count")
             args = list(arguments)
-        default = ask.run(args)[:2]
+        default = cached_default if cached_default is not None else ask.run(args)[:2]
         inputs = {path.lstrip(".").partition(".")[0].partition("#")[0] for path, _ in fn.reads}
         for (name, index), prop in props.items():
             if name in inputs:
@@ -258,6 +258,9 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
             read = any(p*8 < start + leaf.width and start < (p+n)*8 for p, n in reads)
             if not read and not include_unread:
                 yield path, None, "cooked branch did not read the setting"
+                continue
+            if not read and skip_unread_changed:
+                yield path, (default, original, original), "unread"
                 continue
             obj = ask.obj + offset
             array = path.endswith("#num")

@@ -48,12 +48,29 @@ class LinkedClasses(Functions):
         a = self.image
         if path.startswith("/Game/"):
             self.content.all_here(path)
-            parent = self.native(self.content.native(path))
+            native_cls = self.native(self.content.native(path))
+            parent = native_cls
             for package in reversed(self.content.chain(path)):
                 cls = engine_calls.class_of(a, package, parent)
                 self.links[cls + a.layouts.field("UClass", "SuperStruct")[0]] = a.classes[parent]
                 parent = package
-            return a.classes[path]
+            cls = a.classes[path]
+            cdo_off = a.layouts.field("UClass", "ClassDefaultObject")[0]
+            if not all(a.filled[cls + cdo_off - ark_image.HEAP : cls + cdo_off + 8 - ark_image.HEAP]):
+                cdo_mark = a.mark()
+                try:
+                    cdo = engine_calls.construct(a, native_cls)
+                    a.set(cdo, "UObject", "Class", cls)
+                    a.keep(cdo_mark[0])
+                    a.set(cls, "UClass", "ClassDefaultObject", cdo)
+                    self.links[cls + cdo_off] = cdo
+                    short = path.rsplit("/", 1)[-1]
+                    if not hasattr(a, "cdo_regions"):
+                        a.cdo_regions = []
+                    a.cdo_regions.append((cdo, a.layouts.size(native_cls), f"cdo_{short}", native_cls))
+                except Exception:
+                    a.release(cdo_mark)
+            return cls
         if match := re.search(r"/Script/\w+\.(\w+)", path):
             return engine_calls.class_of(a, self.native(match[1]))
         raise Unanswered("not a class package " + path)
