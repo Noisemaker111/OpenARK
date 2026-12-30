@@ -125,6 +125,7 @@ pub struct HudUiState {
     pub respawn: RespawnScreenState = RespawnScreenState.closed()
     pub corpse: CorpseBeaconState = CorpseBeaconState.none()
     pub craft_queue: CraftQueueState = CraftQueueState.empty()
+    pub dmg_popups: FloatingDamageQueue = FloatingDamageQueue.empty()
 }
 
 /// Constructs a default Level-1 empty-hotbar `HudUiState` from `SurvivorStats`.
@@ -636,6 +637,9 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState, bars: [HudB
     }
     if st.target.active && doc.root_id is .Some(rid) {
         hud_append_target_overlay(mut doc, rid, st.target)
+    }
+    if !st.dmg_popups.items.is_empty() && doc.root_id is .Some(rid) {
+        hud_append_floating_damage(mut doc, rid, st.dmg_popups)
     }
     if st.map_state.open && doc.root_id is .Some(rid) {
         hud_append_map_overlay(mut doc, rid, st.map_state)
