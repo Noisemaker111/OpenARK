@@ -258,6 +258,41 @@ pub fn Camera.view_proj_matrix(cam: Camera) -> math.Mat4 {
     cam.proj_matrix().mul(cam.view_matrix())
 }
 
+/// Projects a world-space point into viewport pixel coordinates using the lifted
+/// `ShooterGame.exe` `FSceneView::WorldToPixel` function (`blood_ark_functions`).
+/// Returns `.None` when the point is behind the camera (`clip.w <= 0`).
+/// @derived ShooterGame.exe FSceneView::WorldToPixel
+@budget(max_heap_allocs: 0)
+pub fn Camera.world_to_pixel(cam: Camera, world_pos: math.Vec3, width: u32, height: u32) -> Option<(f32, f32)> {
+    let vp = cam.view_proj_matrix()
+    let sv = blood_ark_functions.FSceneView {
+        view_rect_min_x: 0i32,
+        view_rect_min_y: 0i32,
+        view_rect_max_x: width.to_i32(),
+        view_rect_max_y: height.to_i32(),
+        view_projection_matrix_m_0: vp.x_axis.x,
+        view_projection_matrix_m_1: vp.x_axis.y,
+        view_projection_matrix_m_3: vp.x_axis.w,
+        view_projection_matrix_m_4: vp.y_axis.x,
+        view_projection_matrix_m_5: vp.y_axis.y,
+        view_projection_matrix_m_7: vp.y_axis.w,
+        view_projection_matrix_m_8: vp.z_axis.x,
+        view_projection_matrix_m_9: vp.z_axis.y,
+        view_projection_matrix_m_11: vp.z_axis.w,
+        view_projection_matrix_m_12: vp.w_axis.x,
+        view_projection_matrix_m_13: vp.w_axis.y,
+        view_projection_matrix_m_15: vp.w_axis.w,
+    }
+    let out = blood_ark_functions.FVector2D { x: 0.0f32, y: 0.0f32 }
+    let prog = blood_ark_functions.ArkProgram { g_projection_sign_y: 1.0f32 }
+    let wp = blood_ark_functions.FVector { x: world_pos.x, y: world_pos.y, z: world_pos.z }
+    if sv.world_to_pixel(wp, mut out, prog) {
+        .Some((out.x, out.y))
+    } else {
+        .None
+    }
+}
+
 /// One inward-facing frustum half-space plane (`nx*x + ny*y + nz*z + d >= 0` is inside).
 @derive(Copy, Eq, Show)
 pub struct FrustumPlane {

@@ -77,6 +77,20 @@ pub struct CookedDayCycleSample {
     pub has_truesky_clouds: bool
 }
 
+/// Evaluates whether a world time is daytime using the lifted `ShooterGame.exe`
+/// `ADayCycleManager::IsDaytime` function (`blood_ark_functions`).
+/// @derived ShooterGame.exe ADayCycleManager::IsDaytime
+@budget(max_heap_allocs: 0)
+pub fn day_cycle_is_daytime(current_time: f32, day_start: f32, day_end: f32, length_mult: f32) -> bool {
+    let dcm = blood_ark_functions.ADayCycleManager {
+        current_time,
+        day_time_start: day_start,
+        day_time_end: day_end,
+        day_time_length_multiplier: length_mult,
+    }
+    dcm.is_daytime()
+}
+
 /// @derived ShooterGame.pdb FInterpCurve<float>::Eval
 @budget(max_heap_allocs: 0)
 pub fn eval_curve_f32(keys: [CurveKeyF32], t: f32) -> Option<f32> {

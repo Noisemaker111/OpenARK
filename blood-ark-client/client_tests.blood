@@ -211,3 +211,31 @@ test "Day-night SkyParams radiance drops cleanly from noon to midnight and drive
     assert drive_engram("Wooden Door") is .Some(wd) && wd.kind == 33u16
     assert drive_item_label("/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Wood.PrimalItemResource_Wood_C") == "PrimalItemResource_Wood_C"
 }
+
+test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADayCycleManager::IsDaytime" {
+    let cam = Camera.look_at(
+        math.Vec3.new(0.0f32, 2.0f32, 10.0f32),
+        math.Vec3.new(0.0f32, 2.0f32, 0.0f32),
+        1920u32,
+        1080u32,
+        0.82f32,
+        1000.0f32,
+    )
+    let .Some((cx, cy)) = project_target_screen_pos(cam, math.Vec3.new(0.0f32, 2.0f32, 0.0f32), 1920u32, 1080u32) else {
+        assert(false)
+        return
+    }
+    assert(std.f32.abs(cx - 960.0f32) < 0.5f32 && std.f32.abs(cy - 540.0f32) < 0.5f32)
+    let .Some((_, uy)) = project_target_screen_pos(cam, math.Vec3.new(0.0f32, 5.0f32, 0.0f32), 1920u32, 1080u32) else {
+        assert(false)
+        return
+    }
+    assert(uy < cy)
+    assert(project_target_screen_pos(cam, math.Vec3.new(0.0f32, 2.0f32, 20.0f32), 1920u32, 1080u32).is_none())
+
+    assert(day_cycle_is_daytime(12.0f32, 6.0f32, 18.0f32, 1.0f32))
+    assert(!day_cycle_is_daytime(6.0f32, 6.0f32, 18.0f32, 1.0f32))
+    assert(!day_cycle_is_daytime(18.0f32, 6.0f32, 18.0f32, 1.0f32))
+    assert(!day_cycle_is_daytime(2.0f32, 6.0f32, 18.0f32, 1.0f32))
+    assert(day_cycle_is_daytime(4.0f32, 6.0f32, 18.0f32, 2.0f32))
+}

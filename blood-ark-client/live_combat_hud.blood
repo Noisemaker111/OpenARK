@@ -110,6 +110,14 @@ pub fn find_aimed_live_structure(
     best
 }
 
+/// Projects a live HUD target's world-space position into viewport pixel coordinates
+/// using the lifted `ShooterGame.exe` `FSceneView::WorldToPixel` function.
+/// @derived ShooterGame.exe FSceneView::WorldToPixel, AShooterHUD::DrawActorFloatingHUD
+@budget(max_heap_allocs: 0)
+pub fn project_target_screen_pos(cam: Camera, target_world: math.Vec3, width: u32, height: u32) -> Option<(f32, f32)> {
+    cam.world_to_pixel(target_world, width, height)
+}
+
 /// Updates `umg_hud.hud_state.target` from the live replicated actor & structure maps and marks HUD dirty on change.
 /// @derived AShooterHUD::DrawActorFloatingHUD (ShooterGame.pdb)
 pub fn sync_hud_combat_target(
