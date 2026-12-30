@@ -361,5 +361,9 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(!camera_view_info_equals(1.0f32, 2.0f32, 3.0f32, 90.0f32, 1.0f32, 2.0f32, 3.0f32, 75.0f32))
     let (sloc, srot) = camera_shake_magnitudes(3.0f32, 4.0f32, 0.0f32, 0.0f32, 6.0f32, 8.0f32)
     assert(std.f32.abs(sloc - 5.0f32) < 1.0e-4f32 && std.f32.abs(srot - 10.0f32) < 1.0e-4f32)
+    let (hn, hp, hw, ilf, inm, itn) = material_shader_pin_flags(true, true, false, 2u8, false)
+    assert(hn && hp && !hw && ilf && inm && itn)
+    let (fd, fr, fst, fnd, fssr, fts, fraa, flpv, fsm) = material_render_feature_flags(true, false, true, false, true, true, false, true, true)
+    assert(fd && !fr && fst && !fnd && fssr && fts && !fraa && flpv && fsm)
     assert(umg_rhi_window_draw_cycle())
 }

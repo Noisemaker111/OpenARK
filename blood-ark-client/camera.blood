@@ -1969,6 +1969,59 @@ pub fn camera_shake_magnitudes(lx: f32, ly: f32, lz: f32, rp: f32, ry: f32, rr: 
     (cs.get_loc_oscillation_magnitude(), cs.get_rot_oscillation_magnitude())
 }
 
+/// Evaluates material pin-connection and domain flags via lifted `ShooterGame.exe` `FMaterialResource`.
+/// @derived ShooterGame.exe FMaterialResource::HasNormalConnected
+@budget(max_heap_allocs: 0)
+pub fn material_shader_pin_flags(has_normal: bool, has_pdo: bool, has_wpo: bool, domain: u8, metallic: bool) -> (bool, bool, bool, bool, bool, bool) {
+    let mr = blood_ark_functions.FMaterialResource {}
+    let mat = blood_ark_functions.UMaterial {
+        normal_expression: if has_normal { 1u64 } else { 0u64 },
+        pixel_depth_offset_expression: if has_pdo { 1u64 } else { 0u64 },
+        world_position_offset_expression: if has_wpo { 1u64 } else { 0u64 },
+        material_domain: domain,
+        metallic_expression: if metallic { 1u64 } else { 0u64 },
+        specular_expression: if metallic { 1u64 } else { 0u64 },
+        b_tangent_space_normal: true,
+    }
+    (
+        mr.has_normal_connected(mat),
+        mr.has_pixel_depth_offset_connected(mat),
+        mr.has_vertex_position_offset_connected(mat),
+        mr.is_light_function(mat),
+        mr.is_nonmetal(mat),
+        mr.is_tangent_space_normal(mat),
+    )
+}
+
+/// Evaluates material render feature flags (distortion, roughness, translucency, depth test, SSR, TrueSky scatter, responsive AA, LPV emissive, sky mult) via lifted `ShooterGame.exe` `FMaterialResource`.
+/// @derived ShooterGame.exe FMaterialResource::ShouldDoSSR
+@budget(max_heap_allocs: 0)
+pub fn material_render_feature_flags(distort: bool, rough: bool, sep_trans: bool, no_depth: bool, ssr: bool, truesky: bool, resp_aa: bool, lpv: bool, sky_mult: bool) -> (bool, bool, bool, bool, bool, bool, bool, bool, bool) {
+    let mr = blood_ark_functions.FMaterialResource {}
+    let mat = blood_ark_functions.UMaterial {
+        b_uses_distortion: distort,
+        b_fully_rough: rough,
+        b_enable_separate_translucency: sep_trans,
+        b_disable_depth_test: no_depth,
+        b_screen_space_reflections: ssr,
+        b_used_with_true_sky_scatter: truesky,
+        b_enable_responsive_aa: resp_aa,
+        b_use_emissive_for_dynamic_area_lighting: lpv,
+        b_allow_additional_sky_light_multiplier: sky_mult,
+    }
+    (
+        mr.is_distorted(mat),
+        mr.is_fully_rough(mat),
+        mr.is_separate_translucency_enabled(mat),
+        mr.should_disable_depth_test(mat),
+        mr.should_do_ssr(mat),
+        mr.should_do_true_sky_scatter(mat),
+        mr.should_enable_responsive_aa(mat),
+        mr.should_inject_emissive_into_lpv(mat),
+        mr.uses_additional_sky_light_multiplier(mat),
+    )
+}
+
 /// Packs 384-byte frame uniforms with default neutral environment FX (zero heap allocations).
 @budget(max_heap_allocs: 0)
 pub fn pack_frame_uniforms_into(cam: Camera, sky: SkyParams, mut out: [u8]) {
