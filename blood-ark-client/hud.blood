@@ -697,3 +697,121 @@ pub fn UmgHudUi.emit_quads(
     let hits = Vec.new<UmgHitEntry>()
     hud.emit_quads_and_hits(width, height, base_z, content_root, mut bank, mut quads, mut hits)
 }
+
+/// Custom HUD element wrapper backed directly by lifted `ShooterGame.exe`
+/// `UHUDCustomStatusWidget` functions (`blood_ark_functions`).
+/// @derived ShooterGame.exe UHUDCustomStatusWidget
+pub struct HudCustomElement {
+    pub raw: blood_ark_functions.FHUDElement
+}
+
+pub fn HudCustomElement.new() -> HudCustomElement {
+    HudCustomElement { raw: blood_ark_functions.FHUDElement {} }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_anchor(mut el: HudCustomElement, min_x: f32, min_y: f32, max_x: f32, max_y: f32) {
+    let a = blood_ark_functions.FAnchors { minimum_x: min_x, minimum_y: min_y, maximum_x: max_x, maximum_y: max_y }
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_anchor(mut el.raw, a)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_bg_color(mut el: HudCustomElement, r: f32, g: f32, b: f32, a: f32) {
+    let c = blood_ark_functions.FLinearColor { r, g, b, a }
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_background_image_color(mut el.raw, c)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_icon_color(mut el: HudCustomElement, r: f32, g: f32, b: f32, a: f32) {
+    let c = blood_ark_functions.FLinearColor { r, g, b, a }
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_icon_color(mut el.raw, c)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_icon_padding(mut el: HudCustomElement, left: f32, top: f32, right: f32, bottom: f32) {
+    let m = blood_ark_functions.FMargin { left, top, right, bottom }
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_icon_padding(mut el.raw, m)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_icon_scale(mut el: HudCustomElement, sx: f32, sy: f32) {
+    let v = blood_ark_functions.FVector2D { x: sx, y: sy }
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_icon_scale(mut el.raw, v)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_location(mut el: HudCustomElement, x: f32, y: f32) {
+    let v = blood_ark_functions.FVector2D { x, y }
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_location(mut el.raw, v)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_progress(mut el: HudCustomElement, pct: f32) {
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_progress(mut el.raw, pct)
+}
+
+/// Rich-text HUD overlay wrapper backed directly by lifted `ShooterGame.exe`
+/// `FHUDRichTextOverlayData` functions (`blood_ark_functions`).
+/// @derived ShooterGame.exe FHUDRichTextOverlayData
+pub struct HudRichTextOverlay {
+    pub raw: blood_ark_functions.FHUDRichTextOverlayData
+}
+
+pub fn HudRichTextOverlay.new() -> HudRichTextOverlay {
+    HudRichTextOverlay { raw: blood_ark_functions.FHUDRichTextOverlayData {} }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudRichTextOverlay.set_default_color(mut ov: HudRichTextOverlay, r: f32, g: f32, b: f32, a: f32) {
+    let c = blood_ark_functions.FLinearColor { r, g, b, a }
+    ov.raw.set_hud_rich_text_overlay_default_text_color(c)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudRichTextOverlay.set_instigator(mut ov: HudRichTextOverlay, instigator: u64) {
+    ov.raw.set_hud_rich_text_overlay_instigator(instigator)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudRichTextOverlay.set_position(mut ov: HudRichTextOverlay, x: f32, y: f32) {
+    let v = blood_ark_functions.FVector2D { x, y }
+    ov.raw.set_hud_rich_text_overlay_position(v)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudRichTextOverlay.set_scale(mut ov: HudRichTextOverlay, scale: f32) {
+    ov.raw.set_hud_rich_text_overlay_scale(scale)
+}
+
+/// Applies alpha to an RGBA color using lifted `ShooterGame.exe` `FColor::WithAlpha`.
+/// @derived ShooterGame.exe FColor::WithAlpha
+@budget(max_heap_allocs: 0)
+pub fn hud_color_with_alpha(r: u8, g: u8, b: u8, a: u8) -> (u8, u8, u8, u8) {
+    let c = blood_ark_functions.FColor { r, g, b, a: 255u8 }
+    let out = c.with_alpha(a)
+    (out.r, out.g, out.b, out.a)
+}
+
+/// Queries HUD crosshair position, chat visibility, widget handles, and notification clear
+/// via lifted `ShooterGame.exe` `AShooterHUD` functions (`blood_ark_functions`).
+/// @derived ShooterGame.exe AShooterHUD::GetCurrentCrosshairScreenLocation
+@budget(max_heap_allocs: 0)
+pub fn hud_shooter_queries(
+    cross_x: f32,
+    cross_y: f32,
+    chat_visible: bool,
+    chat_widget: u64,
+    owner: u64,
+    subtitles: u64,
+) -> (f32, f32, bool, u64, u64, u64) {
+    let sh = blood_ark_functions.AShooterHUD {
+        current_crosshair_screen_location_x: cross_x,
+        current_crosshair_screen_location_y: cross_y,
+        b_chat_visible: chat_visible,
+        chat_box_ui: chat_widget,
+        player_owner: owner,
+        my_subtitles_hud: subtitles,
+    }
+    let cp = sh.get_current_crosshair_screen_location()
+    (cp.x, cp.y, sh.is_chat_box_visible(), sh.get_chat_box_widget(), sh.get_player_owner(), sh.get_subtitles_widget())
+}

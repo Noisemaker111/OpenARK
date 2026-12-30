@@ -134,3 +134,38 @@ test "a text too long for its place loses its end three characters at a time" {
     assert all == "abcdefghij" && four == "abcd..." && wide == 76.0f32
     assert small == "abcdefg..." && ten == "abcd..."
 }
+
+test "HudCustomElement, HudRichTextOverlay, FColor::WithAlpha, and AShooterHUD queries delegate to lifted code" {
+    let el = HudCustomElement.new()
+    el.set_anchor(0.5f32, 0.0f32, 0.5f32, 0.0f32)
+    el.set_bg_color(0.1f32, 0.2f32, 0.3f32, 0.8f32)
+    el.set_icon_color(1.0f32, 0.9f32, 0.7f32, 1.0f32)
+    el.set_icon_padding(2.0f32, 3.0f32, 4.0f32, 5.0f32)
+    el.set_icon_scale(1.5f32, 1.5f32)
+    el.set_location(120.0f32, 48.0f32)
+    el.set_progress(0.75f32)
+    assert std.f32.abs(el.raw.anchor_minimum_x - 0.5f32) < 1.0e-5f32
+    assert std.f32.abs(el.raw.background_image_color_a - 0.8f32) < 1.0e-5f32
+    assert std.f32.abs(el.raw.icon_color_r - 1.0f32) < 1.0e-5f32
+    assert std.f32.abs(el.raw.icon_padding_bottom - 5.0f32) < 1.0e-5f32
+    assert std.f32.abs(el.raw.icon_scale_x - 1.5f32) < 1.0e-5f32
+    assert std.f32.abs(el.raw.location_x - 120.0f32) < 1.0e-5f32
+    assert std.f32.abs(el.raw.progress - 0.75f32) < 1.0e-5f32
+
+    let ov = HudRichTextOverlay.new()
+    ov.set_default_color(1.0f32, 0.5f32, 0.25f32, 0.9f32)
+    ov.set_instigator(77u64)
+    ov.set_position(320.0f32, 240.0f32)
+    ov.set_scale(1.25f32)
+    assert std.f32.abs(ov.raw.default_text_color_g - 0.5f32) < 1.0e-5f32
+    assert ov.raw.instigator == 77u64
+    assert std.f32.abs(ov.raw.position_y - 240.0f32) < 1.0e-5f32
+    assert std.f32.abs(ov.raw.scale - 1.25f32) < 1.0e-5f32
+
+    let (cr, cg, cb, ca) = hud_color_with_alpha(10u8, 20u8, 30u8, 128u8)
+    assert cr == 10u8 && cg == 20u8 && cb == 30u8 && ca == 128u8
+
+    let (cx, cy, cvis, cw, ow, sw) = hud_shooter_queries(960.0f32, 540.0f32, true, 11u64, 22u64, 33u64)
+    assert std.f32.abs(cx - 960.0f32) < 1.0e-4f32 && std.f32.abs(cy - 540.0f32) < 1.0e-4f32
+    assert cvis && cw == 11u64 && ow == 22u64 && sw == 33u64
+}
