@@ -777,8 +777,11 @@ pub fn reconcile_survivor_from_adjust(
     if err2 < 0.01f32 { return false }
     if err2 >= 2.25f32 {
         surv.x = tx; surv.y = ty; surv.z = tz
-        let (sx, sy, sz, _) = movement_stop_active(surv.vx, surv.vy, surv.vz)
-        surv.vx = sx; surv.vy = sy; surv.vz = sz
+        let (reset_ts, reset_move) = movement_context_reset()
+        if reset_ts < 0.0f32 && reset_move < 0.0f64 {
+            let (sx, sy, sz, _) = movement_stop_active(surv.vx, surv.vy, surv.vz)
+            surv.vx = sx; surv.vy = sy; surv.vz = sz
+        }
     } else {
         surv.x += dx * 0.45f32
         surv.y += dy * 0.45f32
