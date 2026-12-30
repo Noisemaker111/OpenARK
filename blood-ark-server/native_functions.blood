@@ -617,10 +617,12 @@ pub fn is_server_wired_native(function: str) -> bool {
     let prefixes = [
         "AActor::",
         "ABasePlayerController::",
+        "ABiomeZoneSettings::",
         "ACharacter::",
         "ADayCycleManager::",
         "ADroppedItemEgg::",
         "ADroppedItemMission::",
+        "ADroppedItemTorch::",
         "AFadingDestructibleActor::",
         "AHazardTrigger::",
         "AMissionDispatcher::",
@@ -629,6 +631,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "APartyBeaconClient::",
         "APawn::",
         "APlayerController::",
+        "APrimalBotCharacter::",
         "APrimalBuff::",
         "APrimalBuff_Companion::",
         "APrimalBuff_Grappled::",
@@ -650,6 +653,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "APrimalStructureItemContainer_CropPlot::",
         "APrimalStructurePortableLadder::",
         "APrimalStructureSeating::",
+        "APrimalStructureSeaMine::",
         "APrimalStructureTripwire::",
         "APrimalStructureTurret::",
         "APrimalStructureTurretBallista::",
@@ -657,6 +661,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "APrimalTargetableActor::",
         "APrimalWeaponBoomerang::",
         "APrimalWeaponBow::",
+        "APrimalWeaponElectronicBinoculars::",
         "APrimalWeaponGPS::",
         "ASOTFNotification::",
         "AShooterCharacter::",
@@ -692,6 +697,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "UPaintingStreamingComponent::",
         "UPawnAction_BlueprintBase::",
         "UPrimalAIState::",
+        "UPrimalAIStateBPBase::",
         "UPrimalAbility::",
         "UPrimalCharacterStatusComponent::",
         "UPrimalEngramEntry::",
@@ -701,6 +707,7 @@ pub fn is_server_wired_native(function: str) -> bool {
         "UPrimalWorldBuffCustomImplement::",
         "UProjectileMovementComponent::",
         "URCONServer::",
+        "USceneComponent::",
         "UShooterCharacterMovement::",
         "UShooterGameInstance::",
         "USphereComponent::",
@@ -802,6 +809,24 @@ pub fn native_capsule_is_zero_extent(half_height: f32, radius: f32) -> Option<bo
 pub fn native_sphere_is_zero_extent(radius: f32) -> Option<bool> {
     let frame = "member|.SphereRadius=${frame_f32(radius)}"
     match answer_server_native_frame("USphereComponent::IsZeroExtent", frame) {
+        .Some(out) => .Some(out.starts_with("T"))
+        .None => .None
+    }
+}
+
+/// Evaluates component visibility via `USceneComponent::IsVisible`.
+pub fn native_scene_is_visible(visible: bool, hidden_in_game: bool) -> Option<bool> {
+    let frame = "member|.bVisible=${if visible { "T" } else { "F" }}|.bHiddenInGame=${if hidden_in_game { "T" } else { "F" }}"
+    match answer_server_native_frame("USceneComponent::IsVisible", frame) {
+        .Some(out) => .Some(out.starts_with("T"))
+        .None => .None
+    }
+}
+
+/// Evaluates editor visibility via `USceneComponent::IsVisibleInEditor`.
+pub fn native_scene_is_visible_in_editor(visible: bool) -> Option<bool> {
+    let frame = "member|.bVisible=${if visible { "T" } else { "F" }}"
+    match answer_server_native_frame("USceneComponent::IsVisibleInEditor", frame) {
         .Some(out) => .Some(out.starts_with("T"))
         .None => .None
     }

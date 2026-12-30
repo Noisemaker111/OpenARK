@@ -516,3 +516,20 @@ test "character, pawn, melee lock, movement, actor component, and shape queries 
     assert native_sphere_is_zero_extent(0.0f32) == .Some(true)
     assert native_sphere_is_zero_extent(25.0f32) == .Some(false)
 }
+
+test "scene component, biome, torch, bot, sea mine, binoculars, and AI state BP base are wired" {
+    assert is_server_wired_native("ABiomeZoneSettings::ApplyToVolume")
+    assert is_server_wired_native("ADroppedItemTorch::GetDroppedItemLifeTime")
+    assert is_server_wired_native("APrimalBotCharacter::GetDinoRidingAnimation")
+    assert is_server_wired_native("APrimalStructureSeaMine::OnTriggerBeginOverlap")
+    assert is_server_wired_native("APrimalWeaponElectronicBinoculars::ZoomIn")
+    assert is_server_wired_native("UPrimalAIStateBPBase::CanUseState")
+    assert is_server_wired_native("USceneComponent::IsVisible")
+    assert is_server_wired_native("USceneComponent::IsVisibleInEditor")
+
+    assert native_scene_is_visible(true, false) == .Some(true)
+    assert native_scene_is_visible(true, true) == .Some(false)
+    assert native_scene_is_visible(false, false) == .Some(false)
+    assert native_scene_is_visible_in_editor(true) == .Some(true)
+    assert native_scene_is_visible_in_editor(false) == .Some(false)
+}
