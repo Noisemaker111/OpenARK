@@ -37,35 +37,44 @@ pub fn emit_struct(s: StructSpec) -> str {
     out.to_str() catch { _ => "" }
 }
 
-/// Counts node references in `root` to identify shared subexpressions for `let` CSE binding.
+/// Counts node references in `root` iteratively (safe on 10,000-node DAGs) to identify shared subexpressions.
 fn count_refs(arena: ExprArena, root: u32, mut counts: Map<u32, u32>, mut order: Vec<u32>) {
-    let prev = counts.lookup(root) ?? 0u32
-    counts.insert(root, prev + 1u32)
-    if prev > 0u32 { return }
-    match arena.nodes[root.to_u64()].op.clone() {
-        .Unary { a, .. } => count_refs(arena, a, mut counts, mut order)
-        .Binary { a, b, .. } => {
-            count_refs(arena, a, mut counts, mut order)
-            count_refs(arena, b, mut counts, mut order)
+    let stack = Vec.new<(u32, bool)>()
+    stack.push((root, false))
+    while !stack.is_empty() {
+        let (nid, expanded) = stack.pop() catch { _ => break }
+        if expanded {
+            order.push(nid)
+            continue
         }
-        .Ite { cond, t, f } => {
-            count_refs(arena, cond, mut counts, mut order)
-            count_refs(arena, t, mut counts, mut order)
-            count_refs(arena, f, mut counts, mut order)
-        }
-        .Ext { src, .. } => count_refs(arena, src, mut counts, mut order)
-        .Elem { idx, .. } => count_refs(arena, idx, mut counts, mut order)
-        .Table { idx, .. } => count_refs(arena, idx, mut counts, mut order)
-        .Cat { parts } => {
-            let i = 0u64
-            while i < parts.len() {
-                count_refs(arena, parts[i], mut counts, mut order)
-                i += 1u64
+        let prev = counts.lookup(nid) ?? 0u32
+        counts.insert(nid, prev + 1u32)
+        if prev > 0u32 { continue }
+        stack.push((nid, true))
+        match arena.nodes[nid.to_u64()].op.clone() {
+            .Unary { a, .. } => stack.push((a, false))
+            .Binary { a, b, .. } => {
+                stack.push((b, false))
+                stack.push((a, false))
             }
+            .Ite { cond, t, f } => {
+                stack.push((f, false))
+                stack.push((t, false))
+                stack.push((cond, false))
+            }
+            .Ext { src, .. } => stack.push((src, false))
+            .Elem { idx, .. } => stack.push((idx, false))
+            .Table { idx, .. } => stack.push((idx, false))
+            .Cat { parts } => {
+                let i = parts.len()
+                while i > 0u64 {
+                    i -= 1u64
+                    stack.push((parts[i], false))
+                }
+            }
+            _ => {}
         }
-        _ => {}
     }
-    order.push(root)
 }
 
 fn is_trivial_node(arena: ExprArena, id: u32) -> bool {
@@ -188,16 +197,24 @@ fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) 
             }
             ai += 1u64
         }
-        let arg_str = if args_ok { std.text.join(fargs, ",") } else { "" }
+        let arg_str = if args_ok {
+            let joined = std.text.join(fargs, ",")
+            if joined.len() <= 2048u64 { joined } else { "" }
+        } else { "" }
         let safe_name = rec.name.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "$$$$")
         let call_line = "heard.call(\"${safe_name}(${arg_str})\")"
         if rec.cond == NODE_ONE {
             stmts.push("    if heard.on { ${call_line} }\n")
         } else {
+            w.size = 0u64
             let c_opt: Option<str> = try { .Some(w.b(arena, rec.cond)?) } catch { _ => .None }
             match c_opt {
                 .Some(cs) => {
-                    stmts.push("    if heard.on && (${cs}) {\n        ${call_line}\n    }\n")
+                    if cs.len() <= 2048u64 {
+                        stmts.push("    if heard.on && (${cs}) {\n        ${call_line}\n    }\n")
+                    } else {
+                        stmts.push("    if heard.on { ${call_line} }\n")
+                    }
                 }
                 .None => {
                     stmts.push("    if heard.on { ${call_line} }\n")
@@ -244,14 +261,7 @@ pub fn emit_typed_fn(
                 extra_params.push((nstr, "u64"))
             }
         }
-        if arena.nodes[i].op.clone() is .Var { loop_id, slot } {
-            let lv = "round${loop_id}_${slot}"
-            if !loop_var_seen.contains(lv.clone()) {
-                let _ = loop_var_seen.insert(lv.clone())
-                loop_vars.push(lv)
-            }
-        }
-        if arena.nodes[i].op.clone() is .Elem { arr, leaf_id, .. } {
+        if arena.nodes[i].op.clone() is .Elem { leaf_id, .. } {
             let ek = if leaf_id != 0xFFFFFFFFu32 && leaf_id.to_u64() < leaf_meta.len() {
                 blood_kind_of(leaf_meta[leaf_id.to_u64()].def.clone())
             } else if arena.nodes[i].w == 1u32 {
@@ -259,13 +269,8 @@ pub fn emit_typed_fn(
             } else {
                 "u${wide(arena.nodes[i].w)}"
             }
-            let arr_name = "${snake(arena.sym_str(arr))}_${ek}"
             if leaf_id != 0xFFFFFFFFu32 && !w.leaf_kinds.contains(leaf_id) {
-                w.leaf_kinds.insert(leaf_id, ek.clone())
-            }
-            if !extra_seen.contains(arr_name.clone()) {
-                let _ = extra_seen.insert(arr_name.clone())
-                extra_params.push((arr_name, "Vec<${ek}>"))
+                w.leaf_kinds.insert(leaf_id, ek)
             }
             i += 1u64
             continue
@@ -405,7 +410,8 @@ pub fn emit_typed_fn(
         i += 1u64
     }
     // Collect field writes on `this` (`arg0`) and emit real assignments + `f.put(...)` Frame bindings!
-    let write_stmts = Vec.new<str>()
+    let write_specs = Vec.new<(str, str, u32)>() // (fname, fkind, fval)
+    let write_fvals = Vec.new<u32>()
     let written_fields = Vec.new<(str, str, str)>() // (blood_name, blood_kind, cpp_path)
     let arg0_sym = arena.intern_sym("arg0")
     if !this_kind.is_empty() && !lifted.writes.is_empty() {
@@ -470,7 +476,8 @@ pub fn emit_typed_fn(
                         let _ = seen_names.insert(fname.clone())
                         existing.push(FieldSpec { off: b0, width: lf.width, name: fname.clone(), kind: fkind.clone() })
                     }
-                    write_stmts.push("    this.${fname} = ${rhs}\n")
+                    write_specs.push((fname.clone(), fkind, fval))
+                    write_fvals.push(fval)
                     written_fields.push((fname, frame_kind_of(lf), "this${raw_p}"))
                 }
             }
@@ -480,7 +487,7 @@ pub fn emit_typed_fn(
         mp.fields.insert(bclass.clone(), existing)
     }
 
-    let this_mut = !write_stmts.is_empty()
+    let this_mut = !write_specs.is_empty()
     let has_calls = !lifted.calls.is_empty()
     let ret_kind = normalize_ret_kind(sig.ret_kind.clone())
     let raw_ret = if ret_kind == "f32" || ret_kind == "f64" { lifted.ret_xmm0 } else { lifted.ret_rax }
@@ -491,6 +498,59 @@ pub fn emit_typed_fn(
         raw_ret
     }
     let is_void = ret_kind == "void" || arena.is_unk(ret_node)
+
+    let counts = Map.new<u32, u32>()
+    let order = Vec.new<u32>()
+    if !is_void {
+        count_refs(arena, ret_node, mut counts, mut order)
+    }
+    let wfi = 0u64
+    while wfi < write_fvals.len() {
+        count_refs(arena, write_fvals[wfi], mut counts, mut order)
+        wfi += 1u64
+    }
+    let cci = 0u64
+    while cci < lifted.calls.len() {
+        let crec = lifted.calls[cci].clone()
+        cci += 1u64
+        if crec.cond != NODE_ONE {
+            count_refs(arena, crec.cond, mut counts, mut order)
+        }
+        let cai = 0u64
+        while cai < crec.args.len() {
+            count_refs(arena, crec.args[cai], mut counts, mut order)
+            cai += 1u64
+        }
+    }
+    let ovi = 0u64
+    while ovi < order.len() {
+        let nid = order[ovi]
+        ovi += 1u64
+        match arena.nodes[nid.to_u64()].op.clone() {
+            .Var { loop_id, slot } => {
+                let lv = "round${loop_id}_${slot}"
+                if !loop_var_seen.contains(lv.clone()) {
+                    let _ = loop_var_seen.insert(lv.clone())
+                    loop_vars.push(lv)
+                }
+            }
+            .Elem { arr, leaf_id, .. } => {
+                let ek = if leaf_id != 0xFFFFFFFFu32 && leaf_id.to_u64() < leaf_meta.len() {
+                    blood_kind_of(leaf_meta[leaf_id.to_u64()].def.clone())
+                } else if arena.nodes[nid.to_u64()].w == 1u32 {
+                    "bool"
+                } else {
+                    "u${wide(arena.nodes[nid.to_u64()].w)}"
+                }
+                let arr_name = "${snake(arena.sym_str(arr))}_${ek}"
+                if !extra_seen.contains(arr_name.clone()) {
+                    let _ = extra_seen.insert(arr_name.clone())
+                    extra_params.push((arr_name, "Vec<${ek}>"))
+                }
+            }
+            _ => {}
+        }
+    }
 
     let fn_name = snake(lifted.name)
     let this_ty = if !bclass.is_empty() { bclass.clone() } else { "u64" }
@@ -524,30 +584,9 @@ pub fn emit_typed_fn(
     out.push_str("/// @derived pure-blood ${lifted.name}\n")
     if is_void {
         out.push_str("pub fn ${fn_name}(${sig_params}) {\n")
-        let lvi = 0u64
-        while lvi < loop_vars.len() {
-            out.push_str("    let ${loop_vars[lvi]}: u64 = 0u64\n")
-            lvi += 1u64
-        }
-        let cstmts = emit_call_stmts(mut w, arena, lifted.calls.clone())
-        let ci = 0u64
-        while ci < cstmts.len() {
-            out.push_str(cstmts[ci])
-            ci += 1u64
-        }
-        let wsi = 0u64
-        while wsi < write_stmts.len() {
-            out.push_str(write_stmts[wsi])
-            wsi += 1u64
-        }
-        out.push_str("}\n")
-        let bind = emit_frame_binding_full(lifted.name, this_kind, true, "void", read_fields, written_fields, extra_params, extra_reads, sig, this_mut, has_calls)
-        return (out.to_str() catch { _ => "" }, bind)
+    } else {
+        out.push_str("pub fn ${fn_name}(${sig_params}) -> ${ret_kind} {\n")
     }
-    let counts = Map.new<u32, u32>()
-    let order = Vec.new<u32>()
-    count_refs(arena, ret_node, mut counts, mut order)
-    out.push_str("pub fn ${fn_name}(${sig_params}) -> ${ret_kind} {\n")
     let lvi = 0u64
     while lvi < loop_vars.len() {
         out.push_str("    let ${loop_vars[lvi]}: u64 = 0u64\n")
@@ -555,28 +594,67 @@ pub fn emit_typed_fn(
     }
     w.size = 0u64
     let next_tmp = 1u32
+    let ast_depth = Map.new<u32, u32>()
     let oi = 0u64
     while oi < order.len() {
         let nid = order[oi]
         oi += 1u64
-        if nid == ret_node { continue }
+        if !is_void && nid == ret_node { continue }
+        let d: u32 = match arena.nodes[nid.to_u64()].op.clone() {
+            .Unary { a, .. } => (ast_depth.lookup(a) ?? 0u32) + 1u32
+            .Binary { a, b, .. } => {
+                let da = ast_depth.lookup(a) ?? 0u32
+                let db = ast_depth.lookup(b) ?? 0u32
+                (if da > db { da } else { db }) + 1u32
+            }
+            .Ite { cond, t, f } => {
+                let dc = ast_depth.lookup(cond) ?? 0u32
+                let dt = ast_depth.lookup(t) ?? 0u32
+                let df = ast_depth.lookup(f) ?? 0u32
+                let m = if dc > dt { dc } else { dt }
+                (if m > df { m } else { df }) + 1u32
+            }
+            .Ext { src, .. } => (ast_depth.lookup(src) ?? 0u32) + 1u32
+            .Elem { idx, .. } => (ast_depth.lookup(idx) ?? 0u32) + 1u32
+            .Table { idx, .. } => (ast_depth.lookup(idx) ?? 0u32) + 1u32
+            .Cat { parts } => {
+                let mx = 0u32
+                let pi = 0u64
+                while pi < parts.len() {
+                    let dp = ast_depth.lookup(parts[pi]) ?? 0u32
+                    if dp > mx { mx = dp }
+                    pi += 1u64
+                }
+                mx + 1u32
+            }
+            _ => 0u32
+        }
         let c = counts.lookup(nid) ?? 0u32
-        if c >= 2u32 && !is_trivial_node(arena, nid) {
+        if next_tmp <= 220u32 && c >= 2u32 && !is_trivial_node(arena, nid) {
             let nw = arena.width(nid)
             if nw == 1u32 {
-                let expr_s = w.b(arena, nid)?
-                let vname = "b${next_tmp}"
-                next_tmp += 1u32
-                out.push_str("    let ${vname} = ${expr_s}\n")
-                w.named_b.insert(nid, vname)
+                let expr_opt: Option<str> = try { .Some(w.b(arena, nid)?) } catch { _ => .None }
+                if expr_opt is .Some(expr_s) {
+                    let vname = "b${next_tmp}"
+                    next_tmp += 1u32
+                    out.push_str("    let ${vname} = ${expr_s}\n")
+                    w.named_b.insert(nid, vname)
+                    ast_depth.insert(nid, 0u32)
+                    continue
+                }
             } else if nw <= 64u32 {
-                let expr_s = w.u(arena, nid)?
-                let vname = "v${next_tmp}"
-                next_tmp += 1u32
-                out.push_str("    let ${vname} = ${expr_s}\n")
-                w.named_u.insert(nid, vname)
+                let expr_opt: Option<str> = try { .Some(w.u(arena, nid)?) } catch { _ => .None }
+                if expr_opt is .Some(expr_s) {
+                    let vname = "v${next_tmp}"
+                    next_tmp += 1u32
+                    out.push_str("    let ${vname} = ${expr_s}\n")
+                    w.named_u.insert(nid, vname)
+                    ast_depth.insert(nid, 0u32)
+                    continue
+                }
             }
         }
+        ast_depth.insert(nid, d)
     }
     w.size = 0u64
     let cstmts = emit_call_stmts(mut w, arena, lifted.calls.clone())
@@ -586,9 +664,31 @@ pub fn emit_typed_fn(
         ci += 1u64
     }
     let wsi = 0u64
-    while wsi < write_stmts.len() {
-        out.push_str(write_stmts[wsi])
+    while wsi < write_specs.len() {
+        let (wfname, wfkind, wfval) = write_specs[wsi].clone()
         wsi += 1u64
+        w.size = 0u64
+        let rhs_opt: Option<str> = try {
+            let rs = if wfkind == "f32" || wfkind == "f64" {
+                w.f(arena, wfval)?
+            } else if wfkind == "bool" {
+                let b1n = if arena.width(wfval) == 1u32 { wfval } else { arena.ext(wfval, 0u32, 1u32) }
+                w.b(arena, b1n)?
+            } else if wfkind.starts_with("i") {
+                w.s(arena, wfval)?
+            } else {
+                w.u(arena, wfval)?
+            }
+            .Some(rs)
+        } catch { _ => .None }
+        if rhs_opt is .Some(rhs) {
+            out.push_str("    this.${wfname} = ${rhs}\n")
+        }
+    }
+    if is_void {
+        out.push_str("}\n")
+        let bind = emit_frame_binding_full(lifted.name, this_kind, true, "void", read_fields, written_fields, extra_params, extra_reads, sig, this_mut, has_calls)
+        return (out.to_str() catch { _ => "" }, bind)
     }
     w.size = 0u64
 

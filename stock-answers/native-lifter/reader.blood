@@ -346,21 +346,55 @@ fn is_ptr_holder(arena: ExprArena, nid: u32) -> bool {
 fn SymReader.split_ite_addr(mut r: SymReader, addr: u32) -> Option<(u32, u32, u32, bool, bool)> {
     match r.arena.nodes[addr.to_u64()].op.clone() {
         .Ite { cond, t, f } => {
-            let tn = r.arena.is_const_val(t, 0u64)
-            let fn_ = r.arena.is_const_val(f, 0u64)
+            let tn = r.arena.is_const_any(t) && r.arena.const_val(t) < 0x1000u64
+            let fn_ = r.arena.is_const_any(f) && r.arena.const_val(f) < 0x1000u64
             .Some((cond, t, f, tn, fn_))
         }
+        .Cat { parts } => {
+            if parts.len() >= 2u64 {
+                if r.arena.nodes[parts[0u64].to_u64()].op.clone() is .Ite { cond: c0, .. } {
+                    let all_same = true
+                    let t_parts = Vec.with_capacity<u32>(parts.len())
+                    let f_parts = Vec.with_capacity<u32>(parts.len())
+                    let pi = 0u64
+                    while pi < parts.len() {
+                        match r.arena.nodes[parts[pi].to_u64()].op.clone() {
+                            .Ite { cond: ci, t: ti, f: fi } => {
+                                if ci == c0 {
+                                    t_parts.push(ti)
+                                    f_parts.push(fi)
+                                } else {
+                                    all_same = false
+                                    break
+                                }
+                            }
+                            _ => {
+                                t_parts.push(parts[pi])
+                                f_parts.push(parts[pi])
+                            }
+                        }
+                        pi += 1u64
+                    }
+                    if all_same {
+                        let t = r.arena.cat(t_parts)
+                        let f = r.arena.cat(f_parts)
+                        let tn = r.arena.is_const_any(t) && r.arena.const_val(t) < 0x1000u64
+                        let fn_ = r.arena.is_const_any(f) && r.arena.const_val(f) < 0x1000u64
+                        return .Some((c0, t, f, tn, fn_))
+                    }
+                }
+            }
+            .None
+        }
         .Binary { op: BOP_ADD, a, b } => {
-            if r.arena.nodes[a.to_u64()].op.clone() is .Ite { cond, t, f } {
-                let tn = r.arena.is_const_val(t, 0u64)
-                let fn_ = r.arena.is_const_val(f, 0u64)
+            if r.split_ite_addr(a) is .Some(sp) {
+                let (cond, t, f, tn, fn_) = sp
                 let ta = if tn { t } else { r.arena.add(t, b) }
                 let fa = if fn_ { f } else { r.arena.add(f, b) }
                 return .Some((cond, ta, fa, tn, fn_))
             }
-            if r.arena.nodes[b.to_u64()].op.clone() is .Ite { cond, t, f } {
-                let tn = r.arena.is_const_val(t, 0u64)
-                let fn_ = r.arena.is_const_val(f, 0u64)
+            if r.split_ite_addr(b) is .Some(sp) {
+                let (cond, t, f, tn, fn_) = sp
                 let ta = if tn { t } else { r.arena.add(a, t) }
                 let fa = if fn_ { f } else { r.arena.add(a, f) }
                 return .Some((cond, ta, fa, tn, fn_))
@@ -1779,6 +1813,8 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
             .Ite { .. } => "ite"
             .Elem { .. } => "elem"
             .Cat { .. } => "cat"
+            .Binary { op, .. } => "bin_${op}"
+            .Table { .. } => "table"
             _ => "other"
         }
         fail .NotPlain { reason: "indirect call (${fn_tag}, slot=${format_hex_u64(slot.to_u64())})" }
@@ -1854,19 +1890,35 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FDebug::LogAssertFailedMessage" || cname.starts_with("FOutputDeviceRedirector::") {
         return true
     }
-    if cname.ends_with("::StaticClass") {
+    if cname.ends_with("::StaticClass") || cname.ends_with("::GetPrivateStaticClass") {
         let cls_name = owner_class(cname)
         let reg_c = r.arena.registered(REG_CLASS, cls_name)
         s.set_reg(mut r.arena, REG_RAX, reg_c)
         return true
     }
-    if cname == "AActor::GetWorld" || cname == "UActorComponent::GetWorld"
-        || cname == "UWorld::GetWorld" || cname == "UObject::GetWorld"
-        || cname == "UGameViewportClient::GetWorld" || cname == "ULocalPlayer::GetWorld" {
+    if cname.ends_with("::GetWorld") || cname.ends_with("::K2_GetWorld") {
         let wsym = r.arena.intern_sym("world")
         if !r.base_kinds.contains(wsym) { r.base_kinds.insert(wsym, "UWorld") }
         let wp = r.arena.ptr_sym(wsym, 0i64)
         s.set_reg(mut r.arena, REG_RAX, wp)
+        return true
+    }
+    if cname == "UObjectBaseUtility::GetInterfaceAddress" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "AShooterGameMode::FlushPrimalStats" || cname == "RaycastSingle" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
         return true
     }
     if cname == "UActorComponent::GetOwner" {
@@ -1887,7 +1939,12 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, reg_f)
         return true
     }
-    if cname == "FCommandLine::Get" {
+    if cname == "FCommandLine::Get" || cname == "LoadStringCacheProperty" {
+        if cname == "LoadStringCacheProperty" {
+            let args = Vec.new<u32>()
+            args.push(s.get_reg(mut r.arena, REG_RCX))
+            s.calls.push(CallRecord.simple(">${cname}", args))
+        }
         let hid = r.next_heap_id
         r.next_heap_id += 1u32
         let hsym = r.arena.intern_sym("heap${hid}")
@@ -2270,6 +2327,79 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                                 }
                                 let sub_out = r.run_cfg_with_syms(pe, syms, mut pl, sub_cfg, target, stop, move s, depth + 1u32)?
                                 return flush_deferred_joins(mut r.arena, mut deferred, move sub_out)
+                            }
+                        }
+                    }
+                    // Symbolic switch jump table: `base + Table(tbl_va, 4, idx)` (e.g. MSVC x64 `mov eax, [rcx+rax*4+rva]; add rax, rcx; jmp rax`)
+                    if pe.image_size > 0u64 && cfg.start >= pe.image_base {
+                        let sw_base = 0u64
+                        let sw_tbl = 0u64
+                        let sw_idx = 0u32
+                        let sw_ok = false
+                        let jlin = r.arena.linear(j_ptr)
+                        let jks = jlin.terms.keys_view()
+                        if jks.len() == 1u64 && (jlin.terms.lookup(jks[0u64]) ?? 0i64) == 1i64 {
+                            let t_part = jks[0u64]
+                            sw_base = jlin.offset.to_u64()
+                            let t_inner = match r.arena.nodes[t_part.to_u64()].op.clone() {
+                                .Cat { parts } => if parts.len() == 2u64 && r.arena.is_const_val(parts[1u64], 0u64) { parts[0u64] } else { t_part }
+                                .Unary { op: UOP_SEXT, a: ua } => ua
+                                _ => t_part
+                            }
+                            if r.arena.nodes[t_inner.to_u64()].op.clone() is .Table { off: tb_va, stride: 4u32, idx: tidx, .. } {
+                                sw_tbl = tb_va
+                                sw_idx = tidx
+                                sw_ok = true
+                            }
+                        }
+                        if sw_ok && sw_tbl >= pe.image_base && sw_tbl < pe.image_base + pe.image_size {
+                            if pe.read_rva(cfg.start - pe.image_base, cfg.end - cfg.start) is .Some(fn_code) {
+                                // Scan valid contiguous jump-table entries lying inside `[cfg.start, cfg.end)`
+                                let cases = Vec.new<u64>()
+                                let k = 0u64
+                                while k < 64u64 {
+                                    let entry_rva = (sw_tbl - pe.image_base) + k * 4u64
+                                    let .Some(eb) = pe.read_rva(entry_rva, 4u64) else { break }
+                                    let rel = eb[0u64].to_u64()
+                                        | (eb[1u64].to_u64() << 8u64)
+                                        | (eb[2u64].to_u64() << 16u64)
+                                        | (eb[3u64].to_u64() << 24u64)
+                                    let tgt = sw_base.wrapping_add(rel)
+                                    if tgt <= cfg.start || tgt >= cfg.end { break }
+                                    cases.push(tgt)
+                                    k += 1u64
+                                }
+                                if !cases.is_empty() {
+                                    let idx_w = r.arena.width(sw_idx)
+                                    let out_by_tgt = Map.new<u64, SymState>()
+                                    let ci = 0u64
+                                    while ci < cases.len() {
+                                        let tgt = cases[ci]
+                                        if !out_by_tgt.contains(tgt) {
+                                            let sub_cfg = build_cfg_at(fn_code.view_of(), cfg.start, tgt) catch {
+                                                _ => fail .NotPlain { reason: "cannot decode switch target ${format_hex_u64(tgt)}" }
+                                            }
+                                            let cs = s.clone()
+                                            let kv = r.arena.const_u64(ci, idx_w)
+                                            let keq = r.arena.same(sw_idx, kv)
+                                            cs.facts = r.arena.add_fact(cs.facts.clone(), keq)
+                                            let res_s = r.run_cfg_with_syms(pe, syms, mut pl, sub_cfg, tgt, stop, move cs, depth + 1u32)?
+                                            out_by_tgt.insert(tgt, res_s)
+                                        }
+                                        ci += 1u64
+                                    }
+                                    let last_i = cases.len() - 1u64
+                                    let acc = out_by_tgt.lookup(cases[last_i]) ?? s.clone()
+                                    let ji = last_i
+                                    while ji > 0u64 {
+                                        ji -= 1u64
+                                        let c_st = out_by_tgt.lookup(cases[ji]) ?? s.clone()
+                                        let kv = r.arena.const_u64(ji, idx_w)
+                                        let keq = r.arena.same(sw_idx, kv)
+                                        acc = join_states(mut r.arena, keq, c_st, acc)
+                                    }
+                                    return flush_deferred_joins(mut r.arena, mut deferred, move acc)
+                                }
                             }
                         }
                     }
