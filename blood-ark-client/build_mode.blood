@@ -230,7 +230,8 @@ pub fn BuildMode.aim_ahead(mut bm: BuildMode, st: ReplicatedPlayerStatus, ahead_
 pub fn BuildMode.place(mut bm: BuildMode, mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
     if bm.kind == 0u16 { return false }
     let p = bm.pose
-    let sent = sess.send_place_item_rpc(bm.kind, p.x, p.y, p.z, p.yaw_deg, p.snapped, bm.item_id1, bm.item_id2)
+    let (px, py, pz, pyaw) = build_placer_last_placement(p.x, p.y, p.z, p.yaw_deg)
+    let sent = sess.send_place_item_rpc(bm.kind, px, py, pz, pyaw, p.snapped, bm.item_id1, bm.item_id2)
     if sent { bm.kind = 0u16 }
     sent
 }
