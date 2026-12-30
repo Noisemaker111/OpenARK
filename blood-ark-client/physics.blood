@@ -942,3 +942,33 @@ pub fn math_sphere_is_inside(
     let so = blood_ark_functions.FSphere { center_x: outer.x, center_y: outer.y, center_z: outer.z, w: outer_r }
     si.is_inside(so, tolerance)
 }
+
+/// Maps a UE4 world position to its stasis grid cell index via lifted `ShooterGame.exe`
+/// `FStasisGrid::GetCellIndexForPosition`.
+/// @derived ShooterGame.exe FStasisGrid::GetCellIndexForPosition
+@budget(max_heap_allocs: 0)
+pub fn world_stasis_cell_index(ue_x: f32, ue_y: f32, ue_z: f32) -> i32 {
+    let grid = blood_ark_functions.FStasisGrid {}
+    let pt = blood_ark_functions.FVector { x: ue_x, y: ue_y, z: ue_z }
+    grid.get_cell_index_for_position(pt)
+}
+
+/// Checks whether a UE4 position is inside spawn level bounds via lifted `ShooterGame.exe`
+/// `APrimalWorldSettings::IsAllowedInLevelBounds`.
+/// @derived ShooterGame.exe APrimalWorldSettings::IsAllowedInLevelBounds
+@budget(max_heap_allocs: 0)
+pub fn world_is_allowed_in_level_bounds(
+    ue_x: f32, ue_y: f32,
+    use_bounds: bool,
+    min_x: f32, min_y: f32, max_x: f32, max_y: f32,
+) -> bool {
+    let ws = blood_ark_functions.APrimalWorldSettings {
+        b_use_spawn_level_bounds: use_bounds,
+        spawn_level_bounds_min_x: min_x,
+        spawn_level_bounds_min_y: min_y,
+        spawn_level_bounds_max_x: max_x,
+        spawn_level_bounds_max_y: max_y,
+    }
+    let pt = blood_ark_functions.FVector { x: ue_x, y: ue_y, z: 0.0f32 }
+    ws.is_allowed_in_level_bounds(pt)
+}

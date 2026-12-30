@@ -391,6 +391,43 @@ pub fn linear_color_is_almost_black(r: f32, g: f32, b: f32) -> bool {
     c.is_almost_black()
 }
 
+/// Builds an AABB from center and extent via lifted `ShooterGame.exe` `FBox::BuildAABB`.
+/// @derived ShooterGame.exe FBox::BuildAABB
+@budget(max_heap_allocs: 0)
+pub fn box_build_aabb(origin: math.Vec3, extent: math.Vec3) -> (math.Vec3, math.Vec3) {
+    let o = blood_ark_functions.FVector { x: origin.x, y: origin.y, z: origin.z }
+    let e = blood_ark_functions.FVector { x: extent.x, y: extent.y, z: extent.z }
+    let b = blood_ark_functions.FBox.build_aabb(o, e)
+    (math.Vec3.new(b.min_x, b.min_y, b.min_z), math.Vec3.new(b.max_x, b.max_y, b.max_z))
+}
+
+/// Extracts the bounding box of a `FBoxSphereBounds` via lifted `ShooterGame.exe` `FBoxSphereBounds::GetBox`.
+/// @derived ShooterGame.exe FBoxSphereBounds::GetBox
+@budget(max_heap_allocs: 0)
+pub fn box_sphere_bounds_get_box(origin: math.Vec3, extent: math.Vec3, radius: f32) -> (math.Vec3, math.Vec3) {
+    let bsb = blood_ark_functions.FBoxSphereBounds {
+        origin_x: origin.x, origin_y: origin.y, origin_z: origin.z,
+        box_extent_x: extent.x, box_extent_y: extent.y, box_extent_z: extent.z,
+        sphere_radius: radius,
+    }
+    let b = bsb.get_box()
+    (math.Vec3.new(b.min_x, b.min_y, b.min_z), math.Vec3.new(b.max_x, b.max_y, b.max_z))
+}
+
+/// Computes light forward direction from quaternion via lifted `ShooterGame.exe` `ULightComponent::GetDirection`.
+/// @derived ShooterGame.exe ULightComponent::GetDirection
+@budget(max_heap_allocs: 0)
+pub fn light_component_direction(qx: f32, qy: f32, qz: f32, qw: f32) -> math.Vec3 {
+    let lc = blood_ark_functions.ULightComponent {
+        component_to_world_rotation_x: qx,
+        component_to_world_rotation_y: qy,
+        component_to_world_rotation_z: qz,
+        component_to_world_rotation_w: qw,
+    }
+    let d = lc.get_direction()
+    math.Vec3.new(d.x, d.y, d.z)
+}
+
 /// One inward-facing frustum half-space plane (`nx*x + ny*y + nz*z + d >= 0` is inside).
 @derive(Copy, Eq, Show)
 pub struct FrustumPlane {

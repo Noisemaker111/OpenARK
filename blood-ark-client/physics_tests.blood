@@ -329,4 +329,7 @@ test "landed mounted dino collides with solid wall and exhausted flyer descends 
     assert std.f32.abs(cp.x - 5.0f32) < 1.0e-4f32 && std.f32.abs(cp.y) < 1.0e-4f32
     assert math_sphere_is_inside(math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 1.0f32, math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 5.0f32, 0.0f32)
     assert !math_sphere_is_inside(math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 6.0f32, math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 5.0f32, 0.0f32)
+    assert world_stasis_cell_index(0.0f32, 0.0f32, 0.0f32) == 930i32
+    assert world_is_allowed_in_level_bounds(0.0f32, 0.0f32, true, -100.0f32, -100.0f32, 100.0f32, 100.0f32)
+    assert !world_is_allowed_in_level_bounds(150.0f32, 0.0f32, true, -100.0f32, -100.0f32, 100.0f32, 100.0f32)
 }

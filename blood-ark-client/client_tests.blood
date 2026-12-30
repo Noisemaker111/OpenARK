@@ -264,4 +264,11 @@ test "Live client calls lifted ShooterGame.exe FSceneView::WorldToPixel and ADay
     assert(std.f32.abs(r_in.x - 15.0f32) < 1.0e-4f32 && std.f32.abs(r_in.w - 90.0f32) < 1.0e-4f32)
     let r_ix = UmgRect.intersect(UmgRect.new(0.0f32, 0.0f32, 50.0f32, 50.0f32), UmgRect.new(25.0f32, 25.0f32, 50.0f32, 50.0f32))
     assert(std.f32.abs(r_ix.x - 25.0f32) < 1.0e-4f32 && std.f32.abs(r_ix.w - 25.0f32) < 1.0e-4f32)
+    assert(r_ix.contains(30.0f32, 30.0f32) && !r_ix.contains(50.0f32, 30.0f32))
+    let (bmin, bmax) = box_build_aabb(math.Vec3.new(10.0f32, 20.0f32, 30.0f32), math.Vec3.new(1.0f32, 2.0f32, 3.0f32))
+    assert(std.f32.abs(bmin.x - 9.0f32) < 1.0e-4f32 && std.f32.abs(bmax.z - 33.0f32) < 1.0e-4f32)
+    let (smin, smax) = box_sphere_bounds_get_box(math.Vec3.new(0.0f32, 0.0f32, 0.0f32), math.Vec3.new(4.0f32, 5.0f32, 6.0f32), 9.0f32)
+    assert(std.f32.abs(smin.x + 4.0f32) < 1.0e-4f32 && std.f32.abs(smax.y - 5.0f32) < 1.0e-4f32)
+    let ld = light_component_direction(0.0f32, 0.0f32, 0.0f32, 1.0f32)
+    assert(std.f32.abs(ld.x - 1.0f32) < 1.0e-4f32 && std.f32.abs(ld.y) < 1.0e-4f32)
 }

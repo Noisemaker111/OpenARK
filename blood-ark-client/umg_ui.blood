@@ -1524,7 +1524,18 @@ pub struct UmgHitEntry {
 /// Returns whether point `(mx, my)` lies inside `r`.
 /// @derived FSlateRect::ContainsPoint (PrimalEarth/UI/CookingUI.uasset)
 pub fn UmgRect.contains(r: UmgRect, mx: f32, my: f32) -> bool {
-    mx >= r.x && mx <= r.x + r.w && my >= r.y && my <= r.y + r.h
+    let g = blood_ark_functions.FGeometry {
+        accumulated_render_transform_m_m_0: 1.0f32,
+        accumulated_render_transform_m_m_1: 0.0f32,
+        accumulated_render_transform_m_m_2: 0.0f32,
+        accumulated_render_transform_m_m_3: 1.0f32,
+        accumulated_render_transform_trans_x: r.x,
+        accumulated_render_transform_trans_y: r.y,
+        size_x: r.w,
+        size_y: r.h,
+    }
+    let pt = blood_ark_functions.FVector2D { x: mx, y: my }
+    g.is_under_location(pt)
 }
 
 /// Returns the topmost laid-out interactive UMG widget under cursor `(mx, my)`.
