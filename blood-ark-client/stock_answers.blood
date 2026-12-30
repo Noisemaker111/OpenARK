@@ -73,7 +73,7 @@ priv fn parse_answer_int(cell: str) -> Option<f32> {
 
 /// Strict parser for a cell: returns `.None` on malformed numbers instead of silently returning `0.0`/`0`.
 /// `in_hex_col` allows all-digit 8-char IEEE-754 floats (such as `40000000` for `2.0`) when the column is known to carry hex floats.
-fn parse_answer_number(cell: str, in_hex_col: bool) -> Option<f32> {
+priv fn parse_answer_number(cell: str, in_hex_col: bool) -> Option<f32> {
     if cell.is_empty() { return .None }
     if is_hex_float(cell) || (in_hex_col && is_hex_float_raw(cell)) {
         return .Some(parse_hex_bits(cell))
@@ -83,54 +83,6 @@ fn parse_answer_number(cell: str, in_hex_col: bool) -> Option<f32> {
         return .Some(v.to_f32())
     }
     parse_answer_int(cell)
-}
-
-/// Detects which columns in a table carry 8-hex-digit IEEE-754 floats.
-/// A column is hex-float if any cell is unambiguously a hex float (`is_hex_float`), OR if every
-/// non-empty cell in the column is an 8-char hex word (`is_hex_float_raw`) — handling constant
-/// all-digit hex-float columns like `step.y=40400000` (`3.0`) and `eye.z=43960000` (`300.0`)
-/// while keeping integer columns that contain shorter values (like `left` byte counts) as integers.
-/// When `variadic_from` is less than the column count (for `...` inputs or `#N` outputs), all columns
-/// from `variadic_from` onward share one logical stream so interleaved float/int streams stay consistent.
-fn detect_hex_cols(rows: Vec<Vec<str>>, variadic_from: u64) -> Vec<bool> {
-    let has_hex = Vec.new<bool>()
-    let all_raw = Vec.new<bool>()
-    let seen = Vec.new<bool>()
-    for r in 0..rows.len() {
-        let cells = rows[r]
-        for k in 0..cells.len() {
-            while has_hex.len() <= k {
-                has_hex.push(false)
-                all_raw.push(true)
-                seen.push(false)
-            }
-            let cell = cells[k]
-            if cell.is_empty() { continue }
-            seen[k] = true
-            if is_hex_float(cell) { has_hex[k] = true }
-            if !is_hex_float_raw(cell) { all_raw[k] = false }
-        }
-    }
-    let out = Vec.with_capacity<bool>(has_hex.len())
-    for k in 0..has_hex.len() {
-        out.push(has_hex[k] || (seen[k] && all_raw[k]))
-    }
-    if variadic_from < out.len() {
-        let any_hex = false
-        let all_var_raw = true
-        let any_seen = false
-        for k in variadic_from..out.len() {
-            if has_hex[k] { any_hex = true }
-            if seen[k] {
-                any_seen = true
-                if !all_raw[k] { all_var_raw = false }
-            }
-        }
-        if any_hex || (any_seen && all_var_raw) {
-            for k in variadic_from..out.len() { out[k] = true }
-        }
-    }
-    out
 }
 
 /// A number of the file: a float's 32 bits, a decimal float, or a whole number. Returns `NaN` on malformed text.
@@ -421,22 +373,22 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                 if row_slot.lookup(function) is .Some(idx) {
                     let idxs = row_buckets[idx]
                     // Detect which input and output columns carry 8-hex-digit IEEE-754 floats so 8-digit
-                    // integer columns (like `left` byte counts) are never misparsed as hex floats, while
-                    // all-digit constant hex-float columns (`40400000` -> 3.0, `43960000` -> 300.0) are.
-                    let in_rows = Vec.with_capacity<Vec<str>>(idxs.len())
-                    let out_rows = Vec.with_capacity<Vec<str>>(idxs.len())
+                    // integer columns (like `left` byte counts) are never misparsed as hex floats.
+                    let in_hex_cols = Vec.new<bool>()
+                    let out_hex_cols = Vec.new<bool>()
                     for r in 0..idxs.len() {
                         let c = lines[idxs[r]].split("\t")
-                        in_rows.push(c[2].split(" "))
-                        out_rows.push(c[3].split(" "))
+                        let ins = c[2].split(" ")
+                        for k in 0..ins.len() {
+                            while in_hex_cols.len() <= k { in_hex_cols.push(false) }
+                            if !in_hex_cols[k] && is_hex_float(ins[k]) { in_hex_cols[k] = true }
+                        }
+                        let outs = c[3].split(" ")
+                        for k in 0..outs.len() {
+                            while out_hex_cols.len() <= k { out_hex_cols.push(false) }
+                            if !out_hex_cols[k] && is_hex_float(outs[k]) { out_hex_cols[k] = true }
+                        }
                     }
-                    let in_variadic = if names[names.len() - 1u64].ends_with("...") { names.len() - 1u64 } else { std.u64.MAX }
-                    let out_variadic = std.u64.MAX
-                    for k in 0..columns.len() {
-                        if columns[k].contains("#") { out_variadic = k; break }
-                    }
-                    let in_hex_cols = detect_hex_cols(in_rows, in_variadic)
-                    let out_hex_cols = detect_hex_cols(out_rows, out_variadic)
                     for r in 0..idxs.len() {
                         let c = lines[idxs[r]].split("\t")
                         let inputs = c[2].split(" ")

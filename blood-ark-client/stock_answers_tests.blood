@@ -31,31 +31,3 @@ test "unchanged differences keep their file, changed or cleared differences repl
         assert std.sys.Fs.read_text(file)?.is_empty()
     }
 }
-
-test "all-digit constant hex-float columns parse as IEEE-754 floats while integer columns stay integers" {
-    let rows: Vec<Vec<str>> = [
-        ["1", "42c80000", "40400000", "43960000", "0"],
-        ["1", "42c80000", "40400000", "43960000", "10678309"]
-    ]
-    let hex_cols = detect_hex_cols(rows, std.u64.MAX)
-    assert !hex_cols[0]
-    assert hex_cols[1]
-    assert hex_cols[2]
-    assert hex_cols[3]
-    assert !hex_cols[4]
-    assert parse_answer_number("1", hex_cols[0]) == .Some(1.0f32)
-    assert parse_answer_number("42c80000", hex_cols[1]) == .Some(100.0f32)
-    assert parse_answer_number("40400000", hex_cols[2]) == .Some(3.0f32)
-    assert parse_answer_number("43960000", hex_cols[3]) == .Some(300.0f32)
-    assert parse_answer_number("10678309", hex_cols[4]) == .Some(10678309.0f32)
-
-    // Interleaved variadic streams (like `session...` / `held#...`) share hex detection across the stream.
-    let var_rows: Vec<Vec<str>> = [
-        ["0", "3f800000", "17"],
-        ["1", "0", "43960000"]
-    ]
-    let var_cols = detect_hex_cols(var_rows, 0u64)
-    assert var_cols[0] && var_cols[1] && var_cols[2]
-    assert parse_answer_number("17", var_cols[2]) == .Some(17.0f32)
-    assert parse_answer_number("43960000", var_cols[2]) == .Some(300.0f32)
-}
