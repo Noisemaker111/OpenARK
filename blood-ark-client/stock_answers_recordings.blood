@@ -48,37 +48,93 @@ priv fn first_of_sum(mut out: Vec<f32>, data: [u8], count: u64) {
     for k in 0..count { out.push((sum[2u64 * k].to_u32() * 256u32 + sum[2u64 * k + 1u64].to_u32()).to_f32()) }
 }
 
-/// A recording as the game plays it: which stream, its rate, channels and size, and a sum over every sample.
-fn recording_says(raw: [u8]) -> Vec<f32> fails { Ue4Error } {
-    let stream = sound_stream(raw)?
-    let sound = match decode_vorbis(raw[stream.0..stream.1]) { .Ok(x) => x.clone(), .Err(e) => { fail uerr(e) } }
+/// Packs `(stream_sha256×4, rate_lo, rate_hi, channels, size_hi, size_lo, pcm_sha256×8)` — the exact
+/// 17-value format shared by `player_recordings.tsv` and `player_opus_recordings.tsv`.
+priv fn pack_recording_answer(stream_bytes: [u8], rate: u32, channels: u32, samples: [i16]) -> Vec<f32> {
     let out = Vec.new<f32>()
-    first_of_sum(mut out, raw[stream.0..stream.1], 4u64)
-    let size = sound.samples.len() * 2u64
-    out.push((sound.rate & 0xffffu32).to_f32())
-    out.push((sound.rate >> 16u32).to_f32())
-    out.push(sound.channels.to_f32())
+    first_of_sum(mut out, stream_bytes, 4u64)
+    let size = samples.len() * 2u64
+    out.push((rate & 0xffffu32).to_f32())
+    out.push((rate >> 16u32).to_f32())
+    out.push(channels.to_f32())
     out.push((size >> 16u64).to_f32())
     out.push((size & 0xffffu64).to_f32())
     let bytes = std.bytes.Bytes.with_capacity(size)
-    for i in 0..sound.samples.len() { bytes.push_u16_le(sound.samples[i].to_u16()) }
+    for i in 0..samples.len() { bytes.push_u16_le(samples[i].to_u16()) }
     first_of_sum(mut out, bytes.view_of(), 8u64)
     out
 }
 
+/// A recording as the game plays it: which stream, its rate, channels and size, and a sum over every sample.
+fn recording_says(raw: [u8]) -> Vec<f32> fails { Ue4Error } {
+    let stream = sound_stream(raw)?
+    let sound = match decode_vorbis(raw[stream.0..stream.1]) { .Ok(x) => x.clone(), .Err(e) => { fail uerr(e) } }
+    pack_recording_answer(raw[stream.0..stream.1], sound.rate, sound.channels.to_u32(), sound.samples.view_of())
+}
+
+/// A streaming UE 4.5 Opus SoundWave as the game plays it (`FOpusAudioInfo::StreamCompressedData`).
+/// Emits the exact same 17-value SHA/rate/channels/size/PCM-SHA layout as `player_opus_recordings.tsv`.
+fn opus_recording_says(raw: [u8]) -> Vec<f32> fails { Ue4Error } {
+    let meta = decode_streamed_opus_soundwave(raw)?
+    let stream = raw[meta.bulk_base_offset..(meta.bulk_base_offset + meta.total_stream_bytes)]
+    let (hdr, pcm) = decode_ue4_opus_to_pcm(raw)?
+    pack_recording_answer(stream, hdr.sample_rate, hdr.channels, pcm.view_of())
+}
+
 /// Ours to one question about a recording. Nothing answers it where neither the recording nor our numbers of it are.
 fn RecordingCopies.answer(mut c: RecordingCopies, function: str, about: str) -> Option<Vec<f32>> needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
-    if function != "FAsyncAudioDecompressWorker::DoWork" { return .None }
+    let is_opus = function == "FOpusAudioInfo::StreamCompressedData"
+    if function != "FAsyncAudioDecompressWorker::DoWork" && !is_opus { return .None }
     c.start()?
+    let kept_key = if is_opus { "opus:$about" } else { about.clone() }
     let path = about.replace("/Game/", "$PLAYER_COPY/")
     if c.here && std.sys.Fs.exists("$path.uasset")? {
         let map = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str("$path.uasset"))?
-        let out: Vec<f32> = recording_says(map.view_of()) catch { Ue4Error { .. } => [] }
+        let out: Vec<f32> = try {
+            if is_opus { opus_recording_says(map.view_of())? } else { recording_says(map.view_of())? }
+        } catch { Ue4Error { .. } => [] }
         std.ReadMap.close(move map) catch { std.os.Errno { .. } => {} }
-        c.kept.insert(about.clone(), std.text.join(out.map { x => answer_cell(x) }, " "))
+        c.kept.insert(kept_key, std.text.join(out.map { x => answer_cell(x) }, " "))
         c.heard = true
         return .Some(out)
     }
-    let .Some(kept) = c.kept.lookup(about) else { return if c.kept.is_empty() { .None } else { .Some([]) } }
+    let .Some(kept) = c.kept.lookup(kept_key) else { return if c.kept.is_empty() { .None } else { .Some([]) } }
     .Some(kept.split(" ").map { x => answer_number(x) })
+}
+
+test "pack_recording_answer emits exact 17-value player_opus_recordings.tsv layout" {
+    let stream: [u8; 4] = [0x55u8, 0x45u8, 0x34u8, 0x4fu8]
+    let pcm: [i16; 4] = [0i16, 1000i16, -1000i16, 250i16]
+    let out = pack_recording_answer(stream, 48000u32, 2u32, pcm)
+    assert out.len() == 17u64
+    // rate = 48000 -> low=48000, high=0; channels=2; size = 8 bytes -> high=0, low=8
+    assert out[4u64] == 48000.0f32 && out[5u64] == 0.0f32
+    assert out[6u64] == 2.0f32
+    assert out[7u64] == 0.0f32 && out[8u64] == 8.0f32
+    // Verify stream SHA-256 first 16-bit big-endian word
+    let ssum = std.crypto.sha256(stream)
+    let exp_w0 = (ssum[0u64].to_u32() * 256u32 + ssum[1u64].to_u32()).to_f32()
+    assert out[0u64] == exp_w0
+    // Verify PCM SHA-256 first 16-bit big-endian word (LE i16 encoding)
+    let pb = std.bytes.Bytes.with_capacity(8u64)
+    for i in 0..pcm.len() { pb.push_u16_le(pcm[i].to_u16()) }
+    let psum = std.crypto.sha256(pb.view_of())
+    let exp_p0 = (psum[0u64].to_u32() * 256u32 + psum[1u64].to_u32()).to_f32()
+    assert out[9u64] == exp_p0
+}
+
+test "RecordingCopies.answer dispatches FOpusAudioInfo::StreamCompressedData via kept table and rejects empty Opus" {
+    let empty: [u8; 0] = []
+    let bad = opus_recording_says(empty) catch { Ue4Error { .. } => [] }
+    assert bad.is_empty()
+
+    provide { std.sys.Host } {
+        let rc = RecordingCopies { tried: true, here: false, kept: Map.new(), heard: false }
+        let row = "13768 12193 35458 7870 48000 0 2 103 11532 61160 33586 19368 40814 1920 33164 65473 2278"
+        rc.kept.insert("opus:/Game/Aberration/Sound/Music/ARK_MX_BOSS_AB_END_STINGER", row)
+        assert rc.answer("Other::Fn", "/Game/X")? is .None
+        let .Some(ans) = rc.answer("FOpusAudioInfo::StreamCompressedData", "/Game/Aberration/Sound/Music/ARK_MX_BOSS_AB_END_STINGER")? else { assert false; return }
+        assert ans.len() == 17u64
+        assert ans[0u64] == 13768.0f32 && ans[4u64] == 48000.0f32 && ans[6u64] == 2.0f32 && ans[7u64] == 103.0f32 && ans[8u64] == 11532.0f32 && ans[16u64] == 2278.0f32
+    }
 }
