@@ -42,7 +42,7 @@ pub const DINO_ANIM_UNCONSCIOUS: u8 = 4u8
 /// replicated velocity (`vx, vy`) and combat/health state (`hurt_seq`, `health / max_health`).
 /// @derived APrimalDinoCharacter::Tick, UAnimInstance::NativeUpdateAnimation (ShooterGame.pdb)
 pub fn classify_dino_anim_state(st: ReplicatedActorState) -> (u8, f32) {
-    let hp_pct = if st.max_health > 0.0f32 { hud_percent_status_value(st.health, st.max_health) } else { 1.0f32 }
+    let hp_pct = if st.max_health > 0.0f32 { st.health / st.max_health } else { 1.0f32 }
     if st.hurt_seq > 0u32 && hp_pct <= 0.25f32 {
         return (DINO_ANIM_UNCONSCIOUS, 0.15f32)
     }

@@ -254,11 +254,10 @@ pub fn hud_append_map_overlay(mut doc: UmgDocument, root_id: u64, ms: HudMapStat
     bg_sl.z_order = 24i32
     let map_br = UmgBrush.from_asset(UMG_TEX_THEISLAND_MAP_VPATH, .Image, UmgMargin.zero())
     map_br.image_w = 512.0f32; map_br.image_h = 512.0f32
-    let (_, _, _, map_alpha) = umg_linear_color_with_opacity(1.0f32, 1.0f32, 1.0f32, 0.94f32)
     doc.nodes.push(UmgWidgetNode {
         id: bg_id, export_idx: 0u64, name: "HudIslandMapBg", scope_path: "hud/island_map_bg",
         class_name: "Image", parent_id: .Some(root_id), children: [], slot: move bg_sl,
-        visibility: .Visible, render_opacity: map_alpha, render_tx: 0.0f32, render_ty: 0.0f32,
+        visibility: .Visible, render_opacity: 0.94f32, render_tx: 0.0f32, render_ty: 0.0f32,
         render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
         brush: move map_br, brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
         brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
