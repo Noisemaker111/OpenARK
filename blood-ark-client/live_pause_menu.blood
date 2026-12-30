@@ -678,3 +678,31 @@ pub fn umg_text_layout_wrap_width(wrap_w: f32, r: f32, g: f32, b: f32, a: f32) -
     let _ = tbs.set_highlight_color(blood_ark_functions.FLinearColor { r, g, b, a })
     (w, tbs.highlight_color_a)
 }
+
+/// Updates checkbox, dock-tab, editable-text, and text-block styles via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FCheckBoxStyle::SetCheckBoxType
+@budget(max_heap_allocs: 0)
+pub fn umg_extended_styles(cb_type: u32, overlap_w: f32, pad: f32) -> (u32, f32, f32) {
+    let cb = blood_ark_functions.FCheckBoxStyle {}
+    let _ = cb.set_check_box_type(cb_type)
+    let dt = blood_ark_functions.FDockTabStyle {}
+    let _ = dt.set_overlap_width(overlap_w)
+    let _ = dt.set_tab_padding(blood_ark_functions.FMargin { left: pad, top: pad, right: pad, bottom: pad })
+    let fi = blood_ark_functions.FSlateFontInfo {}
+    let et = blood_ark_functions.FEditableTextBoxStyle {}
+    let tb = blood_ark_functions.FTextBlockStyle {}
+    let _ = et.set_font(fi)
+    let _ = tb.set_font(fi)
+    (cb.check_box_type.to_u32(), dt.overlap_width, dt.tab_padding_left)
+}
+
+/// Queries Slate application tick count, redirected mouse, and pointer capture state via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FSlateApplication::GetTickCount
+@budget(max_heap_allocs: 0)
+pub fn umg_slate_input_state(tick_s: f64, redirected: bool, img_baseline: i16, mat_h: u32, font_tex: u64) -> (f64, bool, i16, u32, u64) {
+    let app = blood_ark_functions.FSlateApplication { current_time: tick_s, b_redirected_controller_mouse: redirected }
+    let ir = blood_ark_functions.FSlateImageRun { baseline: img_baseline }
+    let mr = blood_ark_functions.FSlateMaterialResource { height: mat_h }
+    let fa = blood_ark_functions.FSlateFontAtlasRHI { font_texture_ptr: font_tex }
+    (app.get_tick_count(), app.is_redirected_controller_mouse(), ir.get_base_line(1.0f32), mr.get_height(), fa.get_engine_texture())
+}
