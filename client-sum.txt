@@ -1,5 +1,5 @@
-6750 scripts: 6385 exact, 171 partly, 104 differs, 0 missing, 90 unasked
-61	differs	a step without a call	/Game/Abyss/UI/PressureGame GetMarkerPlace GetMarkerPlace:102: ARK fbf3504f3, ours Value.Float { 0: 0.0 }
+6750 scripts: 6386 exact, 169 partly, 105 differs, 0 missing, 90 unasked
+62	differs	a step without a call	/Game/Abyss/UI/PressureGame GetMarkerPlace GetMarkerPlace:102: ARK fbf3504f3, ours Value.Float { 0: 0.0 }
 39	partly	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	/Game/PrimalEarth/UI/ClusterListSessions SetButtonStyle 
 22	partly	4 values ARK's side could not show	/Game/Mods/Shiny/Items/Tracker/UI/WidgetShinyTracker OnKeyDown OnKeyDown:86 a step without a call: (EventReply NativeReply=(Reply RequestedMousePos=?,EventHandler=-,MouseCaptor=-,JoystickCaptor=-,FocusRecipient=-,MouseLockWidget=-,DetectDragForWidget=-,DetectDragForMouseButton=(Key KeyName=nNone;,KeyDetails=-),DragDropContent=-,FocusChangeReason=?,bIsHandled=F,bReleaseMouseCapture=F,bReleaseJoystickCapture=F,bAllJoysticks=F,bShouldReleaseMouseLock=F,bUseHighPrecisionMouse=F,bPreventThrottling=F,bEndDragDrop=F))
 15	unasked	AddToViewport: access of an address by <lambda_ae33364a2d69204c9a2f7a5454c3ddb5>::operator()+0x3d	/Game/Mods/Shiny/Items/Tracker/Buff_ShinyTracker ROC_StartUI 
@@ -31,7 +31,7 @@
 2	differs	handed to GreaterGreater_VectorRotator	/Game/Genesis/Structures/TekAlarm/Structure_TekAlarm MulticastStructureDetectBoxExtent SetStructureDetectBoxExtent:647 argument 2: at Roll ours is Value.Float { 0: 0.0 }; ARK (Rotator Pitch=f00000000,Yaw=f00000000,Roll=f80000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 0.0, roll: 0.0 } }
 2	unasked	BPProcessSplitscreenAndAddToViewport: read of an address, which nothing filled, by TArray<FInputActionKeyMapping,TSizedDefaultAllocator<32> >::FindByPredicate<<lambda_ae33364a2d69204c9a2f7a5454c3ddb5> >+0x12	/Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHacking_HUD Reset HUD Widget 
 2	partly	3 values ARK's side could not show	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main New Player New Player:1131 Set Tamable Text argument 1: ?
-2	differs	GetViewportSize	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main Set GPS Set GPS:2361: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f277afaa0,Y=f00000000), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 1.0 } }] }
+2	differs	GetViewportSize	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main Set GPS Set GPS:2361: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f277ae830,Y=f00000000), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 1.0 } }] }
 2	unasked	no ExecuteUbergraph_BP_FloatingObject in the class's own file	/Game/Mods/CrystalIsles/Assets/Blueprints/BP_FloatingObject_2 Transform__FinishedFunc 
 2	partly	its own K2Node_SwitchInteger_CmpSuccess is never true	/Game/Mods/LostIsland/LostIsland K2Node_MatineeController_1_Finished 
 2	partly	CallDrawHUD: access of 0x488 by AShooterHUD::GetPlayerOwner+0xa	/Game/Mods/StructuresPlusMod/Items/OmniTool/SPlusRTSControlCharacter BlueprintDrawFloatingHUD 
@@ -52,10 +52,10 @@
 1	unasked	GetEnumeratorUserFriendlyName: read of enum /Script/ShooterGame.EPrimalCharacterStatusValue.CppForm, which nothing filled, by UEnum::GetEnumName+0x37	/Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base BPGetItemDescription 
 1	partly	Format: access of 0x8 by FText::FormatInternal+0x656	/Game/Extinction/CoreBlueprints/Tribute/EX_BossTeleporter BuffTickClient 
 1	partly	GetEnumeratorUserFriendlyName: read of enum /Script/ShooterGame.EPrimalCharacterStatusValue.CppForm, which nothing filled, by UEnum::GetEnumName+0x37	/Game/Extinction/CoreBlueprints/Weapons/PrimalItem_WeaponEmptyCryopod BPGetItemDescription 
-1	partly	GenerateCrateItems: read of class /Game/PrimalEarth/CoreBlueprints/ItemLootSets/LootItemSet_Chibis_Set2.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP AnimNotify_DropCrystal 
 1	partly	its own bIsFemale is never true	/Game/Extinction/Dinos/Scout/WeapScoutRemote OWNINGCLIENT_OnEquipNoScout 
 1	partly	PrintMessageInShippingBuild: read of an address, which nothing filled, by FOutputDevice::Logf__VA+0x121	/Game/Fjordur/Dinos/Desmodus/Buff_DesmodusInvisible BuffTickClient 
 1	partly	Less_IntInt is never true	/Game/Fjordur/Dinos/Desmodus/Buff_EcholocationDetect BuffTickClient 
 1	differs	handed to BPProjectWorldToScreenPositionRaw	/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Mounted_Buff DrawBuffFloatingHUD DrawBuffFloatingHUD:1868 argument 3: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f49742400,Y=f4b189680), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 0.0 } }] }
 1	unasked	AddComponent: read of asset SkeletalMesh'/Game/Fjordur/Dinos/Fenrir/Fenrir_Spines.Fenrir_Spines'.0x228, which nothing filled, by USkeletalMeshComponent::CalcNewComponentToWorld+0x21	/Game/Fjordur/Dinos/HatiSkoll/BossSpawnEmitterFJ_FenrirMiniBoss SetupSpawnMesh 
 1	partly	IsGamePadConnected: access of 0x80 by UVictoryCore::IsGamePadConnected+0x29	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA BuffTickClient 
+1	partly	its own K2Node_DynamicCast25_CastSuccess is never true	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA ClientGen2IntroFinished 
