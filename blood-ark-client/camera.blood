@@ -887,8 +887,7 @@ pub fn apply_day_cycle_sample_into(mut ms: MapSkySettings, dc: CookedDayCycleSam
     ms.dir_light_mult = dc.sm4_dir_mult
     ms.sky_light_mult = dc.sm4_sky_mult
     ms.sky_ibl_mult = dc.sky_ibl_mult
-    let (_, _, play_rate) = ts_day_cycle_adjust_hooks(1.0f32, 22.0f32, dc.truesky_brightness)
-    ms.truesky_brightness = play_rate
+    ms.truesky_brightness = dc.truesky_brightness
     ms.truesky_mul_r = dc.truesky_mul_r
     ms.truesky_mul_g = dc.truesky_mul_g
     ms.truesky_mul_b = dc.truesky_mul_b
@@ -899,8 +898,7 @@ pub fn apply_day_cycle_sample_into(mut ms: MapSkySettings, dc: CookedDayCycleSam
     ms.atmo_visible = dc.atmo_visible
     if dc.has_truesky_haze { ms.truesky_haze = dc.truesky_haze }
     if dc.has_truesky_clouds {
-        let raining = ts_day_cycle_is_raining(dc.truesky_cloudiness > 0.85f32)
-        ms.cloudiness = if raining { std.f32.max(dc.truesky_cloudiness, 0.85f32) } else { dc.truesky_cloudiness }
+        ms.cloudiness = dc.truesky_cloudiness
         ms.cloud_edge_sharpness = dc.truesky_edge_sharp
     }
 }
