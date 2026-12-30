@@ -120,6 +120,8 @@ pub struct ArkServer {
     pub chat_history: ChatHistory
     pub tribes: TribeManager
     pub order_groups: OrderGroupBook
+    /// Custom player-assigned item names keyed by `combine_item_id(id1, id2)`.
+    pub item_names: Map<u64, str>
     /// Actor indices of survivors aiming.
     pub aiming: Set<u64>
     /// When each survivor last moved something on or off the ARK.
@@ -496,6 +498,7 @@ pub fn ArkServer.new(
         chat_history: ChatHistory.new(),
         tribes: TribeManager.new(map_name),
         order_groups: OrderGroupBook.new(),
+        item_names: Map.new<u64, str>(),
         aiming: Set.new<u64>(),
         ark_changed_ms: Map.new<u32, u64>(),
         dino_bases: Map.new<u32, NetworkGuid>(),

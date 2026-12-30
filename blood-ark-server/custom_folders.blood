@@ -199,9 +199,28 @@ priv fn ArkServer.notify_edit_text(mut srv: ArkServer, pi: u64, ai: u64, rpc: De
     } else if srv.structures.find_by_guid(target) is .Some(i) {
         srv.name_structure(ai, i, text)
     } else if class.contains("PrimalItem") {
-        srv.not_1to1("edit-text", "item names are not stored")
+        let id2 = if rpc.args[4] is .UInt32 { v } { v } else { 0u32 }
+        srv.rename_item(pi, ai, target, extra, id2, text)
     }
     srv.play_local_sound(pi)
+}
+
+/// Stores or clears a player-assigned custom name on an item inside an accessible inventory.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerNotifyEditText_Implementation CustomItemName
+fn ArkServer.rename_item(mut srv: ArkServer, pi: u64, ai: u64, inv_guid: NetworkGuid, id1: u32, id2: u32, text: str) {
+    if srv.folder_inventory(pi, ai, inv_guid).is_none() { return }
+    srv.store_item_name(id1, id2, text)
+}
+
+/// Persists or clears a trimmed custom item name keyed by `(id1, id2)`.
+pub fn ArkServer.store_item_name(mut srv: ArkServer, id1: u32, id2: u32, text: str) {
+    let key = blood_ark_bpvm.combine_item_id(id1, id2)
+    let (name, _) = first_chars(text.trim(), STRUCTURE_NAME_CHARS)
+    if name.is_empty() {
+        let _ = srv.item_names.remove(key)
+    } else {
+        srv.item_names.insert(key, name)
+    }
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerNotifyEditText_Implementation FString::Trim, Left, ClientAddFolderToInventoryComponent

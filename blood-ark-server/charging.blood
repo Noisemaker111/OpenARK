@@ -12,11 +12,15 @@ pub struct ChargeFacts {
     /// Whether that damage type leaves armor any say (`GeneralDamageArmorEffectiveness`).
     pub armor_applies: bool,
     pub hits_structures: bool,
+    /// `ChargingStopDotTreshold` (native default `0.4`): sharp turn below this dot stops the charge.
+    pub stop_dot: f32,
+    pub prev_dir_x: f32,
+    pub prev_dir_y: f32,
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::EndCharging, nothing left to spend or hit
 fn ChargeFacts.spent() -> ChargeFacts {
-    ChargeFacts { drain_per_sec: 0.0f32, bump_damage: 0.0f32, torpor_mult: 0.0f32, armor_applies: true, hits_structures: false }
+    ChargeFacts { drain_per_sec: 0.0f32, bump_damage: 0.0f32, torpor_mult: 0.0f32, armor_applies: true, hits_structures: false, stop_dot: 0.4f32, prev_dir_x: 0.0f32, prev_dir_y: 0.0f32 }
 }
 
 pub struct ChargeState {
@@ -62,6 +66,9 @@ fn ArkServer.toggle_charging(mut srv: ArkServer, di: u64) needs { std.sys.Fs } {
         torpor_mult: 0.0f32,
         armor_applies: true,
         hits_structures: read_cooked_class_bool(roots, pkg, "bChargeDamageStructures") ?? false,
+        stop_dot: read_cooked_class_f32(roots, pkg, "ChargingStopDotTreshold") ?? 0.4f32,
+        prev_dir_x: 0.0f32,
+        prev_dir_y: 0.0f32,
     }
     let damage_type = read_cooked_class_reference(roots, pkg, "ChargeBumpDamageType")
     if !damage_type.is_empty() {
@@ -71,7 +78,6 @@ fn ArkServer.toggle_charging(mut srv: ArkServer, di: u64) needs { std.sys.Fs } {
     }
     srv.gameplay.ride[di].charging = true
     srv.charges.active.insert(di, facts)
-    srv.not_1to1("charge-physics", "no knock-back, and a charge does not stop on a sharp turn or a wall")
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::EndCharging (0x0061b5b0) bIsCharging, LastChargeEndTime
@@ -116,10 +122,35 @@ fn ArkServer.step_charges(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
             srv.end_charging(di)
             continue
         }
-        let moving = srv.actors.vx[di] * srv.actors.vx[di] + srv.actors.vy[di] * srv.actors.vy[di] > 1.0f32
-        if moving && facts.bump_damage > 0.0f32 {
-            srv.ram_characters(di, facts)
-            if facts.hits_structures { srv.ram_structure(di) }
+        let speed_sq = srv.actors.vx[di] * srv.actors.vx[di] + srv.actors.vy[di] * srv.actors.vy[di]
+        let moving = speed_sq > 1.0f32
+        if moving {
+            let speed = std.f32.sqrt(speed_sq)
+            let dir_x = srv.actors.vx[di] / speed
+            let dir_y = srv.actors.vy[di] / speed
+            // Stop charge on a sharp turn below ChargingStopDotTreshold.
+            let had_dir = facts.prev_dir_x * facts.prev_dir_x + facts.prev_dir_y * facts.prev_dir_y > 0.5f32
+            if had_dir && (dir_x * facts.prev_dir_x + dir_y * facts.prev_dir_y) < facts.stop_dot {
+                srv.end_charging(di)
+                continue
+            }
+            // Stop charge when running head-on into a vertical wall.
+            let (at, shape) = srv.body_of(di)
+            let probe = shape.radius + speed * dt
+            if srv.collision.raycast(at, Vec3.new(dir_x * probe, dir_y * probe, 0.0f32), 1.0f32) is .Some(hit) {
+                if hit.normal.z < 0.5f32 {
+                    srv.end_charging(di)
+                    continue
+                }
+            }
+            let updated = facts
+            updated.prev_dir_x = dir_x
+            updated.prev_dir_y = dir_y
+            srv.charges.active.insert(di, updated)
+            if facts.bump_damage > 0.0f32 {
+                srv.ram_characters(di, updated)
+                if facts.hits_structures { srv.ram_structure(di) }
+            }
         }
     }
 }
@@ -152,6 +183,13 @@ priv fn ArkServer.ram_characters(mut srv: ArkServer, di: u64, facts: ChargeFacts
         let what = ("", 0.0f32)
         if srv.charges.rams.get_view(di) is .Some(ram) && !ram.type_ancestry.is_empty() { what = (ram.type_ancestry[0].clone(), ram.impulse) }
         let hit = srv.take_blow(j, di.to_i32(), dealt, 0.0f32, facts.bump_damage * scale * facts.torpor_mult, what.0.clone(), .None)
+        if what.1 > 0.0f32 {
+            let d = std.f32.sqrt(dx * dx + dy * dy)
+            if d > 0.001f32 {
+                srv.actors.vx[j] = srv.actors.vx[j] + (dx / d) * what.1
+                srv.actors.vy[j] = srv.actors.vy[j] + (dy / d) * what.1
+            }
+        }
         srv.strike(Blow { victim: j, by: di.to_i32(), asked: damage, dealt: hit.damage_dealt, kind: what.0, impulse: what.1, way: .Point, from: at, at: srv.meets_body(at, j), bone: "" })
         srv.total_weapon_hits += 1u64
     }
