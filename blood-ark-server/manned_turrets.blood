@@ -104,6 +104,39 @@ fn ArkServer.load_seats(mut srv: ArkServer, roots: ArkMapRoots, kind: u16, packa
     srv.turrets.rules.insert(kind, SeatRules { seats, spots, any_team: class.on("bAllowAnyTeamToSit") })
 }
 
+/// Returns the active ammunition class for a manned ballista/turret via generated
+/// `APrimalStructureTurretBallista::GetCurrentAmmoType`.
+fn ArkServer.ballista_current_ammo_type(srv: ArkServer, structure_guid: NetworkGuid, default_ammo: str) -> str {
+    let cur = srv.native_runtime.get_field(structure_guid, "CurrentAmmoItemTemplate") ?? "@;"
+    let fallback = if default_ammo.is_empty() { "@;" } else { "@class $default_ammo;" }
+    let frame = "member|.CurrentAmmoItemTemplate=$cur|.AmmoItemTemplate.Class=$fallback"
+    match answer_server_native_frame("APrimalStructureTurretBallista::GetCurrentAmmoType", frame) {
+        .Some(out) => out
+        .None => ""
+    }
+}
+
+/// Counts occupied seats on a seating structure matching `APrimalStructureSeating::GetNumTakenSeats`.
+fn GunnerSeats.taken_seats(g: GunnerSeats, structure_id: u32, kind: u16) -> i32 {
+    let .Some(rules) = g.rules.get_view(kind) else { return 0i32 }
+    let taken = 0i32
+    for number in 0i32..rules.seats {
+        for k in 0..g.seats.len() {
+            if g.seats[k].structure_id == structure_id && g.seats[k].number == number {
+                taken += 1i32
+                break
+            }
+        }
+    }
+    taken
+}
+
+/// Whether `structure_id` has an unoccupied seat matching `APrimalStructureSeating::HasAvailableSeat`.
+fn GunnerSeats.has_available_seat(g: GunnerSeats, structure_id: u32, kind: u16) -> bool {
+    let .Some(rules) = g.rules.get_view(kind) else { return false }
+    g.taken_seats(structure_id, kind) < rules.seats
+}
+
 /// Whether a structure of `kind` has seats.
 /// @derived ShooterGameServer.pdb APrimalStructureSeating::IsSeatingStructure (0x001e84f0)
 fn GunnerSeats.seats_on(g: GunnerSeats, kind: u16) -> bool { g.rules.contains(kind) }

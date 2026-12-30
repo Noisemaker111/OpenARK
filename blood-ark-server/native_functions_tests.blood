@@ -393,3 +393,37 @@ test "step_turret schedules FinishWarning and clears stale warning state on powe
     assert !srv.structures.structures[0].turret.warned
     assert srv.native_runtime.get_field(turret_guid, "bWarned") == .Some("F")
 }
+
+test "ballista ammo query, seating occupancy, and crop plot override use wired generated functions" {
+    let srv = ArkServer.new("WireBatchTest", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    let bal_guid = NetworkGuid.from_u32(77u32)
+
+    assert is_server_wired_native("APrimalStructureTurretBallista::GetCurrentAmmoType")
+    assert is_server_wired_native("APrimalStructureSeating::GetNumTakenSeats")
+    assert is_server_wired_native("APrimalStructureSeating::HasAvailableSeat")
+    assert is_server_wired_native("APrimalStructureItemContainer_CropPlot::OverrideHasWaterSource")
+
+    // With CurrentAmmoItemTemplate unset, GetCurrentAmmoType falls back to AmmoItemTemplate.Class.
+    let fallback = srv.ballista_current_ammo_type(bal_guid, "PrimalItemAmmo_BallistaBolt_C")
+    assert fallback.contains("PrimalItemAmmo_BallistaBolt_C")
+
+    // Once CurrentAmmoItemTemplate is set, GetCurrentAmmoType returns the override.
+    srv.native_runtime.set_field(bal_guid, "CurrentAmmoItemTemplate", "@class PrimalItemAmmo_GrapplingHook_C;")
+    let chosen = srv.ballista_current_ammo_type(bal_guid, "PrimalItemAmmo_BallistaBolt_C")
+    assert chosen.contains("PrimalItemAmmo_GrapplingHook_C")
+
+    // Seat occupancy tracks per-seat count across a multi-seat structure.
+    srv.turrets.rules.insert(STRUCT_CAMPFIRE, SeatRules {
+        seats: 2i32,
+        spots: [SeatSpot { number: 0i32, at: Vec3.zero() }, SeatSpot { number: 1i32, at: Vec3.new(50.0f32, 0.0f32, 0.0f32) }],
+        any_team: true,
+    })
+    assert srv.turrets.taken_seats(10u32, STRUCT_CAMPFIRE) == 0i32
+    assert srv.turrets.has_available_seat(10u32, STRUCT_CAMPFIRE)
+    srv.turrets.seats.push(TurretSeat { peer: 0u64, structure_id: 10u32, from: Vec3.zero(), ready_at: 0.0, pitch: 0.0f32, yaw: 0.0f32, number: 0i32, named: true })
+    assert srv.turrets.taken_seats(10u32, STRUCT_CAMPFIRE) == 1i32
+    assert srv.turrets.has_available_seat(10u32, STRUCT_CAMPFIRE)
+    srv.turrets.seats.push(TurretSeat { peer: 1u64, structure_id: 10u32, from: Vec3.zero(), ready_at: 0.0, pitch: 0.0f32, yaw: 0.0f32, number: 1i32, named: false })
+    assert srv.turrets.taken_seats(10u32, STRUCT_CAMPFIRE) == 2i32
+    assert !srv.turrets.has_available_seat(10u32, STRUCT_CAMPFIRE)
+}
