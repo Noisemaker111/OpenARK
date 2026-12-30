@@ -356,7 +356,7 @@ fn ArkNativeHost.is_dead(host: ArkNativeHost, id: ObjectId) -> bool {
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::IsSubmerged (0x004d8870)
 fn ArkNativeHost.is_under_water(host: ArkNativeHost, id: ObjectId) -> bool {
-    match host.movement.get_view(id.id) { .Some(m) => m.movement_mode == MOVE_SWIMMING, .None => false } || host.get_actor_location(id).z < host.water_level_z
+    match host.movement.get_view(id.id) { .Some(m) => m.movement_mode == MOVE_SWIMMING, .None => false }
 }
 
 /// A buff's timer that ends it, set for `seconds` from now.

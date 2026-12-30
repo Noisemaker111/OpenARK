@@ -172,8 +172,12 @@ test "a cleared spawn zone refills on its interval and sleeps until a survivor n
         srv.world_time_offset += 1000000.0
         srv.wild.zones[0].next_at = 0.0f64
         spawn_run(mut srv, 2u64)
-        let lone = srv.zone_population(srv.wild, 0u64).len()
-        assert lone >= 1u64 && lone <= 3u64
+        let lone = srv.zone_population(srv.wild, 0u64)
+        assert lone.len() >= 1u64 && lone.len() <= 3u64
+        for i in 0..lone.len() {
+            srv.actors.mode[lone[i]] = MODE_NONE
+            srv.gameplay.is_dead[lone[i]] = 1u8
+        }
         srv.world_time_offset -= 1000000.0
         srv.wild.zones[0].next_at = 0.0f64
         for i in 0..refilled.len() {
@@ -308,4 +312,9 @@ test "spawned wild dinos are saved, and the restarted server counts them instead
     }
     assert played
     }
+}
+
+test "difficulty_value maps offset 0..1 to difficulty 1..4" {
+    assert difficulty_value(0.0f32, 0.0f32) == 1.0f32
+    assert difficulty_value(1.0f32, 0.0f32) == 4.0f32
 }

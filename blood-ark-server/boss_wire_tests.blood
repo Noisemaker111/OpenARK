@@ -192,6 +192,8 @@ test "over UDP a tribe tributes artifacts at an obelisk, fights the Broodmother 
         srv.ranged.projectiles.clear()
         for _ in 0..1800u64 {
             srv.place_actor(dragon, nest)
+            srv.actors.floor_z[dragon] = nest.z
+            srv.actors.mode[dragon] = MODE_WALKING
             srv.place_actor(ai, nest.add(Vec3.new(3000.0f32, 0.0f32, 0.0f32)))
             srv.gameplay.target_actor_idx[dragon] = ai.to_u32().to_i32()
             if srv.gameplay.ai_state[dragon] != AI_STATE_MELEE_ATTACK { srv.gameplay.ai_state[dragon] = AI_STATE_AGGRO_CHASE }

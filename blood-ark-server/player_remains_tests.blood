@@ -381,7 +381,7 @@ test "over UDP a character goes up from one server, comes down on another, and a
 
 /// Every claim the server refuses leaves its upload to be claimed later, and only once.
 priv fn refused_claims_keep_uploads(mut srv: ArkServer, sid: u64, stored: SurvivorTransferRecord) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
-    let cfg = srv.cluster_cfg
+    let cfg = srv.cluster_cfg.clone()
     let lost = ""
     let good = encode_survivor_transfer(stored)
     // An upload from a build newer than this one.

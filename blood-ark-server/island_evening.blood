@@ -726,7 +726,7 @@ priv fn nearby_draw(starts: Vec<PlayerStart>, zone: i32, at: Vec3) -> u32 fails 
     ((2u64 * pick + 1u64) * 16384u64 / count).to_u32()
 }
 
-priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env, std.tasks.Tasks, blood_ark_bpvm.BpAotBridge } fails { std.sys.IoError, NetError, UmapError } {
+priv fn IslandClient.play(mut c: IslandClient, roots: ArkMapRoots, defaults: Vec<f32>, mut base: ArkServer) needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env, std.tasks.Tasks, blood_ark_bpvm.BpAotBridge } fails { std.sys.IoError, NetError, UmapError } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7f000001u32)
     let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
     let qfd = std.sys.bind_udp(local)?
@@ -745,11 +745,24 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
     let port = std.sys.Net.local_port(gfd)?
     let game = std.sys.SocketAddr.V4 { ip, port }
     let srv = ArkServer.new("Evening", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
-    let roots = find_ark_content_roots("")
-    if roots.content_root.is_empty() { fail nerr("ARK_DIR must contain the cooked Island") }
-    srv.load_creation_colors(roots)
-    srv.load_survivor_items(roots)
+    srv.pawn_cdo_colors = base.pawn_cdo_colors.clone()
+    srv.creation_colors = base.creation_colors.clone()
+    srv.survivor_items = base.survivor_items.clone()
+    srv.item_guids = base.item_guids.clone()
+    srv.player_starts = base.player_starts.clone()
+    srv.guid_cache = base.guid_cache.clone()
+    srv.world_bounds = base.world_bounds
+    srv.a2s_state.map_name = base.a2s_state.map_name.clone()
+    srv.tribes.map_name = base.tribes.map_name.clone()
+    srv.multipliers = base.multipliers
+    std.mem.swap(mut srv.collision, mut base.collision)
+    defer { std.mem.swap(mut srv.collision, mut base.collision) }
+    std.mem.swap(mut srv.species_stats, mut base.species_stats)
+    defer { std.mem.swap(mut srv.species_stats, mut base.species_stats) }
+    std.mem.swap(mut srv.map_boot, mut base.map_boot)
+    defer { std.mem.swap(mut srv.map_boot, mut base.map_boot) }
     if c.zone == 0i32 {
+        std.mem.swap(mut srv.foliage, mut base.foliage)
         srv.dino_registry.roots = roots.clone()
         srv.load_player_level_rules(roots)
         let (book, sheet) = read_engram_book(roots)
@@ -774,17 +787,15 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
             let path = item_spec(kind).blueprint_path
             if path.is_empty() { continue }
             let package = package_of_class_path(path)
-            if read_cooked_package(roots, package.clone()).is_none() { continue }
+            if !roots.has_package(package.clone()) { continue }
             let stats = read_cooked_class_bool(roots, package, "bUseItemStats") ?? false
             let durability = item_stat_value(kind, ItemRoll.none(), ITEM_STAT_DURABILITY)
             c.pm.item_layouts.insert(path.clone(), (stats, durability))
         }
         if c.pm.item_layouts.is_empty() { fail nerr("no cooked item classes") }
     }
-    let defaults = load_pawn_cdo_colors(roots)
     let layout = build_shooter_character_layout()
     for i in 0..defaults.len() { let _ = layout.set_by_name(mut c.body, look_prop(i), .Float { v: defaults[i] }) }
-    let _ = srv.boot_from_map_dir_named("${roots.content_root}/Maps", "TheIsland", 1u64, 1u64)?
     // The emulated Island's clock starts at frame 30000, long after world startup.
     srv.tick_count = 30000u64
     let pre = build_ark_preconnect(ARK_BUILD_ID)
@@ -906,9 +917,20 @@ priv fn IslandClient.play(mut c: IslandClient) needs { std.sys.Net, std.sys.Fs, 
 }
 
 fn island_evening() -> u8 needs { std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Env, std.sys.Stdio, std.tasks.Tasks, blood_ark_bpvm.BpAotBridge } {
+    let roots = find_ark_content_roots("").remembering()
+    defer roots.forget()
+    if roots.content_root.is_empty() { write_line("island\t0\terror\tARK_DIR must contain the cooked Island"); return 1u8 }
+    let base = ArkServer.new("Evening", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+    base.load_creation_colors(roots)
+    base.load_survivor_items(roots)
+    let defaults = load_pawn_cdo_colors(roots)
+    let boot_err = try { let _ = base.boot_from_map_dir_named("${roots.content_root}/Maps", "TheIsland", 1u64, 1u64)?; "" } catch {
+        UmapError { detail } => detail
+    }
+    if !boot_err.is_empty() { write_line("island\t0\terror\t$boot_err"); return 1u8 }
     for zone in 0i32..12i32 {
         let client = IslandClient.new(zone)
-        let error = try { client.play()?; "" } catch {
+        let error = try { client.play(roots, defaults, mut base)?; "" } catch {
             std.sys.IoError { .. } => "local socket or file error"
             NetError { detail } => detail
             UmapError { detail } => detail

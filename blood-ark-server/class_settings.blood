@@ -261,12 +261,24 @@ priv fn ClassSettings.link_references(mut s: ClassSettings, roots: ArkMapRoots) 
 /// Reads the class in `package`: the native class under it first, then each Blueprint from the oldest on.
 /// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance; ShooterGameServer.pdb UObject constructors
 fn read_class_settings(roots: ArkMapRoots, package: str) -> ClassSettings needs { std.sys.Fs } {
+    if roots.has_live_seen() {
+        let hit: Option<ClassSettings> = std.hot.try_with_box<SeenPackages, Option<ClassSettings>>(roots.seen) { all => all.settings.lookup(package) } ?? .None
+        if hit is .Some(cached) { return cached }
+    }
     let s = ClassSettings { package: package.clone(), native: "", line: Vec.new<str>(), values: Map.new() }
     // Walk the same cooked classes as the property reader. Push each class's
     // fields backwards so popping applies parents first, in serialization order.
     let fields = Vec.new<(str, Setting)>()
     let cur = package.clone()
+    let inherited: Option<ClassSettings> = .None
     while !cur.is_empty() && s.line.len() < 12u64 {
+        if cur != package && roots.has_live_seen() {
+            let hit: Option<ClassSettings> = std.hot.try_with_box<SeenPackages, Option<ClassSettings>>(roots.seen) { all => all.settings.lookup(cur) } ?? .None
+            if hit is .Some(base) {
+                inherited = .Some(move base)
+                break
+            }
+        }
         let parent = ""
         let found = roots.with_seen_class(cur) { class =>
             parent = class.parent.clone()
@@ -282,12 +294,22 @@ fn read_class_settings(roots: ArkMapRoots, package: str) -> ClassSettings needs 
         s.line.push(ascii_lower_str(cur))
         cur = move parent
     }
-    s.add_native(s.native.clone())
+    if inherited is .Some(base) {
+        s.native = base.native
+        for i in 0..base.line.len() { s.line.push(base.line[i].clone()) }
+        s.values = base.values
+        s.class_bases = base.class_bases
+    } else {
+        s.add_native(s.native.clone())
+    }
     while !fields.is_empty() {
         let (key, value) = fields.pop() catch { NotFound => break }
         s.write(key, move value)
     }
     s.link_references(roots)
+    if roots.has_live_seen() && !package.is_empty() {
+        let _ = std.hot.try_with_box_mut<SeenPackages, ()>(roots.seen) { mut all => all.settings.insert(package.clone(), s.clone()) }
+    }
     s
 }
 
@@ -365,7 +387,15 @@ fn read_part_of_kind(roots: ArkMapRoots, package: str, part: str, native: str) -
 /// The settings of what moves a creature or a survivor.
 /// @derived ShooterGameServer.pdb APrimalCharacter::APrimalCharacter SetDefaultSubobjectClass UShooterCharacterMovement "CharMoveComp"
 fn read_movement_settings(roots: ArkMapRoots, package: str) -> ClassSettings needs { std.sys.Fs } {
-    read_part_of_kind(roots, package, "CharMoveComp", "ShooterCharacterMovement")
+    if roots.has_live_seen() {
+        let hit: Option<ClassSettings> = std.hot.try_with_box<SeenPackages, Option<ClassSettings>>(roots.seen) { all => all.movement_settings.lookup(package) } ?? .None
+        if hit is .Some(cached) { return cached }
+    }
+    let s = read_part_of_kind(roots, package, "CharMoveComp", "ShooterCharacterMovement")
+    if roots.has_live_seen() && !package.is_empty() {
+        let _ = std.hot.try_with_box_mut<SeenPackages, ()>(roots.seen) { mut all => all.movement_settings.insert(package.clone(), s.clone()) }
+    }
+    s
 }
 
 /// The settings of the status component a creature uses, over those its C++ class starts with.

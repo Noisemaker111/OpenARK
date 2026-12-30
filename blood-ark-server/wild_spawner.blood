@@ -479,7 +479,8 @@ pub fn ArkServer.load_table_species(mut srv: ArkServer, c: u64) needs { std.sys.
         for r in 0..srv.wild.containers[c].entries[e].swaps.len() {
             srv.wild.containers[c].entries[e].swaps[r].species.clear()
             for k in 0..srv.wild.containers[c].entries[e].swaps[r].to.len() {
-                let species = srv.swap_target(srv.wild.containers[c].entries[e].swaps[r].to[k])
+                let target = srv.wild.containers[c].entries[e].swaps[r].to[k].clone()
+                let species = srv.swap_target(target)
                 srv.wild.containers[c].entries[e].swaps[r].species.push(species)
             }
         }

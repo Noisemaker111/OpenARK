@@ -180,22 +180,23 @@ fn is_chosen_over(priority: f32, best: Option<f32>) -> bool { match best { .Some
 /// The status component a creature uses: of all that its class and the classes above it build, the one of the highest
 /// priority, and of those the first built. A parent's are built before its child's.
 /// @derived ShooterGameServer.pdb APrimalCharacter::PreInitializeComponents (0x004b6ce0) CharacterStatusComponentPriority; cooked SCS_Node ComponentTemplate, VariableName
-priv fn status_part(roots: ArkMapRoots, dino: str) -> StatusPart needs { std.sys.Fs } {
+fn status_part(roots: ArkMapRoots, dino: str) -> StatusPart needs { std.sys.Fs } {
     let line = blueprint_line(roots, dino)
     let best = StatusPart { links: Vec.new<ChainLink>(), name: "" }
     let best_priority: Option<f32> = .None
     for k in 0..line.len() {
-        let .Some((raw, pkg)) = open_cooked_package(roots, line[line.len() - 1u64 - k]) else { continue }
-        for i in 0..pkg.exports.len() {
-            let class_index = pkg.exports[i].class_index
-            if !import_object_name(pkg, class_index).contains("CharacterStatusComponent") { continue }
-            let links = Vec.new<ChainLink>()
-            if cooked_export_props(pkg, raw.view_of(), i) is .Some(props) && parse_cooked_package(raw.view_of()) is .Some(again) { links.push(ChainLink { pkg: move again, props }) }
-            push_class_chain(roots, import_package_path(pkg, class_index), mut links)
-            let priority = chain_number(links, "CharacterStatusComponentPriority")
-            if !is_chosen_over(priority, best_priority) { continue }
-            best = StatusPart { links: move links, name: built_as(pkg, raw.view_of(), i) }
-            best_priority = .Some(priority)
+        let _ = roots.with_open_package(line[line.len() - 1u64 - k]) { raw, pkg =>
+            for i in 0..pkg.exports.len() {
+                let class_index = pkg.exports[i].class_index
+                if !import_object_name(pkg, class_index).contains("CharacterStatusComponent") { continue }
+                let links = Vec.new<ChainLink>()
+                if cooked_export_props(pkg, raw, i) is .Some(props) { links.push(ChainLink { pkg: pkg.clone(), props }) }
+                push_class_chain(roots, import_package_path(pkg, class_index), mut links)
+                let priority = chain_number(links, "CharacterStatusComponentPriority")
+                if !is_chosen_over(priority, best_priority) { continue }
+                best = StatusPart { links: move links, name: built_as(pkg, raw, i) }
+                best_priority = .Some(priority)
+            }
         }
     }
     best
@@ -487,10 +488,14 @@ fn eaten_food(base: Vec<FoodRule>, extra: Vec<FoodRule>, item: FoodItemFacts, fo
 /// One that builds no status component keeps what the constructors say; `cooked_species_stats` keeps it out of the world.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::BeginPlay, UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0)
 pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>) -> Option<DinoRules> needs { std.sys.Fs } {
+    load_dino_rules_with_status(roots, dino, items, status_part(roots, dino))
+}
+
+fn load_dino_rules_with_status(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>, part: StatusPart) -> Option<DinoRules> needs { std.sys.Fs } {
     let body = Vec.new<ChainLink>()
     push_class_chain(roots, dino, mut body)
     if body.is_empty() { return .None }
-    let status = status_chain(roots, dino)
+    let status = part.links
 
     let settings = Vec.new<ChainLink>()
     push_class_chain(roots, chain_object(body, "DinoSettingsClass"), mut settings)
@@ -556,7 +561,7 @@ pub fn load_dino_rules(roots: ArkMapRoots, dino: str, items: Vec<FoodItemFacts>)
         levels: load_level_rules(body, status),
         growth: load_growth_rules(body, status),
         stats: load_stat_growth(status),
-        status_component: status_component_name(roots, dino),
+        status_component: part.name.clone(),
         waking_eats: chain_object(body, "WakingConsumeFoodAnim"),
         strikes_back: chain_f32(body, "DamageTheMeleeDamageCauserPercent", 0i32, 0.0f32),
         wears_striker: chain_f32(body, "DurabilityDegrateTheMeleeDamageCauserPercent", 0i32, 0.0f32),

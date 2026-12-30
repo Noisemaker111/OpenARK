@@ -120,21 +120,24 @@ fn script_net_fields(roots: ArkMapRoots, package: str) -> u32 needs { std.sys.Fs
     let count = 0u64
     let cur = package.clone()
     for _ in 0..12 {
-        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
-        count += declared_net_properties(pkg, raw.view_of()).len()
-        for i in 0..pkg.exports.len() {
-            let e = pkg.exports[i]
-            if pkg.class_of(e) != "Function" { continue }
-            // Next field, super function, first child, bytecode size in memory and on disk, bytecode, flags.
-            let at = e.serial_offset.to_u64()
-            let end = at + e.serial_size.to_u64()
-            if end > raw.len() || at + 36u64 > end { continue }
-            let flags = at + 32u64 + std.bytes.load_u32_le(raw, at + 28u64).to_u64()
-            if flags + 4u64 > end || std.bytes.load_i32_le(raw, at + 16u64) != 0i32 { continue }
-            if (std.bytes.load_u32_le(raw, flags) & FUNC_NET) != 0u32 { count += 1u64 }
+        let next = ""
+        let ok = roots.with_open_package(cur) { raw, pkg =>
+            count += declared_net_properties(pkg, raw).len()
+            for i in 0..pkg.exports.len() {
+                let e = pkg.exports[i]
+                if pkg.class_of(e) != "Function" { continue }
+                // Next field, super function, first child, bytecode size in memory and on disk, bytecode, flags.
+                let at = e.serial_offset.to_u64()
+                let end = at + e.serial_size.to_u64()
+                if end > raw.len() || at + 36u64 > end { continue }
+                let flags = at + 32u64 + std.bytes.load_u32_le(raw, at + 28u64).to_u64()
+                if flags + 4u64 > end || std.bytes.load_i32_le(raw, at + 16u64) != 0i32 { continue }
+                if (std.bytes.load_u32_le(raw, flags) & FUNC_NET) != 0u32 { count += 1u64 }
+            }
+            next = parent_blueprint_package(pkg)
         }
-        cur = parent_blueprint_package(pkg)
-        if cur.is_empty() { break }
+        if !ok || next.is_empty() { break }
+        cur = move next
     }
     count.to_u32()
 }
@@ -214,25 +217,27 @@ pub fn read_script_props(roots: ArkMapRoots, package: str) -> Option<ScriptProps
     let known = true
     let list_fields = Map.new<str, Vec<str>>()
     for k in 0..packages.len() {
-        let .Some((raw, pkg)) = open_cooked_package(roots, packages[packages.len() - 1u64 - k]) else { break }
-        let own = declared_net_properties(pkg, raw.view_of())
-        for i in 0..own.len() {
-            // Past a struct of unread size no later handle is known.
-            if !known { break }
-            let kind = wire_type(own[i].kind, own[i].inner)
-            if kind is .None && own[i].kind == "ArrayProperty" && own[i].inner == "StructProperty" {
-                if struct_list(wire_of(roots, pkg, raw.view_of(), own[i].export, 0u32)) is .Some((ty, names)) {
-                    kind = .Some(ty)
-                    list_fields.insert(own[i].name.clone(), names)
+        let ok = roots.with_open_package(packages[packages.len() - 1u64 - k]) { raw, pkg =>
+            let own = declared_net_properties(pkg, raw)
+            for i in 0..own.len() {
+                // Past a struct of unread size no later handle is known.
+                if !known { break }
+                let kind = wire_type(own[i].kind, own[i].inner)
+                if kind is .None && own[i].kind == "ArrayProperty" && own[i].inner == "StructProperty" {
+                    if struct_list(wire_of(roots, pkg, raw, own[i].export, 0u32)) is .Some((ty, names)) {
+                        kind = .Some(ty)
+                        list_fields.insert(own[i].name.clone(), names)
+                    }
                 }
+                if kind is .Some(ty) {
+                    defaults.push(class_default(chain, own[i].name, ty))
+                    layout.add(handle, own[i].name, ty, .None)
+                }
+                known = takes_one_handle(own[i].kind, own[i].inner)
+                handle += 1u16
             }
-            if kind is .Some(ty) {
-                defaults.push(class_default(chain, own[i].name, ty))
-                layout.add(handle, own[i].name, ty, .None)
-            }
-            known = takes_one_handle(own[i].kind, own[i].inner)
-            handle += 1u16
         }
+        if !ok { break }
     }
     let use_gang = chain_bool(chain, "bUseGang", false)
     let gang_range = if use_gang { chain_f32(chain, "GangOverlapRange", 0i32, 3000.0f32) } else { 0.0f32 }

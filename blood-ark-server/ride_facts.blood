@@ -30,19 +30,15 @@ pub fn saddle_fits(kind: u16, species_id: u16, tag: str) -> bool {
 /// A Name default on a cooked Blueprint or its parents.
 /// @derived UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
 fn cooked_class_name(roots: ArkMapRoots, package_path: str, prop: str) -> Option<str> needs { std.sys.Fs } {
-    let cur = package_path.clone()
-    for _ in 0..12 {
-        if cur.is_empty() { break }
-        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
-        if default_object_props(pkg, raw.view_of()) is .Some(props) {
-            for i in 0..props.props.len() {
-                if !pkg.name_is(props.props[i].name, prop) { continue }
-                if props.props[i].value is .Name { v } { return .Some(pkg.name(v)) }
-            }
+    let found: Option<str> = .None
+    let _ = walk_class_defaults(roots, package_path) { pkg, props =>
+        for i in 0..props.props.len() {
+            if !pkg.name_is(props.props[i].name, prop) { continue }
+            if props.props[i].value is .Name { v } { found = .Some(pkg.name(v)); return true }
         }
-        cur = parent_blueprint_package(pkg)
+        false
     }
-    .None
+    found
 }
 
 /// Per-species mounted movement, stamina, flight and attacks, all read from the dino Blueprint.

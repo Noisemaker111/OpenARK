@@ -96,13 +96,15 @@ pub fn ArkServer.load_creature_swaps(mut srv: ArkServer) needs { std.sys.Fs } {
     if chain_value(game, "GlobalNPCRandomSpawnClassWeights", 0i32) is .Some((c, v)) { push_swap_rows(game[c].pkg, .Some(v), mut srv.swaps.global_rows) }
     for r in 0..srv.swaps.map_rows.len() {
         for k in 0..srv.swaps.map_rows[r].to.len() {
-            let species = srv.swap_target(srv.swaps.map_rows[r].to[k])
+            let target = srv.swaps.map_rows[r].to[k].clone()
+            let species = srv.swap_target(target)
             srv.swaps.map_rows[r].species.push(species)
         }
     }
     for r in 0..srv.swaps.global_rows.len() {
         for k in 0..srv.swaps.global_rows[r].to.len() {
-            let species = srv.swap_target(srv.swaps.global_rows[r].to[k])
+            let target = srv.swaps.global_rows[r].to[k].clone()
+            let species = srv.swap_target(target)
             srv.swaps.global_rows[r].species.push(species)
         }
     }
@@ -117,8 +119,8 @@ pub fn ArkServer.load_creature_swaps(mut srv: ArkServer) needs { std.sys.Fs } {
         names.push(ascii_lower_str(asset.class_name))
         let cur = package_of_class_path(asset.bp_package)
         for _ in 0..12 {
-            shared.add_class(cur.clone())
-            let parent = match shared.classes.get_view(cur) { .Some(class) => class.parent.clone(), .None => "" }
+            let parent = ""
+            let _ = shared.with_seen_class(cur) { class => parent = class.parent.clone() }
             if parent.is_empty() { break }
             names.push(ascii_lower_str("${after_last_slash(parent)}_C"))
             cur = move parent

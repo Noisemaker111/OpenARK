@@ -12,7 +12,9 @@ test "a creature's targeting script answers in our interpreter what it answers i
         let text = "${answers_of("targets")}\n${answers_of("angry_targets")}"
         let srv = ArkServer.new("Answers", "TheIsland", 7777u16, spawn_dino_herd(1u64))
         srv.load_cooked_content("")
-        let roots = srv.dino_registry.roots.clone()
+        let roots = srv.dino_registry.roots.remembering()
+        defer roots.forget()
+        srv.dino_registry.roots = roots.clone()
         srv.actors.kind[0] = KIND_PLAYER
         srv.gameplay.species_id[0] = SPECIES_PLAYER
         srv.gameplay.targeting_team[0] = 1000001i32
@@ -38,9 +40,7 @@ test "a creature's targeting script answers in our interpreter what it answers i
                 let asks = read_cooked_class_bool(roots, chain_object(chain, "AIControllerClass"), "bUseBPTargetingDesire") ?? false
                 known.insert(package.clone(), asks)
                 if asks {
-                    let own = roots.clone()
-                    own.add_class(package)
-                    let .Some(kind) = srv.dino_species_from(own, class_name_of(package)) else { known.insert(package.clone(), false); continue }
+                    let .Some(kind) = srv.dino_species_from(roots, class_name_of(package)) else { known.insert(package.clone(), false); continue }
                     i = srv.stand_in(kind)
                     twin = srv.stand_in(kind)
                 }
@@ -86,7 +86,9 @@ test "an attack's scripts allow in our interpreter what they allow in ARK's" {
         let text = std.sys.Fs.read_text("stock-answers/answers/attacks.tsv") catch { _ => std.sys.Fs.read_text("../stock-answers/answers/attacks.tsv") catch { _ => { assert false; return } } }
         let srv = ArkServer.new("Answers", "TheIsland", 7777u16, spawn_dino_herd(1u64))
         srv.load_cooked_content("")
-        let roots = srv.dino_registry.roots.clone()
+        let roots = srv.dino_registry.roots.remembering()
+        defer roots.forget()
+        srv.dino_registry.roots = roots.clone()
         srv.actors.kind[0] = KIND_PLAYER
         srv.gameplay.species_id[0] = SPECIES_PLAYER
         let bodies: Map<str, u64> = Map.new()
@@ -108,11 +110,19 @@ test "an attack's scripts allow in our interpreter what they allow in ARK's" {
             if cells.len() != 4u64 || cells[0] != "APrimalDinoCharacter::GetWiegthedAttack" { continue }
             let q = cells[2].split(" ")
             if cells[1] != hunter {
+                if i > 0u64 {
+                    srv.gameplay.stasis[i] = 1u8
+                    if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+                        if srv.creature_scripts.by_key.remove(srv.script_key(i)) is .Some(old) {
+                            rt.host.destroy_actor(srv.creature_scripts.bodies[old].object)
+                            let _ = rt.host.flush_pending_kill()
+                        }
+                        srv.creature_scripts.rt = .Some(move rt)
+                    }
+                }
                 hunter = cells[1].clone()
                 asked_here = Vec.new<AskedAttack>()
-                let own = roots.clone()
-                own.add_class(hunter)
-                let .Some(kind) = srv.dino_species_from(own, class_name_of(hunter)) else { continue }
+                let .Some(kind) = srv.dino_species_from(roots, class_name_of(hunter)) else { continue }
                 i = srv.stand_in(kind)
                 wild_team = srv.gameplay.targeting_team[i]
                 asked_here = match srv.creature_scripts.species.get_view(kind.to_u64()) { .Some(s) => s.attacks.clone(), .None => Vec.new<AskedAttack>() }
@@ -183,7 +193,9 @@ test "a creature's damage script leaves in our interpreter what it leaves in ARK
         let text = std.sys.Fs.read_text("stock-answers/answers/hurt.tsv") catch { _ => std.sys.Fs.read_text("../stock-answers/answers/hurt.tsv") catch { _ => { assert false; return } } }
         let srv = ArkServer.new("Answers", "TheIsland", 7777u16, spawn_dino_herd(1u64))
         srv.load_cooked_content("")
-        let roots = srv.dino_registry.roots.clone()
+        let roots = srv.dino_registry.roots.remembering()
+        defer roots.forget()
+        srv.dino_registry.roots = roots.clone()
         srv.actors.kind[0] = KIND_PLAYER
         srv.gameplay.species_id[0] = SPECIES_PLAYER
         srv.gameplay.targeting_team[0] = 1000001i32
@@ -199,12 +211,11 @@ test "a creature's damage script leaves in our interpreter what it leaves in ARK
             if lines[l].starts_with("@ ") && cells.len() == 2u64 { facts.insert(cells[0].replace("@ ", ""), cells[1].clone()); continue }
             if cells.len() != 4u64 || cells[0] != "APrimalDinoCharacter::AdjustDamage" { continue }
             if cells[1] != victim {
+                if i > 0u64 { srv.gameplay.stasis[i] = 1u8 }
                 victim = cells[1].clone()
                 scripted = (facts.lookup("always $victim") ?? "").split(" ").contains("script")
                 if scripted {
-                    let own = roots.clone()
-                    own.add_class(victim)
-                    let .Some(kind) = srv.dino_species_from(own, class_name_of(victim)) else { scripted = false; continue }
+                    let .Some(kind) = srv.dino_species_from(roots, class_name_of(victim)) else { scripted = false; continue }
                     i = srv.stand_in(kind)
                     wild_team = srv.gameplay.targeting_team[i]
                 }

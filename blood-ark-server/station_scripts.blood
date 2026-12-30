@@ -281,7 +281,7 @@ priv fn ArkServer.start_station(mut srv: ArkServer, roots: ArkMapRoots, kind: u6
         let .Some((raw, pkg)) = open_cooked_package(roots, line[k]) else { continue }
         // The game's own bases only dress the structure up.
         if !line[k].starts_with("/Game/Mods/") { break }
-        let more = named_classes(raw, pkg)
+        let more = named_classes(raw.view_of(), pkg)
         for i in 0..more.len() { if !named.contains(more[i]) { named.push(more[i].clone()) } }
     }
     let made: Option<(blood_ark_bpvm.ObjectId, blood_ark_bpvm.ObjectId)> = .None

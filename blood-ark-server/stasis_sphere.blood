@@ -18,24 +18,29 @@ fn stasis_sphere_radius(roots: ArkMapRoots, class_path: str) -> f32 needs { std.
 /// @derived cooked SCS_Node VariableName, ComponentTemplate
 fn stasis_sphere_of(roots: ArkMapRoots, top: str) -> Option<f32> needs { std.sys.Fs } {
     let cur = top.clone()
+    let found: Option<str> = .None
     for _ in 0..12 {
-        let .Some((raw, pkg)) = open_cooked_package(roots, cur) else { break }
-        for i in 0..pkg.exports.len() {
-            if import_object_name(pkg, pkg.exports[i].class_index) != "SCS_Node" { continue }
-            let .Some(node) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
-            let template = 0i32
-            let named = false
-            for k in 0..node.props.len() {
-                let p = node.props[k]
-                if pkg.name_is(p.name, "ComponentTemplate") && p.value is .Object { index } { template = index }
-                if pkg.name_is(p.name, "VariableName") && p.value is .Name { v } { named = pkg.name(v) == "StasisComponent" }
+        let next = ""
+        let ok = roots.with_open_package(cur) { raw, pkg =>
+            for i in 0..pkg.exports.len() {
+                if import_object_name(pkg, pkg.exports[i].class_index) != "SCS_Node" { continue }
+                let .Some(node) = cooked_export_props(pkg, raw, i) else { continue }
+                let template = 0i32
+                let named = false
+                for k in 0..node.props.len() {
+                    let p = node.props[k]
+                    if pkg.name_is(p.name, "ComponentTemplate") && p.value is .Object { index } { template = index }
+                    if pkg.name_is(p.name, "VariableName") && p.value is .Name { v } { named = pkg.name(v) == "StasisComponent" }
+                }
+                if !named || template <= 0i32 || (template - 1i32).to_u64() >= pkg.exports.len() { continue }
+                found = .Some(pkg.name(pkg.exports[(template - 1i32).to_u64()].object_name))
+                return
             }
-            if !named || template <= 0i32 || (template - 1i32).to_u64() >= pkg.exports.len() { continue }
-            let sphere = pkg.name(pkg.exports[(template - 1i32).to_u64()].object_name)
-            return .Some(read_cooked_subobject_f32(roots, top, sphere, "SphereRadius") ?? NATIVE_SPHERE_RADIUS)
+            next = parent_blueprint_package(pkg)
         }
-        cur = parent_blueprint_package(pkg)
-        if cur.is_empty() { break }
+        if found is .Some(sphere) { return .Some(read_cooked_subobject_f32(roots, top, sphere, "SphereRadius") ?? NATIVE_SPHERE_RADIUS) }
+        if !ok || next.is_empty() { break }
+        cur = move next
     }
     .None
 }

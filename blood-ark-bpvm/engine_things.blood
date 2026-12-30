@@ -11,6 +11,9 @@ fn ArkNativeHost.mover_of(host: ArkNativeHost, id: ObjectId) -> Option<ObjectId>
 /// @derived ShooterGameServer.pdb UCharacterMovementComponent MovementMode
 fn ArkNativeHost.way_of_moving(host: ArkNativeHost, id: ObjectId) -> u8 {
     if host.movement.get_view(id.id) is .Some(m) { return m.movement_mode }
+    if host.owners.lookup(id.id) is .Some(owner) {
+        if host.movement.get_view(owner.id) is .Some(m) { return m.movement_mode }
+    }
     let part = host.mover_of(id)
     if part is .Some(p) {
         if host.movement.get_view(p.id) is .Some(m) { return m.movement_mode }

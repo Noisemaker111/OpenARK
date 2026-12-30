@@ -85,7 +85,7 @@ fn ServerBpRuntime.take_game_data(mut rt: ServerBpRuntime, roots: ArkMapRoots) n
 /// @derived UE4.5 FLinkerLoad::LoadAllObjects (a package's imports load with it)
 fn ServerBpRuntime.load_scripts_of(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str, mut packages: Map<str, str>, depth: u32) needs { std.sys.Fs } fails { BpRuntimeError } {
     let .Some((raw, pkg)) = open_cooked_package(roots, package) else { return }
-    let named = named_classes(raw, pkg)
+    let named = named_classes(raw.view_of(), pkg)
     for i in 0..named.len() {
         note_class_package(mut packages, named[i])
         if rt.loaded_uassets.contains(resolve_game_uasset_path(roots, named[i]) ?? "") { continue }

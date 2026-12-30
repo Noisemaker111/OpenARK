@@ -6,7 +6,9 @@ test "every creature of ARK is loaded from its own files, but for the parents th
     provide { std.sys.Host } {
         let srv = ArkServer.new("Every creature", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
         srv.load_cooked_content("")
-        let roots = srv.dino_registry.roots.clone()
+        let roots = srv.dino_registry.roots.remembering()
+        defer roots.forget()
+        srv.dino_registry.roots = roots.clone()
         let listed = std.sys.Fs.read_text("ark-server-list/content.tsv") catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
         if listed.is_empty() { listed = std.sys.Fs.read_text("../ark-server-list/content.tsv") catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" } }
         let rows = listed.lines()
@@ -47,6 +49,9 @@ test "every creature of ARK lives beside a survivor, is told to a player's game,
         let srv = ArkServer.new("Every creature lives", "TheIsland", 0u16, spawn_dino_herd(1u64))
         srv.on_fixture = true
         srv.load_cooked_content("")
+        let live_roots = srv.dino_registry.roots.remembering()
+        defer live_roots.forget()
+        srv.dino_registry.roots = live_roots.clone()
         // The first row is the survivor everybody lives beside.
         srv.actors.kind[0u64] = KIND_PLAYER
         srv.gameplay.targeting_team[0u64] = 1_800_000_001i32
@@ -58,7 +63,9 @@ test "every creature of ARK lives beside a survivor, is told to a player's game,
         let _ = srv.dino_registry.package_of("Nobody_Character_BP_C")
         let classes = srv.dino_registry.index.keys_view()
         let names = Vec.new<str>()
-        for i in 0..classes.len() { if classes[i].contains("char") { names.push(classes[i].clone()) } }
+        for i in 0..classes.len() {
+            if classes[i].contains("char") && !classes[i].starts_with("dinocharacterstatuscomponent") && !classes[i].starts_with("buff_") && !classes[i].contains("montage") && !classes[i].ends_with("_cue_c") { names.push(classes[i].clone()) }
+        }
         names.sort()
         let faults = Vec.new<str>()
         let (lived, tamed, outlived) = (0u64, 0u64, 0u64)
@@ -90,9 +97,32 @@ test "every creature of ARK lives beside a survivor, is told to a player's game,
                 if read_cooked_class_bool(srv.dino_registry.roots.clone(), package, "bUseBPAdjustDamage") ?? false { outlived += 1u64 } else { faults.push("${names[i]} does not die") }
             }
             srv.actors.mode[at] = MODE_NONE
+            srv.gameplay.stasis[at] = 1u8
+            if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+                for r in 0u64..srv.creature_scripts.bodies.len() {
+                    rt.host.destroy_actor(srv.creature_scripts.bodies[r].object)
+                }
+                let _ = rt.host.flush_pending_kill()
+                srv.creature_scripts.rt = .Some(move rt)
+            }
+            srv.creature_scripts.bodies.clear()
+            srv.creature_scripts.by_key.clear()
+            srv.creature_scripts.by_object.clear()
+            srv.creature_trees.runs.clear()
+            while srv.actors.len() > 1u64 { let _ = srv.actors.pop() }
+            while srv.gameplay.len() > 1u64 { let _ = srv.gameplay.pop() }
+            srv.inventories.truncate(1u64)
+            srv.metadata.truncate(1u64)
         }
         std.sys.Stdio.eprintln("$lived lived, $tamed tamed, $outlived outlived a blow, ${faults.len()} faults")
         for i in 0..faults.len() { std.sys.Stdio.eprintln(faults[i]) }
         assert faults.is_empty() && lived > 0u64
     }
+}
+
+test "is_sound rejects NaN and accepts finite actor state" {
+    let srv = ArkServer.new("SoundCheck", "TheIsland", 0u16, spawn_dino_herd(1u64))
+    assert srv.is_sound(0u64)
+    srv.actors.health[0u64] = 0.0f32 / 0.0f32
+    assert !srv.is_sound(0u64)
 }

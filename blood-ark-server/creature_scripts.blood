@@ -61,6 +61,8 @@ pub struct CreatureScripts {
     plays: Vec<NotedPlay> = []
     /// The package of every class their scripts name.
     packages: Map<str, str>
+    /// Packages already scanned by `named_classes`.
+    noted_packages: Set<str> = Set.new<str>()
     pub bodies: Vec<ScriptBody>
     /// Where in `bodies` each is, by `ArkServer.script_key`.
     by_key: Map<u64, u64>
@@ -168,9 +170,11 @@ fn ArkServer.load_creature_script(mut srv: ArkServer, roots: ArkMapRoots, specie
     if starts {
         let line = blueprint_line(roots, package)
         for k in 0..line.len() {
-            let .Some((raw, pkg)) = open_cooked_package(roots, line[k]) else { continue }
-            let named = named_classes(raw, pkg)
-            for i in 0..named.len() { note_class_package(mut srv.creature_scripts.packages, named[i]) }
+            if !srv.creature_scripts.noted_packages.insert(line[k].clone()) { continue }
+            let _ = roots.with_open_package(line[k]) { raw, pkg =>
+                let named = named_classes(raw, pkg)
+                for i in 0..named.len() { note_class_package(mut srv.creature_scripts.packages, named[i]) }
+            }
         }
     }
     // Read now, so that a taming finds them known.

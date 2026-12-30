@@ -143,7 +143,7 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
         return
     }
     let .Some((raw, pkg)) = open_cooked_package(roots, package) else { return }
-    let named = named_classes(raw, pkg)
+    let named = named_classes(raw.view_of(), pkg)
     let rt = ServerBpRuntime.new(srv.a2s_state.is_pve)
     rt.take_settings(srv.script_settings)
     let packages = Map.new<str, str>()
@@ -213,7 +213,7 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
 /// Every Blueprint class a package's script can reach, as its package: the ones it imports and the ones
 /// it writes out as text and loads when it asks for them.
 /// @derived ShooterGameServer.pdb UVictoryCore::StringReferenceToClass, UE4.5 cooked package import table
-fn named_classes(raw: Vec<u8>, pkg: blood_ark_core.UassetPackage) -> Vec<str> {
+fn named_classes(raw: [u8], pkg: blood_ark_core.UassetPackage) -> Vec<str> {
     let paths = Vec.new<str>()
     for i in 0..pkg.imports.len() {
         let index = -1i32 - i.to_i64().to_i32()

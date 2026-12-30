@@ -501,9 +501,9 @@ pub fn run_survival_loop_e2e(
                 send_survival_pc_rpc(cfd, mut cl, game_addr, layout_pc, pc_nc, "ServerRequestLevelUp", encode_server_request_level_up_args(cl.char_subs[0].guid, 0u8))?
                 phase = 5u8
             } else if phase == 5u8 && srv.gameplay.is_tamed[0] != 0u8 {
-                // Move player 600 cm away so tamed Dodo walks toward player in TamedFollow!
+                // Move player 1500 cm away (outside cooked Dino_BT follow stopping radius) so tamed Dodo walks toward player in TamedFollow!
                 if srv.peers[0].player_actor_idx is .Some(pai) {
-                    srv.actors.px[pai] = srv.actors.px[pai] + 600.0f32
+                    srv.actors.px[pai] = srv.actors.px[pai] + 1500.0f32
                 }
                 phase = 6u8
             }

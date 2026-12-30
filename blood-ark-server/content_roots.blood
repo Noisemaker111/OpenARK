@@ -27,6 +27,8 @@ struct SeenPackages {
     files: Map<str, Option<Vec<u8>>> = Map.new<str, Option<Vec<u8>>>()
     tables: Map<str, Option<blood_ark_core.UassetPackage>> = Map.new<str, Option<blood_ark_core.UassetPackage>>()
     classes: Map<str, CookedClass> = Map.new<str, CookedClass>()
+    settings: Map<str, ClassSettings> = Map.new<str, ClassSettings>()
+    movement_settings: Map<str, ClassSettings> = Map.new<str, ClassSettings>()
 }
 
 /// One cooked Blueprint class: its package tables, its class defaults and its parent package.
@@ -178,6 +180,17 @@ fn ArkMapRoots.with_classes(roots: ArkMapRoots) -> ArkMapRoots needs { std.sys.F
 
 /// @derived UE4.5 UBlueprintGeneratedClass class default object inheritance (ShooterGame/Content cooked packages)
 fn ArkMapRoots.add_class(mut roots: ArkMapRoots, package_path: str) needs { std.sys.Fs } {
+    if roots.has_live_seen() {
+        let cur = package_path.clone()
+        for _ in 0..12 {
+            if cur.is_empty() { return }
+            let parent = ""
+            let ok = roots.with_seen_class(cur) { class => parent = class.parent.clone() }
+            if !ok { return }
+            cur = move parent
+        }
+        return
+    }
     let cur = package_path.clone()
     for _ in 0..12 {
         if cur.is_empty() || roots.classes.contains(cur) { return }
@@ -255,7 +268,7 @@ fn ArkMapRoots.with_seen_class(roots: ArkMapRoots, package_path: str, use_it: (C
 }
 
 /// True when `roots.seen` refers to a live `SeenPackages` box (not 0 and not yet forgotten).
-priv fn ArkMapRoots.has_live_seen(roots: ArkMapRoots) -> bool {
+fn ArkMapRoots.has_live_seen(roots: ArkMapRoots) -> bool {
     if roots.seen == 0u64 { return false }
     std.hot.try_with_box<SeenPackages, bool>(roots.seen) { _ => true }.is_some()
 }

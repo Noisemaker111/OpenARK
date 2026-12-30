@@ -159,7 +159,8 @@ fn ArkServer.step_script_attacks(mut srv: ArkServer) {
                     held = .Some(move rt)
                 }
                 srv.gameplay.ai[i].attacks[k].flags = if any_range { a.flags | ATTACK_ANY_RANGE } else { a.flags & (0xFFFF_FFFFu32 - ATTACK_ANY_RANGE) }
-                if no_wait { srv.gameplay.attack_ready[i][k] = 0.0f32 }
+                let barred = srv.gameplay.attack_ready[i][k] > 1.0e5f32
+                if no_wait && !barred { srv.gameplay.attack_ready[i][k] = 0.0f32 }
                 let reachable = srv.gameplay.attack_ready[i][k] <= 0.1f32 && (any_range || (away <= a.range && away >= a.min_range))
                 let weight = 0.0f32
                 if reachable {

@@ -104,34 +104,35 @@ pub struct MontageFacts {
 /// @derived cooked UAnimMontage SequenceLength, RateScale, BlendOutTime, Notifies[NotifyName, DisplayTime, Duration]; ShooterGameServer.pdb InternalConstructor<UAnimMontage> (0x02d448a0) BlendOutTime 0.25
 fn montage_facts(roots: ArkMapRoots, montage: str, event: str) -> MontageFacts needs { std.sys.Fs } {
     let out = MontageFacts { event_at: -1.0f32, event_lasts: 0.0f32, lasts: 0.0f32, rate: 1.0f32, blend_out: 0.25f32 }
-    let .Some((raw, pkg)) = open_cooked_package(roots, montage) else { return out }
-    for i in 0..pkg.exports.len() {
-        if import_object_name(pkg, pkg.exports[i].class_index) != "AnimMontage" { continue }
-        let .Some(props) = cooked_export_props(pkg, raw.view_of(), i) else { continue }
-        for j in 0..props.props.len() {
-            let p = props.props[j]
-            let name = pkg.name(p.name)
-            if name == "SequenceLength" { out.lasts = cooked_f32(p.value) ?? 0.0f32 }
-            if name == "RateScale" { out.rate = cooked_f32(p.value) ?? 1.0f32 }
-            if name == "BlendOutTime" { out.blend_out = cooked_f32(p.value) ?? 0.25f32 }
-            if name != "Notifies" { continue }
-            let .Array { items } = p.value else { continue }
-            for k in 0..items.len() {
-                let .Struct { props: notify } = items[k] else { continue }
-                let ours = false
-                let at = 0.0f32
-                let lasts = 0.0f32
-                for n in 0..notify.props.len() {
-                    let f = notify.props[n]
-                    let field = pkg.name(f.name)
-                    if field == "NotifyName" && f.value is .Name { v } { ours = pkg.name(v) == event }
-                    if field == "DisplayTime" { at = cooked_f32(f.value) ?? 0.0f32 }
-                    if field == "Duration" { lasts = cooked_f32(f.value) ?? 0.0f32 }
+    let _ = roots.with_open_package(montage) { raw, pkg =>
+        for i in 0..pkg.exports.len() {
+            if import_object_name(pkg, pkg.exports[i].class_index) != "AnimMontage" { continue }
+            let .Some(props) = cooked_export_props(pkg, raw, i) else { continue }
+            for j in 0..props.props.len() {
+                let p = props.props[j]
+                let name = pkg.name(p.name)
+                if name == "SequenceLength" { out.lasts = cooked_f32(p.value) ?? 0.0f32 }
+                if name == "RateScale" { out.rate = cooked_f32(p.value) ?? 1.0f32 }
+                if name == "BlendOutTime" { out.blend_out = cooked_f32(p.value) ?? 0.25f32 }
+                if name != "Notifies" { continue }
+                let .Array { items } = p.value else { continue }
+                for k in 0..items.len() {
+                    let .Struct { props: notify } = items[k] else { continue }
+                    let ours = false
+                    let at = 0.0f32
+                    let lasts = 0.0f32
+                    for n in 0..notify.props.len() {
+                        let f = notify.props[n]
+                        let field = pkg.name(f.name)
+                        if field == "NotifyName" && f.value is .Name { v } { ours = pkg.name(v) == event }
+                        if field == "DisplayTime" { at = cooked_f32(f.value) ?? 0.0f32 }
+                        if field == "Duration" { lasts = cooked_f32(f.value) ?? 0.0f32 }
+                    }
+                    if ours { out.event_at = at; out.event_lasts = lasts }
                 }
-                if ours { out.event_at = at; out.event_lasts = lasts }
             }
+            return
         }
-        return out
     }
     out
 }
@@ -211,14 +212,17 @@ fn ArkServer.read_special(mut srv: ArkServer, species: u16, slot: u8, state_slot
     let roots = srv.dino_registry.roots.clone()
     let body = Vec.new<ChainLink>()
     push_class_chain(roots, asset.bp_package, mut body)
+    let state_class = attack_field(body, state_slot, "AttackStateTypeClass")
     let state = Vec.new<ChainLink>()
-    push_class_chain(roots, attack_field(body, state_slot, "AttackStateTypeClass"), mut state)
+    push_class_chain(roots, state_class.clone(), mut state)
     let (start, window, length) = montage_window(roots, attack_field(body, slot, "AttackAnimations"), chain_name(state, "AnimationCustomName"))
     if length <= 0.0f32 { return out }
     out.start = start
     out.window = window
     out.length = length
     if kind == SPECIAL_TAUNT {
+        let low = ascii_lower_str(state_class)
+        if low.ends_with("/dinoattackstatefollowspline") || low.contains("/dinoattackstateminionsdragon") || low.ends_with("/aistatewanderonland") { return out }
         out.usable = true
         return out
     }
@@ -438,7 +442,7 @@ priv fn ArkServer.begin_cast(mut srv: ArkServer, i: u64) {
         // Stock never weighs a state that cannot be used: the AI picks another at once.
         srv.gameplay.swing[i] = 0u32
         srv.gameplay.attack_cooldown[i] = 0.0f32
-        srv.gameplay.attack_ready[i][k] = 1.0f32
+        srv.gameplay.attack_ready[i][k] = if found is .None { 1.0e6f32 } else { 1.0f32 }
         return
     }
     let length = srv.bosses.specials.known[s].length

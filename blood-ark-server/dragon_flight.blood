@@ -205,6 +205,9 @@ pub fn ArkServer.load_flight(mut srv: ArkServer, species: u16) needs { std.sys.F
     // The fireball is a child state: it fires off the flight attack's own montage and projectile.
     let fireball = srv.read_special(species, f.to_u8(), attack_child(body, f.to_u8()), SPECIAL_SPRAY)
     let minions = srv.read_special(species, m.to_u8(), m.to_u8(), SPECIAL_MINIONS)
+    // Flight states are indexed directly by `FlyerFacts` and must not be matched by ground `special_attack(species, slot)`.
+    fireball.slot = 255u8
+    minions.slot = 255u8
     if !fireball.usable || !minions.usable {
         srv.not_1to1("dragon-flight:$species", "its cooked fireball or minion state could not be read; the Dragon stays on the ground")
         return
@@ -400,7 +403,7 @@ priv fn ArkServer.fly_dragon(mut srv: ArkServer, mut f: DragonFlight, facts: u64
     let low = srv.actors.health[i] <= srv.actors.max_health[i] * srv.bosses.specials.flyers[facts].min_health
     let prey = srv.dragon_prey(i)
     let now = srv.world_time_secs()
-    if !f.flying && !low && prey.is_some() && (!f.flown || now - f.landed_at >= srv.bosses.specials.flyers[facts].ground_secs.to_f64()) {
+    if !f.flying && !f.landing && !low && prey.is_some() && (!f.flown || now - f.landed_at >= srv.bosses.specials.flyers[facts].ground_secs.to_f64()) {
         if !f.flown {
             f.home = Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i])
             f.floor = srv.actors.floor_z[i]
@@ -421,6 +424,7 @@ priv fn ArkServer.fly_dragon(mut srv: ArkServer, mut f: DragonFlight, facts: u64
         let left = f.home.sub(Vec3.new(srv.actors.px[i], srv.actors.py[i], srv.actors.pz[i]))
         if left.len_sq() <= srv.bosses.specials.flyers[facts].reach * srv.bosses.specials.flyers[facts].reach {
             f.landing = false
+            f.landed_at = now
             srv.ground_dragon(i, f.floor)
             srv.gameplay.cast_left[i] = 0.0f32
         } else {

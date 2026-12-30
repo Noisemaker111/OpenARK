@@ -158,12 +158,21 @@ fn ArkNativeHost.list_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "getaggroentry" => {
             let l = held_many(host, id, "AggroEntries")
             let at = first.as_i32()
-            if at < 0i32 || at.to_i64() >= l.len().to_i64() { return .Some(.Some(.Bool(false))) }
-            let one = l[at.to_u64()].clone()
-            if args.len() > 1u64 { args[1] = .Object(one.get_struct_field("Attacker").as_object()) }
-            if args.len() > 2u64 { args[2] = one.get_struct_field("AggroFactor") }
-            if args.len() > 3u64 { args[3] = one.get_struct_field("LastAggroHitTime") }
-            .Some(.Bool(true))
+            if at >= 0i32 && at.to_i64() < l.len().to_i64() {
+                let one = l[at.to_u64()].clone()
+                if args.len() > 1u64 { args[1] = .Object(one.get_struct_field("Attacker").as_object()) }
+                if args.len() > 2u64 { args[2] = one.get_struct_field("AggroFactor") }
+                if args.len() > 3u64 { args[3] = one.get_struct_field("LastAggroHitTime") }
+                return .Some(.Some(.Bool(true)))
+            }
+            if at >= 0i32 && host.ai_controllers.get_view(id.id) is .Some(ai) && at.to_u64() < ai.aggro.len() {
+                let (who_id, factor) = ai.aggro[at.to_u64()]
+                if args.len() > 1u64 { args[1] = .Object(.Some(ObjectId { id: who_id })) }
+                if args.len() > 2u64 { args[2] = .Float(factor) }
+                if args.len() > 3u64 { args[3] = .Double(host.world_time_seconds()) }
+                return .Some(.Some(.Bool(true)))
+            }
+            .Some(.Bool(false))
         }
         // @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestStructuresPlacedOnFloor_Implementation: nobody asked about, nothing told
         "serverrequeststructuresplacedonfloor" => {
