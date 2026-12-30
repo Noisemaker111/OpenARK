@@ -153,6 +153,77 @@ test "ranged projectile RPC bunches encode non-empty wire bitstreams" {
     assert rec && !unequip && climbing && wire
     let (fpv_gps, show_gps2, show_map, owner_p, skel_p, ammo_set, alt_aim, gp_use) = weapon_gps_and_owner_info(true, 11u64, 22u64, 12i32)
     assert fpv_gps && show_gps2 && !show_map && owner_p == 11u64 && skel_p == 22u64 && ammo_set == 12i32 && alt_aim && gp_use
+    let (clip_a, shield_d, is_engram, is_bp, stat0, col0, snd_p, markers, lerped) = primal_item_stats_and_misc(8i32, 40.0f32, 250i32, 14i32, 99u64)
+    assert clip_a == 8i32 && std.f32.abs(shield_d - 40.0f32) < 1.0e-3f32 && is_engram && is_bp && stat0 == 250i32 && col0 == 14i32 && snd_p == 99u64 && markers > 0u64 && std.f32.abs(lerped - 5.0f32) < 1.0e-3f32
+    let (net_comb, tick_reg, is_rep, prop_id, cam_cfg) = net_item_id_and_component_flags(1u32, 2u32, true)
+    assert net_comb == ((1u64 << 32u64) | 2u64) && !tick_reg && is_rep && prop_id > 0u64 && cam_cfg > 0u64
+    let (cur0, max0, pct0, enum0, lvl_pts) = primal_status_direct_and_points(80.0f32, 100.0f32, 5i32)
+    assert std.f32.abs(cur0 - 80.0f32) < 1.0e-3f32 && std.f32.abs(max0 - 100.0f32) < 1.0e-3f32 && std.f32.abs(pct0 - 0.8f32) < 1.0e-3f32 && enum0 == 0u32 && lvl_pts == 5i32
+    let (g0, g1, g2, cf, c_id1, s_id1) = primal_inventory_grinder_and_ids(4i32, 77u32, 88u32)
+    assert g0 == 20i32 && std.f32.abs(g1 - 0.2f32) < 1.0e-4f32 && g2 == 100i32 && cf && c_id1 == 77u32 && s_id1 == 88u32
+}
+
+/// Evaluates weapon clip ammo, shield block, engram-blueprint flags, stat/color slots, crouch sound override, map markers, and fast lerp via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UPrimalItem::SetEngramBlueprint
+@budget(max_heap_allocs: 0)
+pub fn primal_item_stats_and_misc(clip: i32, dmg: f32, stat_val: i32, color_id: i32, sound_ptr: u64) -> (i32, f32, bool, bool, i32, i32, u64, u64, f32) {
+    let it = blood_ark_functions.UPrimalItem {
+        weapon_clip_ammo: clip.to_u32(),
+        shield_damage_to_durability_ratio: 1.0f32,
+        item_color_id_0: color_id.to_u32().to_i16(),
+    }
+    it.set_item_stat_values(0i32, stat_val)
+    it.set_engram_blueprint()
+    let blocked = it.handle_shield_damage_blocking_implementation(0u64, dmg, blood_ark_functions.FDamageEvent {}, 0u64, 0u64)
+    let snd = it.override_crouching_sound_implementation(sound_ptr, false, 0i32)
+    let markers = blood_ark_functions.UPrimalLocalProfile {}.get_map_markers()
+    let lerped = blood_ark_functions.UVictoryCore.bpf_lerp_fast(0.0f32, 10.0f32, 0.5f32)
+    (it.get_weapon_clip_ammo(), blocked, it.b_is_engram, it.b_is_blueprint, it.get_item_stat_values(0i32), it.get_item_color_id(0i32), snd, markers, lerped)
+}
+
+/// Combines item net IDs, resets tick registration, and queries replication/property/camera config handles via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FItemNetID::CombinedNumber
+@budget(max_heap_allocs: 0)
+pub fn net_item_id_and_component_flags(id1: u32, id2: u32, replicates: bool) -> (u64, bool, bool, u64, u64) {
+    let comb = blood_ark_functions.FItemNetID { item_id1: id1, item_id2: id2 }.combined_number()
+    let tf = blood_ark_functions.FTickFunction { b_registered: true }
+    tf.forced_reset()
+    let is_rep = blood_ark_functions.UActorComponent { b_replicates: replicates }.get_is_replicated()
+    let pid = blood_ark_functions.UAssetObjectProperty {}.get_id()
+    let cfg = blood_ark_functions.UCameraModifier_Climbing.static_config_name()
+    (comb, tf.b_registered, is_rep, pid, cfg)
+}
+
+/// Direct-sets/reads character status values, percent, enum cast, and level-up points via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UPrimalCharacterStatusComponent::BPDirectSetCurrentStatusValue
+@budget(max_heap_allocs: 0)
+pub fn primal_status_direct_and_points(cur: f32, max_v: f32, pts: i32) -> (f32, f32, f32, u32, i32) {
+    let sc = blood_ark_functions.UPrimalCharacterStatusComponent {}
+    sc.bp_direct_set_current_status_value(0u32, cur)
+    sc.bp_direct_set_max_status_value(0u32, max_v)
+    sc.set_level_up_points(0u32, false, pts)
+    (
+        sc.bp_get_current_status_value(0u32),
+        sc.bp_get_max_status_value(0u32),
+        sc.bp_get_percent_status_value(0u32),
+        blood_ark_functions.UPrimalCharacterStatusComponent.convert_int_to_character_status_enum(0i32),
+        sc.get_level_up_points(0u32, false),
+    )
+}
+
+/// Reads grinder settings, custom-folder check, and sets next consumption/spoiling item IDs via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UPrimalInventoryComponent::GetGrinderSettings_Implementation
+@budget(max_heap_allocs: 0)
+pub fn primal_inventory_grinder_and_ids(folder_idx: i32, id1: u32, id2: u32) -> (i32, f32, i32, bool, u32, u32) {
+    let inv = blood_ark_functions.UPrimalInventoryComponent {}
+    let g0 = 0i32
+    let g1 = 0.0f32
+    let g2 = 0i32
+    inv.get_grinder_settings_implementation(mut g0, mut g1, mut g2)
+    let nid = blood_ark_functions.FItemNetID { item_id1: id1, item_id2: id2 }
+    inv.set_next_item_consumption_id_implementation(nid)
+    inv.set_next_item_spoiling_id_implementation(nid)
+    (g0, g1, g2, inv.is_server_custom_folder(folder_idx), inv.next_item_consumption_id_item_id1, inv.next_item_spoiling_id_item_id2)
 }
 
 /// Queries GPS/map flags, weapon owner/mesh/ammo/aim-offset, and gamepad use-press via lifted `ShooterGame.exe`.

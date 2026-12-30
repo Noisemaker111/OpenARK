@@ -831,3 +831,21 @@ pub fn umg_misc_panel_handles(hub: u64, gamepad: bool, btn: u64) -> (u64, u64, u
     let sb = blood_ark_functions.USizeBox {}
     (mb.get_button(), ml.get_button(), sm.get_parent_hub(), ui.get_parent_primal_ui_1(), sw.get_upgrade_button(), tr.get_button(), sb.get_slot_class(), ui.b_cached_is_gamepad_active)
 }
+
+/// Evaluates Slate rect inset/intersection/empty/top-left, texture resource dimensions, widget children handle, and wrapping cache reset via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FSlateRect::IntersectionWith
+pub fn umg_slate_rect_and_texture_ops(pad: f32, tex_w: i32, tex_h: i32) -> (f32, f32, f32, f32, bool, u32, u32, u64, bool) {
+    let a = blood_ark_functions.FSlateRect { left: 0.0f32, top: 0.0f32, right: 100.0f32, bottom: 80.0f32 }
+    let inset = a.inset_by(blood_ark_functions.FMargin { left: pad, top: pad, right: pad, bottom: pad })
+    let inter = inset.intersection_with(blood_ark_functions.FSlateRect { left: 20.0f32, top: 20.0f32, right: 200.0f32, bottom: 200.0f32 })
+    let tl = inter.get_top_left()
+    let empty = inter.is_empty()
+    let tr = blood_ark_functions.FSlateUTextureResource {}
+    let tex = blood_ark_functions.UTexture2D { platform_data: 1u64 }
+    let pd = blood_ark_functions.FTexturePlatformData { size_x: tex_w, size_y: tex_h }
+    let ch = blood_ark_functions.FSlateWidgetRun {}.get_children()
+    let lm: Vec<blood_ark_functions.FTextLayout_FLineModel> = [blood_ark_functions.FTextLayout_FLineModel { has_wrapping_information: true }]
+    let layout = blood_ark_functions.FTextLayout { line_models_count: 1i32, line_models: lm }
+    layout.clear_wrapping_cache()
+    (tl.x, tl.y, inter.right, inter.bottom, empty, tr.get_width(tex, pd), tr.get_height(tex, pd), ch, layout.line_models[0].has_wrapping_information)
+}
