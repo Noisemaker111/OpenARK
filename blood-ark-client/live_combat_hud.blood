@@ -943,3 +943,52 @@ test "format_taming_hud_tag formats torpor bar, taming bar, and effectiveness cl
     let tag = format_taming_hud_tag(150.0f32, 200.0f32, 50.0f32, 80.0f32, 100.0f32)
     assert tag.contains("UNCONSCIOUS") && tag.contains("[######..]") && tag.contains("[####....]") && tag.contains("50%") && tag.contains("Eff 80%")
 }
+
+/// Evaluates urgent survivor HUD warning flags (low vitals, drowning, encumbrance).
+@derive(Copy, Eq, Show)
+pub struct StatusWarningFlags {
+    pub low_health: bool = false
+    pub low_stamina: bool = false
+    pub low_oxygen: bool = false
+    pub low_food: bool = false
+    pub low_water: bool = false
+    pub encumbered: bool = false
+}
+
+@budget(max_heap_allocs: 0)
+pub fn StatusWarningFlags.evaluate(stats: SurvivorStats, weight_ratio: f32) -> StatusWarningFlags {
+    StatusWarningFlags {
+        low_health: stats.health < 0.25f32,
+        low_stamina: stats.stamina < 0.15f32,
+        low_oxygen: stats.oxygen < 0.30f32,
+        low_food: stats.food < 0.15f32,
+        low_water: stats.water < 0.15f32,
+        encumbered: weight_ratio >= 0.85f32,
+    }
+}
+
+pub fn StatusWarningFlags.any(w: StatusWarningFlags) -> bool {
+    w.low_health || w.low_stamina || w.low_oxygen || w.low_food || w.low_water || w.encumbered
+}
+
+/// Formats the highest-priority survival warning badge for the HUD (empty when healthy).
+pub fn StatusWarningFlags.format_badge(w: StatusWarningFlags) -> str {
+    if w.low_health { "LOW HP" }
+    else if w.low_oxygen { "OXYGEN LOW" }
+    else if w.low_water { "DEHYDRATED" }
+    else if w.low_food { "STARVING" }
+    else if w.encumbered { "ENCUMBERED" }
+    else if w.low_stamina { "EXHAUSTED" }
+    else { "" }
+}
+
+test "StatusWarningFlags prioritizes critical survival alerts and returns empty when healthy" {
+    let ok = StatusWarningFlags.evaluate(SurvivorStats.healthy_default(), 0.4f32)
+    assert !ok.any() && ok.format_badge().is_empty()
+    let enc = StatusWarningFlags.evaluate(SurvivorStats.healthy_default(), 0.90f32)
+    assert enc.encumbered && enc.format_badge() == "ENCUMBERED"
+    let s_drown = SurvivorStats.healthy_default(); s_drown.oxygen = 0.2f32; s_drown.stamina = 0.05f32
+    assert StatusWarningFlags.evaluate(s_drown, 0.95f32).format_badge() == "OXYGEN LOW"
+    let s_crit = SurvivorStats.healthy_default(); s_crit.health = 0.1f32; s_crit.oxygen = 0.1f32
+    assert StatusWarningFlags.evaluate(s_crit, 0.95f32).format_badge() == "LOW HP"
+}
