@@ -16,6 +16,8 @@ pub struct LiveProjectile {
     pub from_structure: u32
     /// It never goes faster than this; 0 when nothing limits it.
     pub top: f32 = 0.0f32
+    /// Draw-speed damage multiplier from `APrimalWeaponBow::ApplyWeaponConfig` (1.0 when unscaled).
+    pub damage_scale: f32 = 1.0f32
 }
 
 /// One species' physics bodies, read when a shot first leaves near it.
@@ -188,7 +190,7 @@ pub fn ArkServer.ranged_profile(mut srv: ArkServer, weapon_kind: u16, ammo_kind:
     let loaded = load_ranged_profile(roots, key, package_of_class_path(item_spec(weapon_kind).blueprint_path), ammo_kind)
     let usable = loaded.usable
     if usable {
-        srv.not_1to1("ranged:${loaded.weapon_class}", "no arrow speed damage factors or spread")
+        srv.not_1to1("ranged:${loaded.weapon_class}", "no spread")
     }
     srv.keep_ranged_profile(move loaded)
     if usable { .Some(srv.ranged.profiles.len() - 1u64) } else { .None }
@@ -401,6 +403,12 @@ fn ArkServer.structure_on_segment(srv: ArkServer, start: Vec3, delta: Vec3, idx:
     .Some(enter)
 }
 
+/// Linear draw-speed damage factor from `APrimalWeaponBow::ApplyWeaponConfig`.
+fn bow_speed_damage_factor(slow: f32, fast: f32, drawn: f32) -> f32 {
+    let t = if drawn < 0.0f32 { 0.0f32 } else if drawn > 1.0f32 { 1.0f32 } else { drawn }
+    slow + t * (fast - slow)
+}
+
 /// @derived ShooterGameServer.pdb APrimalWeaponBow::DoFireProjectile (0x00aaecb0), ServerClampProjectileSpeed (0x00aaef50), AShooterWeapon_Projectile::ServerFireProjectileEx_Implementation (0x00fb8cf0)
 priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue>) needs { std.sys.Fs } {
     let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
@@ -422,6 +430,7 @@ priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepProp
     let s = srv.ranged.profiles[p].stats
     let drawn = if state.pulled_at < 0.0 || s.pull_secs <= 0.0f32 { 0.0f32 } else { std.f32.min((srv.world_time_secs() - state.pulled_at).to_f32() / s.pull_secs, 1.0f32) }
     let top = s.speed_min + (s.speed_max - s.speed_min) * std.f32.max(drawn, 0.0f32)
+    let damage_scale = if s.pull_secs > 0.0f32 { bow_speed_damage_factor(s.damage_slow, s.damage_fast, drawn) } else { 1.0f32 }
     let package = srv.ranged.profiles[p].projectile_package.clone()
     let class = class_name_of(package.clone())
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
@@ -429,7 +438,7 @@ priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepProp
     srv.ranged.launched += 1u64
     srv.log_net("[net-shot] launch x=${from.x} y=${from.y} z=${from.z} dir=${dir.x / len},${dir.y / len},${dir.z / len} speed=${std.f32.min(speed, top)}")
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
-    srv.launch(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(std.f32.min(speed, top) / len), left: s.life_secs, guid, archetype, from_structure: 0u32 })
+    srv.launch(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(std.f32.min(speed, top) / len), left: s.life_secs, guid, archetype, from_structure: 0u32, damage_scale })
     if srv.ranged.shooters.lookup(pi) is .Some(after) {
         let a = after
         a.pulled_at = -1.0
@@ -719,7 +728,7 @@ pub fn ArkServer.step_ranged(mut srv: ArkServer, dt: f32) needs { std.sys.Fs } {
             let held = if shot.from_structure != 0u32 || shot.owner >= srv.inventories.len() { 1.0f32 }
                 else if srv.actors.kind[shot.owner] == KIND_PLAYER { srv.inventories[shot.owner].held_damage_factor() }
                 else { dino_power(srv.gameplay, shot.owner) }
-            let raw = srv.ranged_damage(shot.owner, shot.profile) * held
+            let raw = srv.ranged_damage(shot.owner, shot.profile) * held * shot.damage_scale
             let dealt = armor_reduce(mut srv.gameplay, j, raw)
             srv.ranged_hit(shot.owner, j, shot.profile, dealt, shot.pos, shot.pos.add(delta.scale(best_t)), "")
         }
