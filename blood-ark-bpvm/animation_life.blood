@@ -160,11 +160,16 @@ fn ArkNativeHost.animation_of(host: ArkNativeHost, who: ObjectId) -> Option<Obje
 /// @derived ShooterGameServer.pdb USkeletalMeshComponent::InitAnim, UAnimInstance::InitializeAnimation
 /// @runs UAnimInstance::BlueprintInitializeAnimation
 pub fn ArkNativeHost.give_animated_body(mut host: ArkNativeHost, who: ObjectId, class: str, mesh_values: Vec<(str, Value)>) {
-    if host.object_prop(who, "Mesh") is .Some(_) { return }
-    let mesh = host.memory.spawn_object("CharacterMesh0", "SkeletalMeshComponent")
-    host.owners.insert(mesh.id, who)
+    let mesh = match host.object_prop(who, "Mesh") {
+        .Some(existing) => existing
+        .None => {
+            let made = host.memory.spawn_object("CharacterMesh0", "SkeletalMeshComponent")
+            host.owners.insert(made.id, who)
+            host.keep(who, "Mesh", .Object(.Some(made)))
+            made
+        }
+    }
     for k in 0..mesh_values.len() { host.keep(mesh, mesh_values[k].0, mesh_values[k].1.clone()) }
-    host.keep(who, "Mesh", .Object(.Some(mesh)))
     if class.is_empty() { return }
     let _ = host.init_mesh_animation(who, mesh, class)
 }

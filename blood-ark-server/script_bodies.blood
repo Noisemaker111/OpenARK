@@ -100,6 +100,7 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
     } else {
         match srv.creature_scripts.species.get_view(slot) { .Some(kind) => (kind.class.clone(), kind.controller.clone()), .None => ("PrimalDinoCharacter", "PrimalDinoAIController") }
     }
+    rt.know_native_base(class)
     let object = rt.spawn_bp_actor(class, srv.dino_replicated_pos(i), .None)
     // @derived ShooterGameServer.pdb ACharacter::ACharacter, UCapsuleComponent
     // Component overlap callbacks receive the pawn's own collision cylinder.

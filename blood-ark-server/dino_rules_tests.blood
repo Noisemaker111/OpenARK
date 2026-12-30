@@ -91,7 +91,7 @@ test "a level 1 Dodo tames on cooked berries, loses effectiveness when hit and f
 
         srv.gameplay.torpor[0] = 0.001f32
         // Torpor holds for a second after the last dose; then its status has a turn every 0.4 to 0.8 seconds.
-        for _ in 0..60u64 { let _ = srv.step_simulation_tick(FIXED_DT_30HZ) }
+        for _ in 0..60u64 { let _ = srv.step_simulation_tick(FIXED_DT_30HZ); srv.tick_count += 1u64 }
         assert srv.gameplay.unconscious[0] == 0u8
         assert srv.gameplay.taming_affinity[0] == 0.0f32 && srv.gameplay.tame_ineffectiveness[0] == 0.0f32
 
@@ -225,4 +225,16 @@ test "killing a creature is worth its cooked KillXPBase raised by its level" {
         srv.gameplay.base_level[0] = 11i32
         assert f32_abs(srv.kill_experience(0u64) - 0.5f32 * 2.0f32) < 0.001f32
     }
+}
+
+test "wild wakeup clears taming affinity and effectiveness" {
+    let actors = spawn_dino_herd(1u64)
+    let gp = ActorGameplay.SoA.with_capacity(1u64)
+    gp.push(make_actor_gameplay_row(SpeciesStatTable.stock().get_stats(SPECIES_DODO), 0.0f32, 0.0f32, 0.0f32, 1i32, false, 1u32))
+    gp.taming_affinity[0] = 120.0f32
+    gp.tame_ineffectiveness[0] = 0.5f32
+    gp.taming_effectiveness[0] = 0.6f32
+    gp.taming_team_id[0] = 100i32
+    wake_up(mut gp, 0u64)
+    assert gp.taming_affinity[0] == 0.0f32 && gp.tame_ineffectiveness[0] == 0.0f32 && gp.taming_team_id[0] == 0i32 && gp.taming_effectiveness[0] == 1.0f32
 }

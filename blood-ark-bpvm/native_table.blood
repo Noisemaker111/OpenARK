@@ -11701,5 +11701,7 @@ pub fn lookup_native_range(lower: str) -> (u64, u64) {
 
 pub fn has_canonical_native(lower: str) -> bool {
     let (lo, hi) = lookup_native_range(lower)
-    lo < hi
+    lo < hi || lower.starts_with("setmissiondata_") || lower.starts_with("getmissiondata_")
+        || lower == "getbasedragweight" || lower == "findlocationanddirectionclosesttoworldlocation"
+        || handed_on(lower).is_some()
 }

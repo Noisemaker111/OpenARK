@@ -251,6 +251,18 @@ pub fn dispatch_canonical_native(
             }
         }
     }
+    if (lower.starts_with("setmissiondata_") || lower.starts_with("getmissiondata_")) && target is .Some(id) {
+        if ArkNativeHost.mission_native(mut host, id, lower, mut args) is .Some(res) { return .Some(res) }
+    }
+    if lower == "getbasedragweight" && target is .Some(id) {
+        if ArkNativeHost.carry_answer(mut host, id, lower, mut args) is .Some(res) { return .Some(res) }
+    }
+    if lower == "findlocationanddirectionclosesttoworldlocation" && target is .Some(id) {
+        if ArkNativeHost.path_answer(mut host, id, lower, mut args) is .Some(res) { return .Some(res) }
+    }
+    if handed_on(lower).is_some() && target is .Some(id) {
+        if ArkNativeHost.modular_part(mut host, id, lower, mut args) is .Some(res) { return .Some(res) }
+    }
     if is_plain_native(lower) {
         if target is .Some(whose) {
             if call_plain_native(mut host, whose, lower, args) is .Some(res) { return .Some(res) }

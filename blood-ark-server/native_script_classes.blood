@@ -7,11 +7,27 @@ namespace blood_ark_server
 fn ServerBpRuntime.know_native_base(mut rt: ServerBpRuntime, class: str) {
     let cur = class.clone()
     for _ in 0..64u64 {
-        let .Some(def) = rt.host.memory.classes.get_view(ascii_lower_str(cur)) else { break }
-        let .Some(base) = def.super_class else { return }
-        cur = base.clone()
-    }
-    while !cur.is_empty() && !rt.host.memory.classes.contains(ascii_lower_str(cur)) {
+        if cur.is_empty() { return }
+        let key = ascii_lower_str(cur)
+        let seen: Option<(str, bool)> = match rt.host.memory.classes.get_view(key) {
+            .Some(existing) => {
+                let next_base = match existing.super_class { .Some(s) => s.clone(), .None => "" }
+                .Some((next_base, existing.defaults.is_empty()))
+            }
+            .None => .None
+        }
+        if seen is .Some((next, needs_fill)) {
+            if needs_fill && native_class(cur) is .Some((_, text)) {
+                if rt.host.memory.classes.remove(key) is .Some(def) {
+                    let rows = text.lines()
+                    for r in 0..rows.len() { if constructor_value(rows[r]) is .Some(entry) { def.defaults.push(entry) } }
+                    rt.host.memory.register_class(move def)
+                }
+            }
+            if next.is_empty() { return }
+            cur = next
+            continue
+        }
         let .Some((base, text)) = native_class(cur) else { return }
         let def = blood_ark_bpvm.ClassDef.new(cur, if base.is_empty() { .None } else { .Some(base.clone()) })
         let rows = text.lines()

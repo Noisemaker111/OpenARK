@@ -3,6 +3,7 @@ namespace blood_ark_bpvm
 
 /// What a mission hears that its piece is told instead, and as what.
 /// @derived ShooterGameServer.pdb AMissionType_ModularMissionBase::BPOnMissionDinoDied_Implementation, BPOnMissionDinoDamage_Implementation, BPOnMissionStructureDamage_Implementation, BPOnMissionStructureDestroyed_Implementation, BPOnMissionTriggerBeginOverlap_Implementation, BPOnMissionTriggerEndOverlap_Implementation, BPOnMissionDroppedItemPickedUp_Implementation, BPOnMissionPlayerAddedInventoryItem_Implementation, BPOnMissionPlayerRemovedInventoryItem_Implementation
+/// @route_sub ROUTE_MODULAR
 priv fn handed_on(lower: str) -> Option<str> {
     match lower {
         "bponmissiondinodied" => .Some("HandleMissionDinoDied")
@@ -28,7 +29,10 @@ fn ArkNativeHost.ask_mission(mut host: ArkNativeHost, of: ObjectId, event: str, 
 /// As `ask_mission`; its last parameter holds afterwards what the script put there.
 fn ArkNativeHost.ask_mission_whole(mut host: ArkNativeHost, of: ObjectId, event: str, mut args: Vec<Value>) -> Option<Value> {
     if host.memory.resolve_function(.Some(of), .None, event) is .Some(.Blueprint(_)) { return host.raise(of, event, args.clone()) }
-    match host.mission_answer(of, ascii_lower(event), mut args) { .Some(said) => said, .None => .None }
+    let lower = ascii_lower(event)
+    if host.mission_native(of, lower, mut args) is .Some(said) { return said }
+    if host.modular_part(of, lower, mut args) is .Some(said) { return said }
+    match host.mission_answer(of, lower, mut args) { .Some(said) => said, .None => .None }
 }
 
 /// What the game itself does where a mission of pieces, or a piece, has no script for it, or its script asks for that.

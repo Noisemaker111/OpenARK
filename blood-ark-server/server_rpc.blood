@@ -54,8 +54,8 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
     srv.native_runtime.set_field(srv.peers[pi].pc_guid, "bIsAdmin", if srv.admin.admins.contains(pi) { "T" } else { "F" })
     if !srv.validate_native_rpc(pc_classes.clone(), srv.peers[pi].pc_guid, rpc.clone()) { return }
     let _ = srv.exec_native_rpc(pc_classes, srv.peers[pi].pc_guid, rpc.clone())
-    if srv.dispatch_generated_client_rpc(srv.peers[pi].pc_guid, rpc.clone()) { return }
     if srv.handle_controller_call(pi, rpc) || srv.handle_spectator_call(pi, rpc) || srv.handle_inventory_rpc(pi, rpc) || srv.handle_remote_view_rpc(pi, rpc) || srv.handle_grinder_rpc(pi, rpc) || srv.handle_travel_rpc(pi, rpc) || srv.handle_tribe_pc_rpc(pi, rpc) || srv.handle_ark_data_rpc(pi, rpc) || srv.handle_taming_list_rpc(pi, rpc) || srv.handle_ark_survivor_rpc(pi, rpc) || srv.handle_turret_rpc(pi, rpc) || srv.handle_explorer_note_rpc(pi, rpc) || srv.handle_join_gift_rpc(pi, rpc) { return }
+    if srv.dispatch_generated_client_rpc(srv.peers[pi].pc_guid, rpc.clone()) { return }
     // 1. Live survival gameplay RPCs (Slice 5)
     if rpc.function_name == "ServerInventoryClearCraftQueue" {
         if !rpc.args.is_empty() && rpc.args[0] is .Object { v } { srv.clear_craft_queue_of(pi, v) }
