@@ -348,7 +348,14 @@ pub fn step_live_death_respawn(
     if player_dead && !was_player_dead {
         was_player_dead = true
         prev_dead_respawn_ns = std.sys.Clock.now() + 2_000_000_000u64
-        write_line("player_death: hp=${sess.player_status.current_health} max_hp=${sess.player_status.max_health} is_dead=${sess.player_status.is_dead}")
+        let beds: Vec<u32> = []
+        let sks = sess.structures.keys_view()
+        for si in 0..sks.len() {
+            let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
+            if !st.hidden && st.bed_id > 0i32 { beds.push(st.bed_id.to_u32()) }
+        }
+        umg_hud.hud_state.respawn.open_with_beds(beds.view_of(), 0.0f32)
+        write_line("player_death: hp=${sess.player_status.current_health} max_hp=${sess.player_status.max_health} is_dead=${sess.player_status.is_dead} beds=${beds.len()}")
         umg_hud.hud_state.target = HudTargetInfo {
             active: true, species_label: "YOU DIED — Press 1-6 for Zone or Wait to Respawn",
             health: 0.0f32, max_health: sess.player_status.max_health, is_hurt: true, is_knocked_out: false, dist_m: 0.0f32,
@@ -357,18 +364,26 @@ pub fn step_live_death_respawn(
     } else if player_dead {
         let manual_zone = decode_hotbar_key_slot(pst.key_mask)
         let manual_ready = match manual_zone { .Some(z) => z < 6u32, .None => false }
+        if manual_zone is .Some(z) && z < 6u32 {
+            umg_hud.hud_state.respawn.selected_zone = z
+            umg_hud.hud_state.respawn.selected_bed_guid = 0u32
+        }
         if manual_ready || std.sys.Clock.now() >= prev_dead_respawn_ns {
-            let bed_id = 0i32
-            let sks = sess.structures.keys_view()
-            for si in 0..sks.len() {
-                let .Some(st) = sess.structures.lookup(sks[si]) else { continue }
-                if !st.hidden && st.bed_id > 0i32 { bed_id = st.bed_id; break }
+            if umg_hud.hud_state.respawn.selected_bed_guid == 0u32 && !umg_hud.hud_state.respawn.bed_guids.is_empty() && manual_zone is .None {
+                let first_bed = umg_hud.hud_state.respawn.bed_guids[0u64]
+                if umg_hud.hud_state.respawn.select_bed(first_bed) {
+                    write_line("player_respawn: auto_selected_bed=$first_bed")
+                }
             }
-            let spawn_reg = match manual_zone {
-                .Some(z) => if z < 6u32 { z.to_i32() } else { respawn_region_idx % 6i32 }
-                .None => { let r = respawn_region_idx % 6i32; respawn_region_idx += 1i32; r }
+            let (bed_id, spawn_reg) = match umg_hud.hud_state.respawn.confirm() {
+                .Some((true, b)) => (b.to_i32(), 0i32)
+                .Some((false, z)) => (0i32, z.to_i32())
+                .None => {
+                    let r = respawn_region_idx % 6i32; respawn_region_idx += 1i32
+                    (0i32, r)
+                }
             }
-            let sent = sess.send_respawn_rpc(bed_id, if bed_id > 0i32 { 0i32 } else { spawn_reg })
+            let sent = sess.send_respawn_rpc(bed_id, spawn_reg)
             prev_dead_respawn_ns = std.sys.Clock.now() + 2_000_000_000u64
             write_line("player_respawn: bed_id=$bed_id region=$spawn_reg rpc_sent=$sent")
             if sent {
@@ -377,6 +392,7 @@ pub fn step_live_death_respawn(
         }
     } else if !player_dead && was_player_dead {
         was_player_dead = false
+        let _ = umg_hud.hud_state.respawn.confirm()
         umg_hud.hud_state.target = HudTargetInfo.none()
         inv_ui_dirty = true
         write_line("player_respawned: hp=${sess.player_status.current_health}")
