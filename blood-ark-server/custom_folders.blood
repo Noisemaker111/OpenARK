@@ -223,6 +223,11 @@ pub fn ArkServer.store_item_name(mut srv: ArkServer, id1: u32, id2: u32, text: s
     }
 }
 
+/// Returns the player-assigned custom item name for `(id1, id2)`, if any.
+pub fn ArkServer.custom_item_name(srv: ArkServer, id1: u32, id2: u32) -> Option<str> {
+    srv.item_names.lookup(blood_ark_bpvm.combine_item_id(id1, id2))
+}
+
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerNotifyEditText_Implementation FString::Trim, Left, ClientAddFolderToInventoryComponent
 priv fn ArkServer.create_folder(mut srv: ArkServer, pi: u64, ai: u64, comp: NetworkGuid, text: str, comp_type: u32) {
     let .Some(at) = srv.folder_inventory(pi, ai, comp) else { return }

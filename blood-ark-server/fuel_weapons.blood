@@ -27,8 +27,17 @@ fn ArkServer.handle_fuel_weapon_rpc(mut srv: ArkServer, pi: u64, ai: u64, kind: 
     } else if is_chainsaw(kind) && name == "ServerReloadWeapon" {
         srv.reload_held_weapon(pi)
     } else if is_flamethrower(kind) && name == "ServerBeginShootFX" {
+        let wg = srv.peers[pi].weapon_guid
+        if wg.is_valid() {
+            srv.native_runtime.cancel_timer(wg, "AShooterWeapon_FlameThrower::EndFXDelay")
+            srv.dispatch_generated_outbound_rpc(wg, "BeginShootFX", Vec.new<RepPropValue>())
+        }
         srv.show_weapon_fx(pi, "BeginShootFX")
     } else if is_flamethrower(kind) && name == "ServerStopShootFX" {
+        let wg = srv.peers[pi].weapon_guid
+        if wg.is_valid() {
+            srv.schedule_flamethrower_end_fx_delay(wg, 0.25)
+        }
         srv.show_weapon_fx(pi, "StopShootFX")
     } else if is_flamethrower(kind) && name == "ServerTickShootFX" {
         srv.flame_tick(pi, ai)

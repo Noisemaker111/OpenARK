@@ -235,6 +235,10 @@ fn ArkServer.paint_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, brus
     srv.paint.structure_painted_at.insert(st.structure_id, now)
     srv.structures.structures[si].colors = st.colors.with(part, color)
     srv.tell_painted(si)
+    let sg = srv.structures.structures[si].actor_guid
+    if sg.is_valid() {
+        srv.schedule_try_paint_extra_painting_component(sg, 0.1)
+    }
     srv.wear_brush(ai, brush)
 }
 

@@ -688,3 +688,25 @@ test "mounted_extra_attack dispatches tertiary attack index and advances swing c
     assert srv.total_mount_attacks == before + 1u64
     assert ((srv.gameplay.swing[1] >> 8u32) & 0xffu32) == 2u32
 }
+
+test "flamethrower EndFXDelay timer schedules and cancels cleanly, and custom_item_name reads stored names" {
+    let srv = ArkServer.new("FlameTimerTest", "TheIsland", 17777u16, spawn_dino_herd(1u64))
+    let wg = NetworkGuid.from_u32(301u32)
+
+    // Schedule EndFXDelay and confirm it is pending, then cancel on new burst start.
+    srv.schedule_flamethrower_end_fx_delay(wg, 0.25)
+    assert srv.native_runtime.timers.len() == 1u64
+    srv.native_runtime.cancel_timer(wg, "AShooterWeapon_FlameThrower::EndFXDelay")
+    assert srv.native_runtime.timers.is_empty()
+
+    // Paint retry timer also schedules cleanly.
+    let sg = NetworkGuid.from_u32(302u32)
+    srv.schedule_try_paint_extra_painting_component(sg, 0.1)
+    assert srv.native_runtime.timers.len() == 1u64
+
+    // custom_item_name reflects store_item_name updates and clears.
+    srv.store_item_name(55u32, 66u32, "Masterwork Hatchet")
+    assert srv.custom_item_name(55u32, 66u32) == .Some("Masterwork Hatchet")
+    srv.store_item_name(55u32, 66u32, "")
+    assert srv.custom_item_name(55u32, 66u32).is_none()
+}
