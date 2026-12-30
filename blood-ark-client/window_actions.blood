@@ -1,6 +1,46 @@
 /// Per-frame player actions in the live window: hotbar selection, build mode entry, and LMB.
 namespace blood_ark_client
 
+/// Live weapon state backed directly by the lifted `ShooterGame.exe` `AShooterWeapon` struct
+/// and methods (`blood_ark_functions`).
+/// @derived ShooterGame.exe AShooterWeapon
+pub struct WeaponLiveState {
+    pub raw: blood_ark_functions.AShooterWeapon
+}
+
+pub fn WeaponLiveState.new(uses_ammo: bool, allow_running: bool, max_clip: i32) -> WeaponLiveState {
+    WeaponLiveState {
+        raw: blood_ark_functions.AShooterWeapon {
+            weapon_config_b_uses_ammo: uses_ammo,
+            b_allow_running: allow_running,
+            current_ammo: max_clip,
+            current_ammo_in_clip: max_clip,
+            current_state: 0u32,
+        },
+    }
+}
+
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.can_run(w: WeaponLiveState) -> bool { w.raw.can_run() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.is_firing(w: WeaponLiveState) -> bool { w.raw.is_firing() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.is_in_melee_attack(w: WeaponLiveState) -> bool { w.raw.is_in_melee_attack() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.uses_ammo(w: WeaponLiveState) -> bool { w.raw.uses_ammo() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.current_ammo(w: WeaponLiveState) -> i32 { w.raw.get_current_ammo() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.ammo_in_clip(w: WeaponLiveState) -> i32 { w.raw.get_current_ammo_in_clip() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.set_ammo_in_clip(mut w: WeaponLiveState, count: i32) { w.raw.set_ammo_in_clip(count) }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.clear_client_reload(mut w: WeaponLiveState) { w.raw.clear_client_reload() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.end_melee_swing(mut w: WeaponLiveState) { w.raw.end_do_melee_swing() }
+@budget(max_heap_allocs: 0)
+pub fn WeaponLiveState.use_alt_aim_offset(w: WeaponLiveState) -> bool { w.raw.use_alternate_aim_offset_anim() }
+
 /// Clamps bow/spear projectile launch speed via the lifted `ShooterGame.exe`
 /// `APrimalWeaponBow::ServerClampProjectileSpeed` function (`blood_ark_functions`).
 /// @derived ShooterGame.exe APrimalWeaponBow::ServerClampProjectileSpeed
@@ -341,4 +381,23 @@ test "ranged_muzzle_z_offset_uu tracks standing, crouching, and prone eye height
     assert std.f32.abs(bow_clamped_projectile_speed(200.0f32, 600.0f32, 3600.0f32) - 600.0f32) < 0.01f32
     assert std.f32.abs(bow_clamped_projectile_speed(3000.0f32, 600.0f32, 3600.0f32) - 3000.0f32) < 0.01f32
     assert std.f32.abs(bow_clamped_projectile_speed(9999.0f32, 600.0f32, 3600.0f32) - 3600.0f32) < 0.01f32
+
+    let w = WeaponLiveState.new(true, true, 12i32)
+    assert w.uses_ammo() && w.current_ammo() == 12i32 && w.ammo_in_clip() == 12i32
+    assert w.can_run() && !w.is_firing() && !w.is_in_melee_attack() && !w.use_alt_aim_offset()
+    w.raw.current_state = 1u32
+    assert w.is_firing() && w.can_run()
+    w.raw.current_state = 2u32 // reloading
+    assert !w.can_run()
+    w.raw.b_allow_running_while_reloading = true
+    assert w.can_run()
+    w.set_ammo_in_clip(5i32)
+    assert w.ammo_in_clip() == 5i32
+    w.raw.b_do_melee_swing = true
+    assert w.is_in_melee_attack() && !w.can_run()
+    w.end_melee_swing()
+    assert !w.is_in_melee_attack() && w.can_run()
+    w.raw.b_client_already_reloaded = true
+    w.clear_client_reload()
+    assert !w.raw.b_client_already_reloaded
 }

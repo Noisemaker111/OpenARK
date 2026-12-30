@@ -624,22 +624,34 @@ pub fn MountedFlyerController.step(
     if boosting {
         f.stamina -= 0.085f32 * dt
         if f.stamina < 0.0f32 { f.stamina = 0.0f32 }
-    } else {
-        f.stamina += (if f.airborne { 0.10f32 } else { 0.22f32 }) * dt
+    } else if !f.airborne {
+        f.stamina += 0.22f32 * dt
         if f.stamina > 1.0f32 { f.stamina = 1.0f32 }
     }
 
     let tvx = (fwd_x * (if f.airborne { cp } else { 1.0f32 }) * f_in + right_x * r_in * 0.72f32) * spd
     let tvz = (fwd_z * (if f.airborne { cp } else { 1.0f32 }) * f_in + right_z * r_in * 0.72f32) * spd
-    let tvy = if f.airborne { (sp * f_in + u_in * 0.78f32) * spd } else { 0.0f32 }
+    let tvy = if f.airborne {
+        if f.stamina <= 0.0f32 { -3.8f32 } else { (sp * f_in + u_in * 0.78f32) * spd }
+    } else {
+        0.0f32
+    }
     let lerp_k = std.f32.min(1.0f32, 5.5f32 * dt)
     f.vx += (tvx - f.vx) * lerp_k
     f.vy += (tvy - f.vy) * lerp_k
     f.vz += (tvz - f.vz) * lerp_k
 
-    f.x += f.vx * dt
+    let next_x = f.x + f.vx * dt
+    let next_z = f.z + f.vz * dt
+    if !f.airborne {
+        let (rx, rz) = resolve_horizontal_colliders(next_x, f.y, next_z, 0.85f32, 2.2f32, 0.75f32, colliders)
+        f.x = rx
+        f.z = rz
+    } else {
+        f.x = next_x
+        f.z = next_z
+    }
     f.y += f.vy * dt
-    f.z += f.vz * dt
 
     if terrain.grid_w >= 2u64 && terrain.grid_h >= 2u64 {
         let max_x = terrain.grid_min_x_m + (terrain.grid_w - 1u64).to_f32() * terrain.grid_step_m - 2.0f32
@@ -828,4 +840,57 @@ pub fn movement_compressed_flags(pressed_jump: bool, wants_crouch: bool, wants_p
         b_wants_to_prone: wants_prone,
     }
     sm.get_compressed_flags()
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetJumpZVelocity
+@budget(max_heap_allocs: 0)
+pub fn movement_jump_z_velocity(jump_z_uu: f32) -> f32 {
+    let cmc = blood_ark_functions.UCharacterMovementComponent { jump_z_velocity: jump_z_uu }
+    cmc.get_jump_z_velocity()
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetPerchRadiusThreshold
+@budget(max_heap_allocs: 0)
+pub fn movement_perch_radius_threshold(threshold_uu: f32) -> f32 {
+    let cmc = blood_ark_functions.UCharacterMovementComponent { perch_radius_threshold: threshold_uu }
+    cmc.get_perch_radius_threshold()
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsOnWalkableFloor
+@budget(max_heap_allocs: 0)
+pub fn movement_is_on_walkable_floor(blocking_hit: bool, walkable_floor: bool) -> bool {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {
+        current_floor_b_blocking_hit: blocking_hit,
+        current_floor_b_walkable_floor: walkable_floor,
+    }
+    cmc.is_on_walkable_floor()
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::HasRootMotion
+@budget(max_heap_allocs: 0)
+pub fn movement_has_root_motion(active: bool) -> bool {
+    let cmc = blood_ark_functions.UCharacterMovementComponent { root_motion_params_b_has_root_motion: active }
+    cmc.has_root_motion()
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::Launch
+@budget(max_heap_allocs: 0)
+pub fn movement_pending_launch(vx_uu: f32, vy_uu: f32, vz_uu: f32, no_lower: bool) -> (f32, f32, f32, bool) {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {}
+    let v = blood_ark_functions.FVector { x: vx_uu, y: vy_uu, z: vz_uu }
+    cmc.launch(v, no_lower)
+    (cmc.pending_launch_velocity_x, cmc.pending_launch_velocity_y, cmc.pending_launch_velocity_z, cmc.b_pending_launch_no_lower_velocity)
+}
+
+/// @derived ShooterGame.exe UCharacterMovementComponent::StopActiveMovement
+@budget(max_heap_allocs: 0)
+pub fn movement_stop_active(ax: f32, ay: f32, az: f32) -> (f32, f32, f32, bool) {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {
+        acceleration_x: ax,
+        acceleration_y: ay,
+        acceleration_z: az,
+        b_has_requested_velocity: true,
+    }
+    cmc.stop_active_movement()
+    (cmc.acceleration_x, cmc.acceleration_y, cmc.acceleration_z, cmc.b_has_requested_velocity)
 }
