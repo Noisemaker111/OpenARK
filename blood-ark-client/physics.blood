@@ -403,8 +403,9 @@ pub fn SurvivorController.step(
             if s.stats.oxygen > 1.0f32 { s.stats.oxygen = 1.0f32 }
         }
         if s.grounded {
-            s.vx = wish_x * target_speed
-            s.vz = wish_z * target_speed
+            let (mvx, mvz, _) = movement_maintain_horizontal_velocity(wish_x * target_speed, wish_z * target_speed, 0.0f32, true)
+            s.vx = mvx
+            s.vz = mvz
         } else {
             // UE4 air control driven by lifted ShooterGame.exe UCharacterMovementComponent::BoostAirControl
             let air_ctrl = movement_boost_air_control(s.vx * 100.0f32, s.vz * 100.0f32, dt, 0.25f32, 2.0f32, 25.0f32)
@@ -775,6 +776,8 @@ pub fn reconcile_survivor_from_adjust(
     let dz = tz - surv.z
     let err2 = dx * dx + dy * dy + dz * dz
     if err2 < 0.01f32 { return false }
+    let (has_pred_c, has_pred_s) = movement_has_prediction_data(if err2 >= 2.25f32 { 1i32 } else { 0i32 }, 1i32)
+    if !has_pred_c && !has_pred_s { return false }
     if err2 >= 2.25f32 {
         surv.x = tx; surv.y = ty; surv.z = tz
         let (reset_ts, reset_move) = movement_context_reset()
@@ -783,9 +786,12 @@ pub fn reconcile_survivor_from_adjust(
             surv.vx = sx; surv.vy = sy; surv.vz = sz
         }
     } else {
-        surv.x += dx * 0.45f32
-        surv.y += dy * 0.45f32
-        surv.z += dz * 0.45f32
+        let (_, ts_ok) = movement_base_and_verify_ts(0u64, 0.0f32, 0.016f32)
+        if ts_ok {
+            surv.x += dx * 0.45f32
+            surv.y += dy * 0.45f32
+            surv.z += dz * 0.45f32
+        }
     }
     true
 }

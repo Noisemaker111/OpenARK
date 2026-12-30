@@ -271,7 +271,8 @@ pub fn hud_append_target_overlay(mut doc: UmgDocument, root_id: u64, t: HudTarge
     let sl = UmgSlotData.default_canvas()
     if t.has_screen_pos {
         let (_, _, _, cx, cy, _) = hud_widget_handles_and_crosshair(0u64, 0u64, false, t.screen_x, t.screen_y, root_id)
-        ov.set_position(cx, cy)
+        let (sx, sy, _, _, _, _) = hud_shooter_queries(cx, cy, false, 0u64, root_id, 0u64)
+        ov.set_position(sx, sy)
         sl.anchor_min_x = 0.0f32; sl.anchor_min_y = 0.0f32
         sl.anchor_max_x = 0.0f32; sl.anchor_max_y = 0.0f32
         sl.off_left = ov.raw.position_x - 220.0f32; sl.off_top = ov.raw.position_y - 14.0f32

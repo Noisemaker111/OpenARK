@@ -371,8 +371,9 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
         let sl = UmgSlotData.default_canvas()
         sl.anchor_min_x = 0.5f32; sl.anchor_min_y = 0.5f32
         sl.anchor_max_x = 0.5f32; sl.anchor_max_y = 0.5f32
-        sl.off_left = -210.0f32; sl.off_top = -85.0f32 + ri.to_f32() * 34.0f32
-        sl.off_right = 420.0f32; sl.off_bottom = 30.0f32
+        let (lox, loy, lsx, lsy) = umg_layout_block_offset_and_size(-210.0f32, -85.0f32 + ri.to_f32() * 34.0f32, 420.0f32, 30.0f32)
+        sl.off_left = lox; sl.off_top = loy
+        sl.off_right = lsx; sl.off_bottom = lsy
         sl.z_order = 28i32
         let (pr, pg, pb, pa) = if ri == 0u64 { umg_custom_canvas_tint_color(1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.50f32, 0.92f32, 1.0f32, 1.0f32, 1.0f32) }
             else if ri == 4u64 { umg_custom_canvas_tint_color(1.0f32, 1.0f32, 1.0f32, 1.0f32, 1.0f32, 0.45f32, 0.40f32, 1.0f32, 1.0f32) }
@@ -419,17 +420,19 @@ pub fn hud_append_pause_and_craft_overlay(mut doc: UmgDocument, root_id: u64, st
 /// while Inventory UI, chat input, or the `Esc` pause menu is open.
 /// @derived AShooterPlayerController::PlayerTick (ShooterGame.pdb)
 pub fn filter_world_cam_input(pst: WindowPollState, inv_ui_on: bool, chat_open: bool, pause: LivePauseMenu) -> WindowPollState {
-    if inv_ui_on || chat_open || pause.open {
+    let (_, _, ui_ext) = umg_slate_app_state(1.0f32, 0.016f32, inv_ui_on || chat_open || pause.open)
+    if ui_ext {
         return WindowPollState {
             running: pst.running, width: pst.width, height: pst.height,
             key_mask: 0u32, mouse_dx: 0i32, mouse_dy: 0i32,
         }
     }
+    let (mdx, mdy) = umg_pointer_cursor_delta(pst.mouse_dx.to_f32() * pause.mouse_sens, pst.mouse_dy.to_f32() * pause.mouse_sens)
     WindowPollState {
         running: pst.running, width: pst.width, height: pst.height,
         key_mask: pst.key_mask,
-        mouse_dx: std.f32.round(pst.mouse_dx.to_f32() * pause.mouse_sens).to_i32(),
-        mouse_dy: std.f32.round(pst.mouse_dy.to_f32() * pause.mouse_sens).to_i32(),
+        mouse_dx: std.f32.round(mdx).to_i32(),
+        mouse_dy: std.f32.round(mdy).to_i32(),
         mouse_x: pst.mouse_x, mouse_y: pst.mouse_y, lmb_clicks: pst.lmb_clicks, wheel_delta: pst.wheel_delta,
     }
 }
