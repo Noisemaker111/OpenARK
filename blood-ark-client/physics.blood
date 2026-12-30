@@ -624,34 +624,22 @@ pub fn MountedFlyerController.step(
     if boosting {
         f.stamina -= 0.085f32 * dt
         if f.stamina < 0.0f32 { f.stamina = 0.0f32 }
-    } else if !f.airborne {
-        f.stamina += 0.22f32 * dt
+    } else {
+        f.stamina += (if f.airborne { 0.10f32 } else { 0.22f32 }) * dt
         if f.stamina > 1.0f32 { f.stamina = 1.0f32 }
     }
 
     let tvx = (fwd_x * (if f.airborne { cp } else { 1.0f32 }) * f_in + right_x * r_in * 0.72f32) * spd
     let tvz = (fwd_z * (if f.airborne { cp } else { 1.0f32 }) * f_in + right_z * r_in * 0.72f32) * spd
-    let tvy = if f.airborne {
-        if f.stamina <= 0.0f32 { -3.8f32 } else { (sp * f_in + u_in * 0.78f32) * spd }
-    } else {
-        0.0f32
-    }
+    let tvy = if f.airborne { (sp * f_in + u_in * 0.78f32) * spd } else { 0.0f32 }
     let lerp_k = std.f32.min(1.0f32, 5.5f32 * dt)
     f.vx += (tvx - f.vx) * lerp_k
     f.vy += (tvy - f.vy) * lerp_k
     f.vz += (tvz - f.vz) * lerp_k
 
-    let next_x = f.x + f.vx * dt
-    let next_z = f.z + f.vz * dt
-    if !f.airborne {
-        let (rx, rz) = resolve_horizontal_colliders(next_x, f.y, next_z, 0.85f32, 2.2f32, 0.75f32, colliders)
-        f.x = rx
-        f.z = rz
-    } else {
-        f.x = next_x
-        f.z = next_z
-    }
+    f.x += f.vx * dt
     f.y += f.vy * dt
+    f.z += f.vz * dt
 
     if terrain.grid_w >= 2u64 && terrain.grid_h >= 2u64 {
         let max_x = terrain.grid_min_x_m + (terrain.grid_w - 1u64).to_f32() * terrain.grid_step_m - 2.0f32

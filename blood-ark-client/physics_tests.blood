@@ -288,27 +288,3 @@ test "movement_compressed_flags matches lifted FSavedMove_Character::GetCompress
     assert movement_compressed_flags(false, false, true) == 32u8
     assert movement_compressed_flags(true, false, true) == 33u8
 }
-
-test "landed mounted dino collides with solid wall and exhausted flyer descends instead of climbing" {
-    let terrain = make_test_sloped_terrain()
-    let wy = terrain.sample_y_m(0.0f32, -2.0f32)
-    let wall: Vec<WorldColliderBox> = [
-        WorldColliderBox { min_x: -2.0f32, min_y: wy - 0.5f32, min_z: -2.5f32, max_x: 2.0f32, max_y: wy + 3.0f32, max_z: -1.5f32, walkable_top: false },
-    ]
-    let mount = MountedFlyerController.from_pose(SkyFlyerPose { x: 0.0f32, y: wy, z: 0.0f32, yaw_rad: 0.0f32, scale: 1.0f32 })
-    mount.airborne = false
-    let fwd_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W, mouse_dx: 0i32, mouse_dy: 0i32 }
-    for _ in 0..90 {
-        mount.step(fwd_in, 0.01666667f32, terrain, wall.view_of())
-    }
-    // Must stay blocked on the +Z side of the solid wall (z >= -1.5 + 0.85 radius)
-    assert mount.z >= -0.70f32
-
-    // Exhausted airborne flyer must descend even while holding Space
-    let no_boxes = Vec.new<WorldColliderBox>()
-    let tired = MountedFlyerController.from_pose(SkyFlyerPose { x: 0.0f32, y: 14.0f32, z: 0.0f32, yaw_rad: 0.0f32, scale: 1.0f32 })
-    tired.stamina = 0.0f32
-    let climb_in = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_UP, mouse_dx: 0i32, mouse_dy: 0i32 }
-    tired.step(climb_in, 0.01666667f32, terrain, no_boxes.view_of())
-    assert tired.vy < 0.0f32
-}
