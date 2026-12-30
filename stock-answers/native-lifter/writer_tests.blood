@@ -1,0 +1,39 @@
+namespace native_lifter
+
+test "snake and camel match native_blood.py" {
+    assert(snake("bHidden") == "b_hidden")
+    assert(snake("AActor::GetNetMode") == "a_actor_get_net_mode")
+    assert(snake("type") == "type_")
+    assert(snake("self") == "self_")
+    assert(snake("123abc") == "n123abc")
+    assert(snake("___") == "value")
+    assert(snake("HTTPServerURL") == "http_server_url")
+    assert(camel("foo_bar") == "Foo_bar")
+    assert(camel("a::b") == "A_b")
+}
+
+test "writer emits exact Blood expressions" {
+    let a = ExprArena.new()
+    let w = ExprWriter.new()
+    let x = a.named(32u32, "x")
+    let y = a.named(32u32, "y")
+    let sum = a.add(x, y)
+    let s1 = w.u(a, sum) catch { _ => "" }
+    assert(s1 == "x.wrapping_add(y)")
+
+    let cond = a.less(BOP_ULT, x, a.const_u64(10u64, 32u32))
+    let s2 = w.b(a, cond) catch { _ => "" }
+    assert(s2 == "(x < 10u32)")
+
+    let neq = a.no(a.same(x, a.const_u64(0u64, 32u32)))
+    let s3 = w.b(a, neq) catch { _ => "" }
+    assert(s3 == "(x != 0u32)")
+
+    let sel = a.ite(cond, x, y)
+    let s4 = w.u(a, sel) catch { _ => "" }
+    assert(s4 == "(if (x < 10u32) { x } else { y })")
+
+    let big = a.const_u64(0x12345u64, 32u32)
+    let s5 = w.u(a, big) catch { _ => "" }
+    assert(s5 == "0x12345u32")
+}

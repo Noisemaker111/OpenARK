@@ -1,0 +1,98 @@
+namespace native_lifter
+
+test "expr hash consing and strict unk" {
+    let a = ExprArena.new()
+    let x = a.named(32u32, "x")
+    let x2 = a.named(32u32, "x")
+    assert(x == x2)
+
+    let u32_unk = a.unk(32u32)
+    assert(a.add(x, u32_unk) == u32_unk)
+    assert(a.has_hole(a.ite(NODE_ONE, x, u32_unk)) == false)
+    let cond = a.named(1u32, "c")
+    assert(a.has_hole(a.ite(cond, x, u32_unk)))
+
+    let c1 = a.const_u64(1u64, 8u32)
+    let c2 = a.const_u64(2u64, 8u32)
+    let joined = a.cat2(c1, c2)
+    assert(a.is_const_val(joined, 513u64))
+    assert(a.width(joined) == 16u32)
+}
+
+test "expr ext sext cat simplifications" {
+    let a = ExprArena.new()
+    let x = a.named(64u32, "x")
+    let lo = a.ext(x, 0u32, 32u32)
+    let hi = a.ext(x, 32u32, 32u32)
+    assert(a.cat2(lo, hi) == x)
+
+    let b = a.const_u64(0x80u64, 8u32)
+    let sb = a.sext(b, 32u32)
+    assert(a.is_const_val(sb, 0xffffff80u64))
+    assert(a.ext(sb, 8u32, 8u32) == a.const_u64(0xffu64, 8u32))
+
+    let z = a.zext(a.named(8u32, "role"), 32u32)
+    assert(a.sext(z, 64u32) == a.zext(z, 64u32))
+}
+
+test "expr bitwise and unwritten xor cancel" {
+    let a = ExprArena.new()
+    let u = a.unwritten(8u32, 1u32, 0u32)
+    let x = a.named(8u32, "val")
+    let ux = a.bitwise(BOP_XOR, u, x)
+    assert(a.bitwise(BOP_XOR, ux, u) == x)
+    assert(a.bitwise(BOP_XOR, u, u) == a.const_u64(0u64, 8u32))
+
+    let p = a.named(32u32, "p")
+    let q = a.named(32u32, "q")
+    let zero = a.const_u64(0u64, 32u32)
+    let is_z = a.same(p, zero)
+    let mask = a.sext(is_z, 32u32)
+    let masked = a.bitwise(BOP_AND, q, mask)
+    assert(masked == a.ite(is_z, q, zero))
+    assert(a.bitwise(BOP_OR, p, masked) == a.ite(is_z, q, p))
+}
+
+test "expr pointer arithmetic and linear diff" {
+    let a = ExprArena.new()
+    let p0 = a.ptr("arg0", 16i64)
+    let p1 = a.add(p0, a.const_u64(24u64, 64u32))
+    assert(p1 == a.ptr("arg0", 40i64))
+    assert(a.sub(p1, p0) == a.const_u64(24u64, 64u32))
+    assert(a.same(p0, a.const_u64(0u64, 64u32)) == NODE_ZERO)
+
+    let sp = a.ptr("stack", -16i64)
+    assert(a.same(sp, p0) == NODE_ZERO)
+    assert(a.points(p1))
+}
+
+test "expr interval pruning and given facts" {
+    let a = ExprArena.new()
+    let role = a.named(8u32, "Role")
+    let role32 = a.zext(role, 32u32)
+    let lt3 = a.less(BOP_SLT, role32, a.const_u64(3u64, 32u32))
+    let eq3 = a.same(role, a.const_u64(3u64, 8u32))
+
+    let facts = a.add_fact(Set.new<u32>(), lt3)
+    let budget = 512i64
+    assert(a.given_facts(eq3, facts.clone(), 0u32, false, mut budget) == NODE_ZERO)
+
+    let x = a.named(32u32, "x")
+    let x_neg = a.less(BOP_SLT, x, a.const_u64(0u64, 32u32))
+    assert(x_neg == a.ext(x, 31u32, 1u32))
+    let x_lt2 = a.less(BOP_SLT, x, a.const_u64(2u64, 32u32))
+    let x_5 = a.same(x, a.const_u64(5u64, 32u32))
+    assert(a.both(x_lt2, x_5) == NODE_ZERO)
+    assert(a.disjoint(x_lt2, x_5))
+}
+
+test "expr float const folding" {
+    let a = ExprArena.new()
+    let f1 = a.const_u64(std.f32.to_bits(1.5f32).to_u64(), 32u32)
+    let f2 = a.const_u64(std.f32.to_bits(2.5f32).to_u64(), 32u32)
+    let fnan = a.const_u64(std.f32.to_bits(std.f32.NAN).to_u64(), 32u32)
+    assert(a.fcmp(BOP_FLT, f1, f2) == NODE_ONE)
+    assert(a.fcmp(BOP_FEQ, f1, f2) == NODE_ZERO)
+    assert(a.nan(f1) == NODE_ZERO)
+    assert(a.nan(fnan) == NODE_ONE)
+}

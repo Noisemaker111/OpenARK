@@ -195,6 +195,11 @@ def native_lifter():
     lib.ark_template_keys.restype = ctypes.c_uint64
     lib.ark_layout_keys.argtypes = [ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_uint64]
     lib.ark_layout_keys.restype = ctypes.c_uint64
+    lib.ark_decode_stream.argtypes = [
+        ctypes.c_void_p, ctypes.c_uint64, ctypes.c_uint64,
+        ctypes.c_void_p, ctypes.c_uint64, ctypes.c_void_p, ctypes.c_uint64,
+    ]
+    lib.ark_decode_stream.restype = ctypes.c_uint64
     _NATIVE_LIFTER = lib
     return lib
 
