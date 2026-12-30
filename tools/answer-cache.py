@@ -149,7 +149,7 @@ def affected_by_diff(side: str, diff_files: list[str] | None, all_tsvs: list[Pat
                 elif path == "client-answers/skeletons.txt":
                     affected.update(CLIENT_STEAM_GROUPS["poses"] & names)
                 elif path == "client-answers/recording-samples.tsv":
-                    affected.update({"recordings.tsv", "player_recordings.tsv"} & names)
+                    affected.update({"recordings.tsv", "player_recordings.tsv", "player_opus_recordings.tsv"} & names)
                 elif path.startswith("client-answers/setup/"):
                     return set(names)
             elif path.startswith(("ark-client-list/", "ark-server-list/")):

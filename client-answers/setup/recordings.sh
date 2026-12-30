@@ -1,5 +1,5 @@
 if [[ $phase != ask ]]; then
-  if [[ "FAsyncAudioDecompressWorker::DoWork" == *"${1:-}"* ]]; then
+  if [[ "FAsyncAudioDecompressWorker::DoWork FOpusAudioInfo::StreamCompressedData" == *"${1:-}"* ]]; then
     how=--release
     # The players' recordings may not be on GitHub: there the numbers count that this checkout's code gave on a T3 box. Asked about
     # everything, nothing is fetched for them either.
