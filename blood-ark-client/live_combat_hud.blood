@@ -825,3 +825,62 @@ test "RespawnScreenState handles bed cooldown, bed selection, zone cycling, and 
     let .Some((use_bed2, zone)) = r.confirm() else { assert false; return }
     assert !use_bed2 && zone == 1u32 && !r.open
 }
+
+/// Directional corpse bag waypoint tracked after survivor death until recovered.
+@derive(Copy, Eq, Show)
+pub struct CorpseBeaconState {
+    pub active: bool = false
+    pub ue_x: f32 = 0.0f32
+    pub ue_y: f32 = 0.0f32
+    pub ue_z: f32 = 0.0f32
+}
+
+pub fn CorpseBeaconState.none() -> CorpseBeaconState {
+    CorpseBeaconState {}
+}
+
+pub fn CorpseBeaconState.record_death(mut c: CorpseBeaconState, ue_x: f32, ue_y: f32, ue_z: f32) {
+    c.active = true
+    c.ue_x = ue_x
+    c.ue_y = ue_y
+    c.ue_z = ue_z
+}
+
+pub fn CorpseBeaconState.clear(mut c: CorpseBeaconState) {
+    c.active = false
+}
+
+/// Returns `(active, dist_m, bearing_label)` relative to survivor position/yaw, auto-clearing within 2.5m.
+@budget(max_heap_allocs: 0)
+pub fn CorpseBeaconState.update_and_query(mut c: CorpseBeaconState, p_ue_x: f32, p_ue_y: f32, yaw_rad: f32) -> (bool, f32, str) {
+    if !c.active { return (false, 0.0f32, "") }
+    let dx = (c.ue_x - p_ue_x) * 0.01f32
+    let dy = (c.ue_y - p_ue_y) * 0.01f32
+    let dist_m = std.f32.sqrt(dx * dx + dy * dy)
+    if dist_m <= 2.5f32 {
+        c.active = false
+        return (false, 0.0f32, "")
+    }
+    let fx = std.f32.sin(yaw_rad)
+    let fy = std.f32.cos(yaw_rad)
+    let rx = fy
+    let ry = -fx
+    let fwd = (dx * fx + dy * fy) / dist_m
+    let right = (dx * rx + dy * ry) / dist_m
+    let dir = if fwd > 0.6f32 { "AHEAD" } else if fwd < -0.6f32 { "BEHIND" } else if right >= 0.0f32 { "RIGHT" } else { "LEFT" }
+    (true, dist_m, dir)
+}
+
+test "CorpseBeaconState computes distance/bearing and clears upon corpse recovery" {
+    let b = CorpseBeaconState.none()
+    assert !b.update_and_query(0.0f32, 0.0f32, 0.0f32).0
+    b.record_death(0.0f32, 2000.0f32, 0.0f32)
+    let (a1, d1, dir1) = b.update_and_query(0.0f32, 0.0f32, 0.0f32)
+    assert a1 && std.f32.abs(d1 - 20.0f32) < 0.01f32 && dir1 == "AHEAD"
+    let (a2, _, dir2) = b.update_and_query(0.0f32, 0.0f32, 3.14159f32)
+    assert a2 && dir2 == "BEHIND"
+    let (a3, _, dir3) = b.update_and_query(-1000.0f32, 2000.0f32, 0.0f32)
+    assert a3 && dir3 == "RIGHT"
+    let (a4, _, _) = b.update_and_query(0.0f32, 1850.0f32, 0.0f32)
+    assert !a4 && !b.active
+}
