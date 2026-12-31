@@ -595,6 +595,9 @@ all the numbers that follow, the track's own 32-bit words.
 `client-answers/verdicts.tsv` (not in git) has a line for each number of each function: how many answers are the same,
 differ or could not be asked, and how many of the function's basic blocks the questions went through. A function without
 differences is exact on what was asked and no more. `blood run ark-client-list -- match` counts it as exact.
+The client-list publication joins exact non-script keys to these figures in a separate `coverage.json`, counting
+`basicBlocks` and native frame `entryPlusEdges` independently, not as one total. Reached below total is partial on the
+asked inputs, not wrong; conflicting or missing figures are excluded and reported as unknown.
 
 A line whose first word is a package (`/Game/...`) is one of the game's own files, and its second the function whose answers
 are about it. That compares one part of the file, not the file: `ark-client-list/parts/` names every

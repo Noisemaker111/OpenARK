@@ -74,6 +74,13 @@ jobs:
           path: /var/tmp/ark-server-list-dead
           key: ark-server-list-dead-${{ hashFiles('.github/actions/setup-blood/action.yml', 'workspace.blood', 'package.lock', 'blood-ark-server/**', 'blood-ark-bpvm/**', 'blood-ark-core/**', 'blood-ark-client/mod-host/**', 'ark-server-list/**') }}
           restore-keys: ark-server-list-dead-
+      - id: script-evidence
+        name: Fetch and verify script verdicts
+        run: |
+          set -euo pipefail
+          script_commit=$(bun tools/list-publication.ts fetch-scripts "${{ matrix.side }}" . "$RUNNER_TEMP/script-verdicts")
+          echo "script_commit=$script_commit" >> "$GITHUB_OUTPUT"
+          echo "Script verdict source commit: $script_commit" | tee -a "$GITHUB_STEP_SUMMARY"
       - id: mark
         run: |
           set -euo pipefail
@@ -87,15 +94,9 @@ jobs:
           fi
           head -5 "$RUNNER_TEMP/answers.txt" | tee -a "$GITHUB_STEP_SUMMARY"
           grep -E '^[A-Z].*: asked' "$RUNNER_TEMP/answers.txt" | tee -a "$GITHUB_STEP_SUMMARY" || true
-          # The same for scripts, from the last time every one was run in ARK's interpreter and in ours (scripts.yml).
-          if git fetch -q origin script-verdicts; then
-            git show FETCH_HEAD:verdicts.tsv >stock-answers/script-verdicts.tsv
-            if [ "$ANSWERS" = client-answers ] && git cat-file -e FETCH_HEAD:client-verdicts.tsv 2>/dev/null; then
-              git show FETCH_HEAD:client-verdicts.tsv >client-answers/script-verdicts.tsv
-            fi
-            echo "Scripts: $(git show FETCH_HEAD:score.json)" | tee -a "$GITHUB_STEP_SUMMARY"
-          fi
-          [ -s $ANSWERS/verdicts.tsv ] || echo "No verdicts from ARK's own functions in this checkout: nothing can be exact." | tee -a "$GITHUB_STEP_SUMMARY"
+          # Script verdicts were fetched before marking. Require exactly those staged files and non-empty answer verdicts.
+          bun tools/list-publication.ts check-scripts "${{ matrix.side }}" . "$RUNNER_TEMP/script-verdicts"
+          bun tools/list-publication.ts check-verdicts "$ANSWERS/verdicts.tsv"
           # Build the list matcher inside its own package folder so Blood keeps its incremental k2 cache.
           list_pkg="${{ matrix.side == 'server' && 'bin/ark-server-list' || 'ark-client-list' }}"
           (cd "$list_pkg" && blood build --dev -o "$RUNNER_TEMP/list")
@@ -129,15 +130,29 @@ jobs:
           key: list-blood-${{ matrix.side }}-${{ github.sha }}
       - id: publish
         name: Publish the totals
+        env:
+          SCRIPT_COMMIT: ${{ steps.script-evidence.outputs.script_commit }}
         run: |
           set -euo pipefail
+          [ -n "$SCRIPT_COMMIT" ] || { echo "::error::missing script verdict source commit"; exit 1; }
           commit=$(git rev-parse HEAD)
+          at=$(date -u +%FT%TZ)
           said=$(jq -r '"\(.matched) of \(.total) proven, \(.present) more there"' "$RUNNER_TEMP/totals.json")
-          jq --arg commit "$commit" --arg at "$(date -u +%FT%TZ)" '. + {commit: $commit, at: $at}' "$RUNNER_TEMP/totals.json" >"$RUNNER_TEMP/score.json"
+          jq --arg commit "$commit" --arg script_commit "$SCRIPT_COMMIT" --arg at "$at" '. + {commit: $commit, scriptCommit: $script_commit, at: $at}' "$RUNNER_TEMP/totals.json" >"$RUNNER_TEMP/score.json"
           blob=$(git hash-object -w "$RUNNER_TEMP/score.json")
           # What of it is there, by name: `bash tools/client-list.sh` tells a change apart from trunk by it.
           marks=; [ ! -s "$RUNNER_TEMP/marks.tsv" ] || marks=$(git hash-object -w "$RUNNER_TEMP/marks.tsv")
-          tree=$({ [ -z "$marks" ] || printf '100644 blob %s\tmarks.tsv\n' "$marks"; printf '100644 blob %s\tscore.json\n' "$blob"; } | git mktree)
+          coverage=
+          if [ "${{ matrix.side }}" = client ]; then
+            [ -s "$RUNNER_TEMP/marks.tsv" ] || { echo "::error::client mark did not write marks.tsv"; exit 1; }
+            bun tools/list-publication.ts coverage "$RUNNER_TEMP/marks.tsv" client-answers/verdicts.tsv "$RUNNER_TEMP/coverage.json" --commit "$commit" --script-commit "$SCRIPT_COMMIT" --at "$at"
+            coverage=$(git hash-object -w "$RUNNER_TEMP/coverage.json")
+          fi
+          tree=$({
+            [ -z "$marks" ] || printf '100644 blob %s\tmarks.tsv\n' "$marks"
+            [ -z "$coverage" ] || printf '100644 blob %s\tcoverage.json\n' "$coverage"
+            printf '100644 blob %s\tscore.json\n' "$blob"
+          } | git mktree)
           git fetch -q origin $BRANCH && parent=$(git rev-parse FETCH_HEAD) || parent=
           new=$(git -c user.name=server-list -c user.email=server-list@users.noreply.github.com commit-tree "$tree" ${parent:+-p "$parent"} -m "ARK ${{ matrix.side }}, whole list: $said at ${commit:0:9}")
           git push -q origin "$new:refs/heads/$BRANCH"
@@ -167,13 +182,13 @@ jobs:
             fi
           fi
       - name: Say the list was not published
-        if: ${{ failure() && (steps.mark.outcome != 'success' || steps.publish.outcome != 'success') }}
+        if: ${{ failure() && (steps.script-evidence.outcome != 'success' || steps.mark.outcome != 'success' || steps.publish.outcome != 'success') }}
         env:
           SIDE: ${{ matrix.side }}
         run: |
           {
             echo "### ${SIDE} list was not published"
             echo ""
-            echo "Marking ${GITHUB_SHA} failed, so ${BRANCH} keeps its previous score and is stale."
+            echo "Preparing or marking ${GITHUB_SHA} failed, so ${BRANCH} keeps its previous score and is stale."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "::error::${SIDE} list failed; ${BRANCH} was not published for ${GITHUB_SHA}"

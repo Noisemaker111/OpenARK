@@ -108,7 +108,7 @@ and Workshop mod versions, so ARK's own interpreter is asked again only for scri
 needed), and `kept_answers.py` drops stale shelf and verdict rows for re-asked scripts or packages unless fresh rows
 arrive. Our interpreter runs over the scripts a change since the last run can reach, and over
 all of them once a night. `ark-server-list` and `ark-client-list` mark scripts exact by them: by package and name,
-and only when present (something of ours starts it and it lacks no native function).
+and only when present (something of ours starts it and it lacks no native function). `server-list.yml` requires the fetched `script-verdicts` evidence and its `score.json` commit, stages exactly those files for the matcher, records that commit as `scriptCommit` in both list `score.json` files, and fails without publishing if the evidence is missing, invalid or empty.
 
 A script is asked for a minute at most, and a run is followed for 3,000 steps. One that was not asked with every input by then says so as its own reason, and every class that takes over 30 seconds is named as it ends.
 
