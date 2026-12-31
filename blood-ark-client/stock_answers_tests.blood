@@ -59,3 +59,29 @@ test "all-digit constant hex-float columns parse as IEEE-754 floats while intege
     assert parse_answer_number("17", var_cols[2]) == .Some(17.0f32)
     assert parse_answer_number("43960000", var_cols[2]) == .Some(300.0f32)
 }
+
+test "all-zero sentinel rows do not hide all-digit hex float columns; strict integers and malformed cells stay strict" {
+    let rows: Vec<Vec<str>> = [
+        ["44870000", "44084000", "10678309", "154017", "not-a-number"],
+        ["41200000", "44094000", "2", "3", "1"],
+        ["0", "0", "0", "0", "0"]
+    ]
+    let hex_cols = detect_hex_cols(rows, std.u64.MAX)
+    assert hex_cols[0]
+    assert hex_cols[1]
+    assert !hex_cols[2]
+    assert !hex_cols[3]
+    assert !hex_cols[4]
+    assert parse_answer_number("44870000", hex_cols[0]) == .Some(1080.0f32)
+    assert parse_answer_number("41200000", hex_cols[0]) == .Some(10.0f32)
+    assert parse_answer_number("44084000", hex_cols[1]) == .Some(545.0f32)
+    assert parse_answer_number("0", hex_cols[0]) == .Some(0.0f32)
+    assert parse_answer_number("10678309", hex_cols[2]) == .Some(10678309.0f32)
+    assert parse_answer_number("154017", hex_cols[3]) == .Some(154017.0f32)
+    assert parse_answer_number("not-a-number", hex_cols[4]) is .None
+    assert parse_answer_number("1.2.3", true) is .None
+    assert parse_answer_number("zzzzzzzz", true) is .None
+    // A wrong decimal interpretation of the float bits must still differ from the producer's value.
+    assert parse_answer_number("44870000", false) == .Some(44870000.0f32)
+    assert parse_answer_number("44870000", false) != parse_answer_number("44870000", true)
+}
