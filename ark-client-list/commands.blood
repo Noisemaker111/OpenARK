@@ -157,11 +157,13 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process
     // No verdicts here means nothing is proven here: every match stays "present but unproven".
     let verdicts = std.sys.Fs.read_text(VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }
     let exact = ark_server_list.exact_in(verdicts)
+    let shader_exact = shader_exact_in(verdicts)
     let proofs = proofs_in(verdicts)
     script_proofs_in(std.sys.Fs.read_text(MOVING_BODY_VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }, mut proofs)
     let denied_exact = 0u64
     let gap_exact = 0u64
     let denied_wire = 0u64
+    let gap_wire = 0u64
     let dropped_proofs = 0u64
     let rules = read_parts("ark-client-list/parts")?
     // Of each part of ARK's files, how many were compared and how many there are.
@@ -191,7 +193,9 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process
             if e.on_wire() {
                 for one in [e.key.clone(), "${e.key}_Implementation"] {
                     if exact.contains(one) {
-                        if exact_gate(ours, one) == "deny" { denied_wire += 1u64 } else { by.push(one.clone()) }
+                        let gate = exact_gate(ours, one)
+                        if gate == "live" { by.push(one.clone()) }
+                        else if gate == "deny" { denied_wire += 1u64 } else { gap_wire += 1u64 }
                     }
                 }
             }
@@ -214,26 +218,13 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process
                 continue
             }
         }
-        // An exact answer proves it is there only when the normal client can reach that declaration.
-        // A key with no declared mapping at all stays exact as an evidence gap, kept and reported.
+        // Exact agreement counts only with a live shipped path. A raw agreement with no mapped path is
+        // preserved separately as a gap and never counted exact; dead-only evidence is denied.
         if !e.key.starts_with("/") && !e.on_wire() {
-            let base = e.key.split(" (")[0u64].clone()
-            let proved = false
-            let denied = false
-            let gap = false
-            for cand in [base, e.key.clone()] {
-                if !exact.contains(cand) { continue }
-                let gate = exact_gate(ours, cand)
-                if gate == "deny" { denied = true } else {
-                    proved = true
-                    if gate == "gap" { gap = true }
-                }
-            }
-            if proved {
-                if gap { gap_exact += 1u64 }
-                t[k].exact += 1u64; marks.insert("${e.family}\t${e.key}", "exact"); continue
-            }
-            if denied { denied_exact += 1u64 }
+            let outcome = exact_outcome(ours, exact, shader_exact, e.family, e.key)
+            if outcome == "exact" { t[k].exact += 1u64; marks.insert("${e.family}\t${e.key}", "exact"); continue }
+            if outcome == "gap" { gap_exact += 1u64; marks.insert("${e.family}\t${e.key}", "gap"); continue }
+            if outcome == "deny" { denied_exact += 1u64 }
         }
         if ours.place(e) is .Some(_) {
             t[k].present += 1u64
@@ -269,11 +260,7 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process
         all.left_out += t[k].left_out
     }
     ark_server_list.say(all.line())
-    if ours.checked {
-        ark_server_list.say("Client reachability: compiler dead/test-only spans applied; denied $denied_exact exact entries and $denied_wire wire exact parts, ignored $dropped_proofs unreachable proof references; kept $gap_exact exact entries as unmapped evidence gaps")
-    } else {
-        ark_server_list.say("Client reachability unavailable: kept raw exact and source evidence; evidence gaps are unverified")
-    }
+    ark_server_list.say("Client reachability: compiler dead/test-only spans applied; denied $denied_exact exact entries and $denied_wire wire exact parts; preserved $gap_exact raw exact agreements as gaps and $gap_wire wire exact parts as gaps; ignored $dropped_proofs unreachable positive proof references")
     ark_server_list.say("What was compared of ARK's own files and calls. One is exact only when every part of it was:")
     for i in 0..said.len() { ark_server_list.say("  ${said[i]}: ${done.lookup(said[i]) ?? 0u64} of ${of.lookup(said[i]) ?? 0u64}") }
     for i in 0..args.len() {

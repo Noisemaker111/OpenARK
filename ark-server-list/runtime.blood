@@ -8,7 +8,30 @@ pub struct Inactive {
 }
 
 pub fn inactive_report(raw: str) -> Option<Inactive> fails { std.json.Bad } {
-    let .Some(report) = std.json.Cursor.new(raw).opt_field("dead")? else { return .None }
+    inactive_report_in(raw, Vec.new<str>())?
+}
+
+/// Parses a lint report and checks it belongs to these target roots, so a report from another checkout or package
+/// cannot stand in as an empty or wrong-root answer.
+pub fn inactive_report_in(raw: str, roots: Vec<str>) -> Option<Inactive> fails { std.json.Bad } {
+    let top = std.json.Cursor.new(raw)
+    if !roots.is_empty() {
+        let .Some(version) = top.opt_u64("schema_version")? else { return .None }
+        if version != 1u64 { return .None }
+    }
+    let .Some(report) = top.opt_field("dead")? else { return .None }
+    if !roots.is_empty() {
+        let .Some(paths) = report.opt_field("paths")? else { return .None }
+        let seen = 0u64
+        let matched = 0u64
+        while true {
+            let .Some(item) = paths.next_elem()? else { break }
+            let shown = item.as_str()?
+            seen += 1u64
+            if roots.contains(shown.clone()) { matched += 1u64 }
+        }
+        if seen != roots.len() || matched != roots.len() { return .None }
+    }
     let spans = Map.new<str, Vec<(u64, u64)>>()
     for group in ["dead", "test_only"] {
         let .Some(expected) = report.opt_u64("${group}_count")? else { return .None }
@@ -21,6 +44,11 @@ pub fn inactive_report(raw: str) -> Option<Inactive> fails { std.json.Bad } {
             let .Some(n) = row.opt_u64("lines")? else { return .None }
             if file.is_empty() || start == 0u64 || n == 0u64 { return .None }
             let path = file.replace("\\", "/")
+            if !roots.is_empty() {
+                let under = false
+                for r in 0..roots.len() { if path.starts_with("${roots[r]}/") { under = true; break } }
+                if !under || path.contains("..") { return .None }
+            }
             let ranges = spans.remove(path) ?? Vec.new<(u64, u64)>()
             ranges.push((start - 1u64, n))
             spans.insert(path, move ranges)

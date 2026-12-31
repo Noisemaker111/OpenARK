@@ -3,11 +3,14 @@
 namespace ark_client_list
 
 const DEAD_CACHE_DIR: str = "/var/tmp/ark-client-list-dead"
-const DEAD_CACHE_SCHEMA: str = "v1"
+const DEAD_CACHE_SCHEMA: str = "v2"
+const DEAD_CACHE_HEADER: str = "ark-client-list-dead\tv2\tblood-ark-client\tblood-ark-client/functions"
 
-/// Parses `blood lint --dead --json` for the client. A truncated or malformed report is no report at all.
+/// Parses `blood lint --dead --json` for the client, rejecting truncated, incomplete or wrong-root reports.
 pub fn client_lint_report(raw: str) -> Option<ark_server_list.Inactive> {
-    let parsed = ark_server_list.inactive_report(raw) catch { std.json.Bad { .. } => .None }
+    let trimmed = raw.trim()
+    if !trimmed.starts_with("{") || !trimmed.ends_with("}") { return .None }
+    let parsed = ark_server_list.inactive_report_in(raw, ["blood-ark-client", "blood-ark-client/functions"]) catch { std.json.Bad { .. } => .None }
     parsed
 }
 
@@ -49,10 +52,24 @@ fn client_dead_cache_key(repo: str) -> Option<str> needs { std.sys.Fs, std.sys.P
     if hex.is_empty() { .None } else { .Some(move hex) }
 }
 
+/// A corrupt, truncated or old-schema cache is no cache at all, so the report is rerun and rebuilt.
+pub fn parse_dead_cache_text(text: str) -> Option<ark_server_list.Inactive> {
+    let cut = text.find("\n") catch { NotFound => return .None }
+    if cut == 0u64 || text[0u64..cut].clone() != DEAD_CACHE_HEADER { return .None }
+    let body = text[cut + 1u64..text.len()].clone()
+    let lines = body.lines()
+    for i in 0..lines.len() {
+        if lines[i].is_empty() { continue }
+        let parts = lines[i].split("\t")
+        if parts.len() != 3u64 || !parts[0].starts_with("blood-ark-client/") || parts[0].contains("..") { return .None }
+    }
+    ark_server_list.parse_inactive_cache(body)
+}
+
 fn read_dead_cache(key: str) -> Option<ark_server_list.Inactive> needs { std.sys.Fs } {
     let path = "$DEAD_CACHE_DIR/$key.tsv"
     let .Some(text) = ark_server_list.read_text_opt(path) else { return .None }
-    ark_server_list.parse_inactive_cache(text)
+    parse_dead_cache_text(text)
 }
 
 fn write_dead_cache(key: str, report: ark_server_list.Inactive) needs { std.sys.Fs } {
@@ -60,32 +77,42 @@ fn write_dead_cache(key: str, report: ark_server_list.Inactive) needs { std.sys.
     let path = "$DEAD_CACHE_DIR/$key.tsv"
     let tmp = "$path.part"
     let data = ark_server_list.serialize_inactive(report)
-    std.sys.Fs.write(tmp, std.bytes.Bytes.into_vec(move data)) catch { std.sys.IoError { .. } => return }
+    let body = data.to_str() catch { std.Malformed { .. } => return }
+    let text = "$DEAD_CACHE_HEADER\n$body"
+    std.sys.Fs.write(tmp, std.bytes.of_str(text)) catch { std.sys.IoError { .. } => return }
     std.sys.Fs.rename(tmp, path) catch { std.sys.IoError { .. } => {} }
 }
 
-fn inactive_in(repo: str) -> Option<ark_server_list.Inactive> needs { std.sys.Process } {
+fn inactive_in(repo: str) -> ark_server_list.Inactive needs { std.sys.Process } fails { ark_server_list.ReadFault } {
     let cmd = std.sys.Command {
         program: "blood",
         args: ["lint", "--dead", "--entry", "blood_ark_client.main", "--json", "blood-ark-client", "blood-ark-client/functions"],
         cwd: repo.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: 240_000_000_000u64,
     }
-    let out = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return .None }
+    let out = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot run blood lint --dead for the client" }
+    }
     // Lint returns 1 for findings, including the dead code we are looking for.
     let code = match out.status { .Code { code } => code, _ => 255u8 }
-    if code > 1u8 { return .None }
-    client_lint_report(out.stdout)
+    if code > 1u8 { fail ark_server_list.ReadFault { what: "client reachability failed ($code): ${out.stderr}" } }
+    let result = client_lint_report(out.stdout)
+    let .Some(report) = result else {
+        let detail = (std.json.Cursor.new(out.stdout).opt_str("message") catch { std.json.Bad { .. } => .None }) ?? out.stderr
+        let why = if detail.trim().is_empty() { "blood lint returned no complete report for blood-ark-client and blood-ark-client/functions".clone() } else { detail.trim().clone() }
+        fail ark_server_list.ReadFault { what: "incomplete or wrong-root client reachability report: $why" }
+    }
+    move report
 }
 
 /// The compiler's dead/test-only spans for the shipped client, cached by content hash.
-/// No report is not an empty report: callers keep raw evidence and flag the gap.
-pub fn client_inactive(repo: str) -> Option<ark_server_list.Inactive> needs { std.sys.Fs, std.sys.Process } {
+/// A corrupt cache is ignored and rebuilt; a failed or incomplete lint fails closed.
+pub fn client_inactive(repo: str) -> ark_server_list.Inactive needs { std.sys.Fs, std.sys.Process } fails { ark_server_list.ReadFault } {
     let key = client_dead_cache_key(repo)
     if key is .Some(k) {
-        if read_dead_cache(k) is .Some(cached) { return .Some(cached) }
-        let report = inactive_in(repo) ?? return .None
+        if read_dead_cache(k) is .Some(cached) { return move cached }
+        let report = inactive_in(repo)?
         write_dead_cache(k, report)
-        return .Some(report)
+        return move report
     }
-    inactive_in(repo)
+    inactive_in(repo)?
 }

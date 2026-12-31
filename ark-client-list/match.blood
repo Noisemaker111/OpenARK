@@ -14,8 +14,10 @@ pub struct OurClient {
     pub numbers: Map<str, str>
     /// Names that only dead, test-only or comparator-only shipped declarations cite.
     pub dead: Map<str, str> = Map.new<str, str>()
-    /// Whether the compiler reachability report was applied; false means raw evidence only.
+    /// Whether the compiler reachability report was applied.
     pub checked: bool = false
+    /// Whether the generic DXBC shader decoder (`dxbc_to_wgsl`) is reachable from the normal entry.
+    pub shader_decoder_live: bool = false
 }
 
 fn note(mut m: Map<str, str>, name: str, where_: str) { if !m.contains(name) { m.insert(name.clone(), where_.clone()) } }
@@ -150,12 +152,42 @@ pub fn exact_gate(ours: OurClient, name: str) -> str {
     "gap"
 }
 
-/// Proof names from the answer run that the normal client entry can reach, or cannot judge at all.
+/// How an exact agreement earns credit for a non-wire entry:
+/// "exact" only with a live shipped path; "gap" keeps a raw agreement separate when no path is mapped;
+/// "deny" drops a key whose only mapped declarations are dead, test-only or comparator-only; "" means no agreement.
+pub fn exact_outcome(ours: OurClient, exact: Set<str>, shader_exact: Set<str>, family: str, key: str) -> str {
+    let base = key.split(" (")[0u64].clone()
+    if family == "shader" {
+        let proved = shader_exact.contains(base.clone())
+        if proved && ours.shader_decoder_live { return "exact" }
+        if proved || exact.contains(base) || exact.contains(key) { return "gap" }
+        return ""
+    }
+    let agreed = false
+    let live = false
+    let denied = false
+    for cand in [base, key.clone()] {
+        if !exact.contains(cand) { continue }
+        agreed = true
+        let gate = exact_gate(ours, cand)
+        if gate == "live" { live = true }
+        if gate == "deny" { denied = true }
+    }
+    if live { return "exact" }
+    if agreed {
+        if denied { return "deny" }
+        return "gap"
+    }
+    ""
+}
+
+/// Proof names from the answer run that the normal client entry can reach. Negative evidence is never
+/// removed: dropping a failing provider could make a mixed part look proven by another agreeing one.
 pub fn live_proofs(by: Vec<str>, ours: OurClient) -> Vec<str> {
     let out = Vec.new<str>()
     for i in 0..by.len() {
-        let name = if by[i].starts_with("!") { by[i][1u64..by[i].len()].clone() } else { by[i].clone() }
-        if !ours.inactive_only(name) { out.push(by[i].clone()) }
+        if by[i].starts_with("!") { out.push(by[i].clone()); continue }
+        if !ours.inactive_only(by[i].clone()) { out.push(by[i].clone()) }
     }
     out
 }
@@ -172,27 +204,24 @@ fn merge_dead(mut ours: OurClient, removed: OurClient) {
     copy_dead(mut ours.dead, removed.numbers)
 }
 
-fn scan_shipped_file(shown: str, text: str, report: Option<ark_server_list.Inactive>, mut ours: OurClient) {
+fn scan_shipped_file(shown: str, text: str, report: ark_server_list.Inactive, mut ours: OurClient) {
     let raw = text.lines()
+    let lines = report.production(shown, text)
     let removed = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
-    if report is .Some(unused) {
-        let lines = unused.production(shown, text)
-        for i in 0..lines.len() {
-            let at = "$shown:${i + 1u64}"
-            let original = raw[i].trim()
-            if unused.hides(shown, i) && !original.is_empty() {
-                read_line(original, at, mut removed)
-            } else {
-                read_line(lines[i].trim(), at, mut ours)
-            }
+    for i in 0..lines.len() {
+        let at = "$shown:${i + 1u64}"
+        let original = raw[i].trim()
+        if report.hides(shown, i) && !original.is_empty() {
+            read_line(original, at, mut removed)
+        } else {
+            read_line(lines[i].trim(), at, mut ours)
         }
-    } else {
-        for i in 0..raw.len() { read_line(raw[i].trim(), "$shown:${i + 1u64}", mut ours) }
     }
     merge_dead(mut ours, removed)
 }
 
 /// Generated declarations cite only `Class::Function`: class layouts are not stock function evidence.
+/// trueSKY's names carry `simul::clouds::`/`simul::sky::`; the stock list keeps them without that namespace.
 fn read_generated_derived(line: str, at: str, mut cites: Map<str, str>) {
     let i = 0u64
     while i < line.len() {
@@ -203,26 +232,44 @@ fn read_generated_derived(line: str, at: str, mut cites: Map<str, str>) {
         while end > from && (line.byte(end - 1u64) == ':' || line.byte(end - 1u64) == ',') { end -= 1u64 }
         if end < from + 4u64 { continue }
         let word = line[from..end].clone()
-        if word.contains("::") { note(mut cites, word, at) }
+        if !word.contains("::") { continue }
+        let name = if word.starts_with("simul::clouds::") { word[15u64..word.len()].clone() }
+            else if word.starts_with("simul::sky::") { word[12u64..word.len()].clone() }
+            else { word }
+        note(mut cites, name, at)
     }
 }
 
-fn scan_functions_file(shown: str, text: str, report: Option<ark_server_list.Inactive>, mut ours: OurClient) {
-    // Without compiler reachability, generated declarations stay as before: not live evidence.
-    let .Some(unused) = report else { return }
+fn scan_functions_file(shown: str, text: str, report: ark_server_list.Inactive, mut ours: OurClient) {
     let raw = text.lines()
     for i in 0..raw.len() {
         let line = raw[i].trim()
         if !line.starts_with("/// @derived ") && !line.starts_with("// @derived ") { continue }
         let at = "$shown:${i + 1u64}"
-        if unused.hides(shown, i) { read_generated_derived(line, at, mut ours.dead) } else { read_generated_derived(line, at, mut ours.cites) }
+        if report.hides(shown, i) { read_generated_derived(line, at, mut ours.dead) } else { read_generated_derived(line, at, mut ours.cites) }
     }
+}
+
+/// A shader comparison is live only when the generic decoder entry itself is reachable from the normal client.
+pub fn shader_decoder_live_in(shown: str, text: str, report: ark_server_list.Inactive) -> bool {
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        if lines[i].trim().starts_with("pub fn dxbc_to_wgsl(") { return !report.hides(shown, i) }
+    }
+    false
+}
+
+fn shader_decoder_live(repo: str, report: ark_server_list.Inactive) -> bool needs { std.sys.Fs } {
+    let shown = "blood-ark-client/dxbc_emit.blood"
+    let .Some(text) = ark_server_list.read_text_opt(std.path.join(repo, shown)) else { return false }
+    shader_decoder_live_in(shown, text, report)
 }
 
 pub fn read_client(repo: str) -> OurClient needs { std.sys.Fs, std.sys.Process } fails { ark_server_list.ReadFault } {
     let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
-    let report = client_inactive(repo)
-    if report is .Some(_) { ours.checked = true }
+    let report = client_inactive(repo)?
+    ours.checked = true
+    ours.shader_decoder_live = shader_decoder_live(repo, report)
     let dir = std.path.join(repo, "blood-ark-client")
     let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $dir" } }
     for k in 0..files.len() {
@@ -232,15 +279,13 @@ pub fn read_client(repo: str) -> OurClient needs { std.sys.Fs, std.sys.Process }
         let text = std.sys.Fs.read_text(std.path.join(dir, name)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
         scan_shipped_file("blood-ark-client/$name", text, report, mut ours)
     }
-    if report is .Some(_) {
-        let fn_dir = std.path.join(dir, "functions")
-        let fn_files = std.sys.Fs.list(fn_dir) catch { std.sys.IoError { .. } => [] }
-        for k in 0..fn_files.len() {
-            let name = fn_files[k].name.clone()
-            if !name.ends_with(".blood") || name.ends_with("_tests.blood") || name == "package.blood" { continue }
-            let text = std.sys.Fs.read_text(std.path.join(fn_dir, name)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
-            scan_functions_file("blood-ark-client/functions/$name", text, report, mut ours)
-        }
+    let fn_dir = std.path.join(dir, "functions")
+    let fn_files = std.sys.Fs.list(fn_dir) catch { std.sys.IoError { .. } => [] }
+    for k in 0..fn_files.len() {
+        let name = fn_files[k].name.clone()
+        if !name.ends_with(".blood") || name.ends_with("_tests.blood") || name == "package.blood" { continue }
+        let text = std.sys.Fs.read_text(std.path.join(fn_dir, name)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        scan_functions_file("blood-ark-client/functions/$name", text, report, mut ours)
     }
     ours
 }

@@ -134,6 +134,32 @@ pub fn proofs_in(text: str) -> Map<str, Vec<str>> {
     out
 }
 
+/// Shaders whose answers agree on every asked input, from the `what it gives` rows appended to `verdicts.tsv`.
+pub fn shader_exact_in(text: str) -> Set<str> {
+    let good: Set<str> = Set.new()
+    let bad: Set<str> = Set.new()
+    let lines = text.lines()
+    for i in 0..lines.len() {
+        let ln = lines[i]
+        if ln.starts_with("#") || ln.is_empty() { continue }
+        let c = ln.split("\t")
+        if c.len() < 5u64 { continue }
+        if ln.starts_with("! ") || ln.starts_with("%! ") {
+            if c.len() < 2u64 || c[1] != "what it gives" { continue }
+            let name = if ln.starts_with("%! ") { c[0].replace("%! ", "") } else { c[0].replace("! ", "") }
+            if !name.is_empty() { let _ = bad.insert(name) }
+            continue
+        }
+        if c[1] != "what it gives" { continue }
+        let no_reason = c.len() < 6u64 || c[5].is_empty()
+        if c[2] != "0" && c[3] == "0" && c[4] == "0" && no_reason { let _ = good.insert(c[0].clone()) } else { let _ = bad.insert(c[0].clone()) }
+    }
+    let out: Set<str> = Set.new()
+    let names = good.items_view()
+    for i in 0..names.len() { if !bad.contains(names[i]) { let _ = out.insert(names[i].clone()) } }
+    out
+}
+
 const SCRIPTS: str = "its scripts"
 const TOUCHES_NOTHING: str = "touches nothing"
 
