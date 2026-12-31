@@ -344,7 +344,12 @@ pub fn load_and_upload_survivor_preview_mesh(
     base_slot: u32,
     anim_time: f32,
     max_tex: u64,
+    style_opt: Option<UmgPreviewStyle>,
 ) -> SurvivorPreviewMesh needs { std.sys.Stdio, std.sys.Fs, ArkWgpuHost, WgpuFfi } {
+    let style = match style_opt {
+        .Some(s) => s
+        .None => UmgPreviewStyle.plain()
+    }
     let empty = SurvivorPreviewMesh { loaded: false, body_slot: base_slot, head_slot: base_slot + 1u32, yaw_rad: 0.0f32 }
     let mpath = std.path.join(content_root, SURVIVOR_PREVIEW_MESH_REL)
     let raw_opt: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(mpath)?) } catch { std.sys.IoError { .. } => .None }
@@ -364,19 +369,20 @@ pub fn load_and_upload_survivor_preview_mesh(
 
     // Section 0 = Human_Male_Head_Colorized_BASEMIC, Section 1 = Human_Male_Body_Colorized_BASEMIC
     // (verified directly from cooked `Human_Male_TPV.uasset` material slot table).
-    // UI_PreviewWidget MeshScale 1.065 over UE centimetres.
-    let scale = 0.01f32 * 1.065f32
+    // UI_PreviewWidget MeshScale over UE centimetres and its mesh yaw.
+    let scale = 0.01f32 * style.mesh_scale_x
+    let mesh_yaw = style.mesh_yaw * std.f32.PI / 180.0f32
     let head_slot = base_slot
-    upload_preview_scene_lighting(content_root)
+    upload_preview_scene_lighting(content_root, preview_ambient_cube_rel(style.ambient_cubemap), style.ambient_brightness)
     let body_slot = base_slot + 1u32
 
     let gb_head = pack_animated_skeletal_mesh_section_to_gpu(
         sk, bind_cs.view_of(), pose_cs.view_of(), 0i32,
-        0.0f32, 0.0f32, 0.0f32, scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+        0.0f32, 0.0f32, 0.0f32, scale, mesh_yaw, true, 1.0f32, 1.0f32, 1.0f32,
     )
     let gb_body = pack_animated_skeletal_mesh_section_to_gpu(
         sk, bind_cs.view_of(), pose_cs.view_of(), 1i32,
-        0.0f32, 0.0f32, 0.0f32, scale, 0.0f32, true, 1.0f32, 1.0f32, 1.0f32,
+        0.0f32, 0.0f32, 0.0f32, scale, mesh_yaw, true, 1.0f32, 1.0f32, 1.0f32,
     )
     if gb_head.index_count == 0u32 && gb_body.index_count == 0u32 {
         return empty
@@ -470,7 +476,7 @@ pub fn load_and_upload_survivor_preview_mesh(
             let (orig_x, orig_y, orig_z) = compute_posed_skeletal_origin(sk, bind_cs.view_of(), pose_cs.view_of())
             let gb_uw = pack_animated_skeletal_mesh_section_to_gpu(
                 uw_sk, uw_bind_cs.view_of(), uw_pose_cs.view_of(), -1i32,
-                -orig_x * scale, -orig_z * scale, -orig_y * scale, scale, 0.0f32, false, 0.62f32, 0.55f32, 0.47f32,
+                -orig_x * scale, -orig_z * scale, -orig_y * scale, scale, mesh_yaw, false, 0.62f32, 0.55f32, 0.47f32,
             )
             // Ground underwear with the exact same UE-space origin as head & body (`sk`)
             if gb_uw.index_count > 0u32 && upload_slot(uw_slot, gb_uw) {
@@ -504,6 +510,7 @@ pub fn load_and_upload_survivor_preview_mesh(
 /// @derived UUI_PreviewWidget::FOV / CameraDistance (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
 priv fn sync_survivor_preview_viewport(
     preview: SurvivorPreviewMesh,
+    style: UmgPreviewStyle,
     rect_opt: Option<UmgRect>,
     enabled: bool,
 ) needs { ArkWgpuHost } {
@@ -520,13 +527,14 @@ priv fn sync_survivor_preview_viewport(
     if rect.w < 8.0f32 || rect.h < 8.0f32 {
         return
     }
-    // UI_PreviewWidget: FOV 30, CameraDistance 80 x DefaultZoomMultiplier 5 around CameraPivotOffset z 100 cm.
-    let dist = 4.0f32
+    // UI_PreviewWidget: its own FOV, CameraDistance x DefaultZoomMultiplier around CameraPivotOffset (UE cm -> m).
+    let dist = std.f32.max(style.camera_distance * style.default_zoom_multiplier * 0.01f32, 0.01f32)
+    let pivot_y = style.pivot_z * 0.01f32
     let sy = std.f32.sin(preview.yaw_rad)
     let cy = std.f32.cos(preview.yaw_rad)
-    let eye = math.Vec3.new(sy * dist, 1.0f32, cy * dist)
-    let target = math.Vec3.new(0.0f32, 1.0f32, 0.0f32)
-    let cam = Camera.look_at(eye, target, rect.w.to_u32(), rect.h.to_u32(), 0.5236f32, 40.0f32)
+    let eye = math.Vec3.new(style.pivot_x * 0.01f32 + sy * dist, pivot_y, style.pivot_y * 0.01f32 + cy * dist)
+    let target = math.Vec3.new(style.pivot_x * 0.01f32, pivot_y, style.pivot_y * 0.01f32)
+    let cam = Camera.look_at(eye, target, rect.w.to_u32(), rect.h.to_u32(), style.fov * std.f32.PI / 180.0f32, 40.0f32)
     let sky = SkyParams.from_time_of_day(11.5f32, 0.0f32)
     sky.fog_density = 0.0f32
     let fx = EnvironmentFx.none()
@@ -562,6 +570,7 @@ pub struct UmgInventoryUi {
     pub last_hits: Vec<UmgHitEntry>
     pub last_preview_rect: Option<UmgRect>
     pub preview_mesh: SurvivorPreviewMesh
+    pub preview_style: Option<UmgPreviewStyle> = .None
     pub panel_bg_uploaded: bool
     pub minimap: Option<MinimapPose>
 }
@@ -615,8 +624,17 @@ pub fn UmgInventoryUi.load(dirs: ArkGameDirs) -> UmgInventoryUi needs { std.sys.
         Ue4Error { .. } => .None
     }
 
+    let preview_style: Option<UmgPreviewStyle> = .None
     if doc_opt is .Some(doc) {
         umg_preload_fonts(doc, dirs.content_root, mut bank)
+        for i in 0..doc.nodes.len() {
+            if doc.nodes[i].class_name == "UI_PreviewWidget" {
+                if doc.nodes[i].preview is .Some(p) {
+                    preview_style = .Some(p.clone())
+                    break
+                }
+            }
+        }
     } else {
         let _ = bank.get_or_load_font(dirs.content_root, UMG_FONT_GOBOLD_VPATH)
         let _ = bank.get_or_load_font(dirs.content_root, UMG_FONT_REGULAR_VPATH)
@@ -650,6 +668,7 @@ pub fn UmgInventoryUi.load(dirs: ArkGameDirs) -> UmgInventoryUi needs { std.sys.
         last_hits: []
         last_preview_rect: .None
         preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 }
+        preview_style
         panel_bg_uploaded: false
         minimap: .None
     }
@@ -1404,7 +1423,11 @@ pub fn UmgInventoryUi.sync_gpu_ui(
         )
     }
     let _ = ArkWgpuHost.umg_set_enabled(if batch_count > 0u64 { 1u32 } else { 0u32 })
-    sync_survivor_preview_viewport(ui.preview_mesh, preview_rect, inv_enabled && !inv_state.remote_open && batch_count > 0u64)
+    let pstyle = match ui.preview_style.clone() {
+        .Some(s) => s
+        .None => UmgPreviewStyle.plain()
+    }
+    sync_survivor_preview_viewport(ui.preview_mesh, pstyle, preview_rect, inv_enabled && !inv_state.remote_open && batch_count > 0u64)
 
     UmgInventoryUploadStats {
         widget_count

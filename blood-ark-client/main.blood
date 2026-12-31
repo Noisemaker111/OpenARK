@@ -1496,7 +1496,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         }
     }
     if cfg.inventory_ui || cfg.interactive_window {
-        let preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, slot, cfg.anim_time, cfg.max_tex)
+        let preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, slot, cfg.anim_time, cfg.max_tex, umg_inv.preview_style.clone())
         if preview_mesh.loaded {
             slot += 3u32
         }

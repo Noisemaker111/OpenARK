@@ -166,6 +166,14 @@ pub fn UmgPointer.move_to(mut m: UmgPointer, mut doc: UmgDocument, painted: Slat
     for k in 0u64..m.over.len() { doc.nodes[m.over[k]].is_hovered = false }
     m.over = painted.under(doc, x, y)
     for k in 0u64..m.over.len() { doc.nodes[m.over[k]].is_hovered = true }
+    // A list's scroll bar is a widget of its own inside it: only the mouse over the bar itself holds its thumb.
+    for i in 0u64..doc.nodes.len() {
+        doc.nodes[i].live.bar_hovered = false
+        let .Some(st) = doc.nodes[i].scroll else { continue }
+        let .Some(g) = painted.places[i] else { continue }
+        let (_, bar) = umg_scroll_parts(st, UmgRect.new(0.0f32, 0.0f32, g.w, g.h), doc.nodes[i].live.bar.is_needed())
+        if bar is .Some(r) && g.part(r.x, r.y, r.w, r.h).holds(painted.clips[i], x, y) { doc.nodes[i].live.bar_hovered = true }
+    }
 }
 
 /// @derived FSlateApplication::OnMouseDown, SButton::OnMouseButtonDown, SEditableText::OnFocusLost (ShooterGame.pdb)
@@ -192,6 +200,7 @@ priv fn UmgPointer.press_on(mut m: UmgPointer, mut doc: UmgDocument, painted: Sl
     let .Some(id) = m.takes(doc) else { return heard }
     let cls = doc.nodes[id].class_name.clone()
     if umg_typed_in(cls) {
+        if doc.nodes[id].live.is_read_only { return heard }
         if m.typed_in != .Some(id) { doc.nodes[id].live.typed_at = doc.nodes[id].text.len() }
         m.typed_in = .Some(id)
         doc.nodes[id].live.typed_in = true
@@ -235,6 +244,7 @@ const KEY_HOME: u32 = 36u32
 const KEY_LEFT: u32 = 37u32
 const KEY_RIGHT: u32 = 39u32
 const KEY_DELETE: u32 = 46u32
+const KEY_ESCAPE: u32 = 27u32
 const LETTER_BACK: u32 = 8u32
 
 /// Where the letter before a place in a text starts.
@@ -279,6 +289,7 @@ priv fn UmgDocument.write_in(mut doc: UmgDocument, id: u64, from: u64, to: u64, 
 pub fn UmgPointer.letter(mut m: UmgPointer, mut doc: UmgDocument, code: u32) -> Vec<(UmgHeard, u64)> {
     let heard: Vec<(UmgHeard, u64)> = []
     let .Some(id) = m.typed_in else { return heard }
+    if doc.nodes[id].live.is_read_only { return heard }
     let text = doc.nodes[id].text.clone()
     let at = std.num.min(doc.nodes[id].live.typed_at, text.len())
     if code == LETTER_BACK {
@@ -296,6 +307,13 @@ pub fn UmgPointer.letter(mut m: UmgPointer, mut doc: UmgDocument, code: u32) -> 
 pub fn UmgPointer.key(mut m: UmgPointer, mut doc: UmgDocument, key: u32) -> Vec<(UmgHeard, u64)> {
     let heard: Vec<(UmgHeard, u64)> = []
     let .Some(id) = m.typed_in else { return heard }
+    if key == KEY_ESCAPE {
+        if !doc.nodes[id].live.should_handle_escape { return heard }
+        heard.push((.Committed, id))
+        doc.nodes[id].live.typed_in = false
+        m.typed_in = .None
+        return heard
+    }
     let text = doc.nodes[id].text.clone()
     let at = std.num.min(doc.nodes[id].live.typed_at, text.len())
     if key == KEY_LEFT { doc.nodes[id].live.typed_at = letter_before(text, at) }

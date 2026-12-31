@@ -6,6 +6,17 @@ namespace blood_ark_client
 /// `AmbientCubemap` of the inventory's `UI_PreviewWidget`.
 pub const PREVIEW_AMBIENT_CUBE_REL: str = "OldAssets/Assets/Textures/T_Env_Cube.uasset"
 
+/// The cooked pack-relative file of a preview widget's `AmbientCubemap` object.
+/// @derived FPackageIndex::ToObjectRef (PrimalEarth/UI/Inventory/CharacterViewPanel.uasset)
+pub fn preview_ambient_cube_rel(cube: UmgObjRef) -> str {
+    let p = cube.package
+    if !p.is_empty() && p.starts_with("/Game/") {
+        let rel = p[6u64..p.len()].clone()
+        if !rel.is_empty() { return "${rel}.uasset" }
+    }
+    PREVIEW_AMBIENT_CUBE_REL
+}
+
 /// @derived FColor -> FLinearColor sRGB transfer (FLinearColor::FLinearColor(FColor), ShooterGame.pdb)
 priv fn preview_srgb_to_linear(v: u8) -> f32 {
     let c = v.to_f32() / 255.0f32
@@ -102,15 +113,16 @@ pub fn preview_cube_irradiance(data: [u8]) -> Option<Vec<f32>> {
 /// `FPreviewScene`'s default `LightRotation` is (Pitch -40, Yaw -67.5); the widget keeps the C++
 /// `DirectionalLightBrightness` 4.0 and white `DirectionalLightColor`, and cooks `AmbientBrightness` 4.0.
 /// @derived UUI_PreviewWidget::AddToViewport / FPreviewScene::ConstructionValues (ShooterGame.pdb)
-pub fn upload_preview_scene_lighting(content_root: str) needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
-    let path = std.path.join(content_root, PREVIEW_AMBIENT_CUBE_REL)
+pub fn upload_preview_scene_lighting(content_root: str, ambient_cube_rel: str, ambient_brightness: f32) needs { std.sys.Fs, std.sys.Stdio, ArkWgpuHost } {
+    let rel = if ambient_cube_rel.is_empty() { PREVIEW_AMBIENT_CUBE_REL } else { ambient_cube_rel }
+    let path = std.path.join(content_root, rel)
     let raw: Option<Vec<u8>> = try { .Some(std.sys.Fs.read(path)?) } catch { std.sys.IoError { .. } => .None }
     let found: Option<Vec<f32>> = if raw is .Some(bytes) { preview_cube_irradiance(bytes.view_of()) } else { .None }
     // Without its cube the sky light adds nothing; the directional light does not depend on it.
     let sh = match move found {
         .Some(v) => v
         .None => {
-            std.sys.Stdio.eprintln("inventory body: no sky light, ${PREVIEW_AMBIENT_CUBE_REL} is missing or unreadable")
+            std.sys.Stdio.eprintln("inventory body: no sky light, ${rel} is missing or unreadable")
             Vec.filled(28u64, 0.0f32)
         }
     }
@@ -119,7 +131,8 @@ pub fn upload_preview_scene_lighting(content_root: str) needs { std.sys.Fs, std.
     let toward_camera = std.f32.cos(pitch) * std.f32.cos(yaw)
     let right = std.f32.cos(pitch) * std.f32.sin(yaw)
     let up = std.f32.sin(pitch)
-    let head: [f32; 9] = [4.0f32, 4.0f32, 4.0f32, right, up, toward_camera, 4.0f32, 4.0f32, 4.0f32]
+    let sky = ambient_brightness
+    let head: [f32; 9] = [4.0f32, 4.0f32, 4.0f32, right, up, toward_camera, sky, sky, sky]
     let blob = std.bytes.Bytes.with_capacity(148u64)
     for i in 0u64..9u64 { blob.push_u32_le(head[i].to_bits()) }
     for i in 0u64..28u64 { blob.push_u32_le(sh[i].to_bits()) }

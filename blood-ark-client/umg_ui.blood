@@ -933,6 +933,11 @@ pub struct UmgBrush {
     pub use_foreground: bool
     pub draw_as: UmgBrushDrawType
     pub tiling: UmgBrushTileType
+    /// The remaining cooked `FSlateBrush` fields that rich text style rows carry.
+    pub mirroring: str = "NoMirror"
+    pub image_type: str = "NoImage"
+    pub resource_name_text: str = ""
+    pub dynamically_loaded: bool = false
 }
 
 /// Empty (non-drawing) `FSlateBrush`.
@@ -1078,6 +1083,8 @@ pub struct UmgFontInfo {
     pub outline_and_glow: bool = false
     /// The asset writes `FontObject` as None, which keeps `FontName` but has no font object.
     pub object_none: bool = false
+    /// `EFontHinting` of the cooked font.
+    pub hinting: str = "Default"
 }
 
 /// Default `FSlateFontInfo` referencing ARK's standard cooked OpenSansRegular30-EM34 font.
@@ -1122,6 +1129,153 @@ pub fn UmgFontInfo.with_size(vpath: str, size_px: i32) -> UmgFontInfo {
         has_size: true
         draw_scalar: 1.0f32
         has_draw_scalar: false
+    }
+}
+
+/// Decoded UE4 `FTextBlockStyle`: the style of a `UTextBlock`, a rich text run or an editable text.
+pub struct UmgTextBlockStyle {
+    pub font: UmgFontInfo
+    pub color_and_opacity: UmgColor
+    pub use_foreground_color: bool
+    pub shadow_off_x: f32
+    pub shadow_off_y: f32
+    pub shadow_color: UmgColor
+    pub highlight_color: UmgColor
+    pub highlight_shape: UmgBrush
+    pub selected_background: UmgColor
+    pub selected_use_foreground: bool
+}
+
+/// The style a text block has before its asset writes any of it.
+pub fn UmgTextBlockStyle.plain() -> UmgTextBlockStyle {
+    UmgTextBlockStyle {
+        font: UmgFontInfo.text_style()
+        color_and_opacity: UmgColor.white()
+        use_foreground_color: false
+        shadow_off_x: 0.0f32
+        shadow_off_y: 0.0f32
+        shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.8f32)
+        highlight_color: UmgColor.rgba(0.019999999552965164f32, 0.30000001192092896f32, 0.0f32, 1.0f32)
+        highlight_shape: UmgBrush.empty()
+        selected_background: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32)
+        selected_use_foreground: true
+    }
+}
+
+/// Decoded UE4 `FEditableTextBoxStyle`.
+pub struct UmgEditableStyle {
+    pub background_normal: UmgBrush
+    pub background_hovered: UmgBrush
+    pub background_focused: UmgBrush
+    pub background_read_only: UmgBrush
+    pub foreground_color: UmgColor
+    pub foreground_use_foreground: bool
+    pub read_only_foreground_color: UmgColor
+    pub read_only_use_foreground: bool
+    pub padding: UmgMargin
+    pub font: UmgFontInfo
+}
+
+/// The style a box to type in has before its asset writes any of it.
+pub fn UmgEditableStyle.plain(is_multiline: bool) -> UmgEditableStyle {
+    let back = UmgBrush.engine_back("TextBox", 0.25f32)
+    let normal = if is_multiline { back } else { back.tinted(UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.5f32)) }
+    UmgEditableStyle {
+        background_normal: normal
+        background_hovered: UmgBrush.engine_back("TextBox_Hovered", 0.25f32)
+        background_focused: UmgBrush.engine_back("TextBox_Focused", 0.25f32)
+        background_read_only: UmgBrush.engine_back("TextBox_ReadOnly", 0.25f32)
+        foreground_color: UmgColor.white()
+        foreground_use_foreground: false
+        read_only_foreground_color: UmgColor.white()
+        read_only_use_foreground: false
+        padding: if is_multiline { UmgMargin { left: 4.0f32, top: 2.0f32, right: 4.0f32, bottom: 2.0f32 } } else { UmgMargin.zero() }
+        font: UmgFontInfo.default_ark()
+    }
+}
+
+/// One `TextStyles` row of a `UPrimalRichTextBlock`.
+pub struct UmgRichTextRow {
+    pub style_name: str
+    pub style: UmgTextBlockStyle
+}
+
+/// One `ImageStyles` row of a `UPrimalRichTextBlock`.
+pub struct UmgRichImageRow {
+    pub style_name: str
+    pub image: UmgBrush
+    pub baseline: f32
+}
+
+/// The cooked values of a `UUI_PreviewWidget`.
+pub struct UmgPreviewStyle {
+    pub fov: f32
+    pub render_targets: Vec<UmgObjRef>
+    pub render_target: UmgObjRef
+    pub mesh_scale_x: f32
+    pub mesh_scale_y: f32
+    pub mesh_scale_z: f32
+    pub mesh_pitch: f32
+    pub mesh_yaw: f32
+    pub mesh_roll: f32
+    pub pivot_x: f32
+    pub pivot_y: f32
+    pub pivot_z: f32
+    pub pan_extent_x: f32
+    pub pan_extent_y: f32
+    pub pan_speed: f32
+    pub pan_brake_speed: f32
+    pub camera_distance: f32
+    pub maximum_zoom_multiplier: f32
+    pub minimum_zoom_multiplier: f32
+    pub default_zoom_multiplier: f32
+    pub limit_pivot_offset: bool
+    pub brake_speed: f32
+    pub zoom_interp_speed: f32
+    pub rotation_speed: f32
+    pub min_pitch: f32
+    pub max_pitch: f32
+    pub ambient_cubemap: UmgObjRef
+    pub ambient_brightness: f32
+    pub rt_quality_multiplier: f32
+    pub auto_rotate_widget: bool
+    pub primal_setup_special_adjacents: bool
+}
+
+/// The values a `UUI_PreviewWidget` is built with before its asset writes any of them.
+pub fn UmgPreviewStyle.plain() -> UmgPreviewStyle {
+    UmgPreviewStyle {
+        fov: 30.0f32
+        render_targets: []
+        render_target: UmgObjRef { name: "", package: "", class_name: "", export_idx: 0u64 }
+        mesh_scale_x: 1.0f32
+        mesh_scale_y: 1.0f32
+        mesh_scale_z: 1.0f32
+        mesh_pitch: 0.0f32
+        mesh_yaw: 0.0f32
+        mesh_roll: 0.0f32
+        pivot_x: 0.0f32
+        pivot_y: 0.0f32
+        pivot_z: 0.0f32
+        pan_extent_x: 0.0f32
+        pan_extent_y: 0.0f32
+        pan_speed: 0.0f32
+        pan_brake_speed: 0.0f32
+        camera_distance: 80.0f32
+        maximum_zoom_multiplier: 2.549999952316284f32
+        minimum_zoom_multiplier: 0.30000001192092896f32
+        default_zoom_multiplier: 1.0f32
+        limit_pivot_offset: false
+        brake_speed: 0.0f32
+        zoom_interp_speed: 0.0f32
+        rotation_speed: 0.0f32
+        min_pitch: -90.0f32
+        max_pitch: 90.0f32
+        ambient_cubemap: UmgObjRef { name: "", package: "", class_name: "", export_idx: 0u64 }
+        ambient_brightness: 1.0f32
+        rt_quality_multiplier: 100.0f32
+        auto_rotate_widget: false
+        primal_setup_special_adjacents: false
     }
 }
 
@@ -1391,6 +1545,16 @@ pub struct UmgWidgetNode {
     /// @derived STextBlock::GetComputedTextStyle (ShooterGame.pdb)
     pub own_font: UmgFontInfo
     pub style_font: UmgFontInfo
+    /// The whole decoded `FTextBlockStyle` of a text or rich text, and the rows of a rich text.
+    pub text_style: Option<UmgTextBlockStyle> = .None
+    pub rich_text_styles: Vec<UmgRichTextRow> = []
+    pub rich_image_styles: Vec<UmgRichImageRow> = []
+    /// The cooked `Margin` of a rich text block, and the width it wraps at when one is written.
+    pub text_margin: UmgMargin = UmgMargin.zero()
+    pub wrap_text_at: Option<f32> = .None
+    /// The decoded style of a box to type in and its own read-only colour.
+    pub edit_style: Option<UmgEditableStyle> = .None
+    pub read_only_color: UmgColor = UmgColor.white()
     pub justify: UmgTextJustify
     pub center_vertically: bool
     pub auto_wrap: bool
@@ -1452,6 +1616,8 @@ pub struct UmgWidgetNode {
     pub item_weight_text: str
     pub item_equipped: bool
     pub item_durability: f32
+    /// The cooked properties of a `UUI_PreviewWidget`.
+    pub preview: Option<UmgPreviewStyle> = .None
     /// Of a status bar: what its asset says, how it stands now, and whether its numbers are asked for.
     /// @derived UProgressBarWidget (ShooterGame.pdb)
     pub bar: Option<UmgBarStyle> = .None
@@ -1598,7 +1764,6 @@ pub fn umg_prop_linear_color(props: UmgProps, name: str) -> Option<UmgColor> {
 }
 
 /// Reads a `UmgColor` from a `SlateColor` struct property (`SpecifiedColor`).
-/// @derived FSlateColor (PrimalEarth/UI/CookingUI.uasset)
 priv fn umg_prop_slate_color(props: UmgProps, name: str) -> Option<UmgColor> {
     if props.get_idx(name) is .Some(i) {
         match props.entries[i].value {
@@ -1607,6 +1772,28 @@ priv fn umg_prop_slate_color(props: UmgProps, name: str) -> Option<UmgColor> {
                 if umg_prop_linear_color(sc, "SpecifiedColor") is .Some(c) {
                     return .Some(c)
                 }
+            }
+            _ => {}
+        }
+    }
+    .None
+}
+
+/// Reads an `FSlateColor` together with whether it uses the foreground colour.
+pub fn umg_prop_slate_color_rule(props: UmgProps, name: str, def_use_foreground: bool) -> Option<(UmgColor, bool)> {
+    if props.get_idx(name) is .Some(i) {
+        match props.entries[i].value {
+            .Color { r, g, b, a } => return .Some((UmgColor.rgba(r, g, b, a), def_use_foreground))
+            .Struct { props: sc } => {
+                let fg = if sc.text_opt("ColorUseRule") is .Some(rule) {
+                    umg_ascii_lower(rule).contains("foreground")
+                } else {
+                    def_use_foreground
+                }
+                if umg_prop_linear_color(sc, "SpecifiedColor") is .Some(c) {
+                    return .Some((c, fg))
+                }
+                return .Some((UmgColor.white(), fg))
             }
             _ => {}
         }
@@ -1726,7 +1913,163 @@ priv fn umg_decode_slate_brush(bp: UmgProps, before: UmgBrush) -> UmgBrush {
     }
     if bp.text_opt("DrawAs") is .Some(da) { b.draw_as = umg_parse_brush_draw_type(da) }
     if bp.text_opt("Tiling") is .Some(tl) { b.tiling = umg_parse_brush_tile_type(tl) }
+    if bp.text_opt("Mirroring") is .Some(m) { b.mirroring = umg_enum_tail(m) }
+    if bp.text_opt("ImageType") is .Some(it) { b.image_type = umg_enum_tail(it) }
+    if bp.text_opt("ResourceName") is .Some(rn) { b.resource_name_text = rn }
+    if bp.bool_opt("bIsDynamicallyLoaded") is .Some(dl) { b.dynamically_loaded = dl }
     b
+}
+
+/// Reads a cooked `FTextBlockStyle` struct.
+pub fn umg_text_block_style(props: UmgProps) -> UmgTextBlockStyle {
+    let s = UmgTextBlockStyle.plain()
+    if props.get_idx("Font") is .Some(fi) {
+        if props.entries[fi].value is .Struct { props: fp } {
+            umg_overlay_font_info(mut s.font, fp)
+        }
+    }
+    if umg_prop_slate_color_rule(props, "ColorAndOpacity", false) is .Some((c, fg)) {
+        s.color_and_opacity = c
+        s.use_foreground_color = fg
+    }
+    if props.vec_opt("ShadowOffset") is .Some((sx, sy, _)) {
+        s.shadow_off_x = sx
+        s.shadow_off_y = sy
+    }
+    if umg_prop_linear_color(props, "ShadowColorAndOpacity") is .Some(sc) {
+        s.shadow_color = sc
+    }
+    if umg_prop_linear_color(props, "HighlightColor") is .Some(hc) {
+        s.highlight_color = hc
+    }
+    s.highlight_shape = umg_brush_of(props, "HighlightShape", UmgBrush.empty())
+    if umg_prop_slate_color_rule(props, "SelectedBackgroundColor", true) is .Some((c, fg)) {
+        s.selected_background = c
+        s.selected_use_foreground = fg
+    }
+    s
+}
+
+/// Reads a cooked `FEditableTextBoxStyle` struct.
+pub fn umg_editable_style(props: UmgProps, is_multiline: bool) -> UmgEditableStyle {
+    let s = UmgEditableStyle.plain(is_multiline)
+    s.background_normal = umg_brush_of(props, "BackgroundImageNormal", s.background_normal)
+    s.background_hovered = umg_brush_of(props, "BackgroundImageHovered", s.background_hovered)
+    s.background_focused = umg_brush_of(props, "BackgroundImageFocused", s.background_focused)
+    s.background_read_only = umg_brush_of(props, "BackgroundImageReadOnly", s.background_read_only)
+    if umg_prop_slate_color_rule(props, "ForegroundColor", false) is .Some((c, fg)) {
+        s.foreground_color = c
+        s.foreground_use_foreground = fg
+    }
+    if umg_prop_slate_color_rule(props, "ReadOnlyForegroundColor", false) is .Some((c, fg)) {
+        s.read_only_foreground_color = c
+        s.read_only_use_foreground = fg
+    }
+    s.padding = umg_margin_of(props, "Padding", s.padding)
+    if props.get_idx("Font") is .Some(fi) {
+        if props.entries[fi].value is .Struct { props: fp } {
+            umg_overlay_font_info(mut s.font, fp)
+        }
+    }
+    s
+}
+
+/// Reads the `TextStyles` and `ImageStyles` rows of a rich text block.
+pub fn umg_rich_text_rows(props: UmgProps) -> Vec<UmgRichTextRow> {
+    let out: Vec<UmgRichTextRow> = []
+    if props.get_idx("TextStyles") is .Some(ti) {
+        if props.entries[ti].value is .Array { items } {
+            for k in 0..items.len() {
+                if items[k] is .Struct { props: row } {
+                    let name = row.text_opt("StyleName") ?? ""
+                    let st = UmgTextBlockStyle.plain()
+                    if row.get_idx("TextStyle") is .Some(si) {
+                        if row.entries[si].value is .Struct { props: sp } {
+                            st = umg_text_block_style(sp)
+                        }
+                    }
+                    out.push(UmgRichTextRow { style_name: move name, style: move st })
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn umg_rich_image_rows(props: UmgProps) -> Vec<UmgRichImageRow> {
+    let out: Vec<UmgRichImageRow> = []
+    if props.get_idx("ImageStyles") is .Some(ii) {
+        if props.entries[ii].value is .Array { items } {
+            for k in 0..items.len() {
+                if items[k] is .Struct { props: row } {
+                    let name = row.text_opt("StyleName") ?? ""
+                    let img = UmgBrush.empty()
+                    let base = 0.0f32
+                    if row.get_idx("ImageStyle") is .Some(si) {
+                        if row.entries[si].value is .Struct { props: isp } {
+                            img = umg_brush_of(isp, "Image", img)
+                            base = isp.num_opt("Baseline") ?? 0.0f32
+                        }
+                    }
+                    out.push(UmgRichImageRow { style_name: move name, image: move img, baseline: base })
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Reads the cooked properties of a `UUI_PreviewWidget`.
+pub fn umg_preview_style(props: UmgProps) -> UmgPreviewStyle {
+    let s = UmgPreviewStyle.plain()
+    s.fov = props.float_opt("FOV") ?? s.fov
+    if props.get_idx("RenderTargets") is .Some(ri) {
+        if props.entries[ri].value is .Array { items } {
+            for k in 0..items.len() {
+                if items[k] is .Obj { v: .Some(o) } {
+                    s.render_targets.push(o.clone())
+                }
+            }
+        }
+    }
+    if props.obj_opt("RenderTarget") is .Some(rt) { s.render_target = rt }
+    if props.vec_opt("MeshScale") is .Some((x, y, z)) {
+        s.mesh_scale_x = x
+        s.mesh_scale_y = y
+        s.mesh_scale_z = z
+    }
+    if props.vec_opt("MeshRotation") is .Some((p, y, r)) {
+        s.mesh_pitch = p
+        s.mesh_yaw = y
+        s.mesh_roll = r
+    }
+    if props.vec_opt("CameraPivotOffset") is .Some((x, y, z)) {
+        s.pivot_x = x
+        s.pivot_y = y
+        s.pivot_z = z
+    }
+    if props.vec_opt("PanExtents") is .Some((x, y, _)) {
+        s.pan_extent_x = x
+        s.pan_extent_y = y
+    }
+    s.pan_speed = props.float_opt("PanSpeed") ?? s.pan_speed
+    s.pan_brake_speed = props.float_opt("PanBrakeSpeed") ?? s.pan_brake_speed
+    s.camera_distance = props.float_opt("CameraDistance") ?? s.camera_distance
+    s.maximum_zoom_multiplier = props.float_opt("MaximumZoomMultiplier") ?? s.maximum_zoom_multiplier
+    s.minimum_zoom_multiplier = props.float_opt("MinimumZoomMultiplier") ?? s.minimum_zoom_multiplier
+    s.default_zoom_multiplier = props.float_opt("DefaultZoomMultiplier") ?? s.default_zoom_multiplier
+    s.limit_pivot_offset = props.bool_opt("bLimitPivotOffset") ?? s.limit_pivot_offset
+    s.brake_speed = props.float_opt("BrakeSpeed") ?? s.brake_speed
+    s.zoom_interp_speed = props.float_opt("ZoomInterpSpeed") ?? s.zoom_interp_speed
+    s.rotation_speed = props.float_opt("RotationSpeed") ?? s.rotation_speed
+    s.min_pitch = props.float_opt("MinPitch") ?? s.min_pitch
+    s.max_pitch = props.float_opt("MaxPitch") ?? s.max_pitch
+    if props.obj_opt("AmbientCubemap") is .Some(ac) { s.ambient_cubemap = ac }
+    s.ambient_brightness = props.float_opt("AmbientBrightness") ?? s.ambient_brightness
+    s.rt_quality_multiplier = props.float_opt("RTQualityMultiplier") ?? s.rt_quality_multiplier
+    s.auto_rotate_widget = props.bool_opt("bAutoRotateWidget") ?? s.auto_rotate_widget
+    s.primal_setup_special_adjacents = props.bool_opt("bPrimalSetupSpecialAdjacents") ?? s.primal_setup_special_adjacents
+    s
 }
 
 /// The values inside the struct called `name`, none when the asset does not write it.
@@ -1792,13 +2135,18 @@ pub fn umg_overlay_font_info(mut dst: UmgFontInfo, fp: UmgProps) {
         }
     }
     if fp.float_opt("FontDrawScalar") is .Some(sc) {
-        if sc > 0.0f32 {
+        // A cooked zero is an explicit scale, not an absent property.
+        if sc >= 0.0f32 {
             dst.draw_scalar = sc
             dst.has_draw_scalar = true
         }
     }
     if fp.bool_opt("EnableOutlineAndGlowInShader") is .Some(v) {
         dst.outline_and_glow = v
+    }
+    if fp.text_opt("Hinting") is .Some(h) {
+        let tail = umg_enum_tail(h)
+        if !tail.is_empty() { dst.hinting = tail }
     }
 }
 
@@ -2061,6 +2409,14 @@ priv fn umg_build_widget_node_from_props(
     let font = UmgFontInfo.default_ark()
     let own_font = UmgFontInfo.default_ark()
     let style_font = UmgFontInfo.default_ark()
+    let text_style: Option<UmgTextBlockStyle> = .None
+    let rich_text_styles: Vec<UmgRichTextRow> = []
+    let rich_image_styles: Vec<UmgRichImageRow> = []
+    let text_margin = UmgMargin.zero()
+    let wrap_text_at: Option<f32> = .None
+    let edit_style: Option<UmgEditableStyle> = .None
+    let read_only_color = UmgColor.white()
+    let preview: Option<UmgPreviewStyle> = .None
     let justify: UmgTextJustify = .Left
     let center_vertically = false
     let auto_wrap = false
@@ -2113,6 +2469,9 @@ priv fn umg_build_widget_node_from_props(
     let display_string_off_y = 4.0f32
     let display_string_size = 16i32
     let explicit_slot_index = (props.int_opt("ExistingButtonExplicitIndexType") ?? -1i64).to_i32()
+    if cls == "UI_PreviewWidget" {
+        preview = .Some(umg_preview_style(props))
+    }
 
     if cls == "Image" {
         brush = umg_brush_of(props, "Brush", UmgBrush.plain())
@@ -2240,14 +2599,13 @@ priv fn umg_build_widget_node_from_props(
         shadow_color = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32)
         font = UmgFontInfo.text_style()
         style_font = UmgFontInfo.text_style()
+        text_style = .Some(UmgTextBlockStyle.plain())
         if props.get_idx("WidgetStyle") is .Some(wsi) {
             if props.entries[wsi].value is .Struct { props: ws } {
-                if ws.get_idx("Font") is .Some(fi) {
-                    if ws.entries[fi].value is .Struct { props: fp } {
-                        umg_overlay_font_info(mut font, fp)
-                        umg_overlay_font_info(mut style_font, fp)
-                    }
-                }
+                let ts = umg_text_block_style(ws)
+                text_style = .Some(ts.clone())
+                style_font = ts.font.clone()
+                font = ts.font.clone()
                 // `UTextBlock::SynchronizeProperties` always hands over the element's own colour and
                 // shadow, so only rich text shows its style's.
                 if cls == "PrimalRichTextBlock" {
@@ -2315,6 +2673,14 @@ priv fn umg_build_widget_node_from_props(
         center_vertically = props.bool_opt("CenterVertically") ?? false
         auto_wrap = props.bool_opt("AutoWrapText") ?? (cls == "PrimalRichTextBlock")
         line_height_pct = props.float_opt("LineHeightPercentage") ?? (if rich { 0.7f32 } else { 1.0f32 })
+        if rich {
+            text_margin = umg_margin_of(props, "Margin", UmgMargin.zero())
+            rich_text_styles = umg_rich_text_rows(props)
+            rich_image_styles = umg_rich_image_rows(props)
+        } else {
+            min_desired_w = props.float_opt("MinDesiredWidth")
+            wrap_text_at = props.float_opt("WrapTextAt")
+        }
     } else if cls == "ProgressBar" {
         // One that slides to its value starts empty.
         percent = props.float_opt("Percent") ?? 0.0f32
@@ -2480,11 +2846,12 @@ priv fn umg_build_widget_node_from_props(
         hint_text = props.text_opt("HintText") ?? ""
         center_vertically = true
         let ws = umg_struct_of(props, "WidgetStyle")
-        let back = UmgBrush.engine_back("TextBox", 0.25f32)
-        brush = umg_brush_of(ws, "BackgroundImageNormal", if cls == "EditableTextBox" { back.tinted(UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.5f32)) } else { back })
-        brush_hovered = umg_brush_of(ws, "BackgroundImageHovered", UmgBrush.engine_back("TextBox_Hovered", 0.25f32))
-        let default_pad = if cls == "MultiLineEditableTextBox" { UmgMargin { left: 4.0f32, top: 2.0f32, right: 4.0f32, bottom: 2.0f32 } } else { UmgMargin.zero() }
-        content_padding = umg_margin_of(ws, "Padding", default_pad)
+        let multiline = cls == "MultiLineEditableTextBox"
+        let es = umg_editable_style(ws, multiline)
+        brush = es.background_normal.clone()
+        brush_hovered = es.background_hovered.clone()
+        content_padding = es.padding
+        edit_style = .Some(es.clone())
         umg_overlay_font_info(mut font, umg_struct_of(ws, "Font"))
         if props.get_idx("Font") is .Some(fi) {
             if props.entries[fi].value is .Struct { props: fp } {
@@ -2495,9 +2862,15 @@ priv fn umg_build_widget_node_from_props(
             color_and_opacity = fc
             has_color_and_opacity = true
         }
+        read_only_color = umg_prop_linear_color(props, "ReadOnlyForegroundColor") ?? es.read_only_foreground_color
         if props.get_idx("Padding") is .Some(pi) {
             if props.entries[pi].value is .Struct { props: mp } {
                 content_padding = umg_read_margin_struct(mp, UmgMargin.zero())
+            }
+        }
+        if props.get_idx("TextStyle") is .Some(tsi) {
+            if props.entries[tsi].value is .Struct { props: tp } {
+                text_style = .Some(umg_text_block_style(tp))
             }
         }
     } else {
@@ -2566,6 +2939,13 @@ priv fn umg_build_widget_node_from_props(
         font: move font
         own_font: move own_font
         style_font: move style_font
+        text_style: move text_style
+        rich_text_styles: move rich_text_styles
+        rich_image_styles: move rich_image_styles
+        text_margin
+        wrap_text_at
+        edit_style: move edit_style
+        read_only_color
         justify
         center_vertically
         auto_wrap
@@ -2622,6 +3002,7 @@ priv fn umg_build_widget_node_from_props(
         item_weight_text: ""
         item_equipped: false
         item_durability: -1.0f32
+        preview: move preview
         bar: move bar
         entry: move entry
         primal: move primal

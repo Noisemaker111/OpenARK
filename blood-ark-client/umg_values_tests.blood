@@ -414,10 +414,14 @@ test "a scroll box paints the decoded shadows, track and thumb of its state" {
     assert uv_test_has_brush(p, 0u64, "/Game/Test/TopShadow")
     assert uv_test_has_brush(p, 0u64, "/Game/Test/Track")
     assert uv_test_has_brush(p, 0u64, "/Game/Test/NormalThumb")
-    doc.nodes[0].is_hovered = true
+    let pointer = UmgPointer.new()
+    pointer.move_to(mut doc, p, 60.0f32, 40.0f32)
+    assert !doc.nodes[0].live.bar_hovered
+    pointer.move_to(mut doc, slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new()), 119.0f32, 40.0f32)
+    assert doc.nodes[0].live.bar_hovered
     let hover = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
     assert uv_test_has_brush(hover, 0u64, "/Game/Test/HoveredThumb")
-    doc.nodes[0].is_hovered = false
+    doc.nodes[0].live.bar_hovered = false
     doc.nodes[0].live.bar_dragged = true
     let drag = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
     assert uv_test_has_brush(drag, 0u64, "/Game/Test/DraggedThumb")
@@ -456,4 +460,201 @@ priv fn uv_test_has_brush(p: SlatePaint, node: u64, path: str) -> bool {
         if p.drawn[i].node == node && p.drawn[i].brush.resource_path == path { return true }
     }
     false
+}
+
+test "a text block keeps its cooked style, wrap width, minimum width and internal clipping" {
+    let style = UmgProps { entries: [
+        UmgPropEntry { name: "ColorAndOpacity", slot: 0u32, value: UmgPropVal.Struct { props: UmgProps { entries: [
+            UmgPropEntry { name: "SpecifiedColor", slot: 0u32, value: UmgPropVal.Color { r: 0.1f32, g: 0.2f32, b: 0.3f32, a: 0.4f32 } },
+            UmgPropEntry { name: "ColorUseRule", slot: 0u32, value: UmgPropVal.Name { v: "EColorUseRule::UseColor_Specified" } },
+        ] } } },
+        UmgPropEntry { name: "ShadowOffset", slot: 0u32, value: UmgPropVal.Vec { x: 2.0f32, y: 3.0f32, z: 0.0f32 } },
+        UmgPropEntry { name: "ShadowColorAndOpacity", slot: 0u32, value: UmgPropVal.Color { r: 0.5f32, g: 0.25f32, b: 0.125f32, a: 0.75f32 } },
+        UmgPropEntry { name: "HighlightShape", slot: 0u32, value: UmgPropVal.Struct { props: UmgProps { entries: [
+            UmgPropEntry { name: "TintColor", slot: 0u32, value: UmgPropVal.Struct { props: UmgProps { entries: [
+                UmgPropEntry { name: "SpecifiedColor", slot: 0u32, value: UmgPropVal.Color { r: 1.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 } },
+            ] } } },
+        ] } } },
+    ] }
+    let font = UmgProps { entries: [
+        UmgPropEntry { name: "FontDrawScalar", slot: 0u32, value: UmgPropVal.Float { v: 0.0f32 } },
+    ] }
+    let values: [(str, UmgPropVal)] = [
+        ("WidgetStyle", UmgPropVal.Struct { props: style }),
+        ("Font", UmgPropVal.Struct { props: font }),
+        ("MinDesiredWidth", UmgPropVal.Float { v: 600.0f32 }),
+        ("WrapTextAt", UmgPropVal.Float { v: 300.0f32 }),
+        ("AutoWrapText", UmgPropVal.Bool { v: true }),
+        ("bDisableInternalClipping", UmgPropVal.Bool { v: false }),
+    ]
+    let n = uv_node("TextBlock", values)
+    let .Some(ts) = n.text_style else { assert false; return }
+    assert std.f32.abs(ts.color_and_opacity.r - 0.1f32) < 0.0001f32 && !ts.use_foreground_color
+    assert ts.shadow_off_x == 2.0f32 && ts.shadow_off_y == 3.0f32 && ts.shadow_color.a == 0.75f32
+    assert ts.highlight_shape.tint.r == 1.0f32 && ts.highlight_shape.tint.g == 0.0f32
+    assert n.own_font.draw_scalar == 0.0f32 && n.own_font.has_draw_scalar
+    assert (n.min_desired_w ?? 0.0f32) == 600.0f32 && (n.wrap_text_at ?? 0.0f32) == 300.0f32
+    assert !n.text_unclipped
+}
+
+test "an editable text box keeps its cooked style, paints each state and gated keys" {
+    let ws = UmgProps { entries: [
+        UmgPropEntry { name: "BackgroundImageNormal", slot: 0u32, value: uv_test_brush("NormalBox") },
+        UmgPropEntry { name: "BackgroundImageHovered", slot: 0u32, value: uv_test_brush("HoveredBox") },
+        UmgPropEntry { name: "BackgroundImageFocused", slot: 0u32, value: uv_test_brush("FocusedBox") },
+        UmgPropEntry { name: "BackgroundImageReadOnly", slot: 0u32, value: uv_test_brush("ReadOnlyBox") },
+        UmgPropEntry { name: "ForegroundColor", slot: 0u32, value: UmgPropVal.Struct { props: UmgProps { entries: [
+            UmgPropEntry { name: "SpecifiedColor", slot: 0u32, value: UmgPropVal.Color { r: 0.2f32, g: 0.4f32, b: 0.6f32, a: 1.0f32 } },
+        ] } } },
+        UmgPropEntry { name: "Padding", slot: 0u32, value: UmgPropVal.Struct { props: UmgProps { entries: [
+            UmgPropEntry { name: "Left", slot: 0u32, value: UmgPropVal.Float { v: 8.0f32 } },
+            UmgPropEntry { name: "Right", slot: 0u32, value: UmgPropVal.Float { v: 8.0f32 } },
+        ] } } },
+        UmgPropEntry { name: "Font", slot: 0u32, value: UmgPropVal.Struct { props: UmgProps { entries: [
+            UmgPropEntry { name: "Size", slot: 0u32, value: UmgPropVal.Int { v: 20i64 } },
+            UmgPropEntry { name: "FontName", slot: 0u32, value: UmgPropVal.Str { v: "Open Sans Regular" } },
+        ] } } },
+    ] }
+    let values: [(str, UmgPropVal)] = [
+        ("WidgetStyle", UmgPropVal.Struct { props: ws }),
+        ("Text", UmgPropVal.Str { v: "hello" }),
+        ("ReadOnlyForegroundColor", UmgPropVal.Color { r: 0.7f32, g: 0.8f32, b: 0.9f32, a: 1.0f32 }),
+        ("IsPassword", UmgPropVal.Bool { v: true }),
+        ("ShouldHandleEscape", UmgPropVal.Bool { v: false }),
+    ]
+    let n = uv_node("EditableTextBox", values)
+    let .Some(es) = n.edit_style else { assert false; return }
+    assert es.background_normal.resource_path == "/Game/Test/NormalBox"
+    assert es.background_focused.resource_path == "/Game/Test/FocusedBox"
+    assert es.background_read_only.resource_path == "/Game/Test/ReadOnlyBox"
+    assert std.f32.abs(es.foreground_color.g - 0.4f32) < 0.0001f32
+    assert es.padding.left == 8.0f32 && es.font.size == 20i32 && es.font.file == "Open Sans Regular"
+    assert n.live.is_password && !n.live.should_handle_escape
+    assert n.read_only_color.g == 0.8f32
+
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    doc.nodes.push(n)
+    doc.nodes[0].id = 0u64; doc.nodes[0].name = "Edit"; doc.nodes[0].parent_id = .None
+    let rect = UmgRect.new(0.0f32, 0.0f32, 200.0f32, 30.0f32)
+    let normal = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
+    assert uv_test_has_brush(normal, 0u64, "/Game/Test/NormalBox")
+    doc.nodes[0].is_hovered = true
+    let hover = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
+    assert uv_test_has_brush(hover, 0u64, "/Game/Test/HoveredBox")
+    doc.nodes[0].is_hovered = false
+    doc.nodes[0].live.typed_in = true
+    let focused = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
+    assert uv_test_has_brush(focused, 0u64, "/Game/Test/FocusedBox")
+    doc.nodes[0].live.typed_in = false
+    doc.nodes[0].live.is_read_only = true
+    let ro = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
+    assert uv_test_has_brush(ro, 0u64, "/Game/Test/ReadOnlyBox")
+
+    let m = UmgPointer.new()
+    m.typed_in = .Some(0u64)
+    doc.nodes[0].live.typed_at = 5u64
+    doc.nodes[0].live.should_handle_escape = false
+    let ignored = m.key(mut doc, 27u32)
+    assert ignored.len() == 0u64 && m.typed_in.is_some()
+    doc.nodes[0].live.should_handle_escape = true
+    let heard = m.key(mut doc, 27u32)
+    assert heard.len() == 1u64 && m.typed_in.is_none()
+}
+
+test "a rich text block decodes and uses its cooked text and image style rows" {
+    let text_style = UmgProps { entries: [
+        UmgPropEntry { name: "ColorAndOpacity", slot: 0u32, value: UmgPropVal.Struct { props: UmgProps { entries: [
+            UmgPropEntry { name: "SpecifiedColor", slot: 0u32, value: UmgPropVal.Color { r: 0.25f32, g: 0.5f32, b: 0.75f32, a: 1.0f32 } },
+            UmgPropEntry { name: "ColorUseRule", slot: 0u32, value: UmgPropVal.Name { v: "UseColor_Specified" } },
+        ] } } },
+        UmgPropEntry { name: "ShadowOffset", slot: 0u32, value: UmgPropVal.Vec { x: 1.0f32, y: 2.0f32, z: 0.0f32 } },
+        UmgPropEntry { name: "HighlightColor", slot: 0u32, value: UmgPropVal.Color { r: 0.02f32, g: 0.3f32, b: 0.0f32, a: 1.0f32 } },
+    ] }
+    let rows = UmgPropVal.Array { items: [
+        UmgPropVal.Struct { props: UmgProps { entries: [
+            UmgPropEntry { name: "StyleName", slot: 0u32, value: UmgPropVal.Name { v: "Chat.Me" } },
+            UmgPropEntry { name: "TextStyle", slot: 0u32, value: UmgPropVal.Struct { props: text_style } },
+        ] } },
+    ] }
+    let img = UmgProps { entries: [
+        UmgPropEntry { name: "ImageSize", slot: 0u32, value: UmgPropVal.Vec { x: 64.0f32, y: 24.0f32, z: 0.0f32 } },
+        UmgPropEntry { name: "DrawAs", slot: 0u32, value: UmgPropVal.Name { v: "Image" } },
+        UmgPropEntry { name: "TintColor", slot: 0u32, value: UmgPropVal.Struct { props: UmgProps { entries: [
+            UmgPropEntry { name: "SpecifiedColor", slot: 0u32, value: UmgPropVal.Color { r: 1.0f32, g: 0.5f32, b: 0.25f32, a: 1.0f32 } },
+        ] } } },
+    ] }
+    let image_rows = UmgPropVal.Array { items: [
+        UmgPropVal.Struct { props: UmgProps { entries: [
+            UmgPropEntry { name: "StyleName", slot: 0u32, value: UmgPropVal.Name { v: "ImageStyle.Test" } },
+            UmgPropEntry { name: "ImageStyle", slot: 0u32, value: UmgPropVal.Struct { props: UmgProps { entries: [
+                UmgPropEntry { name: "Image", slot: 0u32, value: UmgPropVal.Struct { props: img } },
+                UmgPropEntry { name: "Baseline", slot: 0u32, value: UmgPropVal.Float { v: 2.0f32 } },
+            ] } } },
+        ] } },
+    ] }
+    let margin = UmgProps { entries: [
+        UmgPropEntry { name: "Bottom", slot: 0u32, value: UmgPropVal.Float { v: 6.0f32 } },
+    ] }
+    let values: [(str, UmgPropVal)] = [
+        ("Text", UmgPropVal.Str { v: "Hi <img src=\"ImageStyle.Test\" path=\"/Game/Test/Pic\"/>" }),
+        ("TextStyles", rows),
+        ("ImageStyles", image_rows),
+        ("Margin", UmgPropVal.Struct { props: margin }),
+    ]
+    let n = uv_node("PrimalRichTextBlock", values)
+    assert n.rich_text_styles.len() == 1u64 && n.rich_text_styles[0].style_name == "Chat.Me"
+    assert std.f32.abs(n.rich_text_styles[0].style.color_and_opacity.g - 0.5f32) < 0.0001f32
+    assert n.rich_text_styles[0].style.shadow_off_y == 2.0f32
+    assert n.rich_image_styles.len() == 1u64 && n.rich_image_styles[0].image.image_w == 64.0f32
+    assert n.rich_image_styles[0].baseline == 2.0f32 && n.text_margin.bottom == 6.0f32
+    let runs = slate_parse_rich_runs(n.text)
+    assert runs.len() == 2u64 && runs[1].image_style == "ImageStyle.Test" && runs[1].image_path == "/Game/Test/Pic"
+    let look = slate_rich_image(n, runs[1])
+    assert look.brush.image_w == 64.0f32 && look.brush.image_h == 24.0f32 && look.baseline == 2.0f32
+    assert look.brush.tint.g == 0.5f32
+}
+
+test "a preview widget keeps its cooked camera, mesh, lighting and pan properties" {
+    let cube = UmgObjRef { name: "T_Env_Cube", package: "/Game/OldAssets/Assets/Textures/T_Env_Cube", class_name: "TextureCube", export_idx: 0u64 }
+    let rt1 = UmgObjRef { name: "RenderTarget", package: "/Game/PrimalEarth/UI/RenderTarget", class_name: "TextureRenderTarget2D", export_idx: 0u64 }
+    let rt2 = UmgObjRef { name: "RenderTarget2", package: "/Game/PrimalEarth/UI/RenderTarget2", class_name: "TextureRenderTarget2D", export_idx: 0u64 }
+    let values: [(str, UmgPropVal)] = [
+        ("FOV", UmgPropVal.Float { v: 30.0f32 }),
+        ("RenderTargets", UmgPropVal.Array { items: [UmgPropVal.Obj { v: .Some(rt1.clone()) }, UmgPropVal.Obj { v: .Some(rt2.clone()) }] }),
+        ("RenderTarget", UmgPropVal.Obj { v: .Some(rt1.clone()) }),
+        ("MeshScale", UmgPropVal.Vec { x: 2.0f32, y: 3.0f32, z: 4.0f32 }),
+        ("MeshRotation", UmgPropVal.Vec { x: 0.0f32, y: 180.0f32, z: 90.0f32 }),
+        ("CameraPivotOffset", UmgPropVal.Vec { x: 1.0f32, y: 2.0f32, z: 100.0f32 }),
+        ("PanExtents", UmgPropVal.Vec { x: 50.0f32, y: 84.0f32, z: 0.0f32 }),
+        ("PanSpeed", UmgPropVal.Float { v: 4.0f32 }),
+        ("PanBrakeSpeed", UmgPropVal.Float { v: 5.0f32 }),
+        ("CameraDistance", UmgPropVal.Float { v: 80.0f32 }),
+        ("MaximumZoomMultiplier", UmgPropVal.Float { v: 8.0f32 }),
+        ("MinimumZoomMultiplier", UmgPropVal.Float { v: 0.9f32 }),
+        ("DefaultZoomMultiplier", UmgPropVal.Float { v: 5.0f32 }),
+        ("bLimitPivotOffset", UmgPropVal.Bool { v: true }),
+        ("BrakeSpeed", UmgPropVal.Float { v: 2.0f32 }),
+        ("ZoomInterpSpeed", UmgPropVal.Float { v: 4.0f32 }),
+        ("RotationSpeed", UmgPropVal.Float { v: 2.3000001907348633f32 }),
+        ("MinPitch", UmgPropVal.Float { v: -90.0f32 }),
+        ("MaxPitch", UmgPropVal.Float { v: 90.0f32 }),
+        ("AmbientCubemap", UmgPropVal.Obj { v: .Some(cube.clone()) }),
+        ("AmbientBrightness", UmgPropVal.Float { v: 4.0f32 }),
+        ("RTQualityMultiplier", UmgPropVal.Float { v: 50.0f32 }),
+        ("bAutoRotateWidget", UmgPropVal.Bool { v: true }),
+        ("bPrimalSetupSpecialAdjacents", UmgPropVal.Bool { v: true }),
+    ]
+    let n = uv_node("UI_PreviewWidget", values)
+    let .Some(p) = n.preview else { assert false; return }
+    assert p.fov == 30.0f32 && p.camera_distance == 80.0f32 && p.default_zoom_multiplier == 5.0f32
+    assert p.maximum_zoom_multiplier == 8.0f32 && p.minimum_zoom_multiplier == 0.9f32
+    assert p.mesh_scale_x == 2.0f32 && p.mesh_scale_y == 3.0f32 && p.mesh_scale_z == 4.0f32
+    assert p.mesh_yaw == 180.0f32 && p.mesh_roll == 90.0f32
+    assert p.pivot_x == 1.0f32 && p.pivot_z == 100.0f32 && p.limit_pivot_offset
+    assert p.pan_extent_x == 50.0f32 && p.pan_extent_y == 84.0f32 && p.pan_speed == 4.0f32 && p.pan_brake_speed == 5.0f32
+    assert p.brake_speed == 2.0f32 && p.zoom_interp_speed == 4.0f32 && p.rotation_speed > 2.29f32
+    assert p.min_pitch == -90.0f32 && p.max_pitch == 90.0f32 && p.rt_quality_multiplier == 50.0f32
+    assert p.auto_rotate_widget && p.primal_setup_special_adjacents
+    assert p.ambient_brightness == 4.0f32 && p.ambient_cubemap.package == cube.package
+    assert p.render_targets.len() == 2u64 && p.render_target.package == rt1.package
 }

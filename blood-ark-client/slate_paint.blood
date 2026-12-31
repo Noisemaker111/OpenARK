@@ -195,7 +195,13 @@ fn SlatePaint.wanted(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, id: u64,
     if cls == "Image" { return (n.brush.image_w, n.brush.image_h) }
     if slate_is_text(cls) {
         let flow = slate_text(n, bank, 1.0f32, p.wide[id]) ?? return umg_text_size(n, bank, 1.0f32)
-        return (flow.wide, flow.high)
+        let w = flow.wide
+        let h = flow.high
+        if n.min_desired_w is .Some(mw) {
+            if w < mw { w = mw }
+        }
+        let m = n.text_margin
+        return (w + m.left + m.right, h + m.top + m.bottom)
     }
     if (cls == "EditableTextBox" || cls == "EditableText" || cls == "MultiLineEditableTextBox" || cls == "MultiLineEditableText") && bank.asked_text_size.is_none() {
         // Room for the caret beside the text.
@@ -290,6 +296,7 @@ fn slate_child_padding(n: UmgWidgetNode, child: UmgWidgetNode) -> UmgMargin {
 /// @derived FTextBlockLayout::ComputeDesiredSize, FTextLayout::FlowLayout (ShooterGame.pdb)
 fn slate_text(n: UmgWidgetNode, bank: UmgAssetBank, scale: f32, wide: f32) -> Option<UmgTextFlow> {
     if bank.asked_text_size is .Some((w, h)) { return .Some(UmgTextFlow { wide: w * scale, high: h * scale, lines: [], wides: [] }) }
+    let wrap_wide = if n.wrap_text_at is .Some(wr) && wr > 0.0f32 { wr } else { wide }
     if !n.font.has_font_obj && n.text.is_empty() {
         let high = bank.file_font_height(n.font, scale) + std.f32.trunc(std.f32.abs(n.shadow_off_y * scale))
         return .Some(UmgTextFlow { wide: std.f32.abs(n.shadow_off_x * scale), high: high * n.line_height_pct, lines: [(0u64, 0u64)], wides: [0.0f32] })
@@ -297,12 +304,12 @@ fn slate_text(n: UmgWidgetNode, bank: UmgAssetBank, scale: f32, wide: f32) -> Op
     if !n.font.has_font_obj {
         let flow = slate_file_text(n, bank, scale)
         // One that is broken into lines is measured with the letters it is shown in.
-        if !n.auto_wrap || wide <= 0.0f32 || flow.wide <= wide * scale { return .Some(move flow) }
+        if !n.auto_wrap || wrap_wide <= 0.0f32 || flow.wide <= wrap_wide * scale { return .Some(move flow) }
     }
     let fi = bank.font_index.lookup(umg_ascii_lower(n.font.font_path)) ?? return .None
     let font = bank.fonts[fi]
     let codes = slate_codes(n.text)
-    let room = if n.auto_wrap && wide > 0.0f32 { std.f32.max(wide * scale, 0.01f32) } else { 0.0f32 }
+    let room = if n.auto_wrap && wrap_wide > 0.0f32 { std.f32.max(wrap_wide * scale, 0.01f32) } else { 0.0f32 }
     let breaks = if room > 0.0f32 && bank.line_rules is .Some(r) { r.breaks(codes.view_of()) } else { [] }
     .Some(umg_flow_text(font, codes.view_of(), breaks.view_of(), umg_compute_font_scale(font, n.font, scale), scale, room, slate_line_height(n, font, scale), n.shadow_off_x * scale))
 }
@@ -624,10 +631,10 @@ fn SlatePaint.scroll_bar(mut p: SlatePaint, n: UmgWidgetNode, bar: SlateGeo, cli
     let long = if st.sideways { track.w } else { track.h }
     let (from, thumb) = n.live.bar.thumb(long)
     let track_brush = st.bar_track()
-    let thumb_brush = st.bar_thumb(n.is_hovered, n.live.bar_dragged)
+    let thumb_brush = st.bar_thumb(n.live.bar_hovered, n.live.bar_dragged)
     // A border colours what is inside it once itself and once more as every element with one child does.
     let faint = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, UMG_SCROLL_THUMB_FAINT * UMG_SCROLL_THUMB_FAINT)
-    let held = if n.is_hovered || n.live.bar_dragged { 1.0f32 } else { UMG_SCROLL_THUMB_FAINT * UMG_SCROLL_THUMB_FAINT }
+    let held = if n.live.bar_hovered || n.live.bar_dragged { 1.0f32 } else { UMG_SCROLL_THUMB_FAINT * UMG_SCROLL_THUMB_FAINT }
     let clear_thumb = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, held)
     for behind in [false, true] {
         let at = if behind { track.along(st.sideways, from + thumb, long - from - thumb) } else { track.along(st.sideways, 0.0f32, from) }
@@ -681,12 +688,25 @@ fn SlatePaint.arrange_scrolled(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode
     out
 }
 
+/// The frame a box to type in draws in the state it is in, from its cooked style.
+fn UmgWidgetNode.edit_background(n: UmgWidgetNode) -> UmgBrush {
+    if n.edit_style is .Some(es) {
+        if n.live.is_read_only { return es.background_read_only.clone() }
+        if n.live.typed_in { return es.background_focused.clone() }
+        if n.is_hovered { return es.background_hovered.clone() }
+        return es.background_normal.clone()
+    }
+    n.brush.clone()
+}
+
 /// A box to type in: its frame, and its text or the hint in its place, in the middle of its height.
 /// @derived SEditableTextBox::Construct, SBorder::OnPaint, SEditableText::OnPaint (ShooterGame.pdb)
 fn SlatePaint.edit(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, clip: SlateClip, layer: i32, style: SlateStyle, on: bool, bank: UmgAssetBank) -> i32 {
     let bare = n.class_name == "EditableText" || n.class_name == "MultiLineEditableText"
+    let frame = n.edit_background()
+    let text_color = if n.live.is_read_only { n.read_only_color } else { n.color_and_opacity }
     let (at, cut, up) = if bare { (g, clip, layer) } else {
-        p.add(id, layer, g, clip, n.brush, UmgColor.mul(slate_brush_color(n.brush, style), style.tint), on)
+        p.add(id, layer, g, clip, frame, UmgColor.mul(slate_brush_color(frame, style), style.tint), on)
         let m = n.content_padding
         let r = umg_align_rect_in_slot_padded(UmgRect.new(0.0f32, 0.0f32, g.w, g.h), 0.0f32, 0.0f32, m, .Fill, .Fill)
         let inner = g.part(r.x, r.y, r.w - n.error_room(), r.h)
@@ -700,7 +720,7 @@ fn SlatePaint.edit(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, cl
         let lines = n.text.split("\n")
         for k in 0u64..lines.len() {
             p.drawn.push(SlateDrawn {
-                kind: .Text, layer: up + 2i32, at: at.part(0.0f32, k.to_f32() * line / at.scale, bank.file_text_width(n.font, lines[k], at.scale) / at.scale, line / at.scale), clip: cut, tint: UmgColor.mul(n.color_and_opacity, style.tint), disabled: !on, brush: UmgBrush.empty(),
+                kind: .Text, layer: up + 2i32, at: at.part(0.0f32, k.to_f32() * line / at.scale, bank.file_text_width(n.font, lines[k], at.scale) / at.scale, line / at.scale), clip: cut, tint: UmgColor.mul(text_color, style.tint), disabled: !on, brush: UmgBrush.empty(),
                 text: lines[k].clone(), font: UmgFontInfo { has_font_obj: false, ..n.font.clone() }, unclipped: false, node: id, seen: cut,
             })
         }
@@ -709,7 +729,7 @@ fn SlatePaint.edit(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, cl
     }
     let hint = n.text.is_empty()
     let high = bank.file_font_height(n.font, at.scale)
-    let color = if hint { UmgColor.rgba(slate_whole_step(n.color_and_opacity.r), slate_whole_step(n.color_and_opacity.g), slate_whole_step(n.color_and_opacity.b), 0.35f32 * style.tint.a) } else { slate_pixel_color(UmgColor.mul(n.color_and_opacity, style.tint)) }
+    let color = if hint { UmgColor.rgba(slate_whole_step(text_color.r), slate_whole_step(text_color.g), slate_whole_step(text_color.b), 0.35f32 * style.tint.a) } else { slate_pixel_color(UmgColor.mul(text_color, style.tint)) }
     p.drawn.push(SlateDrawn {
         kind: .Text, layer: up + 1i32, at: at.part(0.0f32, (at.h * at.scale - high) * 0.5f32 / at.scale, at.w, at.h), clip: cut, tint: color, disabled: !on, brush: UmgBrush.empty(),
         text: if hint { n.hint_text.clone() } else if n.live.is_password { "*".repeat(codes_in(n.text)) } else { n.text.clone() }, font: UmgFontInfo { has_font_obj: false, ..n.font.clone() }, unclipped: false, node: id, seen: cut,
@@ -736,7 +756,37 @@ fn codes_in(text: str) -> u64 { slate_codes(text).len() }
 struct SlateRichRun {
     text: str
     image_path: str
+    image_style: str
     color: Option<UmgColor>
+}
+
+/// The cooked image style row a rich text run asks for, or a plain 32-unit picture.
+struct SlateRichImage {
+    brush: UmgBrush
+    baseline: f32
+}
+
+fn slate_rich_image(n: UmgWidgetNode, r: SlateRichRun) -> SlateRichImage {
+    if !r.image_style.is_empty() {
+        for i in 0u64..n.rich_image_styles.len() {
+            let row = n.rich_image_styles[i]
+            if row.style_name == r.image_style {
+                let b = row.image.clone()
+                let w = if b.image_w > 0.0f32 { b.image_w } else { 32.0f32 }
+                let h = if b.image_h > 0.0f32 { b.image_h } else { 32.0f32 }
+                b.image_w = w
+                b.image_h = h
+                b.present = true
+                b.draw_as = .Image
+                b.resource_path = r.image_path.clone()
+                return SlateRichImage { brush: move b, baseline: row.baseline }
+            }
+        }
+    }
+    SlateRichImage {
+        brush: UmgBrush { draw_as: .Image, resource_path: r.image_path.clone(), image_w: 32.0f32, image_h: 32.0f32, ..UmgBrush.empty() }
+        baseline: 0.0f32
+    }
 }
 
 /// Parses UE4 `FDefaultRichTextMarkupParser` tags (`<RichColor Color="r,g,b,a">...</>` and `<img ... path="..."/>`).
@@ -753,7 +803,7 @@ fn slate_parse_rich_runs(text: str) -> Vec<SlateRichRun> {
         let tag = text[i + 1u64..close].clone()
         if tag == "/" || tag == "" {
             if i > plain_start {
-                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", color: cur_color })
+                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", image_style: "", color: cur_color })
             }
             cur_color = .None
             i = close + 1u64
@@ -762,7 +812,7 @@ fn slate_parse_rich_runs(text: str) -> Vec<SlateRichRun> {
         }
         if tag.starts_with("RichColor") {
             if i > plain_start {
-                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", color: cur_color })
+                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", image_style: "", color: cur_color })
             }
             let ca = tag.find("Color=\"") catch { NotFound => tag.len() }
             if ca < tag.len() {
@@ -785,17 +835,24 @@ fn slate_parse_rich_runs(text: str) -> Vec<SlateRichRun> {
         }
         if tag.starts_with("img ") && tag.ends_with("/") {
             if i > plain_start {
-                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", color: cur_color })
+                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", image_style: "", color: cur_color })
             }
             let img_path = ""
+            let img_style = ""
             let pa = tag.find("path=\"") catch { NotFound => tag.len() }
             if pa < tag.len() {
                 let ps = pa + 6u64
                 let pe = tag.find_from("\"", ps) catch { NotFound => tag.len() }
                 if pe < tag.len() { img_path = tag[ps..pe].clone() }
             }
+            let sa = tag.find("src=\"") catch { NotFound => tag.len() }
+            if sa < tag.len() {
+                let ss = sa + 5u64
+                let se = tag.find_from("\"", ss) catch { NotFound => tag.len() }
+                if se < tag.len() { img_style = tag[ss..se].clone() }
+            }
             if !img_path.is_empty() {
-                runs.push(SlateRichRun { text: "", image_path: img_path, color: .None })
+                runs.push(SlateRichRun { text: "", image_path: img_path, image_style: img_style, color: .None })
             }
             i = close + 1u64
             plain_start = i
@@ -804,7 +861,7 @@ fn slate_parse_rich_runs(text: str) -> Vec<SlateRichRun> {
         i += 1u64
     }
     if plain_start < n {
-        runs.push(SlateRichRun { text: text[plain_start..n].clone(), image_path: "", color: cur_color })
+        runs.push(SlateRichRun { text: text[plain_start..n].clone(), image_path: "", image_style: "", color: cur_color })
     }
     runs
 }
@@ -828,9 +885,11 @@ fn SlatePaint.rich_words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateG
     for ri in 0u64..runs.len() {
         let r = runs[ri]
         let w = if !r.image_path.is_empty() {
-            let ih = 32.0f32 * g.scale
+            let look = slate_rich_image(n, r)
+            let ih = look.brush.image_h * g.scale
+            let iw = look.brush.image_w * g.scale
             if ih > max_h { max_h = ih }
-            ih
+            iw
         } else if !n.font.has_font_obj {
             bank.file_text_width(n.font, r.text, g.scale) + shadow_x
         } else {
@@ -858,11 +917,11 @@ fn SlatePaint.rich_words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateG
             let r = runs[ri]
             let rw = run_wides[ri]
             if !r.image_path.is_empty() {
-                let b = UmgBrush { draw_as: .Image, resource_path: r.image_path.clone(), image_w: 32.0f32, image_h: 32.0f32, ..UmgBrush.empty() }
-                let part = g.part(cx * back, y0 * back, rw * back, rw * back)
+                let look = slate_rich_image(n, r)
+                let part = g.part(cx * back, (y0 + look.baseline * g.scale) * back, look.brush.image_w, look.brush.image_h)
                 p.drawn.push(SlateDrawn {
                     kind: .Box, layer: shadow_layer, at: part, clip: inside, tint: UmgColor.mul(UmgColor.white(), style.tint), disabled: !on,
-                    brush: b, text: "", font: UmgFontInfo.default_ark(), unclipped: false, node: id, seen: clip,
+                    brush: look.brush, text: "", font: UmgFontInfo.default_ark(), unclipped: false, node: id, seen: clip,
                 })
             } else if !r.text.is_empty() {
                 let (ox, oy) = (std.f32.max(right, 0.0f32), std.f32.max(below, 0.0f32))
@@ -881,11 +940,11 @@ fn SlatePaint.rich_words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateG
         let rw = run_wides[ri]
         if !r.image_path.is_empty() {
             if !shadowed {
-                let b = UmgBrush { draw_as: .Image, resource_path: r.image_path.clone(), image_w: 32.0f32, image_h: 32.0f32, ..UmgBrush.empty() }
-                let part = g.part(cx * back, y0 * back, rw * back, rw * back)
+                let look = slate_rich_image(n, r)
+                let part = g.part(cx * back, (y0 + look.baseline * g.scale) * back, look.brush.image_w, look.brush.image_h)
                 p.drawn.push(SlateDrawn {
-                    kind: .Box, layer: main_layer, at: part, clip: inside, tint: UmgColor.mul(UmgColor.white(), style.tint), disabled: !on,
-                    brush: b, text: "", font: UmgFontInfo.default_ark(), unclipped: false, node: id, seen: clip,
+                    kind: .Box, layer: main_layer, at: part, clip: inside, tint: UmgColor.mul(slate_brush_color(look.brush, style), style.tint), disabled: !on,
+                    brush: look.brush, text: "", font: UmgFontInfo.default_ark(), unclipped: false, node: id, seen: clip,
                 })
             }
         } else if !r.text.is_empty() {

@@ -54,7 +54,7 @@ priv fn cmd_render_umg(
         umg_hud.hud_state.show_hotbar = show_hud
         if show_preview {
             let _ = gpu_world_init()
-            umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, 0u32, 0.35f32, 1024u64)
+            umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, 0u32, 0.35f32, 1024u64, umg_inv.preview_style.clone())
         }
         let tab = if lo == "crafting" { 1u32 } else { 0u32 }
         let ui_st = build_inventory_ui_state(

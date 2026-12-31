@@ -71,6 +71,86 @@ priv fn sv_brush(mut v: ScreenValues, name: str, b: UmgBrush) {
     sv_object(mut v, "$name.ResourceObject", b.resource_path, b.resource_name)
     sv_text(mut v, "$name.DrawAs", match b.draw_as { .None => "NoDrawType", .Box => "Box", .Border => "Border", .Image => "Image" })
     sv_text(mut v, "$name.Tiling", match b.tiling { .NoTile => "NoTile", .Horizontal => "Horizontal", .Vertical => "Vertical", .Both => "Both" })
+    sv_text(mut v, "$name.Mirroring", b.mirroring)
+    sv_text(mut v, "$name.ImageType", b.image_type)
+    sv_text(mut v, "$name.ResourceName", if !b.resource_name_text.is_empty() { b.resource_name_text.clone() } else if !b.resource_name.is_empty() { b.resource_name.clone() } else { "None" })
+    sv_yes(mut v, "$name.bIsDynamicallyLoaded", b.dynamically_loaded)
+}
+
+/// @derived FTextBlockStyle (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_text_block_style(mut v: ScreenValues, name: str, s: UmgTextBlockStyle) {
+    sv_font(mut v, "$name.Font", s.font)
+    sv_slate_colour(mut v, "$name.ColorAndOpacity", s.color_and_opacity, s.use_foreground_color)
+    sv_pair(mut v, "$name.ShadowOffset", s.shadow_off_x, s.shadow_off_y)
+    sv_colour(mut v, "$name.ShadowColorAndOpacity", s.shadow_color)
+    sv_colour(mut v, "$name.HighlightColor", s.highlight_color)
+    sv_brush(mut v, "$name.HighlightShape", s.highlight_shape)
+    sv_slate_colour(mut v, "$name.SelectedBackgroundColor", s.selected_background, s.selected_use_foreground)
+}
+
+/// @derived FEditableTextBoxStyle (PrimalEarth/UI/CookingUI.uasset)
+priv fn sv_editable_style(mut v: ScreenValues, s: UmgEditableStyle) {
+    sv_brush(mut v, "WidgetStyle.BackgroundImageNormal", s.background_normal)
+    sv_brush(mut v, "WidgetStyle.BackgroundImageHovered", s.background_hovered)
+    sv_brush(mut v, "WidgetStyle.BackgroundImageFocused", s.background_focused)
+    sv_brush(mut v, "WidgetStyle.BackgroundImageReadOnly", s.background_read_only)
+    sv_slate_colour(mut v, "WidgetStyle.ForegroundColor", s.foreground_color, s.foreground_use_foreground)
+    sv_slate_colour(mut v, "WidgetStyle.ReadOnlyForegroundColor", s.read_only_foreground_color, s.read_only_use_foreground)
+    sv_margin(mut v, "WidgetStyle.Padding", s.padding)
+    sv_font(mut v, "WidgetStyle.Font", s.font)
+}
+
+/// @derived UUI_PreviewWidget (PrimalEarth/UI/Inventory/CharacterViewPanel.uasset)
+priv fn sv_preview(mut v: ScreenValues, p: UmgPreviewStyle) {
+    sv_num(mut v, "FOV", p.fov)
+    for i in 0u64..p.render_targets.len() {
+        let o = p.render_targets[i]
+        sv_object(mut v, "RenderTargets[$i]", o.package, o.name)
+    }
+    sv_object(mut v, "RenderTarget", p.render_target.package, p.render_target.name)
+    sv_num(mut v, "MeshScale.X", p.mesh_scale_x)
+    sv_num(mut v, "MeshScale.Y", p.mesh_scale_y)
+    sv_num(mut v, "MeshScale.Z", p.mesh_scale_z)
+    sv_num(mut v, "MeshRotation.Pitch", p.mesh_pitch)
+    sv_num(mut v, "MeshRotation.Yaw", p.mesh_yaw)
+    sv_num(mut v, "MeshRotation.Roll", p.mesh_roll)
+    sv_num(mut v, "CameraPivotOffset.X", p.pivot_x)
+    sv_num(mut v, "CameraPivotOffset.Y", p.pivot_y)
+    sv_num(mut v, "CameraPivotOffset.Z", p.pivot_z)
+    sv_pair(mut v, "PanExtents", p.pan_extent_x, p.pan_extent_y)
+    sv_num(mut v, "PanSpeed", p.pan_speed)
+    sv_num(mut v, "PanBrakeSpeed", p.pan_brake_speed)
+    sv_num(mut v, "CameraDistance", p.camera_distance)
+    sv_num(mut v, "MaximumZoomMultiplier", p.maximum_zoom_multiplier)
+    sv_num(mut v, "MinimumZoomMultiplier", p.minimum_zoom_multiplier)
+    sv_num(mut v, "DefaultZoomMultiplier", p.default_zoom_multiplier)
+    sv_yes(mut v, "bLimitPivotOffset", p.limit_pivot_offset)
+    sv_num(mut v, "BrakeSpeed", p.brake_speed)
+    sv_num(mut v, "ZoomInterpSpeed", p.zoom_interp_speed)
+    sv_num(mut v, "RotationSpeed", p.rotation_speed)
+    sv_num(mut v, "MinPitch", p.min_pitch)
+    sv_num(mut v, "MaxPitch", p.max_pitch)
+    sv_object(mut v, "AmbientCubemap", p.ambient_cubemap.package, p.ambient_cubemap.name)
+    sv_num(mut v, "AmbientBrightness", p.ambient_brightness)
+    sv_num(mut v, "RTQualityMultiplier", p.rt_quality_multiplier)
+    sv_yes(mut v, "bAutoRotateWidget", p.auto_rotate_widget)
+    sv_yes(mut v, "bPrimalSetupSpecialAdjacents", p.primal_setup_special_adjacents)
+}
+
+/// @derived UPrimalRichTextBlock (PrimalEarth/UI/ChatMessage.uasset, PrimalEarth/UI/ScoutToolTipWidgetTargetingInfo.uasset)
+priv fn sv_rich_styles(mut v: ScreenValues, n: UmgWidgetNode) {
+    sv_margin(mut v, "Margin", n.text_margin)
+    for i in 0u64..n.rich_text_styles.len() {
+        let row = n.rich_text_styles[i]
+        sv_text(mut v, "TextStyles[$i].StyleName", row.style_name)
+        sv_text_block_style(mut v, "TextStyles[$i].TextStyle", row.style)
+    }
+    for i in 0u64..n.rich_image_styles.len() {
+        let row = n.rich_image_styles[i]
+        sv_text(mut v, "ImageStyles[$i].StyleName", row.style_name)
+        sv_brush(mut v, "ImageStyles[$i].ImageStyle.Image", row.image)
+        sv_num(mut v, "ImageStyles[$i].ImageStyle.Baseline", row.baseline)
+    }
 }
 
 /// @derived FSlateFontInfo (PrimalEarth/UI/CookingUI.uasset)
@@ -84,6 +164,7 @@ priv fn sv_font(mut v: ScreenValues, name: str, f: UmgFontInfo) {
     sv_int(mut v, "$name.Size", f.size.to_i64())
     sv_num(mut v, "$name.FontDrawScalar", f.draw_scalar)
     sv_yes(mut v, "$name.EnableOutlineAndGlowInShader", f.outline_and_glow)
+    sv_text(mut v, "$name.Hinting", f.hinting)
 }
 
 /// @derived EHorizontalAlignment (ShooterGame.pdb)
@@ -391,7 +472,11 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
     } else if k == "TextBlock" || k == "PrimalRichTextBlock" {
         sv_text(mut v, "Text", n.text)
         sv_font(mut v, "Font", n.own_font)
-        sv_font(mut v, "WidgetStyle.Font", n.style_font)
+        if n.text_style is .Some(ts) {
+            sv_text_block_style(mut v, "WidgetStyle", ts)
+        } else {
+            sv_text_block_style(mut v, "WidgetStyle", UmgTextBlockStyle.plain())
+        }
         sv_slate_colour(mut v, "ColorAndOpacity", n.color_and_opacity, n.use_foreground_color)
         sv_text(mut v, "Justification", match n.justify { .Left => "Left", .Center => "Center", .Right => "Right" })
         sv_yes(mut v, "CenterVertically", n.center_vertically)
@@ -399,6 +484,13 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
         sv_num(mut v, "LineHeightPercentage", n.line_height_pct)
         sv_pair(mut v, "ShadowOffset", n.shadow_off_x, n.shadow_off_y)
         sv_colour(mut v, "ShadowColorAndOpacity", n.shadow_color)
+        if k == "TextBlock" {
+            if n.min_desired_w is .Some(w) { sv_num(mut v, "MinDesiredWidth", w) }
+            if n.wrap_text_at is .Some(w) { sv_num(mut v, "WrapTextAt", w) }
+            sv_yes(mut v, "bDisableInternalClipping", n.text_unclipped)
+        } else {
+            sv_rich_styles(mut v, n)
+        }
     } else if k == "ProgressBar" {
         sv_num(mut v, "Percent", n.percent)
         sv_brush(mut v, "WidgetStyle.BackgroundImage", n.brush)
@@ -439,11 +531,24 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
     } else if k == "EditableTextBox" || k == "MultiLineEditableTextBox" {
         sv_text(mut v, "Text", n.text)
         sv_text(mut v, "HintText", n.hint_text)
-        sv_brush(mut v, "WidgetStyle.BackgroundImageNormal", n.brush)
-        sv_brush(mut v, "WidgetStyle.BackgroundImageHovered", n.brush_hovered)
+        if n.edit_style is .Some(es) {
+            sv_editable_style(mut v, es)
+        } else {
+            sv_editable_style(mut v, UmgEditableStyle.plain(k == "MultiLineEditableTextBox"))
+        }
         sv_font(mut v, "Font", n.font)
         sv_colour(mut v, "ForegroundColor", n.color_and_opacity)
+        sv_colour(mut v, "ReadOnlyForegroundColor", n.read_only_color)
         sv_margin(mut v, "Padding", n.content_padding)
+        sv_yes(mut v, "IsPassword", n.live.is_password)
+        sv_yes(mut v, "ShouldHandleEscape", n.live.should_handle_escape)
+        if k == "MultiLineEditableTextBox" {
+            if n.text_style is .Some(ts) {
+                sv_text_block_style(mut v, "TextStyle", ts)
+            }
+        }
+    } else if k == "UI_PreviewWidget" {
+        if n.preview is .Some(p) { sv_preview(mut v, p) }
     } else {
         sv_colour(mut v, "ColorAndOpacity", n.child_tint)
     }

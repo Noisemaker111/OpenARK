@@ -425,7 +425,7 @@ priv fn cmd_slice(cfg: SliceConfig) -> u8 needs { std.sys.Env, std.sys.Fs, std.s
     } else if cfg.show_inventory {
         let umg_inv = UmgInventoryUi.load(sc.dirs)
         let umg_hud = UmgHudUi.load(sc.dirs, mut umg_inv.bank)
-        umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(sc.dirs.content_root, slot, 0.35f32, cfg.max_tex)
+        umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(sc.dirs.content_root, slot, 0.35f32, cfg.max_tex, umg_inv.preview_style.clone())
         umg_hud.hud_state.show_status_bars = false
         umg_hud.hud_state.show_hotbar = true
         let inv_st = build_inventory_ui_state(
@@ -1463,7 +1463,7 @@ priv fn cmd_slice_batch(args: [str]) -> u8 needs { std.sys.Env, std.sys.Fs, std.
         if job.show_inv {
             let umg_inv = UmgInventoryUi.load(dirs)
             let umg_hud = UmgHudUi.load(dirs, mut umg_inv.bank)
-            umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, slice.next_slot + 2u32, 0.35f32, job.max_tex)
+            umg_inv.preview_mesh = load_and_upload_survivor_preview_mesh(dirs.content_root, slice.next_slot + 2u32, 0.35f32, job.max_tex, umg_inv.preview_style.clone())
             umg_hud.hud_state.show_status_bars = false
             umg_hud.hud_state.show_hotbar = true
             let inv_st = build_inventory_ui_state(
