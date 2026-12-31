@@ -115,6 +115,30 @@ pub struct UmgPointer {
 
 pub fn UmgPointer.new() -> UmgPointer { UmgPointer { over: [], held: .None, typed_in: .None, bar_drag: .None, at_x: 0.0f32, at_y: 0.0f32 } }
 
+/// Drops mouse capture without letting go over a widget: no click, no scroll-bar release drag.
+/// @derived FSlateApplication::MouseCaptorHelper::InformCurrentCaptorOfCaptureLoss (ShooterGame.pdb)
+pub fn UmgPointer.capture_lost(mut m: UmgPointer, mut doc: UmgDocument) {
+    if m.bar_drag is .Some(d) {
+        if d.node < doc.nodes.len() { doc.nodes[d.node].live.bar_dragged = false }
+        m.bar_drag = .None
+    }
+    if m.held is .Some(id) {
+        if id < doc.nodes.len() { doc.nodes[id].is_pressed = false }
+        m.held = .None
+    }
+}
+
+/// Releases keyboard focus from the box being typed in, committing it once.
+/// @derived SEditableText::OnKeyboardFocusLost (ShooterGame.pdb)
+pub fn UmgPointer.focus_lost(mut m: UmgPointer, mut doc: UmgDocument) -> Vec<(UmgHeard, u64)> {
+    let heard: Vec<(UmgHeard, u64)> = []
+    let .Some(id) = m.typed_in else { return heard }
+    m.typed_in = .None
+    if id < doc.nodes.len() { doc.nodes[id].live.typed_in = false }
+    heard.push((.Committed, id))
+    heard
+}
+
 /// Whether a point of the glass is on the part of an element its cut leaves, wherever that is turned and moved to.
 /// @derived FHittestGrid::GetBubblePath, FSlateRotatedRect::IsUnderLocation (ShooterGame.pdb)
 pub fn SlateGeo.holds(g: SlateGeo, cut: SlateClip, x: f32, y: f32) -> bool {
@@ -261,10 +285,10 @@ pub fn UmgPointer.move_to(mut m: UmgPointer, mut doc: UmgDocument, painted: Slat
 pub fn UmgPointer.press(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32) -> Vec<(UmgHeard, u64)> {
     let taken = m.takes(doc)
     let heard: Vec<(UmgHeard, u64)> = []
+    m.capture_lost(mut doc)
     if m.typed_in is .Some(old) && taken != .Some(old) {
-        heard.push((.Committed, old))
-        doc.nodes[old].live.typed_in = false
-        m.typed_in = .None
+        let left = m.focus_lost(mut doc)
+        for k in 0u64..left.len() { heard.push((left[k].0.clone(), left[k].1)) }
     }
     if m.press_bar(mut doc, painted, x) { return heard }
     let more = m.press_on(mut doc, painted, x)
@@ -322,7 +346,10 @@ priv fn UmgPointer.slider_to(mut m: UmgPointer, mut doc: UmgDocument, painted: S
 
 /// The second click of two is a press as well, but whoever is typed in stays so.
 /// @derived FSlateApplication::OnMouseDoubleClick (ShooterGame.pdb)
-pub fn UmgPointer.press_again(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32) -> Vec<(UmgHeard, u64)> { m.press_on(mut doc, painted, x) }
+pub fn UmgPointer.press_again(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32) -> Vec<(UmgHeard, u64)> {
+    m.capture_lost(mut doc)
+    m.press_on(mut doc, painted, x)
+}
 
 /// @derived SButton::OnMouseButtonDown, SSlider::OnMouseButtonDown, SEditableText::OnMouseButtonDown (ShooterGame.pdb)
 priv fn UmgPointer.press_on(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32) -> Vec<(UmgHeard, u64)> {
@@ -356,17 +383,17 @@ pub fn UmgPointer.let_go(mut m: UmgPointer, mut doc: UmgDocument) -> Vec<(UmgHea
         return heard
     }
     let .Some(id) = m.held else { return heard }
+    let was_pressed = doc.nodes[id].is_pressed
     m.held = .None
     doc.nodes[id].is_pressed = false
-    if !m.over.contains(id) { return heard }
     let cls = doc.nodes[id].class_name.clone()
     if cls == "Slider" { return heard }
     if cls == "CheckBox" {
-        doc.set_checked(id, if doc.nodes[id].live.check.state == 1u32 { 0u32 } else { 1u32 })
+        if was_pressed { doc.set_checked(id, if doc.nodes[id].live.check.state == 1u32 { 0u32 } else { 1u32 }) }
         return heard
     }
     // One that stays down is put down by whoever hears the click.
-    if !doc.nodes[id].live.clicks_when_pressed { heard.push((.Clicked, id)) }
+    if was_pressed && !doc.nodes[id].live.clicks_when_pressed { heard.push((.Clicked, id)) }
     heard
 }
 
@@ -458,6 +485,7 @@ pub fn UmgPointer.letter(mut m: UmgPointer, mut doc: UmgDocument, code: u32) -> 
     if doc.nodes[id].live.is_read_only { return heard }
     let text = doc.nodes[id].text.clone()
     let at = std.num.min(doc.nodes[id].live.typed_at, text.len())
+    doc.nodes[id].live.typed_at = at
     if code == LETTER_BACK {
         if at == 0u64 { return heard }
         doc.write_in(id, letter_before(text, at), at, "")
@@ -475,13 +503,12 @@ pub fn UmgPointer.key(mut m: UmgPointer, mut doc: UmgDocument, key: u32) -> Vec<
     let .Some(id) = m.typed_in else { return heard }
     if key == KEY_ESCAPE {
         if !doc.nodes[id].live.should_handle_escape { return heard }
-        heard.push((.Committed, id))
-        doc.nodes[id].live.typed_in = false
-        m.typed_in = .None
-        return heard
+        return m.focus_lost(mut doc)
     }
     let text = doc.nodes[id].text.clone()
     let at = std.num.min(doc.nodes[id].live.typed_at, text.len())
+    doc.nodes[id].live.typed_at = at
+    let read_only = doc.nodes[id].live.is_read_only
     let multiline = doc.nodes[id].class_name == "MultiLineEditableTextBox" || doc.nodes[id].class_name == "MultiLineEditableText"
     let start = line_from(text, at)
     let end = line_until(text, at)
@@ -500,11 +527,11 @@ pub fn UmgPointer.key(mut m: UmgPointer, mut doc: UmgDocument, key: u32) -> Vec<
         let column = umg_char_count(text[start..at])
         doc.nodes[id].live.typed_at = line_column(text, next, line_until(text, next), column)
     }
-    if key == KEY_DELETE && at < text.len() {
+    if !read_only && key == KEY_DELETE && at < text.len() {
         doc.write_in(id, at, letter_after(text, at), "")
         heard.push((.Changed, id))
     }
-    if key == KEY_ENTER {
+    if !read_only && key == KEY_ENTER {
         if multiline {
             doc.write_in(id, at, at, "\n")
             heard.push((.Changed, id))

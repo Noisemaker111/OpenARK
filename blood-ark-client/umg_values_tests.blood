@@ -778,3 +778,142 @@ test "a pressed button lets go of its pressed look when the mouse leaves" {
     let _ = pointer_up.let_go(mut doc_up)
     assert !doc_up.nodes[0].is_pressed
 }
+
+/// A screen with two boxes side by side that both take the keyboard.
+priv fn uv_two_boxes() -> UmgDocument {
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Root", "CanvasPanel", .None)
+    uv_add(mut doc, "First", "EditableTextBox", .Some(0u64))
+    uv_add(mut doc, "Second", "EditableText", .Some(0u64))
+    for i in 1u64..3u64 {
+        doc.nodes[i].slot.anchor_min_x = 0.0f32
+        doc.nodes[i].slot.anchor_max_x = 0.0f32
+        doc.nodes[i].slot.anchor_min_y = 0.0f32
+        doc.nodes[i].slot.anchor_max_y = 0.0f32
+        doc.nodes[i].slot.align_x = 0.0f32
+        doc.nodes[i].slot.align_y = 0.0f32
+        doc.nodes[i].slot.auto_size = false
+        doc.nodes[i].slot.off_left = if i == 1u64 { 10.0f32 } else { 110.0f32 }
+        doc.nodes[i].slot.off_top = 10.0f32
+        doc.nodes[i].slot.off_right = 80.0f32
+        doc.nodes[i].slot.off_bottom = 24.0f32
+    }
+    doc
+}
+
+test "focus loss commits once, hands the keyboard to another box, and can happen by itself" {
+    let doc = uv_two_boxes()
+    let rect = UmgRect.new(0.0f32, 0.0f32, 200.0f32, 60.0f32)
+    let bank = UmgAssetBank.new()
+    let p = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    let pointer = UmgPointer.new()
+    pointer.move_to(mut doc, p, 20.0f32, 20.0f32)
+    let _ = pointer.press(mut doc, p, 20.0f32)
+    assert pointer.typed_in == .Some(1u64) && doc.nodes[1].live.typed_in
+    let _ = pointer.letter(mut doc, 65u32)
+    assert doc.nodes[1].text == "A"
+
+    // Pressing the other box leaves the first exactly once and types in the other.
+    pointer.move_to(mut doc, p, 130.0f32, 20.0f32)
+    let heard = pointer.press(mut doc, p, 130.0f32)
+    assert heard.len() == 1u64 && heard[0].0 == .Committed && heard[0].1 == 1u64
+    assert pointer.typed_in == .Some(2u64) && !doc.nodes[1].live.typed_in && doc.nodes[2].live.typed_in
+    let _ = pointer.letter(mut doc, 66u32)
+    assert doc.nodes[1].text == "A" && doc.nodes[2].text == "B"
+
+    // A focus loss with no click still commits and clears the box.
+    let lost = pointer.focus_lost(mut doc)
+    assert lost.len() == 1u64 && lost[0].0 == .Committed && lost[0].1 == 2u64
+    assert pointer.typed_in.is_none() && !doc.nodes[2].live.typed_in
+    assert pointer.letter(mut doc, 67u32).len() == 0u64 && doc.nodes[2].text == "B"
+}
+
+test "a captured button or check box can finish outside, and canceling capture does not" {
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Go", "Button", .None)
+    doc.nodes[0].live.click_method = 2u32
+    let rect = UmgRect.new(0.0f32, 0.0f32, 100.0f32, 40.0f32)
+    let bank = UmgAssetBank.new()
+    let p = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    let pointer = UmgPointer.new()
+    pointer.move_to(mut doc, p, 20.0f32, 20.0f32)
+    let _ = pointer.press(mut doc, p, 20.0f32)
+    assert pointer.held == .Some(0u64) && doc.nodes[0].is_pressed
+    pointer.move_to(mut doc, p, 200.0f32, 20.0f32)
+    assert doc.nodes[0].is_pressed && !doc.nodes[0].is_hovered
+    let clicked = pointer.let_go(mut doc)
+    assert clicked.len() == 1u64 && clicked[0].0 == .Clicked && clicked[0].1 == 0u64
+    assert pointer.held.is_none() && !doc.nodes[0].is_pressed
+
+    // A default button cancels when it leaves.
+    let doc2 = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc2, "Cancel", "Button", .None)
+    let p2 = slate_paint(doc2, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
+    let m2 = UmgPointer.new()
+    m2.move_to(mut doc2, p2, 20.0f32, 20.0f32)
+    let _ = m2.press(mut doc2, p2, 20.0f32)
+    m2.move_to(mut doc2, p2, 200.0f32, 20.0f32)
+    assert !doc2.nodes[0].is_pressed
+    assert m2.let_go(mut doc2).len() == 0u64
+
+    // A check box keeps its press when the mouse leaves, and toggles on release there.
+    let doc_check = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc_check, "Toggle", "CheckBox", .None)
+    let p3 = slate_paint(doc_check, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
+    let m3 = UmgPointer.new()
+    m3.move_to(mut doc_check, p3, 20.0f32, 20.0f32)
+    let _ = m3.press(mut doc_check, p3, 20.0f32)
+    m3.move_to(mut doc_check, p3, 200.0f32, 20.0f32)
+    assert doc_check.nodes[0].is_pressed
+    let _ = m3.let_go(mut doc_check)
+    assert doc_check.nodes[0].live.check.state == 1u32
+
+    // Canceling a drag clears the capture and its look, and release then does nothing.
+    let doc3 = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc3, "Slide", "Slider", .None)
+    doc3.nodes[0].fill_brush = UmgBrush.plain()
+    doc3.nodes[0].fill_brush.image_w = 10.0f32
+    doc3.nodes[0].fill_brush.image_h = 10.0f32
+    let p4 = slate_paint(doc3, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
+    let m4 = UmgPointer.new()
+    m4.move_to(mut doc3, p4, 50.0f32, 10.0f32)
+    let _ = m4.press(mut doc3, p4, 50.0f32)
+    assert m4.held == .Some(0u64) && std.f32.abs(doc3.nodes[0].percent - 0.5f32) < 0.0001f32
+    m4.capture_lost(mut doc3)
+    assert m4.held.is_none()
+    let held_percent = doc3.nodes[0].percent
+    m4.move_to(mut doc3, p4, 95.0f32, 10.0f32)
+    assert doc3.nodes[0].percent == held_percent
+    assert m4.let_go(mut doc3).len() == 0u64
+}
+
+test "keyboard editing respects UTF-8, line joins, read-only boxes and a stale caret" {
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Text", "MultiLineEditableText", .None)
+    doc.nodes[0].text = "aé".clone()
+    let pointer = UmgPointer.new()
+    pointer.typed_in = .Some(0u64)
+    doc.nodes[0].live.typed_at = doc.nodes[0].text.len()
+    // Backspace takes a whole two-byte letter, Delete takes the newline after a letter.
+    let _ = pointer.letter(mut doc, 8u32)
+    assert doc.nodes[0].text == "a"
+    let _ = pointer.key(mut doc, 40u32)
+    doc.nodes[0].text = "ab\ncd".clone()
+    doc.nodes[0].live.typed_at = 5u64
+    let _ = pointer.key(mut doc, 38u32)
+    assert doc.nodes[0].live.typed_at == 2u64
+    let changed = pointer.key(mut doc, 46u32)
+    assert changed.len() == 1u64 && changed[0].0 == .Changed && doc.nodes[0].text == "abcd"
+    // Typing clamps a stale caret to the end instead of dropping the letter.
+    doc.nodes[0].live.typed_at = 99u64
+    let _ = pointer.letter(mut doc, 0x4E2Du32)
+    assert doc.nodes[0].text == "abcd中" && doc.nodes[0].live.typed_at == doc.nodes[0].text.len()
+    // A read-only box keeps its contents and focus on editing keys.
+    doc.nodes[0].live.is_read_only = true
+    doc.nodes[0].live.typed_at = 1u64
+    let before = doc.nodes[0].text.clone()
+    assert pointer.key(mut doc, 46u32).len() == 0u64
+    assert pointer.key(mut doc, 13u32).len() == 0u64
+    assert pointer.letter(mut doc, 65u32).len() == 0u64
+    assert doc.nodes[0].text == before && pointer.typed_in == .Some(0u64)
+}
