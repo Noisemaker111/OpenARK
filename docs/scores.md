@@ -4,6 +4,7 @@ One sentence a line, so that two changes rarely meet.
 
 The primary measure of progress is each **by its own code** list (`ark-server-list` proven by `stock-answers`, and `ark-client-list` proven by `client-answers`).
 The replayed recordings (`truth/score.ts` and `truth-pack/score.ts`) are only a regression alarm that a merge broke something, never the goal or the work queue.
+Both accept `--help`/`-h` to print their options without reading recordings, building anything or creating caches; an unknown option or missing value exits 2 before any work starts.
 
 ## The server against the real one
 

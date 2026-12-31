@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { scenesOf } from "./score.ts";
@@ -57,5 +57,62 @@ console.log(JSON.stringify({ kept, built, before }));
     expect(calls).toContain("compute");
   } finally {
     rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+/** A checkout with no pack, recordings or server source, and tools that only record that they were run. */
+function cliSandbox() {
+  const tmp = mkdtempSync(join(tmpdir(), "server-score-cli-"));
+  const repo = join(tmp, "repo");
+  const dir = join(repo, "truth");
+  const bin = join(tmp, "bin");
+  const home = join(tmp, "home");
+  const log = join(tmp, "tools.log");
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(bin, { recursive: true });
+  mkdirSync(home, { recursive: true });
+  writeFileSync(join(dir, "score.ts"), readFileSync(join(import.meta.dir, "score.ts")));
+  for (const tool of ["git", "blood", "rustc", "compute", "cargo"]) {
+    writeFileSync(join(bin, tool), `#!/bin/sh\necho "${tool} $*" >> "${log}"\nexit 97\n`, { mode: 0o755 });
+  }
+  const run = (...args: string[]) => Bun.spawnSync([process.execPath, join(dir, "score.ts"), ...args], {
+    cwd: repo,
+    env: { ...process.env, HOME: home, PATH: bin },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  return { tmp, home, log, run };
+}
+
+test("server score CLI handles help and rejects bad arguments before any data, cache or tool access", () => {
+  const sandbox = cliSandbox();
+  try {
+    for (const args of [["--help"], ["-h"], ["--bogus", "--help"]]) {
+      const help = sandbox.run(...args);
+      expect(help.exitCode, help.stderr.toString()).toBe(0);
+      expect(help.stdout.toString()).toContain("usage: bun truth/score.ts [options]");
+      expect(help.stdout.toString()).toContain("--family <name>");
+      expect(help.stderr.toString()).toBe("");
+    }
+    for (const [args, message] of [
+      [["--bogus"], "unknown option: --bogus"],
+      [["stray"], "unexpected argument: stray"],
+      [["--base"], "--base needs a value"],
+      [["--why", "--json"], "--why needs a value"],
+      [["--family"], "--family needs a value"],
+      [["--server"], "--server needs a value"],
+      [["--server", "exe"], "--server needs --family"],
+      [["--family", "walk", "--json"], "--family cannot be combined with --json, --base or --why"],
+    ] as const) {
+      const bad = sandbox.run(...args);
+      expect(bad.exitCode, bad.stderr.toString()).toBe(2);
+      expect(bad.stderr.toString()).toContain(`truth: ${message}`);
+      expect(bad.stdout.toString()).toBe("");
+    }
+    expect(existsSync(sandbox.log)).toBe(false);
+    expect(existsSync(join(sandbox.home, ".local"))).toBe(false);
+    expect(readdirSync(sandbox.home).filter((name) => name !== ".bun")).toEqual([]);
+  } finally {
+    rmSync(sandbox.tmp, { recursive: true, force: true });
   }
 });

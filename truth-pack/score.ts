@@ -7,6 +7,7 @@
 //   bun truth-pack/score.ts --why <word>       both values of every feature with that word in its name
 //   bun truth-pack/score.ts --json             one line for a program
 //   bun truth-pack/score.ts --base <commit>    refuses (exit 1) a feature that matched on <commit> and no longer does
+//   bun truth-pack/score.ts --help | -h         print this usage
 import { spawnSync } from "node:child_process";
 import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -276,8 +277,44 @@ export function ask(tree: string, ark: string, places: string, screens: string, 
   return JSON.parse(readFileSync(kept, "utf8")) as Said;
 }
 
+const USAGE = `usage: bun truth-pack/score.ts [options]
+  --json             one line for a program
+  --why <word>       both values of every feature with that word in its name
+  --base <commit>    refuses (exit 1) a feature that matched on <commit> and no longer does
+  -h, --help         show this help`;
+
+type Options = { json: boolean; why?: string; base?: string };
+
+/** Reads the whole command line before any file, cache or tool is touched. */
+function parseArgs(args: string[]): Options | "help" {
+  if (args.includes("--help") || args.includes("-h")) return "help";
+  const options: Options = { json: false };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--json") {
+      options.json = true;
+      continue;
+    }
+    if (arg === "--why" || arg === "--base") {
+      const value = args[++i];
+      if (value === undefined || value === "" || value.startsWith("-")) throw new Error(`${arg} needs a value`);
+      if (arg === "--why") options.why = value;
+      else options.base = value;
+      continue;
+    }
+    if (arg.startsWith("-")) throw new Error(`unknown option: ${arg}`);
+    throw new Error(`unexpected argument: ${arg}`);
+  }
+  return options;
+}
+
 async function main(args: string[]): Promise<number> {
-  const flag = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
+  const parsed = parseArgs(args);
+  if (parsed === "help") {
+    console.log(USAGE);
+    return 0;
+  }
+  const { json, why, base } = parsed;
   const { scenes } = JSON.parse(readFileSync(join(import.meta.dir, "recordings", "stock_ark_client.json"), "utf8")) as { scenes: Scene[] };
   const placed = JSON.parse(readFileSync(join(import.meta.dir, "recordings", "placed.json"), "utf8")) as Record<string, Places>;
   mkdirSync(STORE, { recursive: true });
@@ -285,7 +322,6 @@ async function main(args: string[]): Promise<number> {
   const ark = await gameFiles(files);
   const currentTree = treeHere();
   const currentSource = clientSourceKey(currentTree);
-  const base = flag("--base");
   const baseTree = base === undefined ? undefined : git("rev-parse", `${base}^{tree}`);
   // A change is judged by the answers it found, so that dropping one hides no loss.
   const answers = answersIn(base === undefined ? currentTree : baseTree!, base === undefined);
@@ -331,11 +367,10 @@ async function main(args: string[]): Promise<number> {
   };
   const now = judge(currentTree, currentSource);
   const matched = now.filter((f) => f.pass).length;
-  if (args.includes("--json")) {
+  if (json) {
     console.log(JSON.stringify({ product: "OpenARK client", matched, total: now.length, features: now, not_judged: NOT_JUDGED }));
     return 0;
   }
-  const why = flag("--why");
   if (why !== undefined) for (const f of now.filter((x) => x.id.includes(why))) console.log(`${f.pass ? "match " : "DIFFER"} ${f.id}: ours ${f.ours}, stock ${f.stock}`);
   const was = base === undefined ? [] : judge(baseTree!).filter((f) => f.pass);
   const lost = now.filter((f) => !f.pass && was.some((w) => w.id === f.id));

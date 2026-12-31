@@ -9,6 +9,7 @@
 //   bun truth/score.ts --json            the full score as one JSON line, every feature with its family, for HQ
 //   bun truth/score.ts --base <commit>    also refuses (exit 1) any feature that commit matches and this checkout does not;
 //                                         `door` runs this on every server change
+//   bun truth/score.ts --help | -h         print this usage
 //
 // Sessions of the real game on the real server are replayed into the Blood server. Our own rig plays them by script, as one
 // survivor on two saved worlds; no person is recorded. The recorder takes every name and address out of them and keeps
@@ -321,14 +322,56 @@ async function change(pack: Pack): Promise<number> {
   return 0;
 }
 
+const USAGE = `usage: bun truth/score.ts [options]
+  --json                         the full score as one JSON line
+  --why <text>                   the full score, and what each matching feature still gets wrong
+  --base <commit>                also refuse any feature that commit matches and this checkout does not
+  --family <name>                a quick look at one family
+  --server <exe>                 with --family, use this server build instead of building this checkout
+  -h, --help                     show this help`;
+
+type Options = { json: boolean; why?: string; base?: string; family?: string; server?: string };
+
+/** Reads the whole command line before any file, cache or tool is touched. */
+function parseArgs(args: string[]): Options | "help" {
+  if (args.includes("--help") || args.includes("-h")) return "help";
+  const options: Options = { json: false };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    if (arg === "--json") {
+      options.json = true;
+      continue;
+    }
+    if (arg === "--why" || arg === "--base" || arg === "--family" || arg === "--server") {
+      const value = args[++i];
+      if (value === undefined || value === "" || value.startsWith("-")) throw new Error(`${arg} needs a value`);
+      if (arg === "--why") options.why = value;
+      else if (arg === "--base") options.base = value;
+      else if (arg === "--family") options.family = value;
+      else options.server = value;
+      continue;
+    }
+    if (arg.startsWith("-")) throw new Error(`unknown option: ${arg}`);
+    throw new Error(`unexpected argument: ${arg}`);
+  }
+  if (options.server !== undefined && options.family === undefined) throw new Error("--server needs --family");
+  if (options.family !== undefined && (options.json || options.base !== undefined || options.why !== undefined)) {
+    throw new Error("--family cannot be combined with --json, --base or --why");
+  }
+  return options;
+}
+
 async function main(args: string[]): Promise<number> {
-  const flag = (n: string) => (args.includes(n) ? args[args.indexOf(n) + 1] : undefined);
+  const parsed = parseArgs(args);
+  if (parsed === "help") {
+    console.log(USAGE);
+    return 0;
+  }
+  const { json, why, base, family, server } = parsed;
   const pack = JSON.parse(readFileSync(join(import.meta.dir, "pack.json"), "utf8")) as Pack;
   for (const d of ["servers", "scores"]) mkdirSync(join(STORE, d), { recursive: true });
-  const family = flag("--family");
-  if (family !== undefined) return look(family, flag("--server"), pack);
-  const base = flag("--base");
-  if (!["--base", "--json", "--why"].some((n) => args.includes(n))) return change(pack);
+  if (family !== undefined) return look(family, server, pack);
+  if (!json && base === undefined && why === undefined) return change(pack);
   // The commit that brings the pack in has nothing before it to compare with.
   const compared = base !== undefined && Bun.spawnSync(["git", "cat-file", "-e", `${base}:truth/score.ts`], { cwd: ROOT, windowsHide: true, stderr: "ignore" }).exitCode === 0;
   const currentTree = treeOf();
@@ -347,9 +390,8 @@ async function main(args: string[]): Promise<number> {
     checkPack(pack);
     const now = await scoreTree(currentTree, pack, currentKey);
     const seconds = Math.round((performance.now() - t0) / 100) / 10;
-    const why = flag("--why");
     if (why !== undefined) for (const [name, bad] of Object.entries(now.features)) if (name.includes(why)) console.log(bad === null ? `match  ${name}` : `DIFFER ${name}: ${bad}`);
-    if (args.includes("--json")) {
+    if (json) {
       // A feature's first word is its family: joining, shows, state, answers, every, walks, makes.
       const features = Object.entries(now.features).map(([id, bad]) => ({ id, family: id.split(" ")[0], pass: bad === null }));
       console.log(JSON.stringify({ product: "OpenARK server", matched: now.matched, total: now.total, features }));
