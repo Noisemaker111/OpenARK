@@ -141,6 +141,15 @@ pub enum SlateKind {
     Canvas
 }
 
+/// One line of an edit box as a click sees it: where it is, and the place in the text and width at each letter boundary.
+struct UmgEditLine {
+    left: f32
+    top: f32
+    bottom: f32
+    stops: Vec<u64>
+    wides: Vec<f32>
+}
+
 /// A screen being drawn.
 pub struct SlatePaint {
     pub drawn: Vec<SlateDrawn>
@@ -156,6 +165,8 @@ pub struct SlatePaint {
     want: Vec<(f32, f32)>
     /// How wide each text was drawn last: a text that wraps goes by that.
     wide: Vec<f32>
+    /// Where the letters of each edit box stand, for putting the caret where the mouse clicks.
+    edit_lines: Vec<Vec<UmgEditLine>>
 }
 
 /// Draws a screen. A text that wraps knows its width only once it was drawn, so a screen with one is drawn twice, as ARK's second
@@ -163,7 +174,9 @@ pub struct SlatePaint {
 /// @derived SWidget::SlatePrepass, SWidget::Paint (ShooterGame.pdb)
 pub fn slate_paint(doc: UmgDocument, root: u64, rect: UmgRect, clip: UmgRect, scale: f32, tint: UmgColor, layer: i32, bank: UmgAssetBank) -> SlatePaint {
     let count = doc.nodes.len()
-    let p = SlatePaint { drawn: [], places: [], clips: [], layers: [], order: [], want: Vec.filled(count, (0.0f32, 0.0f32)), wide: Vec.filled(count, 0.0f32) }
+    let edit_lines = Vec.with_capacity<Vec<UmgEditLine>>(count)
+    for _ in 0u64..count { edit_lines.push(Vec.new<UmgEditLine>()) }
+    let p = SlatePaint { drawn: [], places: [], clips: [], layers: [], order: [], want: Vec.filled(count, (0.0f32, 0.0f32)), wide: Vec.filled(count, 0.0f32), edit_lines }
     let wraps = false
     for i in 0u64..count { if doc.nodes[i].auto_wrap { wraps = true; break } }
     let everything = SlateClip { left: clip.x, top: clip.y, right: clip.x + clip.w, bottom: clip.y + clip.h }
@@ -172,6 +185,8 @@ pub fn slate_paint(doc: UmgDocument, root: u64, rect: UmgRect, clip: UmgRect, sc
         p.places = Vec.filled(count, .None)
         p.clips = Vec.filled(count, everything)
         p.layers = Vec.filled(count, 0i32)
+        p.edit_lines = Vec.with_capacity<Vec<UmgEditLine>>(count)
+        for _ in 0u64..count { p.edit_lines.push(Vec.new<UmgEditLine>()) }
         p.measure(doc, root, bank)
         let geo = SlateGeo.root(rect, scale)
         let _ = p.element(doc, root, geo, everything, everything, layer, SlateStyle { tint, foreground: UmgColor.white() }, true, bank)
@@ -305,6 +320,11 @@ fn slate_text(n: UmgWidgetNode, bank: UmgAssetBank, scale: f32, wide: f32) -> Op
         let flow = slate_file_text(n, bank, scale)
         // One that is broken into lines is measured with the letters it is shown in.
         if !n.auto_wrap || wrap_wide <= 0.0f32 || flow.wide <= wrap_wide * scale { return .Some(move flow) }
+        let codes = slate_codes(n.text)
+        let room = std.f32.max(wrap_wide * scale, 0.01f32)
+        let breaks = if bank.line_rules is .Some(r) { r.breaks(codes.view_of()) } else { [] }
+        let high = (bank.file_font_height(n.font, scale) + std.f32.trunc(std.f32.abs(n.shadow_off_y * scale))) * n.line_height_pct
+        return .Some(umg_flow_file_text(bank, n.font, codes.view_of(), breaks.view_of(), scale, scale, room, high, n.shadow_off_x * scale))
     }
     let fi = bank.font_index.lookup(umg_ascii_lower(n.font.font_path)) ?? return .None
     let font = bank.fonts[fi]
@@ -317,20 +337,9 @@ fn slate_text(n: UmgWidgetNode, bank: UmgAssetBank, scale: f32, wide: f32) -> Op
 /// The lines of a text whose letters are a font file's.
 /// @derived FTextBlockLayout::ComputeDesiredSize, FSlateFontMeasure::Measure (ShooterGame.pdb)
 fn slate_file_text(n: UmgWidgetNode, bank: UmgAssetBank, scale: f32) -> UmgTextFlow {
-    let lines = n.text.replace("\r\n", "\n").split("\n")
-    let shadow = std.f32.abs(n.shadow_off_x * scale)
+    let codes = slate_codes(n.text)
     let high = (bank.file_font_height(n.font, scale) + std.f32.trunc(std.f32.abs(n.shadow_off_y * scale))) * n.line_height_pct
-    let flow = UmgTextFlow { wide: 0.0f32, high: high * lines.len().to_f32(), lines: [], wides: [] }
-    let from = 0u64
-    for i in 0u64..lines.len() {
-        let long = codes_in(lines[i])
-        let wide = bank.file_text_width(n.font, lines[i], scale) + shadow
-        flow.lines.push((from, from + long))
-        flow.wides.push(wide)
-        flow.wide = std.f32.max(flow.wide, wide)
-        from += long + 1u64
-    }
-    flow
+    umg_flow_file_text(bank, n.font, codes.view_of(), [], scale, scale, 0.0f32, high, n.shadow_off_x * scale)
 }
 
 /// A shadow that falls up lifts the line's foot as well, and so counts twice.
@@ -699,21 +708,77 @@ fn UmgWidgetNode.edit_background(n: UmgWidgetNode) -> UmgBrush {
     n.brush.clone()
 }
 
+/// The lines of an edit box as a click sees them: each line's place and each letter boundary's byte and width.
+fn umg_edit_rows(n: UmgWidgetNode, bank: UmgAssetBank, scale: f32, left: f32, top: f32, multiline: bool, inner_h: f32) -> Vec<UmgEditLine> {
+    let rows = Vec.new<UmgEditLine>()
+    let lines: Vec<str> = if multiline { n.text.split("\n") } else { [n.text.clone()] }
+    let line_h = if multiline {
+        let pixels = bank.file_font_height(n.font, scale)
+        if scale > 0.0f32 { pixels / scale } else { 0.0f32 }
+    } else { inner_h }
+    let start = 0u64
+    for k in 0u64..lines.len() {
+        let raw = lines[k]
+        let stops = Vec.new<u64>()
+        let wides = Vec.new<f32>()
+        stops.push(start)
+        wides.push(0.0f32)
+        let prefix = ""
+        let pos = start
+        for code in raw.chars() {
+            let c: u32 = code
+            prefix.push_char(if n.live.is_password { std.text.Char(42u32) } else { std.text.Char(c) })
+            let one = ""
+            one.push_char(std.text.Char(c))
+            pos += one.len()
+            stops.push(pos)
+            let wide = bank.file_text_width(n.font, prefix, scale)
+            wides.push(wide / (if scale > 0.0f32 { scale } else { 1.0f32 }))
+        }
+        let y0 = if multiline { top + k.to_f32() * line_h } else { top }
+        let y1 = if multiline { y0 + line_h } else { top + inner_h }
+        rows.push(UmgEditLine { left, top: y0, bottom: y1, stops, wides })
+        start = pos + 1u64
+    }
+    rows
+}
+
+/// Where a click at a screen point falls among the letters of the edit box drawn last.
+pub fn SlatePaint.edit_caret(p: SlatePaint, id: u64, x: f32, y: f32) -> Option<u64> {
+    if id >= p.places.len() || id >= p.edit_lines.len() { return .None }
+    let .Some(g) = p.places[id] else { return .None }
+    let whole = g.m00 * g.m11 - g.m01 * g.m10
+    if whole == 0.0f32 { return .None }
+    let (dx, dy) = (x - g.tx, y - g.ty)
+    let (lx, ly) = ((dx * g.m11 - dy * g.m10) / whole, (dy * g.m00 - dx * g.m01) / whole)
+    let rows = p.edit_lines[id]
+    if rows.is_empty() { return .None }
+    let k = 0u64
+    while k + 1u64 < rows.len() && ly >= rows[k + 1u64].top { k += 1u64 }
+    let row = rows[k]
+    let at = lx - row.left
+    let pick = 0u64
+    while pick + 1u64 < row.wides.len() && at >= (row.wides[pick] + row.wides[pick + 1u64]) * 0.5f32 { pick += 1u64 }
+    .Some(row.stops[pick])
+}
+
 /// A box to type in: its frame, and its text or the hint in its place, in the middle of its height.
 /// @derived SEditableTextBox::Construct, SBorder::OnPaint, SEditableText::OnPaint (ShooterGame.pdb)
 fn SlatePaint.edit(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, clip: SlateClip, layer: i32, style: SlateStyle, on: bool, bank: UmgAssetBank) -> i32 {
     let bare = n.class_name == "EditableText" || n.class_name == "MultiLineEditableText"
     let frame = n.edit_background()
     let text_color = if n.live.is_read_only { n.read_only_color } else { n.color_and_opacity }
-    let (at, cut, up) = if bare { (g, clip, layer) } else {
+    let (at, cut, up, left_x, top_y, inner_h) = if bare { (g, clip, layer, 0.0f32, 0.0f32, g.h) } else {
         p.add(id, layer, g, clip, frame, UmgColor.mul(slate_brush_color(frame, style), style.tint), on)
         let m = n.content_padding
         let r = umg_align_rect_in_slot_padded(UmgRect.new(0.0f32, 0.0f32, g.w, g.h), 0.0f32, 0.0f32, m, .Fill, .Fill)
         let inner = g.part(r.x, r.y, r.w - n.error_room(), r.h)
-        (inner, clip.both(g.clip(UmgMargin { right: m.right + n.error_room(), ..m })), layer + 1i32)
+        (inner, clip.both(g.clip(UmgMargin { right: m.right + n.error_room(), ..m })), layer + 1i32, r.x, r.y, r.h)
     }
     if !bare && cut.is_nothing() { return up }
-    if n.class_name == "MultiLineEditableTextBox" || n.class_name == "MultiLineEditableText" {
+    let multiline = n.class_name == "MultiLineEditableTextBox" || n.class_name == "MultiLineEditableText"
+    if id < p.edit_lines.len() { p.edit_lines[id] = umg_edit_rows(n, bank, at.scale, left_x, top_y, multiline, inner_h) }
+    if multiline {
         // Its lines hang from the top, and it shows no hint.
         // @derived SMultiLineEditableText::OnPaint, FSlateTextLayout::OnPaint (ShooterGame.pdb)
         let line = bank.file_font_height(n.font, at.scale)
@@ -1065,11 +1130,22 @@ fn SlatePaint.combo(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, c
 /// @derived SSlider::OnPaint (ShooterGame.pdb)
 fn SlatePaint.slider(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, clip: SlateClip, layer: i32, style: SlateStyle, on: bool) -> i32 {
     let (hw, hh) = (n.fill_brush.image_w, n.fill_brush.image_h)
-    let half = hw * 0.5f32
+    let indent = n.live.slider_indent_handle
+    let pct = std.f32.clamp(n.percent, 0.0f32, 1.0f32)
+    if n.live.slider_vertical {
+        let middle = g.w * 0.5f32
+        let half = if indent { hh * 0.5f32 } else { 0.0f32 }
+        let span = g.h - (if indent { hh } else { 0.0f32 })
+        let y = if indent { span * (1.0f32 - pct) } else { span * (1.0f32 - pct) - hh * 0.5f32 }
+        p.add(id, layer, g.part(middle - 1.0f32, half, 4.0f32, span), clip, n.brush, UmgColor.mul(style.tint, n.color_and_opacity), on)
+        p.add(id, layer + 1i32, g.part(middle - hw * 0.5f32, y, hw, hh), clip, n.fill_brush, style.tint, on)
+        return layer + 1i32
+    }
+    let half = if indent { hw * 0.5f32 } else { 0.0f32 }
+    let span = g.w - (if indent { hw } else { 0.0f32 })
     let middle = g.h * 0.5f32
-    // The handle stays inside at both ends.
-    let x = ((g.w - hw) * n.percent - half) + hw * 0.5f32
-    p.add(id, layer, g.part(half, middle - 1.0f32, (g.w - half) - half, 4.0f32), clip, n.brush, UmgColor.mul(style.tint, n.color_and_opacity), on)
+    let x = if indent { span * pct } else { span * pct - hw * 0.5f32 }
+    p.add(id, layer, g.part(half, middle - 1.0f32, span, 4.0f32), clip, n.brush, UmgColor.mul(style.tint, n.color_and_opacity), on)
     p.add(id, layer + 1i32, g.part(x, middle - hh * 0.5f32, hw, hh), clip, n.fill_brush, style.tint, on)
     layer + 1i32
 }

@@ -185,8 +185,11 @@ priv fn umg_compute_desired_size(
         let spad = umg_slot_padding(n, cn)
         return (cw + (pad.left + pad.right + spad.left + spad.right) * ui_scale, ch + (pad.top + pad.bottom + spad.top + spad.bottom) * ui_scale)
     }
-    // Nothing inside: a button is as large as its picture, a border as its own padding, anything else has no size.
-    if umg_inner_is_button(cls) { return (n.brush.image_w * ui_scale, n.brush.image_h * ui_scale) }
+    // Nothing inside: a button is as large as the picture of the state it is in, a border as its own padding, anything else has no size.
+    if umg_inner_is_button(cls) {
+        let picture = n.button_brush(!n.is_disabled)
+        return (picture.image_w * ui_scale, picture.image_h * ui_scale)
+    }
     if cls == "Border" || cls == "InventoryPanelContainerWidget" {
         return (2.0f32 * UMG_EMPTY_BORDER_EDGE * ui_scale, 2.0f32 * UMG_EMPTY_BORDER_EDGE * ui_scale)
     }
@@ -241,16 +244,15 @@ priv fn umg_text_size(n: UmgWidgetNode, bank: UmgAssetBank, ui_scale: f32) -> (f
         tw = flow.wide
         th = flow.high
     } else if !n.font.has_font_obj && bank.file_fonts.lookup(n.font.file) is .Some(_) {
-        let lines = sample.replace("\r\n", "\n").split("\n")
-        let shadow_x = std.f32.abs(n.shadow_off_x * ui_scale)
+        let codes = Vec.new<u32>()
+        for code in sample.replace("\r\n", "\n").chars() { let c: u32 = code; codes.push(c) }
+        let room = if n.auto_wrap && n.wrap_text_at is .Some(wr) && wr > 0.0f32 { std.f32.max(wr * ui_scale, 0.01f32) } else { 0.0f32 }
+        let breaks = if room > 0.0f32 && bank.line_rules is .Some(r) { r.breaks(codes.view_of()) } else { [] }
         let shadow_y = std.f32.abs(n.shadow_off_y * ui_scale)
         let line_h = (bank.file_font_height(n.font, ui_scale) + std.f32.trunc(shadow_y)) * n.line_height_pct
-        let wide = 0.0f32
-        for i in 0u64..lines.len() {
-            wide = std.f32.max(wide, bank.file_text_width(n.font, lines[i], ui_scale) + shadow_x)
-        }
-        tw = wide
-        th = line_h * lines.len().to_f32()
+        let flow = umg_flow_file_text(bank, n.font, codes.view_of(), breaks.view_of(), ui_scale, ui_scale, room, line_h, n.shadow_off_x * ui_scale)
+        tw = flow.wide
+        th = flow.high
     }
     // The legacy text path measured only the unwrapped line above; an explicit wrap uses the real flow.
     if n.min_desired_w is .Some(mw) {

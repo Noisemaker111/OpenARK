@@ -358,7 +358,11 @@ priv fn UmgPointer.press_on(mut m: UmgPointer, mut doc: UmgDocument, painted: Sl
     let cls = doc.nodes[id].class_name.clone()
     if umg_typed_in(cls) {
         if doc.nodes[id].live.is_read_only { return heard }
-        if m.typed_in != .Some(id) { doc.nodes[id].live.typed_at = doc.nodes[id].text.len() }
+        if painted.edit_caret(id, x, m.at_y) is .Some(caret) {
+            doc.nodes[id].live.typed_at = caret
+        } else if m.typed_in != .Some(id) {
+            doc.nodes[id].live.typed_at = doc.nodes[id].text.len()
+        }
         m.typed_in = .Some(id)
         doc.nodes[id].live.typed_in = true
         return heard

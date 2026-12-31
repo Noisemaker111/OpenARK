@@ -917,3 +917,156 @@ test "keyboard editing respects UTF-8, line joins, read-only boxes and a stale c
     assert pointer.letter(mut doc, 65u32).len() == 0u64
     assert doc.nodes[0].text == before && pointer.typed_in == .Some(0u64)
 }
+
+test "a file font wraps and measures by the same flow as a cooked font of the same metrics" {
+    let wide = Map.new<u32, f32>()
+    for code in 32u32..127u32 { wide.insert(code, 500.0f32) }
+    let file = UmgFontFile {
+        units: 1000.0f32, ascender: 800.0f32, descender: -200.0f32, gap: 0.0f32,
+        wide: move wide, unknown: 500.0f32, glyphs: Map.new<u32, u64>(), kern: Map.new<u64, i32>(), hint: 0u8,
+    }
+    let bank = UmgAssetBank.new()
+    bank.file_fonts.insert("Test.ttf", file)
+    let info = UmgFontInfo {
+        font_path: "", font_name: "", file: "Test.ttf", has_font_obj: false,
+        size: 10i32, has_size: true, draw_scalar: 1.0f32, has_draw_scalar: true,
+    }
+    let chars = Vec.new<UmgFontChar>()
+    for i in 0u64..128u64 {
+        chars.push(UmgFontChar { start_u: 0i32, start_v: 0i32, u_size: 7i32, v_size: 13i32, texture_index: 0u8, vertical_offset: 0i32 })
+    }
+    let font = UmgFont {
+        name: "Test", virtual_path: "/Test", font_face_name: "", em_scale: 13.0f32, ascent: 0.0f32, descent: 0.0f32, leading: 0.0f32,
+        kerning: 0i32, scaling_factor: 1.0f32, import_height: 13.0f32, x_padding: 0i32, y_padding: 0i32,
+        is_distance_field: false, is_remapped: false, characters: move chars, char_remap: Map.new(), pages: [],
+    }
+    let codes = Vec.new<u32>()
+    for code in "aa bb\nc".chars() { let c: u32 = code; codes.push(c) }
+    let breaks: [u64] = [2u64, 3u64, 5u64, 6u64, 7u64]
+    for box in [0.0f32, 14.0f32, 20.0f32, 28.0f32] {
+        let cooked = umg_flow_text(font, codes.view_of(), breaks, 1.0f32, 1.0f32, box, 13.0f32, 2.0f32)
+        let from_file = umg_flow_file_text(bank, info, codes.view_of(), breaks, 1.0f32, 1.0f32, box, 13.0f32, 2.0f32)
+        assert cooked.wide == from_file.wide && cooked.high == from_file.high
+        assert cooked.lines.len() == from_file.lines.len()
+        for i in 0u64..cooked.lines.len() {
+            assert cooked.lines[i] == from_file.lines[i] && cooked.wides[i] == from_file.wides[i]
+        }
+    }
+    // A text block drawing with that file asks for the same size the file gives its letters.
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Text", "TextBlock", .None)
+    doc.nodes[0].text = "abcd".clone()
+    doc.nodes[0].font = info
+    doc.nodes[0].shadow_off_x = 0.0f32; doc.nodes[0].shadow_off_y = 0.0f32
+    doc.nodes[0].line_height_pct = 1.0f32; doc.nodes[0].auto_wrap = false
+    let size = umg_compute_desired_size(doc, 0u64, bank, 1.0f32, 0u32)
+    assert size.0 == 28.0f32 && size.1 == 13.0f32
+}
+
+test "an empty button asks for the size of the picture of the state it is in" {
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Go", "Button", .None)
+    doc.nodes[0].brush.present = true
+    doc.nodes[0].brush.image_w = 10.0f32; doc.nodes[0].brush.image_h = 20.0f32
+    doc.nodes[0].brush_hovered.present = true
+    doc.nodes[0].brush_hovered.image_w = 12.0f32; doc.nodes[0].brush_hovered.image_h = 22.0f32
+    doc.nodes[0].brush_pressed.present = true
+    doc.nodes[0].brush_pressed.image_w = 14.0f32; doc.nodes[0].brush_pressed.image_h = 24.0f32
+    doc.nodes[0].brush_disabled.present = true
+    doc.nodes[0].brush_disabled.image_w = 16.0f32; doc.nodes[0].brush_disabled.image_h = 26.0f32
+    let bank = UmgAssetBank.new()
+    let normal = umg_compute_desired_size(doc, 0u64, bank, 1.0f32, 0u32)
+    assert normal.0 == 10.0f32 && normal.1 == 20.0f32
+    doc.nodes[0].is_hovered = true
+    let hover = umg_compute_desired_size(doc, 0u64, bank, 2.0f32, 0u32)
+    assert hover.0 == 24.0f32 && hover.1 == 44.0f32
+    doc.nodes[0].is_hovered = false
+    doc.nodes[0].is_pressed = true
+    let pressed = umg_compute_desired_size(doc, 0u64, bank, 1.0f32, 0u32)
+    assert pressed.0 == 14.0f32 && pressed.1 == 24.0f32
+    doc.nodes[0].is_pressed = false
+    doc.nodes[0].is_hovered = true
+    doc.nodes[0].is_disabled = true
+    doc.nodes[0].undimmed = true
+    let custom_disabled = umg_compute_desired_size(doc, 0u64, bank, 1.0f32, 0u32)
+    assert custom_disabled.0 == 16.0f32 && custom_disabled.1 == 26.0f32
+    doc.nodes[0].undimmed = false
+    let disabled = umg_compute_desired_size(doc, 0u64, bank, 1.0f32, 0u32)
+    assert disabled.0 == 12.0f32 && disabled.1 == 22.0f32
+}
+
+/// A bank with one file font: every letter 7 pixels wide and every line 13 high at size 10.
+priv fn uv_test_file_bank() -> (UmgAssetBank, UmgFontInfo) {
+    let wide = Map.new<u32, f32>()
+    for code in 32u32..127u32 { wide.insert(code, 500.0f32) }
+    let file = UmgFontFile {
+        units: 1000.0f32, ascender: 800.0f32, descender: -200.0f32, gap: 0.0f32,
+        wide: move wide, unknown: 500.0f32, glyphs: Map.new<u32, u64>(), kern: Map.new<u64, i32>(), hint: 0u8,
+    }
+    let bank = UmgAssetBank.new()
+    bank.file_fonts.insert("Test.ttf", file)
+    let info = UmgFontInfo {
+        font_path: "", font_name: "", file: "Test.ttf", has_font_obj: false,
+        size: 10i32, has_size: true, draw_scalar: 1.0f32, has_draw_scalar: true,
+    }
+    (bank, info)
+}
+
+test "a click in a file-font edit box puts the caret between the letters under it" {
+    let (bank, info) = uv_test_file_bank()
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Text", "EditableText", .None)
+    doc.nodes[0].text = "abcd".clone()
+    doc.nodes[0].font = info.clone()
+    let rect = UmgRect.new(0.0f32, 0.0f32, 100.0f32, 40.0f32)
+    let p = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    let pointer = UmgPointer.new()
+    pointer.move_to(mut doc, p, 18.0f32, 10.0f32)
+    let _ = pointer.press(mut doc, p, 18.0f32)
+    assert pointer.typed_in == .Some(0u64) && doc.nodes[0].live.typed_at == 3u64
+    pointer.move_to(mut doc, p, 10.0f32, 10.0f32)
+    let _ = pointer.press(mut doc, p, 10.0f32)
+    assert doc.nodes[0].live.typed_at == 1u64
+    let _ = pointer.letter(mut doc, 65u32)
+    assert doc.nodes[0].text == "aAbcd" && doc.nodes[0].live.typed_at == 2u64
+
+    let multi = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut multi, "Lines", "MultiLineEditableText", .None)
+    multi.nodes[0].text = "ab\ncde".clone()
+    multi.nodes[0].font = info
+    let rect2 = UmgRect.new(0.0f32, 0.0f32, 100.0f32, 40.0f32)
+    let p2 = slate_paint(multi, 0u64, rect2, rect2, 1.0f32, UmgColor.white(), 0i32, bank)
+    let m2 = UmgPointer.new()
+    m2.move_to(mut multi, p2, 10.0f32, 20.0f32)
+    let _ = m2.press(mut multi, p2, 10.0f32)
+    assert multi.nodes[0].live.typed_at == 4u64
+    m2.move_to(mut multi, p2, 10.0f32, 5.0f32)
+    let _ = m2.press(mut multi, p2, 10.0f32)
+    assert multi.nodes[0].live.typed_at == 1u64
+}
+
+test "a slider's bar and thumb follow its direction and whether its handle is indented" {
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Slide", "Slider", .None)
+    doc.nodes[0].fill_brush = UmgBrush.plain()
+    doc.nodes[0].fill_brush.image_w = 10.0f32
+    doc.nodes[0].fill_brush.image_h = 20.0f32
+    doc.nodes[0].percent = 0.25f32
+    doc.nodes[0].live.slider_vertical = true
+    let rect = UmgRect.new(0.0f32, 0.0f32, 40.0f32, 100.0f32)
+    let p = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
+    assert p.drawn.len() == 2u64
+    let bar = p.drawn[0].at
+    let thumb = p.drawn[1].at
+    assert bar.x == 19.0f32 && bar.y == 10.0f32 && bar.w == 4.0f32 && bar.h == 80.0f32
+    assert thumb.x == 15.0f32 && thumb.y == 60.0f32 && thumb.w == 10.0f32 && thumb.h == 20.0f32
+    doc.nodes[0].live.slider_indent_handle = false
+    let p2 = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
+    assert p2.drawn[0].at.x == 19.0f32 && p2.drawn[0].at.y == 0.0f32 && p2.drawn[0].at.h == 100.0f32
+    assert p2.drawn[1].at.x == 15.0f32 && p2.drawn[1].at.y == 65.0f32
+    doc.nodes[0].live.slider_vertical = false
+    let wide = UmgRect.new(0.0f32, 0.0f32, 100.0f32, 40.0f32)
+    let p3 = slate_paint(doc, 0u64, wide, wide, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
+    assert p3.drawn[0].at.x == 0.0f32 && p3.drawn[0].at.w == 100.0f32 && p3.drawn[0].at.y == 19.0f32
+    assert p3.drawn[1].at.x == 20.0f32 && p3.drawn[1].at.y == 10.0f32
+}

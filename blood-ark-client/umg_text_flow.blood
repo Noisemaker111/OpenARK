@@ -91,6 +91,69 @@ pub fn umg_flow_text(font: UmgFont, codes: [u32], breaks: [u64], scale: f32, ui_
     flow
 }
 
+/// The letters of a piece of a text, for a font that is measured through its file rather than its atlas.
+priv fn flow_letters(codes: [u32], from: u64, to: u64) -> str {
+    let out = ""
+    for i in from..to { out.push_char(std.text.Char(codes[i])) }
+    out
+}
+
+/// How wide a piece of a text is in a font file: the same shadow rule as a cooked font, measured by the file's own advances.
+/// @derived FSlateTextRun::Measure, FSlateFontMeasure::MeasureStringInternal (ShooterGame.pdb)
+priv fn flow_file_measure(bank: UmgAssetBank, info: UmgFontInfo, codes: [u32], from: u64, to: u64, end: u64, scale: f32, shadow_x: f32) -> f32 {
+    let wide = bank.file_text_width(info, flow_letters(codes, from, to), scale)
+    if to == end { std.f32.abs(shadow_x) + wide } else { wide }
+}
+
+/// The lines of a text whose letters are measured from a font file. It breaks in the same places and by the same rule as a cooked font.
+/// @derived FTextLayout::FlowLineLayout, FTextLayout::CreateBreakCandidate, FTextLayout::CreateLineViewBlocks (ShooterGame.pdb)
+pub fn umg_flow_file_text(bank: UmgAssetBank, info: UmgFontInfo, codes: [u32], breaks: [u64], scale: f32, ui_scale: f32, box_w: f32, line_h: f32, shadow_x: f32) -> UmgTextFlow {
+    let flow = UmgTextFlow { wide: 0.0f32, high: 0.0f32, lines: [], wides: [] }
+    let start = 0u64
+    let next = 0u64
+    while start <= codes.len() {
+        let end = start
+        while end < codes.len() && codes[end] != 10u32 { end += 1u64 }
+        let parts = Vec.new<(u64, f32, f32)>()
+        let from = start
+        while next < breaks.len() && breaks[next] <= end {
+            let to = breaks[next]
+            next += 1u64
+            if to <= from { continue }
+            let trimmed = to
+            while trimmed > from && flow_is_blank(codes[trimmed - 1u64]) { trimmed -= 1u64 }
+            let text = if trimmed > from { flow_file_measure(bank, info, codes, from, trimmed, end, scale, shadow_x) } else { 0.0f32 }
+            let all = if trimmed < to { text + flow_file_measure(bank, info, codes, trimmed, to, end, scale, shadow_x) } else { text }
+            parts.push((to, text, all))
+            from = to
+        }
+        if box_w <= 0.0f32 || parts.is_empty() {
+            let wide = if end == start { std.f32.abs(shadow_x) * ui_scale } else { flow_file_measure(bank, info, codes, start, end, end, scale, shadow_x) }
+            flow.add((start, end), wide, line_h)
+        } else {
+            let first = start
+            let wide = 0.0f32
+            let i = 0u64
+            while i < parts.len() {
+                let more = wide + parts[i].2
+                if box_w < more || i + 1u64 == parts.len() {
+                    if i != 0u64 && wide != 0.0f32 && box_w < wide + parts[i].1 {
+                        i -= 1u64
+                        more = wide
+                    }
+                    flow.add((first, parts[i].0), more, line_h)
+                    first = parts[i].0
+                    more = 0.0f32
+                }
+                wide = more
+                i += 1u64
+            }
+        }
+        start = end + 1u64
+    }
+    flow
+}
+
 fn UmgTextFlow.add(mut flow: UmgTextFlow, line: (u64, u64), wide: f32, high: f32) {
     flow.wide = std.f32.max(flow.wide, wide)
     flow.high += high
