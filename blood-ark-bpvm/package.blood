@@ -5,6 +5,9 @@
 /// BLAKE3 content-addressed Kismet-to-Blood AOT compiler, and zero-framing live `cdylib` host bridge.
 Package {
     name: "blood_ark_bpvm"
+    deps: [
+        Dep { name: "blood_ark_core", source: .Path { path: "../blood-ark-core" } }
+    ]
     ffi: Ffi {
         symbols: [
             "bp_aot_bridge_register_vtable",

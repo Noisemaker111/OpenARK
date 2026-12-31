@@ -636,22 +636,10 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
         "issplitscreen" | "isconsolebuild" | "isxboxonebuild" | "isps4build" | "hasplayerseengen2intro" => .Some(.Bool(false))
         // @derived ShooterGameServer.pdb UVictoryCore::GetStaticMeshBounds (0x12e4820)
         "getstaticmeshbounds" => {
-            let (origin, extent, radius) = match first.as_object() {
-                .Some(m) => {
-                    let b = host.held(m, "ExtendedBounds")
-                    if b is .Struct { .. } {
-                        (b.get_struct_field("Origin").as_vector(), b.get_struct_field("BoxExtent").as_vector(), b.get_struct_field("SphereRadius").as_f32())
-                    } else {
-                        (Vec3.zero(), Vec3.zero(), 0.0f32)
-                    }
-                }
-                .None => (Vec3.zero(), Vec3.zero(), 0.0f32)
+            match first.as_object() {
+                .Some(m) => .Some(host.static_mesh_bounds(m)),
+                .None => .Some(box_sphere_bounds(Vec3.zero(), Vec3.zero(), 0.0f32)),
             }
-            .Some(.Struct { type_name: "BoxSphereBounds", fields: [
-                StructFieldEntry { name: "Origin", val: .Vector(origin) },
-                StructFieldEntry { name: "BoxExtent", val: .Vector(extent) },
-                StructFieldEntry { name: "SphereRadius", val: .Float(radius) },
-            ] })
         }
         // @derived ShooterGameServer.pdb UVictoryCore::GetLastMapPlayed (0x12948f0) [Player.Info] LastMapPlayed
         "getlastmapplayed" => .Some(.Str(host.lookup_ini_str("Player.Info", "LastMapPlayed") ?? ""))

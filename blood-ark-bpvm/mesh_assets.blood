@@ -1,0 +1,200 @@
+/// Cooked static mesh assets as an engine holds them: material slots, render bounds, sockets and render data.
+/// @derived UE4.5 UStaticMesh::Serialize, UStaticMesh::GetBounds, UStaticMesh::HasValidRenderData
+namespace blood_ark_bpvm
+
+/// A `FBoxSphereBounds` in the VM's struct form.
+pub fn box_sphere_bounds(origin: Vec3, extent: Vec3, radius: f32) -> Value {
+    .Struct {
+        type_name: "BoxSphereBounds",
+        fields: [
+            StructFieldEntry { name: "Origin", val: .Vector(origin) },
+            StructFieldEntry { name: "BoxExtent", val: .Vector(extent) },
+            StructFieldEntry { name: "SphereRadius", val: .Float(radius) },
+        ],
+    }
+}
+
+/// The render bounds on a loaded mesh, as `UStaticMesh::GetBounds` reads them.
+/// @derived UE4.5 UStaticMesh::GetBounds RenderData
+pub fn ArkNativeHost.static_mesh_bounds(host: ArkNativeHost, mesh: ObjectId) -> Value {
+    let render = host.held(mesh, "RenderData")
+    if render is .Struct { .. } {
+        let bounds = render.get_struct_field("Bounds")
+        if bounds is .Struct { .. } { return bounds }
+    }
+    let old = host.held(mesh, "ExtendedBounds")
+    if old is .Struct { .. } { return old }
+    box_sphere_bounds(Vec3.zero(), Vec3.zero(), 0.0f32)
+}
+
+
+/// A `FBoxSphereBounds` changed into another frame, as `FBoxSphereBounds::TransformBy` does it.
+pub fn transform_bounds_by(bounds: Value, tf: Transform) -> Value {
+    let origin = tf.transform_position(bounds.get_struct_field("Origin").as_vector())
+    let e = bounds.get_struct_field("BoxExtent").as_vector()
+    let x = tf.transform_direction(Vec3.new(1.0f32, 0.0f32, 0.0f32))
+    let y = tf.transform_direction(Vec3.new(0.0f32, 1.0f32, 0.0f32))
+    let z = tf.transform_direction(Vec3.new(0.0f32, 0.0f32, 1.0f32))
+    let sx = std.f32.abs(tf.scale3d.x)
+    let sy = std.f32.abs(tf.scale3d.y)
+    let sz = std.f32.abs(tf.scale3d.z)
+    let extent = Vec3.new(
+        (std.f32.abs(x.x) * e.x + std.f32.abs(y.x) * e.y + std.f32.abs(z.x) * e.z) * sx,
+        (std.f32.abs(x.y) * e.x + std.f32.abs(y.y) * e.y + std.f32.abs(z.y) * e.z) * sy,
+        (std.f32.abs(x.z) * e.x + std.f32.abs(y.z) * e.y + std.f32.abs(z.z) * e.z) * sz,
+    )
+    let scale = f32_max_val(f32_max_val(sx, sy), sz)
+    box_sphere_bounds(origin, extent, bounds.get_struct_field("SphereRadius").as_f32() * scale)
+}
+
+/// Whether a static mesh has render data with a level and geometry, as `UStaticMesh::HasValidRenderData` asks.
+/// @derived UE4.5 UStaticMesh::HasValidRenderData RenderData
+pub fn ArkNativeHost.mesh_has_valid_render_data(host: ArkNativeHost, mesh: ObjectId) -> bool {
+    let render = host.held(mesh, "RenderData")
+    if render is .Struct { .. } {
+        let lods = render.get_struct_field("LODResources")
+        if lods is .Array(list) {
+            if list.is_empty() { return false }
+            let first = list[0]
+            return first.get_struct_field("NumVertices").as_i32() > 0i32 && first.get_struct_field("NumIndices").as_i32() > 0i32
+        }
+    }
+    false
+}
+
+/// A static mesh's material slots, as the engine's `Materials` array keeps them.
+pub fn ArkNativeHost.mesh_materials(host: ArkNativeHost, mesh: ObjectId) -> Vec<Value> {
+    match host.held(mesh, "Materials") { .Array(items) => items, _ => Vec.new<Value>() }
+}
+
+/// The loaded `UStaticMesh` of a component, when it has one.
+pub fn ArkNativeHost.component_static_mesh(host: ArkNativeHost, comp: ObjectId) -> Option<ObjectId> {
+    if host.is_a(comp, "StaticMeshComponent") || host.is_a(comp, "InstancedStaticMeshComponent") { return host.held(comp, "StaticMesh").as_object() }
+    .None
+}
+
+/// A static mesh socket object's name, without its class suffix.
+pub fn ArkNativeHost.mesh_socket_name(host: ArkNativeHost, socket: ObjectId) -> str {
+    host.held(socket, "SocketName").as_str_value()
+}
+
+/// The socket attached to a static mesh component with that name, if it has one.
+/// @derived UE4.5 UStaticMeshComponent::GetSocketByName
+pub fn ArkNativeHost.static_mesh_socket(host: ArkNativeHost, comp: ObjectId, name: str) -> Option<ObjectId> {
+    let .Some(mesh) = host.component_static_mesh(comp) else { return .None }
+    if name.is_empty() || eq_ignore_ascii_case(name, "None") { return .None }
+    let slots = match host.held(mesh, "Sockets") { .Array(items) => items, _ => return .None }
+    for i in 0..slots.len() {
+        let .Some(socket) = slots[i].as_object() else { continue }
+        if eq_ignore_ascii_case(host.mesh_socket_name(socket), name) { return .Some(socket) }
+    }
+    .None
+}
+
+fn static_mesh_find_export(pkg: blood_ark_core.UassetPackage, short: str) -> Option<u64> {
+    for i in 0..pkg.exports.len() {
+        let ex = pkg.exports[i]
+        if !eq_ignore_ascii_case(pkg.class_of(ex), "StaticMesh") { continue }
+        if eq_ignore_ascii_case(pkg.name(ex.object_name), short) { return .Some(i) }
+    }
+    .None
+}
+
+fn export_object_name(pkg: blood_ark_core.UassetPackage, index: i32) -> Option<str> {
+    if index == 0i32 { return .None }
+    if index > 0i32 {
+        let at = (index - 1i32).to_u64()
+        if at >= pkg.exports.len() { return .None }
+        let ex = pkg.exports[at]
+        return .Some(pkg.name(ex.object_name))
+    }
+    let at = (-index - 1i32).to_u64()
+    if at >= pkg.imports.len() { return .None }
+    .Some(pkg.name(pkg.imports[at].object_name))
+}
+
+/// Loads the tagged values and native static mesh fields of one cooked `.uasset` into `id`.
+/// Tagged properties (including `Materials`) come from `read_asset` with imported objects resolved; the native
+/// `UStaticMesh::Serialize` body supplies `RenderData` bounds and levels, `BodySetup`, `NavCollision` and sockets.
+/// @derived UE4.5 ULinkerLoad::CreateExport, UStaticMesh::Serialize, FStaticMeshRenderData::Serialize
+pub fn MemoryHost.load_static_mesh_asset(mut host: MemoryHost, raw: [u8], path: str, id: ObjectId) {
+    let package = path.split(".")[0u64].clone()
+    let short = short_object_name(path)
+    // Tagged properties: Materials resolves each import to the asset object the game knows by name.
+    let read: Result<Vec<str>, str> = try { .Ok(host.read_asset(raw, package.clone())?) } catch { LoaderError { detail } => .Err(detail) }
+    let _ = read
+    let pkg = blood_ark_core.parse_uasset(raw) catch { blood_ark_core.UassetError { .. } => return }
+    let .Some(ei) = static_mesh_find_export(pkg, short) else { return }
+    let ex = pkg.exports[ei]
+    if ex.serial_offset < 0i64 || ex.serial_size <= 0i64 { return }
+    let start = ex.serial_offset.to_u64()
+    let end = start + ex.serial_size.to_u64()
+    if end > raw.len() { return }
+    let body = pkg.read_body(raw[start..end], ex.class_index, ex.object_flags) catch { blood_ark_core.UassetError { .. } => return }
+    let sm = blood_ark_core.static_mesh_of(pkg, body.native_bytes.view_of()) catch { blood_ark_core.UassetError { .. } => return }
+    let bd = sm.bounds
+    let bounds = box_sphere_bounds(Vec3.new(bd.origin_x, bd.origin_y, bd.origin_z), Vec3.new(bd.extent_x, bd.extent_y, bd.extent_z), bd.sphere_radius)
+    let lods = Vec.with_capacity<Value>(sm.lods.len())
+    for i in 0..sm.lods.len() {
+        let lod = sm.lods[i]
+        let sections = Vec.with_capacity<Value>(lod.sections.len())
+        for j in 0..lod.sections.len() {
+            let sec = lod.sections[j]
+            sections.push(.Struct {
+                type_name: "StaticMeshSection",
+                fields: [
+                    StructFieldEntry { name: "MaterialIndex", val: .Int(sec.material_index) },
+                    StructFieldEntry { name: "FirstIndex", val: .Int(sec.first_index.to_i32()) },
+                    StructFieldEntry { name: "NumTriangles", val: .Int(sec.num_triangles.to_i32()) },
+                    StructFieldEntry { name: "MinVertexIndex", val: .Int(sec.min_vertex_index.to_i32()) },
+                    StructFieldEntry { name: "MaxVertexIndex", val: .Int(sec.max_vertex_index.to_i32()) },
+                    StructFieldEntry { name: "bEnableCollision", val: .Bool(sec.enable_collision) },
+                    StructFieldEntry { name: "bCastShadow", val: .Bool(sec.cast_shadow) },
+                ],
+            })
+        }
+        lods.push(.Struct {
+            type_name: "StaticMeshLODResources",
+            fields: [
+                StructFieldEntry { name: "Sections", val: .Array(move sections) },
+                StructFieldEntry { name: "NumVertices", val: .Int(lod.num_vertices.to_i32()) },
+                StructFieldEntry { name: "NumIndices", val: .Int(lod.num_indices.to_i32()) },
+                StructFieldEntry { name: "NumTexCoords", val: .Int(lod.num_tex_coords.to_i32()) },
+            ],
+        })
+    }
+    let render: Value = .Struct {
+        type_name: "StaticMeshRenderData",
+        fields: [
+            StructFieldEntry { name: "LODResources", val: .Array(move lods) },
+            StructFieldEntry { name: "Bounds", val: bounds.clone() },
+        ],
+    }
+    let _ = host.try_set_property(id, "RenderData", render)
+    let _ = host.try_set_property(id, "ExtendedBounds", bounds)
+    // The native body names its body setup and navigation data by package index.
+    if sm.body_setup != 0i32 {
+        if export_object_name(pkg, sm.body_setup) is .Some(member) {
+            let key = if sm.body_setup > 0i32 { "$package:$member" } else { member }
+            if host.resolve_object(key) is .Some(bid) { let _ = host.try_set_property(id, "BodySetup", .Object(.Some(bid))) }
+        }
+    }
+    if sm.nav_collision != 0i32 {
+        if export_object_name(pkg, sm.nav_collision) is .Some(member) {
+            let key = if sm.nav_collision > 0i32 { "$package:$member" } else { member }
+            if host.resolve_object(key) is .Some(nid) { let _ = host.try_set_property(id, "NavCollision", .Object(.Some(nid))) }
+        }
+    }
+    // Sockets serialized by name in the native body are available to socket lookups even if their transforms were not exported.
+    let existing: Result<Value, str> = try { .Ok(host.get_property(id, "Sockets")?) } catch { e => .Err("$e") }
+    let has_sockets = match existing { .Ok(v) => !(v is .None), .Err(_) => false }
+    if !has_sockets && !sm.socket_names.is_empty() {
+        let sockets = Vec.with_capacity<Value>(sm.socket_names.len())
+        for i in 0..sm.socket_names.len() {
+            let sid = host.spawn_object("${short}_Socket_${i}", "StaticMeshSocket")
+            let _ = host.try_set_property(sid, "SocketName", .Name(sm.socket_names[i].clone()))
+            sockets.push(.Object(.Some(sid)))
+        }
+        let _ = host.try_set_property(id, "Sockets", .Array(move sockets))
+    }
+}

@@ -245,8 +245,19 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
         }
         // @derived ShooterGameServer.pdb UStaticMeshComponent::GetNumMaterials, USkinnedMeshComponent::GetNumMaterials: as many as the mesh has
         "getnummaterials" => {
-            if host.held(id, "StaticMesh").as_object().is_some() || host.held(id, "SkeletalMesh").as_object().is_some() { return .None }
-            .Some(.Int(if host.is_a(id, "DecalComponent") { 1i32 } else { 0i32 }))
+            if host.is_a(id, "DecalComponent") { return .Some(.Some(.Int(1i32))) }
+            let mesh: Option<ObjectId> = if host.is_a(id, "StaticMeshComponent") || host.is_a(id, "InstancedStaticMeshComponent") {
+                host.component_static_mesh(id)
+            } else if host.is_a(id, "SkinnedMeshComponent") {
+                host.held(id, "SkeletalMesh").as_object()
+            } else {
+                .None
+            }
+            let count = match mesh {
+                .Some(m) => match host.held(m, "Materials") { .Array(items) => items.len().to_i32(), _ => 0i32 },
+                .None => 0i32,
+            }
+            .Some(.Int(count))
         }
         // @derived ShooterGameServer.pdb AShooterWeapon::GetWeaponMesh MyPawn, Mesh1P, Mesh3P: nobody looks through their own eyes on a server
         "getweaponmesh" => .Some(.Object(host.held(id, "Mesh3P").as_object()))

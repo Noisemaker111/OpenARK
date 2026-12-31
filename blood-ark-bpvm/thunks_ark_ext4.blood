@@ -546,9 +546,17 @@ priv fn call_ark_ext4_world_math_ui(
             }
             .None
         }
+        // @derived ShooterGameServer.pdb UStaticMeshComponent::GetLocalBounds RenderData
         "getlocalbounds" => {
-            if args.len() > 0 { args[0] = .Vector(Vec3.new(-50.0f32, -50.0f32, -50.0f32)) }
-            if args.len() > 1 { args[1] = .Vector(Vec3.new(50.0f32, 50.0f32, 50.0f32)) }
+            if target is .Some(id) {
+                if host.component_static_mesh(id) is .Some(mesh) {
+                    let b = host.static_mesh_bounds(mesh)
+                    let o = b.get_struct_field("Origin").as_vector()
+                    let e = b.get_struct_field("BoxExtent").as_vector()
+                    if args.len() > 0 { args[0] = .Vector(Vec3.new(o.x - e.x, o.y - e.y, o.z - e.z)) }
+                    if args.len() > 1 { args[1] = .Vector(Vec3.new(o.x + e.x, o.y + e.y, o.z + e.z)) }
+                }
+            }
             .None
         }
         "getcurrentactivemontage" => .Some(.Object(.None))

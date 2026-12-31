@@ -449,7 +449,22 @@ priv fn call_ark_ext_world_thunk(
 
         // --- USceneComponent::GetAllSocketNames() -> TArray<FName> ---
         // @derived ShooterGameServer.pdb USceneComponent::GetAllSocketNames (0x26711f0)
-        "getallsocketnames" => .Some(.Array([]))
+        "getallsocketnames" => {
+            let out = Vec.new<Value>()
+            if target is .Some(id) {
+                if host.component_static_mesh(id) is .Some(mesh) {
+                    if host.held(mesh, "Sockets") is .Array(slots) {
+                        for i in 0..slots.len() {
+                            if slots[i].as_object() is .Some(socket) {
+                                let name = host.mesh_socket_name(socket)
+                                if !name.is_empty() { out.push(.Name(name)) }
+                            }
+                        }
+                    }
+                }
+            }
+            .Some(.Array(move out))
+        }
 
         // --- AShooterHUD::BPAddHUDNotification(...) ---
         "bpaddhudnotification" => {

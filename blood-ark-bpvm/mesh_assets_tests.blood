@@ -1,0 +1,126 @@
+/// Static mesh assets, their material slots, render bounds and sockets, as scripts read them.
+namespace blood_ark_bpvm
+
+test "static mesh components count and resolve material slots from the mesh asset" {
+    let host = ArkNativeHost.new()
+    let comp = host.spawn_actor_at("StaticMeshComponent", Vec3.zero(), .None)
+    let empty: Vec<Value> = []
+    assert (host.call_native(.Some(comp), .None, "GetNumMaterials", mut empty) catch { _ => .None }) == .Some(.Int(0i32))
+    let mesh = host.memory.spawn_object("SM_Test", "StaticMesh")
+    let mat0 = host.memory.spawn_object("MIC_A", "MaterialInstanceConstant")
+    let mat1 = host.memory.spawn_object("M_B", "Material")
+    let _ = host.memory.try_set_property(mesh, "Materials", .Array([.Object(.Some(mat0)), .Object(.Some(mat1))]))
+    host.keep(comp, "StaticMesh", .Object(.Some(mesh)))
+    let got = host.call_native(.Some(comp), .None, "GetNumMaterials", mut empty) catch { _ => .None }
+    assert got == .Some(.Int(2i32))
+    let at0: Vec<Value> = [.Int(0i32)]
+    assert (host.call_native(.Some(comp), .None, "GetMaterial", mut at0) catch { _ => .None }) == .Some(.Object(.Some(mat0)))
+    let at1: Vec<Value> = [.Int(1i32)]
+    assert (host.call_native(.Some(comp), .None, "GetMaterial", mut at1) catch { _ => .None }) == .Some(.Object(.Some(mat1)))
+    let at2: Vec<Value> = [.Int(2i32)]
+    assert (host.call_native(.Some(comp), .None, "GetMaterial", mut at2) catch { _ => .None }) == .Some(.Object(.None))
+    // A component slot replaces only a non-null one; a null slot falls through to the mesh's own.
+    let own = host.memory.spawn_object("MIC_Own", "MaterialInstanceConstant")
+    host.keep(comp, "Materials", .Array([.Object(.Some(own)), .Object(.None)]))
+    let own_at: Vec<Value> = [.Int(0i32)]
+    assert (host.call_native(.Some(comp), .None, "GetMaterial", mut own_at) catch { _ => .None }) == .Some(.Object(.Some(own)))
+    let fallthrough_at: Vec<Value> = [.Int(1i32)]
+    assert (host.call_native(.Some(comp), .None, "GetMaterial", mut fallthrough_at) catch { _ => .None }) == .Some(.Object(.Some(mat1)))
+    // A decal has one material even with no mesh.
+    let decal = host.spawn_actor_at("DecalComponent", Vec3.zero(), .None)
+    assert (host.call_native(.Some(decal), .None, "GetNumMaterials", mut empty) catch { _ => .None }) == .Some(.Int(1i32))
+}
+
+test "a static mesh's render bounds and levels are read from its render data" {
+    let host = ArkNativeHost.new()
+    let mesh = host.memory.spawn_object("SM_Test", "StaticMesh")
+    let bounds = box_sphere_bounds(Vec3.new(1.0f32, 2.0f32, 3.0f32), Vec3.new(4.0f32, 5.0f32, 6.0f32), 7.0f32)
+    let lod = Value.Struct { type_name: "StaticMeshLODResources", fields: [
+        StructFieldEntry { name: "NumVertices", val: .Int(12i32) },
+        StructFieldEntry { name: "NumIndices", val: .Int(36i32) },
+    ] }
+    let render = Value.Struct { type_name: "StaticMeshRenderData", fields: [
+        StructFieldEntry { name: "LODResources", val: .Array([lod]) },
+        StructFieldEntry { name: "Bounds", val: bounds.clone() },
+    ] }
+    let _ = host.memory.try_set_property(mesh, "RenderData", render)
+    let empty: Vec<Value> = []
+    let got = host.call_native(.None, .None, "GetStaticMeshBounds", mut empty) catch { _ => .None }
+    assert got == .Some(box_sphere_bounds(Vec3.zero(), Vec3.zero(), 0.0f32))
+    let args: Vec<Value> = [.Object(.Some(mesh))]
+    let got = host.call_native(.None, .None, "GetStaticMeshBounds", mut args) catch { _ => .None }
+    assert got == .Some(bounds)
+    assert host.mesh_has_valid_render_data(mesh)
+    assert !host.mesh_has_valid_render_data(host.spawn_actor_at("StaticMeshComponent", Vec3.zero(), .None))
+}
+
+test "static mesh sockets exist, list, and carry their local transform into the component's frame" {
+    let host = ArkNativeHost.new()
+    let comp = host.spawn_actor_at("StaticMeshComponent", Vec3.new(10.0f32, 20.0f32, 30.0f32), .None)
+    let mesh = host.memory.spawn_object("SM_WithSockets", "StaticMesh")
+    let socket = host.memory.spawn_object("SM_WithSockets_Socket_0", "StaticMeshSocket")
+    let _ = host.memory.try_set_property(socket, "SocketName", .Name("Muzzle"))
+    let _ = host.memory.try_set_property(socket, "RelativeLocation", .Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)))
+    let _ = host.memory.try_set_property(socket, "RelativeRotation", .Rotator(Rotator.zero()))
+    let _ = host.memory.try_set_property(socket, "RelativeScale", .Vector(Vec3.one()))
+    let _ = host.memory.try_set_property(mesh, "Sockets", .Array([.Object(.Some(socket))]))
+    host.keep(comp, "StaticMesh", .Object(.Some(mesh)))
+    let exists: Vec<Value> = [.Name("Muzzle")]
+    assert (host.call_native(.Some(comp), .None, "DoesSocketExist", mut exists) catch { _ => .None }) == .Some(.Bool(true))
+    let missing: Vec<Value> = [.Name("Missing")]
+    assert (host.call_native(.Some(comp), .None, "DoesSocketExist", mut missing) catch { _ => .None }) == .Some(.Bool(false))
+    let names = host.call_native(.Some(comp), .None, "GetAllSocketNames", mut []) catch { _ => .None }
+    assert names == .Some(.Array([.Name("Muzzle")]))
+    let loc: Vec<Value> = [.Name("Muzzle")]
+    assert (host.call_native(.Some(comp), .None, "GetSocketLocation", mut loc) catch { _ => .None }) == .Some(.Vector(Vec3.new(11.0f32, 22.0f32, 33.0f32)))
+    let tf: Vec<Value> = [.Name("Muzzle"), .Byte(0u8)]
+    match host.call_native(.Some(comp), .None, "GetSocketTransform", mut tf) catch { _ => .None } {
+        .Some(v) => assert v.as_transform().translation == Vec3.new(11.0f32, 22.0f32, 33.0f32),
+        _ => assert false,
+    }
+}
+
+test "component bounds come from the static mesh's render bounds when the component has none" {
+    let host = ArkNativeHost.new()
+    let comp = host.spawn_actor_at("StaticMeshComponent", Vec3.new(100.0f32, 0.0f32, 0.0f32), .None)
+    let mesh = host.memory.spawn_object("SM_Bounds", "StaticMesh")
+    let bounds = box_sphere_bounds(Vec3.new(0.0f32, 0.0f32, 5.0f32), Vec3.new(2.0f32, 3.0f32, 4.0f32), 6.0f32)
+    let render = Value.Struct { type_name: "StaticMeshRenderData", fields: [
+        StructFieldEntry { name: "LODResources", val: .Array([]) },
+        StructFieldEntry { name: "Bounds", val: bounds },
+    ] }
+    let _ = host.memory.try_set_property(mesh, "RenderData", render)
+    host.keep(comp, "StaticMesh", .Object(.Some(mesh)))
+    let args: Vec<Value> = [.Object(.Some(comp)), .None, .None, .None]
+    let _ = host.call_native(.None, .None, "GetComponentBounds", mut args) catch { _ => .None }
+    assert args[1] == .Vector(Vec3.new(100.0f32, 0.0f32, 5.0f32))
+    assert args[2] == .Vector(Vec3.new(2.0f32, 3.0f32, 4.0f32))
+    assert args[3] == .Float(6.0f32)
+}
+
+test "local bounds are the render bounds around their origin and a skinned slot reads its material interface" {
+    let host = ArkNativeHost.new()
+    let comp = host.spawn_actor_at("StaticMeshComponent", Vec3.zero(), .None)
+    let mesh = host.memory.spawn_object("SM_Local", "StaticMesh")
+    let bounds = box_sphere_bounds(Vec3.new(1.0f32, 2.0f32, 3.0f32), Vec3.new(4.0f32, 5.0f32, 6.0f32), 7.0f32)
+    let render = Value.Struct { type_name: "StaticMeshRenderData", fields: [
+        StructFieldEntry { name: "LODResources", val: .Array([]) },
+        StructFieldEntry { name: "Bounds", val: bounds },
+    ] }
+    let _ = host.memory.try_set_property(mesh, "RenderData", render)
+    host.keep(comp, "StaticMesh", .Object(.Some(mesh)))
+    let args: Vec<Value> = [.None, .None]
+    let _ = host.call_native(.Some(comp), .None, "GetLocalBounds", mut args) catch { _ => .None }
+    assert args[0] == .Vector(Vec3.new(-3.0f32, -3.0f32, -3.0f32))
+    assert args[1] == .Vector(Vec3.new(5.0f32, 7.0f32, 9.0f32))
+    let sk = host.spawn_actor_at("SkinnedMeshComponent", Vec3.zero(), .None)
+    let skm = host.memory.spawn_object("SK_Test", "SkeletalMesh")
+    let mat = host.memory.spawn_object("M_Skin", "Material")
+    let slot = Value.Struct { type_name: "SkeletalMaterial", fields: [StructFieldEntry { name: "MaterialInterface", val: .Object(.Some(mat)) }] }
+    let _ = host.memory.try_set_property(skm, "Materials", .Array([slot]))
+    host.keep(sk, "SkeletalMesh", .Object(.Some(skm)))
+    let idx: Vec<Value> = [.Int(0i32)]
+    assert (host.call_native(.Some(sk), .None, "GetMaterial", mut idx) catch { _ => .None }) == .Some(.Object(.Some(mat)))
+    let count: Vec<Value> = []
+    assert (host.call_native(.Some(sk), .None, "GetNumMaterials", mut count) catch { _ => .None }) == .Some(.Int(1i32))
+}

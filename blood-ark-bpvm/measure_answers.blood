@@ -24,15 +24,32 @@ fn Transform.seen_from(t: Transform, other: Transform) -> Transform {
 }
 
 /// A part's place, or that of one of its sockets, in the world (0), from its actor (1) or from the part itself (2).
-/// @derived ShooterGameServer.pdb USceneComponent::GetSocketTransform, UStaticMeshComponent::GetSocketTransform ComponentToWorld
-priv fn ArkNativeHost.socket_place(host: ArkNativeHost, id: ObjectId, from: u8) -> Transform {
+/// @derived ShooterGameServer.pdb USceneComponent::GetSocketTransform, UStaticMeshComponent::GetSocketTransform, UStaticMeshSocket::GetSocketTransform ComponentToWorld
+priv fn ArkNativeHost.socket_place(host: ArkNativeHost, id: ObjectId, socket_name: str, from: u8) -> Transform {
     let own = host.get_actor_transform(id)
-    if from == 1u8 {
-        let whose = host.held(id, "CachedOwner").as_object() ?? host.owners.lookup(id.id) ?? return own
-        return own.seen_from(host.get_actor_transform(whose))
+    let sock: Option<ObjectId> = if host.is_a(id, "StaticMeshComponent") || host.is_a(id, "InstancedStaticMeshComponent") {
+        host.static_mesh_socket(id, socket_name)
+    } else {
+        .None
     }
-    if from == 2u8 { return Transform.identity() }
-    own
+    let world = if sock is .Some(s) {
+        let loc = host.held(s, "RelativeLocation").as_vector()
+        let rot = rotator_to_quat(host.held(s, "RelativeRotation").as_rotator())
+        let scv = host.held(s, "RelativeScale")
+        let scale = if scv is .Vector(_) { scv.as_vector() } else { Vec3.one() }
+        compose_transforms(Transform { rotation: rot, translation: loc, scale3d: scale }, own)
+    } else {
+        own
+    }
+    if from == 1u8 {
+        let whose = host.held(id, "CachedOwner").as_object() ?? host.owners.lookup(id.id) ?? return world
+        return world.seen_from(host.get_actor_transform(whose))
+    }
+    if from == 2u8 {
+        if sock is .Some(_) { return world.seen_from(own) }
+        return Transform.identity()
+    }
+    world
 }
 
 priv fn no_turn(degrees: f32) -> bool { std.f32.abs(settled(degrees)) <= 0.0001f32 }
@@ -126,9 +143,9 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
             let rot = rotator_to_quat(turned.as_rotator())
             .Some(.Transform(Transform { rotation: rot, translation: at.as_vector(), scale3d: if size is .None { Vec3.one() } else { size.as_vector() } }))
         }
-        "getsockettransform" => .Some(.Transform(host.socket_place(id, arg_at(args, 1).as_u8())))
-        "getsocketlocation" => .Some(.Vector(host.socket_place(id, 0u8).translation))
-        "getsocketrotation" => .Some(.Rotator(quat_to_rotator(host.socket_place(id, 0u8).rotation)))
+        "getsockettransform" => .Some(.Transform(host.socket_place(id, arg_at(args, 0).as_str_value(), arg_at(args, 1).as_u8())))
+        "getsocketlocation" => .Some(.Vector(host.socket_place(id, arg_at(args, 0).as_str_value(), 0u8).translation))
+        "getsocketrotation" => .Some(.Rotator(quat_to_rotator(host.socket_place(id, arg_at(args, 0).as_str_value(), 0u8).rotation)))
         // @derived ShooterGameServer.pdb UCapsuleComponent::execGetScaledCapsuleRadius CapsuleRadius, CapsuleHalfHeight
         "getscaledcapsuleradius" => .Some(.Float(host.shape_scale(id) * host.held_or(id, "CapsuleRadius", 22.0f32)))
         "getscaledcapsulehalfheight" => .Some(.Float(host.shape_scale(id) * host.held_or(id, "CapsuleHalfHeight", 44.0f32)))
@@ -263,8 +280,15 @@ fn ArkNativeHost.measure_answer(mut host: ArkNativeHost, id: ObjectId, lower: st
         // @derived ShooterGameServer.pdb USkinnedMeshComponent::GetBoneIndex, USkinnedMeshComponent::DoesSocketExist SkeletalMesh
         "getboneindex" => if host.held(id, "SkeletalMesh").as_object().is_none() { .Some(.Int(-1i32)) } else { return .None }
         "doessocketexist" => {
-            let shape = if host.is_a(id, "StaticMeshComponent") { "StaticMesh" } else { "SkeletalMesh" }
-            if host.held(id, shape).as_object().is_none() && (host.lists_nobody || !host.is_a(id, "PrimitiveComponent")) { .Some(.Bool(false)) } else { return .None }
+            if host.is_a(id, "StaticMeshComponent") || host.is_a(id, "InstancedStaticMeshComponent") {
+                let mesh = host.component_static_mesh(id)
+                if mesh is .None { .Some(.Bool(false)) } else {
+                    .Some(.Bool(host.static_mesh_socket(id, first.as_str_value()).is_some()))
+                }
+            } else {
+                let shape = "SkeletalMesh"
+                if host.held(id, shape).as_object().is_none() && (host.lists_nobody || !host.is_a(id, "PrimitiveComponent")) { .Some(.Bool(false)) } else { return .None }
+            }
         }
         "getplayerviewpoint" | "getactoreyesviewpoint" => {
             let (at, turned) = if host.is_a(id, "Controller") { host.looks_from(id) } else { host.eyes_of(id) }

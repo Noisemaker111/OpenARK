@@ -1249,7 +1249,11 @@ fn ArkNativeHost.material_at(host: ArkNativeHost, part: ObjectId, at: i32) -> Op
     }
     let mesh: Option<ObjectId> = if host.held(part, "StaticMesh").as_object() is .Some(sm) { .Some(sm) } else { host.held(part, "SkeletalMesh").as_object() }
     if mesh is .Some(m_id) && host.held(m_id, "Materials") is .Array(m_all) && idx < m_all.len() {
-        if m_all[idx].as_object() is .Some(m) { return .Some(m) }
+        let slot = m_all[idx]
+        if slot.as_object() is .Some(m) { return .Some(m) }
+        if slot is .Struct { .. } {
+            if slot.get_struct_field("MaterialInterface").as_object() is .Some(m) { return .Some(m) }
+        }
     }
     .None
 }

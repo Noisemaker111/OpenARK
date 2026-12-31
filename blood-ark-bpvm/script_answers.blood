@@ -441,7 +441,14 @@ fn AskedClass.load_animation(mut k: AskedClass, content: str, path: str, id: Obj
 }
 
 fn AskedClass.load_asset_props(mut k: AskedClass, path: str, class: str, id: ObjectId) needs { std.sys.Fs } {
-    let _ = k.schema.apply_asset_props(mut k.shelf, mut k.host.memory, path, class, id)
+    let _ = k.schema.apply_asset_props(mut k.shelf, mut k.host.memory, path.clone(), class.clone(), id)
+    if eq_ignore_ascii_case(class_text(class), "StaticMesh") {
+        let package = path.split(".")[0u64].clone()
+        if k.shelf.file_of(package) is .Some(file) {
+            let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => return }
+            k.host.memory.load_static_mesh_asset(raw.view_of(), path, id)
+        }
+    }
 }
 
 /// A host with nothing of the last run in it but the classes.
