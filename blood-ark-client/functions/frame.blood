@@ -103,7 +103,7 @@ pub fn answer(function: str, frame: str) -> Option<str> {
     if group_opt is .None && !is_truesky && lifted_opt is .None { return .None }
     let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
     let maths: Vec<str> = []
-    if !blood_ark_frame.populate_frame(parts, picked, mut f.values, mut f.heard.texts, mut f.parts, mut f.named, mut f.odd, false, false, mut maths) {
+    if !blood_ark_frame.populate_frame(parts, picked, mut f.values, mut f.heard.texts, mut f.parts, mut f.named, mut f.odd, true, true, mut maths) {
         return .None
     }
     let ran = if is_truesky {
@@ -116,5 +116,6 @@ pub fn answer(function: str, frame: str) -> Option<str> {
         false
     }
     if f.odd || !ran || f.odd { return .None }
+    if !blood_ark_frame.check_native_math(maths, f.heard.said) { return .None }
     .Some(blood_ark_frame.format_output(f.given, f.parts, f.heard.said))
 }

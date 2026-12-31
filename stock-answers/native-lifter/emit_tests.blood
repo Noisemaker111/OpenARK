@@ -67,3 +67,23 @@ test "emit_call_stmts wraps pointer, Registered, and arg0 nodes in heard.thing" 
     assert(stmts[0u64].contains("heard.thing(ark_place(3, 0))"))
     assert(stmts[0u64].contains("heard.thing(ark_place(6, 0))"))
 }
+
+test "emit_call_stmts formats tilde arg and escapes call names idempotently" {
+    let arena = ExprArena.new()
+    let w = ExprWriter.new()
+    let calls = Vec.new<CallRecord>()
+    let p_cls = arena.named(64u32, "arg0")
+    let p_name = arena.named(64u32, "arg1")
+    let p_r8 = arena.named(64u32, "arg2")
+    calls.push(CallRecord {
+        name: ">UClass::FindFunctionByName"
+        args: [p_cls, p_name, p_r8]
+        arg_kinds: ["thing", "name", "tilde"]
+        cond: NODE_ONE
+    })
+    calls.push(CallRecord.simple(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation", []))
+    let stmts = emit_call_stmts(mut w, arena, calls)
+    assert(stmts.len() == 2u64)
+    assert(stmts[0u64].contains(">UClass::FindFunctionByName($${heard.thing(arg0)},$${heard.name(arg1)},~)"))
+    assert(stmts[1u64].contains(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()"))
+}

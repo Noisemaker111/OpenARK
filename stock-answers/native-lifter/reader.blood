@@ -3214,14 +3214,26 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if cname == "UObject::FindFunction" || cname == "UObject::FindFunctionChecked"
         || cname == "UClass::FindFunctionByName" {
         let args = Vec.new<u32>()
+        let kinds = Vec.new<str>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
+        kinds.push("thing")
         args.push(s.get_reg(mut r.arena, REG_RDX))
+        kinds.push("name")
+        if cname == "UClass::FindFunctionByName" {
+            let r8_v = s.get_reg(mut r.arena, REG_R8)
+            args.push(r8_v)
+            if r.arena.is_const_any(r8_v) {
+                kinds.push("u64")
+            } else {
+                kinds.push("tilde")
+            }
+        }
         let disp = if syms.by_name.lookup(cname.clone()) is .Some(ents) && !ents.is_empty() {
             syms.call_display_name(ents[0u64].rva, cname.clone())
         } else {
             cname.clone()
         }
-        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${disp}", args: args, arg_kinds: ["thing", "name"] })
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${disp}", args: args, arg_kinds: kinds })
         let reg_f = r.arena.registered(REG_FUNCTION, "UFunction")
         s.set_reg(mut r.arena, REG_RAX, reg_f)
         return true

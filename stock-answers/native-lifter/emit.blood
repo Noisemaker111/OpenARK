@@ -210,6 +210,8 @@ fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) 
                 } else if ak == "bool" {
                     let b = w.b(arena, aid)?
                     "$${if ${b} { \"T\" } else { \"F\" }}"
+                } else if ak == "tilde" {
+                    "~"
                 } else {
                     let u = w.u(arena, aid)?
                     if u.starts_with("ark_place(") {
@@ -230,7 +232,12 @@ fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) 
             let joined = std.text.join(fargs, ",")
             if joined.len() <= 2048u64 { joined } else { "" }
         } else { "" }
-        let safe_name = rec.name.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "$$$$")
+        let body_name = if rec.name.starts_with(">") {
+            ">${escape_call_name(rec.name[1u64..rec.name.len()].clone())}"
+        } else {
+            escape_call_name(rec.name.clone())
+        }
+        let safe_name = body_name.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "$$$$")
         let call_line = "heard.call(\"${safe_name}(${arg_str})\")"
         if rec.cond == NODE_ONE {
             stmts.push("    if heard.on { ${call_line} }\n")
