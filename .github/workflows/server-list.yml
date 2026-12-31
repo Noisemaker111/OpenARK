@@ -102,7 +102,6 @@ jobs:
           echo "Total mark step: ${elapsed}s" | tee -a "$GITHUB_STEP_SUMMARY"
           # Refresh the Blood cache on miss or whenever the build+run took more than 25s.
           if [ "${{ steps.blood-cache.outputs.cache-hit }}" != true ] && { [ -z "${{ steps.blood-cache.outputs.cache-matched-key }}" ] || [ "$elapsed" -gt 25 ]; }; then
-            rm -rf ~/.cache/blood/objs
             echo save_blood=true >>"$GITHUB_OUTPUT"
           fi
       - if: matrix.side == 'server' && steps.dead-cache.outputs.cache-hit != 'true'

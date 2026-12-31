@@ -52,12 +52,12 @@ jobs:
           echo "The first build with what is kept: $SECONDS s" | tee -a "$GITHUB_STEP_SUMMARY"
           [ $SECONDS -gt 25 ] || exit 0
           # Made from nothing each time: in a state carried on through many merges Blood stops keeping what it checked.
-          rm -rf blood-ark-server/.blood blood-ark-bpvm/.blood ~/.cache/blood
+          # Keep the verified package cache: it is not compiler state, and refetching it costs half a minute.
+          rm -rf blood-ark-server/.blood blood-ark-bpvm/.blood ~/.cache/blood/v1/ws ~/.cache/blood/objs ~/.cache/blood/toolchain ~/.cache/blood/plan.key
           blood pkg fetch
           (cd blood-ark-server && blood test --skip-tag game-files .)
           (cd bin/blood-ark-server && blood build --dev -o "$RUNNER_TEMP/server")
           (cd blood-ark-bpvm && blood test --skip-tag game-files .)
-          rm -rf ~/.cache/blood/objs # a second copy of what .blood holds
           echo made=true >>"$GITHUB_OUTPUT"
       - if: steps.blood.outputs.made
         uses: actions/cache/save@v4
@@ -198,7 +198,6 @@ jobs:
           export PATH="$HOME/.blood/bin:$PATH"
           cd blood-ark-client && blood pkg fetch && blood build --dev -o "$RUNNER_TEMP/client"
           blood test --skip-tag game-files . || echo "A test fails on trunk; what compiled is kept all the same."
-          rm -rf ~/.cache/blood/objs # a second copy of what .blood holds
   client-windows:
     runs-on: windows-latest
     timeout-minutes: 10

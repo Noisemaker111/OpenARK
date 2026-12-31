@@ -27,11 +27,8 @@ runs:
         # Blood verifies official package paths and provenance before it builds.
         # Keep the receipts with the packages even on a cold compiler cache.
         path: |
-          .blood/pkgs
-          ~/.cache/blood/pkgs/.ws-*
-          ~/.cache/blood/pkgs/.git-*
-          ~/.cache/blood/pkgs/.tag-*
-        key: blood-pkgs-0.0.28-v3-${{ hashFiles('package.lock', 'workspace.blood') }}
+          ~/.cache/blood/v1/pkgs
+        key: blood-pkgs-0.0.28-v4-${{ hashFiles('package.lock', 'workspace.blood') }}
     - if: inputs.fetch == 'true'
       shell: bash
       run: |
