@@ -70,11 +70,22 @@ pub fn umg_canvas_parts(n: UmgWidgetNode, c: UmgCanvas, tint: UmgColor, content_
     if umg_is_entry(n.class_name) { return umg_entry_parts(n, c, tint, content_root, mut bank) }
     let parts = Vec.new<UmgCanvasPart>()
     if n.class_name == "DataListEntryButton_PrimalItem" {
-        let b = n.button_brush(!n.is_disabled)
+        let b = umg_primal_button_brush(n)
         let (pw, ph) = bank.picture_size(content_root, b.resource_path)
         umg_canvas_brush(mut parts, c, b, pw, ph, UmgColor.mul(tint, if b.has_tint { b.tint } else { UmgColor.white() }))
     }
     parts
+}
+
+/// The slot picture for the state it is in, using the asset's broken look when the item is broken.
+/// @derived UDataListEntryButton_PrimalItem::DrawItemPart_Background, SCustomButtonWidget::GetBorder (ShooterGame.pdb)
+fn umg_primal_button_brush(n: UmgWidgetNode) -> UmgBrush {
+    let broken = n.item_durability <= 0.0f32 && n.item_durability >= 0.0f32
+    if broken && n.primal is .Some(s) {
+        let b = if n.is_disabled && n.undimmed { s.broken_disabled.clone() } else if n.is_down() { s.broken_pressed.clone() } else if n.is_hovered { s.broken_hovered.clone() } else { s.broken_normal.clone() }
+        if b.present && b.draw_as != .None { return b }
+    }
+    n.button_brush(!n.is_disabled)
 }
 
 /// The picture of a button's state.

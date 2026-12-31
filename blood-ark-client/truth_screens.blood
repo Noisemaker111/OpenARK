@@ -206,6 +206,64 @@ priv fn sv_entry(mut v: ScreenValues, kind: str, e: UmgEntryStyle) {
     sv_folder_icons(mut v, "IconsSelected", e.folder_selected)
 }
 
+/// What a slot button's asset says of its look, states, bars and labels.
+/// @derived UDataListEntryButton_PrimalItem (ShooterGame.pdb)
+priv fn sv_primal_item(mut v: ScreenValues, n: UmgWidgetNode, p: UmgPrimalItemStyle) {
+    sv_brush(mut v, "WidgetStyleWhenBroken.Normal", p.broken_normal)
+    sv_brush(mut v, "WidgetStyleWhenBroken.Hovered", p.broken_hovered)
+    sv_brush(mut v, "WidgetStyleWhenBroken.Pressed", p.broken_pressed)
+    sv_brush(mut v, "WidgetStyleWhenBroken.Disabled", p.broken_disabled)
+    sv_brush(mut v, "WidgetActiveStyleBrush", p.active_brush)
+    sv_brush(mut v, "WidgetSelectedStyleBrush", p.selected_brush)
+    sv_brush(mut v, "WidgetBrokenOverlayStyleBrush", p.broken_overlay)
+    sv_byte_colour(mut v, "DurabilityBarBgColor", p.durability_bar_bg)
+    sv_byte_colour(mut v, "DurabilityBarFgColor", p.durability_bar_fg)
+    sv_byte_colour(mut v, "SpoilingBarBgColor", p.spoiling_bar_bg)
+    sv_byte_colour(mut v, "SpoilingBarFgColor", p.spoiling_bar_fg)
+    sv_byte_colour(mut v, "BrokenBorderColors.Normal", p.broken_border_normal)
+    sv_byte_colour(mut v, "ItemNameColor", p.item_name_color)
+    sv_byte_colour(mut v, "ItemCategoryColor", p.item_category_color)
+    sv_byte_colour(mut v, "UnselectedTintColor", p.unselected_tint_color)
+    sv_byte_colour(mut v, "TintEngramRequirementsMet", p.tint_engram_met)
+    sv_byte_colour(mut v, "TintEngramRequirementsUnmet", p.tint_engram_unmet)
+    sv_byte_colour(mut v, "TintBlueprintRequirementsMet", p.tint_blueprint_met)
+    sv_byte_colour(mut v, "TintBlueprintRequirementsUnmet", p.tint_blueprint_unmet)
+    sv_byte_colour(mut v, "TintTekBlueprintRequirementsMet", p.tint_tek_met)
+    sv_byte_colour(mut v, "TintTekBlueprintRequirementsUnmet", p.tint_tek_unmet)
+    sv_byte_colour(mut v, "TintCompatibleWithDraggedItem", p.tint_compatible)
+    sv_colour(mut v, "TextGlowColor", p.text_glow_color)
+    sv_colour(mut v, "DisabledColor", p.disabled_color)
+    sv_colour(mut v, "DisplayStringColor", n.display_string_color)
+    sv_object(mut v, "ActiveSlotIcon", p.active_slot_icon.package, p.active_slot_icon.name)
+    sv_object(mut v, "BlueprintBg", p.blueprint_bg.package, p.blueprint_bg.name)
+    sv_object(mut v, "BrokenIcon", p.broken_icon.package, p.broken_icon.name)
+    sv_object(mut v, "CraftingIcon", p.crafting_icon.package, p.crafting_icon.name)
+    sv_object(mut v, "DetailTextFont", p.detail_text_font.package, p.detail_text_font.name)
+    sv_object(mut v, "DisplayStringFont", p.display_string_font.package, p.display_string_font.name)
+    sv_object(mut v, "EngramBg", p.engram_bg.package, p.engram_bg.name)
+    sv_object(mut v, "ItemQualityOverlay", p.item_quality_overlay.package, p.item_quality_overlay.name)
+    sv_object(mut v, "RepairingIcon", p.repairing_icon.package, p.repairing_icon.name)
+    sv_object(mut v, "SelectedIcon", p.selected_icon.package, p.selected_icon.name)
+    sv_object(mut v, "SlottedIcon", p.slotted_icon.package, p.slotted_icon.name)
+    sv_object(mut v, "TekgramBg", p.tekgram_bg.package, p.tekgram_bg.name)
+    sv_pair(mut v, "DisplayStringOffset", n.display_string_off_x, n.display_string_off_y)
+    sv_pair(mut v, "AmmoTxtPosition", p.ammo_txt_x, p.ammo_txt_y)
+    sv_pair(mut v, "ItemNameSpacing", p.item_name_spacing_x, p.item_name_spacing_y)
+    sv_num(mut v, "ItemIconScale", p.item_icon_scale)
+    sv_num(mut v, "TextAmmoSize", p.text_ammo_size)
+    sv_num(mut v, "TextDisplayStringSize", n.display_string_size.to_f32())
+    sv_yes(mut v, "bShowDisplayStringWhenHasItem", n.display_string_with_item)
+    sv_yes(mut v, "EnableTextGlow", p.enable_text_glow)
+    sv_yes(mut v, "bToggleButton", p.toggle_button)
+    sv_yes(mut v, "UseScaledClipForChildren", p.use_scaled_clip_for_children)
+    sv_yes(mut v, "bForceDraggingDisabled", p.force_dragging_disabled)
+    sv_yes(mut v, "bDraggable", p.draggable)
+    sv_yes(mut v, "bIgnoreParentAlpha", p.ignore_parent_alpha)
+    sv_yes(mut v, "bIsItemSlotButton", p.is_item_slot_button)
+    sv_yes(mut v, "bForceHandleMouseDown", p.force_handle_mouse_down)
+    sv_text(mut v, "ClickMethod", p.click_method)
+}
+
 /// @derived UWidget and its kinds (PrimalEarth/UI/CookingUI.uasset)
 priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
     let k = n.class_name
@@ -260,6 +318,7 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
         }
     } else if k == "Button" || k == "CustomButtonWidget" || k == "DataListEntryButton_PrimalItem" || umg_is_entry(k) {
         if n.entry is .Some(e) { sv_entry(mut v, k, e) }
+        if n.primal is .Some(p) { sv_primal_item(mut v, n, p) }
         sv_brush(mut v, "WidgetStyle.Normal", n.brush)
         sv_brush(mut v, "WidgetStyle.Hovered", n.brush_hovered)
         sv_brush(mut v, "WidgetStyle.Pressed", n.brush_pressed)

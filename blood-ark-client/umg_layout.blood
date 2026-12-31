@@ -301,6 +301,8 @@ priv fn umg_emit_item_slot_label(
     mut bank: UmgAssetBank,
     mut quads: Vec<UmgDrawQuad>,
     clip: UmgRect,
+    shadow_color: UmgColor,
+    has_shadow: bool,
 ) needs { std.sys.Fs } {
     if text.is_empty() { return }
     if bank.get_or_load_font(content_root, font_vpath) is .Some(fi) {
@@ -311,12 +313,46 @@ priv fn umg_emit_item_slot_label(
             mut quads, z, trect, text, f, fi, bank, sc, color,
             UmgTextStyleOpts {
                 justify, center_vertically: false, wrapped_line_h: .None,
-                line_height_pct: 1.0f32, has_shadow: true,
+                line_height_pct: 1.0f32, has_shadow,
                 shadow_off_x: ui_scale, shadow_off_y: ui_scale,
-                shadow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.80f32 * color.a),
+                shadow_color,
             },
             clip,
         )
+    }
+}
+
+/// A whole-number cooked colour (`FColor`) as linear light (`FLinearColor`).
+/// @derived FLinearColor::FLinearColor(FColor), FMath::Pow (ShooterGame.pdb)
+priv fn umg_primal_fcolor_linear(c: UmgColor) -> UmgColor {
+    UmgColor.rgba(std.f32.pow(c.r, 2.2f32), std.f32.pow(c.g, 2.2f32), std.f32.pow(c.b, 2.2f32), c.a)
+}
+
+/// The virtual path of a cooked font or picture object reference, or its fallback.
+/// @derived FPackageIndex::ToObjectRef (ShooterGame.pdb)
+priv fn umg_primal_obj_vpath(o: UmgObjRef, fallback: str) -> str {
+    if !o.package.is_empty() { return o.package.clone() }
+    if !o.name.is_empty() { return o.name.clone() }
+    fallback.clone()
+}
+
+/// Draws one of the slot button's decoded style brushes into the tile.
+/// @derived UCustomCanvasWidget::DrawTileFromBrush (ShooterGame.pdb)
+priv fn umg_emit_primal_brush(
+    mut quads: Vec<UmgDrawQuad>,
+    z: i32,
+    rect: UmgRect,
+    brush: UmgBrush,
+    ui_scale: f32,
+    tint: UmgColor,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    clip: UmgRect,
+) needs { std.sys.Fs } {
+    if !brush.present || brush.draw_as == .None { return }
+    if umg_resolve_brush_slot(mut bank, content_root, brush) is .Some((slot, tw, th)) {
+        let color = UmgColor.mul(tint, if brush.has_tint { brush.tint } else { UmgColor.white() })
+        umg_emit_brush_quads_clipped(mut quads, z, rect, brush, slot, tw, th, ui_scale, color, clip)
     }
 }
 
@@ -335,23 +371,31 @@ priv fn umg_emit_primal_item_slot_overlay(
     mut quads: Vec<UmgDrawQuad>,
     clip: UmgRect,
 ) needs { std.sys.Fs } {
+    let s = match n.primal { .Some(p) => p.clone(), .None => UmgPrimalItemStyle.plain() }
+    let node_tint = if s.ignore_parent_alpha { UmgColor.rgba(node_tint.r, node_tint.g, node_tint.b, 1.0f32) } else { node_tint }
+    let broken = n.item_durability <= 0.0f32 && n.item_durability >= 0.0f32
+    let shadow_color = if s.enable_text_glow { UmgColor.rgba(s.text_glow_color.r, s.text_glow_color.g, s.text_glow_color.b, s.text_glow_color.a * node_tint.a) } else { UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32) }
+    let detail_font = umg_primal_obj_vpath(s.detail_text_font, "/Game/PrimalEarth/UI/Fonts/OpenSansSemiBold30-em34")
+    let display_font = umg_primal_obj_vpath(s.display_string_font, "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34")
     let pad_m = umg_scale_margin(UmgMargin.uniform(2.0f32), ui_scale)
     if !n.item_bg_vpath.is_empty() {
         let bg_brush = UmgBrush.from_asset(n.item_bg_vpath, .Image, UmgMargin.zero())
-        if umg_resolve_brush_slot(mut bank, content_root, bg_brush) is .Some((slot, tw, th)) {
-            umg_emit_brush_quads_clipped(mut quads, z, rect.inset(pad_m), bg_brush, slot, tw, th, ui_scale, node_tint, clip)
-        }
+        umg_emit_primal_brush(mut quads, z, rect.inset(pad_m), bg_brush, ui_scale, node_tint, content_root, mut bank, clip)
     }
     if n.item_equipped {
-        let eq_brush = UmgBrush.from_asset("/Game/PrimalEarth/UI/Inventory/Textures/SlotEquippedBgOverlay", .Image, UmgMargin.zero())
-        if umg_resolve_brush_slot(mut bank, content_root, eq_brush) is .Some((slot, tw, th)) {
-            umg_emit_brush_quads_clipped(mut quads, z, rect, eq_brush, slot, tw, th, ui_scale, UmgColor.mul(UmgColor.rgba(0.35f32, 0.92f32, 1.0f32, 0.85f32), node_tint), clip)
-        }
+        umg_emit_primal_brush(mut quads, z, rect, s.active_brush, ui_scale, node_tint, content_root, mut bank, clip)
+    }
+    if n.is_selected {
+        umg_emit_primal_brush(mut quads, z, rect, s.selected_brush, ui_scale, node_tint, content_root, mut bank, clip)
+    }
+    if broken {
+        umg_emit_primal_brush(mut quads, z, rect, s.broken_overlay, ui_scale, node_tint, content_root, mut bank, clip)
     }
     if !n.item_icon_vpath.is_empty() {
         let ic_brush = UmgBrush.from_asset(n.item_icon_vpath, .Image, UmgMargin.zero())
         if umg_resolve_brush_slot(mut bank, content_root, ic_brush) is .Some((slot, tw, th)) {
-            let ic_inset = UmgMargin { left: rect.w * 0.14f32, top: rect.h * 0.14f32, right: rect.w * 0.14f32, bottom: rect.h * 0.14f32 }
+            let inset = (1.0f32 - s.item_icon_scale) * 0.5f32
+            let ic_inset = UmgMargin { left: rect.w * inset, top: rect.h * inset, right: rect.w * inset, bottom: rect.h * inset }
             umg_emit_brush_quads_clipped(mut quads, z, rect.inset(ic_inset), ic_brush, slot, tw, th, ui_scale, node_tint, clip)
         }
     }
@@ -370,31 +414,41 @@ priv fn umg_emit_primal_item_slot_overlay(
             (rect.inset(dm), UmgTextJustify.Left)
         }
         umg_emit_item_slot_label(
-            n.display_string, "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34", dsz,
+            n.display_string, display_font, dsz,
             trect, just, UmgColor.mul(n.display_string_color, node_tint),
-            z, ui_scale, content_root, mut bank, mut quads, clip,
+            z, ui_scale, content_root, mut bank, mut quads, clip, shadow_color, s.enable_text_glow,
         )
     }
     let badge_m = umg_scale_margin(UmgMargin { left: 4.0f32, top: 3.0f32, right: 4.0f32, bottom: 3.0f32 }, ui_scale)
+    let top_size = if s.text_ammo_size > 0.0f32 { s.text_ammo_size.to_i32() } else { 13i32 }
     if !n.item_top_text.is_empty() {
         umg_emit_item_slot_label(
-            n.item_top_text, "/Game/PrimalEarth/UI/Fonts/OpenSansSemiBold30-em34", 13i32,
+            n.item_top_text, detail_font, top_size,
             rect.inset(badge_m), .Left, UmgColor.mul(UmgColor.rgba(0.55f32, 0.94f32, 1.0f32, 1.0f32), node_tint),
-            z, ui_scale, content_root, mut bank, mut quads, clip,
+            z, ui_scale, content_root, mut bank, mut quads, clip, shadow_color, s.enable_text_glow,
         )
     }
     if !n.item_weight_text.is_empty() {
         let bot_m = UmgMargin { left: badge_m.left, top: rect.h * 0.78f32, right: badge_m.right, bottom: badge_m.bottom }
         umg_emit_item_slot_label(
-            n.item_weight_text, "/Game/PrimalEarth/UI/Fonts/OpenSansSemiBold30-em34", 13i32,
+            n.item_weight_text, detail_font, 13i32,
             rect.inset(bot_m), .Right, UmgColor.mul(UmgColor.rgba(0.50f32, 0.92f32, 1.0f32, 0.98f32), node_tint),
-            z, ui_scale, content_root, mut bank, mut quads, clip,
+            z, ui_scale, content_root, mut bank, mut quads, clip, shadow_color, s.enable_text_glow,
         )
     }
     if n.item_durability >= 0.0f32 && !n.item_icon_vpath.is_empty() {
         let dur = std.f32.clamp(n.item_durability, 0.0f32, 1.0f32)
         let inner = rect.inset(pad_m)
         let bar_h = 3.0f32 * ui_scale
+        if s.durability_bar_bg.a > 0.002f32 {
+            umg_push_quad_clipped(
+                mut quads, z, bank.white_tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32,
+                inner.x, inner.y + inner.h - bar_h,
+                inner.x + inner.w, inner.y + inner.h,
+                0.0f32, 0.0f32, 1.0f32, 1.0f32,
+                UmgColor.mul(umg_primal_fcolor_linear(s.durability_bar_bg), node_tint), clip,
+            )
+        }
         let bar_w = inner.w * dur
         if bar_w > 1.0f32 {
             umg_push_quad_clipped(
@@ -402,7 +456,7 @@ priv fn umg_emit_primal_item_slot_overlay(
                 inner.x, inner.y + inner.h - bar_h,
                 inner.x + bar_w, inner.y + inner.h,
                 0.0f32, 0.0f32, 1.0f32, 1.0f32,
-                UmgColor.rgba(0.20f32, 0.82f32, 1.0f32, 0.92f32), clip,
+                UmgColor.mul(umg_primal_fcolor_linear(s.durability_bar_fg), node_tint), clip,
             )
         }
     }

@@ -126,6 +126,18 @@ pub fn UmgProps.float_opt(props: UmgProps, name: str) -> Option<f32> {
     .None
 }
 
+/// Reads an optional whole or decimal numeric property value, both written the same tagged way.
+pub fn UmgProps.num_opt(props: UmgProps, name: str) -> Option<f32> {
+    if props.get_idx(name) is .Some(i) {
+        match props.entries[i].value {
+            .Float { v } => return .Some(v)
+            .Int { v } => return .Some(v.to_f32())
+            _ => {}
+        }
+    }
+    .None
+}
+
 /// Reads an optional string / name / text property value.
 /// @derived UStrProperty / UTextProperty / UNameProperty (PrimalEarth/UI/CookingUI.uasset)
 pub fn UmgProps.text_opt(props: UmgProps, name: str) -> Option<str> {
@@ -1443,6 +1455,9 @@ pub struct UmgWidgetNode {
     /// @derived UDataListEntryButton (ShooterGame.pdb)
     pub entry: Option<UmgEntryStyle> = .None
     pub entry_live: Option<UmgEntryLive> = .None
+    /// Of an item slot button: the asset's real slot, state, bar and label look.
+    /// @derived UDataListEntryButton_PrimalItem (ShooterGame.pdb)
+    pub primal: Option<UmgPrimalItemStyle> = .None
     /// Of a scroll box.
     pub scroll: Option<UmgScrollStyle> = .None
     /// What the element asks for whatever is inside it.
@@ -2063,6 +2078,7 @@ priv fn umg_build_widget_node_from_props(
     let grid_row_fill = Vec.new<f32>()
     let scale_stretch = UMG_STRETCH_SCALE_TO_FIT
     let scale_stretch_dir = UMG_STRETCH_DIR_BOTH
+    let primal: Option<UmgPrimalItemStyle> = .None
     let bar_border_pad_x = 0.0f32
     let bar_border_pad_y = 0.0f32
     let data_list_cols = 0u32
@@ -2081,6 +2097,7 @@ priv fn umg_build_widget_node_from_props(
     // `UTextBlock`'s constructor turns its text's own clipping off.
     let text_unclipped = cls == "TextBlock" && (props.bool_opt("bDisableInternalClipping") ?? true)
     let display_string = props.text_opt("DisplayStringOverride") ?? ""
+    let display_string_with_item = false
     let display_string_color = UmgColor.rgba(0.502f32, 0.906f32, 1.0f32, 1.0f32)
     let display_string_off_x = 5.0f32
     let display_string_off_y = 4.0f32
@@ -2195,9 +2212,11 @@ priv fn umg_build_widget_node_from_props(
                 display_string_off_x = dox
                 display_string_off_y = doy
             }
-            if props.int_opt("TextDisplayStringSize") is .Some(dsz) {
-                if dsz > 0i64 { display_string_size = dsz.to_i32() }
+            if props.num_opt("TextDisplayStringSize") is .Some(dsz) {
+                if dsz > 0.0f32 { display_string_size = dsz.to_i32() }
             }
+            display_string_with_item = props.bool_opt("bShowDisplayStringWhenHasItem") ?? false
+            primal = .Some(UmgPrimalItemStyle.read(props))
         }
     } else if cls == "TextBlock" || cls == "PrimalRichTextBlock" {
         let rich = cls == "PrimalRichTextBlock"
@@ -2575,7 +2594,7 @@ priv fn umg_build_widget_node_from_props(
         display_string_off_x
         display_string_off_y
         display_string_size
-        display_string_with_item: false
+        display_string_with_item
         explicit_slot_index
         item_icon_vpath: ""
         item_bg_vpath: ""
@@ -2585,6 +2604,7 @@ priv fn umg_build_widget_node_from_props(
         item_durability: -1.0f32
         bar: move bar
         entry: move entry
+        primal: move primal
         scroll: move scroll
         own_size
         button_padding

@@ -108,6 +108,94 @@ test "a font keeps its style name, outline flag and an explicitly empty font obj
     assert !info.has_font_obj && info.object_none && info.font_path.is_empty()
 }
 
+test "an item slot decodes its cooked states, colours, fonts and bars for painting" {
+    let brush = UmgProps { entries: [
+        UmgPropEntry { name: "DrawAs", slot: 0u32, value: UmgPropVal.Name { v: "ESlateBrushDrawType::Image" } },
+        UmgPropEntry { name: "ResourceObject", slot: 0u32, value: UmgPropVal.Obj { v: .Some(UmgObjRef { name: "BrokenSlot", package: "/Game/Test/BrokenSlot", class_name: "Texture2D", export_idx: 0u64 }) } },
+    ] }
+    let broken_style = UmgProps { entries: [UmgPropEntry { name: "Normal", slot: 0u32, value: UmgPropVal.Struct { props: brush } }] }
+    let border_colors = UmgProps { entries: [UmgPropEntry { name: "Normal", slot: 0u32, value: UmgPropVal.Color { r: 17.0f32 / 255.0f32, g: 127.0f32 / 255.0f32, b: 154.0f32 / 255.0f32, a: 1.0f32 } }] }
+    let values: [(str, UmgPropVal)] = [
+        ("WidgetStyleWhenBroken", UmgPropVal.Struct { props: broken_style }),
+        ("DurabilityBarBgColor", UmgPropVal.Color { r: 22.0f32 / 255.0f32, g: 67.0f32 / 255.0f32, b: 83.0f32 / 255.0f32, a: 1.0f32 }),
+        ("DurabilityBarFgColor", UmgPropVal.Color { r: 128.0f32 / 255.0f32, g: 231.0f32 / 255.0f32, b: 1.0f32, a: 1.0f32 }),
+        ("BrokenBorderColors", UmgPropVal.Struct { props: border_colors }),
+        ("DisplayStringColor", UmgPropVal.Color { r: 0.5f32, g: 0.9f32, b: 1.0f32, a: 1.0f32 }),
+        ("DisplayStringOffset", UmgPropVal.Vec { x: 82.0f32, y: -1.0f32, z: 0.0f32 }),
+        ("DisplayStringFont", UmgPropVal.Obj { v: .Some(UmgObjRef { name: "OpenSansRegular30-em34", package: "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34", class_name: "Font", export_idx: 0u64 }) }),
+        ("DetailTextFont", UmgPropVal.Obj { v: .Some(UmgObjRef { name: "OpenSansSemiBold30-em34", package: "/Game/PrimalEarth/UI/Fonts/OpenSansSemiBold30-em34", class_name: "Font", export_idx: 0u64 }) }),
+        ("ItemIconScale", UmgPropVal.Float { v: 0.7f32 }),
+        ("AmmoTxtPosition", UmgPropVal.Vec { x: 5.0f32, y: 72.0f32, z: 0.0f32 }),
+        ("TextAmmoSize", UmgPropVal.Int { v: 19i64 }),
+        ("TextDisplayStringSize", UmgPropVal.Float { v: 16.0f32 }),
+        ("TextGlowColor", UmgPropVal.Color { r: 0.0f32, g: 0.0f32, b: 0.0f32, a: 0.2f32 }),
+        ("EnableTextGlow", UmgPropVal.Bool { v: true }),
+        ("ClickMethod", UmgPropVal.Name { v: "EButtonClickMethod::MouseDown" }),
+        ("bForceHandleMouseDown", UmgPropVal.Bool { v: true }),
+        ("bToggleButton", UmgPropVal.Bool { v: true }),
+        ("bShowDisplayStringWhenHasItem", UmgPropVal.Bool { v: true }),
+        ("UseScaledClipForChildren", UmgPropVal.Bool { v: true }),
+        ("bForceDraggingDisabled", UmgPropVal.Bool { v: true }),
+        ("bDraggable", UmgPropVal.Bool { v: false }),
+        ("bIgnoreParentAlpha", UmgPropVal.Bool { v: true }),
+        ("bIsItemSlotButton", UmgPropVal.Bool { v: true }),
+    ]
+    let n = uv_node("DataListEntryButton_PrimalItem", values)
+    let .Some(p) = n.primal else { assert false; return }
+    assert p.broken_normal.resource_path == "/Game/Test/BrokenSlot" && p.broken_normal.draw_as == .Image
+    assert p.display_string_font.package == "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34"
+    assert p.detail_text_font.package == "/Game/PrimalEarth/UI/Fonts/OpenSansSemiBold30-em34"
+    assert p.item_icon_scale == 0.7f32 && p.text_ammo_size == 19.0f32
+    assert p.ammo_txt_x == 5.0f32 && p.ammo_txt_y == 72.0f32
+    assert p.click_method == "MouseDown" && p.force_handle_mouse_down && p.toggle_button
+    assert p.enable_text_glow && p.use_scaled_clip_for_children && p.force_dragging_disabled && !p.draggable
+    assert p.ignore_parent_alpha && p.is_item_slot_button
+    assert n.display_string_with_item && n.display_string_size == 16i32
+    assert n.display_string_off_x == 82.0f32 && n.display_string_off_y == -1.0f32
+    assert std.f32.abs(p.durability_bar_fg.r - 128.0f32 / 255.0f32) < 0.0001f32
+    assert std.f32.abs(p.broken_border_normal.g - 127.0f32 / 255.0f32) < 0.0001f32
+    assert std.f32.abs(p.text_glow_color.a - 0.2f32) < 0.0001f32
+}
+
+test "an item slot paints with its decoded broken brush and durability bar" {
+    provide { std.sys.Host } {
+        let brush = UmgProps { entries: [
+            UmgPropEntry { name: "DrawAs", slot: 0u32, value: UmgPropVal.Name { v: "ESlateBrushDrawType::Image" } },
+            UmgPropEntry { name: "ResourceObject", slot: 0u32, value: UmgPropVal.Obj { v: .Some(UmgObjRef { name: "BrokenSlot", package: "/Game/Test/BrokenSlot", class_name: "Texture2D", export_idx: 0u64 }) } },
+        ] }
+        let broken_style = UmgProps { entries: [UmgPropEntry { name: "Normal", slot: 0u32, value: UmgPropVal.Struct { props: brush } }] }
+        let values: [(str, UmgPropVal)] = [
+            ("WidgetStyleWhenBroken", UmgPropVal.Struct { props: broken_style }),
+            ("DurabilityBarBgColor", UmgPropVal.Color { r: 22.0f32 / 255.0f32, g: 67.0f32 / 255.0f32, b: 83.0f32 / 255.0f32, a: 1.0f32 }),
+            ("DurabilityBarFgColor", UmgPropVal.Color { r: 128.0f32 / 255.0f32, g: 231.0f32 / 255.0f32, b: 1.0f32, a: 1.0f32 }),
+            ("bIgnoreParentAlpha", UmgPropVal.Bool { v: true }),
+        ]
+        let n = uv_node("DataListEntryButton_PrimalItem", values)
+        n.item_durability = 0.0f32
+        let canvas = UmgCanvas { x: 0.0f32, y: 0.0f32, w: 64.0f32, h: 64.0f32, scale: 1.0f32, clip: UmgRect.new(0.0f32, 0.0f32, 64.0f32, 64.0f32) }
+        let canvas_bank = UmgAssetBank.new()
+        let parts = umg_canvas_parts(n, canvas, UmgColor.white(), "", mut canvas_bank)
+        assert parts.len() == 1u64
+        match parts[0] {
+            .Tile { picture, .. } => assert picture == "/Game/Test/BrokenSlot"
+            _ => assert false
+        }
+        // The runtime durability bar takes the decoded colour and ignores parent alpha when told to.
+        n.item_durability = 0.5f32
+        n.item_icon_vpath = "/Game/Test/Icon"
+        let quads = Vec.new<UmgDrawQuad>()
+        let bank = UmgAssetBank.new()
+        let clip = UmgRect.new(0.0f32, 0.0f32, 64.0f32, 64.0f32)
+        umg_emit_primal_item_slot_overlay(n, clip, 1i32, 1.0f32, UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.5f32), "", mut bank, mut quads, clip)
+        assert quads.len() == 2u64
+        let bg = quads[0]
+        let fg = quads[1]
+        // The quad stores the display-encoded colour, which for an FColor is its byte value over 255.
+        assert std.f32.abs(bg.r - 22.0f32 / 255.0f32) < 0.0001f32 && bg.a == 1.0f32
+        assert std.f32.abs(fg.r - 128.0f32 / 255.0f32) < 0.0001f32 && fg.a == 1.0f32
+    }
+}
+
 test "a place an asset says nothing about is where its panel's constructor puts it" {
     let overlay = UmgSlotData.default_panel(UMG_SLOT_OVERLAY)
     assert overlay.h_align == .Left && overlay.v_align == .Top

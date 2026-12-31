@@ -71,6 +71,169 @@ pub struct UmgEntryStyle {
     pub folder_selected: UmgFolderIcons
 }
 
+/// What a `DataListEntryButton_PrimalItem` asset says about its slot tile, states, bars and labels.
+/// @derived UDataListEntryButton_PrimalItem (ShooterGame.pdb)
+pub struct UmgPrimalItemStyle {
+    pub broken_normal: UmgBrush
+    pub broken_hovered: UmgBrush
+    pub broken_pressed: UmgBrush
+    pub broken_disabled: UmgBrush
+    pub active_brush: UmgBrush
+    pub selected_brush: UmgBrush
+    pub broken_overlay: UmgBrush
+    /// Whole-number colours (`FColor`) are kept as their 0..1 components.
+    pub durability_bar_bg: UmgColor
+    pub durability_bar_fg: UmgColor
+    pub spoiling_bar_bg: UmgColor
+    pub spoiling_bar_fg: UmgColor
+    pub broken_border_normal: UmgColor
+    pub item_name_color: UmgColor
+    pub item_category_color: UmgColor
+    pub unselected_tint_color: UmgColor
+    pub tint_engram_met: UmgColor
+    pub tint_engram_unmet: UmgColor
+    pub tint_blueprint_met: UmgColor
+    pub tint_blueprint_unmet: UmgColor
+    pub tint_tek_met: UmgColor
+    pub tint_tek_unmet: UmgColor
+    pub tint_compatible: UmgColor
+    pub text_glow_color: UmgColor
+    pub disabled_color: UmgColor
+    pub active_slot_icon: UmgObjRef
+    pub blueprint_bg: UmgObjRef
+    pub broken_icon: UmgObjRef
+    pub crafting_icon: UmgObjRef
+    pub detail_text_font: UmgObjRef
+    pub display_string_font: UmgObjRef
+    pub engram_bg: UmgObjRef
+    pub item_quality_overlay: UmgObjRef
+    pub repairing_icon: UmgObjRef
+    pub selected_icon: UmgObjRef
+    pub slotted_icon: UmgObjRef
+    pub tekgram_bg: UmgObjRef
+    pub item_icon_scale: f32
+    pub ammo_txt_x: f32
+    pub ammo_txt_y: f32
+    pub item_name_spacing_x: f32
+    pub item_name_spacing_y: f32
+    pub text_ammo_size: f32
+    pub enable_text_glow: bool
+    pub click_method: str
+    pub force_handle_mouse_down: bool
+    pub toggle_button: bool
+    pub use_scaled_clip_for_children: bool
+    pub force_dragging_disabled: bool
+    pub draggable: bool
+    pub ignore_parent_alpha: bool
+    pub is_item_slot_button: bool
+}
+
+/// @derived FPackageIndex::ToObjectRef (ShooterGame.pdb)
+priv fn umg_primal_no_obj() -> UmgObjRef {
+    UmgObjRef { name: "", package: "", class_name: "", export_idx: 0u64 }
+}
+
+/// The look an item slot button has before its asset writes anything.
+/// @derived UDataListEntryButton_PrimalItem (ShooterGame.pdb)
+pub fn UmgPrimalItemStyle.plain() -> UmgPrimalItemStyle {
+    let clear = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    UmgPrimalItemStyle {
+        broken_normal: UmgBrush.empty(), broken_hovered: UmgBrush.empty(), broken_pressed: UmgBrush.empty(), broken_disabled: UmgBrush.empty()
+        active_brush: UmgBrush.from_asset("/Game/PrimalEarth/UI/Inventory/Textures/SlotEquippedBgOverlay", .Image, UmgMargin.zero()).tinted(UmgColor.rgba(0.35f32, 0.92f32, 1.0f32, 0.85f32))
+        selected_brush: UmgBrush.empty(), broken_overlay: UmgBrush.empty()
+        durability_bar_bg: clear, durability_bar_fg: UmgColor.rgba(0.4812f32, 0.9137f32, 1.0f32, 0.92f32)
+        spoiling_bar_bg: clear, spoiling_bar_fg: UmgColor.rgba(0.0f32, 0.68f32, 0.37f32, 1.0f32)
+        broken_border_normal: clear, item_name_color: UmgColor.white(), item_category_color: UmgColor.white(), unselected_tint_color: UmgColor.white()
+        tint_engram_met: UmgColor.white(), tint_engram_unmet: UmgColor.white(), tint_blueprint_met: UmgColor.white(), tint_blueprint_unmet: UmgColor.white()
+        tint_tek_met: UmgColor.white(), tint_tek_unmet: UmgColor.white(), tint_compatible: UmgColor.white()
+        text_glow_color: UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.8f32), disabled_color: UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 0.6f32)
+        active_slot_icon: umg_primal_no_obj(), blueprint_bg: umg_primal_no_obj(), broken_icon: umg_primal_no_obj(), crafting_icon: umg_primal_no_obj()
+        detail_text_font: UmgObjRef { name: "OpenSansSemiBold30-em34", package: "/Game/PrimalEarth/UI/Fonts/OpenSansSemiBold30-em34", class_name: "Font", export_idx: 0u64 }
+        display_string_font: UmgObjRef { name: "OpenSansRegular30-em34", package: "/Game/PrimalEarth/UI/Fonts/OpenSansRegular30-em34", class_name: "Font", export_idx: 0u64 }
+        engram_bg: umg_primal_no_obj(), item_quality_overlay: umg_primal_no_obj(), repairing_icon: umg_primal_no_obj(), selected_icon: umg_primal_no_obj(), slotted_icon: umg_primal_no_obj(), tekgram_bg: umg_primal_no_obj()
+        item_icon_scale: 0.72f32, ammo_txt_x: 0.0f32, ammo_txt_y: 0.0f32, item_name_spacing_x: 0.0f32, item_name_spacing_y: -8.0f32, text_ammo_size: 13.0f32
+        enable_text_glow: true, click_method: "DownAndUp", force_handle_mouse_down: false, toggle_button: false
+        use_scaled_clip_for_children: false, force_dragging_disabled: false, draggable: true, ignore_parent_alpha: false, is_item_slot_button: false
+    }
+}
+
+/// @derived FName (ShooterGame.pdb)
+priv fn umg_primal_enum_tail(s: str) -> str {
+    if s.is_empty() { return "" }
+    let parts = s.split("::")
+    if parts.len() >= 2u64 { parts[parts.len() - 1u64].clone() } else { s.clone() }
+}
+
+/// @derived UObjectProperty::SerializeItem (ShooterGame.pdb)
+priv fn umg_primal_obj(props: UmgProps, name: str, before: UmgObjRef) -> UmgObjRef {
+    if props.get_idx(name) is .Some(i) {
+        if props.entries[i].value is .Obj { v } {
+            match v {
+                .Some(o) => return o.clone()
+                .None => return UmgObjRef { name: "", package: "", class_name: "", export_idx: 0u64 }
+            }
+        }
+    }
+    before.clone()
+}
+
+/// @derived UStruct::SerializeTaggedProperties (ShooterGame.pdb)
+pub fn UmgPrimalItemStyle.read(props: UmgProps) -> UmgPrimalItemStyle {
+    let s = UmgPrimalItemStyle.plain()
+    let broken = umg_struct_of(props, "WidgetStyleWhenBroken")
+    s.broken_normal = umg_brush_of(broken, "Normal", UmgBrush.empty())
+    s.broken_hovered = umg_brush_of(broken, "Hovered", UmgBrush.empty())
+    s.broken_pressed = umg_brush_of(broken, "Pressed", UmgBrush.empty())
+    s.broken_disabled = umg_brush_of(broken, "Disabled", UmgBrush.empty())
+    s.active_brush = umg_brush_of(props, "WidgetActiveStyleBrush", s.active_brush)
+    s.selected_brush = umg_brush_of(props, "WidgetSelectedStyleBrush", UmgBrush.empty())
+    s.broken_overlay = umg_brush_of(props, "WidgetBrokenOverlayStyleBrush", UmgBrush.empty())
+    if umg_prop_linear_color(props, "DurabilityBarBgColor") is .Some(c) { s.durability_bar_bg = c }
+    if umg_prop_linear_color(props, "DurabilityBarFgColor") is .Some(c) { s.durability_bar_fg = c }
+    if umg_prop_linear_color(props, "SpoilingBarBgColor") is .Some(c) { s.spoiling_bar_bg = c }
+    if umg_prop_linear_color(props, "SpoilingBarFgColor") is .Some(c) { s.spoiling_bar_fg = c }
+    let broken_border = umg_struct_of(props, "BrokenBorderColors")
+    if umg_prop_linear_color(broken_border, "Normal") is .Some(c) { s.broken_border_normal = c }
+    if umg_prop_linear_color(props, "ItemNameColor") is .Some(c) { s.item_name_color = c }
+    if umg_prop_linear_color(props, "ItemCategoryColor") is .Some(c) { s.item_category_color = c }
+    if umg_prop_linear_color(props, "UnselectedTintColor") is .Some(c) { s.unselected_tint_color = c }
+    if umg_prop_linear_color(props, "TintEngramRequirementsMet") is .Some(c) { s.tint_engram_met = c }
+    if umg_prop_linear_color(props, "TintEngramRequirementsUnmet") is .Some(c) { s.tint_engram_unmet = c }
+    if umg_prop_linear_color(props, "TintBlueprintRequirementsMet") is .Some(c) { s.tint_blueprint_met = c }
+    if umg_prop_linear_color(props, "TintBlueprintRequirementsUnmet") is .Some(c) { s.tint_blueprint_unmet = c }
+    if umg_prop_linear_color(props, "TintTekBlueprintRequirementsMet") is .Some(c) { s.tint_tek_met = c }
+    if umg_prop_linear_color(props, "TintTekBlueprintRequirementsUnmet") is .Some(c) { s.tint_tek_unmet = c }
+    if umg_prop_linear_color(props, "TintCompatibleWithDraggedItem") is .Some(c) { s.tint_compatible = c }
+    if umg_prop_linear_color(props, "TextGlowColor") is .Some(c) { s.text_glow_color = c }
+    if umg_prop_linear_color(props, "DisabledColor") is .Some(c) { s.disabled_color = c }
+    s.active_slot_icon = umg_primal_obj(props, "ActiveSlotIcon", s.active_slot_icon)
+    s.blueprint_bg = umg_primal_obj(props, "BlueprintBg", s.blueprint_bg)
+    s.broken_icon = umg_primal_obj(props, "BrokenIcon", s.broken_icon)
+    s.crafting_icon = umg_primal_obj(props, "CraftingIcon", s.crafting_icon)
+    s.detail_text_font = umg_primal_obj(props, "DetailTextFont", s.detail_text_font)
+    s.display_string_font = umg_primal_obj(props, "DisplayStringFont", s.display_string_font)
+    s.engram_bg = umg_primal_obj(props, "EngramBg", s.engram_bg)
+    s.item_quality_overlay = umg_primal_obj(props, "ItemQualityOverlay", s.item_quality_overlay)
+    s.repairing_icon = umg_primal_obj(props, "RepairingIcon", s.repairing_icon)
+    s.selected_icon = umg_primal_obj(props, "SelectedIcon", s.selected_icon)
+    s.slotted_icon = umg_primal_obj(props, "SlottedIcon", s.slotted_icon)
+    s.tekgram_bg = umg_primal_obj(props, "TekgramBg", s.tekgram_bg)
+    s.item_icon_scale = props.num_opt("ItemIconScale") ?? s.item_icon_scale
+    if props.vec_opt("AmmoTxtPosition") is .Some((x, y, _)) { s.ammo_txt_x = x; s.ammo_txt_y = y }
+    if props.vec_opt("ItemNameSpacing") is .Some((x, y, _)) { s.item_name_spacing_x = x; s.item_name_spacing_y = y }
+    s.text_ammo_size = props.num_opt("TextAmmoSize") ?? s.text_ammo_size
+    s.enable_text_glow = props.bool_opt("EnableTextGlow") ?? s.enable_text_glow
+    if props.text_opt("ClickMethod") is .Some(m) { s.click_method = umg_primal_enum_tail(m) }
+    s.force_handle_mouse_down = props.bool_opt("bForceHandleMouseDown") ?? s.force_handle_mouse_down
+    s.toggle_button = props.bool_opt("bToggleButton") ?? s.toggle_button
+    s.use_scaled_clip_for_children = props.bool_opt("UseScaledClipForChildren") ?? s.use_scaled_clip_for_children
+    s.force_dragging_disabled = props.bool_opt("bForceDraggingDisabled") ?? s.force_dragging_disabled
+    s.draggable = props.bool_opt("bDraggable") ?? s.draggable
+    s.ignore_parent_alpha = props.bool_opt("bIgnoreParentAlpha") ?? s.ignore_parent_alpha
+    s.is_item_slot_button = props.bool_opt("bIsItemSlotButton") ?? s.is_item_slot_button
+    s
+}
+
 pub const UMG_FOLDER_BACK: u32 = 0u32
 pub const UMG_FOLDER_NORMAL: u32 = 1u32
 pub const UMG_FOLDER_CUSTOM: u32 = 2u32
