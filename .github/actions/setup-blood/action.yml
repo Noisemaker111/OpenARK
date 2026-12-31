@@ -1,5 +1,5 @@
 name: setup-blood
-description: Restore the Blood 0.0.21 toolchain and verify workspace packages on every requested fetch.
+description: Restore the Blood 0.0.28 toolchain and verify workspace packages on every requested fetch.
 inputs:
   fetch:
     description: Restore or fetch workspace packages and their verification receipts
@@ -11,13 +11,13 @@ runs:
       uses: actions/cache@v4
       with:
         path: ~/.blood
-        key: blood-toolchain-0.0.21-linux
+        key: blood-toolchain-0.0.28-linux
     - shell: bash
       run: |
         command -v ld.lld || sudo ln -s "$(ls /usr/bin/ld.lld-* | tail -1)" /usr/local/bin/ld.lld
         if [ ! -x "$HOME/.blood/bin/blood" ]; then
-          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.21/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
-          sh "$RUNNER_TEMP/blood.sh" --version 0.0.21
+          curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
+          sh "$RUNNER_TEMP/blood.sh" --version 0.0.28
         fi
         echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
     - if: inputs.fetch == 'true'
@@ -31,7 +31,7 @@ runs:
           ~/.cache/blood/pkgs/.ws-*
           ~/.cache/blood/pkgs/.git-*
           ~/.cache/blood/pkgs/.tag-*
-        key: blood-pkgs-0.0.21-v3-${{ hashFiles('package.lock', 'workspace.blood') }}
+        key: blood-pkgs-0.0.28-v3-${{ hashFiles('package.lock', 'workspace.blood') }}
     - if: inputs.fetch == 'true'
       shell: bash
       run: |

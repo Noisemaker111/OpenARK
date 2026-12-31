@@ -186,7 +186,7 @@ jobs:
           if $all_pkgs || grep -qE '^(blood-ark-(server|bpvm|core)/|blood-ark-client/mod-host/)' <<<"$diff_files"; then
             run_pkg blood-ark-server
             # The server starts as players' does, with no map, opens its ports and ticks.
-            (cd blood-ark-server &&
+            (cd bin/blood-ark-server &&
               blood build --dev -o "$RUNNER_TEMP/server" &&
               timeout 60 "$RUNNER_TEMP/server" serve --game-port 17977 --query-port 27915 --rcon-port 27920 --actors 50 --max-ticks 5) >"$RUNNER_TEMP/served" 2>&1 ||
               { fail=1; echo "The server does not build, or does not start:"; tail -30 "$RUNNER_TEMP/served"; }

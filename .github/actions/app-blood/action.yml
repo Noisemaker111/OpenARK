@@ -8,7 +8,7 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         # SHA-256 of blood-<pin>-windows-x86_64.zip; change it together with `toolchain` in package.blood.
-        BLOOD_ZIP_SHA256: 14a9f40f751ad9c623b910f37febeb1b6077b25432b237b0650890751e27f664
+        BLOOD_ZIP_SHA256: 096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b
       run: |
         $ErrorActionPreference = 'Stop'
         $pin = [regex]::Match((Get-Content openark-blood-ui/package.blood -Raw), 'toolchain:\s*"([0-9.]+)"').Groups[1].Value
