@@ -97,13 +97,35 @@ fi
 # in other checkouts share TMPDIR, but their binaries and build receipts must not.
 build="$out/dev-$(printf '%s' "$PWD" | sha256sum | cut -c1-24)"
 mkdir -p "$build"
+# The client package and its local package dependencies (package.blood), plus the
+# workspace and root lock that pin its packages. Fetched packages live in the
+# toolchain's cache on Blood 0.0.28, so they are keyed by the lock, not .blood/pkgs.
+client_deps=(blood-ark-client blood-ark-bpvm blood-ark-core blood-ark-frame workspace.blood package.lock)
 client_inputs() {
   # Include removals and edits that preserve mtime, native sources, the BPVM,
-  # fetched packages and the workspace lock. Never descend into build stores.
+  # fetched package locks, the workspace lock and the actual compiler. Never
+  # descend into build stores.
   {
+    local blood_bin real_bin
+    blood_bin=$(command -v blood || true)
+    printf 'blood=%s\0' "$blood_bin"
+    if [ -n "$blood_bin" ]; then
+      real_bin=$(realpath -e -- "$blood_bin" 2>/dev/null || printf '%s' "$blood_bin")
+      printf 'real=%s\0' "$real_bin"
+      stat -Lc 'bin %n %s %Y' -- "$blood_bin" "$real_bin" 2>/dev/null || true
+      sha256sum -- "$blood_bin" 2>/dev/null || true
+    fi
+    if [ -n "${BLOOD_REAL_BIN:-}" ]; then
+      printf 'env-real=%s\0' "$BLOOD_REAL_BIN"
+      [ -e "$BLOOD_REAL_BIN" ] && stat -Lc 'env %n %s %Y' -- "$BLOOD_REAL_BIN" 2>/dev/null || true
+    fi
     blood --version
     printf '%s\0' "$PWD" "${BLOOD_CC:-}" "${BLOOD_TOOLCHAIN:-}"
-    find -L blood-ark-client blood-ark-bpvm workspace.blood package.lock .blood/pkgs \
+    local deps=()
+    for dep in "${client_deps[@]}"; do
+      [ -e "$dep" ] && deps+=("$dep")
+    done
+    find -L "${deps[@]}" \
       -name .blood -prune -o -type f -printf '%p %D %i %s %T@ %C@\0' | LC_ALL=C sort -z || return 1
   } | sha256sum
 }
@@ -134,7 +156,7 @@ fi
 (
   flock 9
   current=$(client_inputs)
-  if [ ! -d .blood/pkgs ] || [ ! -x "$build/client" ] || [ ! -f "$build/inputs" ] || \
+  if [ ! -x "$build/client" ] || [ ! -f "$build/inputs" ] || \
      [ "$current" != "$(<"$build/inputs")" ]; then
     (cd blood-ark-client && blood pkg fetch) >"$build/build.log" 2>&1 || { cat "$build/build.log" >&2; exit 1; }
     before=$(client_inputs)
