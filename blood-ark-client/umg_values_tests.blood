@@ -52,6 +52,62 @@ test "every widget clips its children unless the asset says not to" {
     assert !uv_node("Image", nothing).text_unclipped
 }
 
+test "every widget keeps the shared UWidget attributes its asset writes" {
+    let obj = UmgObjRef { name: "TipWidget_C", package: "/Game/UI/TipWidget", class_name: "WidgetBlueprintGeneratedClass", export_idx: 0u64 }
+    let values: [(str, UmgPropVal)] = [
+        ("bIsEnabled", UmgPropVal.Bool { v: false }),
+        ("Highlightable", UmgPropVal.Bool { v: false }),
+        ("bCanNavigateToDifferentPanel", UmgPropVal.Bool { v: false }),
+        ("bUseCustomTooltip", UmgPropVal.Bool { v: true }),
+        ("CustomToolTipString", UmgPropVal.Str { v: "A tip" }),
+        ("CustomToolTipBlueprintOverride", UmgPropVal.Obj { v: .Some(obj.clone()) }),
+        ("CustomToolTipHorizontalAlignment", UmgPropVal.Name { v: "EAlignHorizontalUI::Right" }),
+        ("CustomToolTipVerticalAlignment", UmgPropVal.Name { v: "EAlignVerticalUI::Bottom" }),
+        ("CustomToolTipPadding", UmgPropVal.Vec { x: 1.0f32, y: 2.0f32, z: 0.0f32 }),
+        ("ToolTipText", UmgPropVal.Str { v: "Hover" }),
+        ("GamepadSelectClosestDistanceMultiplier", UmgPropVal.Float { v: 2.0f32 }),
+        ("bDontRenderHighlight", UmgPropVal.Bool { v: true }),
+        ("bUseDisabledStyle", UmgPropVal.Bool { v: true }),
+        ("DontApplyDisabledEffect", UmgPropVal.Bool { v: true }),
+        ("EnableDefaultDisabledEffect", UmgPropVal.Bool { v: false }),
+        ("bShowEffectWhenDisabled", UmgPropVal.Bool { v: false }),
+        ("CustomData", UmgPropVal.Str { v: "data" }),
+        ("AdjacentLeftName", UmgPropVal.Name { v: "Left" }),
+        ("AdjacentRightName", UmgPropVal.Name { v: "Right" }),
+        ("ContextMenuAnchorName", UmgPropVal.Name { v: "Menu" }),
+        ("bSetIndexPlusOneToDisplayString", UmgPropVal.Bool { v: true }),
+    ]
+    let n = uv_node("TextBlock", values)
+    assert n.is_disabled
+    assert !n.live.highlightable && !n.live.can_navigate_out
+    assert n.live.use_custom_tooltip
+    assert n.live.custom_tooltip_string == "A tip"
+    assert n.live.custom_tooltip_blueprint.package == "/Game/UI/TipWidget"
+    assert n.live.custom_tooltip_blueprint.name == "TipWidget_C"
+    assert n.live.custom_tooltip_h_align == "Right" && n.live.custom_tooltip_v_align == "Bottom"
+    assert n.live.custom_tooltip_pad_x == 1.0f32 && n.live.custom_tooltip_pad_y == 2.0f32
+    assert n.live.tooltip_text == "Hover" && n.live.gamepad_select_distance == 2.0f32
+    assert n.live.dont_render_highlight && n.live.use_disabled_style
+    assert n.live.dont_apply_disabled_effect && !n.live.enable_default_disabled_effect && !n.live.show_effect_when_disabled
+    assert n.live.custom_data == "data"
+    assert n.live.adjacent_left_name == "Left" && n.live.adjacent_right_name == "Right"
+    assert n.live.context_menu_anchor_name == "Menu" && n.live.set_index_plus_one_to_display_string
+    let plain = uv_node("TextBlock", [])
+    assert !plain.is_disabled && plain.live.highlightable && plain.live.can_navigate_out
+}
+
+test "a font keeps its style name, outline flag and an explicitly empty font object" {
+    let fp = UmgProps { entries: [
+        UmgPropEntry { name: "FontName", slot: 0u32, value: UmgPropVal.Str { v: "Open Sans Regular" } },
+        UmgPropEntry { name: "FontObject", slot: 0u32, value: UmgPropVal.Obj { v: .None } },
+        UmgPropEntry { name: "EnableOutlineAndGlowInShader", slot: 0u32, value: UmgPropVal.Bool { v: true } },
+    ] }
+    let info = UmgFontInfo.text_style()
+    umg_overlay_font_info(mut info, fp)
+    assert info.file == "Open Sans Regular" && info.outline_and_glow
+    assert !info.has_font_obj && info.object_none && info.font_path.is_empty()
+}
+
 test "a place an asset says nothing about is where its panel's constructor puts it" {
     let overlay = UmgSlotData.default_panel(UMG_SLOT_OVERLAY)
     assert overlay.h_align == .Left && overlay.v_align == .Top

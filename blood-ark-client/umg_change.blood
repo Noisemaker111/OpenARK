@@ -294,10 +294,53 @@ pub struct UmgLive {
     pub caret: UmgSpring
     /// The line it stands in, in a box of several.
     pub caret_line: u64
+    /// Shared `UWidget` attributes: every widget keeps what its asset writes for the game's common input,
+    /// tooltip and disabled-look behaviour.
+    pub can_navigate_out: bool
+    pub use_custom_tooltip: bool
+    pub custom_tooltip_string: str
+    pub custom_tooltip_blueprint: UmgObjRef
+    pub custom_tooltip_h_align: str
+    pub custom_tooltip_v_align: str
+    pub custom_tooltip_pad_x: f32
+    pub custom_tooltip_pad_y: f32
+    pub tooltip_text: str
+    pub gamepad_select_distance: f32
+    pub dont_render_highlight: bool
+    pub use_disabled_style: bool
+    pub dont_apply_disabled_effect: bool
+    pub enable_default_disabled_effect: bool
+    pub show_effect_when_disabled: bool
+    pub custom_data: str
+    pub adjacent_left_name: str
+    pub adjacent_right_name: str
+    pub context_menu_anchor_name: str
+    pub set_index_plus_one_to_display_string: bool
+}
+
+priv fn umg_no_object() -> UmgObjRef {
+    UmgObjRef { name: "", package: "", class_name: "", export_idx: 0u64 }
+}
+
+/// The value after an enum's `Namespace::`, as cooked byte properties are read.
+priv fn umg_enum_tail(s: str) -> str {
+    if s.is_empty() { return "" }
+    let parts = s.split("::")
+    if parts.len() >= 2u64 { return parts[parts.len() - 1u64].clone() }
+    s.clone()
 }
 
 pub fn UmgLive.plain() -> UmgLive {
-    UmgLive { check: UmgCheck { state: 0u32, pictures: [] }, toggles: false, toggled: false, highlightable: true, leads_out: true, is_password: false, told_error: false, scrolled: 0.0f32, scrolled_seen: 0.0f32, bar: UmgScrollBar.whole(), clicks_when_pressed: false, typed_in: false, typed_at: 0u64, caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 }, caret_line: 0u64 }
+    UmgLive {
+        check: UmgCheck { state: 0u32, pictures: [] }, toggles: false, toggled: false, highlightable: true, leads_out: true,
+        is_password: false, told_error: false, scrolled: 0.0f32, scrolled_seen: 0.0f32, bar: UmgScrollBar.whole(),
+        clicks_when_pressed: false, typed_in: false, typed_at: 0u64, caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 }, caret_line: 0u64,
+        can_navigate_out: true, use_custom_tooltip: false, custom_tooltip_string: "", custom_tooltip_blueprint: umg_no_object(),
+        custom_tooltip_h_align: "", custom_tooltip_v_align: "", custom_tooltip_pad_x: 0.0f32, custom_tooltip_pad_y: 0.0f32,
+        tooltip_text: "", gamepad_select_distance: 0.0f32, dont_render_highlight: false, use_disabled_style: false,
+        dont_apply_disabled_effect: false, enable_default_disabled_effect: true, show_effect_when_disabled: true, custom_data: "",
+        adjacent_left_name: "", adjacent_right_name: "", context_menu_anchor_name: "", set_index_plus_one_to_display_string: false,
+    }
 }
 
 /// Whether a button is clicked as soon as it is pressed.
@@ -310,6 +353,8 @@ fn umg_clicks_when_pressed(cls: str, props: UmgProps) -> bool {
 
 /// @derived UWidget::UWidget, UCustomButtonWidget::SynchronizeProperties (ShooterGame.pdb)
 fn UmgLive.read(cls: str, props: UmgProps, move check: UmgCheck) -> UmgLive {
+    let tip_pad = props.vec_opt("CustomToolTipPadding") ?? (0.0f32, 0.0f32, 0.0f32)
+    let tip_blueprint = props.obj_opt("CustomToolTipBlueprintOverride") ?? umg_no_object()
     UmgLive {
         check
         toggles: props.bool_opt("IsToggleButton") ?? false
@@ -327,6 +372,26 @@ fn UmgLive.read(cls: str, props: UmgProps, move check: UmgCheck) -> UmgLive {
         typed_at: 0u64
         caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 }
         caret_line: 0u64
+        can_navigate_out: props.bool_opt("bCanNavigateToDifferentPanel") ?? true
+        use_custom_tooltip: props.bool_opt("bUseCustomTooltip") ?? false
+        custom_tooltip_string: props.text_opt("CustomToolTipString") ?? ""
+        custom_tooltip_blueprint: tip_blueprint
+        custom_tooltip_h_align: umg_enum_tail(props.text_opt("CustomToolTipHorizontalAlignment") ?? "")
+        custom_tooltip_v_align: umg_enum_tail(props.text_opt("CustomToolTipVerticalAlignment") ?? "")
+        custom_tooltip_pad_x: tip_pad.0
+        custom_tooltip_pad_y: tip_pad.1
+        tooltip_text: props.text_opt("ToolTipText") ?? ""
+        gamepad_select_distance: props.float_opt("GamepadSelectClosestDistanceMultiplier") ?? 0.0f32
+        dont_render_highlight: props.bool_opt("bDontRenderHighlight") ?? false
+        use_disabled_style: props.bool_opt("bUseDisabledStyle") ?? false
+        dont_apply_disabled_effect: props.bool_opt("DontApplyDisabledEffect") ?? false
+        enable_default_disabled_effect: props.bool_opt("EnableDefaultDisabledEffect") ?? true
+        show_effect_when_disabled: props.bool_opt("bShowEffectWhenDisabled") ?? true
+        custom_data: props.text_opt("CustomData") ?? ""
+        adjacent_left_name: props.text_opt("AdjacentLeftName") ?? ""
+        adjacent_right_name: props.text_opt("AdjacentRightName") ?? ""
+        context_menu_anchor_name: props.text_opt("ContextMenuAnchorName") ?? ""
+        set_index_plus_one_to_display_string: props.bool_opt("bSetIndexPlusOneToDisplayString") ?? false
     }
 }
 

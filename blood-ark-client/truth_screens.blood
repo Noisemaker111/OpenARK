@@ -75,9 +75,15 @@ priv fn sv_brush(mut v: ScreenValues, name: str, b: UmgBrush) {
 
 /// @derived FSlateFontInfo (PrimalEarth/UI/CookingUI.uasset)
 priv fn sv_font(mut v: ScreenValues, name: str, f: UmgFontInfo) {
-    sv_object(mut v, "$name.FontObject", f.font_path, f.font_name)
+    if f.object_none {
+        sv_text(mut v, "$name.FontObject", "None")
+    } else {
+        sv_object(mut v, "$name.FontObject", f.font_path, f.font_name)
+    }
+    sv_text(mut v, "$name.FontName", f.file)
     sv_int(mut v, "$name.Size", f.size.to_i64())
     sv_num(mut v, "$name.FontDrawScalar", f.draw_scalar)
+    sv_yes(mut v, "$name.EnableOutlineAndGlowInShader", f.outline_and_glow)
 }
 
 /// @derived EHorizontalAlignment (ShooterGame.pdb)
@@ -213,6 +219,28 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
     sv_num(mut v, "RenderTransform.Angle", n.render_angle)
     sv_pair(mut v, "RenderTransformPivot", n.render_pivot_x, n.render_pivot_y)
     sv_yes(mut v, "ClipChildren", n.clip_children)
+    // What every widget shares from `UWidget`.
+    sv_yes(mut v, "bIsEnabled", !n.is_disabled)
+    sv_yes(mut v, "Highlightable", n.live.highlightable)
+    sv_yes(mut v, "bCanNavigateToDifferentPanel", n.live.can_navigate_out)
+    sv_yes(mut v, "bUseCustomTooltip", n.live.use_custom_tooltip)
+    sv_text(mut v, "CustomToolTipString", n.live.custom_tooltip_string)
+    sv_object(mut v, "CustomToolTipBlueprintOverride", n.live.custom_tooltip_blueprint.package, n.live.custom_tooltip_blueprint.name)
+    sv_text(mut v, "CustomToolTipHorizontalAlignment", n.live.custom_tooltip_h_align)
+    sv_text(mut v, "CustomToolTipVerticalAlignment", n.live.custom_tooltip_v_align)
+    sv_pair(mut v, "CustomToolTipPadding", n.live.custom_tooltip_pad_x, n.live.custom_tooltip_pad_y)
+    sv_text(mut v, "ToolTipText", n.live.tooltip_text)
+    sv_yes(mut v, "bDontRenderHighlight", n.live.dont_render_highlight)
+    sv_num(mut v, "GamepadSelectClosestDistanceMultiplier", n.live.gamepad_select_distance)
+    sv_text(mut v, "CustomData", n.live.custom_data)
+    sv_yes(mut v, "bUseDisabledStyle", n.live.use_disabled_style)
+    sv_yes(mut v, "DontApplyDisabledEffect", n.live.dont_apply_disabled_effect)
+    sv_yes(mut v, "EnableDefaultDisabledEffect", n.live.enable_default_disabled_effect)
+    sv_yes(mut v, "bShowEffectWhenDisabled", n.live.show_effect_when_disabled)
+    sv_text(mut v, "AdjacentLeftName", n.live.adjacent_left_name)
+    sv_text(mut v, "AdjacentRightName", n.live.adjacent_right_name)
+    sv_text(mut v, "ContextMenuAnchorName", n.live.context_menu_anchor_name)
+    sv_yes(mut v, "bSetIndexPlusOneToDisplayString", n.live.set_index_plus_one_to_display_string)
     if k == "Image" {
         sv_brush(mut v, "Brush", n.brush)
         sv_colour(mut v, "ColorAndOpacity", n.color_and_opacity)

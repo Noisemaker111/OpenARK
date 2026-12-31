@@ -1063,6 +1063,9 @@ pub struct UmgFontInfo {
     pub has_size: bool
     pub draw_scalar: f32
     pub has_draw_scalar: bool
+    pub outline_and_glow: bool = false
+    /// The asset writes `FontObject` as None, which keeps `FontName` but has no font object.
+    pub object_none: bool = false
 }
 
 /// Default `FSlateFontInfo` referencing ARK's standard cooked OpenSansRegular30-EM34 font.
@@ -1738,10 +1741,16 @@ pub fn umg_overlay_font_info(mut dst: UmgFontInfo, fp: UmgProps) {
     if fp.text_opt("FontName") is .Some(file) { if !file.is_empty() && file != "None" { dst.file = file.clone() } }
     if fp.get_idx("FontObject") is .Some(i) {
         // One that is written as nothing takes the font away.
-        if fp.entries[i].value is .Obj { v: .None } { dst.has_font_obj = false }
+        if fp.entries[i].value is .Obj { v: .None } {
+            dst.has_font_obj = false
+            dst.object_none = true
+            dst.font_path = ""
+            dst.font_name = ""
+        }
     }
     if fp.obj_opt("FontObject") is .Some(fo) {
         dst.has_font_obj = true
+        dst.object_none = false
         if !fo.package.is_empty() {
             dst.font_path = fo.package.clone()
         } else if !fo.name.is_empty() {
@@ -1766,6 +1775,9 @@ pub fn umg_overlay_font_info(mut dst: UmgFontInfo, fp: UmgProps) {
             dst.draw_scalar = sc
             dst.has_draw_scalar = true
         }
+    }
+    if fp.bool_opt("EnableOutlineAndGlowInShader") is .Some(v) {
+        dst.outline_and_glow = v
     }
 }
 
