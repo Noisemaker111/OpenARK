@@ -28,11 +28,30 @@ class AnswerCacheTests(unittest.TestCase):
             out.append(p)
         return sorted(out)
 
-    def test_client_functions_only_touches_frames(self):
+    def test_client_functions_touch_frames_and_ordinary_sheets(self):
         with tempfile.TemporaryDirectory() as tmp:
             tsvs = self.make_tsvs(Path(tmp))
-            got = MOD.affected_by_diff("client", ["blood-ark-client/functions/native_foo.blood"], tsvs)
-            self.assertEqual(got, {"native-batch.tsv"})
+            every = {p.name for p in tsvs}
+            for path in (
+                "blood-ark-client/functions/frame.blood",
+                "blood-ark-client/functions/native_foo.blood",
+            ):
+                self.assertEqual(MOD.affected_by_diff("client", [path], tsvs), every, path)
+            # The server does not link the client's functions package.
+            self.assertEqual(MOD.affected_by_diff("server", ["blood-ark-client/functions/native_foo.blood"], tsvs), set())
+
+    def test_client_functions_touch_real_ordinary_sheet_classes(self):
+        answers = Path(__file__).resolve().parent.parent / "client-answers" / "answers"
+        if not answers.is_dir():
+            self.skipTest("client answer sheets are not in this checkout")
+        tsvs = sorted(answers.glob("*.tsv"))
+        got = MOD.affected_by_diff("client", ["blood-ark-client/functions/frame.blood"], tsvs)
+        self.assertEqual(got, {p.name for p in tsvs})
+        # Compare still only moves frame comparison, not ordinary answer sheets.
+        frames = {p.name for p in tsvs if "frame" in MOD.client_inputs(p)}
+        self.assertEqual(MOD.affected_by_diff("client", ["blood-ark-client/compare/effects.blood"], tsvs), frames)
+        # The compare CLI is a separate workspace package, not part of the client build.
+        self.assertEqual(MOD.affected_by_diff("client", ["blood-ark-client/compare-cli/main.blood"], tsvs), set())
 
     def test_client_native_and_shader_dependencies(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -101,6 +120,29 @@ class AnswerCacheTests(unittest.TestCase):
             tsvs = self.make_tsvs(Path(tmp))
             self.assertEqual(MOD.affected_by_diff("server", ["stock-answers/answers/curves.tsv"], tsvs), {"curves.tsv"})
             self.assertEqual(MOD.affected_by_diff("server", ["stock-answers/questions.py"], tsvs), set())
+
+    def test_changed_files_since_includes_dirty_checkout(self):
+        import subprocess
+        old = os.getcwd()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def git(*args):
+                subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True)
+            try:
+                git("init", "-q")
+                git("config", "user.name", "test")
+                git("config", "user.email", "test@example.com")
+                (root / "tracked.blood").write_text("one\n", encoding="utf-8")
+                git("add", "tracked.blood")
+                git("commit", "-q", "-m", "base")
+                commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+                (root / "tracked.blood").write_text("two\n", encoding="utf-8")
+                (root / "new.blood").write_text("new\n", encoding="utf-8")
+                os.chdir(root)
+                got = MOD.changed_files_since(commit)
+                self.assertEqual(got, ["new.blood", "tracked.blood"])
+            finally:
+                os.chdir(old)
 
     def test_shard_by_size_balances(self):
         with tempfile.TemporaryDirectory() as tmp:

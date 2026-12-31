@@ -91,9 +91,21 @@ def changed_files_since(prev_commit: str) -> list[str] | None:
             text=True,
             stderr=subprocess.DEVNULL,
         )
-        return [line.strip() for line in out.splitlines() if line.strip()]
+        files = [line.strip() for line in out.splitlines() if line.strip()]
     except Exception:
         return None
+    # A local cached run can be on a dirty checkout whose HEAD is still prev_commit;
+    # include tracked edits and new files relative to HEAD as well.
+    for args in (
+        ["git", "diff", "--name-only", "HEAD"],
+        ["git", "ls-files", "--others", "--exclude-standard"],
+    ):
+        try:
+            out = subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL)
+            files.extend(line.strip() for line in out.splitlines() if line.strip())
+        except Exception:
+            pass
+    return sorted(set(files))
 
 
 def head_commit() -> str:
@@ -131,8 +143,15 @@ def affected_by_diff(side: str, diff_files: list[str] | None, all_tsvs: list[Pat
                 base = os.path.basename(path)
                 if base in names:
                     affected.add(base)
-            elif path.startswith(("blood-ark-client/functions/", "blood-ark-client/compare/", "blood-ark-client/compare-cli/")) or path == "client-answers/private-calls.tsv":
+            elif path.startswith("blood-ark-client/functions/"):
+                # Every client sheet builds and runs against blood-ark-client/functions: frame
+                # sheets call blood_ark_functions.answer directly, and ordinary answer paths
+                # reach it through client modules such as umg_ui, day_cycle and anim_montage.
+                affected.update(names)
+            elif path.startswith("blood-ark-client/compare/") or path == "client-answers/private-calls.tsv":
                 affected.update(sheets("frame"))
+            elif path.startswith("blood-ark-client/compare-cli/"):
+                continue  # Standalone CLI wrapper, not linked into blood-ark-client.
             elif path.startswith("blood-ark-client/"):
                 affected.update(sheets("ordinary"))
             elif path.startswith("client-answers/"):
