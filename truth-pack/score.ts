@@ -138,25 +138,13 @@ export async function gameFiles(screens: string[]): Promise<string> {
 }
 
 const git = (...args: string[]): string => run(["git", ...args], ROOT);
-/** The packages and files the client build reads besides its own folder (client, functions/compare/mod-host live inside it). */
-export const CLIENT_INPUTS = ["blood-ark-client", "blood-ark-bpvm", "blood-ark-core", "blood-ark-frame", "workspace.blood", "package.lock"];
-/** One key for every client build input in `tree`, so a cache hit never hides a change outside blood-ark-client. */
-export const clientSourceKey = (tree: string): string =>
-  sha256(CLIENT_INPUTS.map((path) => `${path}:${git("rev-parse", `${tree}:${path}`)}`).join("\n"));
-/** The client's folder, its dependencies, and ARK's answers as they are in this checkout, uncommitted work included. */
-export function treeHere(): string {
-  const paths = [...CLIENT_INPUTS, "client-answers"];
-  const changed = [
-    ...run(["git", "diff", "--name-only", "--no-renames", "-z", "HEAD", "--", ...paths], ROOT).split("\0"),
-    ...run(["git", "ls-files", "--others", "--exclude-standard", "-z", "--", ...paths], ROOT).split("\0"),
-  ].filter((p) => p.length > 0);
-  if (changed.length === 0) return run(["git", "rev-parse", "HEAD^{tree}"], ROOT).trim();
+/** The client's folder and ARK's answers as they are in this checkout, uncommitted work included. */
+function treeHere(): string {
   const index = join(mkdtempSync(join(tmpdir(), "client-tree-")), "index");
   const env = { GIT_INDEX_FILE: index };
   try {
     run(["git", "read-tree", "HEAD"], ROOT, env);
-    if (changed.length > 500) run(["git", "add", "-A", "--", ...paths], ROOT, env);
-    else run(["git", "add", "-A", "--", ...changed], ROOT, env);
+    run(["git", "add", "-A", "--", "blood-ark-client", "client-answers"], ROOT, env);
     return run(["git", "write-tree"], ROOT, env);
   } finally {
     rmSync(dirname(index), { recursive: true, force: true });
@@ -214,7 +202,7 @@ function withBuildLock<T>(lockPath: string, fn: () => T): T {
 
 /** What the client of one tree says of these places, screens and functions. The same client and files always say the same, so it is kept. */
 function ask(tree: string, ark: string, places: string, screens: string, answers: Record<string, string>): Said {
-  const kept = join(STORE, "said", `${clientSourceKey(tree)}-${ark.slice(-16)}-${sha256(JSON.stringify([places, screens, answers])).slice(0, 8)}.json`);
+  const kept = join(STORE, "said", `${git("rev-parse", `${tree}:blood-ark-client`)}-${ark.slice(-16)}-${sha256(JSON.stringify([places, screens, answers])).slice(0, 8)}.json`);
   if (!existsSync(kept)) {
     mkdirSync(dirname(kept), { recursive: true });
     // Serialize access to the shared build worktree/index so concurrent score runs cannot clobber each other.
