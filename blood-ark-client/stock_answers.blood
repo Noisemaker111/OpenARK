@@ -97,6 +97,8 @@ fn parse_answer_number(cell: str, in_hex_col: bool) -> Option<f32> {
 /// non-empty cell in the column is an 8-char hex word (`is_hex_float_raw`) — handling constant
 /// all-digit hex-float columns like `step.y=40400000` (`3.0`) and `eye.z=43960000` (`300.0`)
 /// while keeping integer columns that contain shorter values (like `left` byte counts) as integers.
+/// An empty screen row is all integer zeroes (`screen_questions.told` writes `[0] * len(TOLD)`), so its
+/// zeroes are sentinels and do not decide whether a column of 8-char words is float bits or whole numbers.
 /// When `variadic_from` is less than the column count (for `...` inputs or `#N` outputs), all columns
 /// from `variadic_from` onward share one logical stream so interleaved float/int streams stay consistent.
 /// @derived docs/client-answers.md — answer-sheet column classification.
@@ -106,6 +108,11 @@ fn detect_hex_cols(rows: Vec<Vec<str>>, variadic_from: u64) -> Vec<bool> {
     let seen = Vec.new<bool>()
     for r in 0..rows.len() {
         let cells = rows[r]
+        let sentinel_row = cells.len() > 1u64
+        for k in 0..cells.len() {
+            if !cells[k].is_empty() && cells[k] != "0" { sentinel_row = false; break }
+        }
+        if sentinel_row { continue }
         for k in 0..cells.len() {
             while has_hex.len() <= k {
                 has_hex.push(false)
