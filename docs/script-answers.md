@@ -56,8 +56,8 @@ compared as it came, and is an entry of its own.
 A level's script is asked in its map's file, with the actors standing in it that the script speaks of. An actor a script spawns
 is made and put in its place; what its own scripts do as it starts is asked as theirs.
 
-Two parts of our side are made by programs that read ARK's, never by hand: `stock-answers/plain_natives.py` (engine functions
-that only read or set a field) and `stock-answers/struct_starts.py` (what each struct's own constructor leaves in it).
+Two parts of our side come from ARK's own code, never from hand: `blood-ark-bpvm/plain_natives.blood` (engine functions
+that only read or set a field) and `blood-ark-bpvm/struct_starts.blood` (what each struct's own constructor leaves in it).
 
 Written down for each run: every statement in order, what each left in the variable it sets, what every call was handed, and
 what came back.

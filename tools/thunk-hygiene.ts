@@ -65,7 +65,10 @@ export function checkThunks(root: string, add: (id: string, ok: boolean, detail:
   const files = readdirSync(dir).filter(f => /^thunks_.*\.blood$/.test(f) && !/_tests?\.blood$/.test(f));
   if (!files.length) return;
   const git = (...args: string[]) => spawnSync("git", ["-C", root, ...args], { encoding: "utf8" });
-  const base = git("merge-base", "HEAD", "origin/main").stdout?.trim();
+  const envBase = process.env.DOOR_BASE_SHA?.trim();
+  let base = envBase && git("cat-file", "-e", `${envBase}^{commit}`).status === 0 ? envBase : "";
+  if (!base) base = git("merge-base", "HEAD", "origin/main").stdout?.trim() ?? "";
+  if (!base) base = git("rev-parse", "--verify", "-q", "refs/door/trunk").stdout?.trim() ?? "";
   const changed = new Set<string>();
   if (base) {
     const diff = git("diff", "--name-only", base, "--", ...files.map(f => "blood-ark-bpvm/" + f));

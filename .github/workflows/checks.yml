@@ -26,8 +26,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           all=false
-          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename') || all=true
-          if [ "$all" = true ] || [ "$(wc -l <<<"$files")" -ge 300 ]; then
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename') || all=true
+          if [ "$all" = true ]; then
             printf 'app=true\nclient=true\nmods=true\n' >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -102,9 +102,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename') || files=workspace.blood
-          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -qE '^(workspace\.blood|package\.lock|blood-ark-(core|bpvm|server)/|blood-mods/|blood-ark-client/(mod-host|functions|compare)/|openark-blood-studio/|openark-mod-check/|blood/cli/|ark-(server|client)-list/|\.github/workflows/checks\.yml)' <<<"$files"; then echo blood=true >> "$GITHUB_OUTPUT"; fi
-          if [ "$(wc -l <<<"$files")" -ge 300 ] || grep -qE '^(workspace\.blood|package\.lock|blood/cli/|blood-ark-core/|tools/openark\.ts|tools/openark-native(\.(test|integration))?\.ts|\.github/workflows/checks\.yml)' <<<"$files"; then echo native_cli=true >> "$GITHUB_OUTPUT"; fi
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/${{ github.event.pull_request.number }}/files" --jq '.[].filename') || files=workspace.blood
+          if grep -qE '^(workspace\.blood|package\.lock|blood-ark-(core|bpvm|server)/|blood-mods/|blood-ark-client/(mod-host|functions|compare)/|openark-blood-studio/|openark-mod-check/|blood/cli/|ark-(server|client)-list/|\.github/workflows/checks\.yml)' <<<"$files"; then echo blood=true >> "$GITHUB_OUTPUT"; fi
+          if grep -qE '^(workspace\.blood|package\.lock|blood/cli/|blood-ark-core/|tools/openark\.ts|tools/openark-native(\.(test|integration))?\.ts|\.github/workflows/checks\.yml)' <<<"$files"; then echo native_cli=true >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0

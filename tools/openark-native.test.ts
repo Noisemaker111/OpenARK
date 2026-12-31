@@ -373,7 +373,7 @@ describe("tools/openark.ts live native delegation, stale bypass & Bun fallback",
         [["mod", "--help"], 0],
         [["symbols", "--help"], 0],
         [["lookup", "--help"], 2], // existing Bun tools/lookup.ts usage exit code
-        [["server", "--help"], 1], // existing Bun tools/server-mcp.ts usage exit code
+        [["server", "--help"], 0], // Bun tools/server-mcp.ts prints help and exits cleanly
       ] as const) {
         const res = runOpenark([...args], env);
         expect(res.code).toBe(expectedCode);

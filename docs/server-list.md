@@ -73,16 +73,15 @@ The call comparison distinguishes an unused register from a zero argument. A fra
 
 ## Saved values on creature and structure channels
 
-In the offline server environment, run `python stock-answers/saved_replication.py` to rebuild the native save bindings. The generator reads the server’s property registrations and checks offsets, widths and bit masks against the PDB. A binding requires both the save and network flags. The shared table covers booleans, integers, floating-point fields and dynamic Boolean arrays. Each saved Boolean element takes one byte. A network update writes one bit for each changed element. The loader rejects a truncated array or a different element type. References, enums, other arrays and composite values need their own codecs.
+The native save bindings live in `blood-ark-server/saved_replication.blood`. They were built from the server’s property registrations with offsets, widths and bit masks checked against the PDB. A binding requires both the save and network flags. The shared table covers booleans, integers, floating-point fields and dynamic Boolean arrays. Each saved Boolean element takes one byte. A network update writes one bit for each changed element. The loader rejects a truncated array or a different element type. References, enums, other arrays and composite values need their own codecs.
 
 On world load the server matches the save’s names and tags to the native class hierarchy and the actual channel layout. It applies restored values before live state, Blueprint updates and the species exclusions. Connection conditions and send order still come from the layout. Run `blood test saved_replication_tests.blood` in the server package to check reload, exclusions, inherited fields and a second update with no changes.
 
 ### Native subclasses of creatures
 
 Rafts, ships, Stingers and bots inherit the creature layout. Their native fields come before any
-Blueprint fields. To regenerate the Blood declarations with the private server image and symbols,
-run `stock-answers/creature_layouts.py` and `stock-answers/saved_replication.py` with the
-[native question environment](stock-answers.md#native-tree-calls). The first reads the actual parent
+Blueprint fields. The Blood declarations are in `blood-ark-server/creature_layouts.blood` and
+`blood-ark-server/saved_replication.blood`. The first follows the actual parent
 commands, handles, conditions and constructor defaults. A registered field the class never sends
 still reserves its handle. The second checks the save and network flags, including inherited fields.
 
@@ -101,11 +100,11 @@ A foliage actor opens before its component batches are sent. The first batches f
 
 ## Game settings on join
 
-Run `python stock-answers/game_state_rules.py` in the stock answers environment to regenerate the direct transfers in `game_rules.blood`. The generator joins the registered Game config properties with replicated properties on the game state, checks both layouts against the symbols, and runs the dedicated server’s `AShooterGameMode::InitGameState` at the constructor defaults and with each source changed in isolation. A different destination value stops generation. The voice distance from DefaultGame.ini, spoil rate and item stack multiplier keep their separate loaders.
+The direct transfers in `blood-ark-server/game_rules.blood` join the registered Game config properties with replicated properties on the game state. Both layouts are checked against the symbols, and the dedicated server’s `AShooterGameMode::InitGameState` runs at the constructor defaults and with each source changed in isolation. A different destination value leaves the table untouched. The voice distance from DefaultGame.ini, spoil rate and item stack multiplier keep their separate loaders.
 
 The server reads those rows from the game mode’s Game.ini section. Class lists keep repeated lines in file order. The active event follows the tame restrictions. A player joining gets the resulting properties through the ordinary game-state layout, against the client’s own defaults. Run `blood test game_state_facts_tests.blood reflected_settings_tests.blood` in the server package. The value score still requires the independent replication comparison for each field.
 
-Run `python tools/gen-game-state-arrays.py` in the same environment to regenerate the game state's struct arrays. It reads the registered parent, handles, element types, nested command boundaries and lifetime conditions directly. A packed element uses the existing native parameter schema under one handle. Other structs have a handle for each field. A new empty inner array consumes a position but emits no handle.
+The game state's struct arrays live in `blood-ark-server/stock_structs.blood`. They follow the registered parent, handles, element types, nested command boundaries and lifetime conditions directly. A packed element uses the existing native parameter schema under one handle. Other structs have a handle for each field. A new empty inner array consumes a position but emits no handle.
 
 Repeated `LevelExperienceRampOverrides` lines in the game mode's Game.ini section supply the experience thresholds for successive ramp types. The server uses those thresholds for leveling and sends the configured rows on join. An empty row leaves that ramp's cooked curve in use. Both indexed fields and a parenthesized list of numbers are accepted. Run `blood test replication_arrays_tests.blood game_state_facts_tests.blood` in the server package. A matching serializer alone gives no credit to a field without a gameplay writer.
 
@@ -177,7 +176,7 @@ The questioner constructs each controller and its tree component. It checks chil
 
 ## Native call evidence
 
-Regenerate `ark-server-list/call-parts.tsv` with `/var/tmp/stock-answers/venv/bin/python stock-answers/call_parts.py` after rebuilding the server list or changing the native questioner's selection of call bodies. This uses the server symbols and the same function selection as the questions. Each open call names its implementation, any separate validation function and, for an outgoing call, the sender when it has a separate symbol.
+`ark-server-list/call-parts.tsv` is rebuilt after rebuilding the server list or changing the native questioner's selection of call bodies. It uses the server symbols and the same function selection as the questions. Each open call names its implementation, any separate validation function and, for an outgoing call, the sender when it has a separate symbol.
 
 The match requires a complete native effect for every named part, including the ordered calls and writes. A body with no question, a difference, a missing answer or incomplete branch coverage keeps the call open. A gameplay comparison for one output of the same method cannot take the place of a full native effect. Without a row in the table the call remains unproven.
 

@@ -573,7 +573,7 @@ go in answer sheets. The shader cache and compiled shader bytes stay local.
 
 ## To add a family with its own world
 
-Add a `@family` to `client-answers/client_questions.py`, or a `<subject>_questions.py` beside it (it is found by itself), run `bash tools/client-answers.sh ask <family>`, and add the
+Add a `@family` to `client-answers/ask.py`, or a `<subject>_questions.py` beside it (it is found by itself), run `bash tools/client-answers.sh ask <family>`, and add the
 family implementation in its own Blood source file. The dispatcher calls each family in name order. The emulator is the server's (`stock-answers/`, `docs/stock-answers.md`): a call or a value
 nobody filled in is an error with its name, never a guess. Asking fetches nothing: it needs the client program and its
 symbols, which `openark pdb client src <any function>` puts in place. The sky and the clouds are libraries of their
