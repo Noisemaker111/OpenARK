@@ -292,6 +292,14 @@ pub struct UmgLive {
     pub bar_hovered: bool
     /// A button that is clicked as soon as it is pressed, not when it is let go.
     pub clicks_when_pressed: bool
+    /// EButtonClickMethod: DownAndUp=0, MouseDown=1, MouseUp=2, PreciseClick=3.
+    pub click_method: u32
+    /// bForceHandleMouseDown, or the default of a list entry button.
+    pub force_handle_mouse_down: bool
+    /// A slider's direction and handle shape, from its attributes.
+    pub slider_vertical: bool
+    pub slider_indent_handle: bool
+    pub slider_locked: bool
     /// The box that is typed in now.
     pub typed_in: bool
     /// How many bytes of its text stand before the caret.
@@ -340,7 +348,9 @@ pub fn UmgLive.plain() -> UmgLive {
     UmgLive {
         check: UmgCheck { state: 0u32, pictures: [] }, toggles: false, toggled: false, highlightable: true, leads_out: true,
         is_password: false, should_handle_escape: true, is_read_only: false, told_error: false, scrolled: 0.0f32, scrolled_seen: 0.0f32, bar: UmgScrollBar.whole(), bar_dragged: false, bar_hovered: false,
-        clicks_when_pressed: false, typed_in: false, typed_at: 0u64, caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 }, caret_line: 0u64,
+        clicks_when_pressed: false, click_method: 0u32, force_handle_mouse_down: false,
+        slider_vertical: false, slider_indent_handle: true, slider_locked: false,
+        typed_in: false, typed_at: 0u64, caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 }, caret_line: 0u64,
         can_navigate_out: true, use_custom_tooltip: false, custom_tooltip_string: "", custom_tooltip_blueprint: umg_no_object(),
         custom_tooltip_h_align: "", custom_tooltip_v_align: "", custom_tooltip_pad_x: 0.0f32, custom_tooltip_pad_y: 0.0f32,
         tooltip_text: "", gamepad_select_distance: 0.0f32, dont_render_highlight: false, use_disabled_style: false,
@@ -349,18 +359,19 @@ pub fn UmgLive.plain() -> UmgLive {
     }
 }
 
-/// Whether a button is clicked as soon as it is pressed.
-/// @derived EButtonClickMethod, SButton::OnMouseButtonDown (ShooterGame.pdb)
-fn umg_clicks_when_pressed(cls: str, props: UmgProps) -> bool {
-    let of_items = cls == "DataListEntryButton_PrimalItem" || cls == "DataListEntryButton_PrimalFolder"
-    if props.bool_opt("bForceHandleMouseDown") ?? of_items { return true }
-    (props.text_opt("ClickMethod") ?? "").ends_with("MouseDown")
+/// @derived EButtonClickMethod (ShooterGame.pdb)
+fn umg_click_method(props: UmgProps) -> u32 {
+    let text = props.text_opt("ClickMethod") ?? ""
+    if text.ends_with("MouseDown") { 1u32 } else if text.ends_with("MouseUp") { 2u32 } else if text.ends_with("PreciseClick") { 3u32 } else { 0u32 }
 }
 
 /// @derived UWidget::UWidget, UCustomButtonWidget::SynchronizeProperties (ShooterGame.pdb)
 fn UmgLive.read(cls: str, props: UmgProps, move check: UmgCheck) -> UmgLive {
     let tip_pad = props.vec_opt("CustomToolTipPadding") ?? (0.0f32, 0.0f32, 0.0f32)
     let tip_blueprint = props.obj_opt("CustomToolTipBlueprintOverride") ?? umg_no_object()
+    let of_items = cls == "DataListEntryButton_PrimalItem" || cls == "DataListEntryButton_PrimalFolder"
+    let click_method = umg_click_method(props)
+    let force_down = props.bool_opt("bForceHandleMouseDown") ?? of_items
     UmgLive {
         check
         toggles: props.bool_opt("IsToggleButton") ?? false
@@ -377,7 +388,12 @@ fn UmgLive.read(cls: str, props: UmgProps, move check: UmgCheck) -> UmgLive {
         bar: UmgScrollBar.whole()
         bar_dragged: false
         bar_hovered: false
-        clicks_when_pressed: umg_clicks_when_pressed(cls, props)
+        clicks_when_pressed: force_down || click_method == 1u32
+        click_method
+        force_handle_mouse_down: force_down
+        slider_vertical: umg_ascii_lower(props.text_opt("Orientation") ?? "").contains("vertical")
+        slider_indent_handle: props.bool_opt("IndentHandle") ?? true
+        slider_locked: props.bool_opt("Locked") ?? false
         typed_in: false
         typed_at: 0u64
         caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 }

@@ -658,3 +658,123 @@ test "a preview widget keeps its cooked camera, mesh, lighting and pan propertie
     assert p.ambient_brightness == 4.0f32 && p.ambient_cubemap.package == cube.package
     assert p.render_targets.len() == 2u64 && p.render_target.package == rt1.package
 }
+
+test "a box of several lines with no frame takes the keys and shows its lines" {
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Notes", "MultiLineEditableText", .None)
+    doc.nodes[0].is_interactive = true
+    doc.nodes[0].text = "ab".clone()
+    let rect = UmgRect.new(0.0f32, 0.0f32, 200.0f32, 80.0f32)
+    let bank = UmgAssetBank.new()
+    let pointer = UmgPointer.new()
+    let p = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    pointer.move_to(mut doc, p, 20.0f32, 20.0f32)
+    pointer.press(mut doc, p, 20.0f32)
+    assert pointer.typed_in == .Some(0u64) && doc.nodes[0].live.typed_in
+    let _ = pointer.letter(mut doc, 99u32)
+    assert doc.nodes[0].text == "abc"
+    let _ = pointer.key(mut doc, 13u32)
+    assert doc.nodes[0].text == "abc\n" && pointer.typed_in == .Some(0u64)
+    let _ = pointer.letter(mut doc, 100u32)
+    assert doc.nodes[0].text == "abc\nd"
+    // Home and End stay on the line being typed, and Up and Down keep the column.
+    let _ = pointer.key(mut doc, 36u32)
+    assert doc.nodes[0].live.typed_at == 4u64
+    let _ = pointer.key(mut doc, 35u32)
+    assert doc.nodes[0].live.typed_at == 5u64
+    let _ = pointer.key(mut doc, 38u32)
+    assert doc.nodes[0].live.typed_at == 1u64
+    let _ = pointer.key(mut doc, 40u32)
+    assert doc.nodes[0].live.typed_at == 5u64
+    let after = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    doc.goes_on(after, 0.1f32, bank)
+    assert doc.nodes[0].live.caret_line == 1u64
+    let _ = pointer.key(mut doc, 27u32)
+    assert pointer.typed_in.is_none() && !doc.nodes[0].live.typed_in
+    // A frame-less box asks for the same fallback room as a plain text when no font is loaded.
+    let wanted = umg_compute_desired_size(doc, 0u64, bank, 1.0f32, 0u32)
+    assert wanted.0 == 48.0f32 && wanted.1 == 24.0f32
+}
+
+
+test "dragging a list's scroll bar moves its content and lets the thumb go" {
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "List", "ScrollBox", .None)
+    doc.nodes[0].scroll = .Some(umg_scroll_style(UmgProps.empty()))
+    uv_add(mut doc, "Tall", "Spacer", .Some(0u64))
+    doc.nodes[1].spacer_w = 40.0f32
+    doc.nodes[1].spacer_h = 500.0f32
+    let rect = UmgRect.new(0.0f32, 0.0f32, 100.0f32, 100.0f32)
+    let bank = UmgAssetBank.new()
+    let first = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    doc.goes_on(first, 0.1f32, bank)
+    assert doc.nodes[0].live.bar.is_needed()
+    let p = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    let pointer = UmgPointer.new()
+    pointer.move_to(mut doc, p, 93.0f32, 20.0f32)
+    assert doc.nodes[0].live.bar_hovered
+    let _ = pointer.press(mut doc, p, 93.0f32)
+    assert doc.nodes[0].live.bar_dragged
+    pointer.move_to(mut doc, p, 93.0f32, 60.0f32)
+    let moved = doc.nodes[0].live.scrolled
+    assert moved > 300.0f32 && moved < 340.0f32
+    assert doc.nodes[0].live.scrolled_seen == moved
+    let _ = pointer.let_go(mut doc)
+    assert !doc.nodes[0].live.bar_dragged && pointer.bar_drag.is_none()
+    let moved_on = moved
+    pointer.move_to(mut doc, p, 93.0f32, 5.0f32)
+    assert doc.nodes[0].live.scrolled == moved_on
+}
+
+test "a slider follows a held drag and a locked one stays put" {
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Slide", "Slider", .None)
+    doc.nodes[0].fill_brush = UmgBrush.plain()
+    doc.nodes[0].fill_brush.image_w = 10.0f32
+    doc.nodes[0].fill_brush.image_h = 10.0f32
+    let rect = UmgRect.new(0.0f32, 0.0f32, 100.0f32, 20.0f32)
+    let bank = UmgAssetBank.new()
+    let p = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    let pointer = UmgPointer.new()
+    pointer.move_to(mut doc, p, 50.0f32, 10.0f32)
+    let _ = pointer.press(mut doc, p, 50.0f32)
+    assert std.f32.abs(doc.nodes[0].percent - 0.5f32) < 0.0001f32
+    pointer.move_to(mut doc, p, 95.0f32, 10.0f32)
+    assert std.f32.abs(doc.nodes[0].percent - 1.0f32) < 0.0001f32
+    pointer.move_to(mut doc, p, 10.0f32, 10.0f32)
+    assert std.f32.abs(doc.nodes[0].percent - 5.0f32 / 90.0f32) < 0.0001f32
+    let _ = pointer.let_go(mut doc)
+    doc.nodes[0].percent = 0.5f32
+    doc.nodes[0].live.slider_locked = true
+    pointer.move_to(mut doc, p, 50.0f32, 10.0f32)
+    let _ = pointer.press(mut doc, p, 50.0f32)
+    pointer.move_to(mut doc, p, 95.0f32, 10.0f32)
+    assert doc.nodes[0].percent == 0.5f32
+}
+
+test "a pressed button lets go of its pressed look when the mouse leaves" {
+    let rect = UmgRect.new(0.0f32, 0.0f32, 100.0f32, 40.0f32)
+    let bank = UmgAssetBank.new()
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Go", "Button", .None)
+    let p = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    let pointer = UmgPointer.new()
+    pointer.move_to(mut doc, p, 20.0f32, 20.0f32)
+    let _ = pointer.press(mut doc, p, 20.0f32)
+    assert doc.nodes[0].is_pressed
+    pointer.move_to(mut doc, p, 200.0f32, 20.0f32)
+    assert !doc.nodes[0].is_pressed && !doc.nodes[0].is_hovered
+    let _ = pointer.let_go(mut doc)
+    // A MouseUp button keeps its pressed state while the mouse is away.
+    let doc_up = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc_up, "GoUp", "Button", .None)
+    doc_up.nodes[0].live.click_method = 2u32
+    let p2 = slate_paint(doc_up, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    let pointer_up = UmgPointer.new()
+    pointer_up.move_to(mut doc_up, p2, 20.0f32, 20.0f32)
+    let _ = pointer_up.press(mut doc_up, p2, 20.0f32)
+    pointer_up.move_to(mut doc_up, p2, 200.0f32, 20.0f32)
+    assert doc_up.nodes[0].is_pressed
+    let _ = pointer_up.let_go(mut doc_up)
+    assert !doc_up.nodes[0].is_pressed
+}

@@ -28,7 +28,7 @@ priv fn umg_compute_desired_size(
     if cls == "Image" {
         return (n.brush.image_w * ui_scale, n.brush.image_h * ui_scale)
     }
-    if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
+    if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "EditableText" || cls == "MultiLineEditableTextBox" || cls == "MultiLineEditableText" {
         return umg_text_size(n, bank, ui_scale)
     }
     if cls == "ComboBoxString" {
@@ -59,24 +59,24 @@ priv fn umg_compute_desired_size(
         }
         let w = cw
         let h = ch
-        if n.min_desired_w is .Some(mw) {
+        if umg_size_used(n.min_desired_w) is .Some(mw) {
             let s = mw * ui_scale
             if w < s { w = s }
         }
-        if n.max_desired_w is .Some(xw) {
+        if umg_size_used(n.max_desired_w) is .Some(xw) {
             let s = xw * ui_scale
             if s < w { w = s }
         }
-        if n.min_desired_h is .Some(mh) {
+        if umg_size_used(n.min_desired_h) is .Some(mh) {
             let s = mh * ui_scale
             if h < s { h = s }
         }
-        if n.max_desired_h is .Some(xh) {
+        if umg_size_used(n.max_desired_h) is .Some(xh) {
             let s = xh * ui_scale
             if s < h { h = s }
         }
-        if n.width_override is .Some(wo) { w = wo * ui_scale }
-        if n.height_override is .Some(ho) { h = ho * ui_scale }
+        if umg_size_used(n.width_override) is .Some(wo) { w = wo * ui_scale }
+        if umg_size_used(n.height_override) is .Some(ho) { h = ho * ui_scale }
         return (w, h)
     }
     if cls == "CanvasPanel" {
@@ -206,7 +206,16 @@ priv fn umg_inner_is_button(cls: str) -> bool {
 /// @derived SComboButton::Construct (ShooterGame.pdb)
 const UMG_COMBO_ARROW_EDGE: f32 = 2.0f32
 
-/// What an element's words ask for in its font, with its padding.
+/// A size box's size is switched on only when it is not ARK's `-1` or a NaN; 0 is a real size.
+/// @derived SBox::ComputeDesiredSize (ShooterGame.pdb)
+pub fn umg_size_used(v: Option<f32>) -> Option<f32> {
+    match v {
+        .Some(x) => if std.f32.is_nan(x) || x == -1.0f32 { .None } else { .Some(x) },
+        .None => .None,
+    }
+}
+
+/// What an element's words ask for in its font, with its padding and wrapped lines.
 /// @derived STextBlock::ComputeDesiredSize (ShooterGame.pdb)
 priv fn umg_text_size(n: UmgWidgetNode, bank: UmgAssetBank, ui_scale: f32) -> (f32, f32) {
     if bank.asked_text_size is .Some((w, h)) {
@@ -217,25 +226,33 @@ priv fn umg_text_size(n: UmgWidgetNode, bank: UmgAssetBank, ui_scale: f32) -> (f
     let sample = if !n.text.is_empty() { n.text } else { n.hint_text }
     let measured_w = 48.0f32 * ui_scale
     let measured_h = 24.0f32 * ui_scale
+    let tw = measured_w
+    let th = measured_h
     if bank.font_index.lookup(key) is .Some(fi) {
         let f = bank.fonts[fi]
         let sc = umg_compute_font_scale(f, n.font, ui_scale)
-        let (w, h) = umg_measure_text_px(f, sample, sc)
-        measured_w = w
-        measured_h = h
-    }
-    let tw = measured_w
-    let th = measured_h
-    if n.auto_wrap {
-        if n.wrap_text_at is .Some(wr) {
-            let cap = wr * ui_scale
-            if cap > 0.0f32 && tw > cap {
-                let lines = std.f32.max(std.f32.ceil(tw / cap), 1.0f32)
-                tw = cap
-                th = measured_h * lines
-            }
+        let codes = Vec.new<u32>()
+        for code in sample.replace("\r\n", "\n").chars() { let c: u32 = code; codes.push(c) }
+        let room = if n.auto_wrap && n.wrap_text_at is .Some(wr) && wr > 0.0f32 { std.f32.max(wr * ui_scale, 0.01f32) } else { 0.0f32 }
+        let breaks = if room > 0.0f32 && bank.line_rules is .Some(r) { r.breaks(codes.view_of()) } else { [] }
+        let shadow = n.shadow_off_y * ui_scale
+        let line_h = (umg_line_height(f, n.font, ui_scale, shadow) + std.f32.trunc(std.f32.max(-shadow, 0.0f32))) * n.line_height_pct
+        let flow = umg_flow_text(f, codes.view_of(), breaks.view_of(), sc, ui_scale, room, line_h, n.shadow_off_x * ui_scale)
+        tw = flow.wide
+        th = flow.high
+    } else if !n.font.has_font_obj && bank.file_fonts.lookup(n.font.file) is .Some(_) {
+        let lines = sample.replace("\r\n", "\n").split("\n")
+        let shadow_x = std.f32.abs(n.shadow_off_x * ui_scale)
+        let shadow_y = std.f32.abs(n.shadow_off_y * ui_scale)
+        let line_h = (bank.file_font_height(n.font, ui_scale) + std.f32.trunc(shadow_y)) * n.line_height_pct
+        let wide = 0.0f32
+        for i in 0u64..lines.len() {
+            wide = std.f32.max(wide, bank.file_text_width(n.font, lines[i], ui_scale) + shadow_x)
         }
+        tw = wide
+        th = line_h * lines.len().to_f32()
     }
+    // The legacy text path measured only the unwrapped line above; an explicit wrap uses the real flow.
     if n.min_desired_w is .Some(mw) {
         let min_w = mw * ui_scale
         if tw < min_w { tw = min_w }
@@ -491,8 +508,10 @@ pub fn umg_inner_padding(n: UmgWidgetNode) -> UmgMargin {
     n.content_padding
 }
 
-/// @derived UEditableTextBox, UMultiLineEditableTextBox (ShooterGame.pdb)
-priv fn umg_is_edit(cls: str) -> bool { cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" }
+/// @derived UEditableText, UMultiLineEditableText, UEditableTextBox, UMultiLineEditableTextBox (ShooterGame.pdb)
+priv fn umg_is_edit(cls: str) -> bool {
+    cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" || cls == "EditableText" || cls == "MultiLineEditableText"
+}
 
 /// Loads every font a screen names, so that its texts can be measured.
 /// @derived UFont preload for SWidget::ComputeDesiredSize (PrimalEarth/UI/Fonts/OpenSansRegular30-EM34.uasset, PrimalEarth/UI/Fonts/GoBoldRegular30.uasset)

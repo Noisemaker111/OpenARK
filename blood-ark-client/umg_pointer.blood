@@ -26,6 +26,13 @@ pub fn UmgSpring.glide(s: UmgSpring, target: f32, seconds: f32) -> UmgSpring {
 
 const UMG_SPRING_STILL: f32 = 0.01f32
 
+/// How many letters a UTF-8 text holds; a continuation byte is part of the letter before it.
+priv fn umg_char_count(text: str) -> u64 {
+    let count = 0u64
+    for i in 0u64..text.len() { if text.byte(i) & 0xC0u8 != 0x80u8 { count += 1u64 } }
+    count
+}
+
 /// What goes on by itself while time passes: a list goes where the wheel sent it, and the caret to the letter it stands at. In a
 /// box of many lines it is there at once.
 /// @derived SWidget::TickWidgetsRecursively, SEditableText::Tick, SScrollBox::Tick (ShooterGame.pdb)
@@ -41,9 +48,13 @@ pub fn UmgDocument.goes_on(mut doc: UmgDocument, painted: SlatePaint, seconds: f
         let n = doc.nodes[i].clone()
         let start = n.text[0u64..std.num.min(n.live.typed_at, n.text.len())].clone()
         let before = start.split("\n")
-        let wide = bank.file_text_width(n.font, before[before.len() - 1u64], 1.0f32)
+        let line = before[before.len() - 1u64].clone()
+        let shown = if n.live.is_password { "*".repeat(umg_char_count(line)) } else { line }
+        let scale = if painted.places[i] is .Some(pg) && pg.scale > 0.0f32 { pg.scale } else { 1.0f32 }
+        let wide = bank.file_text_width(n.font, shown, scale) / scale
         doc.nodes[i].live.caret_line = before.len() - 1u64
-        doc.nodes[i].live.caret = if n.class_name == "MultiLineEditableTextBox" { UmgSpring { at: wide, last_target: wide } } else { n.live.caret.glide(wide, seconds) }
+        let multiline = n.class_name == "MultiLineEditableTextBox" || n.class_name == "MultiLineEditableText"
+        doc.nodes[i].live.caret = if multiline { UmgSpring { at: wide, last_target: wide } } else { n.live.caret.glide(wide, seconds) }
     }
 }
 
@@ -78,6 +89,17 @@ pub enum UmgHeard {
     Committed
 }
 
+/// A scroll bar thumb held and pulled: where its scroll started and where on the track the mouse took it.
+@derive(Copy)
+pub struct UmgBarDrag {
+    pub node: u64,
+    pub sideways: bool,
+    pub grab: f32,
+    pub track: f32,
+    pub long: f32,
+    pub room: f32,
+}
+
 pub struct UmgPointer {
     /// Everything under the mouse, from the screen down to what is on top.
     pub over: Vec<u64>,
@@ -85,9 +107,13 @@ pub struct UmgPointer {
     pub held: Option<u64>,
     /// The text box that is typed in.
     pub typed_in: Option<u64>,
+    /// A scroll bar being dragged, and where the mouse last was.
+    pub bar_drag: Option<UmgBarDrag>,
+    pub at_x: f32,
+    pub at_y: f32,
 }
 
-pub fn UmgPointer.new() -> UmgPointer { UmgPointer { over: [], held: .None, typed_in: .None } }
+pub fn UmgPointer.new() -> UmgPointer { UmgPointer { over: [], held: .None, typed_in: .None, bar_drag: .None, at_x: 0.0f32, at_y: 0.0f32 } }
 
 /// Whether a point of the glass is on the part of an element its cut leaves, wherever that is turned and moved to.
 /// @derived FHittestGrid::GetBubblePath, FSlateRotatedRect::IsUnderLocation (ShooterGame.pdb)
@@ -98,6 +124,28 @@ pub fn SlateGeo.holds(g: SlateGeo, cut: SlateClip, x: f32, y: f32) -> bool {
     let (dx, dy) = (x - g.tx, y - g.ty)
     let (u, v) = (g.x + (dx * g.m11 - dy * g.m10) / whole * g.scale, g.y + (dy * g.m00 - dx * g.m01) / whole * g.scale)
     left.right > left.left && left.bottom > left.top && u >= left.left && u <= left.right && v >= left.top && v <= left.bottom
+}
+
+/// Where a point of the glass falls in an element's own units.
+/// @derived FGeometry::AbsoluteToLocal (ShooterGame.pdb)
+priv fn SlateGeo.to_local(g: SlateGeo, x: f32, y: f32) -> (f32, f32) {
+    let whole = g.m00 * g.m11 - g.m01 * g.m10
+    if whole == 0.0f32 { return (0.0f32, 0.0f32) }
+    let (dx, dy) = (x - g.tx, y - g.ty)
+    ((dx * g.m11 - dy * g.m10) / whole, (dy * g.m00 - dx * g.m01) / whole)
+}
+
+/// Moves a list's target and what is seen at once, as dragging its scroll bar does.
+/// @derived SScrollBox::ScrollBar_OnUserScrolled, SScrollBarTrack::SetSizes (ShooterGame.pdb)
+priv fn UmgDocument.scroll_from(mut doc: UmgDocument, id: u64, from: f32, long: f32, room: f32) {
+    if long <= 0.0f32 { return }
+    let part = room / long
+    let most = std.f32.max(1.0f32 - part, 0.0f32)
+    let f = std.f32.clamp(from, 0.0f32, most)
+    let wanted = std.f32.clamp(f * long, 0.0f32, std.f32.max(long - room, 0.0f32))
+    doc.nodes[id].live.scrolled = wanted
+    doc.nodes[id].live.scrolled_seen = wanted
+    doc.nodes[id].live.bar = UmgScrollBar { from: f, part }
 }
 
 /// The elements under a point, from the screen down to the one drawn last, without the first that is switched off and all in it.
@@ -159,20 +207,53 @@ priv fn UmgPointer.takes(m: UmgPointer, doc: UmgDocument) -> Option<u64> {
     .None
 }
 
-priv fn umg_typed_in(cls: str) -> bool { umg_is_edit(cls) || cls == "EditableText" }
+priv fn umg_typed_in(cls: str) -> bool { umg_is_edit(cls) }
 
-/// @derived FSlateApplication::OnMouseMove, SButton::OnMouseEnter, SButton::OnMouseLeave (ShooterGame.pdb)
+/// @derived FSlateApplication::OnMouseMove, SButton::OnMouseEnter, SButton::OnMouseLeave, SCheckBox::OnMouseLeave (ShooterGame.pdb)
 pub fn UmgPointer.move_to(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32, y: f32) {
-    for k in 0u64..m.over.len() { doc.nodes[m.over[k]].is_hovered = false }
+    let was = m.over.clone()
     m.over = painted.under(doc, x, y)
+    for k in 0u64..was.len() {
+        let id = was[k]
+        if m.over.contains(id) { continue }
+        doc.nodes[id].is_hovered = false
+        let cls = doc.nodes[id].class_name.clone()
+        if umg_inner_is_button(cls) {
+            // SButton::OnMouseLeave lets go of its pressed look unless a MouseUp/PreciseClick button keeps it.
+            let keep = doc.nodes[id].live.click_method > 1u32 && !doc.nodes[id].live.force_handle_mouse_down
+            if !keep { doc.nodes[id].is_pressed = false }
+        } else if cls == "CheckBox" {
+            if doc.nodes[id].live.click_method == 1u32 { doc.nodes[id].is_pressed = false }
+        }
+    }
     for k in 0u64..m.over.len() { doc.nodes[m.over[k]].is_hovered = true }
+    m.at_x = x
+    m.at_y = y
     // A list's scroll bar is a widget of its own inside it: only the mouse over the bar itself holds its thumb.
     for i in 0u64..doc.nodes.len() {
         doc.nodes[i].live.bar_hovered = false
+        if !m.over.contains(i) { continue }
         let .Some(st) = doc.nodes[i].scroll else { continue }
         let .Some(g) = painted.places[i] else { continue }
         let (_, bar) = umg_scroll_parts(st, UmgRect.new(0.0f32, 0.0f32, g.w, g.h), doc.nodes[i].live.bar.is_needed())
         if bar is .Some(r) && g.part(r.x, r.y, r.w, r.h).holds(painted.clips[i], x, y) { doc.nodes[i].live.bar_hovered = true }
+    }
+    if m.bar_drag is .Some(d) {
+        if painted.places[d.node] is .Some(g) {
+            if doc.nodes[d.node].scroll is .Some(st) {
+                let st = st.clone()
+                let (_, bar) = umg_scroll_parts(st, UmgRect.new(0.0f32, 0.0f32, g.w, g.h), true)
+                if bar is .Some(r) {
+                    let (lx, ly) = g.part(r.x, r.y, r.w, r.h).to_local(x, y)
+                    let along = (if d.sideways { lx } else { ly }) - UMG_SCROLL_BAR_EDGE
+                    let free = d.track - UMG_SCROLL_THUMB_LEAST
+                    if free > 0.0f32 { doc.scroll_from(d.node, (along - d.grab) / free, d.long, d.room) }
+                }
+            }
+        }
+    }
+    if m.held is .Some(id) && doc.nodes[id].class_name == "Slider" {
+        m.slider_to(mut doc, painted, id, x, y)
     }
 }
 
@@ -185,9 +266,58 @@ pub fn UmgPointer.press(mut m: UmgPointer, mut doc: UmgDocument, painted: SlateP
         doc.nodes[old].live.typed_in = false
         m.typed_in = .None
     }
+    if m.press_bar(mut doc, painted, x) { return heard }
     let more = m.press_on(mut doc, painted, x)
     for k in 0u64..more.len() { heard.push((more[k].0.clone(), more[k].1)) }
     heard
+}
+
+/// A press on a list's scroll bar takes its thumb, at the thumb's own place or at the clicked part of the track.
+/// @derived SScrollBar::OnMouseButtonDown, SScrollBarTrack::OnMouseButtonDown (ShooterGame.pdb)
+priv fn UmgPointer.press_bar(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, x: f32) -> bool {
+    let y = m.at_y
+    for k in 0u64..m.over.len() {
+        let id = m.over[m.over.len() - 1u64 - k]
+        let .Some(st) = doc.nodes[id].scroll.clone() else { continue }
+        if !doc.nodes[id].live.bar.is_needed() { continue }
+        let .Some(g) = painted.places[id] else { continue }
+        let (_, bar) = umg_scroll_parts(st, UmgRect.new(0.0f32, 0.0f32, g.w, g.h), true)
+        let .Some(r) = bar else { continue }
+        let bg = g.part(r.x, r.y, r.w, r.h)
+        if !bg.holds(painted.clips[id], x, y) { continue }
+        let (lx, ly) = bg.to_local(x, y)
+        let track = (if st.sideways { r.w } else { r.h }) - 2.0f32 * UMG_SCROLL_BAR_EDGE
+        let along = (if st.sideways { lx } else { ly }) - UMG_SCROLL_BAR_EDGE
+        let free = track - UMG_SCROLL_THUMB_LEAST
+        if free <= 0.0f32 { continue }
+        let (long, room) = doc.scroll_room(id, painted, g)
+        let (from, thumb) = doc.nodes[id].live.bar.thumb(track)
+        let inside = along >= from && along <= from + thumb
+        let grab = if inside { along - from } else { thumb * 0.5f32 }
+        let start_from = if inside { doc.nodes[id].live.bar.from } else { (along - grab) / free }
+        doc.scroll_from(id, start_from, long, room)
+        doc.nodes[id].live.bar_dragged = true
+        doc.nodes[id].live.bar_hovered = true
+        m.bar_drag = .Some(UmgBarDrag { node: id, sideways: st.sideways, grab, track, long, room })
+        return true
+    }
+    false
+}
+
+/// Sets a slider to the value under the mouse, as its own PositionToValue does.
+/// @derived SSlider::PositionToValue, SSlider::OnMouseButtonDown (ShooterGame.pdb)
+priv fn UmgPointer.slider_to(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, id: u64, x: f32, y: f32) {
+    if doc.nodes[id].live.slider_locked { return }
+    let .Some(g) = painted.places[id] else { return }
+    let (lx, ly) = g.to_local(x, y)
+    let vertical = doc.nodes[id].live.slider_vertical
+    let indent = doc.nodes[id].live.slider_indent_handle
+    let handle = doc.nodes[id].fill_brush.image_w
+    let span = (if vertical { g.h } else { g.w }) - (if indent { handle } else { 0.0f32 })
+    if span <= 0.0f32 { return }
+    let offset = if vertical { g.h - ly } else { lx }
+    let half = if indent { handle * 0.5f32 } else { 0.0f32 }
+    doc.set_slider(id, std.f32.clamp((offset - half) / span, 0.0f32, 1.0f32))
 }
 
 /// The second click of two is a press as well, but whoever is typed in stays so.
@@ -208,8 +338,7 @@ priv fn UmgPointer.press_on(mut m: UmgPointer, mut doc: UmgDocument, painted: Sl
     }
     m.held = .Some(id)
     if cls == "Slider" {
-        let handle = doc.nodes[id].fill_brush.image_w
-        if painted.places[id] is .Some(g) && g.w > handle { doc.set_slider(id, std.f32.clamp(((x - g.tx) / g.m00 - handle * 0.5f32) / (g.w - handle), 0.0f32, 1.0f32)) }
+        m.slider_to(mut doc, painted, id, x, m.at_y)
         return heard
     }
     doc.nodes[id].is_pressed = true
@@ -221,6 +350,11 @@ priv fn UmgPointer.press_on(mut m: UmgPointer, mut doc: UmgDocument, painted: Sl
 /// @derived FSlateApplication::OnMouseUp, SButton::OnMouseButtonUp, SCheckBox::OnMouseButtonUp (ShooterGame.pdb)
 pub fn UmgPointer.let_go(mut m: UmgPointer, mut doc: UmgDocument) -> Vec<(UmgHeard, u64)> {
     let heard: Vec<(UmgHeard, u64)> = []
+    if m.bar_drag is .Some(d) {
+        doc.nodes[d.node].live.bar_dragged = false
+        m.bar_drag = .None
+        return heard
+    }
     let .Some(id) = m.held else { return heard }
     m.held = .None
     doc.nodes[id].is_pressed = false
@@ -242,7 +376,9 @@ const KEY_ENTER: u32 = 13u32
 const KEY_END: u32 = 35u32
 const KEY_HOME: u32 = 36u32
 const KEY_LEFT: u32 = 37u32
+const KEY_UP: u32 = 38u32
 const KEY_RIGHT: u32 = 39u32
+const KEY_DOWN: u32 = 40u32
 const KEY_DELETE: u32 = 46u32
 const KEY_ESCAPE: u32 = 27u32
 const LETTER_BACK: u32 = 8u32
@@ -261,6 +397,36 @@ priv fn letter_after(text: str, at: u64) -> u64 {
     let k = at + 1u64
     while k < text.len() && text.byte(k) & 0xC0u8 == 0x80u8 { k += 1u64 }
     k
+}
+
+/// Where the line holding a place in a text starts and ends, without its newline.
+priv fn line_from(text: str, at: u64) -> u64 {
+    let k = std.num.min(at, text.len())
+    while k > 0u64 {
+        if text.byte(k - 1u64) == 10u8 { return k }
+        k -= 1u64
+    }
+    0u64
+}
+
+priv fn line_until(text: str, at: u64) -> u64 {
+    let k = std.num.min(at, text.len())
+    while k < text.len() {
+        if text.byte(k) == 10u8 { return k }
+        k += 1u64
+    }
+    text.len()
+}
+
+/// A place that many letters into a line.
+priv fn line_column(text: str, start: u64, end: u64, column: u64) -> u64 {
+    let at = start
+    let seen = 0u64
+    while at < end && seen < column {
+        at = letter_after(text, at)
+        seen += 1u64
+    }
+    std.num.min(at, end)
 }
 
 /// A letter by its number. The keyboard gives none past the first 65,536.
@@ -316,16 +482,30 @@ pub fn UmgPointer.key(mut m: UmgPointer, mut doc: UmgDocument, key: u32) -> Vec<
     }
     let text = doc.nodes[id].text.clone()
     let at = std.num.min(doc.nodes[id].live.typed_at, text.len())
+    let multiline = doc.nodes[id].class_name == "MultiLineEditableTextBox" || doc.nodes[id].class_name == "MultiLineEditableText"
+    let start = line_from(text, at)
+    let end = line_until(text, at)
     if key == KEY_LEFT { doc.nodes[id].live.typed_at = letter_before(text, at) }
     if key == KEY_RIGHT { doc.nodes[id].live.typed_at = letter_after(text, at) }
-    if key == KEY_HOME { doc.nodes[id].live.typed_at = 0u64 }
-    if key == KEY_END { doc.nodes[id].live.typed_at = text.len() }
+    if key == KEY_HOME { doc.nodes[id].live.typed_at = if multiline { start } else { 0u64 } }
+    if key == KEY_END { doc.nodes[id].live.typed_at = if multiline { end } else { text.len() } }
+    if multiline && key == KEY_UP && start > 0u64 {
+        let before = start - 1u64
+        let prev = line_from(text, before)
+        let column = umg_char_count(text[start..at])
+        doc.nodes[id].live.typed_at = line_column(text, prev, before, column)
+    }
+    if multiline && key == KEY_DOWN && end < text.len() {
+        let next = end + 1u64
+        let column = umg_char_count(text[start..at])
+        doc.nodes[id].live.typed_at = line_column(text, next, line_until(text, next), column)
+    }
     if key == KEY_DELETE && at < text.len() {
         doc.write_in(id, at, letter_after(text, at), "")
         heard.push((.Changed, id))
     }
     if key == KEY_ENTER {
-        if doc.nodes[id].class_name == "MultiLineEditableTextBox" {
+        if multiline {
             doc.write_in(id, at, at, "\n")
             heard.push((.Changed, id))
         } else {

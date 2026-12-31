@@ -528,6 +528,14 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
     } else if k == "GridPanel" {
         for i in 0u64..n.grid_col_fill.len() { sv_num(mut v, "ColumnFill[$i]", n.grid_col_fill[i]) }
         for i in 0u64..n.grid_row_fill.len() { sv_num(mut v, "RowFill[$i]", n.grid_row_fill[i]) }
+    } else if k == "EditableText" || k == "MultiLineEditableText" {
+        sv_text(mut v, "Text", n.text)
+        sv_text(mut v, "HintText", n.hint_text)
+        sv_font(mut v, "Font", n.font)
+        sv_slate_colour(mut v, "ColorAndOpacity", n.color_and_opacity, n.use_foreground_color)
+        sv_yes(mut v, "IsPassword", n.live.is_password)
+        sv_yes(mut v, "ShouldHandleEscape", n.live.should_handle_escape)
+        sv_yes(mut v, "IsReadOnly", n.live.is_read_only)
     } else if k == "EditableTextBox" || k == "MultiLineEditableTextBox" {
         sv_text(mut v, "Text", n.text)
         sv_text(mut v, "HintText", n.hint_text)

@@ -218,11 +218,11 @@ fn SlatePaint.wanted(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, id: u64,
         let (cw, ch) = p.want[n.children[0]]
         let pad = c.slot.padding
         let (w, h) = (cw + (pad.left + pad.right), ch + (pad.top + pad.bottom))
-        if n.min_desired_w is .Some(v) { w = std.f32.max(w, v) }
-        if n.max_desired_w is .Some(v) { w = std.f32.min(w, v) }
-        if n.min_desired_h is .Some(v) { h = std.f32.max(h, v) }
-        if n.max_desired_h is .Some(v) { h = std.f32.min(h, v) }
-        return (n.width_override ?? w, n.height_override ?? h)
+        if umg_size_used(n.min_desired_w) is .Some(v) { w = std.f32.max(w, v) }
+        if umg_size_used(n.max_desired_w) is .Some(v) { w = std.f32.min(w, v) }
+        if umg_size_used(n.min_desired_h) is .Some(v) { h = std.f32.max(h, v) }
+        if umg_size_used(n.max_desired_h) is .Some(v) { h = std.f32.min(h, v) }
+        return (umg_size_used(n.width_override) ?? w, umg_size_used(n.height_override) ?? h)
     }
     if cls == "WidgetSwitcher" {
         let c = n.shown_child()

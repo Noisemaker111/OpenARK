@@ -2836,6 +2836,7 @@ priv fn umg_build_widget_node_from_props(
         hint_text = props.text_opt("HintText") ?? ""
         color_and_opacity = umg_prop_slate_color(props, "ColorAndOpacity") ?? if cls == "MultiLineEditableText" { UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, 1.0f32) } else { UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 1.0f32) }
         has_color_and_opacity = true
+        read_only_color = color_and_opacity
     } else if cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
         is_interactive = true
         font.file = "Slate/Fonts/Roboto-Bold.ttf"
@@ -2884,7 +2885,7 @@ priv fn umg_build_widget_node_from_props(
         }
     }
 
-    if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" {
+    if cls == "TextBlock" || cls == "PrimalRichTextBlock" || cls == "EditableTextBox" || cls == "MultiLineEditableTextBox" || cls == "EditableText" || cls == "MultiLineEditableText" {
         if !font.font_path.is_empty() {
             umg_push_unique_str(mut doc_fonts, font.font_path)
         }
