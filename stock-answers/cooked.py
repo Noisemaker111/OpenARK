@@ -77,7 +77,7 @@ ANIMATIONS = ("AnimSequence", "AnimMontage", "AnimComposite")
 
 
 # Assets whose own file is read. A server's are small: nothing that is only seen or heard is in them.
-FROM_FILE = (*ANIMATIONS, "SoundCue", "ParticleSystem", "MaterialInstanceConstant", "InterpData", "CurveFloat", "CurveVector", "CurveLinearColor", "BehaviorTree", "BlackboardData")
+FROM_FILE = (*ANIMATIONS, "SoundCue", "ParticleSystem", "MaterialInstanceConstant", "InterpData", "CurveFloat", "CurveVector", "CurveLinearColor", "BehaviorTree", "BlackboardData", "StaticMesh")
 NAMED_WITH = re.compile("|".join(k for k in FROM_FILE if k not in ("AnimSequence", "AnimComposite")) + "|UserDefined|Curve|MaterialParameterCollection|GeneratedClass")
 
 
@@ -158,7 +158,7 @@ class Cooked:
             placed = {e["name"]: {"class": e["class"], "props": [v for v in e["props"] if plain(v["value"])]} for e in r["exports"] if e["name"] in named and e["outer"] == "PersistentLevel"}
             templates = [{"name": e["name"], "class": e["class"], "props": e["props"]} for e in r["exports"] if e["name"] in made_of]
             out[p] = {"parent": r["parent_class"], "placed": placed, "templates": templates, "refs": [x["path"] for x in r["refs"]],
-                      "exports": [{"name": e["name"], "class": e["class"], "default": e["default"], "outer": e["outer"], "props": e["props"]} for e in keep]}
+                      "exports": [{"name": e["name"], "class": e["class"], "default": e["default"], "outer": e["outer"], "props": e["props"], **({"static_mesh": e["static_mesh"]} if "static_mesh" in e else {})} for e in keep]}
         return out
 
     def parent(self, package):

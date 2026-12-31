@@ -64,3 +64,163 @@ test "dxbc_blobs counts containers by their declared size" {
     assert found.count == 1u64
     assert found.bytes == 40u64
 }
+
+priv fn push_f32_le(mut b: std.bytes.Bytes, v: f32) {
+    b.push_u32_le(v.to_bits())
+}
+
+priv fn push_raw_index_buf(mut b: std.bytes.Bytes, is_32bit: bool, count: u32) {
+    b.push_u32_le(if is_32bit { 1u32 } else { 0u32 })
+    let elem_size: u32 = if is_32bit { 4u32 } else { 2u32 }
+    b.push_u32_le(elem_size)
+    b.push_u32_le(count)
+    for _ in 0..(count * elem_size) {
+        b.push_byte(0u8)
+    }
+}
+
+test "static_mesh_of decodes UE 4.5 UStaticMesh::Serialize with unread == 0" {
+    let file = dump_fixture()
+    let pkg = parse_uasset(file.view_of())?
+    let b = std.bytes.Bytes.new()
+    // Strip flags + bCooked + BodySetup + NavCollision
+    b.push_byte(0u8)
+    b.push_byte(0u8)
+    b.push_u32_le(1u32) // bCooked
+    b.push_u32_le(1u32) // BodySetup export index 1
+    b.push_u32_le(0u32) // NavCollision None
+    // LightingGuid (16 bytes)
+    for i in 0..16u8 {
+        b.push_byte(i)
+    }
+    // Sockets (1 entry)
+    b.push_u32_le(1u32)
+    b.push_u32_le(1u32)
+    // 1 LOD
+    b.push_u32_le(1u32)
+    b.push_byte(0u8) // global_strip
+    b.push_byte(0u8) // class_strip
+    // 1 section (28 bytes)
+    b.push_u32_le(1u32) // sec_count
+    b.push_u32_le(0u32) // material_index
+    b.push_u32_le(0u32) // first_index
+    b.push_u32_le(1u32) // num_triangles
+    b.push_u32_le(0u32) // min_vertex_index
+    b.push_u32_le(2u32) // max_vertex_index
+    b.push_u32_le(1u32) // enable_collision
+    b.push_u32_le(1u32) // cast_shadow
+    push_f32_le(mut b, 0.25f32) // max_deviation
+    // FPositionVertexBuffer (3 verts)
+    b.push_u32_le(12u32)
+    b.push_u32_le(3u32)
+    b.push_u32_le(12u32)
+    b.push_u32_le(3u32)
+    for _ in 0..36u64 {
+        b.push_byte(0u8)
+    }
+    // FStaticMeshVertexBuffer (1 UV, half precision, stride 12)
+    b.push_byte(0u8)
+    b.push_byte(0u8)
+    b.push_u32_le(1u32)
+    b.push_u32_le(12u32)
+    b.push_u32_le(3u32)
+    b.push_u32_le(0u32) // bUseFullPrecisionUVs = false
+    b.push_u32_le(12u32)
+    b.push_u32_le(3u32)
+    for _ in 0..36u64 {
+        b.push_byte(0u8)
+    }
+    // FColorVertexBuffer (absent)
+    b.push_byte(0u8)
+    b.push_byte(0u8)
+    b.push_u32_le(4u32)
+    b.push_u32_le(0u32)
+    // FRawStaticIndexBuffer: Main (3), DepthOnly (0), Wireframe (0), Adjacency (0)
+    push_raw_index_buf(mut b, false, 3u32)
+    push_raw_index_buf(mut b, false, 0u32)
+    push_raw_index_buf(mut b, false, 0u32)
+    push_raw_index_buf(mut b, false, 0u32)
+    // Distance field absent
+    b.push_u32_le(0u32)
+    // FBoxSphereBounds
+    push_f32_le(mut b, 1.0f32)
+    push_f32_le(mut b, 2.0f32)
+    push_f32_le(mut b, 3.0f32)
+    push_f32_le(mut b, 10.0f32)
+    push_f32_le(mut b, 20.0f32)
+    push_f32_le(mut b, 30.0f32)
+    push_f32_le(mut b, 37.5f32)
+    // bLODsShareStaticLighting, bIsReducedBySimplygon
+    b.push_u32_le(1u32)
+    b.push_u32_le(0u32)
+    // StreamingTextureFactors[8] + MaxStreamingTextureFactor
+    for k in 0..9u64 {
+        push_f32_le(mut b, k.to_f32())
+    }
+    // ScreenSize[10]
+    for k in 0..10u64 {
+        push_f32_le(mut b, 1.0f32 / (k + 1u64).to_f32())
+    }
+    // has_wind = false
+    b.push_u32_le(0u32)
+
+    let sm = static_mesh_of(pkg, b.view_of())?
+    assert sm.unread == 0u64
+    assert sm.cooked
+    assert sm.body_setup == 1i32
+    assert sm.nav_collision == 0i32
+    assert sm.lighting_guid == "000102030405060708090a0b0c0d0e0f"
+    assert sm.sockets.len() == 1u64
+    assert sm.lods.len() == 1u64
+    assert sm.lods[0u64].num_vertices == 3u32
+    assert sm.lods[0u64].num_indices == 3u64
+    assert sm.lods[0u64].sections.len() == 1u64
+    assert sm.lods[0u64].sections[0u64].num_triangles == 1u32
+    assert sm.bounds.origin_x == 1.0f32
+    assert sm.bounds.extent_z == 30.0f32
+    assert sm.bounds.sphere_radius == 37.5f32
+    assert sm.lods_share_static_lighting
+    assert !sm.reduced_by_simplygon
+    assert sm.screen_sizes.len() == 10u64
+    assert !sm.has_wind
+}
+
+@tag("game-files")
+test "dump_asset decodes real cooked StaticMesh files with unread == 0" {
+    provide { std.sys.Host } {
+        let paths = [
+            "/srv/ark/server/ShooterGame/Content/Mods/731604991/_Models/SM_RangeCube.uasset",
+            "/srv/ark/server/ShooterGame/Content/Mods/731604991/Structures/Underwater/Underwater_Cube/Models/SM_UnderwaterCube.uasset",
+            "/srv/ark/server/ShooterGame/Content/Mods/731604991/Structures/Underwater/Underwater_Cube_Sloped/Models/SM_UnderwaterCube_Sloped.uasset",
+        ]
+        for i in 0..paths.len() {
+            let p = paths[i]
+            let raw = std.sys.Fs.read(p)?
+            let d = dump_asset(raw.view_of())?
+            let found = false
+            for j in 0..d.exports.len() {
+                let e = d.exports[j]
+                if e.class_name != "StaticMesh" {
+                    continue
+                }
+                found = true
+                assert e.error.is_empty()
+                let .Some(sm) = e.static_mesh else {
+                    fail uerr("missing static_mesh on ${e.name}")
+                }
+                let bd = sm.bounds
+                std.sys.Stdio.eprintln("MESH ${e.name} ue4=${d.ue4} body_setup=${sm.body_setup}(${sm.body_setup_name}) nav=${sm.nav_collision}(${sm.nav_collision_name}) guid=${sm.lighting_guid} sockets=${sm.sockets.len()} lods=${sm.lods.len()} bounds=(${bd.origin_x},${bd.origin_y},${bd.origin_z}|${bd.extent_x},${bd.extent_y},${bd.extent_z}|r=${bd.sphere_radius}) unread=${sm.unread}")
+                assert sm.unread == 0u64
+                assert sm.cooked
+                assert !sm.lods.is_empty()
+                assert sm.screen_sizes.len() == 10u64
+                let json = d.to_json(p, "")
+                assert json.contains("\"static_mesh\":")
+                assert json.contains("\"unread\":0")
+                assert json.contains("\"LightMapResolution\"")
+                assert json.contains("\"Materials\"")
+            }
+            assert found
+        }
+    }
+}

@@ -534,7 +534,21 @@ class Asker:
                     continue
                 if native == "UInterpData" and not any(p["name"] == "InterpGroups" for p in exports[said]["props"]):
                     a.set(at, "UInterpData", "InterpGroups", bytes(16))
-                known = {field for up in self.b.native_chain(native) if up != "UObject" for field in self.b.registered("UClass", up)} | {p["name"] for p in exports[said]["props"]}
+                populated = set()
+                if native == "UStaticMesh":
+                    a.set(at, "UStaticMesh", "LinkedStaticMeshComponents", 0)
+                    populated.add("LinkedStaticMeshComponents")
+                    sm = exports[said].get("static_mesh")
+                    if sm:
+                        sm_fields = a.layouts.of("UStaticMesh")[1]
+                        if "bounds" in sm and "ExtendedBounds" in sm_fields:
+                            bd = sm["bounds"]
+                            a.set(at, "UStaticMesh", "ExtendedBounds", struct.pack("<7f", *bd["origin"], *bd["extent"], bd["sphere_radius"]))
+                            populated.add("ExtendedBounds")
+                        if sm.get("lighting_guid") and len(sm["lighting_guid"]) == 32 and "LightingGuid" in sm_fields:
+                            a.set(at, "UStaticMesh", "LightingGuid", bytes.fromhex(sm["lighting_guid"]))
+                            populated.add("LightingGuid")
+                known = {field for up in self.b.native_chain(native) if up != "UObject" for field in self.b.registered("UClass", up)} | {p["name"] for p in exports[said]["props"]} | populated
                 for field, (place, size, bits, *_) in a.layouts.of(native)[1].items():
                     if field not in known and place >= a.layouts.size("UObject") and size > 0 and not bits:
                         a.unfill(at + place, size)

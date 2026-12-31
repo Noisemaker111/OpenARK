@@ -47,6 +47,68 @@ pub struct DumpBone {
 }
 
 @derive(Eq, Show)
+pub struct DumpStaticMeshSection {
+    pub material_index: i32
+    pub first_index: u32
+    pub num_triangles: u32
+    pub min_vertex_index: u32
+    pub max_vertex_index: u32
+    pub enable_collision: bool
+    pub cast_shadow: bool
+}
+
+@derive(Eq, Show)
+pub struct DumpStaticMeshLod {
+    pub global_strip_flags: u8
+    pub class_strip_flags: u8
+    pub max_deviation: f32
+    pub num_vertices: u32
+    pub num_tex_coords: u32
+    pub full_precision_uvs: bool
+    pub has_vertex_colors: bool
+    pub is_32bit_indices: bool
+    pub num_indices: u64
+    pub has_distance_field: bool
+    pub distance_field_bytes: u64
+    pub sections: Vec<DumpStaticMeshSection>
+}
+
+@derive(Eq, Show)
+pub struct DumpBoxSphereBounds {
+    pub origin_x: f32
+    pub origin_y: f32
+    pub origin_z: f32
+    pub extent_x: f32
+    pub extent_y: f32
+    pub extent_z: f32
+    pub sphere_radius: f32
+}
+
+/// Decoded UE 4.5 / ARK `UStaticMesh::Serialize` metadata and render-data summary.
+@derive(Eq, Show)
+pub struct DumpStaticMesh {
+    pub global_strip_flags: u8
+    pub class_strip_flags: u8
+    pub cooked: bool
+    pub body_setup: i32
+    pub body_setup_name: str
+    pub nav_collision: i32
+    pub nav_collision_name: str
+    pub lighting_guid: str
+    pub sockets: Vec<i32>
+    pub socket_names: Vec<str>
+    pub lods: Vec<DumpStaticMeshLod>
+    pub bounds: DumpBoxSphereBounds
+    pub lods_share_static_lighting: bool
+    pub reduced_by_simplygon: bool
+    pub streaming_texture_factors: Vec<f32>
+    pub max_streaming_texture_factor: f32
+    pub screen_sizes: Vec<f32>
+    pub has_wind: bool
+    pub unread: u64
+}
+
+@derive(Eq, Show)
 pub struct DumpExport {
     pub index: u64
     pub name: str
@@ -56,6 +118,7 @@ pub struct DumpExport {
     pub is_default: bool
     pub props: Vec<DumpProp>
     pub bones: Vec<DumpBone>
+    pub static_mesh: Option<DumpStaticMesh>
     pub native_bytes: u64
     pub dxbc_count: u64
     pub dxbc_bytes: u64
@@ -555,6 +618,303 @@ priv fn dxbc_blobs(b: [u8]) -> ShaderBlobs {
     ShaderBlobs { count, bytes }
 }
 
+priv const ARK_MAX_STATIC_MESH_LODS: u64 = 10u64
+priv const SPEED_TREE_WIND_BYTES: u64 = 1460u64
+
+priv struct BinCursor {
+    priv pos: u64
+    priv end: u64
+}
+
+priv fn BinCursor.ensure(c: BinCursor, n: u64) fails { UassetError } {
+    if c.pos > c.end || n > c.end - c.pos {
+        fail uerr("StaticMesh read of $n bytes at ${c.pos} runs past end ${c.end}")
+    }
+}
+
+priv fn BinCursor.skip(mut c: BinCursor, n: u64) fails { UassetError } {
+    c.ensure(n)?
+    c.pos += n
+}
+
+priv fn BinCursor.u8(mut c: BinCursor, b: [u8]) -> u8 fails { UassetError } {
+    c.ensure(1u64)?
+    let v = b[c.pos]
+    c.pos += 1u64
+    v
+}
+
+priv fn BinCursor.u32(mut c: BinCursor, b: [u8]) -> u32 fails { UassetError } {
+    c.ensure(4u64)?
+    let v = std.bytes.load_u32_le(b, c.pos)
+    c.pos += 4u64
+    v
+}
+
+priv fn BinCursor.i32(mut c: BinCursor, b: [u8]) -> i32 fails { UassetError } {
+    c.ensure(4u64)?
+    let v = std.bytes.load_i32_le(b, c.pos)
+    c.pos += 4u64
+    v
+}
+
+priv fn BinCursor.f32(mut c: BinCursor, b: [u8]) -> f32 fails { UassetError } {
+    std.f32.from_bits(c.u32(b)?)
+}
+
+priv fn BinCursor.count(mut c: BinCursor, b: [u8], min_elem: u64) -> u64 fails { UassetError } {
+    let raw = c.i32(b)?
+    if raw < 0i32 {
+        fail uerr("StaticMesh negative count $raw at ${c.pos}")
+    }
+    let n = raw.to_u64()
+    if min_elem > 0u64 && n > (c.end - c.pos) / min_elem {
+        fail uerr("StaticMesh count $n exceeds remaining ${c.end - c.pos} bytes")
+    }
+    n
+}
+
+priv fn resolve_obj_ref_name(pkg: UassetPackage, index: i32) -> str {
+    match ref_value(pkg, index) {
+        .Ref { v } => v.clone()
+        _ => ""
+    }
+}
+
+priv fn skip_raw_index_buffer(mut c: BinCursor, b: [u8], ue4: i32) -> (bool, u64) fails { UassetError } {
+    let is_32bit = if ue4 >= 277i32 { c.i32(b)? != 0i32 } else { false }
+    let elem_size = c.i32(b)?
+    let elem_count = c.count(b, 1u64)?
+    if elem_size <= 0i32 {
+        fail uerr("StaticMesh invalid index buffer element size $elem_size")
+    }
+    let unit = elem_size.to_u64()
+    if elem_count > (c.end - c.pos) / unit {
+        fail uerr("StaticMesh index buffer size overflows remaining bytes")
+    }
+    let byte_len = elem_count * unit
+    c.skip(byte_len)?
+    let index_width = if is_32bit { 4u64 } else { 2u64 }
+    (is_32bit, byte_len / index_width)
+}
+
+priv fn decode_static_mesh_lod_dump(mut c: BinCursor, b: [u8], ue4: i32) -> DumpStaticMeshLod fails { UassetError } {
+    let global_strip = if ue4 > 129i32 { c.u8(b)? } else { 0u8 }
+    let class_strip = if ue4 > 129i32 { c.u8(b)? } else { 0u8 }
+    let sec_count = c.count(b, 28u64)?
+    let sections = Vec.with_capacity<DumpStaticMeshSection>(sec_count)
+    for _ in 0..sec_count {
+        let material_index = c.i32(b)?
+        let first_index = c.u32(b)?
+        let num_triangles = c.u32(b)?
+        let min_vertex_index = c.u32(b)?
+        let max_vertex_index = c.u32(b)?
+        let enable_collision = c.i32(b)? != 0i32
+        let cast_shadow = c.i32(b)? != 0i32
+        sections.push(DumpStaticMeshSection {
+            material_index,
+            first_index,
+            num_triangles,
+            min_vertex_index,
+            max_vertex_index,
+            enable_collision,
+            cast_shadow,
+        })
+    }
+    let max_deviation = c.f32(b)?
+    if (global_strip & 2u8) != 0u8 {
+        return DumpStaticMeshLod {
+            global_strip_flags: global_strip,
+            class_strip_flags: class_strip,
+            max_deviation,
+            num_vertices: 0u32,
+            num_tex_coords: 0u32,
+            full_precision_uvs: false,
+            has_vertex_colors: false,
+            is_32bit_indices: false,
+            num_indices: 0u64,
+            has_distance_field: false,
+            distance_field_bytes: 0u64,
+            sections: move sections,
+        }
+    }
+
+    // 1. FPositionVertexBuffer::Serialize
+    let pos_stride = c.u32(b)?
+    let pos_num_verts = c.u32(b)?
+    let pos_bulk_elem = c.i32(b)?
+    let pos_bulk_count = c.count(b, 12u64)?
+    if pos_stride != 12u32 || pos_bulk_elem != 12i32 || pos_bulk_count != pos_num_verts.to_u64() {
+        fail uerr("StaticMesh PositionVertexBuffer mismatch: stride=$pos_stride elem=$pos_bulk_elem n=$pos_num_verts bulk=$pos_bulk_count")
+    }
+    c.skip(pos_bulk_count * 12u64)?
+
+    // 2. FStaticMeshVertexBuffer::Serialize
+    let vb_global_strip = c.u8(b)?
+    let _vb_class_strip = c.u8(b)?
+    let num_tex_coords = c.u32(b)?
+    let vb_stride = c.u32(b)?
+    let vb_num_verts = c.u32(b)?
+    let full_precision_uvs = c.i32(b)? != 0i32
+    if (vb_global_strip & 2u8) == 0u8 {
+        let vb_bulk_elem = c.i32(b)?
+        let vb_bulk_count = c.count(b, 8u64)?
+        if vb_bulk_elem.to_u32() != vb_stride || vb_bulk_count != vb_num_verts.to_u64() {
+            fail uerr("StaticMesh StaticMeshVertexBuffer bulk mismatch: stride=$vb_stride elem=$vb_bulk_elem")
+        }
+        let uv_pair_bytes = if full_precision_uvs { 8u64 } else { 4u64 }
+        let expected_stride = 8u64 + num_tex_coords.to_u64() * uv_pair_bytes
+        if vb_stride.to_u64() < expected_stride {
+            fail uerr("StaticMesh StaticMeshVertexBuffer stride $vb_stride < expected $expected_stride")
+        }
+        let stride_u64 = vb_stride.to_u64()
+        if stride_u64 > 0u64 && vb_bulk_count > (c.end - c.pos) / stride_u64 {
+            fail uerr("StaticMesh StaticMeshVertexBuffer overflows remaining bytes")
+        }
+        c.skip(vb_bulk_count * stride_u64)?
+    }
+
+    // 3. FColorVertexBuffer::Serialize
+    let cvb_global_strip = c.u8(b)?
+    let _cvb_class_strip = c.u8(b)?
+    let _cvb_stride = c.u32(b)?
+    let cvb_num_verts = c.u32(b)?
+    let has_vertex_colors = false
+    if (cvb_global_strip & 2u8) == 0u8 && cvb_num_verts > 0u32 {
+        let cvb_elem = c.i32(b)?
+        let cvb_count = c.count(b, 4u64)?
+        if cvb_elem != 4i32 {
+            fail uerr("StaticMesh ColorVertexBuffer element size $cvb_elem != 4")
+        }
+        has_vertex_colors = true
+        c.skip(cvb_count * 4u64)?
+    }
+
+    // 4. FRawStaticIndexBuffer: Main, DepthOnly, optional Wireframe & Adjacency
+    let (is_32bit_indices, num_indices) = skip_raw_index_buffer(mut c, b, ue4)?
+    let (_, _) = skip_raw_index_buffer(mut c, b, ue4)?
+    if (global_strip & 1u8) == 0u8 {
+        let (_, _) = skip_raw_index_buffer(mut c, b, ue4)?
+    }
+    if (class_strip & 1u8) == 0u8 {
+        let (_, _) = skip_raw_index_buffer(mut c, b, ue4)?
+    }
+
+    // Validate section index bounds against main index buffer
+    for i in 0..sections.len() {
+        let sec = sections[i]
+        let end = sec.first_index.to_u64() + sec.num_triangles.to_u64() * 3u64
+        if end > num_indices {
+            fail uerr("StaticMesh section $i index end $end exceeds index buffer ($num_indices)")
+        }
+    }
+
+    DumpStaticMeshLod {
+        global_strip_flags: global_strip,
+        class_strip_flags: class_strip,
+        max_deviation,
+        num_vertices: pos_num_verts,
+        num_tex_coords,
+        full_precision_uvs,
+        has_vertex_colors,
+        is_32bit_indices,
+        num_indices,
+        has_distance_field: false,
+        distance_field_bytes: 0u64,
+        sections: move sections,
+    }
+}
+
+/// Decodes the native bytes of a cooked UE 4.5 / ARK `UStaticMesh` export.
+/// @derived UStaticMesh::Serialize, FStaticMeshRenderData::Serialize, FStaticMeshLODResources::Serialize
+pub fn static_mesh_of(pkg: UassetPackage, b: [u8]) -> DumpStaticMesh fails { UassetError } {
+    let ue4 = pkg.summary.file_version_ue4
+    let c = BinCursor { pos: 0u64, end: b.len() }
+    let global_strip_flags = c.u8(b)?
+    let class_strip_flags = c.u8(b)?
+    let cooked = if ue4 > 200i32 { c.i32(b)? != 0i32 } else { true }
+    let body_setup = c.i32(b)?
+    let nav_collision = if ue4 > 215i32 { c.i32(b)? } else { 0i32 }
+    c.ensure(16u64)?
+    let lighting_guid = hex_of(b[c.pos..c.pos + 16u64], 16u64)
+    c.pos += 16u64
+    let sockets = Vec.new<i32>()
+    let socket_names = Vec.new<str>()
+    if ue4 > 132i32 {
+        let sc = c.count(b, 4u64)?
+        for _ in 0..sc {
+            let idx = c.i32(b)?
+            socket_names.push(resolve_obj_ref_name(pkg, idx))
+            sockets.push(idx)
+        }
+    }
+    if !cooked {
+        fail uerr("StaticMesh is uncooked (bCooked == 0)")
+    }
+    let num_lods = c.count(b, 4u64)?
+    if num_lods == 0u64 {
+        fail uerr("StaticMesh has 0 LODs")
+    }
+    let lods = Vec.with_capacity<DumpStaticMeshLod>(num_lods)
+    for _ in 0..num_lods {
+        lods.push(decode_static_mesh_lod_dump(mut c, b, ue4)?)
+    }
+    for i in 0..num_lods {
+        if c.i32(b)? != 0i32 {
+            let start = c.pos
+            let halves = c.count(b, 2u64)?
+            c.skip(halves * 2u64 + 12u64 + 25u64 + 12u64)?
+            lods[i].has_distance_field = true
+            lods[i].distance_field_bytes = c.pos - start
+        }
+    }
+    let bounds = DumpBoxSphereBounds {
+        origin_x: c.f32(b)?,
+        origin_y: c.f32(b)?,
+        origin_z: c.f32(b)?,
+        extent_x: c.f32(b)?,
+        extent_y: c.f32(b)?,
+        extent_z: c.f32(b)?,
+        sphere_radius: c.f32(b)?,
+    }
+    let lods_share_static_lighting = c.i32(b)? != 0i32
+    let reduced_by_simplygon = c.i32(b)? != 0i32
+    let streaming_texture_factors = Vec.with_capacity<f32>(8u64)
+    for _ in 0..8u64 {
+        streaming_texture_factors.push(c.f32(b)?)
+    }
+    let max_streaming_texture_factor = c.f32(b)?
+    let screen_sizes = Vec.with_capacity<f32>(ARK_MAX_STATIC_MESH_LODS)
+    for _ in 0..ARK_MAX_STATIC_MESH_LODS {
+        screen_sizes.push(c.f32(b)?)
+    }
+    let has_wind = ue4 >= 235i32 && c.i32(b)? != 0i32
+    if has_wind {
+        c.skip(SPEED_TREE_WIND_BYTES)?
+    }
+    DumpStaticMesh {
+        global_strip_flags,
+        class_strip_flags,
+        cooked,
+        body_setup,
+        body_setup_name: resolve_obj_ref_name(pkg, body_setup),
+        nav_collision,
+        nav_collision_name: resolve_obj_ref_name(pkg, nav_collision),
+        lighting_guid: move lighting_guid,
+        sockets: move sockets,
+        socket_names: move socket_names,
+        lods: move lods,
+        bounds,
+        lods_share_static_lighting,
+        reduced_by_simplygon,
+        streaming_texture_factors: move streaming_texture_factors,
+        max_streaming_texture_factor,
+        screen_sizes: move screen_sizes,
+        has_wind,
+        unread: c.end - c.pos,
+    }
+}
+
 priv fn dump_export(pkg: UassetPackage, data: [u8], i: u64) -> DumpExport {
     let ex = pkg.exports[i]
     let out = DumpExport {
@@ -566,6 +926,7 @@ priv fn dump_export(pkg: UassetPackage, data: [u8], i: u64) -> DumpExport {
         is_default: (ex.object_flags & RF_CLASS_DEFAULT_OBJECT) != 0u32,
         props: [],
         bones: [],
+        static_mesh: .None,
         native_bytes: 0u64,
         dxbc_count: 0u64,
         dxbc_bytes: 0u64,
@@ -605,6 +966,20 @@ priv fn dump_export(pkg: UassetPackage, data: [u8], i: u64) -> DumpExport {
             out.bones = bones.clone()
         } else {
             out.error = "reference skeleton not decoded"
+        }
+    } else if out.class_name == "StaticMesh" {
+        let sm_res: Result<DumpStaticMesh, str> = try {
+            .Ok(static_mesh_of(pkg, body.native_bytes.view_of())?)
+        } catch {
+            UassetError { detail } => .Err(detail)
+        }
+        match sm_res {
+            .Ok(sm) => {
+                out.static_mesh = .Some(move sm)
+            }
+            .Err(detail) => {
+                out.error = "static mesh not decoded: $detail"
+            }
         }
     }
     out
@@ -932,6 +1307,40 @@ priv fn export_body_lines(e: DumpExport, needle: str) -> Vec<str> {
             out.push("  $line")
         }
     }
+    if e.static_mesh is .Some(sm) {
+        let bs = "  BodySetup = ${sm.body_setup_name} (index=${sm.body_setup})"
+        if whole || matches(bs, needle) {
+            out.push(move bs)
+        }
+        let nc = "  NavCollision = ${sm.nav_collision_name} (index=${sm.nav_collision})"
+        if whole || matches(nc, needle) {
+            out.push(move nc)
+        }
+        let lg = "  LightingGuid = ${sm.lighting_guid}"
+        if whole || matches(lg, needle) {
+            out.push(move lg)
+        }
+        let sk = "  Sockets = ${sm.sockets.len()}"
+        if whole || matches(sk, needle) {
+            out.push(move sk)
+        }
+        let bd = sm.bounds
+        let bdl = "  Bounds = origin(${bd.origin_x}, ${bd.origin_y}, ${bd.origin_z}) extent(${bd.extent_x}, ${bd.extent_y}, ${bd.extent_z}) radius=${bd.sphere_radius}"
+        if whole || matches(bdl, needle) {
+            out.push(move bdl)
+        }
+        let ll = "  LODs = ${sm.lods.len()} (unread=${sm.unread})"
+        if whole || matches(ll, needle) {
+            out.push(move ll)
+        }
+        for i in 0..sm.lods.len() {
+            let l = sm.lods[i]
+            let line = "  LOD[$i] verts=${l.num_vertices} indices=${l.num_indices} sections=${l.sections.len()} uvs=${l.num_tex_coords} full_uv=${l.full_precision_uvs} vcol=${l.has_vertex_colors} i32=${l.is_32bit_indices} df=${l.has_distance_field}"
+            if whole || matches(line, needle) {
+                out.push(move line)
+            }
+        }
+    }
     if e.dxbc_count > 0u64 && (whole || matches("shader dxbc", needle)) {
         out.push("  shaders: ${e.dxbc_count} DXBC blobs, ${e.dxbc_bytes} B inline")
     } else if e.class_name == "Material" && (whole || matches("shader dxbc", needle)) {
@@ -1152,6 +1561,93 @@ priv fn json_export(mut b: std.bytes.Bytes, e: DumpExport, needle: str) {
     b.push_u64(e.dxbc_count)
     b.push_str(",\"dxbc_bytes\":")
     b.push_u64(e.dxbc_bytes)
+    if e.static_mesh is .Some(sm) {
+        b.push_str(",\"static_mesh\":{\"global_strip_flags\":")
+        b.push_u64(sm.global_strip_flags.to_u64())
+        b.push_str(",\"class_strip_flags\":")
+        b.push_u64(sm.class_strip_flags.to_u64())
+        b.push_str(if sm.cooked { ",\"cooked\":true" } else { ",\"cooked\":false" })
+        b.push_str(",\"body_setup\":")
+        b.push_i64(sm.body_setup.to_i64())
+        b.push_str(",\"body_setup_name\":")
+        json_str(mut b, sm.body_setup_name)
+        b.push_str(",\"nav_collision\":")
+        b.push_i64(sm.nav_collision.to_i64())
+        b.push_str(",\"nav_collision_name\":")
+        json_str(mut b, sm.nav_collision_name)
+        b.push_str(",\"lighting_guid\":")
+        json_str(mut b, sm.lighting_guid)
+        b.push_str(",\"sockets\":[")
+        for i in 0..sm.sockets.len() {
+            if i > 0u64 { b.push_str(",") }
+            b.push_i64(sm.sockets[i].to_i64())
+        }
+        b.push_str("],\"socket_names\":[")
+        for i in 0..sm.socket_names.len() {
+            if i > 0u64 { b.push_str(",") }
+            json_str(mut b, sm.socket_names[i])
+        }
+        let bd = sm.bounds
+        b.push_str("],\"bounds\":{\"origin\":")
+        json_floats(mut b, [bd.origin_x, bd.origin_y, bd.origin_z])
+        b.push_str(",\"extent\":")
+        json_floats(mut b, [bd.extent_x, bd.extent_y, bd.extent_z])
+        b.push_str(",\"sphere_radius\":")
+        json_value(mut b, float_value(bd.sphere_radius))
+        b.push_str(if sm.lods_share_static_lighting { "},\"lods_share_static_lighting\":true" } else { "},\"lods_share_static_lighting\":false" })
+        b.push_str(if sm.reduced_by_simplygon { ",\"reduced_by_simplygon\":true" } else { ",\"reduced_by_simplygon\":false" })
+        b.push_str(",\"streaming_texture_factors\":")
+        json_floats(mut b, sm.streaming_texture_factors.view_of())
+        b.push_str(",\"max_streaming_texture_factor\":")
+        json_value(mut b, float_value(sm.max_streaming_texture_factor))
+        b.push_str(",\"screen_sizes\":")
+        json_floats(mut b, sm.screen_sizes.view_of())
+        b.push_str(if sm.has_wind { ",\"has_wind\":true" } else { ",\"has_wind\":false" })
+        b.push_str(",\"lods\":[")
+        for i in 0..sm.lods.len() {
+            if i > 0u64 { b.push_str(",") }
+            let l = sm.lods[i]
+            b.push_str("{\"global_strip_flags\":")
+            b.push_u64(l.global_strip_flags.to_u64())
+            b.push_str(",\"class_strip_flags\":")
+            b.push_u64(l.class_strip_flags.to_u64())
+            b.push_str(",\"max_deviation\":")
+            json_value(mut b, float_value(l.max_deviation))
+            b.push_str(",\"num_vertices\":")
+            b.push_u64(l.num_vertices.to_u64())
+            b.push_str(",\"num_tex_coords\":")
+            b.push_u64(l.num_tex_coords.to_u64())
+            b.push_str(if l.full_precision_uvs { ",\"full_precision_uvs\":true" } else { ",\"full_precision_uvs\":false" })
+            b.push_str(if l.has_vertex_colors { ",\"has_vertex_colors\":true" } else { ",\"has_vertex_colors\":false" })
+            b.push_str(if l.is_32bit_indices { ",\"is_32bit_indices\":true" } else { ",\"is_32bit_indices\":false" })
+            b.push_str(",\"num_indices\":")
+            b.push_u64(l.num_indices)
+            b.push_str(if l.has_distance_field { ",\"has_distance_field\":true" } else { ",\"has_distance_field\":false" })
+            b.push_str(",\"distance_field_bytes\":")
+            b.push_u64(l.distance_field_bytes)
+            b.push_str(",\"sections\":[")
+            for s in 0..l.sections.len() {
+                if s > 0u64 { b.push_str(",") }
+                let sec = l.sections[s]
+                b.push_str("{\"material_index\":")
+                b.push_i64(sec.material_index.to_i64())
+                b.push_str(",\"first_index\":")
+                b.push_u64(sec.first_index.to_u64())
+                b.push_str(",\"num_triangles\":")
+                b.push_u64(sec.num_triangles.to_u64())
+                b.push_str(",\"min_vertex_index\":")
+                b.push_u64(sec.min_vertex_index.to_u64())
+                b.push_str(",\"max_vertex_index\":")
+                b.push_u64(sec.max_vertex_index.to_u64())
+                b.push_str(if sec.enable_collision { ",\"enable_collision\":true" } else { ",\"enable_collision\":false" })
+                b.push_str(if sec.cast_shadow { ",\"cast_shadow\":true}" } else { ",\"cast_shadow\":false}" })
+            }
+            b.push_str("]}")
+        }
+        b.push_str("],\"unread\":")
+        b.push_u64(sm.unread)
+        b.push_str("}")
+    }
     if !e.error.is_empty() {
         b.push_str(",\"error\":")
         json_str(mut b, e.error)
