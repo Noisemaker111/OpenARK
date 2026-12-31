@@ -249,6 +249,12 @@ pub fn gpu_sky_rebuild_ps_bg(mut st: GpuSkyState) needs { WgpuFfi, ArkWgpuHost }
     let _ = ArkWgpuHost.set_sky_pass(st.pipeline, st.ps_bg, st.vs_bg, st.dome_vbo, st.dome_ibo, st.dome_idx_count)
 }
 
+/// Returns true when the flat `M_Sky_Panning_Clouds2` sky dome pass should run (only when
+/// TrueSKY is unavailable).
+/// @derived FTrueSkyPlugin::RenderFrame, Engine/Content/EngineSky/M_Sky_Panning_Clouds2.uasset
+@budget(max_heap_allocs: 0)
+pub fn gpu_sky_should_run(truesky_active: bool) -> bool { !truesky_active }
+
 /// Initializes `M_Sky_Panning_Clouds2` VS+PS shaders, pipeline, CBs, dome VBO/IBO, and bind groups in pure Blood.
 /// @derived Engine/Content/EngineSky/M_Sky_Panning_Clouds2.uasset
 pub fn gpu_sky_init() -> GpuSkyState needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {

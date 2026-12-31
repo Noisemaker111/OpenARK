@@ -164,3 +164,41 @@ test "ts_normalize_sun_dir avoids NaN on zero sun and ts_cloud_blend_factor wrap
     assert(std.f32.abs(ts_cloud_blend_factor(0.90f32, 0.10f32, 0.00f32) - 0.5f32) < 1.0e-4f32)
     assert(ts_cloud_blend_factor(0.50f32, 0.50f32, 0.50f32) == 0.0f32)
 }
+
+test "weather sequence blend weights clamp and normalize rain cold and heat" {
+    let clear = ts_weather_blend_for_state(false, 0.0f32, 0.0f32, 0.0f32)
+    assert(clear.weight_rain == 0.0f32 && clear.weight_cold == 0.0f32 && clear.weight_heat == 0.0f32)
+    let rain = ts_weather_blend_for_state(true, 0.0f32, 0.0f32, 0.0f32)
+    assert(rain.weight_rain == 1.0f32 && rain.weight_cold == 0.0f32 && rain.weight_heat == 0.0f32)
+    let mixed = ts_weather_blend_for_state(false, 0.6f32, 0.6f32, 0.8f32)
+    let sum = mixed.weight_rain + mixed.weight_cold + mixed.weight_heat
+    assert(std.f32.abs(sum - 1.0f32) < 0.0001f32)
+    assert(std.f32.abs(mixed.weight_rain - 0.3f32) < 0.0001f32)
+    assert(std.f32.abs(mixed.weight_heat - 0.4f32) < 0.0001f32)
+    let nan_guard = ts_weather_blend_for_state(false, 0.0f32 / 0.0f32, -2.0f32, 5.0f32)
+    assert(nan_guard.weight_rain == 0.0f32 && nan_guard.weight_cold == 0.0f32 && nan_guard.weight_heat == 1.0f32)
+}
+
+test "cloud key blending preserves base at zero and interpolates rain overlay" {
+    let base = TsCloudKey {
+        daytime: 0.5f32, cloudiness: 0.4f32, base_layer: 0.2f32, transition: 0.1f32, upper_density: 0.3f32,
+        persistence: 0.5f32, diffusivity: 0.2f32, base_km: 1.5f32, height_km: 4.0f32, width_km: 40.0f32,
+        direct: 1.0f32, indirect: 0.5f32, ambient: 0.2f32, eccentricity: 0.4f32, extinction: 1.0f32,
+        fractal_amplitude: 0.3f32, fractal_wavelength: 10.0f32, edge_sharpness: 0.1f32, base_noise: 0.2f32,
+        churn: 0.5f32, wind_speed: 5.0f32, wind_heading: 1.2f32, offset_x: 3.0f32, offset_y: 4.0f32,
+    }
+    let storm = TsCloudKey {
+        daytime: 0.5f32, cloudiness: 1.0f32, base_layer: 0.6f32, transition: 0.3f32, upper_density: 0.9f32,
+        persistence: 0.7f32, diffusivity: 0.4f32, base_km: 1.0f32, height_km: 6.0f32, width_km: 40.0f32,
+        direct: 0.4f32, indirect: 0.8f32, ambient: 0.5f32, eccentricity: 0.6f32, extinction: 2.0f32,
+        fractal_amplitude: 0.5f32, fractal_wavelength: 8.0f32, edge_sharpness: 0.3f32, base_noise: 0.4f32,
+        churn: 1.0f32, wind_speed: 15.0f32, wind_heading: 2.8f32, offset_x: 9.0f32, offset_y: 9.0f32,
+    }
+    let b0 = ts_blend_cloud_keys(base, storm, 0.0f32)
+    assert(b0.cloudiness == base.cloudiness && b0.wind_heading == base.wind_heading)
+    let b5 = ts_blend_cloud_keys(base, storm, 0.5f32)
+    assert(std.f32.abs(b5.cloudiness - 0.7f32) < 0.0001f32)
+    assert(std.f32.abs(b5.wind_speed - 10.0f32) < 0.0001f32)
+    assert(b5.wind_heading == base.wind_heading && b5.offset_x == base.offset_x)
+    assert(gpu_sky_should_run(true) == false && gpu_sky_should_run(false) == true)
+}

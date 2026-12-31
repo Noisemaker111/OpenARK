@@ -5,6 +5,7 @@ namespace blood_ark_client
 /// Bundle of pure-Blood `WgpuFfi` pass states for a 3D world session.
 pub struct GpuWorldPasses {
     pub sky: GpuSkyState
+    pub truesky_active: bool
     pub water: GpuWaterState
     pub ehf: GpuEhfState
     pub pt: GpuPointLightState
@@ -24,6 +25,7 @@ pub struct GpuWorldPasses {
 pub fn gpu_passes_empty() -> GpuWorldPasses {
     GpuWorldPasses {
         sky: gpu_sky_empty(),
+        truesky_active: false,
         water: gpu_water_empty(),
         ehf: gpu_ehf_empty(),
         pt: gpu_pt_empty(),
@@ -39,17 +41,18 @@ pub fn gpu_passes_empty() -> GpuWorldPasses {
     }
 }
 
-/// Initializes all pure-Blood world render passes (`M_Sky_Panning_Clouds2`, `MM_CheapDistantWater`,
-/// `FExponentialHeightFogPS<1>`, `TDeferredLightPSfalsetruefalsefalsefalse`, High Bloom/LensFlares,
-/// SSR/IBL, Env CBs, World/Foliage/FX, and CSM Shadows).
+/// Initializes all pure-Blood world render passes (`M_Sky_Panning_Clouds2` when TrueSKY is not
+/// active, `MM_CheapDistantWater`, `FExponentialHeightFogPS<1>`, `TDeferredLightPSfalsetruefalsefalsefalse`,
+/// High Bloom/LensFlares, SSR/IBL, Env CBs, World/Foliage/FX, and CSM Shadows).
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
-pub fn gpu_passes_init(pp: [u8], reach: ReflReach) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
+pub fn gpu_passes_init_with_sky(pp: [u8], reach: ReflReach, truesky_active: bool) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
     let world = gpu_world_init()
     let ssr = gpu_ssr_init()
     let refl = gpu_refl_env_init(ssr.brdf_view, reach)
     if pp.len() >= 432u64 { gpu_refl_cubes_show(mut refl, std.f32.from_bits(std.bytes.load_u32_le(pp, 428u64)).to_u64()) }
     GpuWorldPasses {
-        sky: gpu_sky_init(),
+        sky: if gpu_sky_should_run(truesky_active) { gpu_sky_init() } else { gpu_sky_empty() },
+        truesky_active,
         water: gpu_water_init(),
         ehf: gpu_ehf_init(pp),
         pt: gpu_pt_init(),
@@ -63,6 +66,21 @@ pub fn gpu_passes_init(pp: [u8], reach: ReflReach) -> GpuWorldPasses needs { std
         last_static_hash: 0u64,
         cached_inv_vp: Vec.filled(16u64, 0.0f32),
     }
+}
+
+/// Initializes all pure-Blood world render passes with the legacy flat sky-dome fallback enabled
+/// until the caller marks TrueSKY active via `gpu_passes_set_truesky_active`.
+/// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
+pub fn gpu_passes_init(pp: [u8], reach: ReflReach) -> GpuWorldPasses needs { std.sys.Env, std.sys.Fs, WgpuFfi, ArkWgpuHost } {
+    gpu_passes_init_with_sky(pp, reach, false)
+}
+
+/// Marks whether TrueSKY is active for this session; when true, `gpu_passes_*` skips flat
+/// `M_Sky_Panning_Clouds2` sky-dome updates and bind-group rebuilds.
+/// @derived FTrueSkyPlugin::RenderFrame (ShooterGame.pdb)
+@budget(max_heap_allocs: 0)
+pub fn gpu_passes_set_truesky_active(mut p: GpuWorldPasses, active: bool) {
+    p.truesky_active = active
 }
 
 /// Updates per-scene cooked post-process / DayCycle / TrueSky / cloud metadata across all sub-passes
@@ -91,14 +109,18 @@ pub fn gpu_passes_set_post_process(
         p.eye.ae_max = if hi > 0.05f32 { hi } else { 2.9f32 }
         p.eye.frames = 0u32
     }
-    gpu_sky_set_clouds_meta(mut p.sky, pp, cr, cg, cbl, cloudiness)
+    if gpu_sky_should_run(p.truesky_active) {
+        gpu_sky_set_clouds_meta(mut p.sky, pp, cr, cg, cbl, cloudiness)
+    }
     p.last_static_hash = 0u64
 }
 
 /// Rebuilds bind groups for passes whose textures/views changed after mesh/texture upload.
 /// @derived FDeferredShadingSceneRenderer::Render (ShooterGame.pdb)
 pub fn gpu_passes_rebuild_bgs(mut p: GpuWorldPasses) needs { WgpuFfi, ArkWgpuHost } {
-    gpu_sky_rebuild_ps_bg(mut p.sky)
+    if gpu_sky_should_run(p.truesky_active) {
+        gpu_sky_rebuild_ps_bg(mut p.sky)
+    }
     gpu_water_rebuild_bgs(mut p.water)
     gpu_ehf_rebuild_bg(mut p.ehf)
     gpu_pt_rebuild_bg(mut p.pt)
@@ -160,7 +182,9 @@ pub fn gpu_passes_update_frame(mut p: GpuWorldPasses, uniforms: [u8]) needs { Wg
         p.cached_inv_vp = gp_mat4_inv(vp.view_of())
         p.last_static_hash = sh
     }
-    gpu_dome_update_cb(p.sky, uniforms)
+    if gpu_sky_should_run(p.truesky_active) {
+        gpu_dome_update_cb(p.sky, uniforms)
+    }
     gpu_water_update_cb(p.water, uniforms)
     if static_changed {
         gpu_ehf_update_cb(p.ehf, uniforms, p.cached_inv_vp.view_of())

@@ -1302,6 +1302,9 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
     let map_sky = load_map_sky_settings(dirs.seekfree_root); apply_day_cycle_into(mut map_sky, dirs.seekfree_root, cfg.time_of_day)
     load_ark_sky_curves_into(mut map_sky, dirs.content_root, cfg.time_of_day)
     let gpu_passes = upload_ark_post_process_and_clouds(map_sky, dirs.content_root, cfg.max_tex, ReflReach { x: 0.0f32, y: 0.0f32, radius: 0.0f32 })
+    let truesky_live = dxbc_find_ark_root().is_some()
+    gpu_passes_set_truesky_active(mut gpu_passes, truesky_live)
+    write_line("truesky: active=$truesky_live (live frame via gpu_truesky_encode; flat sky_dome_skipped=$truesky_live; weather sequences: LessFog/Rain/ColdFront/HeatWave)")
     let post_volumes = load_post_volumes(dirs.seekfree_root)
     let post_volume_last = 0u64
     if map_sky.loaded {

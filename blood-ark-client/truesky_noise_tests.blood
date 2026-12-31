@@ -36,3 +36,16 @@ test "cloud edge noise is the one stock made" {
         assert(close * 100u64 >= size * 99u64)
     }
 }
+
+test "deterministic range-reduced sine rewrites random_3d_compute WGSL cleanly" {
+    let sample = "let r = fract(sin(_sc_a) * 43758.5);"
+    let patched = ts_noise_rewrite_sin_wgsl(sample)
+    assert(patched.contains("fn _ts_det_sin("))
+    assert(patched.contains("_ts_det_sin(_sc_a)"))
+    assert(patched.contains("fract(_ts_det_sin(_sc_a) * 43758.5)"))
+    assert(!patched.contains("fract(sin(_sc_a)"))
+    // Idempotent when already patched, and a no-op when no sin(_sc_a) is present.
+    assert(ts_noise_rewrite_sin_wgsl(patched) == patched)
+    let plain = "let x = 1.0 + 2.0;"
+    assert(ts_noise_rewrite_sin_wgsl(plain) == plain)
+}

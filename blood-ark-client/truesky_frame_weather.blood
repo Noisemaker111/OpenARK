@@ -15,10 +15,30 @@ pub struct TsSkyActor {
     pub brightness: f32 = 1.0f32
 }
 
-/// @derived theisland.umap TheIsland_LessFog_Manual, Matinee_DayTime, Matinee_MasterDayCycle
+/// One alternate weather sequence (`TheIsland_Rain_Manual`, `_ColdFront_`, `_HeatWave_`).
+/// @derived theisland.umap TrueSkySequenceAsset
+pub struct TsWeatherSeq {
+    pub name: str
+    pub sky: TsKeyframer
+    pub clouds: TsKeyframer
+}
+
+/// Weather-sequence blend weights (`[0, 1]`). Zeroes mean pure `TheIsland_LessFog_Manual`.
+/// @derived theisland.umap TheIsland_LessFog_Manual, _Rain_, _ColdFront_, _HeatWave_
+@derive(Copy)
+pub struct TsWeatherBlend {
+    pub weight_rain: f32 = 0.0f32
+    pub weight_cold: f32 = 0.0f32
+    pub weight_heat: f32 = 0.0f32
+}
+
+/// @derived theisland.umap TheIsland_LessFog_Manual, _Rain_, _ColdFront_, _HeatWave_, Matinee_DayTime, Matinee_MasterDayCycle
 pub struct TsWeather {
     pub sky: TsKeyframer
     pub clouds: TsKeyframer
+    pub rain: Option<TsWeatherSeq> = .None
+    pub cold_front: Option<TsWeatherSeq> = .None
+    pub heat_wave: Option<TsWeatherSeq> = .None
     /// `Matinee_DayTime`: matinee position of `Matinee_MasterDayCycle` at a time of day.
     pub position: Vec<CurveKeyF32>
     /// `TrueSkyTime` of `DayCycleManager3`: the sequence's daytime at a matinee position.
@@ -104,32 +124,261 @@ priv fn ts_track_read(mut w: TsWeather, pkg: Ue4Package, outer: i32, d: [u8]) {
     else if cycle && str_eq_nocase(property, "Brightness") { w.brightness = keys }
 }
 
-/// The island's weather from the install. `.None` without the map, its sequence or its
-/// day-cycle tracks.
-/// @derived theisland.umap TheIsland_LessFog_Manual (the actor's blend weight 1)
+/// Parses a `SequenceText` byte slice into an optional `TsWeatherSeq`.
+/// @derived UTrueSkySequenceAsset::SequenceText (SeekFree theisland.umap)
+priv fn ts_weather_seq_from_raw(name: str, raw: [u8]) -> Option<TsWeatherSeq> {
+    let from = 0u64
+    for i in 0..raw.len() {
+        if raw[i] == '{' || (raw[i] == '"' && from == 0u64) {
+            from = i
+            break
+        }
+    }
+    if from == 0u64 { return .None }
+    let text = raw[from..raw.len()]
+    let .Some(sky) = ts_keyframer(text, "skyKeyframer") else { return .None }
+    let .Some(clouds) = ts_keyframer(text, "cloudKeyframer") else { return .None }
+    .Some(TsWeatherSeq { name: name.clone(), sky, clouds })
+}
+
+/// The island's weather from the install: loads `TheIsland_LessFog_Manual` (required) plus the
+/// alternate island weather sequences (`_Rain_`, `_ColdFront_`, `_HeatWave_`) from the same open
+/// `theisland.umap` header. `.None` without the map, its base sequence or its day-cycle tracks.
+/// @derived theisland.umap TheIsland_LessFog_Manual, _Rain_, _ColdFront_, _HeatWave_
 pub fn ts_weather_load(seekfree_root: str) -> Option<TsWeather> needs { std.sys.Fs } {
-    let text = ts_island_sequence(seekfree_root, "TheIsland_LessFog_Manual")
-    if text.is_empty() { return .None }
-    let .Some(sky) = ts_keyframer(text.view_of(), "skyKeyframer") else { return .None }
-    let .Some(clouds) = ts_keyframer(text.view_of(), "cloudKeyframer") else { return .None }
-    let w = TsWeather { sky, clouds, position: [], sky_time: [], brightness: [], actor: TsSkyActor {} }
     let maps = std.path.join(seekfree_root, "Maps")
     let path = std.path.join(maps, std.path.join("theislandsubmaps", "theisland.umap"))
     let opened: Option<(std.os.Fd, Ue4Package, u64)> = try { .Some(open_umap_header(path)?) } catch { Ue4Error { .. } => .None }
     let .Some((fd, pkg, file_size)) = (move opened) else { return .None }
     defer std.sys.Fs.close_quiet(move fd)
+    let base_seq: Option<TsWeatherSeq> = .None
+    let rain_seq: Option<TsWeatherSeq> = .None
+    let cold_seq: Option<TsWeatherSeq> = .None
+    let heat_seq: Option<TsWeatherSeq> = .None
+    let empty_kf = TsKeyframer { settings: Map.new<str, str>(), keys: [] }
+    let w = TsWeather {
+        sky: empty_kf.clone(), clouds: empty_kf,
+        rain: .None, cold_front: .None, heat_wave: .None,
+        position: [], sky_time: [], brightness: [], actor: TsSkyActor {},
+    }
     for ei in 0..pkg.exports.len() {
         let ex = pkg.exports[ei]
         let track = pkg.class_of(ex) == "InterpTrackFloatProp"
         let actor = str_eq_nocase(ex.object_name, "TrueSkySequenceActor_0")
-        if !track && !actor { continue }
+        let is_base = str_eq_nocase(ex.object_name, "TheIsland_LessFog_Manual")
+        let is_rain = str_eq_nocase(ex.object_name, "TheIsland_Rain_Manual")
+        let is_cold = str_eq_nocase(ex.object_name, "TheIsland_ColdFront_Manual")
+        let is_heat = str_eq_nocase(ex.object_name, "TheIsland_HeatWave_Manual")
+        if !track && !actor && !is_base && !is_rain && !is_cold && !is_heat { continue }
         if ex.serial_size == 0u64 || ex.serial_offset + ex.serial_size > file_size { continue }
         let raw: Vec<u8> = try { std.sys.Fs.read_exact_at(fd, ex.serial_offset, ex.serial_size)? } catch { std.sys.IoError { .. } => [] }
-        if actor { ts_actor_read(mut w.actor, pkg, raw.view_of()) }
+        if raw.is_empty() { continue }
+        if is_base { base_seq = ts_weather_seq_from_raw("TheIsland_LessFog_Manual", raw.view_of()) }
+        else if is_rain { rain_seq = ts_weather_seq_from_raw("TheIsland_Rain_Manual", raw.view_of()) }
+        else if is_cold { cold_seq = ts_weather_seq_from_raw("TheIsland_ColdFront_Manual", raw.view_of()) }
+        else if is_heat { heat_seq = ts_weather_seq_from_raw("TheIsland_HeatWave_Manual", raw.view_of()) }
+        else if actor { ts_actor_read(mut w.actor, pkg, raw.view_of()) }
         else { ts_track_read(mut w, pkg, ex.outer, raw.view_of()) }
     }
+    let .Some(base) = base_seq else { return .None }
     if w.position.is_empty() || w.sky_time.is_empty() { return .None }
+    w.sky = base.sky
+    w.clouds = base.clouds
+    w.rain = rain_seq
+    w.cold_front = cold_seq
+    w.heat_wave = heat_seq
     .Some(w)
+}
+
+/// Clamps weather-sequence blend weights from world weather state (rain flag + overlay weights).
+/// Normalizes so total overlay weight never exceeds 1.0 and non-finite inputs become 0.0.
+/// @derived theisland.umap TheIsland_LessFog_Manual, _Rain_, _ColdFront_, _HeatWave_
+@budget(max_heap_allocs: 0)
+pub fn ts_weather_blend_for_state(is_raining: bool, rain_amount: f32, cold_amount: f32, heat_amount: f32) -> TsWeatherBlend {
+    let r_raw = if std.f32.is_finite(rain_amount) { rain_amount } else { 0.0f32 }
+    let r = if is_raining && r_raw <= 0.0f32 { 1.0f32 } else { std.f32.clamp(r_raw, 0.0f32, 1.0f32) }
+    let c = if std.f32.is_finite(cold_amount) { std.f32.clamp(cold_amount, 0.0f32, 1.0f32) } else { 0.0f32 }
+    let h = if std.f32.is_finite(heat_amount) { std.f32.clamp(heat_amount, 0.0f32, 1.0f32) } else { 0.0f32 }
+    let sum = r + c + h
+    if sum > 1.0f32 {
+        let s = 1.0f32 / sum
+        return TsWeatherBlend { weight_rain: r * s, weight_cold: c * s, weight_heat: h * s }
+    }
+    TsWeatherBlend { weight_rain: r, weight_cold: c, weight_heat: h }
+}
+
+/// Linearly blends two `TsCloudKey` states by `weight` clamped to `[0, 1]`.
+/// Keeps `daytime`, `wind_heading`, and `offset_x/y` anchored on `base`.
+/// @derived SimulClouds_MD.dll simul::clouds::CloudKeyframe
+@budget(max_heap_allocs: 0)
+pub fn ts_blend_cloud_keys(base: TsCloudKey, overlay: TsCloudKey, weight: f32) -> TsCloudKey {
+    let w = if std.f32.is_finite(weight) { std.f32.clamp(weight, 0.0f32, 1.0f32) } else { 0.0f32 }
+    if w <= 0.0f32 { return base }
+    if w >= 1.0f32 {
+        return TsCloudKey {
+            daytime: base.daytime,
+            cloudiness: overlay.cloudiness,
+            base_layer: overlay.base_layer,
+            transition: overlay.transition,
+            upper_density: overlay.upper_density,
+            persistence: overlay.persistence,
+            diffusivity: overlay.diffusivity,
+            base_km: overlay.base_km,
+            height_km: overlay.height_km,
+            width_km: overlay.width_km,
+            direct: overlay.direct,
+            indirect: overlay.indirect,
+            ambient: overlay.ambient,
+            eccentricity: overlay.eccentricity,
+            extinction: overlay.extinction,
+            fractal_amplitude: overlay.fractal_amplitude,
+            fractal_wavelength: overlay.fractal_wavelength,
+            edge_sharpness: overlay.edge_sharpness,
+            base_noise: overlay.base_noise,
+            churn: overlay.churn,
+            wind_speed: overlay.wind_speed,
+            wind_heading: base.wind_heading,
+            offset_x: base.offset_x,
+            offset_y: base.offset_y,
+        }
+    }
+    TsCloudKey {
+        daytime: base.daytime,
+        cloudiness: ts_mix(base.cloudiness, overlay.cloudiness, w),
+        base_layer: ts_mix(base.base_layer, overlay.base_layer, w),
+        transition: ts_mix(base.transition, overlay.transition, w),
+        upper_density: ts_mix(base.upper_density, overlay.upper_density, w),
+        persistence: ts_mix(base.persistence, overlay.persistence, w),
+        diffusivity: ts_mix(base.diffusivity, overlay.diffusivity, w),
+        base_km: ts_mix(base.base_km, overlay.base_km, w),
+        height_km: ts_mix(base.height_km, overlay.height_km, w),
+        width_km: ts_mix(base.width_km, overlay.width_km, w),
+        direct: ts_mix(base.direct, overlay.direct, w),
+        indirect: ts_mix(base.indirect, overlay.indirect, w),
+        ambient: ts_mix(base.ambient, overlay.ambient, w),
+        eccentricity: ts_mix(base.eccentricity, overlay.eccentricity, w),
+        extinction: ts_mix(base.extinction, overlay.extinction, w),
+        fractal_amplitude: ts_mix(base.fractal_amplitude, overlay.fractal_amplitude, w),
+        fractal_wavelength: ts_mix(base.fractal_wavelength, overlay.fractal_wavelength, w),
+        edge_sharpness: ts_mix(base.edge_sharpness, overlay.edge_sharpness, w),
+        base_noise: ts_mix(base.base_noise, overlay.base_noise, w),
+        churn: ts_mix(base.churn, overlay.churn, w),
+        wind_speed: ts_mix(base.wind_speed, overlay.wind_speed, w),
+        wind_heading: base.wind_heading,
+        offset_x: base.offset_x,
+        offset_y: base.offset_y,
+    }
+}
+
+/// Linearly blends two `TsSkyKey` states' atmospheric optical parameters by `weight` clamped to `[0, 1]`.
+/// Keeps `daytime`, sun/moon directions, and table dimensions anchored on `base`.
+/// @derived SimulSky_MD.dll simul::sky::SkyKeyframer
+pub fn ts_blend_sky_keys(base: TsSkyKey, overlay: TsSkyKey, weight: f32) -> TsSkyKey {
+    let w = if std.f32.is_finite(weight) { std.f32.clamp(weight, 0.0f32, 1.0f32) } else { 0.0f32 }
+    if w <= 0.0f32 { return base }
+    let a = base.air
+    let b = overlay.air
+    let air = TsSkyAir {
+        atmosphere: a.atmosphere,
+        haze: ts_mix(a.haze, b.haze, w),
+        haze_base_km: ts_mix(a.haze_base_km, b.haze_base_km, w),
+        haze_scale_km: ts_mix(a.haze_scale_km, b.haze_scale_km, w),
+        eccentricity: ts_mix(a.eccentricity, b.eccentricity, w),
+        mie: TsFloat4 {
+            x: ts_mix(a.mie.x, b.mie.x, w),
+            y: ts_mix(a.mie.y, b.mie.y, w),
+            z: ts_mix(a.mie.z, b.mie.z, w),
+            w: ts_mix(a.mie.w, b.mie.w, w),
+        },
+        rayleigh: TsFloat4 {
+            x: ts_mix(a.rayleigh.x, b.rayleigh.x, w),
+            y: ts_mix(a.rayleigh.y, b.rayleigh.y, w),
+            z: ts_mix(a.rayleigh.z, b.rayleigh.z, w),
+            w: ts_mix(a.rayleigh.w, b.rayleigh.w, w),
+        },
+        ozone: a.ozone,
+        sun_irradiance: TsFloat4 {
+            x: ts_mix(a.sun_irradiance.x, b.sun_irradiance.x, w),
+            y: ts_mix(a.sun_irradiance.y, b.sun_irradiance.y, w),
+            z: ts_mix(a.sun_irradiance.z, b.sun_irradiance.z, w),
+            w: ts_mix(a.sun_irradiance.w, b.sun_irradiance.w, w),
+        },
+        starlight: a.starlight,
+        sun_dir: a.sun_dir,
+        moon_dir: a.moon_dir,
+        overcast: ts_mix(a.overcast, b.overcast, w),
+        overcast_base_km: ts_mix(a.overcast_base_km, b.overcast_base_km, w),
+        overcast_height_km: ts_mix(a.overcast_height_km, b.overcast_height_km, w),
+    }
+    TsSkyKey {
+        daytime: base.daytime,
+        air,
+        brightness: ts_mix(base.brightness, overlay.brightness, w),
+        sea_level_k: ts_mix(base.sea_level_k, overlay.sea_level_k, w),
+        altitudes: base.altitudes,
+        distances: base.distances,
+        elevations: base.elevations,
+        max_altitude_km: base.max_altitude_km,
+        max_distance_km: base.max_distance_km,
+    }
+}
+
+/// Evaluates `cloudKeyframer` at `day` blended across loaded alternate weather sequences.
+/// Returns the exact `TheIsland_LessFog_Manual` key when all blend weights are zero.
+/// @derived theisland.umap TheIsland_LessFog_Manual, _Rain_, _ColdFront_, _HeatWave_
+pub fn ts_cloud_key_blended(w: TsWeather, day: f32, blend: TsWeatherBlend) -> Option<TsCloudKey> {
+    let .Some(out) = ts_cloud_key(w.clouds, day) else { return .None }
+    if blend.weight_rain > 0.0f32 {
+        if w.rain is .Some(seq) {
+            if ts_cloud_key(seq.clouds, day) is .Some(ov) {
+                out = ts_blend_cloud_keys(out, ov, blend.weight_rain)
+            }
+        }
+    }
+    if blend.weight_cold > 0.0f32 {
+        if w.cold_front is .Some(seq) {
+            if ts_cloud_key(seq.clouds, day) is .Some(ov) {
+                out = ts_blend_cloud_keys(out, ov, blend.weight_cold)
+            }
+        }
+    }
+    if blend.weight_heat > 0.0f32 {
+        if w.heat_wave is .Some(seq) {
+            if ts_cloud_key(seq.clouds, day) is .Some(ov) {
+                out = ts_blend_cloud_keys(out, ov, blend.weight_heat)
+            }
+        }
+    }
+    .Some(out)
+}
+
+/// Evaluates `skyKeyframer` at `day` blended across loaded alternate weather sequences.
+/// Returns the exact `TheIsland_LessFog_Manual` key when all blend weights are zero.
+/// @derived theisland.umap TheIsland_LessFog_Manual, _Rain_, _ColdFront_, _HeatWave_
+pub fn ts_sky_key_blended(w: TsWeather, tables: TsLightTables, day: f32, blend: TsWeatherBlend) -> Option<TsSkyKey> {
+    let .Some(out) = ts_sky_key(w.sky, tables, day) else { return .None }
+    if blend.weight_rain > 0.0f32 {
+        if w.rain is .Some(seq) {
+            if ts_sky_key(seq.sky, tables, day) is .Some(ov) {
+                out = ts_blend_sky_keys(out, ov, blend.weight_rain)
+            }
+        }
+    }
+    if blend.weight_cold > 0.0f32 {
+        if w.cold_front is .Some(seq) {
+            if ts_sky_key(seq.sky, tables, day) is .Some(ov) {
+                out = ts_blend_sky_keys(out, ov, blend.weight_cold)
+            }
+        }
+    }
+    if blend.weight_heat > 0.0f32 {
+        if w.heat_wave is .Some(seq) {
+            if ts_sky_key(seq.sky, tables, day) is .Some(ov) {
+                out = ts_blend_sky_keys(out, ov, blend.weight_heat)
+            }
+        }
+    }
+    .Some(out)
 }
 
 /// The sequence's daytime (a fraction of a day) and the frame's exposure at `hours`.

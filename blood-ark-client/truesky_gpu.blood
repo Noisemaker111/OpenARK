@@ -214,6 +214,9 @@ pub fn ts_kernel_new(
         let to = "texture_storage_$shape<${uavs[f].wgsl}, write>"
         wgsl = wgsl.replace(from, to)
     }
+    if pass.name == "simul_rendernoise/random_3d_compute/p0" {
+        wgsl = ts_noise_rewrite_sin_wgsl(wgsl)
+    }
     let stages: Vec<TsReflect> = [reflect]
     let file = ts_file_of(pass.name.clone())
     let .Some(program) = ts_program_new(file, stages.view_of(), states, uavs, WGPU_STAGE_COMPUTE) else { return .None }

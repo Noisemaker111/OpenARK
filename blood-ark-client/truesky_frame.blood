@@ -22,6 +22,7 @@ priv struct TsCloudSlot {
 /// @derived FTrueSkyPlugin::RenderFrame
 pub struct TsFrame {
     weather: TsWeather
+    pub weather_blend: TsWeatherBlend = TsWeatherBlend {}
     fx: TsEffects
     tables: TsLightTables
     grid: TsCloudGrid
@@ -153,7 +154,7 @@ pub fn ts_frame_load() -> Option<TsFrame> needs { std.sys.Env, std.sys.Fs, WgpuF
     let stars = ts_star_field(root, weather.sky)
     if stars.vertices == 0u32 { dbg("TrueSKY: the star catalogue (SimulSky_MD.dll) could not be read") }
     .Some(TsFrame {
-        weather, fx, tables, grid, shared, passes, noise, moon, stars, cloud_layout, fade, interp, mix, faded, light_2d, mixed,
+        weather, weather_blend: TsWeatherBlend {}, fx, tables, grid, shared, passes, noise, moon, stars, cloud_layout, fade, interp, mix, faded, light_2d, mixed,
         sky: [], first_row: 0u32, clouds: [], view: [],
     })
 }
@@ -300,6 +301,15 @@ priv fn ts_fade(mut f: TsFrame, interp: f32, altitude: f32, enc: u64) -> bool ne
     ts_dispatch(f.interp, enc, io.view_of(), f.light_2d.w, f.light_2d.h, 1u32)
 }
 
+/// Updates the active weather-sequence blend state for `f`, querying lifted
+/// `ADayCycleManager::IsRainingAtLocation_Implementation`.
+/// @derived theisland.umap TheIsland_LessFog_Manual, _Rain_, _ColdFront_, _HeatWave_
+@budget(max_heap_allocs: 0)
+pub fn ts_frame_set_weather(mut f: TsFrame, is_raining: bool, rain_weight: f32, cold_weight: f32, heat_weight: f32) {
+    let raining = ts_day_cycle_is_raining(is_raining)
+    f.weather_blend = ts_weather_blend_for_state(raining, rain_weight, cold_weight, heat_weight)
+}
+
 /// Records the sky and clouds at `hours` over `scene_colour` (RGBA16Float, `width` by `height`),
 /// behind whatever `scene_depth` (the camera's device depth) says is in front. `seconds` is the
 /// running time, which churns the edge of the clouds.
@@ -319,8 +329,13 @@ pub fn ts_frame_record(
     if !ts_sky_advance(mut f, day) || !ts_cloud_advance(mut f, day) { return false }
     let a = f.sky[f.first_row.to_u64()].key
     let b = f.sky[((f.first_row + 1u32) % 3u32).to_u64()].key
+    let blend = f.weather_blend
+    if blend.weight_rain > 0.0f32 || blend.weight_cold > 0.0f32 || blend.weight_heat > 0.0f32 {
+        if ts_sky_key_blended(f.weather, f.tables, a.daytime, blend) is .Some(ba) { a = ba }
+        if ts_sky_key_blended(f.weather, f.tables, b.daytime, blend) is .Some(bb) { b = bb }
+    }
     let interp = ts_sky_interp(f.weather.sky, day)
-    let .Some(cloud) = ts_cloud_key(f.weather.clouds, day) else { return false }
+    let .Some(cloud) = ts_cloud_key_blended(f.weather, day, blend) else { return false }
     let constants = ts_cloud_constants(f.grid, cloud, seconds)
     let sky = ts_view_sky(f.weather, a, b, interp, f.grid, cloud, constants, exposure, day)
     let eye = ts_eye(cam)

@@ -1,11 +1,39 @@
 /// The 3D noise that breaks up the edges of TrueSKY's clouds (`noiseTexture3D` in the
 /// raytrace). `BaseCloudRenderer::Create3DNoiseTexture` fills it on the GPU with stock's own
 /// `simul_rendernoise` passes: random values on a small grid, then octaves of them.
-/// The random values are `frac(sin(x) * 43758.5)`, so they are whatever the driver's sine
-/// makes them: through Direct3D 12 the result is the captured texture texel for texel; through
-/// Vulkan the same GPU gives the same kind of noise with different values.
+/// The random values are `frac(sin(x) * 43758.5)`. On Vulkan drivers, fast hardware `sin()`
+/// diverges from D3D11/D3D12 for large arguments, so `ts_noise_rewrite_sin_wgsl` replaces
+/// `sin(_sc_a)` in `random_3d_compute` with a deterministic Cody-Waite range-reduced sine.
 /// @derived SimulClouds_MD.dll simul::clouds::BaseCloudRenderer::Create3DNoiseTexture
 namespace blood_ark_client
+
+/// Deterministic range-reduced sine helper in WGSL (Cody-Waite mod 2*pi + degree-9 odd Taylor
+/// polynomial) so `frac(sin(x) * 43758.5)` matches consistently across DX12, Vulkan, and Metal
+/// without driver-specific trig approximations.
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::Create3DNoiseTexture (random_3d_compute)
+pub fn ts_noise_deterministic_sin_wgsl() -> str {
+    let s = "fn _ts_det_sin(x_in: f32) -> f32 {\n"
+    s.push("  let inv_two_pi = 0.15915494309189535;\n")
+    s.push("  let k = round(x_in * inv_two_pi);\n")
+    // Cody-Waite split of 2*pi into high + low parts for stable large-argument reduction.
+    s.push("  let x = (x_in - k * 6.283185005187988) - k * 3.01991605e-7;\n")
+    s.push("  let x2 = x * x;\n")
+    s.push("  let p = (((1.0 / 362880.0 * x2 - 1.0 / 5040.0) * x2 + 1.0 / 120.0) * x2 - 1.0 / 6.0) * x2 + 1.0;\n")
+    s.push("  return x * p;\n")
+    s.push("}\n")
+    s
+}
+
+/// Rewrites `sin(_sc_a)` calls in DXBC-translated `random_3d_compute` WGSL to use `_ts_det_sin`
+/// so Vulkan drivers produce deterministic cloud-edge noise matching DX12. Leaves WGSL unchanged
+/// when no `sin(_sc_a)` call is present or `_ts_det_sin` is already injected.
+/// @derived SimulClouds_MD.dll BaseCloudRenderer::Create3DNoiseTexture (random_3d_compute)
+pub fn ts_noise_rewrite_sin_wgsl(wgsl: str) -> str {
+    if !wgsl.contains("sin(_sc_a)") || wgsl.contains("fn _ts_det_sin(") { return wgsl.clone() }
+    let out = ts_noise_deterministic_sin_wgsl()
+    out.push(wgsl.replace("sin(_sc_a)", "_ts_det_sin(_sc_a)"))
+    out
+}
 
 /// The `EdgeNoise*` settings of the weather sequence's `cloudKeyframer` that stock uses here.
 /// (`EdgeNoiseOctaves` is not used: stock doubles the grid until it reaches the texture size.)
