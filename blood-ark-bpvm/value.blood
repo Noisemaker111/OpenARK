@@ -42,7 +42,7 @@ pub fn Vec3.cross(a: Vec3, b: Vec3) -> Vec3 {
 pub fn Vec3.normalized(v: Vec3, tolerance: f32) -> Vec3 {
     let sq = v.len_sq()
     if sq > tolerance * tolerance {
-        let inv = 1.0f32 / std.f32.sqrt(sq)
+        let inv = inverse_root(sq)
         Vec3 { x: v.x * inv, y: v.y * inv, z: v.z * inv }
     } else {
         Vec3.zero()

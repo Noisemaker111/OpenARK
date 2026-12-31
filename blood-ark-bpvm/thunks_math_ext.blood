@@ -5,6 +5,14 @@
 /// 1:1 port of `games/evolved/ark-bp-thunks/src/math_ext.rs` (165 thunks).
 namespace blood_ark_bpvm
 
+/// `FQuat::GetNormalized` as TLerp's vector lanes sum: (x²+z²) + (y²+w²).
+priv fn tl_unit(q: Quat) -> Quat {
+    let sq = (q.x * q.x + q.z * q.z) + (q.y * q.y + q.w * q.w)
+    if sq <= 1.0e-8f32 { return Quat.identity() }
+    let by = inverse_root(sq)
+    Quat.new(q.x * by, q.y * by, q.z * by, q.w * by)
+}
+
 pub fn has_math_ext_thunk(lower_name: str) -> bool {
     match lower_name {
         // Random (deterministic via ArkNativeHost.rng)
@@ -804,18 +812,21 @@ pub fn call_math_ext_thunk(
             let ta = arg_at(args, 0).as_transform()
             let tb = arg_at(args, 1).as_transform()
             let alpha = arg_at(args, 2).as_f32()
-            let dot = ta.rotation.x * tb.rotation.x + ta.rotation.y * tb.rotation.y + ta.rotation.z * tb.rotation.z + ta.rotation.w * tb.rotation.w
-            let bias = if dot >= 0.0f32 { 1.0f32 } else { -1.0f32 }
-            let rx = ta.rotation.x + (tb.rotation.x * bias - ta.rotation.x) * alpha
-            let ry = ta.rotation.y + (tb.rotation.y * bias - ta.rotation.y) * alpha
-            let rz = ta.rotation.z + (tb.rotation.z * bias - ta.rotation.z) * alpha
-            let rw = ta.rotation.w + (tb.rotation.w * bias - ta.rotation.w) * alpha
-            let sq = rx * rx + ry * ry + rz * rz + rw * rw
-            let rot = if sq > 0.00000001f32 {
-                let inv = 1.0f32 / std.f32.sqrt(sq)
-                Quat { x: rx * inv, y: ry * inv, z: rz * inv, w: rw * inv }
+            let unit = tl_unit(ta.rotation)
+            let unit_b = tl_unit(tb.rotation)
+            let rot = if std.f32.abs(alpha) <= 0.00001f32 {
+                unit
+            } else if std.f32.abs(alpha - 1.0f32) <= 0.00001f32 {
+                unit_b
             } else {
-                Quat.identity()
+                let dot = (unit_b.x * unit.x + unit_b.z * unit.z) + (unit_b.y * unit.y + unit_b.w * unit.w)
+                let sign = if dot >= 0.0f32 { 1.0f32 } else { -1.0f32 }
+                let keep = 1.0f32 - alpha
+                let rx = (unit.x * sign) * keep + unit_b.x * alpha
+                let ry = (unit.y * sign) * keep + unit_b.y * alpha
+                let rz = (unit.z * sign) * keep + unit_b.z * alpha
+                let rw = (unit.w * sign) * keep + unit_b.w * alpha
+                tl_unit(Quat { x: rx, y: ry, z: rz, w: rw })
             }
             .Some(.Transform(Transform {
                 rotation: rot,

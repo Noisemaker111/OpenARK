@@ -98,3 +98,13 @@ test "ucrtbase double-rounded f32 math matches exact ARK bit patterns" {
     assert degrees_of(-0.0f32, -1.0f32).to_bits() == 0xc3340000u32
     assert degrees_of(1.0f32, 1.0f32).to_bits() == 0x42340000u32
 }
+
+test "rotator_inverse_compose matches ARK matrix inverse rounding" {
+    let r = rotator_inverse_compose(
+        Rotator.new(0.0f32, 0.0f32, 0.0f32),
+        Rotator.new(0.0f32, std.f32.from_bits(0x42b3ffffu32), std.f32.from_bits(0x80000000u32)),
+    )
+    assert r.pitch.to_bits() == 0u32
+    assert r.yaw.to_bits() == 0xc2b3ffffu32
+    assert r.roll.to_bits() == 0u32
+}

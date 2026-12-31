@@ -156,21 +156,21 @@ fn turned_about(v: Vec3, degrees: f32, axis: Vec3) -> Vec3 {
     let angle = degrees * 3.1415927f32 * 0.0055555557f32
     let (s, c) = (single_sin(angle), single_cos(angle))
     let rest = 1.0f32 - c
-    let (xy, zx, yz) = (rest * k.x * k.y, rest * k.z * k.x, rest * k.z * k.y)
+    let (xy, zx, yz) = (rest * (k.x * k.y), rest * (k.z * k.x), rest * (k.z * k.y))
     Vec3.new(
-        (k.x * k.x * rest + c) * v.x + (xy - k.z * s) * v.y + (zx + k.y * s) * v.z,
-        (k.y * k.y * rest + c) * v.y + (xy + k.z * s) * v.x + (yz - k.x * s) * v.z,
-        (yz + k.x * s) * v.y + (zx - k.y * s) * v.x + (k.z * k.z * rest + c) * v.z,
+        ((k.x * k.x * rest + c) * v.x + (xy - k.z * s) * v.y) + (zx + k.y * s) * v.z,
+        ((k.y * k.y * rest + c) * v.y + (xy + k.z * s) * v.x) + (yz - k.x * s) * v.z,
+        ((yz + k.x * s) * v.y + (zx - k.y * s) * v.x) + (k.z * k.z * rest + c) * v.z,
     )
 }
 
 /// One turn after another: `b` first, then `a`.
 pub fn quat_mul(a: Quat, b: Quat) -> Quat {
     Quat.new(
-        a.x * b.w + a.w * b.x + a.y * b.z - a.z * b.y,
-        -(a.x * b.z) + a.w * b.y + a.y * b.w + a.z * b.x,
-        a.x * b.y + a.w * b.z - a.y * b.x + a.z * b.w,
-        -(a.x * b.x) + a.w * b.w - a.y * b.y - a.z * b.z,
+        ((a.w * b.x + a.x * b.w) + a.y * b.z) - a.z * b.y,
+        ((a.w * b.y - a.x * b.z) + a.y * b.w) + a.z * b.x,
+        ((a.w * b.z + a.x * b.y) - a.y * b.x) + a.z * b.w,
+        ((a.w * b.w - a.x * b.x) - a.y * b.y) - a.z * b.z,
     )
 }
 
@@ -275,6 +275,24 @@ fn axes_to_rotator(x: Vec3, y: Vec3, z: Vec3) -> Rotator {
     let flat = Rotator.new(degrees_of(x.z, std.f32.sqrt(x.x * x.x + x.y * x.y)), degrees_of(x.y, x.x), 0.0f32)
     let side = rotator_axes(flat).1
     Rotator.new(flat.pitch, flat.yaw, degrees_of(side.y * z.y + side.x * z.x + side.z * z.z, side.y * y.y + side.x * y.x + side.z * y.z))
+}
+
+/// `BPRTransformInverse`: FRotationMatrix(A) * Inverse(FRotationMatrix(B)) as a rotation.
+pub fn rotator_inverse_compose(a: Rotator, b: Rotator) -> Rotator {
+    let (ax, ay, az) = rotator_axes(a)
+    let (bx, by, bz) = rotator_axes(b)
+    let tx = Vec3.new(0.0f32 - (0.0f32 - bx.x), 0.0f32 - (0.0f32 - by.x), 0.0f32 - (0.0f32 - bz.x))
+    let ty = Vec3.new(0.0f32 - (0.0f32 - bx.y), 0.0f32 - (0.0f32 - by.y), 0.0f32 - (0.0f32 - bz.y))
+    let tz = Vec3.new(0.0f32 - (0.0f32 - bx.z), 0.0f32 - (0.0f32 - by.z), 0.0f32 - (0.0f32 - bz.z))
+    axes_to_rotator(matrix_row(ax, tx, ty, tz), matrix_row(ay, tx, ty, tz), matrix_row(az, tx, ty, tz))
+}
+
+fn matrix_row(v: Vec3, tx: Vec3, ty: Vec3, tz: Vec3) -> Vec3 {
+    Vec3.new(
+        ((v.x * tx.x + v.y * ty.x) + v.z * tz.x),
+        ((v.x * tx.y + v.y * ty.y) + v.z * tz.y),
+        ((v.x * tx.z + v.y * ty.z) + v.z * tz.z),
+    )
 }
 
 /// `FRotationMatrix::MakeFromX`, as a rotation.

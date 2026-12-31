@@ -141,8 +141,8 @@ priv fn u8_wrap_sub(a: u8, b: u8) -> u8 { a - b }
 priv fn u8_wrap_mul(a: u8, b: u8) -> u8 { a * b }
 
 priv fn f32_min_val(a: f32, b: f32) -> f32 { if a <= b { a } else { b } }
-/// @derived ShooterGameServer.pdb FMath::Clamp: one that ties with a bound gives the upper bound, and keeps itself at the lower
-priv fn f32_clamp_val(x: f32, lo: f32, hi: f32) -> f32 { if x < lo { lo } else if x < hi { x } else { hi } }
+/// @derived ShooterGameServer.pdb FMath::Clamp: one that ties with a bound gives the upper bound, an unordered value the lower
+priv fn f32_clamp_val(x: f32, lo: f32, hi: f32) -> f32 { if x >= lo { if x < hi { x } else { hi } } else { lo } }
 priv fn f32_max_val(a: f32, b: f32) -> f32 { if a >= b { a } else { b } }
 priv fn i32_min_val(a: i32, b: i32) -> i32 { if a < b { a } else { b } }
 priv fn i32_max_val(a: i32, b: i32) -> i32 { if a > b { a } else { b } }

@@ -21,7 +21,7 @@ fn minus(a: Vec3, b: Vec3) -> Vec3 { Vec3.new(a.x - b.x, a.y - b.y, a.z - b.z) }
 /// @derived ShooterGameServer.pdb FVector::SafeNormal
 priv fn straight(v: Vec3) -> Vec3 {
     let long = v.len_sq()
-    if long < 0.000_000_01f32 { Vec3.zero() } else { plus(Vec3.zero(), v, 1.0f32 / std.f32.sqrt(long)) }
+    if long < 0.000_000_01f32 { Vec3.zero() } else { plus(Vec3.zero(), v, inverse_root(long)) }
 }
 
 /// A flag of a row, which grows to hold it.
@@ -552,16 +552,16 @@ priv fn ArkNativeHost.free_tool(mut host: ArkNativeHost, lower_name: str, mut ar
             let view = first.as_vector()
             let v_sq = view.x * view.x + view.y * view.y + view.z * view.z
             if v_sq <= 1.0e-8f32 { return .Some(.Some(.Vector(Vec3.zero()))) }
-            let inv_v = 1.0f32 / std.f32.sqrt(v_sq)
+            let inv_v = inverse_root(v_sq)
             let v = Vec3.new(view.x * inv_v, view.y * inv_v, view.z * inv_v)
             let right_in = arg_at(args, 1).as_vector()
             let r_sq = right_in.x * right_in.x + right_in.y * right_in.y + right_in.z * right_in.z
-            let right = if r_sq > 1.0e-8f32 { let inv_r = 1.0f32 / std.f32.sqrt(r_sq); Vec3.new(right_in.x * inv_r, right_in.y * inv_r, right_in.z * inv_r) } else { right_in }
+            let right = if r_sq > 1.0e-8f32 { let inv_r = inverse_root(r_sq); Vec3.new(right_in.x * inv_r, right_in.y * inv_r, right_in.z * inv_r) } else { right_in }
             let f_sq = v.x * v.x + v.y * v.y
             let flat = if f_sq == 1.0f32 {
                 Vec3.new(v.x, v.y, 0.0f32)
             } else if f_sq >= 1.0e-8f32 {
-                let inv_f = 1.0f32 / std.f32.sqrt(f_sq)
+                let inv_f = inverse_root(f_sq)
                 Vec3.new(v.x * inv_f, v.y * inv_f, 0.0f32)
             } else {
                 Vec3.zero()

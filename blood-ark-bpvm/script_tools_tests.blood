@@ -152,3 +152,47 @@ test "wave 22 vm parity: view angle offset, mesh bounds, mission state, name-to-
     let hbs: Vec<Value> = [.Name("Race_1")]
     assert ask(mut host, .Some(host.singleton_game_mode), "HasBestScoreForMission", mut hbs) == .Bool(false)
 }
+
+test "exact bits for view offset, rotate axis, tlerp normalization and clamp NaN" {
+    let host = ArkNativeHost.new()
+    let nobody: Option<ObjectId> = .None
+
+    // GasBags_Character_BP OnJumped:418
+    let view: Vec<Value> = [
+        .Vector(Vec3.new(std.f32.from_bits(0x34400000u32), std.f32.from_bits(0x3f7fffffu32), 0.0f32)),
+        .Vector(Vec3.new(std.f32.from_bits(0xbf7fffffu32), std.f32.from_bits(0x34400000u32), 0.0f32)),
+        .Float(25.0f32),
+        .Float(55.0f32),
+    ]
+    let tilted = ask(mut host, nobody, "ViewDirectionAngleOffset", mut view).as_vector()
+    assert tilted.x.to_bits() == 0x342e02d7u32
+    assert tilted.y.to_bits() == 0x3f6803c8u32
+    assert tilted.z.to_bits() == 0x3ed8616bu32
+
+    // BogSpider_Character_BP IsValidStickToWallHit:6120
+    let turn: Vec<Value> = [
+        .Vector(Vec3.new(std.f32.from_bits(0xbf6e8ba3u32), std.f32.from_bits(0xbea86291u32), 0.0f32)),
+        .Float(72.0f32),
+        .Vector(Vec3.new(std.f32.from_bits(0x3ea86291u32), std.f32.from_bits(0xbf6e8ba3u32), std.f32.from_bits(0x3e1d28cbu32))),
+    ]
+    let turned = ask(mut host, nobody, "RotateAngleAxis", mut turn).as_vector()
+    assert turned.x.to_bits() == 0xbe75b3b5u32
+    assert turned.y.to_bits() == 0xbe735818u32
+    assert turned.z.to_bits() == 0xbf6dbc4eu32
+
+    // IceKaiju_Character_BP UpdateFur:1313, TLerp at alpha 0 normalizes with InvSqrt
+    let a = Transform {
+        rotation: Quat { x: 0.0f32, y: 0.0f32, z: std.f32.from_bits(0x3f3504f3u32), w: std.f32.from_bits(0x3f3504f2u32) },
+        translation: Vec3.new(1200.0f32, -3400.0f32, 560.0f32),
+        scale3d: Vec3.one(),
+    }
+    let b = Transform { rotation: Quat.identity(), translation: Vec3.zero(), scale3d: Vec3.one() }
+    let lerp_args: Vec<Value> = [.Transform(a), .Transform(b), .Float(0.0f32)]
+    let lerped = ask(mut host, nobody, "TLerp", mut lerp_args).as_transform()
+    assert lerped.rotation.z.to_bits() == 0x3f3504f3u32
+    assert lerped.rotation.w.to_bits() == 0x3f3504f2u32
+
+    // Gen_AreaBuff_Arctic Timeline_0__FinishedFunc:5429, FClamp(NaN, 0, 1) = 0
+    let nan_args: Vec<Value> = [.Float(std.f32.from_bits(0x7fc00000u32)), .Float(0.0f32), .Float(1.0f32)]
+    assert ask(mut host, nobody, "FClamp", mut nan_args) == .Float(0.0f32)
+}

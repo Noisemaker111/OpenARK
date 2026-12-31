@@ -1558,10 +1558,7 @@ priv fn call_ark_ext4_world_math_ui(
                 let inv_q = Quat.new(-tf.rotation.x, -tf.rotation.y, -tf.rotation.z, tf.rotation.w)
                 .Some(.Rotator(quat_to_rotator(quat_mul(inv_q, rotator_to_quat(r2)))))
             } else {
-                let q1 = rotator_to_quat(a0.as_rotator())
-                let q2 = rotator_to_quat(r2)
-                let inv_q2 = Quat.new(-q2.x, -q2.y, -q2.z, q2.w)
-                .Some(.Rotator(quat_to_rotator(quat_mul(inv_q2, q1))))
+                .Some(.Rotator(rotator_inverse_compose(a0.as_rotator(), r2)))
             }
         }
         "getmypointofinterestdata" => {
