@@ -344,13 +344,13 @@ jobs:
 
   score:
     needs: verify
-    if: ${{ success() }}
+    if: ${{ !cancelled() && needs.verify.outputs.check_failed != 'true' }}
     permissions:
       contents: write
       actions: write
     concurrency:
       group: trunk-score
-      cancel-in-progress: true
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -359,42 +359,78 @@ jobs:
           ref: main
           fetch-depth: 0
           filter: blob:none
+          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            docs
+            /docs/
+            /tools/score-paths.py
           persist-credentials: false
-      - name: Dispatch debounced list, script, and warm runs
+      - name: Dispatch list, script, and warm runs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           rested() {
             local at
-            at=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/clock/$1" --jq ".[] | select(.ref == \"refs/clock/$1\") | .object.sha") || return 1
-            [ -z "$at" ] || at=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$at" --jq '.committer.date | fromdate') || return 1
-            [ $(($(date +%s) - ${at:-0})) -ge "$2" ]
+            at=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/clock/$1" --jq ".[] | select(.ref == \"refs/clock/$1\") | .object.sha") || {
+              echo "::error::could not read the $1 clock" >&2
+              exit 1
+            }
+            if [ -n "$at" ]; then
+              at=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$at" --jq '.committer.date | fromdate') || {
+                echo "::error::could not read the $1 clock time" >&2
+                exit 1
+              }
+              [ $(($(date +%s) - at)) -ge "$2" ] || return 1
+            fi
           }
           started() {
             local now
-            now=$(gh api "repos/$GITHUB_REPOSITORY/git/commits" -f message="$1 started" -f tree="$(git rev-parse HEAD:docs)" --jq .sha) || return 1
+            now=$(gh api "repos/$GITHUB_REPOSITORY/git/commits" -f message="$1 started" -f tree="$(git rev-parse HEAD:docs)" --jq .sha) || {
+              echo "::error::could not create the $1 clock" >&2
+              exit 1
+            }
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/clock/$1" -f sha="$now" -F force=true --silent 2>/dev/null ||
-              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/clock/$1" -f sha="$now" --silent
+              gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/clock/$1" -f sha="$now" --silent || {
+                echo "::error::could not update the $1 clock" >&2
+                exit 1
+              }
           }
           git fetch -q origin main whole-list client-list script-verdicts || git fetch -q origin main whole-list client-list
-          moved() { ! git diff --quiet "$(git show "origin/$1:score.json" | jq -r .commit)" origin/main -- "${@:2}"; }
-
-          scripts=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/scripts.yml/runs?branch=main&per_page=20" --jq '[.workflow_runs[] | select(.status != "completed") | .id][-1] // ""')
-          if [ -z "$scripts" ]; then
-            if rested script-verdicts 300 && moved script-verdicts blood-ark-bpvm stock-answers ark-server-list/scripts.tsv ark-client-list/scripts.tsv tools/script-answers.sh && started script-verdicts; then
-              gh workflow run scripts.yml --ref main
+          moved() {
+            local branch=$1 base rc=0
+            shift
+            base=$(git show "origin/$branch:score.json" | jq -er '.commit') || {
+              echo "::error::could not read the scored commit of $branch" >&2
+              exit 1
+            }
+            git diff --quiet "$base" origin/main -- "$@" || rc=$?
+            if [ "$rc" -gt 1 ]; then
+              echo "::error::could not compare $branch score commit $base with main" >&2
+              exit 1
             fi
+            [ "$rc" -eq 1 ]
+          }
+          mapfile -t script_paths < <(python3 tools/score-paths.py scripts)
+          mapfile -t server_paths < <(python3 tools/score-paths.py server)
+          mapfile -t client_paths < <(python3 tools/score-paths.py client)
+          if [ ${#script_paths[@]} -eq 0 ] || [ ${#server_paths[@]} -eq 0 ] || [ ${#client_paths[@]} -eq 0 ]; then
+            echo "::error::could not read the list of score paths" >&2
+            exit 1
           fi
 
-          sides=""
-          if rested whole-list 300 && moved whole-list blood-ark-server blood-ark-bpvm blood-ark-core ark-server-list stock-answers && started whole-list; then sides='"server"'; fi
-          if rested client-list 300 && moved client-list blood-ark-client blood-ark-core ark-client-list ark-server-list client-answers && started client-list; then sides=$sides${sides:+,}'"client"'; fi
-          if [ -n "$sides" ]; then
-            gh workflow run server-list.yml --ref main -f sides="[$sides]"
+          if moved script-verdicts "${script_paths[@]}"; then
+            gh workflow run scripts.yml --ref main
           fi
 
-          if rested warm 3600 && started warm; then
+          sides=()
+          if moved whole-list "${server_paths[@]}"; then sides+=('"server"'); fi
+          if moved client-list "${client_paths[@]}"; then sides+=('"client"'); fi
+          if [ ${#sides[@]} -gt 0 ]; then
+            side_json=$(IFS=,; printf '[%s]' "${sides[*]}")
+            gh workflow run server-list.yml --ref main -f sides="$side_json"
+          fi
+
+          if rested warm 3600; then
             gh workflow run warm.yml --ref main -f hourly=yes
+            started warm
           fi

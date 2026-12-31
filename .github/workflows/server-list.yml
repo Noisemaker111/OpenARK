@@ -5,7 +5,7 @@ name: server-list
 # Uses warmed `--release` Blood caches, content-hashed per-file verdict caching, and parallel 4-core sharding on merges,
 # with a full nightly sweep to guarantee zero drift.
 on:
-  workflow_dispatch: # trunk.yml starts it for a list whose sources a push to main touched, at most every ten minutes
+  workflow_dispatch: # trunk.yml starts it for a list whose sources a push to main touched; a running mark lets one newer wait
     inputs:
       sides:
         description: which lists to mark
@@ -18,6 +18,7 @@ on:
     - cron: "30 5 * * *" # nightly full sweep over both lists
 permissions:
   contents: write
+  actions: write
 jobs:
   mark:
     strategy:
@@ -74,6 +75,7 @@ jobs:
           restore-keys: ark-server-list-dead-
       - id: mark
         run: |
+          set -euo pipefail
           full_sweep="${{ (github.event_name == 'schedule' || inputs.all) && 'all' || '' }}"
           t0=$SECONDS
           if [ -f tools/answer-cache.py ]; then
@@ -123,7 +125,10 @@ jobs:
             ark-server-list/.blood
             ark-client-list/.blood
           key: list-blood-${{ matrix.side }}-${{ github.sha }}
-      - run: |
+      - id: publish
+        name: Publish the totals
+        run: |
+          set -euo pipefail
           commit=$(git rev-parse HEAD)
           said=$(jq -r '"\(.matched) of \(.total) proven, \(.present) more there"' "$RUNNER_TEMP/totals.json")
           jq --arg commit "$commit" --arg at "$(date -u +%FT%TZ)" '. + {commit: $commit, at: $at}' "$RUNNER_TEMP/totals.json" >"$RUNNER_TEMP/score.json"
@@ -134,3 +139,36 @@ jobs:
           git fetch -q origin $BRANCH && parent=$(git rev-parse FETCH_HEAD) || parent=
           new=$(git -c user.name=server-list -c user.email=server-list@users.noreply.github.com commit-tree "$tree" ${parent:+-p "$parent"} -m "ARK ${{ matrix.side }}, whole list: $said at ${commit:0:9}")
           git push -q origin "$new:refs/heads/$BRANCH"
+      - name: Mark again if main moved
+        if: ${{ success() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git fetch -q origin main
+          scored=$(git rev-parse HEAD)
+          mapfile -t paths < <(python3 tools/score-paths.py ${{ matrix.side }})
+          if [ ${#paths[@]} -eq 0 ]; then
+            echo "::error::could not read the list of score paths"
+            exit 1
+          fi
+          rc=0
+          git diff --quiet "$scored" origin/main -- "${paths[@]}" || rc=$?
+          if [ "$rc" -gt 1 ]; then
+            echo "::error::could not compare main with scored commit $scored"
+            exit "$rc"
+          fi
+          if [ "$rc" -eq 1 ]; then
+            gh workflow run server-list.yml --ref main -f sides='["${{ matrix.side }}"]'
+          fi
+      - name: Say the list was not published
+        if: ${{ failure() && (steps.mark.outcome != 'success' || steps.publish.outcome != 'success') }}
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          {
+            echo "### ${SIDE} list was not published"
+            echo ""
+            echo "Marking ${GITHUB_SHA} failed, so ${BRANCH} keeps its previous score and is stale."
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::${SIDE} list failed; ${BRANCH} was not published for ${GITHUB_SHA}"
