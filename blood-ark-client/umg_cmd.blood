@@ -282,8 +282,7 @@ priv fn handle_island_ui_input(
     mut hovered_scope: str,
     mut inv_ui_dirty: bool,
     mut build: BuildMode,
-    typed: [u8],
-    keys: [u32],
+    events: [u32],
     dt: f32,
 ) needs { std.sys.Fs, std.sys.Net, std.sys.Stdio, ArkWgpuHost, ArkWin32Host } {
     let i_down = (pst.key_mask & WIN_KEY_I) != 0u32
@@ -354,7 +353,7 @@ priv fn handle_island_ui_input(
     }
     prev_f_down = f_down
 
-    let live_step = umg_inv.step_live_menu(pst, typed, keys, dt, inv_ui_on)
+    let live_step = umg_inv.step_live_menu(pst, events, dt, inv_ui_on)
     if live_step.changed { inv_ui_dirty = true }
     if inv_ui_on {
         if live_step.hovered_scope != hovered_scope {

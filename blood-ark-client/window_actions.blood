@@ -102,8 +102,7 @@ fn handle_hotbar_and_fire(
     mut inv_ui_dirty: bool,
     mut prev_lmb_down: bool,
     mut build: BuildMode,
-    typed: [u8],
-    keys: [u32],
+    events: [u32],
     dt: f32,
 ) needs { std.sys.Fs, std.sys.Net, std.sys.Stdio, ArkWgpuHost } {
             // Live hotbar slot selection (edge-triggered keys 1..9, 0 or clicking a hotbar slot) + live ServerEquipPawnItem RPC
@@ -112,7 +111,7 @@ fn handle_hotbar_and_fire(
             prev_hb_mask = hb_bits
             let req_hotbar_opt: Option<u32> = decode_hotbar_key_slot(newly_pressed_hb)
             let hotbar_clicked = false
-            let hud_step = umg_inv.step_live_hud(pst, typed, keys, dt, !inv_ui_on)
+            let hud_step = umg_inv.step_live_hud(pst, events, dt, !inv_ui_on)
             if hud_step.changed { inv_ui_dirty = true }
             if !inv_ui_on {
                 for ei in 0u64..hud_step.events.len() {

@@ -737,11 +737,10 @@ test "a mounted inventory document binds its close button and dispatches decoded
         assert hits.len() == 1u64 && hits[0].action_tag == "close_hub"
         assert ui.live_menu is .Some(_)
 
-        let no_typed: [u8] = []
-        let no_keys: [u32] = []
-        let s1 = ui.step_live_menu(inv_poll(40i32, 35i32, WIN_KEY_LMB, 1i32), no_typed, no_keys, 0.016f32, true)
+        let no_events: [u32] = []
+        let s1 = ui.step_live_menu(inv_poll(40i32, 35i32, WIN_KEY_LMB, 1i32), no_events, 0.016f32, true)
         assert s1.hovered_scope == "hub_c/closehubbutton"
-        let s2 = ui.step_live_menu(inv_poll(40i32, 35i32, 0u32, 0i32), no_typed, no_keys, 0.016f32, true)
+        let s2 = ui.step_live_menu(inv_poll(40i32, 35i32, 0u32, 0i32), no_events, 0.016f32, true)
         assert s2.events.len() == 1u64 && s2.events[0].heard == .Clicked
         assert s2.events[0].action_tag == "close_hub"
         assert ui.action_for_tag(s2.events[0].action_tag, s2.events[0].clicks.to_i32()) == .CloseHub

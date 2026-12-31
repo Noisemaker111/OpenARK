@@ -35,6 +35,9 @@ pub const WIN_KEY_SEMI: u32 = 1u32 << 29u32
 pub const WIN_KEY_MINUS: u32 = 1u32 << 30u32
 pub const WIN_KEY_M: u32 = 1u32 << 31u32
 
+/// A `WM_CHAR` code unit in the ordered keyboard event stream; key-downs carry the virtual key itself.
+pub const WIN_EVENT_CHAR: u32 = 0x8000_0000u32
+
 /// Returns the 0-based hotbar slot (`0..9` for official ARK keys `1..9, 0`) if a slot key is held.
 @budget(max_heap_allocs: 0)
 pub fn decode_hotbar_key_slot(key_mask: u32) -> Option<u32> {
@@ -57,7 +60,7 @@ pub extern service ArkWin32Host {
     fn set_cursor_mode(ui_unlocked: i32) -> i32 = "ark_win32_set_cursor_mode"
     fn set_chat_mode(active: i32) -> i32 = "ark_win32_set_chat_mode"
     fn poll_text(mut out_chars: [u8]) -> i32 = "ark_win32_poll_text"
-    fn poll_keys(mut out_keys: [u32]) -> i32 = "ark_win32_poll_keys"
+    fn poll_events(mut out_events: [u32]) -> i32 = "ark_win32_poll_events"
     fn poll(mut out_state: [u8]) -> i32 = "ark_win32_poll"
     fn destroy() -> i32 = "ark_win32_destroy"
 }

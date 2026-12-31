@@ -1161,18 +1161,17 @@ test "a mounted live screen takes decoded window clicks, typing, editing keys, r
 
         let screen = UmgLiveScreen.mount(move doc, "", 1920u32, 1080u32, 0i32, mut UmgAssetBank.new())
         let bank = UmgAssetBank.new()
-        let no_typed: [u8] = []
-        let no_keys: [u32] = []
+        let no_events: [u32] = []
 
         // Press inside the first text box: it takes focus and capture.
         let p1 = uv_live_poll(20i32, 15i32, WIN_KEY_LMB, 1i32, 0i32)
-        let s1 = screen.step_input(p1, no_typed, no_keys, 0.016f32, bank)
+        let s1 = screen.step_input(p1, no_events, 0.016f32, bank)
         assert s1.changed && screen.pointer.typed_in == .Some(1u64)
         assert screen.doc.nodes[1].live.typed_in
 
-        // WM_CHAR bytes reach the focused box and are reported as a change.
-        let a = std.bytes.of_str("A")
-        let s2 = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), a.view_of(), no_keys, 0.016f32, bank)
+        // A real key-down + WM_CHAR pair reaches the focused box once.
+        let a_key: [u32] = [65u32, WIN_EVENT_CHAR | 65u32]
+        let s2 = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), a_key, 0.016f32, bank)
         assert screen.doc.nodes[1].text == "A"
         assert s2.events.len() == 1u64 && s2.events[0].heard == .Changed && s2.events[0].node == 1u64
 
@@ -1183,29 +1182,72 @@ test "a mounted live screen takes decoded window clicks, typing, editing keys, r
 
         // Left arrow moves the caret, the next letter inserts there.
         let left: [u32] = [37u32]
-        let _ = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), no_typed, left, 0.016f32, bank)
+        let _ = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), left, 0.016f32, bank)
         assert screen.doc.nodes[1].live.typed_at == 0u64
-        let b = std.bytes.of_str("B")
-        let _ = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), b.view_of(), no_keys, 0.016f32, bank)
+        let b_key: [u32] = [66u32, WIN_EVENT_CHAR | 66u32]
+        let _ = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), b_key, 0.016f32, bank)
         assert screen.doc.nodes[1].text == "BA"
 
         // Enter commits a single-line box and releases focus.
         let enter: [u32] = [13u32]
-        let s4 = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), no_typed, enter, 0.016f32, bank)
+        let s4 = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), enter, 0.016f32, bank)
         assert !s4.events.is_empty() && s4.events[0].heard == .Committed
         assert screen.pointer.typed_in.is_none() && screen.doc.nodes[1].text == "BA"
 
         // Press and release over the button lets it go with the tag its asset gave it.
-        let _ = screen.step_input(uv_live_poll(20i32, 50i32, WIN_KEY_LMB, 1i32, 0i32), no_typed, no_keys, 0.016f32, bank)
+        let _ = screen.step_input(uv_live_poll(20i32, 50i32, WIN_KEY_LMB, 1i32, 0i32), no_events, 0.016f32, bank)
         assert screen.doc.nodes[3].is_pressed
-        let s5 = screen.step_input(uv_live_poll(20i32, 50i32, 0u32, 0i32, 0i32), no_typed, no_keys, 0.016f32, bank)
+        let s5 = screen.step_input(uv_live_poll(20i32, 50i32, 0u32, 0i32, 0i32), no_events, 0.016f32, bank)
         assert s5.events.len() == 1u64 && s5.events[0].heard == .Clicked && s5.events[0].node == 3u64
         assert s5.events[0].action_tag == "go" && s5.events[0].clicks == 1u32
         assert !screen.doc.nodes[3].is_pressed
 
         // A downward wheel over the mounted list moves its target.
-        let _ = screen.step_input(uv_live_poll(150i32, 30i32, 0u32, 0i32, -1i32), no_typed, no_keys, 0.016f32, bank)
+        let _ = screen.step_input(uv_live_poll(150i32, 30i32, 0u32, 0i32, -1i32), no_events, 0.016f32, bank)
         assert screen.pointer.over.contains(4u64)
         assert screen.doc.nodes[4].live.scrolled > 0.0f32
+    }
+}
+
+test "same-poll Windows key and char events keep order and edit exactly once" {
+    provide { std.sys.MemFs } {
+        let doc = uv_two_boxes()
+        let screen = UmgLiveScreen.mount(move doc, "", 1920u32, 1080u32, 0i32, mut UmgAssetBank.new())
+        let bank = UmgAssetBank.new()
+        let none: [u32] = []
+        let _ = screen.step_input(uv_live_poll(20i32, 15i32, WIN_KEY_LMB, 1i32, 0i32), none, 0.016f32, bank)
+        assert screen.pointer.typed_in == .Some(1u64)
+
+        // Key-downs of letters do nothing; each WM_CHAR inserts once; VK_BACK removes one in order.
+        let poll1: [u32] = [65u32, WIN_EVENT_CHAR | 65u32, 66u32, WIN_EVENT_CHAR | 66u32, 8u32]
+        let s1 = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), poll1, 0.016f32, bank)
+        assert screen.doc.nodes[1].text == "A"
+        assert s1.events.len() == 3u64 && s1.events[2].heard == .Changed
+
+        // Text followed by Enter in the same poll commits after the text once (two Committed, one Changed).
+        let poll2: [u32] = [67u32, WIN_EVENT_CHAR | 67u32, 13u32]
+        let s2 = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), poll2, 0.016f32, bank)
+        assert screen.doc.nodes[1].text == "AC" && screen.pointer.typed_in.is_none()
+        let changed = 0u64; let committed = 0u64
+        for i in 0u64..s2.events.len() {
+            if s2.events[i].heard == .Committed { committed += 1u64 } else if s2.events[i].heard == .Changed { changed += 1u64 }
+        }
+        assert changed == 1u64 && committed == 2u64
+
+        // Enter before text commits first; the later char has no focus and does not edit the box.
+        let _ = screen.step_input(uv_live_poll(20i32, 15i32, WIN_KEY_LMB, 1i32, 0i32), none, 0.016f32, bank)
+        assert screen.pointer.typed_in == .Some(1u64)
+        screen.doc.nodes[1].live.typed_at = screen.doc.nodes[1].text.len()
+        let poll3: [u32] = [13u32, 68u32, WIN_EVENT_CHAR | 68u32]
+        let _ = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), poll3, 0.016f32, bank)
+        assert screen.doc.nodes[1].text == "AC" && screen.pointer.typed_in.is_none()
+
+        // A single VK_BACK key-down removes exactly one letter.
+        let _ = screen.step_input(uv_live_poll(20i32, 15i32, WIN_KEY_LMB, 1i32, 0i32), none, 0.016f32, bank)
+        assert screen.pointer.typed_in == .Some(1u64)
+        screen.doc.nodes[1].live.typed_at = screen.doc.nodes[1].text.len()
+        let backspace: [u32] = [8u32]
+        let _ = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), backspace, 0.016f32, bank)
+        assert screen.doc.nodes[1].text == "A"
     }
 }

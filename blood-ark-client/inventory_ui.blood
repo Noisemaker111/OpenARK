@@ -1339,8 +1339,7 @@ pub fn UmgInventoryUi.hit_test_pointer(
 pub fn UmgInventoryUi.step_live_menu(
     mut ui: UmgInventoryUi,
     input: WindowPollState,
-    typed: [u8],
-    keys: [u32],
+    events: [u32],
     dt: f32,
     active: bool,
 ) -> UmgInputStep needs { std.sys.Fs } {
@@ -1359,7 +1358,7 @@ pub fn UmgInventoryUi.step_live_menu(
     }
     let existing = std.mem.replace(mut ui.live_menu, .None)
     let .Some(live) = existing else { ui.last_menu_events = []; return UmgInputStep {} }
-    let step = live.step_input(input, typed, keys, dt, ui.bank)
+    let step = live.step_input(input, events, dt, ui.bank)
     ui.live_menu = .Some(live)
     ui.last_menu_events = step.events.clone()
     step
@@ -1369,8 +1368,7 @@ pub fn UmgInventoryUi.step_live_menu(
 pub fn UmgInventoryUi.step_live_hud(
     mut ui: UmgInventoryUi,
     input: WindowPollState,
-    typed: [u8],
-    keys: [u32],
+    events: [u32],
     dt: f32,
     active: bool,
 ) -> UmgInputStep needs { std.sys.Fs } {
@@ -1388,7 +1386,7 @@ pub fn UmgInventoryUi.step_live_hud(
     }
     let existing = std.mem.replace(mut ui.live_hud, .None)
     let .Some(live) = existing else { return UmgInputStep {} }
-    let step = live.step_input(input, typed, keys, dt, ui.bank)
+    let step = live.step_input(input, events, dt, ui.bank)
     ui.live_hud = .Some(live)
     step
 }

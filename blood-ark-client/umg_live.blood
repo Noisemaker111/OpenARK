@@ -222,8 +222,7 @@ fn umg_live_one(doc: UmgDocument, heard: UmgHeard, id: u64, clicks: u32, text: s
 pub fn UmgLiveScreen.step_input(
     mut m: UmgLiveScreen,
     input: WindowPollState,
-    typed: [u8],
-    keys: [u32],
+    events: [u32],
     dt: f32,
     bank: UmgAssetBank,
 ) -> UmgInputStep {
@@ -298,21 +297,20 @@ pub fn UmgLiveScreen.step_input(
         step.changed = true
     }
 
-    // Typed bytes arrive from WM_CHAR (and backspace/enter/escape from the window's chat-mode key path).
-    for i in 0u64..typed.len() {
-        let code = typed[i].to_u32()
-        if code == 13u32 || code == 27u32 { continue }
-        let heard = m.pointer.letter(mut m.doc, code)
-        let events = umg_live_events(m.doc, heard, 0u32)
-        for j in 0u64..events.len() { step.events.push(events[j].clone()) }
-        if !events.is_empty() || code == 8u32 { step.changed = true }
-    }
-    // Editing and navigation keys by Windows virtual-key number.
-    for i in 0u64..keys.len() {
-        let heard = m.pointer.key(mut m.doc, keys[i])
-        let events = umg_live_events(m.doc, heard, 0u32)
-        for j in 0u64..events.len() { step.events.push(events[j].clone()) }
-        if !events.is_empty() { step.changed = true }
+    // The window's ordered keyboard stream: WM_CHAR and Backspace insert/delete through `letter`,
+    // every navigation/commit key goes through `key`, in the exact order Windows delivered them.
+    for i in 0u64..events.len() {
+        let event = events[i]
+        let is_char = (event & WIN_EVENT_CHAR) != 0u32
+        let code = event & ~WIN_EVENT_CHAR
+        let heard = if is_char || code == 8u32 {
+            m.pointer.letter(mut m.doc, code)
+        } else {
+            m.pointer.key(mut m.doc, code)
+        }
+        let heard_events = umg_live_events(m.doc, heard, 0u32)
+        for j in 0u64..heard_events.len() { step.events.push(heard_events[j].clone()) }
+        if !heard_events.is_empty() { step.changed = true }
     }
 
     // A control whose value the pointer changed: notify scripts with the value that is now on the widget.
