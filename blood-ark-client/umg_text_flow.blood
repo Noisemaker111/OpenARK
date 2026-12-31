@@ -26,6 +26,8 @@ priv fn flow_measure(font: UmgFont, codes: [u32], start: u64, from: u64, to: u64
     for i in from..to {
         if font.glyph_for_char(codes[i]) is .Some(g) { wide += font.letter_advance(g, codes[i], i == start) * scale }
     }
+    // A negative font scale cannot take a line below no width.
+    let wide = std.f32.max(wide, 0.0f32)
     if to == end { shadow_x + wide } else { wide }
 }
 
@@ -101,7 +103,7 @@ priv fn flow_letters(codes: [u32], from: u64, to: u64) -> str {
 /// How wide a piece of a text is in a font file: the same shadow rule as a cooked font, measured by the file's own advances.
 /// @derived FSlateTextRun::Measure, FSlateFontMeasure::MeasureStringInternal (ShooterGame.pdb)
 priv fn flow_file_measure(bank: UmgAssetBank, info: UmgFontInfo, codes: [u32], from: u64, to: u64, end: u64, scale: f32, shadow_x: f32) -> f32 {
-    let wide = bank.file_text_width(info, flow_letters(codes, from, to), scale)
+    let wide = std.f32.max(bank.file_text_width(info, flow_letters(codes, from, to), scale), 0.0f32)
     if to == end { std.f32.abs(shadow_x) + wide } else { wide }
 }
 

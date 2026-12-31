@@ -216,7 +216,7 @@ fn SlatePaint.wanted(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, id: u64,
             if w < mw { w = mw }
         }
         let m = n.text_margin
-        return (w + m.left + m.right, h + m.top + m.bottom)
+        return (std.f32.max(w, 0.0f32) + m.left + m.right, std.f32.max(h, 0.0f32) + m.top + m.bottom)
     }
     if (cls == "EditableTextBox" || cls == "EditableText" || cls == "MultiLineEditableTextBox" || cls == "MultiLineEditableText") && bank.asked_text_size.is_none() {
         // Room for the caret beside the text.
@@ -1043,14 +1043,20 @@ fn SlatePaint.words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, c
     let inside = clip.both(g.clip(whole))
     let back = 1.0f32 / g.scale
     let room = std.f32.max(flow.wide, g.scale * g.w)
-    let line_h = if flow.lines.is_empty() { 0.0f32 } else { flow.high / flow.lines.len().to_f32() }
+    let flow_high = std.f32.max(flow.high, 0.0f32)
+    let line_h = if flow.lines.is_empty() { 0.0f32 } else { flow_high / flow.lines.len().to_f32() }
     // A line is as high as the font at the screen's scale, cut to whole pixels at every step; what is drawn in it is cut once, with
-    // the shadow left as it falls, and hangs from the line's foot.
+    // the shadow left as it falls, and hangs from the line's foot. A cooked line's height passes through ARK's whole 16-bit
+    // measure, while a line with no letters goes straight through as a float.
     let font = bank.fonts[bank.font_index.lookup(umg_ascii_lower(n.font.font_path)) ?? 0u64]
     let own_high = if n.font.has_font_obj { 0.0f32 } else { bank.file_font_height(n.font, g.scale) }
     let glyph_h = if own_high > 0.0f32 { own_high + std.f32.abs(n.shadow_off_y * g.scale) } else if n.text.is_empty() { umg_line_height(font, n.font, g.scale, n.shadow_off_y * g.scale) } else { std.f32.trunc(font.native_line_height() * umg_compute_font_scale(font, n.font, g.scale)) + std.f32.abs(n.shadow_off_y * g.scale) }
-    let hangs = if own_high > 0.0f32 { 0.0f32 } else { std.f32.trunc(umg_line_height(font, n.font, g.scale, n.shadow_off_y * g.scale) - glyph_h) }
-    let y = if n.center_vertically { (std.f32.max(flow.high, g.scale * g.h) - flow.high) / 2.0f32 } else { 0.0f32 }
+    let drawn_h = if own_high > 0.0f32 || n.text.is_empty() { glyph_h } else {
+        let base = std.f32.trunc(font.native_line_height() * umg_compute_font_scale(font, n.font, g.scale))
+        (base.to_i64() & 65535i64).to_f32() + std.f32.abs(n.shadow_off_y * g.scale)
+    }
+    let hangs = if own_high > 0.0f32 { 0.0f32 } else { std.f32.trunc(std.f32.max(umg_line_height(font, n.font, g.scale, n.shadow_off_y * g.scale), 0.0f32) - glyph_h) }
+    let y = if n.center_vertically { (std.f32.max(flow_high, g.scale * g.h) - flow_high) / 2.0f32 } else { 0.0f32 }
     let shadowed = n.shadow_off_x != 0.0f32 || n.shadow_off_y != 0.0f32
     let (right, below) = (n.shadow_off_x * g.scale, n.shadow_off_y * g.scale)
     let color = if n.use_foreground_color { style.foreground } else { n.color_and_opacity }
@@ -1059,9 +1065,12 @@ fn SlatePaint.words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, c
         let (from, to) = flow.lines[i]
         let x = (room - flow.wides[i]) * (match n.justify { .Left => 0.0f32, .Center => 0.5f32, .Right => 1.0f32 })
         let line_y = y + i.to_f32() * line_h + hangs
-        // A line that is wholly outside is not drawn, and takes no layer.
-        let own = inside.both(SlateClip { left: x + g.x, top: g.y + line_y, right: g.x + x + flow.wides[i], bottom: g.y + line_y + glyph_h })
-        if own.right == own.left && own.bottom == own.top { continue }
+        // A line that is wholly outside is not drawn, and takes no layer. A line whose height or width is not positive is still
+        // handed to Slate, whose clip check keeps it.
+        if flow.wides[i] > 0.0f32 && glyph_h > 0.0f32 {
+            let own = inside.both(SlateClip { left: x + g.x, top: g.y + line_y, right: g.x + x + flow.wides[i], bottom: g.y + line_y + glyph_h })
+            if own.right == own.left && own.bottom == own.top { continue }
+        }
         let words = ""
         for k in from..to { words.push_char(std.text.Char(codes[k])) }
         let at = layer + 1i32
@@ -1069,7 +1078,7 @@ fn SlatePaint.words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, c
             if shadow == 0u64 && !shadowed { continue }
             // A shadow up or to the left moves the text itself, so that both stay inside.
             let (ox, oy) = if shadow == 0u64 { (std.f32.max(right, 0.0f32), std.f32.max(below, 0.0f32)) } else { (std.f32.max(-right, 0.0f32), std.f32.max(-below, 0.0f32)) }
-            let part = g.part((ox + x) * back, (oy + line_y) * back, flow.wides[i] * back, glyph_h * back)
+            let part = g.part((ox + x) * back, (oy + line_y) * back, flow.wides[i] * back, drawn_h * back)
             at += 1i32
             p.drawn.push(SlateDrawn {
                 kind: .Text, layer: at, at: part, clip: inside, tint: UmgColor.mul(if shadow == 0u64 { n.shadow_color } else { color }, style.tint), disabled: !on,

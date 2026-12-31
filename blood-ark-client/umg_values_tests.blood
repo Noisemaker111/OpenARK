@@ -963,6 +963,48 @@ test "a file font wraps and measures by the same flow as a cooked font of the sa
     assert size.0 == 28.0f32 && size.1 == 13.0f32
 }
 
+test "a negative font scale keeps ARK's wrapped line height, clamped line width and raw line place" {
+    let chars = Vec.new<UmgFontChar>()
+    for _ in 0u64..128u64 {
+        chars.push(UmgFontChar { start_u: 0i32, start_v: 0i32, u_size: 7i32, v_size: 13i32, texture_index: 0u8, vertical_offset: 0i32 })
+    }
+    let font = UmgFont {
+        name: "Test", virtual_path: "/Test", font_face_name: "", em_scale: 13.0f32, ascent: 0.0f32, descent: 0.0f32, leading: 0.0f32,
+        kerning: 0i32, scaling_factor: 1.0f32, import_height: 13.0f32, x_padding: 0i32, y_padding: 0i32,
+        is_distance_field: false, is_remapped: false, characters: move chars, char_remap: Map.new(), pages: [],
+    }
+    let bank = UmgAssetBank.new()
+    bank.fonts.push(font)
+    bank.font_index.insert(umg_ascii_lower("/Test"), 0u64)
+    let info = UmgFontInfo {
+        font_path: "/Test", font_name: "Test", file: "", has_font_obj: true,
+        size: 13i32, has_size: true, draw_scalar: -12.0f32, has_draw_scalar: true,
+    }
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Text", "TextBlock", .None)
+    doc.nodes[0].text = "aa".clone()
+    doc.nodes[0].font = info
+    doc.nodes[0].shadow_off_x = 1.0f32; doc.nodes[0].shadow_off_y = 1.0f32
+    doc.nodes[0].line_height_pct = 1.0f32; doc.nodes[0].auto_wrap = false
+    let rect = UmgRect.new(0.0f32, 0.0f32, 200.0f32, 100.0f32)
+    let p = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    assert p.want[0].0 == 1.0f32 && p.want[0].1 == 0.0f32
+    assert p.drawn.len() == 2u64
+    assert p.drawn[0].at.w == 1.0f32 && p.drawn[0].at.h == 65381.0f32
+    assert p.drawn[1].at.w == 1.0f32 && p.drawn[1].at.h == 65381.0f32
+    assert p.drawn[0].at.ty == 156.0f32 && p.drawn[1].at.ty == 155.0f32
+    assert p.drawn[0].at.tx == 1.0f32 && p.drawn[1].at.tx == 0.0f32
+    // A line without letters does not take the wrapped height.
+    doc.nodes[0].text = ""
+    let p2 = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    assert p2.drawn.len() == 2u64
+    assert p2.drawn[0].at.h == -155.0f32 && p2.drawn[1].at.h == -155.0f32
+    assert p2.drawn[0].at.ty == 156.0f32 && p2.drawn[1].at.ty == 155.0f32
+    // A text's size never goes below none.
+    let size = umg_compute_desired_size(doc, 0u64, bank, 1.0f32, 0u32)
+    assert size.0 == 1.0f32 && size.1 == 0.0f32
+}
+
 test "an empty button asks for the size of the picture of the state it is in" {
     let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
     uv_add(mut doc, "Go", "Button", .None)

@@ -262,7 +262,7 @@ priv fn umg_text_size(n: UmgWidgetNode, bank: UmgAssetBank, ui_scale: f32) -> (f
     let m = n.text_margin
     let pad_w = (n.content_padding.left + n.content_padding.right + m.left + m.right) * ui_scale
     let pad_h = (n.content_padding.top + n.content_padding.bottom + m.top + m.bottom) * ui_scale
-    (tw + pad_w, th + pad_h)
+    (std.f32.max(tw + pad_w, 0.0f32), std.f32.max(th + pad_h, 0.0f32))
 }
 
 /// What each child asks for, in order.
