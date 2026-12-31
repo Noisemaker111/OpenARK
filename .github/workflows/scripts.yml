@@ -102,7 +102,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: programs/bpvm
-          key: scripts-bpvm-${{ hashFiles('blood-ark-bpvm/**', 'blood-ark-core/**', 'workspace.blood', 'package.lock') }}
+          key: scripts-bpvm-${{ hashFiles('blood-ark-bpvm/**', 'bin/blood-ark-bpvm/**', 'blood-ark-core/**', 'workspace.blood', 'package.lock') }}
       - id: openark-cache
         uses: actions/cache@v4
         with:
@@ -119,7 +119,7 @@ jobs:
         run: |
           mkdir -p programs
           build() { (cd "$1" && blood build --release -o "$GITHUB_WORKSPACE/programs/$2"); }
-          if [ ! -x programs/bpvm ]; then build blood-ark-bpvm bpvm; fi
+          if [ ! -x programs/bpvm ]; then build bin/blood-ark-bpvm bpvm; fi
           if [ ! -x programs/openark ]; then
             # From the root: the workspace in blood/ is the panel's alone.
             blood build --release blood/cli -o "$PWD/programs/openark"

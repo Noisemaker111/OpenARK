@@ -92,7 +92,10 @@ bpvm_build_key() {
     blood --version
     printf 'profile=%s\n' "$1"
     LC_ALL=C bash -c '
-      for f in blood-ark-bpvm/*.blood blood-ark-bpvm/c/*.c blood-ark-bpvm/package.blood blood-ark-bpvm/package.lock; do
+      for f in blood-ark-bpvm/*.blood blood-ark-bpvm/c/*.c blood-ark-bpvm/package.blood blood-ark-bpvm/package.lock \
+        bin/blood-ark-bpvm/*.blood bin/blood-ark-bpvm/package.blood \
+        blood-ark-core/*.blood blood-ark-core/package.blood blood-ark-core/package.lock \
+        workspace.blood package.lock; do
         case "$f" in *_tests.blood) continue ;; esac
         [ -e "$f" ] && printf "%s\n" "$f"
       done

@@ -55,6 +55,7 @@ class ScorePathsTests(unittest.TestCase):
         scripts = MOD.paths("scripts")
         for path in (
             "blood-ark-bpvm",
+            "bin/blood-ark-bpvm",
             "blood-ark-core",
             "stock-answers",
             "tools/script-answers.sh",
