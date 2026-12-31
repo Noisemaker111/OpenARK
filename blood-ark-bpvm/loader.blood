@@ -1605,11 +1605,12 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
     // Dependencies can be the first and only load of a class. Keep export references
     // while resolving its components, then decode ordinary defaults as runtime values.
     let has_templates = pkg.names.contains("ComponentTemplates")
+    let component_classes = Set.new<i32>()
     pkg.keeps_places = true
     for i in 0..pkg.exports.len() {
         if !is_made_class(pkg_class_of(pkg, pkg.exports[i])) { continue }
         let name = pkg_name(pkg, pkg.exports[i].object_name)
-        let parts = made_parts(pkg, data, i) catch { LoaderError { detail } => fail lerr("components of $name: $detail") }
+        let parts = made_parts(pkg, data, i, mut component_classes) catch { LoaderError { detail } => fail lerr("components of $name: $detail") }
         if !parts.is_empty() { host.parts.insert(ascii_lower(name), move parts) }
         if has_templates {
             let listed = added_parts(pkg, data, i) catch { LoaderError { detail } => fail lerr("what $name makes parts of: $detail") }
@@ -1831,7 +1832,9 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
         let imp_idx = -(i.to_i32() + 1i32)
         if import_root_game_pkg(pkg, imp_idx) is .Some(gp) {
             let low_gp = ascii_lower(gp)
-            if (cn == "function" || cn == "userdefinedstruct" || cn == "userdefinedenum" || cn == "scriptstruct"
+            // A constructed component needs its class hierarchy even when bytecode
+            // only accesses it through a native field on the owning actor.
+            if (component_classes.contains(imp_idx) || cn == "function" || cn == "userdefinedstruct" || cn == "userdefinedenum" || cn == "scriptstruct"
                 || ascii_lower(pkg_name(pkg, imp.object_name)).starts_with("default__")) && script_deps.insert(low_gp.clone()) {
                 summary.script_packages.push(gp.clone())
             }

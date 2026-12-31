@@ -179,3 +179,21 @@ test "a cooked buff loaded through the shared class reader constructs its own co
         assert(host.held(buff, "ChargeSphere").as_object() == .Some(sphere))
     }
 }
+
+@tag("game-files")
+test "a spawned crate exposes the inventory constructed by its parent through the native field" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let k = AskedClass.new(root)
+        k.load_files(["/Game/Mods/Shiny/Items/Loot/SupplyCrate_Shiny", "/Game/Mods/Shiny/Items/Loot/SupplyCrateBaseBP_Shiny"])
+        assert k.loaded.is_empty()
+        let class = "SupplyCrate_Shiny_C"
+        let crate = k.host.spawn_actor_at(class, Vec3.zero(), .None)
+        let .Some(part) = k.host.held(crate, "PrimalInventoryBP_SupplyCrate_C1").as_object() else { assert false; return }
+        assert k.host.is_a(part, "PrimalInventoryComponent")
+        assert(k.host.owners.lookup(part.id) == .Some(crate))
+        assert(k.host.held(crate, "MyInventoryComponent").as_object() == .Some(part))
+        k.host.give_parts(crate, class)
+        assert(k.host.held(crate, "MyInventoryComponent").as_object() == .Some(part))
+    }
+}

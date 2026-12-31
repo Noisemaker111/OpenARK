@@ -151,7 +151,7 @@ struct MadePart { name: str, class: str, set: Vec<PropertyEntry> }
 
 /// The parts one class's own file makes (both `SCS_Node` Blueprint components and CDO default subobjects).
 /// @derived UE4.5 USCS_Node VariableName, ComponentTemplate; USCS_Node::ExecuteNodeOnActor; UObject::CreateDefaultSubobject
-fn made_parts(pkg: ParsedPkg, data: [u8], class: u64) -> Vec<MadePart> fails { LoaderError } {
+fn made_parts(pkg: ParsedPkg, data: [u8], class: u64, mut component_classes: Set<i32>) -> Vec<MadePart> fails { LoaderError } {
     let out = Vec.new<MadePart>()
     let seen = Set.new<str>()
     for i in 0..pkg.exports.len() {
@@ -164,6 +164,7 @@ fn made_parts(pkg: ParsedPkg, data: [u8], class: u64) -> Vec<MadePart> fails { L
         let .Some(made) = object_at(value_of(node, "ComponentTemplate")) else { continue }
         let var_name = value_of(node, "VariableName").as_str_value()
         if !var_name.is_empty() && seen.insert(ascii_lower(var_name)) {
+            component_classes.insert(pkg.exports[made].class_idx)
             out.push(MadePart { name: move var_name, class: pkg_class_of(pkg, pkg.exports[made]), set: said_of_part(pkg, data, made)? })
         }
     }
@@ -179,6 +180,7 @@ fn made_parts(pkg: ParsedPkg, data: [u8], class: u64) -> Vec<MadePart> fails { L
             if prop_name.is_empty() || eq_ignore_ascii_case(prop_name, "RootComponent") { continue }
             if seen.insert(ascii_lower(prop_name)) {
                 let set = said_of_part(pkg, data, at) catch { LoaderError { .. } => Vec.new<PropertyEntry>() }
+                component_classes.insert(pkg.exports[at].class_idx)
                 out.push(MadePart { name: prop_name.clone(), class: pkg_class_of(pkg, pkg.exports[at]), set: move set })
             }
         }
@@ -315,6 +317,13 @@ fn ArkNativeHost.give_parts(mut host: ArkNativeHost, whose: ObjectId, class: str
                 for k in 0..own[i].set.len() { host.keep(part, own[i].set[k].name, own[i].set[k].val.clone()) }
                 host.owners.insert(part.id, whose)
                 host.keep(whose, own[i].name, .Object(.Some(part)))
+                // @derived ShooterGameServer.pdb APrimalStructureItemContainer::PreInitializeComponents (0x009aed70), APrimalCharacter::MyInventoryComponent
+                if host.is_a(part, "PrimalInventoryComponent")
+                    && (host.is_a(whose, "PrimalStructureItemContainer") || host.is_a(whose, "PrimalCharacter"))
+                    && host.held(whose, "MyInventoryComponent").as_object().is_none()
+                {
+                    host.keep(whose, "MyInventoryComponent", .Object(.Some(part)))
+                }
             }
             cur = class_super_lower(host.memory, c)
         }
