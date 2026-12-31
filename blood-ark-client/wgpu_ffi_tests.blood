@@ -1,0 +1,17 @@
+/// Device limits requested from the graphics adapter: TheIsland's
+/// `FReflectionEnvironmentCubemapArray` allocates 80 captures * 6 = 480 array layers.
+namespace blood_ark_client
+
+test "the device accepts a 480-layer reflection cubemap array" {
+    provide { std.sys.Host, WgpuFfi } {
+        assert WgpuFfi.init() == 0i32
+        let layers = 80u32 * 6u32
+        let tex = WgpuFfi.create_texture(128u32, 128u32, layers, 8u32, WGPU_DIM_2D, WGPU_FMT_RGBA16_FLOAT, WGPU_TEX_BINDING | WGPU_TEX_COPY_DST, 0u32)
+        assert(tex != 0u64)
+        let view = WgpuFfi.create_view(tex, WGPU_FMT_RGBA16_FLOAT, WGPU_VDIM_CUBE_ARRAY, 0u32, 8u32, 0u32, layers, WGPU_ASPECT_ALL)
+        assert(view != 0u64)
+        let _ = WgpuFfi.release(view)
+        let _ = WgpuFfi.release(tex)
+        let _ = WgpuFfi.shutdown()
+    }
+}

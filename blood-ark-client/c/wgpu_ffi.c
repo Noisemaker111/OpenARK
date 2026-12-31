@@ -139,6 +139,8 @@ int32_t wgpu_ffi_release(uint64_t h);
     if (g_wf_api.wgpuAdapterGetLimits && g_wf_api.wgpuAdapterGetLimits(g_wf_adp, &ad_lim) == WGPUStatus_Success) {
         req_lim.maxSampledTexturesPerShaderStage = ad_lim.maxSampledTexturesPerShaderStage >= 64u ? 64u : ad_lim.maxSampledTexturesPerShaderStage;
         req_lim.maxColorAttachmentBytesPerSample = ad_lim.maxColorAttachmentBytesPerSample >= 64u ? 64u : ad_lim.maxColorAttachmentBytesPerSample;
+        /* FReflectionEnvironmentCubemapArray allocates count * 6 layers (480 on TheIsland). */
+        req_lim.maxTextureArrayLayers = ad_lim.maxTextureArrayLayers >= 2048u ? 2048u : ad_lim.maxTextureArrayLayers;
         /* SM5 compute allows 1024 threads per group (TrueSKY uses 8x8x8). */
         req_lim.maxComputeInvocationsPerWorkgroup = ad_lim.maxComputeInvocationsPerWorkgroup >= 1024u ? 1024u : ad_lim.maxComputeInvocationsPerWorkgroup;
         dd.requiredLimits = &req_lim;
@@ -198,7 +200,7 @@ int32_t wgpu_ffi_release(uint64_t h);
     return 0;
 }
 
-static void wf_release_raw(void *p, uint8_t k) {
+/* @derived FD3D11DynamicRHI::Init */ static void wf_release_raw(void *p, uint8_t k) {
     switch (k) {
         case WF_H_BUF:   g_wf_api.wgpuBufferRelease((WGPUBuffer)p); break;
         case WF_H_TEX:   g_wf_api.wgpuTextureRelease((WGPUTexture)p); break;
@@ -236,7 +238,7 @@ static void wf_release_raw(void *p, uint8_t k) {
    first frame held all of them twice. Handing them over every 32 MB lets the same copies serve again; a frame never
    writes that much. */
 static size_t g_wf_waiting = 0u;
-static void wf_wrote(size_t len) {
+/* @derived FD3D11DynamicRHI::Init */ static void wf_wrote(size_t len) {
     g_wf_waiting += len;
     if (g_wf_waiting < (size_t)32u * 1024u * 1024u) return;
     g_wf_waiting = 0u;
