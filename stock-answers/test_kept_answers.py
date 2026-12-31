@@ -183,7 +183,7 @@ class KeptAnswersTest(unittest.TestCase):
         })
         # Merge replaces LayEgg verdict and updates index.tsv.
         fresh_v = self.dir / "v0.tsv"
-        fresh_v.write_text(f"{dodo_pkg}\tLayEgg\texact\t10\t10\t2\t\t\n", encoding="utf-8")
+        fresh_v.write_text(f"{dodo_pkg}\tReceiveBeginPlay\texact\t10\t10\t2\t\t\n{dodo_pkg}\tLayEgg\texact\t10\t10\t2\t\t\n", encoding="utf-8")
         out_v = self.dir / "out.tsv"
         ka.merge(self.dir, self.dir / "last.tsv", out_v, [str(fresh_v)])
         merged = ka.rows(out_v)
@@ -319,13 +319,16 @@ class KeptAnswersTest(unittest.TestCase):
         )
         self.assertEqual(ka.rows(self.dir / "client-list.tsv"), [[dodo_pkg, "OnRep_HatColor"]])
 
-        # Merge splits server verdicts and client-only verdicts into separate files, carrying an unasked server verdict.
+        # Merge splits server verdicts and client-only verdicts into separate files, requiring both scripts in the re-run package.
         (self.dir / "ask.tsv").write_text(f"0\t{dodo_pkg}\tOnRep_HatColor\n", encoding="utf-8")
         (self.dir / "reach.txt").write_text("ask\n", encoding="utf-8")
         out_server = self.dir / "server-out.tsv"
         out_client = self.dir / "client-out.tsv"
         fresh = self.dir / "fresh.tsv"
         fresh.write_text(f"{dodo_pkg}\tOnRep_HatColor\tdiffers\t6\t6\t2\tFoo\tdetail\n", encoding="utf-8")
+        with self.assertRaisesRegex(SystemExit, "ReceiveBeginPlay"):
+            ka.merge(self.dir, verdicts, out_server, [fresh], client_last=client_verdicts, client_out=out_client)
+        fresh.write_text(verdicts.read_text() + fresh.read_text(), encoding="utf-8")
         ka.merge(self.dir, verdicts, out_server, [str(fresh)], client_last=client_verdicts, client_out=out_client)
         server_rows = ka.rows(out_server)
         client_rows = ka.rows(out_client)
@@ -430,6 +433,7 @@ class KeptAnswersTest(unittest.TestCase):
         )
         fresh = case / "fresh.tsv"
         fresh.write_text(
+            "/Game/A\tReceiveBeginPlay\texact\t10\t10\t2\t\t\n"
             "/Game/A\tLayEgg\texact\t10\t10\t3\t\t\n"
             "/Game/B\t\tcarries\t1\t\t\t/Game/B|/Game/Base\tBone\n"
             "/Game/B\tNewScript\texact\t4\t4\t1\t\t\n"
@@ -437,6 +441,7 @@ class KeptAnswersTest(unittest.TestCase):
             encoding="utf-8",
         )
         out = case / "out.tsv"
+        (case / "index.tsv").write_text("/Game/B\tNewScript\t/Game/B\thash\tasker\n/Game/C\t*\t/Game/C\thash\tasker\n")
         ka.merge(case, last, out, [str(fresh)])
         merged = {(r[0], r[1]): r for r in ka.rows(out)}
         self.assertEqual(set(merged), {
@@ -550,24 +555,66 @@ class KeptAnswersTest(unittest.TestCase):
         # The client side overrides the shared side for the same key.
         (case / "client-last.tsv").write_text("/Game/A\tA\tdiffers\t1\t1\t1\tFoo\tdetail\n", encoding="utf-8")
         out = case / "out.tsv"
+        (case / "index.tsv").write_text("/Game/B\tNew\t/Game/B\thash\tasker\n")
         ka.merge(case, case / "last.tsv", out, [], client_last=case / "client-last.tsv")
         rows = {(r[0], r[1]): r for r in ka.rows(out)}
         self.assertEqual(rows[("/Game/A", "A")][2], "differs")
         self.assertEqual(rows[("/Game/B", "")][2], "carries")
 
-        # A later fresh side likewise overrides an earlier side's same key without being a conflicting duplicate.
+        # Fresh files are peer shelves, never side overrides.
+        (case / "reach.txt").write_text("all\n")
         first = case / "first.tsv"
         second = case / "second.tsv"
-        first.write_text(
-            "/Game/A\tA\texact\t1\t1\t1\t\t\n/Game/B\t\tcarries\t0\t\t\t/Game/B|/Game/Base\ttouches nothing\n",
-            encoding="utf-8",
-        )
-        second.write_text("/Game/A\tA\tpartly\t1\t1\t1\tno input reaches the rest\t\n", encoding="utf-8")
+        first.write_text("/Game/A\tA\texact\t1\t1\t1\t\t\n/Game/B\t\tcarries\t0\t\t\t\t\n")
+        second.write_text("/Game/A\tA\tpartly\t1\t1\t1\tno input reaches the rest\t\n")
         out2 = case / "out2.tsv"
-        ka.merge(case, case / "last.tsv", out2, [str(first), str(second)])
-        rows2 = {(r[0], r[1]): r for r in ka.rows(out2)}
-        self.assertEqual(rows2[("/Game/A", "A")][2], "partly")
-        self.assertEqual(rows2[("/Game/B", "")][2], "carries")
+        for paths in ([first, second], [second, first]):
+            with self.assertRaisesRegex(SystemExit, "conflicting duplicate"):
+                ka.merge(case, None, out2, paths)
+            self.assertFalse(out2.exists())
+        (case / "index.tsv").write_text("/Game/B\t*\t/Game/B\thash\tasker\n")
+        ka.merge(case, None, out2, [first, first])
+        self.assertEqual(out2.read_bytes(), first.read_bytes())
+
+    def test_incremental_requires_complete_reused_inventory_and_matching_stock_names(self):
+        case = self.dir
+        (case / "list.tsv").write_text("/Game/A\tA\n/Game/B\t*\n/Game/C\tC\n")
+        (case / "client-list.tsv").write_text("/Game/C\tC\n")
+        (case / "reach.txt").write_text("ask\n")
+        (case / "ask.tsv").write_text("")
+        index = case / "index.tsv"
+        index.write_text("/Game/B\tReal\t/Game/B\thash\tasker\n")
+        common, client = case / "common", case / "client"
+        out, other = case / "out", case / "other"
+        normal = "/Game/A\tA\texact\t1\t1\t1\t\t\n"
+        carry = "/Game/B\t\tcarries\t1\t\t\t\t\n"
+        script = "/Game/B\tReal\tpartly\t1\t2\t1\t\t\n"
+        only = "/Game/C\tC\tunasked\t0\t0\t0\t\t\n"
+        complete = normal + carry + script
+        for stock, side in [(carry + script, only), (complete, ""), (normal + script, only),
+                            (normal + carry, only), (complete.replace("Real", "Other"), only)]:
+            common.write_text(stock)
+            client.write_text(side)
+            with self.assertRaisesRegex(SystemExit, "incomplete"):
+                ka.merge(case, common, out, [], client, other)
+            self.assertFalse(out.exists())
+            self.assertFalse(other.exists())
+        common.write_text(complete)
+        for stale in [normal, normal.replace("/Game/A", "/Game/D")]:
+            fresh = case / "stale"
+            fresh.write_text(stale)
+            with self.assertRaisesRegex(SystemExit, "unexpected fresh"):
+                ka.merge(case, common, out, [fresh], client, other)
+        ka.merge(case, common, out, [], client, other)
+        self.assertEqual(out.read_text(), complete)
+        self.assertEqual(other.read_text(), only)
+        for name in ("ask.tsv", "client-list.tsv", "index.tsv"):
+            path = case / name
+            saved = path.read_bytes()
+            path.unlink()
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                ka.merge(case, common, out, [], client, other)
+            path.write_bytes(saved)
 
     def test_merge_reach_all_requires_every_listed_key_fresh(self):
         case = self.dir / "all_case"
@@ -607,6 +654,7 @@ class KeptAnswersTest(unittest.TestCase):
             "/Game/C\t\tcarries\t0\t\t\t/Game/C|/Game/Base\ttouches nothing\n",
             encoding="utf-8",
         )
+        (case / "index.tsv").write_text("/Game/C\t*\t/Game/C\thash\tasker\n")
         ka.merge(case, case / "last.tsv", out, [str(complete)])
         rows = ka.rows(out)
         self.assertEqual([(r[0], r[1], r[2]) for r in rows], [

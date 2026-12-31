@@ -458,55 +458,62 @@ def merge(folder, last_verdicts, out_verdicts, fresh_paths, client_last=None, cl
     client_listed = {(p, s) for p, s in rows(folder / "client-list.tsv")}
     moving = {p for p, s in listed if s == WHOLE}
     normal_listed = {(p, s) for p, s in listed if s != WHOLE}
-    asked_rows = rows(folder / "ask.tsv")
-    if reach_mode(folder) == "all":
-        requested_normal, requested_moving = set(normal_listed), set(moving)
-    else:
-        requested_normal = set()
-        requested_moving = set()
-        for _, package, script in asked_rows:
-            if script == WHOLE or package in moving:
-                requested_moving.add(package)
-            else:
-                requested_normal.add((package, script))
+    if client_out and not (folder / "client-list.tsv").is_file():
+        raise SystemExit("stock-answers: missing client-list.tsv")
+    if not listed or not client_listed <= normal_listed:
+        raise SystemExit("stock-answers: empty script inventory or invalid client subset")
+    # shelve runs every script in each requested package, including unchanged siblings.
+    requested = {p for p, _ in listed}
+    if reach_mode(folder) == "ask":
+        if not (folder / "ask.tsv").is_file():
+            raise SystemExit("stock-answers: missing ask.tsv for incremental comparison")
+        requested = {p for _, p, _ in rows(folder / "ask.tsv")}
 
     by_key = {}
     for prev, what in ((last_verdicts, "previous verdicts"), (client_last, "client verdicts")):
-        for (package, script), line, _ in _validated_verdicts(prev, what):
-            key = (package, script)
-            if not (key in listed or package in moving):
-                continue
-            if key in requested_normal or package in requested_moving:
-                continue
-            by_key[key] = line
+        for key, line, _ in _validated_verdicts(prev, what):
+            package = key[0]
+            if package not in requested and (key in normal_listed or package in moving):
+                by_key[key] = line
 
-    fresh = {}
-    fresh_cols = {}
+    # These files are shards of one comparison. Only the previous side-specific
+    # inputs above have override semantics. A shard cannot supersede a peer.
     for path in fresh_paths:
-        for (package, script), line, fields in _validated_verdicts(path, "fresh verdicts"):
-            key = (package, script)
-            fresh[key] = line
-            fresh_cols[key] = fields
+        for key, line, _ in _validated_verdicts(path, "fresh verdicts"):
+            package, script = key
+            if package not in requested or (key not in normal_listed and package not in moving):
+                raise SystemExit(f"stock-answers: unexpected fresh verdict in {path}: {package}\t{script}")
+            if by_key.setdefault(key, line) != line:
+                raise SystemExit(f"stock-answers: conflicting duplicate key across shards: {package}\t{script}")
 
-    problems = [f"{p}\t{s}" for p, s in sorted(requested_normal - fresh.keys())]
-    for package in sorted(requested_moving):
-        carry = fresh_cols.get((package, ""))
-        if not carry or len(carry) < 3 or carry[2] != "carries":
+    # Check the entire publication, including unchanged evidence from both sides.
+    problems = [f"{p}\t{s}" for p, s in sorted(normal_listed - by_key.keys())]
+    indexed = collections.defaultdict(set)
+    if moving:
+        # Counts alone cannot detect substitutions behind a wildcard. The stock
+        # index records the actual names or a '*' marker for an empty class.
+        for package, script, *_ in rows(folder / "index.tsv"):
+            if package in moving:
+                indexed[package].add(script)
+    carried = collections.defaultdict(set)
+    for package, script in by_key:
+        if package in moving and script:
+            carried[package].add(script)
+    for package in sorted(moving):
+        carry = by_key.get((package, ""))
+        if not carry:
             problems.append(f"{package}\t{WHOLE}")
             continue
-        try:
-            expected = int(carry[3])
-        except (IndexError, ValueError):
-            problems.append(f"{package}\t{WHOLE}")
-            continue
-        got = sum(1 for (p, s) in fresh if p == package and s != "")
+        expected = int(carry.split("\t")[3])
+        got = len(carried[package])
         if got != expected:
             problems.append(f"{package}\t{WHOLE} (expected {expected} script verdicts, got {got})")
+        elif indexed[package] != (carried[package] or {WHOLE}):
+            problems.append(f"{package}\t{WHOLE} (script names disagree with stock index)")
     if problems:
         shown = ", ".join(problems[:20]) + (f" (+{len(problems) - 20} more)" if len(problems) > 20 else "")
-        raise SystemExit(f"stock-answers: fresh verdicts are missing requested key(s): {shown}")
+        raise SystemExit(f"stock-answers: incomplete script verdicts: {shown}")
 
-    by_key.update(fresh)
     server_keys = sorted(k for k in by_key if k not in client_listed)
     Path(out_verdicts).write_text("".join(by_key[k] for k in server_keys), encoding="utf-8")
     if client_out:
