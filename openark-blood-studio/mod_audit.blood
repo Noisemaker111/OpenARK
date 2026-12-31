@@ -820,7 +820,7 @@ pub fn audit_mod_pack(
     // Phase 2: Sweep each mod in exact load order
     for mi in 0..targets.len() {
         let tm0 = std.sys.Clock.now()
-        let tgt = targets[mi]
+        let .Some(tgt) = targets.get_cloned(mi) else { continue }
         let load_order = mi + 1u64
 
         let files = Vec.new<str>()
