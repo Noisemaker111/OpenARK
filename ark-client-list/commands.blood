@@ -9,7 +9,7 @@ const UNREACHED: str = "ark-client-list/unreached.tsv"
 const VERDICTS: str = "client-answers/verdicts.tsv"
 const MOVING_BODY_VERDICTS: str = "stock-answers/script-verdicts.tsv"
 
-pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
+pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, std.sys.Process } fails { ark_server_list.ReadFault } {
     if args.len() == 2u64 && args[0] == "script-field-types" { missing_field_types(args[1]); return 0u8 }
     if args.len() == 2u64 && args[0] == "script-bases" {
         save_script_bases(ark_server_list.read_types(args[1])?.bases)?
@@ -33,7 +33,7 @@ pub fn run_command(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.
     2u8
 }
 
-fn build(code: str, exe: str, table_file: str, sky: str, notes: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { ark_server_list.ReadFault } {
+fn build(code: str, exe: str, table_file: str, sky: str, notes: str) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks, std.sys.Process } fails { ark_server_list.ReadFault } {
     let functions = ark_server_list.read_index(code)?
     let program = std.sys.Fs.read(exe) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $exe" } }
     let b = program.view_of()
@@ -151,7 +151,7 @@ struct Tally {
     left_out: u64
 }
 
-fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.ReadFault } {
+fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio, std.sys.Process } fails { ark_server_list.ReadFault } {
     let entries = read_list(LIST)?
     let ours = read_client(".")?
     // No verdicts here means nothing is proven here: every match stays "present but unproven".
@@ -159,6 +159,10 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
     let exact = ark_server_list.exact_in(verdicts)
     let proofs = proofs_in(verdicts)
     script_proofs_in(std.sys.Fs.read_text(MOVING_BODY_VERDICTS) catch { std.sys.IoError { .. } => "", std.Malformed { .. } => "" }, mut proofs)
+    let denied_exact = 0u64
+    let gap_exact = 0u64
+    let denied_wire = 0u64
+    let dropped_proofs = 0u64
     let rules = read_parts("ark-client-list/parts")?
     // Of each part of ARK's files, how many were compared and how many there are.
     let said: Vec<str> = []
@@ -179,9 +183,18 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
         if !e.left_out.is_empty() { t[k].left_out += 1u64; continue }
         t[k].total += 1u64
         if e.key.starts_with("/") || e.on_wire() {
-            let by = proofs.lookup(if e.on_wire() { "/${e.key}" } else { e.key.split(" (")[0u64].clone() }) ?? []
+            let raw_by = proofs.lookup(if e.on_wire() { "/${e.key}" } else { e.key.split(" (")[0u64].clone() }) ?? []
+            let before_proofs = raw_by.len()
+            let by = live_proofs(raw_by, ours)
+            dropped_proofs += before_proofs - by.len()
             // What a call does is a function of its own, asked like any other.
-            if e.on_wire() { for one in [e.key.clone(), "${e.key}_Implementation"] { if exact.contains(one) { by.push(one.clone()) } } }
+            if e.on_wire() {
+                for one in [e.key.clone(), "${e.key}_Implementation"] {
+                    if exact.contains(one) {
+                        if exact_gate(ours, one) == "deny" { denied_wire += 1u64 } else { by.push(one.clone()) }
+                    }
+                }
+            }
             let parts = if e.on_wire() { wire_parts(e.key, e.family) } else { parts_of(rules, e.key, by) }
             let yes = compared(parts, by)
             let count = 0u64
@@ -201,8 +214,27 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
                 continue
             }
         }
-        // An exact answer proves it is there, cited or not.
-        if !e.key.starts_with("/") && !e.on_wire() && (exact.contains(e.key.split(" (")[0u64]) || exact.contains(e.key)) { t[k].exact += 1u64; marks.insert("${e.family}\t${e.key}", "exact"); continue }
+        // An exact answer proves it is there only when the normal client can reach that declaration.
+        // A key with no declared mapping at all stays exact as an evidence gap, kept and reported.
+        if !e.key.starts_with("/") && !e.on_wire() {
+            let base = e.key.split(" (")[0u64].clone()
+            let proved = false
+            let denied = false
+            let gap = false
+            for cand in [base, e.key.clone()] {
+                if !exact.contains(cand) { continue }
+                let gate = exact_gate(ours, cand)
+                if gate == "deny" { denied = true } else {
+                    proved = true
+                    if gate == "gap" { gap = true }
+                }
+            }
+            if proved {
+                if gap { gap_exact += 1u64 }
+                t[k].exact += 1u64; marks.insert("${e.family}\t${e.key}", "exact"); continue
+            }
+            if denied { denied_exact += 1u64 }
+        }
         if ours.place(e) is .Some(_) {
             t[k].present += 1u64
             // Of ARK's packages only how many are there: one more kind read brings hundreds.
@@ -237,6 +269,11 @@ fn show_match(args: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { ark_se
         all.left_out += t[k].left_out
     }
     ark_server_list.say(all.line())
+    if ours.checked {
+        ark_server_list.say("Client reachability: compiler dead/test-only spans applied; denied $denied_exact exact entries and $denied_wire wire exact parts, ignored $dropped_proofs unreachable proof references; kept $gap_exact exact entries as unmapped evidence gaps")
+    } else {
+        ark_server_list.say("Client reachability unavailable: kept raw exact and source evidence; evidence gaps are unverified")
+    }
     ark_server_list.say("What was compared of ARK's own files and calls. One is exact only when every part of it was:")
     for i in 0..said.len() { ark_server_list.say("  ${said[i]}: ${done.lookup(said[i]) ?? 0u64} of ${of.lookup(said[i]) ?? 0u64}") }
     for i in 0..args.len() {

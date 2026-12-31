@@ -3,11 +3,11 @@
 /// otherwise unused declaration into evidence of gameplay.
 namespace ark_server_list
 
-struct Inactive {
+pub struct Inactive {
     spans: Map<str, Vec<(u64, u64)>>
 }
 
-fn inactive_report(raw: str) -> Option<Inactive> fails { std.json.Bad } {
+pub fn inactive_report(raw: str) -> Option<Inactive> fails { std.json.Bad } {
     let .Some(report) = std.json.Cursor.new(raw).opt_field("dead")? else { return .None }
     let spans = Map.new<str, Vec<(u64, u64)>>()
     for group in ["dead", "test_only"] {
@@ -39,7 +39,7 @@ struct ShippedFile {
     text: str
 }
 
-fn digest_hex(digest: [u8; 32]) -> str {
+pub fn digest_hex(digest: [u8; 32]) -> str {
     let digits = "0123456789abcdef"
     let out = std.bytes.Bytes.with_capacity(64u64)
     for i in 0..32u64 {
@@ -52,7 +52,7 @@ fn digest_hex(digest: [u8; 32]) -> str {
     out.to_str() catch { std.Malformed { .. } => "" }
 }
 
-fn blood_version(repo: str) -> str needs { std.sys.Process } {
+pub fn blood_version(repo: str) -> str needs { std.sys.Process } {
     let cmd = std.sys.Command {
         program: "blood",
         args: ["--version"],
@@ -62,7 +62,7 @@ fn blood_version(repo: str) -> str needs { std.sys.Process } {
     out.stdout.trim()
 }
 
-fn hash_file_entry(mut buf: std.bytes.Bytes, shown: str, content: str) {
+pub fn hash_file_entry(mut buf: std.bytes.Bytes, shown: str, content: str) {
     buf.push_str(shown)
     buf.push_byte(0u8)
     buf.push_str("${content.len()}")
@@ -71,7 +71,7 @@ fn hash_file_entry(mut buf: std.bytes.Bytes, shown: str, content: str) {
     buf.push_byte(0u8)
 }
 
-fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
+pub fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
     let text = std.sys.Fs.read_text(path) catch {
         std.sys.IoError { .. } => return .None
         std.Malformed { .. } => return .None
@@ -79,7 +79,7 @@ fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
     .Some(move text)
 }
 
-fn hash_extra_dir(repo: str, folder: str, mut buf: std.bytes.Bytes) needs { std.sys.Fs } {
+pub fn hash_extra_dir(repo: str, folder: str, mut buf: std.bytes.Bytes) needs { std.sys.Fs } {
     let dir = std.path.join(repo, folder)
     let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
     let names = Vec.with_capacity<str>(files.len())
@@ -123,7 +123,7 @@ fn dead_cache_key(repo: str, shipped: Vec<ShippedFile>) -> Option<str> needs { s
     if hex.is_empty() { .None } else { .Some(move hex) }
 }
 
-fn serialize_inactive(report: Inactive) -> std.bytes.Bytes {
+pub fn serialize_inactive(report: Inactive) -> std.bytes.Bytes {
     let paths = report.spans.keys_view()
     let sorted = Vec.with_capacity<str>(paths.len())
     for i in 0..paths.len() { sorted.push(paths[i].clone()) }
@@ -141,7 +141,7 @@ fn serialize_inactive(report: Inactive) -> std.bytes.Bytes {
     move out
 }
 
-fn parse_inactive_cache(text: str) -> Option<Inactive> {
+pub fn parse_inactive_cache(text: str) -> Option<Inactive> {
     let spans = Map.new<str, Vec<(u64, u64)>>()
     let lines = text.lines()
     for i in 0..lines.len() {
@@ -206,9 +206,20 @@ fn inactive_in(repo: str) -> Inactive needs { std.sys.Process } fails { ReadFaul
     move report
 }
 
+/// Whether the compiler placed zero-based line `at` of `path` in an unused or test-only span.
+pub fn Inactive.hides(unused: Inactive, path: str, at: u64) -> bool {
+    if unused.spans.get_view(path) is .Some(ranges) {
+        for k in 0..ranges.len() {
+            let (first, count) = ranges[k]
+            if at >= first && at < first + count { return true }
+        }
+    }
+    false
+}
+
 /// Preserve line numbers in diagnostics. Blood's dead spans include the
 /// documentation on a declaration, but tests themselves are separate roots.
-fn Inactive.production(unused: Inactive, path: str, text: str) -> Vec<str> {
+pub fn Inactive.production(unused: Inactive, path: str, text: str) -> Vec<str> {
     let lines = text.lines()
     if unused.spans.get_view(path) is .Some(ranges) {
         for k in 0..ranges.len() {

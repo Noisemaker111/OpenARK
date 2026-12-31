@@ -1,0 +1,86 @@
+namespace ark_client_list
+
+test "comparator-only generated declarations cannot earn exact or present credit" {
+    let report = client_lint_report(r#"{"dead":{"dead_count":0,"dead":[],"test_only_count":1,"test_only":[{"file":"blood-ark-client/functions/HUD.blood","line":1,"lines":3}]}}"#)
+    let .Some(unused) = report else { assert false; return }
+    let source = "/// @derived ShooterGame.exe AActor::DrawBasicFloatingHUD\npub fn AActor.draw_basic_floating_hud() {\n}\n\n/// @derived ShooterGame.exe AActor::Live\npub fn AActor.live() {\n}\n"
+    let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    scan_functions_file("blood-ark-client/functions/HUD.blood", source, .Some(unused), mut ours)
+    assert ours.inactive_only("AActor::DrawBasicFloatingHUD")
+    assert exact_gate(ours, "AActor::DrawBasicFloatingHUD") == "deny"
+    assert(ours.place(Entry { family: "HUD", key: "AActor::DrawBasicFloatingHUD", left_out: "", leads: 1u64 }) == .None)
+    assert(ours.has_evidence("AActor::Live"))
+    assert exact_gate(ours, "AActor::Live") == "live"
+    assert(ours.place(Entry { family: "HUD", key: "AActor::Live", left_out: "", leads: 1u64 }) is .Some(_))
+    assert exact_gate(ours, "AActor::Unmapped") == "gap"
+}
+
+test "dead documentation, test-only run tags and comparator-only strings give no live credit" {
+    let report = client_lint_report(r#"{"dead":{"dead_count":1,"dead":[{"file":"blood-ark-client/dead.blood","line":1,"lines":5}],"test_only_count":0,"test_only":[]}}"#)
+    let .Some(unused) = report else { assert false; return }
+    let source = "/// @derived ShooterGame.pdb AActor::Dead\n/// @runs AActor::OnlyTest\nfn dead() {\n    let kind = if x == \"MovieSceneKind\" { 1 } else { 0 }\n}\n\n/// @derived ShooterGame.pdb AActor::Live\n/// @runs AActor::LiveRun\nfn live() {\n    let kind = if x == \"LiveKind\" { 1 } else { 0 }\n}\n"
+    let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    scan_shipped_file("blood-ark-client/dead.blood", source, .Some(unused), mut ours)
+    assert !ours.has_evidence("AActor::Dead")
+    assert ours.dead.contains("AActor::Dead")
+    assert exact_gate(ours, "AActor::Dead") == "deny"
+    assert !ours.runs.contains("AActor::OnlyTest") && ours.runs.contains("AActor::LiveRun")
+    assert !ours.texts.contains("MovieSceneKind") && ours.dead.contains("MovieSceneKind")
+    assert ours.texts.contains("LiveKind")
+    assert exact_gate(ours, "AActor::Live") == "live"
+}
+
+test "overload and implementation aliases keep live alternatives and deny dead-only keys" {
+    let report = client_lint_report(r#"{"dead":{"dead_count":1,"dead":[{"file":"blood-ark-client/dead.blood","line":1,"lines":2}],"test_only_count":2,"test_only":[{"file":"blood-ark-client/functions/HUD.blood","line":7,"lines":2},{"file":"blood-ark-client/functions/HUD.blood","line":13,"lines":2}]}}"#)
+    let .Some(unused) = report else { assert false; return }
+    let source = "/// @derived ShooterGame.exe UCanvas::SetDrawColor#1\npub fn a() {}\n\n/// @derived ShooterGame.exe UCanvas::SetDrawColor#2\npub fn b() {}\n\n/// @derived ShooterGame.exe APlayerController::ClientCapBandwidth_Implementation\npub fn c() {}\n\n/// @derived ShooterGame.exe APrimalCharacter::ClientStopAnimation_Implementation\npub fn d() {}\n\n/// @derived ShooterGame.exe APlayerController::ClientIgnoreLookInput\npub fn e() {}\n"
+    let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    scan_functions_file("blood-ark-client/functions/HUD.blood", source, .Some(unused), mut ours)
+    // Dead overload #1 and live overload #2: the stock key has live evidence.
+    assert exact_gate(ours, "UCanvas::SetDrawColor") == "live"
+    // Only a dead `_Implementation` declaration: neither spelling may earn exact credit.
+    assert exact_gate(ours, "APlayerController::ClientCapBandwidth_Implementation") == "deny"
+    assert exact_gate(ours, "APlayerController::ClientCapBandwidth") == "deny"
+    // A live `_Implementation` declaration backs its base stock key too.
+    assert exact_gate(ours, "APrimalCharacter::ClientStopAnimation_Implementation") == "live"
+    assert exact_gate(ours, "APrimalCharacter::ClientStopAnimation") == "live"
+    assert exact_gate(ours, "APlayerController::ClientIgnoreLookInput") == "deny"
+    // A live top-level base citation backs an `_Implementation` stock key.
+    let top = "/// @derived ShooterGame.pdb AShooterPlayerController::ClientRemoveActorItem\nfn live() {}\n"
+    let live = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    scan_shipped_file("blood-ark-client/live.blood", top, .None, mut live)
+    assert exact_gate(live, "AShooterPlayerController::ClientRemoveActorItem_Implementation") == "live"
+}
+
+test "missing or malformed client reachability report preserves raw evidence" {
+    for raw in ["{}", r#"{"dead":{"dead":[],"dead_count":1,"test_only":[],"test_only_count":0}}"#,
+                r#"{"dead":{"dead_count":0,"dead":[]}"#] {
+        assert client_lint_report(raw).is_none()
+    }
+    let none: Option<ark_server_list.Inactive> = .None
+    let source = "/// @derived ShooterGame.exe AActor::Raw\nfn raw() {}\n"
+    let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    scan_shipped_file("blood-ark-client/raw.blood", source, none, mut ours)
+    assert !ours.checked
+    assert ours.has_evidence("AActor::Raw")
+    assert exact_gate(ours, "AActor::Raw") == "live"
+    assert !ours.inactive_only("AActor::Raw")
+    // Generated declarations are not live evidence when the report is missing, preserving legacy raw marks.
+    let generated = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    scan_functions_file("blood-ark-client/functions/HUD.blood", "/// @derived ShooterGame.exe AActor::Generated\npub fn generated() {}\n", none, mut generated)
+    assert !generated.has_evidence("AActor::Generated")
+    assert !generated.inactive_only("AActor::Generated")
+    assert exact_gate(generated, "AActor::Generated") == "gap"
+}
+
+test "unreachable proof names do not certify content or wire parts" {
+    let report = client_lint_report(r#"{"dead":{"dead_count":0,"dead":[],"test_only_count":1,"test_only":[{"file":"blood-ark-client/functions/animation.blood","line":1,"lines":2}]}}"#)
+    let .Some(unused) = report else { assert false; return }
+    let source = "/// @derived ShooterGame.exe FAnimationRuntime::GetPoseFromBlendSpace\npub fn dead() {}\n"
+    let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    scan_functions_file("blood-ark-client/functions/animation.blood", source, .Some(unused), mut ours)
+    let live = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    scan_shipped_file("blood-ark-client/live.blood", "/// @derived SWidget::Paint\nfn live() {}\n", .None, mut live)
+    copy_dead(mut live.dead, ours.dead)
+    assert(live_proofs(["SWidget::Paint", "!FAnimationRuntime::GetPoseFromBlendSpace", "!SWidget::Paint", "Unmapped::Fn"], live) == ["SWidget::Paint", "!SWidget::Paint", "Unmapped::Fn"])
+}

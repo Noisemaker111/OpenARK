@@ -12,6 +12,10 @@ pub struct OurClient {
     pub texts: Map<str, str>
     /// The names of the constants that number calls and values (`RPC_PC_CLIENT_NOTIFY_X`), where they are used, plain.
     pub numbers: Map<str, str>
+    /// Names that only dead, test-only or comparator-only shipped declarations cite.
+    pub dead: Map<str, str> = Map.new<str, str>()
+    /// Whether the compiler reachability report was applied; false means raw evidence only.
+    pub checked: bool = false
 }
 
 fn note(mut m: Map<str, str>, name: str, where_: str) { if !m.contains(name) { m.insert(name.clone(), where_.clone()) } }
@@ -82,8 +86,143 @@ fn read_line(line: str, at: str, mut ours: OurClient) {
     }
 }
 
-pub fn read_client(repo: str) -> OurClient needs { std.sys.Fs } fails { ark_server_list.ReadFault } {
+/// One key's aliases as stock names spell them: overload `#N`, shader map suffix and `_Implementation`.
+fn key_variants(name: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    out.push(name.clone())
+    let base = name.split(" (")[0u64].clone()
+    let clean = strip_overload(base)
+    if !out.contains(clean.clone()) { out.push(clean.clone()) }
+    if !out.contains(base) { out.push(base) }
+    let alias = if clean.ends_with("_Implementation") { clean[0u64..clean.len() - 15u64].clone() } else { "${clean}_Implementation" }
+    if !alias.is_empty() && !out.contains(alias.clone()) { out.push(alias) }
+    out
+}
+
+fn strip_overload(name: str) -> str {
+    let at = name.rfind("#") catch { NotFound => return name.clone() }
+    if at + 1u64 >= name.len() { return name.clone() }
+    for i in (at + 1u64)..name.len() {
+        let c = name.byte(i)
+        if c < '0' || c > '9' { return name.clone() }
+    }
+    name[0u64..at].clone()
+}
+
+pub fn OurClient.has_evidence(ours: OurClient, name: str) -> bool {
+    let variants = key_variants(name)
+    for i in 0..variants.len() {
+        let v = variants[i].clone()
+        if ours.cites.contains(v.clone()) || ours.names.contains(v) { return true }
+    }
+    false
+}
+
+/// A shader's mapped key and its class share a name; a generated class layout is not a dead shader declaration.
+fn dead_variants(name: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    out.push(name.clone())
+    let clean = strip_overload(name)
+    if !out.contains(clean.clone()) { out.push(clean.clone()) }
+    if !clean.contains(" (") {
+        let alias = if clean.ends_with("_Implementation") { clean[0u64..clean.len() - 15u64].clone() } else { "${clean}_Implementation" }
+        if !alias.is_empty() && !out.contains(alias.clone()) { out.push(alias) }
+    }
+    out
+}
+
+pub fn OurClient.has_dead_evidence(ours: OurClient, name: str) -> bool {
+    let variants = dead_variants(name)
+    for i in 0..variants.len() { if ours.dead.contains(variants[i]) { return true } }
+    false
+}
+
+/// True only when every declaration or citation for the key is unreachable from the normal client entry.
+pub fn OurClient.inactive_only(ours: OurClient, name: str) -> bool {
+    !ours.has_evidence(name) && ours.has_dead_evidence(name)
+}
+
+/// Whether an exact answer for `name` may earn exact credit: "live" (shipped evidence), "deny" (only
+/// dead, test-only or comparator-only evidence), or "gap" (no mapping at all; raw exact kept and reported).
+pub fn exact_gate(ours: OurClient, name: str) -> str {
+    if ours.inactive_only(name) { return "deny" }
+    if ours.has_evidence(name) { return "live" }
+    "gap"
+}
+
+/// Proof names from the answer run that the normal client entry can reach, or cannot judge at all.
+pub fn live_proofs(by: Vec<str>, ours: OurClient) -> Vec<str> {
+    let out = Vec.new<str>()
+    for i in 0..by.len() {
+        let name = if by[i].starts_with("!") { by[i][1u64..by[i].len()].clone() } else { by[i].clone() }
+        if !ours.inactive_only(name) { out.push(by[i].clone()) }
+    }
+    out
+}
+
+fn copy_dead(mut dead: Map<str, str>, from: Map<str, str>) {
+    let keys = from.keys_view()
+    for i in 0..keys.len() { note(mut dead, keys[i].clone(), from.lookup(keys[i]) ?? "") }
+}
+
+fn merge_dead(mut ours: OurClient, removed: OurClient) {
+    copy_dead(mut ours.dead, removed.cites)
+    copy_dead(mut ours.dead, removed.names)
+    copy_dead(mut ours.dead, removed.texts)
+    copy_dead(mut ours.dead, removed.numbers)
+}
+
+fn scan_shipped_file(shown: str, text: str, report: Option<ark_server_list.Inactive>, mut ours: OurClient) {
+    let raw = text.lines()
+    let removed = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    if report is .Some(unused) {
+        let lines = unused.production(shown, text)
+        for i in 0..lines.len() {
+            let at = "$shown:${i + 1u64}"
+            let original = raw[i].trim()
+            if unused.hides(shown, i) && !original.is_empty() {
+                read_line(original, at, mut removed)
+            } else {
+                read_line(lines[i].trim(), at, mut ours)
+            }
+        }
+    } else {
+        for i in 0..raw.len() { read_line(raw[i].trim(), "$shown:${i + 1u64}", mut ours) }
+    }
+    merge_dead(mut ours, removed)
+}
+
+/// Generated declarations cite only `Class::Function`: class layouts are not stock function evidence.
+fn read_generated_derived(line: str, at: str, mut cites: Map<str, str>) {
+    let i = 0u64
+    while i < line.len() {
+        if !is_name(line.byte(i)) { i += 1u64; continue }
+        let from = i
+        while i < line.len() && is_name(line.byte(i)) { i += 1u64 }
+        let end = i
+        while end > from && (line.byte(end - 1u64) == ':' || line.byte(end - 1u64) == ',') { end -= 1u64 }
+        if end < from + 4u64 { continue }
+        let word = line[from..end].clone()
+        if word.contains("::") { note(mut cites, word, at) }
+    }
+}
+
+fn scan_functions_file(shown: str, text: str, report: Option<ark_server_list.Inactive>, mut ours: OurClient) {
+    // Without compiler reachability, generated declarations stay as before: not live evidence.
+    let .Some(unused) = report else { return }
+    let raw = text.lines()
+    for i in 0..raw.len() {
+        let line = raw[i].trim()
+        if !line.starts_with("/// @derived ") && !line.starts_with("// @derived ") { continue }
+        let at = "$shown:${i + 1u64}"
+        if unused.hides(shown, i) { read_generated_derived(line, at, mut ours.dead) } else { read_generated_derived(line, at, mut ours.cites) }
+    }
+}
+
+pub fn read_client(repo: str) -> OurClient needs { std.sys.Fs, std.sys.Process } fails { ark_server_list.ReadFault } {
     let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+    let report = client_inactive(repo)
+    if report is .Some(_) { ours.checked = true }
     let dir = std.path.join(repo, "blood-ark-client")
     let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot read $dir" } }
     for k in 0..files.len() {
@@ -91,8 +230,17 @@ pub fn read_client(repo: str) -> OurClient needs { std.sys.Fs } fails { ark_serv
         // Tests, probes and answers prove things and the audit only talks of them: none is the client.
         if !name.ends_with(".blood") || name.ends_with("_tests.blood") || name == "not_1to1.blood" || name == "truth_probe.blood" || name.starts_with("stock_answers") || name == "package.blood" { continue }
         let text = std.sys.Fs.read_text(std.path.join(dir, name)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
-        let lines = text.lines()
-        for i in 0..lines.len() { read_line(lines[i].trim(), "blood-ark-client/$name:${i + 1u64}", mut ours) }
+        scan_shipped_file("blood-ark-client/$name", text, report, mut ours)
+    }
+    if report is .Some(_) {
+        let fn_dir = std.path.join(dir, "functions")
+        let fn_files = std.sys.Fs.list(fn_dir) catch { std.sys.IoError { .. } => [] }
+        for k in 0..fn_files.len() {
+            let name = fn_files[k].name.clone()
+            if !name.ends_with(".blood") || name.ends_with("_tests.blood") || name == "package.blood" { continue }
+            let text = std.sys.Fs.read_text(std.path.join(fn_dir, name)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+            scan_functions_file("blood-ark-client/functions/$name", text, report, mut ours)
+        }
     }
     ours
 }

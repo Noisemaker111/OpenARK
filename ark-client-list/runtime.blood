@@ -1,0 +1,91 @@
+/// Compiler reachability for the shipped client, from the normal entry `blood_ark_client.main`.
+/// Comparison-only generated declarations in `functions/*.blood` do not prove the game client has them.
+namespace ark_client_list
+
+const DEAD_CACHE_DIR: str = "/var/tmp/ark-client-list-dead"
+const DEAD_CACHE_SCHEMA: str = "v1"
+
+/// Parses `blood lint --dead --json` for the client. A truncated or malformed report is no report at all.
+pub fn client_lint_report(raw: str) -> Option<ark_server_list.Inactive> {
+    let parsed = ark_server_list.inactive_report(raw) catch { std.json.Bad { .. } => .None }
+    parsed
+}
+
+/// Hashes every input the normal client reachability report depends on: the client's top-level and
+/// generated declarations, package metadata and the workspace manifest.
+fn client_dead_cache_key(repo: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let ver = ark_server_list.blood_version(repo)
+    if ver.is_empty() { return .None }
+    let buf = std.bytes.Bytes.new()
+    buf.push_str(DEAD_CACHE_SCHEMA)
+    buf.push_byte(0u8)
+    buf.push_str(ver)
+    buf.push_byte(0u8)
+    let dirs = [
+        "blood-ark-client",
+        "blood-ark-client/functions",
+        "blood-ark-client/compare",
+        "blood-ark-client/mod-host",
+        "blood-ark-client/compare-cli",
+        "blood-ark-bpvm",
+        "blood-ark-core",
+        "blood-ark-frame",
+    ]
+    for i in 0..dirs.len() {
+        ark_server_list.hash_extra_dir(repo, dirs[i], mut buf)
+        for meta in ["package.blood", "package.lock"] {
+            let shown = "${dirs[i]}/$meta"
+            if ark_server_list.read_text_opt(std.path.join(repo, shown)) is .Some(text) {
+                ark_server_list.hash_file_entry(mut buf, shown, text)
+            }
+        }
+    }
+    for meta in ["workspace.blood", "package.lock"] {
+        if ark_server_list.read_text_opt(std.path.join(repo, meta)) is .Some(text) {
+            ark_server_list.hash_file_entry(mut buf, meta, text)
+        }
+    }
+    let hex = ark_server_list.digest_hex(std.hash.blake3(buf.view_of()))
+    if hex.is_empty() { .None } else { .Some(move hex) }
+}
+
+fn read_dead_cache(key: str) -> Option<ark_server_list.Inactive> needs { std.sys.Fs } {
+    let path = "$DEAD_CACHE_DIR/$key.tsv"
+    let .Some(text) = ark_server_list.read_text_opt(path) else { return .None }
+    ark_server_list.parse_inactive_cache(text)
+}
+
+fn write_dead_cache(key: str, report: ark_server_list.Inactive) needs { std.sys.Fs } {
+    std.sys.Fs.make_dir_all(DEAD_CACHE_DIR) catch { std.sys.IoError { .. } => return }
+    let path = "$DEAD_CACHE_DIR/$key.tsv"
+    let tmp = "$path.part"
+    let data = ark_server_list.serialize_inactive(report)
+    std.sys.Fs.write(tmp, std.bytes.Bytes.into_vec(move data)) catch { std.sys.IoError { .. } => return }
+    std.sys.Fs.rename(tmp, path) catch { std.sys.IoError { .. } => {} }
+}
+
+fn inactive_in(repo: str) -> Option<ark_server_list.Inactive> needs { std.sys.Process } {
+    let cmd = std.sys.Command {
+        program: "blood",
+        args: ["lint", "--dead", "--entry", "blood_ark_client.main", "--json", "blood-ark-client", "blood-ark-client/functions"],
+        cwd: repo.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: 240_000_000_000u64,
+    }
+    let out = std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return .None }
+    // Lint returns 1 for findings, including the dead code we are looking for.
+    let code = match out.status { .Code { code } => code, _ => 255u8 }
+    if code > 1u8 { return .None }
+    client_lint_report(out.stdout)
+}
+
+/// The compiler's dead/test-only spans for the shipped client, cached by content hash.
+/// No report is not an empty report: callers keep raw evidence and flag the gap.
+pub fn client_inactive(repo: str) -> Option<ark_server_list.Inactive> needs { std.sys.Fs, std.sys.Process } {
+    let key = client_dead_cache_key(repo)
+    if key is .Some(k) {
+        if read_dead_cache(k) is .Some(cached) { return .Some(cached) }
+        let report = inactive_in(repo) ?? return .None
+        write_dead_cache(k, report)
+        return .Some(report)
+    }
+    inactive_in(repo)
+}
