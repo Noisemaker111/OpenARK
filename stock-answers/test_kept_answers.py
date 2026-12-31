@@ -204,6 +204,30 @@ class KeptAnswersTest(unittest.TestCase):
             {"/Game/A/Child", "/Game/A/Parent", "/Game/B/Only", "/Game/C/Made", "/Game/C/Also"},
         )
 
+    def test_replay_checks_recorded_dependencies_before_comparing(self):
+        content = self.dir / "Content"
+        lines = [
+            "package\t/Game/Dinos/Pet\tAActor\t/Game/Dinos/Pet|/Game/Dinos/Base\n",
+            "line\t/Game/Buffs/Emitter|APrimalBuff\n",
+            "makes\t/Game/Library/Functions|/Game/Buffs/Emitter\n",
+            "object\tself\tAActor\t/Game/Mods/Custom/Item\n",
+            "animation\t/Game/Dinos/Run.Run\n",
+            "line\t/Game/Levels/World|ALevelScriptActor\n",
+        ]
+        for rel in ("Dinos/Pet.uasset", "Dinos/Base.uasset", "Levels/World.umap",
+                    "Mods/731604991/Item.uasset", "Dinos/Run.uasset"):
+            path = content / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.assertEqual(list(ka.missing_packages(content, lines)), ["Buffs/Emitter", "Library/Functions"])
+        for rel in ("Buffs/Emitter.uasset", "Library/Functions.uasset"):
+            path = content / rel
+            path.parent.mkdir()
+            path.touch()
+        self.assertEqual(list(ka.missing_packages(content, lines)), [])
+        with self.assertRaisesRegex(SystemExit, "invalid replay package"):
+            list(ka.missing_packages(content, ["makes\t/Game/../outside\n"]))
+
     def test_reach_modes(self):
         v = self.dir / "last.tsv"
         v.write_text("/Game/A\tF\texact\t1\t1\t1\t\t\n", encoding="utf-8")

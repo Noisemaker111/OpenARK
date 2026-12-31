@@ -10,10 +10,12 @@ pins change, over only the packages asked when none did, and over all of it once
   touch <shelf> <folder>                                          `skip`, `read` or `write` for one shelf
   shelve <shelf> <folder> <kept> <run_out> <need_out> <new…>      updated shelf on stdout (when writing), reachable classes in `run_out`,
                                                                   needed Steam paths in `need_out`, and `index-<shelf>.tsv` beside it
+  missing <content> <run…>                                        absent packages needed to replay a saved question stream
   merge <folder> <last_verdicts> <out_verdicts> <fresh…>          merges fresh verdicts over last run's, requiring fresh results for
                                                                   requested keys and dropping unlisted scripts
 """
 import collections
+import fileinput
 import gzip
 import hashlib
 import math
@@ -261,6 +263,8 @@ def packages_in(lines):
     """Every `/Game/...` package our interpreter reads from disk for one class block."""
     pkgs = set()
     for line in lines:
+        if not line.startswith(("package\t", "makes\t", "object\t", "animation\t", "line\t")):
+            continue
         c = line.rstrip("\n").split("\t")
         if c[0] == "package" and len(c) >= 4:
             pkgs.update(p for p in c[3].split("|") if p.startswith("/Game/"))
@@ -278,6 +282,28 @@ def packages_in(lines):
         elif c[0] == "line" and len(c) >= 2:
             pkgs.update(p for p in c[1].split("|") if p.startswith("/Game/"))
     return pkgs
+
+
+def missing_packages(content, lines):
+    """Resolve recorded dependencies as ScriptShelf does, including Workshop mount points."""
+    content = Path(content)
+    mods = content / "Mods"
+    mounts = [p for p in mods.iterdir() if p.is_dir()] if mods.is_dir() else []
+
+    def present(path):
+        return any(Path(f"{path}{ext}").is_file() for ext in (".uasset", ".umap"))
+
+    for package in sorted(packages_in(lines)):
+        rel = package.removeprefix("/Game/")
+        if not rel or any(part in ("", ".", "..") for part in rel.split("/")) or "\\" in rel:
+            raise SystemExit(f"stock-answers: invalid replay package {package!r}")
+        if present(content / rel):
+            continue
+        if rel.startswith("Mods/") and rel.count("/") >= 2:
+            tail = rel.split("/", 2)[2]
+            if any(present(root / tail) for root in mounts):
+                continue
+        yield rel
 
 
 def shelve(shelf, folder, kept, run_out, need_out, new):
@@ -531,6 +557,10 @@ if __name__ == "__main__":
         reach(sys.argv[2], sys.argv[3], sys.argv[4], everything=sys.argv[5:] == ["all"])
     elif cmd == "touch":
         touch(int(sys.argv[2]), sys.argv[3])
+    elif cmd == "missing":
+        with fileinput.input(files=sys.argv[3:], encoding="utf-8") as run:
+            for package in missing_packages(sys.argv[2], run):
+                print(package)
     elif cmd == "shelve":
         shelve(int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7:])
     elif cmd == "index":

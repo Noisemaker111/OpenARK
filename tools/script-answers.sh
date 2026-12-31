@@ -231,6 +231,28 @@ if [ -n "$shelve_only" ] || [ -n "$kept" ]; then
   if [ -n "$shelve_only" ]; then exit 0; fi
   run_kept=$kept
 fi
+missing_replay_files() {
+  python3 stock-answers/kept_answers.py missing "$content" "$@" >"$want.before"
+}
+require_replay_files() {
+  missing_replay_files "$@"
+  if [ -s "$want.before" ] && [ -z "${ARK_CONTENT:-}" ]; then
+    downloader
+    # Trace package names have no extension. The depot contains the asset or map.
+    awk '{ print "ShooterGame/Content/" $0 ".uasset"; print "ShooterGame/Content/" $0 ".umap" }' "$want.before" >"$want"
+    steam linux "$cache/content"
+    missing_replay_files "$@"
+    if grep -q '^Mods/' "$want.before"; then
+      workshop "$content/Mods"
+      missing_replay_files "$@"
+    fi
+  fi
+  if [ -s "$want.before" ]; then
+    echo "Missing $(wc -l <"$want.before") script replay packages under $content" >&2
+    head -20 "$want.before" >&2
+    exit 1
+  fi
+}
 if [ -n "$run_kept" ]; then
   export kept=$run_kept content=${ARK_CONTENT:-$cache/content/ShooterGame/Content} out
   if [ -z "${ARK_CONTENT:-}" ]; then
@@ -243,6 +265,8 @@ if [ -n "$run_kept" ]; then
       if grep -qx 'MODS' "$want.before"; then workshop "$content/Mods"; fi
       [ -z "$here" ] || wait "$here"
     fi
+  else
+    require_replay_files "$out"/run-*.txt
   fi
   ensure_bpvm
   run_shelf() {
@@ -267,6 +291,12 @@ for each in "$out"/*.gz; do
   [ -e "$each" ] || continue
   gunzip -c "$each" >>"$out/now.txt"
 done
+# A saved trace can come from another machine or an older, partial content cache.
+# Resolve the same recorded package chains as the CI shelves before comparing.
+if [ -z "$ask" ]; then
+  [ -s "$out/now.txt" ] || { echo "No saved script questions in $out" >&2; exit 1; }
+  require_replay_files "$out/now.txt"
+fi
 if [ -s "$out/now.txt" ]; then
   "$bpvm_bin" script-answers "$content" "$out/now.txt" >stock-answers/script-verdicts.tsv
 else
