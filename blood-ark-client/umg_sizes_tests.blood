@@ -83,3 +83,14 @@ test "a screen that stands in itself is never opened again" {
     assert umg_nest_class("ShooterGame/Content/UI/StatWidget.uasset") == "statwidget_c"
     assert umg_nest_class("/Game/UI/StatWidget") == "statwidget_c"
 }
+
+test "a font file's hinted advance and pair kerning answer as FreeType's do" {
+    // Sansation Bold's L at 21 pixels is 12 wide, one more than its rounded file width; W stays 19.
+    assert font_hint_delta(1u8, 76u32, 21u32) == 1i32
+    assert font_hint_delta(1u8, 87u32, 21u32) == 0i32
+    // DroidSansFallback's S at 20 pixels is one wider; a pair kern is rounded to whole pixels, and smaller below 25.
+    assert font_hint_delta(4u8, 83u32, 20u32) == 1i32
+    assert ft_kerning_pixels(-150i32, 24u32, 2048u64) == -2i64
+    assert ft_kerning_pixels(-150i32, 32u32, 2048u64) == -2i64
+    assert ft_kerning_pixels(-150i32, 10u32, 2048u64) == 0i64
+}
