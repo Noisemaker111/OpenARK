@@ -45,13 +45,13 @@ pub fn PackageMapClient.read_object_path_ref(pm: PackageMapClient, mut r: BitRea
 }
 
 /// A named target can be an asset path or a component on an actor that
-/// already has a network ID. Keep the latter's owner for with_named_components.
+/// already has a network ID. Keep the latter's owner and name for with_named_components.
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20)
 fn PackageMapClient.read_named_target(pm: PackageMapClient, mut r: BitReader, buf: [u8]) -> RepPropValue fails { NetError } {
     let _ = pm
     let (guid, owner, path) = read_object_ref_depth(mut r, buf, 0u32)?
     if !guid.is_default() { return .Object { v: guid } }
-    if owner.is_dynamic() { return .NetworkGuid { v: owner } }
+    if owner.is_dynamic() { return .NamedComponent { owner, name: move path } }
     .Str { v: move path }
 }
 
@@ -77,7 +77,7 @@ pub fn PackageMapClient.read_object_param(pm: PackageMapClient, mut r: BitReader
 /// is told its name and finds it on its own copy of the actor.
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalWriteObject (0x02615a30) IsNameStableForNetworking
 pub fn NetGuidCache.assign_component(mut c: NetGuidCache, outer: NetworkGuid, name: str) -> NetworkGuid {
-    let guid = c.assign_dynamic(outer, name)
+    let guid = c.get_or_assign_dynamic(outer, name)
     c.register_imported(NetGuidEntry { guid, outer, path_name: name.clone(), package_guid: .None, no_load: true, component: true })
     guid
 }

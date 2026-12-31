@@ -22,10 +22,10 @@ pub fn ArkNativeHost.script_picks(mut host: ArkNativeHost, who: ObjectId, player
 }
 
 /// Whether `picks` has number `index`, and it is not greyed out.
-/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460) FMultiUseEntry UseIndex, bDisableUse
-pub fn is_offered(picks: Vec<Value>, index: i32) -> bool {
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460) FMultiUseEntry UseIndex, ForComponent, bDisableUse
+pub fn is_offered(picks: Vec<Value>, index: i32, component: Option<ObjectId>) -> bool {
     for i in 0..picks.len() {
-        if picks[i].get_struct_field("UseIndex").as_i32() == index && picks[i].get_struct_field("ForComponent").as_object().is_none() { return !picks[i].get_struct_field("bDisableUse").as_bool() }
+        if picks[i].get_struct_field("UseIndex").as_i32() == index && picks[i].get_struct_field("ForComponent").as_object() == component { return !picks[i].get_struct_field("bDisableUse").as_bool() }
     }
     false
 }

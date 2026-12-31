@@ -789,6 +789,7 @@ pub enum RepPropValue {
     RepMovement { v: RepMovement }
     UniqueNetId { v: Option<str> }
     NetworkGuid { v: NetworkGuid }
+    NamedComponent { owner: NetworkGuid, name: str }
     Struct { fields: Vec<RepPropValue> }
     Array { items: Vec<RepPropValue> }
 }
@@ -818,6 +819,7 @@ pub fn RepPropValue.dup(val: RepPropValue) -> RepPropValue {
             .Some(s) => .UniqueNetId { v: .Some(s.clone()) }
             .None => .UniqueNetId { v: .None }
         }
+        .NamedComponent { owner, name } => .NamedComponent { owner, name: name.clone() }
         .NetworkGuid { v } => .NetworkGuid { v }
         .Struct { fields } => {
             let out = Vec.with_capacity<RepPropValue>(fields.len())
@@ -925,6 +927,7 @@ pub fn prop_value_net_eq(a: RepPropValue, b: RepPropValue) -> bool {
             _ => false
         }
         .UniqueNetId { v: va } => match b { .UniqueNetId { v: vb } => va == vb, _ => false }
+        .NamedComponent { owner, name } => match b { .NamedComponent { owner: other, name: path } => owner == other && name == path, _ => false }
         .NetworkGuid { v: va } => match b { .NetworkGuid { v: vb } => va == vb, _ => false }
         .RepMovement { v: ma } => match b {
             .RepMovement { v: mb } => {

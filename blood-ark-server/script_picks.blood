@@ -49,12 +49,37 @@ priv fn ArkServer.script_named(mut srv: ArkServer, mut rt: ServerBpRuntime, pi: 
     .None
 }
 
+/// Resolve only subobjects that the observed actor actually owns before allocating a network ID.
+/// @derived UPackageMapClient::InternalLoadObject, UActorComponent::GetOwner
+fn ArkServer.script_component(mut srv: ArkServer, pi: u64, owner: NetworkGuid, name: str) -> Option<NetworkGuid> {
+    if pi >= srv.peers.len() || name.is_empty() { return .None }
+    let row = srv.row_named(pi, owner)
+    if row.is_none() { row = srv.wearer_named(pi, owner) }
+    let .Some(at) = row else { return .None }
+    if srv.known_body(at).is_none() { return .None }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return .None }
+    let found = false
+    if srv.script_named(mut rt, pi, owner) is .Some(who) && rt.host.named_part(who, name) is .Some(part) {
+        // Inventory RPCs use the inventory ID already replicated for this actor.
+        found = !rt.host.is_a(part, "PrimalInventoryComponent") || srv.inventory_of_actor(pi, owner).is_none()
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+    if found { return .Some(srv.guid_cache.assign_component(owner, name)) }
+    .None
+}
+
 /// Gives pick `index` on `target` to the scripts that offer it. False when none does, so the pick is one of the game's own.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation (0x00e65460), ClientDoMultiUse
 /// @runs APrimalBuff::BPGetMultiUseEntries APrimalBuff::BPTryMultiUse APrimalCharacter::BPGetMultiUseEntries APrimalCharacter::BPTryMultiUse
 fn ArkServer.script_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, index: i32) -> bool {
-    let named = srv.row_named(pi, target)
-    if named is .None { named = srv.wearer_named(pi, target) }
+    let owner = target
+    let path: Option<str> = .None
+    if srv.guid_cache.get_cloned(target) is .Some(entry) && entry.component {
+        owner = entry.outer
+        path = .Some(entry.path_name.clone())
+    }
+    let named = srv.row_named(pi, owner)
+    if named is .None { named = srv.wearer_named(pi, owner) }
     let .Some(row) = named else { return false }
     // Someone no script knows yet has no buffs, and is asked nothing before its species' scripts are loaded.
     if srv.known_body(row).is_none() { return false }
@@ -62,8 +87,9 @@ fn ArkServer.script_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: Netw
     let me = srv.script_body(mut rt, ai)
     let at = srv.script_body(mut rt, row)
     let player = srv.creature_scripts.bodies[me].controller
-    let .Some(who) = srv.script_named(mut rt, pi, target) else { srv.creature_scripts.rt = .Some(move rt); return false }
-    let offered = blood_ark_bpvm.is_offered(rt.host.script_picks(who, player), index)
+    let .Some(who) = srv.script_named(mut rt, pi, owner) else { srv.creature_scripts.rt = .Some(move rt); return false }
+    let component: Option<blood_ark_bpvm.ObjectId> = match path { .Some(name) => rt.host.named_part(who, name), .None => .None }
+    let offered = (path.is_none() || component.is_some()) && blood_ark_bpvm.is_offered(rt.host.script_picks(who, player), index, component)
     let goes_on = offered && rt.host.take_pick(who, player, index)
     srv.take_body_changes(mut rt, at)
     if me != at { srv.take_body_changes(mut rt, me) }

@@ -147,7 +147,7 @@ priv fn find_part(line: Vec<OpenClass>, name: str) -> Option<FoundPart> fails { 
 }
 
 /// A part a class's construction script makes: the variable that holds it, what it is, and what its class sets on it.
-struct MadePart { name: str, class: str, set: Vec<PropertyEntry> }
+struct MadePart { name: str, object_name: str = "", class: str, set: Vec<PropertyEntry> }
 
 /// The parts one class's own file makes (both `SCS_Node` Blueprint components and CDO default subobjects).
 /// @derived UE4.5 USCS_Node VariableName, ComponentTemplate; USCS_Node::ExecuteNodeOnActor; UObject::CreateDefaultSubobject
@@ -181,7 +181,7 @@ fn made_parts(pkg: ParsedPkg, data: [u8], class: u64, mut component_classes: Set
             if seen.insert(ascii_lower(prop_name)) {
                 let set = said_of_part(pkg, data, at) catch { LoaderError { .. } => Vec.new<PropertyEntry>() }
                 component_classes.insert(pkg.exports[at].class_idx)
-                out.push(MadePart { name: prop_name.clone(), class: pkg_class_of(pkg, pkg.exports[at]), set: move set })
+                out.push(MadePart { name: prop_name.clone(), object_name: pkg_name(pkg, pkg.exports[at].object_name), class: pkg_class_of(pkg, pkg.exports[at]), set: move set })
             }
         }
     }
@@ -301,6 +301,27 @@ fn ArkNativeHost.set_scene_world_loc_rot(mut host: ArkNativeHost, id: ObjectId, 
         if loc is .Some(wloc) { host.set_actor_location(id, wloc) }
         if rot is .Some(wrot) { host.set_actor_rotation(id, wrot) }
     }
+}
+
+/// A network path names the default subobject, which can differ from the property holding it.
+/// @derived UObject::CreateDefaultSubobject, USCS_Node::ExecuteNodeOnActor, UActorComponent::GetOwner
+pub fn ArkNativeHost.named_part(host: ArkNativeHost, who: ObjectId, name: str) -> Option<ObjectId> {
+    let cur: Option<str> = .Some(ascii_lower(host.memory.get_class_name(who) ?? ""))
+    for _ in 0..64u64 {
+        let .Some(c) = cur else { break }
+        if host.memory.parts.get_view(c) is .Some(parts) {
+            for i in 0..parts.len() {
+                let part = parts[i]
+                let path = if part.object_name.is_empty() { part.name.clone() } else { part.object_name.clone() }
+                if !eq_ignore_ascii_case(path, name) { continue }
+                let .Some(id) = host.held(who, part.name).as_object() else { return .None }
+                if host.get_owner(id) == .Some(who) && host.is_valid_object(id) { return .Some(id) }
+                return .None
+            }
+        }
+        cur = class_super_lower(host.memory, c)
+    }
+    .None
 }
 
 /// Gives a thing just made the parts its class and those above it make, each in the variable of its name.

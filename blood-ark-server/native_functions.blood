@@ -115,7 +115,7 @@ priv fn rpc_value(kind: str, val: RepPropValue) -> Option<str> {
             for i in 0..items.len() { words.push(rpc_value(inner, items[i]) ?? return .None) }
             .Some("[${std.text.join(words, ",")}]")
         }
-        .RepMovement { .. } | .UniqueNetId { .. } => .None
+        .NamedComponent { .. } | .RepMovement { .. } | .UniqueNetId { .. } => .None
     }
 }
 

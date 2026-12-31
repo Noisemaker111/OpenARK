@@ -17,7 +17,21 @@ test "a buff's own pick is offered to its wearer and does what its script says" 
         assert srv.script_buff_packages(0u64).contains(path)
         // "Hold To Remove Lamprey" is 30001; a pick no script offers is left to the game's own.
         assert !srv.script_multi_use(pi, 0u64, lamprey, 30002i32)
-        assert srv.script_multi_use(pi, 0u64, lamprey, 30001i32)
+        // The cooked entry names ParticleSystemComponent, whose subobject is ParticleSystemComponent0.
+        assert !srv.script_multi_use(pi, 0u64, lamprey, 30001i32)
+        let sound = srv.guid_cache.assign_component(lamprey, "SoundComp")
+        assert !srv.script_multi_use(pi, 0u64, sound, 30001i32)
+        let params = BitWriter.new()
+        params.write_u32(1u32)
+        params.write_u32(lamprey.val)
+        params.write_fstring("ParticleSystemComponent0")
+        let input = BitReader.new(params.buf.len(), params.num_bits) catch { NetError { .. } => { assert false; return } }
+        let target = PackageMapClient.new().read_named_target(mut input, params.buf.view_of()) catch { NetError { .. } => { assert false; return } }
+        let call = srv.with_named_components(pi, DecodedRpc { function_name: "ServerMultiUse", field_net_index: 0u32, reliable: true, args: [move target, .Int32 { v: 30001i32 }] })
+        let .Some((part, index)) = parse_server_multi_use_args(call.args, srv.guid_cache) else { assert false; return }
+        assert part == srv.guid_cache.assign_component(lamprey, "ParticleSystemComponent0")
+        assert !srv.script_multi_use(pi, 0u64, part, 30002i32)
+        assert srv.script_multi_use(pi, 0u64, part, index)
         srv.tick_count += 1u64
         srv.step_script_buffs(0.1f32)
         assert !srv.script_buff_packages(0u64).contains(path)

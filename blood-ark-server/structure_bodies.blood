@@ -501,7 +501,7 @@ fn ArkServer.structure_multi_use(mut srv: ArkServer, pi: u64, ai: u64, si: u64, 
     if srv.structure_body(mut rt, si) is .Some(k) {
         let object = srv.structure_scripts.bodies[k].object
         srv.introduce(mut rt, pi, ai, k, si, player)
-        offered = blood_ark_bpvm.is_offered(rt.host.script_picks(object, player), index)
+        offered = blood_ark_bpvm.is_offered(rt.host.script_picks(object, player), index, .None)
         goes_on = offered && rt.host.take_pick(object, player, index)
         if offered && bag_counts(rt, body) != carried {
             srv.sync_survivor_bag(rt, body, ai)

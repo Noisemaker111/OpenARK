@@ -10,14 +10,20 @@ pub fn add_remote_inventory_rpcs(mut c: ClassNetCache) {
     c.add_rpc(225u32, "ClientUpdateInventoryCraftQueue", 0x01020CC0u32, [RpcParamDef { name: "forInventory", ty: .Object }, RpcParamDef { name: "CraftQueueEntries", ty: queue }])
 }
 
-/// The call with every component the client named by path (its owner, then its name) replaced by
-/// that owner's inventory component. `ServerRequestActorItems` resolves its own.
+/// Resolve named script components before the inventory RPCs that only supply an owner.
+/// `ServerRequestActorItems` resolves its own.
 /// @derived ShooterGameServer.pdb UPackageMapClient::InternalLoadObject (0x02615e20) FindObject by outer and name
-fn ArkServer.with_named_components(srv: ArkServer, pi: u64, rpc: DecodedRpc) -> DecodedRpc {
+fn ArkServer.with_named_components(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) -> DecodedRpc {
     let out = rpc.clone()
     if out.function_name == "ServerRequestActorItems" { return out }
     for i in 0..out.args.len() {
-        if out.args[i] is .NetworkGuid { v: owner } {
+        if out.args[i] is .NamedComponent { owner, name } {
+            if srv.script_component(pi, owner, name) is .Some(part) {
+                out.args[i] = .Object { v: part }
+            } else if srv.inventory_of_actor(pi, owner) is .Some(inventory) {
+                out.args[i] = .Object { v: inventory }
+            }
+        } else if out.args[i] is .NetworkGuid { v: owner } {
             if srv.inventory_of_actor(pi, owner) is .Some(inventory) { out.args[i] = .Object { v: inventory } }
         }
     }

@@ -6,7 +6,12 @@ set -euo pipefail
 dir=$(cd "$(dirname "$0")" && pwd)/ark-test-files
 export LC_ALL=C
 if [[ ${1:-} != --record ]]; then
-  sort -u "$dir"/*.txt "$@"
+  # The server tests enumerate the cooked classes, including their parents and
+  # damage types. A trace from a partial install cannot include files it lacked.
+  # Map scripts live in levels, which the individual test lists select below.
+  awk -F '\t' '$4 == "ARK" && $1 != "map script" && $2 ~ /^\/Game\// {
+    print "ShooterGame/Content/" substr($2, 7) ".uasset"
+  }' "$dir/../../ark-server-list/content.tsv" | sort -u - "$dir"/*.txt "$@"
   exit
 fi
 name=$2
