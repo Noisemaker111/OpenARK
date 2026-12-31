@@ -34,7 +34,7 @@
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BPSentKilledNotification	exact	10	10	5		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BPTimerServer	exact	19	19	4		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BP_OnSetDeath	exact	30	30	4		
-/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BigReveal	partly	78	93	7	Array_Get: still going when its time was up	
+/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BigReveal	partly	87	93	8	its own CallFunc_UpdateElementPoolTargetZ_success is never true	
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BlueprintAnimNotifyCustomEvent	exact	28	28	8		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BlueprintCanAttack	exact	124	124	25		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	CanRockwellAttack	exact	15	15	3		
@@ -425,7 +425,7 @@
 /Game/Aberration/CoreBlueprints/Buffs/Buff_NamelessPreggers	BPNotifyExperienceGained	exact	34	34	7		
 /Game/Aberration/CoreBlueprints/Buffs/Buff_NamelessPreggers	BPSetupForInstigator	exact	6	6	4		
 /Game/Aberration/CoreBlueprints/Buffs/Buff_NamelessPreggers	BuffTickServer	exact	51	51	8		
-/Game/Aberration/CoreBlueprints/Buffs/Buff_NamelessPreggers	HandleBuffAnimNotify	partly	38	110	8	Delay: read of class /Game/Aberration/CoreBlueprints/DinoColorSet_NamelessMale.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Aberration/CoreBlueprints/Buffs/Buff_NamelessPreggers	HandleBuffAnimNotify	partly	106	110	11	Delay: read of an address, which nothing filled, by UPrimalColorSet::GetRandomColorDefinitionIndex+0x14f	
 /Game/Aberration/CoreBlueprints/Buffs/Buff_NamelessPreggers	Multi_SetupBaby	partly	17	51	5	TameDino: access of 0x0 by UPrimalInventoryComponent::InitializeInventory+0x83e	
 /Game/Aberration/CoreBlueprints/Buffs/Buff_NamelessPreggers	ReceiveBeginPlay	exact	57	57	8		
 /Game/Aberration/CoreBlueprints/Buffs/Buff_NamelessPreggers	UpdateBuffPersistentData	exact	13	13	5		
@@ -732,9 +732,9 @@
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	ChargeVariableEventIntMulticastInterface	exact	12	12	4		
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	ChargeVariableEvent_Multicast	exact	16	16	4		
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	CheckForBatteriesAndUpdate_Multicast	exact	15	15	5		
-/Game/Aberration/CoreBlueprints/LanternPet_Character_BP	CreateChargeBuff	differs	22	22	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
-/Game/Aberration/CoreBlueprints/LanternPet_Character_BP	CreateChargeBuff_Multicast	differs	11	11	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
-/Game/Aberration/CoreBlueprints/LanternPet_Character_BP	CreateChargeManager	differs	13	13	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Aberration/CoreBlueprints/LanternPet_Character_BP	CreateChargeBuff	exact	22	22	5		
+/Game/Aberration/CoreBlueprints/LanternPet_Character_BP	CreateChargeBuff_Multicast	exact	11	11	1		
+/Game/Aberration/CoreBlueprints/LanternPet_Character_BP	CreateChargeManager	exact	13	13	3		
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	DestroyChargeBuff	exact	11	11	3		
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	DestroyChargeBuff_Multicast	exact	11	11	1		
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	Get Charge Receive Montage	exact	10	10	5		
@@ -753,7 +753,7 @@
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	OnUpdateMountedDinoMeshHiding	exact	13	13	5		
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	PlayPetAnimAfterDelay	exact	30	30	7		
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	RandomizeUntamedStart	exact	37	37	6		
-/Game/Aberration/CoreBlueprints/LanternPet_Character_BP	ReceiveBeginPlay	differs	20	20	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Aberration/CoreBlueprints/LanternPet_Character_BP	ReceiveBeginPlay	exact	20	20	1		
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	Set Charge Variable Interface	exact	188	188	26		
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	SetLightColor	exact	5	5	2		
 /Game/Aberration/CoreBlueprints/LanternPet_Character_BP	UnstasisLogic	exact	68	68	9		
@@ -1156,7 +1156,7 @@
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	BPOnSetFlight	exact	3	3	3		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	BPTriggerStasisEvent	exact	5	5	1		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	BPTryMultiUse	exact	17	17	5		
-/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	BPUnstasis	differs	30	30	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	BPUnstasis	exact	30	30	4		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	BP_OnSetDeath	exact	8	8	1		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	BlueprintAnimNotifyCustomEvent	exact	48	48	8		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	BlueprintCanAttack	exact	24	24	6		
@@ -1177,16 +1177,16 @@
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	ChargeVariableEvent_Float	exact	20	20	5		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	ChargeVariableEvent_Float_Multicast	exact	14	14	4		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	CheckForBatteriesAndUpdate_Multicast	exact	15	15	5		
-/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	CreateChargeBuff	differs	16	16	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
-/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	CreateChargeManager	differs	13	13	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	CreateChargeBuff	exact	16	16	5		
+/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	CreateChargeManager	exact	13	13	3		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	DestroyChargeBuff	exact	11	11	3		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	DestroyChargeBufff_Multicast	exact	11	11	1		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	Get Charge Variable Interface	exact	51	51	14		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	Interface Check for Batteries and Update Multicast	exact	11	11	1		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	OnChargeHarvested	exact	45	45	8		
-/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	ReceiveBeginPlay	differs	37	37	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	ReceiveBeginPlay	exact	37	37	5		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	Set Charge Variable Interface	exact	133	133	18		
-/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	UnstasisInitialize_Multicast	differs	22	22	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	UnstasisInitialize_Multicast	exact	22	22	5		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	UnstasisLogic	exact	22	22	5		
 /Game/Aberration/Dinos/Lightbug/Lightbug_Character_BaseBP	UpdateMaterial Emissiveness	exact	6	6	1		
 /Game/Aberration/Dinos/MoleRat/MoleRat_AnimBlueprint		carries	0			/Game/PrimalEarth/CoreBlueprints/BaseAnimBlueprints/DinoBlueprintBase_RootBoneName_DynamicAnimOverride	GroundBones
@@ -1425,7 +1425,7 @@
 /Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Tamed	StartJumpIdle	exact	15	15	4		
 /Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Tamed	UpdateAllJumpRotation	exact	11	11	1		
 /Game/Aberration/Dinos/Nameless/Xenomorph_Character_BP_Male_Tamed	UpdateJumpRotation	exact	27	27	5		
-/Game/Aberration/Dinos/Nameless/Xenomorph_Female_AIController_BP	BPGetTargetingDesire	partly	35	55	5	IsChildOfClasses: read of class /Game/Aberration/CoreBlueprints/Buffs/Buff_Radiation_Sickness.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Aberration/Dinos/Nameless/Xenomorph_Female_AIController_BP	BPGetTargetingDesire	exact	55	55	8		
 /Game/Aberration/Dinos/Nameless/Xenomorph_Male_AIController_BP	ShouldIgnoreAggression	exact	27	27	6		
 /Game/Aberration/Dinos/NamelessOffspring/NamelessOffspring_AnimBlueprint		carries	0			/Game/PrimalEarth/CoreBlueprints/BaseAnimBlueprints/DinoBlueprintBase_RootBoneNameInterpSpeed	GroundBones
 /Game/Aberration/Dinos/Pteroteuthis/Pteroteuthis_AIController_BP	BPGetTargetingDesire	exact	83	83	11		
@@ -1461,7 +1461,7 @@
 /Game/Aberration/Dinos/Pteroteuthis/Pteroteuthis_Char_BP_Surface	ReceiveBeginPlay	exact	20	20	4		
 /Game/Aberration/Dinos/Pteroteuthis/Pteroteuthis_Char_BP_Surface	ReceiveDestroyed	exact	20	20	4		
 /Game/Aberration/Dinos/Pteroteuthis/Seeker_Chibi_AnimBP		carries	0			/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Chibi_AnimBP_BASE	ModifyBones
-/Game/Aberration/Dinos/RockDrake/Buff_RockDrakeCamo	BuffTickServer	exact	17	17	5		
+/Game/Aberration/Dinos/RockDrake/Buff_RockDrakeCamo	BuffTickServer	exact	17	17	6		
 /Game/Aberration/Dinos/RockDrake/Buff_RockDrakeCamo	PreventActorTargeting	exact	40	40	8		
 /Game/Aberration/Dinos/RockDrake/Buff_RockDrakeGliding	AllowPostProcessEffect	exact	23	23	2		
 /Game/Aberration/Dinos/RockDrake/Buff_RockDrakeGliding	BPCustomAllowAddBuff	exact	9	9	4		
@@ -1735,7 +1735,7 @@
 /Game/Aberration/Structures/PortableRopeLadder/portableRopeLadder_Mod3_RIG_AnimBlueprint	BlueprintUpdateAnimation	exact	11	11	4		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	BPNotifyInventoryItemChange	exact	16	16	6		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	BPTriggerStasisEvent	exact	7	7	3		
-/Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	BPUnstasis	differs	19	19	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	BPUnstasis	exact	19	19	3		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	Charge Variable Event Boolean Interface	exact	14	14	4		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	Charge Variable Event Boolean MulticastInterface	exact	14	14	4		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	Charge Variable Event Double MulticastInterface	exact	14	14	4		
@@ -1755,8 +1755,8 @@
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	ChargeVariableEvent_Int	exact	20	20	5		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	ChargeVariableEvent_Int_Multicast	exact	14	14	4		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	CheckForBatteriesAndUpdate_Multicast	exact	15	15	5		
-/Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	CreateChargeManager	differs	13	13	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
-/Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	CreateChargeManager_Multicasr	differs	14	14	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	CreateChargeManager	exact	13	13	3		
+/Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	CreateChargeManager_Multicasr	exact	14	14	5		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	DestroyChargeBuff	exact	18	18	6		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	DestroyChargeBuff_Multicast	exact	11	11	1		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	Get Charge Variable Interface	exact	55	55	13		
@@ -1770,7 +1770,7 @@
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	InitialMaterialUpdate	exact	23	23	6		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	Interface Check for Batteries and Update Multicast	exact	11	11	1		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	ProcessStateDuringStasis	exact	77	77	8		
-/Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	ReceiveBeginPlay	differs	41	41	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	ReceiveBeginPlay	exact	41	41	8		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	ReceiveDestroyed	exact	5	5	1		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	Set Charge Variable Interface	exact	153	153	18		
 /Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode	SetState	exact	74	74	10		
@@ -1809,7 +1809,7 @@
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	BPSetPlayerConstructor	exact	10	10	5		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	BPTriggerStasisEvent	exact	7	7	1		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	BPTryMultiUse	exact	164	164	24		
-/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	BPUnstasis	differs	48	48	1	SetStaticMesh	InitializeEmitter:786: ours does not call it on @new UStaticMeshComponent;
+/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	BPUnstasis	exact	48	48	8		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Charge Variable Event Boolean Interface	exact	14	14	4		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Charge Variable Event Boolean MulticastInterface	exact	14	14	4		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Charge Variable Event Double MulticastInterface	exact	14	14	4		
@@ -1830,9 +1830,9 @@
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ChargeVariableEvent_Int_Multicast	exact	14	14	4		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	CheckForBatteriesAndUpdate_Multicast	exact	15	15	5		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ConsumeChargeAfterStasis	exact	50	50	7		
-/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	CreateChargeBuff	differs	16	16	1	SetStaticMesh	InitializeEmitter:786: ours does not call it on @new UStaticMeshComponent;
-/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	CreateChargeBuff_Multicast	differs	11	11	1	SetStaticMesh	InitializeEmitter:786: ours does not call it on @new UStaticMeshComponent;
-/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	CreateChargeManager	differs	13	13	1	SetStaticMesh	InitializeEmitter:786: ours does not call it on @new UStaticMeshComponent;
+/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	CreateChargeBuff	exact	16	16	5		
+/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	CreateChargeBuff_Multicast	exact	11	11	1		
+/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	CreateChargeManager	exact	13	13	3		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	DeactivateLantern	partly	62	68	11	its own CallFunc_Not_PreBool_ReturnValue4 is never true	
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	DeactivateLantern_Multicast	exact	13	13	4		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	DestroyChargeBuff	exact	17	17	5		
@@ -1850,9 +1850,9 @@
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Placement TickActions	exact	50	50	4		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	PlacementAnimationTickEvent	exact	25	25	5		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	PlacementInitialization	differs	31	31	3	BPRTransform	PlacementInitialization:369: at Yaw ours is Value.Float { 0: -90.00001 }; ARK (Rotator Pitch=f00000000,Yaw=fc2b40000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: -90.00001, roll: 0.0 } }
-/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ReceiveBeginPlay	differs	42	42	1	SetStaticMesh	InitializeEmitter:786: ours does not call it on @new UStaticMeshComponent;
+/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ReceiveBeginPlay	exact	42	42	7		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ReceiveDestroyed	exact	7	7	1		
-/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Charge Variable Interface	exact	121	121	17		
+/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Charge Variable Interface	exact	121	121	18		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Light Mode	exact	42	42	8		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ShouldLanternDeactivate	exact	16	16	4		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	StartPlacement_Multicast	exact	27	27	5		
@@ -2814,7 +2814,7 @@
 /Game/Abyss/Dinos/Abyssal/Reaper/Reaper_Character_BP_Male_Abyssal	ReceiveBeginPlay	exact	22	22	5		
 /Game/Abyss/Dinos/Abyssal/Reaper/Reaper_Character_BP_Male_Abyssal	SetupOffspringMeshAndSettings	exact	128	128	7	SetSkeletalMesh: read of asset SkeletalMesh'/Game/Abyss/Dinos/Abyssal/Reaper/Abyssal_Reaper.Abyssal_Reaper'.0x100, which nothing filled, by USkeletalMeshComponent::SetSkeletalMesh+0x5a	
 /Game/Abyss/Dinos/Abyssal/Reaper/Reaper_Character_BP_Male_Abyssal_Tamed	AbyssalDiveSetup	exact	19	19	4		
-/Game/Abyss/Dinos/Abyssal/Reaper/Reaper_Character_BP_Male_Abyssal_Tamed	BPNotifyClaimed	exact	36	36	5	RunBehaviorTree: read of asset BehaviorTree'/Game/PrimalEarth/CoreAI/Dino_BT.Dino_BT'.0x30, which nothing filled, by AAIController::RunBehaviorTree+0x22	
+/Game/Abyss/Dinos/Abyssal/Reaper/Reaper_Character_BP_Male_Abyssal_Tamed	BPNotifyClaimed	exact	36	36	5	RunBehaviorTree: read of asset BlackboardData'/Game/PrimalEarth/CoreAI/Dino_BB.Dino_BB'.0x28, which nothing filled, by UBlackboardData::IsValid+0x18	
 /Game/Abyss/Dinos/Abyssal/Reaper/Reaper_Character_BP_Male_Abyssal_Tamed	BPTimerServer	exact	70	70	13		
 /Game/Abyss/Dinos/Abyssal/Reaper/Reaper_Character_BP_Male_Abyssal_Tamed	BPUnstasis	exact	13	13	1		
 /Game/Abyss/Dinos/Abyssal/Reaper/Reaper_Character_BP_Male_Abyssal_Tamed	DiveEnd	exact	7	7	3		
@@ -3156,7 +3156,7 @@
 /Game/Abyss/Dinos/Malleocephalus/Malleocephalus_Character_BP	GatherPack	exact	167	167	13		
 /Game/Abyss/Dinos/Malleocephalus/Malleocephalus_Character_BP	PackRoar	exact	43	43	6		
 /Game/Abyss/Dinos/MantisShrimp/Anim/MantisShrimp_AnimBlueprint		carries	0			/Game/PrimalEarth/CoreBlueprints/BaseAnimBlueprints/DinoBlueprintBase_RootBoneName_SwimmerWithLandAndSwimCharge	GroundBones
-/Game/Abyss/Dinos/MantisShrimp/MantisShrimp_AIController_BP	BPGetTargetingDesire	partly	53	79	10	ClassIsChildOf: read of class /Game/Abyss/Dinos/Thunnus/Thunnus_Character_BP.SuperStruct, which nothing filled, by UKismetMathLibrary::ClassIsChildOf+0x55	
+/Game/Abyss/Dinos/MantisShrimp/MantisShrimp_AIController_BP	BPGetTargetingDesire	exact	79	79	16		
 /Game/Abyss/Dinos/MantisShrimp/MantisShrimp_Character_BP	BPClientDoMultiUse	exact	24	24	8		
 /Game/Abyss/Dinos/MantisShrimp/MantisShrimp_Character_BP	BPGetMultiUseEntries	exact	271	271	5		
 /Game/Abyss/Dinos/MantisShrimp/MantisShrimp_Character_BP	BPPostLoadedFromSaveGame	exact	11	11	2		
@@ -3289,7 +3289,7 @@
 /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_ProjEnergyBeam	ReceiveTick	exact	56	56	8		
 /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_ProjEnergyBeam	UpdateBeamAim	exact	29	29	5		
 /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_ProjEnergyBeam	UpdateVisuals	exact	3	3	4		
-/Game/Abyss/Dinos/Pygocentrus/Pygocentrus_ProjEnergyBeam_Parent	CheckCanHaveBeams	exact	24	24	6	HasBuff: read of class /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossSpawningMinions.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Abyss/Dinos/Pygocentrus/Pygocentrus_ProjEnergyBeam_Parent	CheckCanHaveBeams	exact	24	24	6	HasBuff: read of /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_PreventDamageAndTargeting_EndBoss.Buff_PreventDamageAndTargeting_EndBoss_C (no file of /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_PreventDamageAndTargeting_EndBoss in 	
 /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_ProjEnergyBeam_Parent	ClearTargets	exact	11	11	1		
 /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_ProjEnergyBeam_Parent	DestroyBeam	exact	34	34	8		
 /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_ProjEnergyBeam_Parent	DisableBeam	exact	13	13	4		
@@ -3923,7 +3923,7 @@
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	UpdateMobility	exact	46	46	7		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	UpdateThrone	exact	22	22	5		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	UserConstructionScript	exact	11	11	3		
-/Game/EndGame/Dinos/Endboss/EndBoss_ProjEnergyBeam	CheckCanHaveBeams	exact	24	24	6	HasBuff: read of class /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossSpawningMinions.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/EndGame/Dinos/Endboss/EndBoss_ProjEnergyBeam	CheckCanHaveBeams	exact	24	24	6	HasBuff: read of /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_PreventDamageAndTargeting_EndBoss.Buff_PreventDamageAndTargeting_EndBoss_C (no file of /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_PreventDamageAndTargeting_EndBoss in 	
 /Game/EndGame/Dinos/Endboss/EndBoss_ProjEnergyBeam	ClearTargets	exact	11	11	1		
 /Game/EndGame/Dinos/Endboss/EndBoss_ProjEnergyBeam	DestroyBeam	exact	34	34	8		
 /Game/EndGame/Dinos/Endboss/EndBoss_ProjEnergyBeam	DisableBeam	exact	13	13	4		
@@ -4514,7 +4514,7 @@
 /Game/Extinction/CoreBlueprints/ItemLootSets/DinoDropInventoryComponent_Corrupted_Huge	BPAllowUseInInventory	exact	5	5	4		
 /Game/Extinction/CoreBlueprints/ItemLootSets/DinoDropInventoryComponent_Corrupted_Huge	BPRemoteInventoryAllowRemoveItems	exact	5	5	4		
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	BPCanUse	exact	102	102	8		
-/Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	BlueprintUsed	exact	72	72	7		
+/Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	BlueprintUsed	partly	58	72	4	BooleanAND: still going when its time was up	
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	CopyDinoStatsFromDino	unasked	0	108	0	IsRunningOnServer: access of 0x0 by UKismetSystemLibrary::execIsRunningOnServer+0x12d	
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	DoesClientHaveStatData	exact	17	17	5		
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	GetDinoColorizationData	exact	36	36	6		
@@ -4558,7 +4558,7 @@
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	KillMinions	exact	50	50	6		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	PlayStartingAscensionMatinee	exact	6	6	1		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	ReceiveBeginPlay	exact	26	26	7		
-/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	ReceiveTick	exact	64	64	9		
+/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	ReceiveTick	exact	64	64	10		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	SFXBack to Home	exact	30	30	3		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	SendAscension	exact	29	29	3		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	SendAscensionPreload	exact	23	23	3		
@@ -4849,7 +4849,7 @@
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	IsTamedAndPassive	exact	17	17	6		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	MaybeSummonFlocks	exact	28	28	8		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveActivation	exact	37	37	6		
-/Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveTick	exact	173	173	20		
+/Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveTick	exact	173	173	21		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	SetFlockTargets	exact	147	147	10		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	SummonLightningGroundTargets	exact	68	68	7		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuFlock_CheckIfTargetStillValid	ReceiveActivation	exact	23	23	5		
@@ -5501,7 +5501,7 @@
 /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	CleanUpEating	exact	15	15	3		
 /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	DigestionTick	exact	49	49	8		
 /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	DistributeFood	exact	59	59	6		
-/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	DropCrystal	exact	170	170	10	GenerateCrateItems: read of class /Game/PrimalEarth/CoreBlueprints/ItemLootSets/LootItemSet_Chibis_Set2.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	DropCrystal	differs	170	170	1	a step without a call	DropCrystal: ARK goes to 2719, ours goes to 352
 /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	EmotionCheck	exact	66	66	10		
 /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	FindWanderTarget	exact	98	98	12		
 /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	FinishDigestion	exact	8	8	1		
@@ -5533,9 +5533,9 @@
 /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	SetCrystalScale	exact	51	51	4		
 /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	StartEating	exact	34	34	5		
 /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	Stop Eating	exact	26	26	5		
-/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	TamedDigestion	exact	93	93	12		
+/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	TamedDigestion	differs	93	93	9	a step without a call	TamedDigestion: ARK goes to 1911, ours goes to 49
 /Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	TamingTick	exact	65	65	10		
-/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	WildDigestion	exact	10	10	1		
+/Game/Extinction/Dinos/Gacha/Gacha_Claus_Character_BP	WildDigestion	differs	10	10	1	a step without a call	DistributeFood: ARK goes to 2047, ours goes to 150
 /Game/Extinction/Dinos/Gacha/PrimalItemConsumable_GachaPod	BPOnItemConsumed	exact	8	8	4		
 /Game/Extinction/Dinos/Gacha/PrimalItemConsumable_GachaPod	BPPostInitializeItem	exact	26	26	6		
 /Game/Extinction/Dinos/Gacha/PrimalItemConsumable_GachaPod	BlueprintUsed	exact	3	3	1		
@@ -5881,7 +5881,7 @@
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	SetVelocity	exact	13	13	4		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	Spawn Ice Breath	exact	9	9	2		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartBoredom	exact	25	25	6		
-/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartForwardDash	exact	197	197	15		
+/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartForwardDash	exact	197	197	14		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartMovementFreeze	exact	20	20	5		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartSideDash	exact	175	175	14		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartThrusterVFX	exact	37	37	8		
@@ -6117,7 +6117,7 @@
 /Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuTurnToFace	TraceForChargeLocation	exact	43	43	5		
 /Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuWipeout	ReceiveAbort	exact	13	13	4		
 /Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuWipeout	ReceiveExecute	exact	58	58	7		
-/Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuWipeout	ReceiveTick	partly	89	115	9	its own PlayedFirstWipeout is never true	
+/Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuWipeout	ReceiveTick	partly	89	115	8	its own PlayedFirstWipeout is never true	
 /Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaiju_ChooseFireballAnim	ReceiveExecute	exact	39	39	5		
 /Game/Extinction/Dinos/KingKaiju/AI/Task_PlayAnim	ReceiveExecute	exact	34	34	6		
 /Game/Extinction/Dinos/KingKaiju/AI/Task_PlayKingKaijuIntro	ReceiveExecute	exact	50	50	8		
@@ -6141,7 +6141,7 @@
 /Game/Extinction/Dinos/KingKaiju/CorruptTumor_Character_BP	ReceiveBeginPlay	exact	51	51	8		
 /Game/Extinction/Dinos/KingKaiju/CorruptTumor_Character_BP	ReceiveDestroyed	exact	13	13	3		
 /Game/Extinction/Dinos/KingKaiju/CorruptTumor_Character_BP	ReceiveTick	partly	96	115	9	K2_DestroyActor: access of 0x758 by APrimalDinoCharacter::ClearCarriedCharacter+0x61a	
-/Game/Extinction/Dinos/KingKaiju/CorruptTumor_Character_BP	SpawnDinosBasedOnAttackerComposition	partly	69	198	6	BPLoadClass: /Game/Extinction/Dinos/Corrupt/Dilo/Dilo_Character_BP_Corrupt.Dilo_Character_BP_Corrupt is loaded by name	
+/Game/Extinction/Dinos/KingKaiju/CorruptTumor_Character_BP	SpawnDinosBasedOnAttackerComposition	partly	97	198	7	BPLoadClass: /Game/Extinction/Dinos/Corrupt/Dilo/Dilo_Character_BP_Corrupt.Dilo_Character_BP_Corrupt is loaded by name	
 /Game/Extinction/Dinos/KingKaiju/DinoAttackState_KingKaiju_BasicMelee	OnBeginEvent	exact	24	24	5		
 /Game/Extinction/Dinos/KingKaiju/DinoAttackState_KingKaiju_BasicMelee	OnEndEvent	exact	57	57	9		
 /Game/Extinction/Dinos/KingKaiju/DinoAttackState_KingKaiju_Charge	BPOnAttackEnd	exact	15	15	5		
@@ -6153,7 +6153,7 @@
 /Game/Extinction/Dinos/KingKaiju/DinoAttackState_KingKaiju_Fireball	BPOnAttackStart	exact	15	15	5		
 /Game/Extinction/Dinos/KingKaiju/DinoAttackState_KingKaiju_Fireball	StartAnimationStateEvent	exact	114	114	10		
 /Game/Extinction/Dinos/KingKaiju/DmgType_KingKaijuFireball	BPAdjustDamage	exact	35	35	6		
-/Game/Extinction/Dinos/KingKaiju/DmgType_KingKaijuFireball	StunKaijus	exact	9	9	5	GetController: read of /Game/Extinction/Dinos/DesertKaiju/DesertKaiju_AIController_BP.DesertKaiju_AIController_BP_C (no file of /Game/Extinction/Dinos/DesertKaiju/DesertKaiju_AIController_BP in the cooked content here).0xa0, which noth	
+/Game/Extinction/Dinos/KingKaiju/DmgType_KingKaijuFireball	StunKaijus	exact	9	9	3		
 /Game/Extinction/Dinos/KingKaiju/EX_Proj_Meteor_KingKaiju	BndEvt__CollisionComp_K2Node_ComponentBoundEvent_228_ComponentHitSignature__DelegateSignature	exact	14	14	4		
 /Game/Extinction/Dinos/KingKaiju/EX_Proj_Meteor_KingKaiju	BndEvt__CollisionComp_K2Node_ComponentBoundEvent_90_ComponentBeginOverlapSignature__DelegateSignature	exact	15	15	4		
 /Game/Extinction/Dinos/KingKaiju/EX_Proj_Meteor_KingKaiju	Client_PlayWarningFX	exact	16	16	4		
@@ -6217,7 +6217,7 @@
 /Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP	SpawnCorruptionWave	differs	50	50	5	ComposeRotators	SpawnCorruptionWave:1054: at Yaw ours is Value.Float { 0: 0.99999994 }; ARK (Rotator Pitch=f00000000,Yaw=f3f7ffffd,Roll=f80000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 0.99999994, roll: -0.0 } }
 /Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP	StartHordeMode	exact	25	25	4		
 /Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP	Stun KaijusFromCharge	exact	31	31	6		
-/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP	SummonCorruptDinos	partly	73	95	5	BPLoadClass: /Game/Extinction/Dinos/Corrupt/Nameless/Xenomorph_Character_BP_Male_Tamed_Corrupt.Xenomorph_Character_BP_Male_Tamed_Corrupt is loaded by name	
+/Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP	SummonCorruptDinos	exact	95	95	6		
 /Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP	TraceLeftHandChargeCapsule	exact	37	37	7		
 /Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP	TraceRightHandChargeCapsule	exact	37	37	7		
 /Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP	TriggerWipeout	exact	44	44	6		
@@ -6246,7 +6246,7 @@
 /Game/Extinction/Dinos/KingKaiju/ProjKingKaijuFireball	ReceiveEndPlay	exact	13	13	4		
 /Game/Extinction/Dinos/KingKaiju/ProjKingKaijuFireball	ReceiveTick	exact	11	11	4		
 /Game/Extinction/Dinos/KingKaiju/ProjKingKaijuFireball	UserConstructionScript	exact	3	3	1		
-/Game/Extinction/Dinos/KingKaiju/Proj_CorruptionWave	BndEvt__Capsule1_K2Node_ComponentBoundEvent_396_ComponentBeginOverlapSignature__DelegateSignature	exact	42	42	6	HasBuff: read of class /Game/Aberration/CoreBlueprints/Buffs/Buff_PostPoisonousTrap.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Extinction/Dinos/KingKaiju/Proj_CorruptionWave	BndEvt__Capsule1_K2Node_ComponentBoundEvent_396_ComponentBeginOverlapSignature__DelegateSignature	exact	42	42	5		
 /Game/Extinction/Dinos/KingKaiju/Proj_CorruptionWave	UserConstructionScript	exact	3	3	1		
 /Game/Extinction/Dinos/Mek/AI/Decorator_Mek_ShouldMove	ReceiveExecutionStart	exact	11	11	3		
 /Game/Extinction/Dinos/Mek/AI/DinoAttackState_MekPistolShoot	BPOnAttackStart	exact	3	3	4		
@@ -7051,7 +7051,7 @@
 /Game/Extinction/Structures/CityTerminal/PrimalItem_Spawner_Enforcer_CityTerminal	GetStatDisplayString	unasked	0	21	0	GetEnumeratorUserFriendlyName: read of enum /Script/ShooterGame.EPrimalCharacterStatusValue.CppForm, which nothing filled, by UEnum::GetEnumName+0x37	
 /Game/Extinction/Structures/CityTerminal/PrimalItem_Spawner_Enforcer_CityTerminal	PreDinoSpawned	exact	47	47	1		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	BPNotifyInventoryItemChange	exact	16	16	6		
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	BPUnstasis	differs	16	16	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	BPUnstasis	exact	16	16	3		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	Charge Variable Event Boolean Interface	exact	14	14	4		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	Charge Variable Event Boolean MulticastInterface	exact	14	14	4		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	Charge Variable Event Double MulticastInterface	exact	14	14	4		
@@ -7071,16 +7071,16 @@
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	ChargeVariableEvent_Int	exact	20	20	5		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	ChargeVariableEvent_Int_Multicast	exact	14	14	4		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	CheckForBatteriesAndUpdate_Multicast	exact	15	15	5		
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	Create Charge Manager	differs	13	13	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	CreateChargeManager_Multicasr	differs	14	14	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	Create Charge Manager	exact	13	13	3		
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	CreateChargeManager_Multicasr	exact	14	14	5		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	DestroyChargeBuff	exact	18	18	6		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	DestroyChargeBuff_Multicast	exact	11	11	1		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	Get Charge Variable Interface	exact	55	55	13		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	Interface Check for Batteries and Update Multicast	exact	11	11	1		
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	ReceiveBeginPlay	differs	34	34	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	ReceiveBeginPlay	exact	34	34	6		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP	Set Charge Variable Interface	exact	131	131	18		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	BPNotifyInventoryItemChange	exact	16	16	6		
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	BPUnstasis	differs	16	16	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	BPUnstasis	exact	16	16	3		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	Charge Variable Event Boolean Interface	exact	14	14	4		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	Charge Variable Event Boolean MulticastInterface	exact	14	14	4		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	Charge Variable Event Double MulticastInterface	exact	14	14	4		
@@ -7100,16 +7100,16 @@
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	ChargeVariableEvent_Int	exact	20	20	5		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	ChargeVariableEvent_Int_Multicast	exact	14	14	4		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	CheckForBatteriesAndUpdate_Multicast	exact	15	15	5		
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	Create Charge Manager	differs	13	13	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	CreateChargeManager_Multicasr	differs	14	14	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	Create Charge Manager	exact	13	13	3		
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	CreateChargeManager_Multicasr	exact	14	14	5		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	DestroyChargeBuff	exact	18	18	6		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	DestroyChargeBuff_Multicast	exact	11	11	1		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	Get Charge Variable Interface	exact	55	55	13		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	Interface Check for Batteries and Update Multicast	exact	11	11	1		
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	ReceiveBeginPlay	differs	34	34	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	ReceiveBeginPlay	exact	34	34	6		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Desert	Set Charge Variable Interface	exact	131	131	18		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	BPNotifyInventoryItemChange	exact	16	16	6		
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	BPUnstasis	differs	16	16	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	BPUnstasis	exact	16	16	3		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	Charge Variable Event Boolean Interface	exact	14	14	4		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	Charge Variable Event Boolean MulticastInterface	exact	14	14	4		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	Charge Variable Event Double MulticastInterface	exact	14	14	4		
@@ -7129,16 +7129,16 @@
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	ChargeVariableEvent_Int	exact	20	20	5		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	ChargeVariableEvent_Int_Multicast	exact	14	14	4		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	CheckForBatteriesAndUpdate_Multicast	exact	15	15	5		
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	Create Charge Manager	differs	13	13	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	CreateChargeManager_Multicasr	differs	14	14	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	Create Charge Manager	exact	13	13	3		
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	CreateChargeManager_Multicasr	exact	14	14	5		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	DestroyChargeBuff	exact	18	18	6		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	DestroyChargeBuff_Multicast	exact	11	11	1		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	Get Charge Variable Interface	exact	55	55	13		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	Interface Check for Batteries and Update Multicast	exact	11	11	1		
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	ReceiveBeginPlay	differs	34	34	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	ReceiveBeginPlay	exact	34	34	6		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Snow	Set Charge Variable Interface	exact	131	131	18		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	BPNotifyInventoryItemChange	exact	16	16	6		
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	BPUnstasis	differs	16	16	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	BPUnstasis	exact	16	16	3		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	Charge Variable Event Boolean Interface	exact	14	14	4		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	Charge Variable Event Boolean MulticastInterface	exact	14	14	4		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	Charge Variable Event Double MulticastInterface	exact	14	14	4		
@@ -7158,13 +7158,13 @@
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	ChargeVariableEvent_Int	exact	20	20	5		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	ChargeVariableEvent_Int_Multicast	exact	14	14	4		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	CheckForBatteriesAndUpdate_Multicast	exact	15	15	5		
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	Create Charge Manager	differs	13	13	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	CreateChargeManager_Multicasr	differs	14	14	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	Create Charge Manager	exact	13	13	3		
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	CreateChargeManager_Multicasr	exact	14	14	5		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	DestroyChargeBuff	exact	18	18	6		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	DestroyChargeBuff_Multicast	exact	11	11	1		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	Get Charge Variable Interface	exact	55	55	13		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	Interface Check for Batteries and Update Multicast	exact	11	11	1		
-/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	ReceiveBeginPlay	differs	34	34	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	ReceiveBeginPlay	exact	34	34	6		
 /Game/Extinction/Structures/CityTerminal/PrimalStructure_CityTerminal_BP_Wasteland	Set Charge Variable Interface	exact	131	131	18		
 /Game/Extinction/Structures/Cryofridge/CryoFridge	UserConstructionScript	exact	3	3	1		
 /Game/Extinction/Structures/DinoLeash/PrimalInventory_DinoLeash	BPPreInitDefaultInventory	exact	5	5	1		
@@ -7228,7 +7228,7 @@
 /Game/Extinction/Structures/ItemBalloon/StorageBox_Balloon	StopDeflation	exact	23	23	6		
 /Game/Extinction/Structures/ItemBalloon/StorageBox_Balloon	UserConstructionScript	exact	5	5	1		
 /Game/Extinction/Structures/Structure_TaxidermyBase	ApplyEquippedSnapshot	exact	13	13	5		
-/Game/Extinction/Structures/Structure_TaxidermyBase	ApplySnapshot	differs	116	116	13	StaticGetSnapshotPose	ApplySnapshot:2606: at Time ours is Value.Float { 0: 0.0 }; ARK (PrimalSnapshotPose Name=s;,Sequence=?,Time=f275f5260,Pedestal=F,PedestalBone=s;,RootOffset=(Vector X=f275ef020,Y=f00000000,Z=ff01effc0)), ours Value.Struct { type_name: PrimalSnapshotPose, fields: [StructFieldEntry { name: Name, val: Value.Str { 0:  } }, StructFieldEntry { name: Sequence, val: Value.Object { 0: Option.None } }, StructFieldEntry { name: Time, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Pedestal, val: Value.Bool { 0: false } }, StructFieldEntry { name: PedestalBone, val: Value.Str { 0:  } }, StructFieldEntry { name: RootOffset, val: Value.Vector { 0: Vec3 { x: 0.0, y: 0.0, z: 0.0 } } }] }
+/Game/Extinction/Structures/Structure_TaxidermyBase	ApplySnapshot	differs	116	116	13	StaticGetSnapshotPose	ApplySnapshot:2606: at Time ours is Value.Float { 0: 0.0 }; ARK (PrimalSnapshotPose Name=s;,Sequence=?,Time=f275eea20,Pedestal=F,PedestalBone=s;,RootOffset=(Vector X=f275e87e0,Y=f00000000,Z=ff01effc0)), ours Value.Struct { type_name: PrimalSnapshotPose, fields: [StructFieldEntry { name: Name, val: Value.Str { 0:  } }, StructFieldEntry { name: Sequence, val: Value.Object { 0: Option.None } }, StructFieldEntry { name: Time, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Pedestal, val: Value.Bool { 0: false } }, StructFieldEntry { name: PedestalBone, val: Value.Str { 0:  } }, StructFieldEntry { name: RootOffset, val: Value.Vector { 0: Vec3 { x: 0.0, y: 0.0, z: 0.0 } } }] }
 /Game/Extinction/Structures/Structure_TaxidermyBase	BPGetMultiUseEntries	exact	252	252	12		
 /Game/Extinction/Structures/Structure_TaxidermyBase	BPNotifyInventoryItemChange	differs	122	122	8	a step without a call	BPNotifyInventoryItemChange:992: ARK [11], ours Value.None
 /Game/Extinction/Structures/Structure_TaxidermyBase	BPPlacedStructure	exact	5	5	3		
@@ -7634,7 +7634,7 @@
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	MC_PreventMovement	exact	13	13	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	MC_RefreshMovementVars	differs	23	23	1	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	MC_StartSlideAnim	exact	20	20	6		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Multi_SpawnFireVFX	partly	128	141	18	StaticSpawnImpactEffects: read of class /Game/PrimalEarth/CoreBlueprints/Weapons/WeapGun_Impacts.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Multi_SpawnFireVFX	exact	141	141	21		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	OnRep_bIsSliding	differs	5	5	1	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	OnRep_bMinigunActive	exact	26	26	6		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	OnRep_bShouldUnderwaterSink	exact	13	13	4		
@@ -7652,7 +7652,7 @@
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_ScaledJump	exact	16	16	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetDesiredTurnIndex	exact	16	16	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetRepAimRot	exact	15	15	4		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetShouldUnderwaterSink	exact	33	33	6		
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetShouldUnderwaterSink	exact	33	33	5		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_ToggleTurret	exact	64	64	11		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_UpdateSliding	differs	43	43	5	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	SetCameraTurretVisibility	exact	6	6	3		
@@ -8199,7 +8199,7 @@
 /Game/Fjordur/Items/Mjolnir/PrimalItem_WeaponTekSword_Mjolnir	BPPreventWeaponEquip	exact	28	28	1		
 /Game/Genesis/CoreAI/DK_BogSpider_IsStuckToWall	ReceiveConditionCheck	exact	17	17	5		
 /Game/Genesis/CoreAI/Decorator_IsAtMissionPathDestination	ReceiveConditionCheck	exact	24	24	6		
-/Game/Genesis/CoreAI/Decorator_IsValidObjectKey	ReceiveConditionCheck	exact	30	30	6		
+/Game/Genesis/CoreAI/Decorator_IsValidObjectKey	ReceiveConditionCheck	exact	30	30	5		
 /Game/Genesis/CoreAI/Service_MissionFollowPath	ReceiveTick	exact	56	56	10		
 /Game/Genesis/CoreAI/Service_MissionFollowPath_EelBoss	ReceiveTick	exact	71	71	11		
 /Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Arctic	BPOverrideCharacterNewFallVelocity	exact	9	9	4		
@@ -8387,7 +8387,7 @@
 /Game/Genesis/CoreBlueprints/Buffs/Buff_ThrownAwayFromCyclone	BuffTickServer	exact	23	23	7		
 /Game/Genesis/CoreBlueprints/Buffs/Buff_ThrownAwayFromCyclone	StopBySomething	exact	5	5	1		
 /Game/Genesis/CoreBlueprints/Buffs/Buff_UnderseaBubble	BuffTickServer	exact	9	9	4		
-/Game/Genesis/CoreBlueprints/Buffs/Buff_UnderseaBubble	ReceiveActorBeginOverlap	exact	31	31	7	StaticAddBuff: read of class /Game/Genesis/Dinos/GiantTurtle/GiantTurtle_Character_BP.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Genesis/CoreBlueprints/Buffs/Buff_UnderseaBubble	ReceiveActorBeginOverlap	exact	31	31	5		
 /Game/Genesis/CoreBlueprints/Buffs/Buff_UnderseaBubble	ReceiveBeginPlay	exact	22	22	5		
 /Game/Genesis/CoreBlueprints/Buffs/Buff_UnderwaterCyclone	BPDeactivated	exact	6	6	4		
 /Game/Genesis/CoreBlueprints/Buffs/Buff_UnderwaterCyclone	BuffTickServer	exact	124	124	10		
@@ -8510,7 +8510,7 @@
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	Kill All Occupants	exact	63	63	6		
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	ReceiveBeginPlay	exact	9	9	1		
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	Teleport Back to Home	exact	65	65	5		
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	AsyncAssetLoadedDelegate__ExplorerNoteAudio	partly	70	123	7	Array_Get: still going when its time was up	
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	AsyncAssetLoadedDelegate__ExplorerNoteAudio	partly	53	123	6	Array_Get: still going when its time was up	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPAnimNotifyCustomEvent	partly	14	18	4	AsyncLoadAssetFromPath: read of global LastLoadRequest, which nothing set, by TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation+0x14	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPClientDoMultiUse	partly	137	260	23	SaveSettings: read of an address, which nothing filled, by FConfigCacheIni::Flush+0x99	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPDeactivated	exact	20	20	7		
@@ -9643,7 +9643,7 @@
 /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternGoat_Character_BP_Escort	K2_OnMovementModeChanged	exact	6	6	4		
 /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternGoat_Character_BP_Escort	OnRep_PreventDinoShoulderMount	exact	20	20	5		
 /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternGoat_Character_BP_Escort	PlayPetAnimAfterDelay	exact	18	18	5		
-/Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternGoat_Character_BP_Escort	ReceiveBeginPlay	differs	14	14	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternGoat_Character_BP_Escort	ReceiveBeginPlay	exact	14	14	4		
 /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternPug_Character_BP_Escort	AllowGrappling	exact	5	5	1		
 /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternPug_Character_BP_Escort	BPAdjustImpulseFromDamage	exact	6	6	4		
 /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternPug_Character_BP_Escort	BPDisplayTamedMessage	exact	5	5	1		
@@ -9658,7 +9658,7 @@
 /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternPug_Character_BP_Escort	K2_OnMovementModeChanged	exact	6	6	4		
 /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternPug_Character_BP_Escort	OnRep_PreventDinoShoulderMount	exact	20	20	5		
 /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternPug_Character_BP_Escort	PlayPetAnimAfterDelay	exact	18	18	5		
-/Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternPug_Character_BP_Escort	ReceiveBeginPlay	differs	14	14	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Genesis/Dinos/MissionVariants/Escort/Lunar/LanternPug_Character_BP_Escort	ReceiveBeginPlay	exact	14	14	4		
 /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/Pteroteuthis_AIController_BP_Escort	BPGetTargetingDesire	exact	7	7	4		
 /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/Pteroteuthis_Char_BP_Escort	BPAdjustDamage	exact	20	20	6		
 /Game/Genesis/Dinos/MissionVariants/Escort/Lunar/Pteroteuthis_Char_BP_Escort	BPAllowCarryCharacter	exact	16	16	5		
@@ -10578,8 +10578,8 @@
 /Game/Genesis/Dinos/VRMainBoss/AI/Task_VRMainBossFireTargetedBeam	ReceiveExecute	exact	13	13	5		
 /Game/Genesis/Dinos/VRMainBoss/AI/Task_VRMainBossFireTargetedBeam	ReceiveTick	exact	16	16	5		
 /Game/Genesis/Dinos/VRMainBoss/AI/Task_VRMainBossVulnerableState	ReceiveTick	exact	8	8	5		
-/Game/Genesis/Dinos/VRMainBoss/AI/VRMainBoss_AIController_BP	Fire Beam at a Target	exact	10	10	5	GetBeamWeaponComponents: read of AVRMainBoss_Character.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue	
-/Game/Genesis/Dinos/VRMainBoss/AI/VRMainBoss_AIController_BP	Fire Eye Beams	exact	10	10	5	StartChargingBeams: read of AVRMainBoss_Character.?, which nothing filled, by UObjectProperty::GetObjectPropertyValue	
+/Game/Genesis/Dinos/VRMainBoss/AI/VRMainBoss_AIController_BP	Fire Beam at a Target	exact	10	10	5		
+/Game/Genesis/Dinos/VRMainBoss/AI/VRMainBoss_AIController_BP	Fire Eye Beams	exact	10	10	5		
 /Game/Genesis/Dinos/VRMainBoss/AI/VRMainBoss_AIController_BP	Fire Rotating Beams	exact	10	10	5		
 /Game/Genesis/Dinos/VRMainBoss/AI/VRMainBoss_AIController_BP	Get Current Attack Cooldown	exact	9	9	5		
 /Game/Genesis/Dinos/VRMainBoss/AI/VRMainBoss_AIController_BP	GetEyebeamTarget	exact	48	48	7		
@@ -11270,7 +11270,7 @@
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	IsMissionComplete	exact	44	44	10		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	OnMissionPhaseEnded	exact	99	99	10		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	OnMissionPhaseStarted	exact	86	86	13		
-/Game/Genesis/Missions/Hunt/MissionType_Hunt	OnThrottledServerTick	exact	223	223	22		
+/Game/Genesis/Missions/Hunt/MissionType_Hunt	OnThrottledServerTick	exact	223	223	23		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	ReceiveBeginPlay	exact	18	18	1		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	ReceiveDestroyed	exact	5	5	1		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	RestartUsingFallbackSeed	exact	39	39	7		
@@ -11395,7 +11395,7 @@
 /Game/Genesis/Missions/Race/MissionType_Race	BPOnMissionComplete	exact	64	64	8		
 /Game/Genesis/Missions/Race/MissionType_Race	BPOnMissionDinoDied	exact	74	74	8		
 /Game/Genesis/Missions/Race/MissionType_Race	BPOnMissionPlayerDied	exact	28	28	6		
-/Game/Genesis/Missions/Race/MissionType_Race	BPOnMissionPlayerRespawned	exact	40	40	7	Less_IntInt: read of /Game/Genesis/Missions/MissionSpline_Base.MissionSpline_Base_C (no file of /Game/Genesis/Missions/MissionSpline_Base in the cooked content here).0xa0, which nothing filled, by UObject::execDynamicCast+0x50	
+/Game/Genesis/Missions/Race/MissionType_Race	BPOnMissionPlayerRespawned	exact	40	40	7		
 /Game/Genesis/Missions/Race/MissionType_Race	BPOnMissionServerSetup	exact	149	149	17		
 /Game/Genesis/Missions/Race/MissionType_Race	BPOnMissionTriggerBeginOverlap	exact	130	130	17		
 /Game/Genesis/Missions/Race/MissionType_Race	BPOnPlayerRemovedFromMission	exact	26	26	6		
@@ -11513,7 +11513,7 @@
 /Game/Genesis/Missions/Retrieve/PrimalStructure_GiveRetrieveItem	BPOverrideUILocation	exact	7	7	3		
 /Game/Genesis/Missions/Retrieve/PrimalStructure_GiveRetrieveItem	BPTryMultiUse	exact	26	26	6		
 /Game/Genesis/Missions/Retrieve/PrimalStructure_GiveRetrieveItem	ReceiveDestroyed	exact	17	17	3		
-/Game/Genesis/Missions/Retrieve/PrimalStructure_GiveRetrieveItem	SpawnItemOrDino	partly	12	20	5	SpawnMissionItem: read of class /Game/Genesis/CoreBlueprints/Items/DroppedItemMission_RetrieveEgg.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Genesis/Missions/Retrieve/PrimalStructure_GiveRetrieveItem	SpawnItemOrDino	partly	15	20	6	SpawnMissionItem: read of class /Game/Genesis/CoreBlueprints/Items/DroppedItemMission_RetrieveEgg.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
 /Game/Genesis/Missions/Retrieve/PrimalStructure_GiveRetrieveItem	UserConstructionScript	exact	3	3	1		
 /Game/Genesis/Missions/Retrieve/PrimalStructure_GiveRetrieveItem_OnDestruction	BPAdjustDamage	exact	21	21	6		
 /Game/Genesis/Missions/Retrieve/PrimalStructure_GiveRetrieveItem_OnDestruction	BPPlayDying	exact	6	6	4		
@@ -11711,7 +11711,7 @@
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	GetSingleServerSidePoint	exact	13	13	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	GetTeleporter	exact	17	17	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Init AIAttack Coordinator	exact	28	28	3		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Init Main Boss	partly	50	54	6	SpawnNewAIController: read of class /Game/Genesis/Dinos/VRMainBoss/AI/VRMainBoss_AIController_BP.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Init Main Boss	exact	54	54	7		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	KillLeftoverCharacters	exact	89	89	7		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	MissionCompleted	partly	117	118	8	its own bIsDead is never true	
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Num Code Keys Required to Activate Kiosk	exact	12	12	4		
@@ -11727,7 +11727,7 @@
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnReadyToSpawn_Event	exact	16	16	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnRep_MainBossCharacter	exact	8	8	1		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnTeleportAndLevelDestroyPhaseEnded	exact	32	32	7		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnTeleportAndLevelDestroyPhaseStarted	exact	33	33	6	GetAnimInstance: read of /Game/Genesis/Dinos/VRMainBoss/VRMainBoss_AnimBlueprint.VRMainBoss_AnimBlueprint_C (no file of /Game/Genesis/Dinos/VRMainBoss/VRMainBoss_AnimBlueprint in the cooked content here).0xa0, which nothing filled, by UO	
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnTeleportAndLevelDestroyPhaseStarted	exact	33	33	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnThrottledServerTick	exact	91	91	16		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	PlayCompanionReactionForAllPlayers	exact	8	8	3		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	PlayerFinishedTeleporting	exact	18	18	5		
@@ -11740,7 +11740,7 @@
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	ServerTick_TeleportingPhase	exact	20	20	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Set Current Wave Data	exact	27	27	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	SetupPhaseCallbacks	exact	32	32	1		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Spawn Boss Character	unasked	0	44	0	SpawnNewAIController: read of class /Game/Genesis/Dinos/VRMainBoss/AI/VRMainBoss_AIController_BP.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Spawn Boss Character	exact	44	44	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Spawn Burst At Portal	partly	77	235	9	Array_Length: read of asset VRBattleGroupDataAsset'/Game/Genesis/Missions/VRBattle/Groups/Single_Spear.Single_Spear'.0x30, which nothing filled, by UKismetArrayLibrary::execArray_Length+0x129	
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Start Companion Hacking	exact	31	31	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	StartTeleporting Everybody	exact	91	91	12		
@@ -11751,25 +11751,25 @@
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	VRBattleCosmeticsManager	exact	11	11	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	Validate Characters Are Within Bounds	exact	45	45	8		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	AscendPlayer	exact	26	26	5		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	BPOnMissionActivated	exact	10	10	5	GetAnimInstance: read of /Game/Genesis/Dinos/VRMainBoss/VRMainBoss_AnimBlueprint.VRMainBoss_AnimBlueprint_C (no file of /Game/Genesis/Dinos/VRMainBoss/VRMainBoss_AnimBlueprint in the cooked content here).0xa0, which nothing filled, by UO	
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	BPOnMissionActivated	exact	10	10	3		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	BPOnMissionComplete	exact	4	4	4		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	BPOnMissionDeactivated	exact	93	93	13		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	BPOnMissionServerSetup	exact	13	13	1		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	BPOnPlayerRemovedFromMission	exact	13	13	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	FireBeamAtBoss	exact	35	35	8		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	ForceSucceedMission	partly	13	15	4	SpawnNewAIController: read of class /Game/Genesis/Dinos/VRMainBoss/AI/VRMainBoss_AIController_BP.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	ForceSucceedMission	exact	15	15	3		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	GeneratePhaseRequirements	exact	53	53	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	Get Difficulty Index As Int	exact	38	38	7		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	GetCurrentWorldIndicators	exact	41	41	1		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	HaveAllPlayersAscended?	exact	41	41	6		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	Init Main Boss	partly	44	58	5	SpawnNewAIController: read of class /Game/Genesis/Dinos/VRMainBoss/AI/VRMainBoss_AIController_BP.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	Init Main Boss	exact	58	58	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	IsMissionComplete	exact	5	5	4		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	Num Code Keys Required to Activate Kiosk	exact	10	10	4		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	On Player Begin Overlap Code Key Kiosk	exact	94	94	11		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	OnCollectCodeKeysPhaseStarted	exact	22	22	5	GetAnimInstance: read of /Game/Genesis/Dinos/VRMainBoss/VRMainBoss_AnimBlueprint.VRMainBoss_AnimBlueprint_C (no file of /Game/Genesis/Dinos/VRMainBoss/VRMainBoss_AnimBlueprint in the cooked content here).0xa0, which nothing filled, by UO	
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	OnCollectCodeKeysPhaseStarted	exact	22	22	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	OnMainBossDamaged	exact	38	38	11		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	OnMainBossDied	exact	123	123	9		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	OnPrepPhaseStarted	exact	49	49	8	GetAnimInstance: read of /Game/Genesis/Dinos/VRMainBoss/VRMainBoss_AnimBlueprint.VRMainBoss_AnimBlueprint_C (no file of /Game/Genesis/Dinos/VRMainBoss/VRMainBoss_AnimBlueprint in the cooked content here).0xa0, which nothing filled, by UO	
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	OnPrepPhaseStarted	exact	49	49	7		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	OnThrottledServerTick	exact	24	24	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_FinalStage	Play Shield Up Reaction	exact	8	8	1		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Stage1	OnCollectCodeKeysPhaseStarted	exact	21	21	5		
@@ -12164,7 +12164,7 @@
 /Game/Genesis/Weapons/FishingNet/FishingNetHelperFunction	Update Rope	exact	17	17	6		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	BPProjectileBounced	exact	25	25	8		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	BndEvt__StaticMesh2_K2Node_ComponentBoundEvent_313_ComponentBeginOverlapSignature__DelegateSignature	exact	22	22	5		
-/Game/Genesis/Weapons/FishingNet/ProjFishingNet	BndEvt__StaticMesh3_K2Node_ComponentBoundEvent_458_ComponentBeginOverlapSignature__DelegateSignature	exact	34	34	7		
+/Game/Genesis/Weapons/FishingNet/ProjFishingNet	BndEvt__StaticMesh3_K2Node_ComponentBoundEvent_458_ComponentBeginOverlapSignature__DelegateSignature	exact	34	34	8		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	Check For Fish Incrementally	exact	19	19	7		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	Launch a little faster initially	exact	11	11	2		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	ReceiveActorBeginOverlap	exact	57	57	7		
@@ -12670,7 +12670,7 @@
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_RiderFlyingWindWoosh_LionfishLion	AllowPostProcessEffect	exact	11	11	1		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_RiderFlyingWindWoosh_LionfishLion	GetBuffPostprocessIntensity	exact	7	7	1		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_RiderFlyingWindWoosh_LionfishLion	UserConstructionScript	exact	3	3	1		
-/Game/Genesis2/CoreBlueprints/Buffs/Buff_RiderFlyingWindWoosh_MilkGlider	AllowPostProcessEffect	partly	27	31	5	HasBuff: read of class /Game/Extinction/CoreBlueprints/Buffs/Buff_GeyserLaunch.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Genesis2/CoreBlueprints/Buffs/Buff_RiderFlyingWindWoosh_MilkGlider	AllowPostProcessEffect	exact	31	31	6		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_RiderFlyingWindWoosh_MilkGlider	BPCustomAllowAddBuff	exact	9	9	4		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_RiderFlyingWindWoosh_MilkGlider	GetBuffPostprocessIntensity	exact	31	31	6		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_RiderFlyingWindWoosh_MilkGlider	UserConstructionScript	exact	3	3	1		
@@ -13332,7 +13332,7 @@
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	OnLanded	exact	63	63	9	GetDinoVelocity: access of 0xe4 by APrimalDinoCharacter::GetDinoVelocity+0x6e	
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	OnRep_AttachedStructureID	exact	13	13	2		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	OnRep_ChestBeamState	exact	6	6	1		
-/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	OnRep_OfflineRider	partly	18	33	5	GetInternalMapRestrictedTekArmorBuff: read of /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek.PrimalItemArmor_Base_Tek_C.GetInternalMapRestrictedTekArmorBuff (variable /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArm	
+/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	OnRep_OfflineRider	exact	33	33	5		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	ReceiveBeginPlay	exact	78	78	11		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	ReceiveDestroyed	exact	18	18	3		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	RemovedAttachedStructure	exact	24	24	4		
@@ -15345,9 +15345,9 @@
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	ClearLinkedDediStorage	exact	12	12	2		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	ClientDoDediStorageHarvestTransferMultiUse	exact	80	80	10		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	ConstructLinkedDediStorageTitle	exact	37	37	9		
-/Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Create Charge Buff	differs	16	16	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
-/Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Create Charge Manager	differs	13	13	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
-/Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	CreateChargeBuff_Multicast	differs	11	11	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Create Charge Buff	exact	16	16	3		
+/Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Create Charge Manager	exact	13	13	3		
+/Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	CreateChargeBuff_Multicast	exact	11	11	1		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Deactivate Transmitter Vfx on Timer	exact	5	5	2		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Destroy Charge Buff	exact	11	11	3		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	DestroyChargeBuff_Multicast	exact	11	11	1		
@@ -15411,7 +15411,7 @@
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	SetLinkedDediStorage	exact	73	73	10		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	SetupEventBindingsForDediStorage	exact	23	23	5		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Spawn Attachments	exact	195	195	22		
-/Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Spawn Bed	differs	118	118	5	SetVisibility	ReceiveBeginPlay:25: ours does not call it on @new USkeletalMeshComponent;
+/Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Spawn Bed	exact	118	118	12		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Spawn Tek Transmitter	exact	52	52	9		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Throttled Request Mission Count	exact	15	15	5		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	Timeout Check for Still Holding Right Click	exact	16	16	3		
@@ -15914,7 +15914,7 @@
 /Game/Genesis2/Missions/ModularMission/ColorTowers/MissionModule_ColorTowers_Base	ResetSequenceLights	exact	28	28	4		
 /Game/Genesis2/Missions/ModularMission/ColorTowers/MissionModule_ColorTowers_Base	SequenceComplete	exact	35	35	5		
 /Game/Genesis2/Missions/ModularMission/ColorTowers/MissionModule_ColorTowers_Base	SpawnDinoBunch	exact	11	11	5	RunMissionModule: access of 0x38 by UObject::CallFunction+0x1e4	
-/Game/Genesis2/Missions/ModularMission/ColorTowers/MissionModule_ColorTowers_Base	SpawnMissionStructures	differs	165	165	10	SetVisibility	ExecuteUbergraph_PrimalStructure_MissionTowerGenerator:49: ours does not call it on @new UParticleSystemComponent;
+/Game/Genesis2/Missions/ModularMission/ColorTowers/MissionModule_ColorTowers_Base	SpawnMissionStructures	exact	165	165	11	RunMissionModule: access of 0x38 by UObject::CallFunction+0x1e4	
 /Game/Genesis2/Missions/ModularMission/ColorTowers/MissionModule_ColorTowers_Base	StartTowerPhase	exact	13	13	5	RunMissionModule: access of 0x38 by UObject::CallFunction+0x1e4	
 /Game/Genesis2/Missions/ModularMission/ColorTowers/MissionModule_ColorTowers_Base	TowerActivated	exact	108	108	15	Delay: access of 0x0 by UKismetSystemLibrary::execDelay+0x1e8	
 /Game/Genesis2/Missions/ModularMission/ColorTowers/PrimalStructure_MissionTower	BPGetMultiUseEntries	exact	51	51	5		
@@ -16055,7 +16055,7 @@
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionMetaType_FinalBattle	BPClientHandleNetExecCommand	exact	28	28	6		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionMetaType_FinalBattle	BPServerHandleNetExecCommand	exact	46	46	8		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionMetaType_FinalBattle	Get Has Char Completed All Missions Of Difficulty	exact	155	155	14		
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionMetaType_FinalBattle	Get Has Required Items	partly	9	22	4	StringReferenceToClass: /Game/Genesis2/CoreBlueprints/Environment/Mutagen/PrimalItemConsumable_Mutagen.PrimalItemConsumable_Mutagen is loaded by name	
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionMetaType_FinalBattle	Get Has Required Items	exact	22	22	5		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionMetaType_FinalBattle	GetDifficultyIndexAsInt	exact	59	59	9		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionMetaType_FinalBattle	UserConstructionScript	exact	3	3	1		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_AddPlayersInRadiusToMission_FinalBattleAlt	AddPlayers	exact	115	115	10	HandleMissionModuleEnd: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	
@@ -16083,9 +16083,9 @@
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	HandleMissionGetPerPlayerIndicators	exact	306	306	20		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	HandleMissionModuleBegin	unasked	0	64	0	HandleMissionModuleBegin: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	HandleMissionTriggerOverlapBegin	exact	95	95	12		
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	InitCurrentPhase	differs	78	78	5	SetRelativeScale3D	ResizeTentacle:686: ours does not call it on @new USkeletalMeshComponent;
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	InitCurrentPhase	differs	78	78	5	RandomFloatInRange	SpawnSuperTentacles:767: ARK f42ab4b08, ours Value.Float { 0: -151.7533 }
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	KillMinions	exact	31	31	5		
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	KillTentacles	exact	78	78	10	ClassIsChildOf: read of class /Game/Genesis2/Missions/ModularMission/ShootingGallery/Comets/DmgType_Exosuit_Beam.SuperStruct, which nothing filled, by UKismetMathLibrary::ClassIsChildOf+0x55	
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	KillTentacles	exact	78	78	10		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	ManualCheckExosuitActivation	exact	22	22	5	ComponentOverlapActors_NEW: access of 0x0 by UKismetSystemLibrary::ComponentOverlapComponents_NEW+0x2ec	
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	ManualCheckRWPrimeActivation	exact	40	40	6		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	NagPlayersAboutExosuit	exact	49	49	7		
@@ -16097,19 +16097,19 @@
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	OnExosuitSetRider	exact	3	3	4		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	OnNodeTakeDamage	exact	50	50	12		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	OnOuterDestroyed	exact	7	7	1		
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	OnSuperTentacleDied	partly	45	48	6	ClassIsChildOf: read of class /Game/Genesis2/Missions/ModularMission/ShootingGallery/Comets/DmgType_Exosuit_Beam.SuperStruct, which nothing filled, by UKismetMathLibrary::ClassIsChildOf+0x55	
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	OnSuperTentacleDied	exact	48	48	7		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	PlayCompanionReaction	exact	9	9	5		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	PlayNodeMatinee	exact	25	25	5		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	RefreshValidExosuits	exact	72	72	9		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	ReviveTentacles	exact	22	22	4		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SetupExosuitActivation	exact	13	13	5		
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SpawnBoss	partly	9	74	4	SpawnMissionDino: read of class /Game/Genesis2/Dinos/RockwellNode/RockwellNode_AIController_BP.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SpawnBossTentacles	differs	45	45	6	SetSphereRadius	ExecuteUbergraph_Tentacle_HazardBP:5038: ours does not call it on @new USphereComponent;
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SpawnBoss	partly	9	74	4	SpawnMissionDino: read of asset BehaviorTree'/Game/Genesis2/Dinos/RockwellNode/AI/RockwellNode_BT.RockwellNode_BT'.0x30, which nothing filled, by AAIController::RunBehaviorTree+0x22	
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SpawnBossTentacles	differs	45	45	6	K2_GetComponentToWorld	ManualOverlapCheck:620: Translation.at Z ours is Value.Float { 0: 180.0 }; ARK (Transform Rotation=(Quat X=f00000000,Y=f00000000,Z=f00000000,W=f3f800000),Translation=(Vector X=f00000000,Y=f00000000,Z=f00000000),Scale3D=(Vector X=f3f800000,Y=f3f800000,Z=f3f800000)), ours Value.Transform { 0: Transform { rotation: Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }, translation: Vec3 { x: 0.0, y: 0.0, z: 180.0 }, scale3d: Vec3 { x: 1.0, y: 1.0, z: 1.0 } } }
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SpawnExosuit	partly	51	88	7	SpawnMissionDino: access of 0x0 by UVictoryCore::SpawnCustomDino+0xcc5	
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SpawnNodes	partly	19	96	5	SpawnMissionDino: read of class /Game/Genesis2/Dinos/RockwellNode/RockwellNode_AIController_BP.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SpawnNodes	partly	19	96	5	SpawnMissionDino: read of asset BehaviorTree'/Game/Genesis2/Dinos/RockwellNode/AI/RockwellNode_BT.RockwellNode_BT'.0x30, which nothing filled, by AAIController::RunBehaviorTree+0x22	
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SpawnSummoners	exact	19	19	6	RunMissionModule: access of 0x38 by UObject::CallFunction+0x1e4	
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SpawnSuperTentacles	differs	77	77	1	SetRelativeScale3D	ResizeTentacle:686: ours does not call it on @new USkeletalMeshComponent;
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SpawnTentacles	differs	74	74	5	SetRelativeScale3D	ResizeTentacle:686: ours does not call it on @new USkeletalMeshComponent;
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SpawnSuperTentacles	differs	77	77	1	RandomFloatInRange	SpawnSuperTentacles:767: ARK fc1f8b1b0, ours Value.Float { 0: 5.5757294 }
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	SpawnTentacles	exact	74	74	7		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	StopCompanionReaction	exact	34	34	5		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	TeleportTrailingCharsToArena	exact	99	99	10		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	Timed Fire Beams 1	exact	5	5	2		
@@ -16120,7 +16120,7 @@
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	TimedFireBeams0	exact	5	5	2		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	TimedFireBeams4	exact	5	5	2		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	TimedRWPrimeActivation	exact	9	9	2		
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	TimedReactivateShield	differs	13	13	1	SetRelativeScale3D	ResizeTentacle:686: ours does not call it on @new USkeletalMeshComponent;
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	TimedReactivateShield	differs	13	13	1	RandomFloatInRange	SpawnSuperTentacles:767: ARK fc1f8b1b0, ours Value.Float { 0: 5.5757294 }
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	TimedSetExosuitCalledCanbeTriggered	unasked	0	7	0	ComponentOverlapActors_NEW: access of 0x0 by UKismetSystemLibrary::ComponentOverlapComponents_NEW+0x2ec	
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	ToggleEnemyAI	exact	97	97	9		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt	ToggleSummonerSpawns	exact	12	12	6		
@@ -16142,7 +16142,7 @@
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_zSubmodule_TeleportPlayers_FinalBattleAlt	HandleMissionModuleEnd	exact	15	15	2	HandleMissionModuleEnd: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	AscendPlayers	exact	29	29	3		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	BPClientHandleNetExecCommand	exact	44	44	6		
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	BPOnMissionActivated	partly	37	49	6	StringReferenceToClass: /Game/Genesis2/CoreBlueprints/Environment/Mutagen/PrimalItemConsumable_Mutagen.PrimalItemConsumable_Mutagen is loaded by name	
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	BPOnMissionActivated	exact	49	49	7		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	BPOnMissionComplete	exact	22	22	6		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	BPOnMissionDeactivated	exact	39	39	7		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	BPOnPlayerRemovedFromMission	exact	41	41	9		
@@ -16449,7 +16449,7 @@
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_ColorTowers_LifeSupport	HandleMissionModuleEnd	exact	15	15	2	HandleMissionModuleEnd: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_ColorTowers_LifeSupport	StartTowerPhase	exact	18	18	5	RunMissionModule: access of 0x38 by UObject::CallFunction+0x1e4	
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_ColorTowers_LifeSupport_Room1	HandleMissionModuleBegin	exact	17	17	2	HandleMissionModuleBegin: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	
-/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_ColorTowers_LifeSupport_Room1	StartTowerPhase	exact	11	11	5	Broadcast Numbered Mission Hint: read of /Game/Genesis2/Missions/ModularMission/MissionType_ModularMission_Base.MissionType_ModularMission_Base_C.Broadcast Numbered Mission Hint (variable /Game/Genesis2/Missions/ModularMission/MissionType_ModularMission	
+/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_ColorTowers_LifeSupport_Room1	StartTowerPhase	exact	11	11	5	RunMissionModule: access of 0x38 by UObject::CallFunction+0x1e4	
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_EscapeRoom_LifeSupport_Room3	GetModuleRequirementsMessage	exact	27	27	1		
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_EscapeRoom_LifeSupport_Room3	HandleMissionDinoDied	partly	39	39	8	8 values ARK's side could not show	HandleMissionDinoDied:1930 Array_Get: (EscapeRoom_RoomSetup RoomUnlockRequirements=[T,F,F,F],UnlockHintTypes=[F,F,F,F],CorrectHintWeight=f00000000,MultiplierPerReset=[f3f800000],NumDinosToKill=-1,RoomGroupDinoSetups=[(DinoSetupGroup GroupName=nVR;,RandomWeight=f3f800000,Entries=[(DinoSetup DinoType=@class /Game/Genesis2/Missions/ModularMission/LifeSupport/Dinos/Ptero_Character_BP_LifeSupport;,DinoSoftReference=?,DinoBlueprintPath=s;,DinoName=s;,DinoLevel=1,BasePointsPerStat={0,0,0,0,0,0,0,0,0,0,0,0},PlayerAddedPointsPerStat={0,0,0,0,0,0,0,0,0,0,0,0},SpawnOffset=(Vector X=f00000000,Y=f00000000,Z=f00000000),DinoState=1,PrioritizeStats=[],TamedDinoInventory=[],SaddleType=@;,SaddleSoftReference=?,SaddleBlueprintPath=s;,SaddleQuality=f00000000,SaddleMinRandomQuality=f00000000,RandomWeight=f3f800000,bIsTamed=F,bIgnoreMaxTameLimit=T,bPreventSpawningAtTameLimit=F,bBlockTamedDialog=T,bAutoEquipSaddle=T,bUseFixedSpawnLevel=F,WildRandomScaleOverride=f00000000,DinoImprintingQuality=fbf800000,bNetInfoFromClient=F)],EntriesSpawnNumberLimits=[])],ItemSetup=(EscapeRoom_RoomItemSetup ItemClass=@;,NumItems=1,MeshOverride=@;,ScaleOverride=(Vector X=f40000000,Y=f40000000,Z=f40000000),MaterialOverride=@asset /Game/Genesis2/Missions/ModularMission/Maze/Materials/MI_GenArtifact3_EscapeRoom.MI_GenArtifact3_EscapeRoom;),NumHintFloors=10,NumHintRoomPulses=10,TimeToComplete=f44160000,TeleportToNextRoomOnUnlock=F,TeleportToNextRoomOnCorrectOverlap=F,SpawnEnemiesWithoutUnlockReq=F,NumDinosPerWave=6,WaveInterval=f41200000,ShowIndicatorsForUnlockReqs=[F,F,F,F],MaxActiveDinos=35,UseClosestDinosSpawnToPlayers=F,UseForcedTargeting=T,MaxAggroDistance=f47435000,ChooseSingleUniqueUnlockReqForRoom=F)
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_EscapeRoom_LifeSupport_Room3	HandleMissionModuleBegin	partly	51	51	5	HandleMissionModuleBegin: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	GetChosenDinoSetupsForRooms:824 Array_Get: (EscapeRoom_RoomSetup RoomUnlockRequirements=[T,F,F,F],UnlockHintTypes=[F,F,F,F],CorrectHintWeight=f00000000,MultiplierPerReset=[f3f800000],NumDinosToKill=-1,RoomGroupDinoSetups=[(DinoSetupGroup GroupName=nVR;,RandomWeight=f3f800000,Entries=[(DinoSetup DinoType=@class /Game/Genesis2/Missions/ModularMission/LifeSupport/Dinos/Ptero_Character_BP_LifeSupport;,DinoSoftReference=?,DinoBlueprintPath=s;,DinoName=s;,DinoLevel=1,BasePointsPerStat={0,0,0,0,0,0,0,0,0,0,0,0},PlayerAddedPointsPerStat={0,0,0,0,0,0,0,0,0,0,0,0},SpawnOffset=(Vector X=f00000000,Y=f00000000,Z=f00000000),DinoState=1,PrioritizeStats=[],TamedDinoInventory=[],SaddleType=@;,SaddleSoftReference=?,SaddleBlueprintPath=s;,SaddleQuality=f00000000,SaddleMinRandomQuality=f00000000,RandomWeight=f3f800000,bIsTamed=F,bIgnoreMaxTameLimit=T,bPreventSpawningAtTameLimit=F,bBlockTamedDialog=T,bAutoEquipSaddle=T,bUseFixedSpawnLevel=F,WildRandomScaleOverride=f00000000,DinoImprintingQuality=fbf800000,bNetInfoFromClient=F)],EntriesSpawnNumberLimits=[])],ItemSetup=(EscapeRoom_RoomItemSetup ItemClass=@;,NumItems=1,MeshOverride=@;,ScaleOverride=(Vector X=f40000000,Y=f40000000,Z=f40000000),MaterialOverride=@asset /Game/Genesis2/Missions/ModularMission/Maze/Materials/MI_GenArtifact3_EscapeRoom.MI_GenArtifact3_EscapeRoom;),NumHintFloors=10,NumHintRoomPulses=10,TimeToComplete=f44160000,TeleportToNextRoomOnUnlock=F,TeleportToNextRoomOnCorrectOverlap=F,SpawnEnemiesWithoutUnlockReq=F,NumDinosPerWave=6,WaveInterval=f41200000,ShowIndicatorsForUnlockReqs=[F,F,F,F],MaxActiveDinos=35,UseClosestDinosSpawnToPlayers=F,UseForcedTargeting=T,MaxAggroDistance=f47435000,ChooseSingleUniqueUnlockReqForRoom=F)
@@ -16467,7 +16467,7 @@
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Hotspot_LifeSupport	HandleHotspotDinoDied	exact	5	5	3		
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Hotspot_LifeSupport	HandleMissionDinoDied	exact	35	35	7		
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Hotspot_LifeSupport	HandleMissionGetPerPlayerIndicators	exact	64	64	8	Array_Clear: following a script: IndexError('list index out of range')	
-/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Hotspot_LifeSupport	HandleMissionModuleBegin	differs	111	111	10	SetVisibility	ExecuteUbergraph_PrimalStructure_MissionTowerGenerator:49: ours does not call it on @new UParticleSystemComponent;
+/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Hotspot_LifeSupport	HandleMissionModuleBegin	exact	111	111	10	HandleMissionModuleBegin: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Hotspot_LifeSupport	HandleMissionModuleEnd	exact	46	46	5	HandleMissionModuleEnd: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Hotspot_LifeSupport	HandleMissionStructureDestroyed	exact	7	7	4		
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Hotspot_LifeSupport	HotspotActorStateChanged	exact	21	21	5		
@@ -16750,7 +16750,7 @@
 /Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	HandleMissionGetPerPlayerIndicators	exact	417	417	28		
 /Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	HandleMissionModuleBegin	exact	107	107	9		
 /Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	HandleMissionModuleEnd	exact	61	61	8		
-/Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	HandleMissionTriggerOverlapBegin	exact	341	341	32	HandleMissionTriggerOverlapBegin: read of /Game/Genesis2/Missions/ModularMission/PowerUps/MissionModule_zSubmodule_Powerups.MissionModule_zSubmodule_Powerups_C.HandleMissionTriggerOverlapBegin (variable /Game/Genesis2/Missions/ModularMission/PowerUps/Mis	
+/Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	HandleMissionTriggerOverlapBegin	exact	341	341	32		
 /Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	OnFloorOverlapped	exact	11	11	5		
 /Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	PlayReactionForRoom	exact	57	57	10		
 /Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	RandomizeDoorsAndRooms	exact	61	61	7		
@@ -16766,7 +16766,7 @@
 /Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	ShouldShowIndicatorForDino	exact	5	5	4		
 /Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	SpawnEnemiesForRoom	exact	386	386	27		
 /Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	SpawnItemsForRoom	exact	122	122	10		
-/Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	SpawnPowerUpsForRoom	partly	11	38	4	SetupPowerUpTriggersAndBuffs: read of /Game/Genesis2/Missions/ModularMission/PowerUps/MissionModule_zSubmodule_Powerups.MissionModule_zSubmodule_Powerups_C.SetupPowerUpTriggersAndBuffs (variable /Game/Genesis2/Missions/ModularMission/PowerUps/Mission	
+/Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	SpawnPowerUpsForRoom	differs	38	38	3	GetWorld	HandleMissionModuleBegin:402: ARK @World;, ours Value.Object { 0: Option.None }
 /Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	TeleportToLoc	exact	83	83	9		
 /Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	TeleportToNextRoomOnUnlock	exact	78	78	7		
 /Game/Genesis2/Missions/ModularMission/MissionModule_EscapeRoom_Base	UnlockCurrentRoomDoors	partly	92	92	11	1 values ARK's side could not show	UnlockCurrentRoomDoors:1165 PlayCompanionReactionToPlayers argument 2: (CompanionReactionData ReactionPriority=?,ReactionType=?,ReactionTimePadding_Start=?,ReactionTimePadding_End=?,ForceReactionDuration=?,ReactionAnim=?,ReactionStartDelay_Anim=?,ReactionForceDuration_Anim=?,ReactionVFX=?,ReactionStartDelay_VFX=?,ReactionForceDuration_VFX=?,ReactionSFXArray=?,ReactionStartDelay_SFX=?,ReactionForceDuration_SFX=?,bReactionIsMonologue=?,bIsReactionPlaying=?,bIsReactionPlaying_Anim=?,bIsReactionPlaying_VFX=?,bIsReactionPlaying_SFX=?,ReactionStartTime=?,ReactionEndTime=?,RequiredSecondsSincePreviousReactionInOrderToBePlayed=?,bDontCancelWhenGreaterOrEqualPriorityPlays=?,ChanceToOccur=?,FallbackSharedAnimTexture=(StringAssetReference AssetLongPathname=?),LocalizedSoundWaves=?,ExplorerNoteIndexToUnlock=?)
@@ -16896,7 +16896,7 @@
 /Game/Genesis2/Missions/ModularMission/PowerUps/MissionModule_zSubmodule_Powerups	OverrideDamBuff	exact	9	9	5		
 /Game/Genesis2/Missions/ModularMission/PowerUps/MissionModule_zSubmodule_Powerups	SetSpecificWeaponPowerUpTriggerOverrides	exact	9	9	3		
 /Game/Genesis2/Missions/ModularMission/PowerUps/MissionModule_zSubmodule_Powerups	SetWaveIndex	exact	5	5	4		
-/Game/Genesis2/Missions/ModularMission/PowerUps/MissionModule_zSubmodule_Powerups	SetupPowerUpTriggersAndBuffs	differs	75	75	5	SetSkeletalMesh	ExecuteUbergraph_Buff_GauntletWaves_PowerUpTrigger:2041: ours does not call it on @new USkeletalMeshComponent;
+/Game/Genesis2/Missions/ModularMission/PowerUps/MissionModule_zSubmodule_Powerups	SetupPowerUpTriggersAndBuffs	exact	75	75	9		
 /Game/Genesis2/Missions/ModularMission/Proj_ModularMission_Base	OnExplode	exact	6	6	1		
 /Game/Genesis2/Missions/ModularMission/Proj_ModularMission_Base	OnExplodeDelegate__DelegateSignature	exact	3	3	4		
 /Game/Genesis2/Missions/ModularMission/Shmup/Buff_Mission_Shmup	AddScore	exact	8	8	4		
@@ -16938,7 +16938,7 @@
 /Game/Genesis2/Missions/ModularMission/Shmup/MissionModule_Prep_Shmup	HandleMissionModuleEnd	exact	102	102	10	HandleMissionModuleEnd: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	
 /Game/Genesis2/Missions/ModularMission/Shmup/MissionModule_Prep_Shmup	PutPlayersOnMissionDino	exact	40	40	6		
 /Game/Genesis2/Missions/ModularMission/Shmup/MissionModule_ProtectCreatures_Shmup	Event_OnFailedDelayedEndMission	exact	14	14	4		
-/Game/Genesis2/Missions/ModularMission/Shmup/MissionModule_ProtectCreatures_Shmup	GetModuleRequirementsMessage	differs	103	103	2	GetModuleRequirementsMessage	GetModuleRequirementsMessage:131: [0] at PhaseRequirementWidgetVisualState ours is Value.None; ARK [(MissionPhaseRequirement DescriptionStringTag=nShmup_ProtectCreatures_Message_1;,RelatedType=@;,bUseRelatedTypeName=F,OptionalRelatedActorData=(MissionRelatedActorData RelatedActor=@;,RelatedActorPropertyName=nNone;,RelatedActorPropertyType=0,RelatedActorPropertyUsage=0,RelatedActorPropertyTextColor=(LinearColor R=f00000000,G=f00000000,B=f00000000,A=f00000000),LocalIndexMatchColorModifier=(LinearColor R=f00000000,G=f00000000,B=f00000000,A=f00000000),bUseLocalIndexMatchColorModifier=F,IndexMatchRangeOffset=0),bIsComplete=F,bUseCount=F,bUseProgress=F,bAutoCalculateProgressFromCount=F,CurrentCount=0,MaxCount=0,Progress=f00000000,PhaseRequirementWidgetVisualState=204,CustomPhaseRequirementTextColor=(LinearColor R=f00000001,G=f271f8840,B=f00000000,A=f00000000),CustomPhaseRequirementProgressBarColor=(LinearColor R=f00000000,G=f00000000,B=f00000000,A=f429ac22d))], ours Value.Array { 0: [Value.Struct { type_name: MissionPhaseRequirement, fields: [StructFieldEntry { name: DescriptionStringTag, val: Value.Name { 0: Shmup_ProtectCreatures_Message_1 } }] }] }
+/Game/Genesis2/Missions/ModularMission/Shmup/MissionModule_ProtectCreatures_Shmup	GetModuleRequirementsMessage	differs	103	103	2	GetModuleRequirementsMessage	GetModuleRequirementsMessage:131: [0] at PhaseRequirementWidgetVisualState ours is Value.None; ARK [(MissionPhaseRequirement DescriptionStringTag=nShmup_ProtectCreatures_Message_1;,RelatedType=@;,bUseRelatedTypeName=F,OptionalRelatedActorData=(MissionRelatedActorData RelatedActor=@;,RelatedActorPropertyName=nNone;,RelatedActorPropertyType=0,RelatedActorPropertyUsage=0,RelatedActorPropertyTextColor=(LinearColor R=f00000000,G=f00000000,B=f00000000,A=f00000000),LocalIndexMatchColorModifier=(LinearColor R=f00000000,G=f00000000,B=f00000000,A=f00000000),bUseLocalIndexMatchColorModifier=F,IndexMatchRangeOffset=0),bIsComplete=F,bUseCount=F,bUseProgress=F,bAutoCalculateProgressFromCount=F,CurrentCount=0,MaxCount=0,Progress=f00000000,PhaseRequirementWidgetVisualState=204,CustomPhaseRequirementTextColor=(LinearColor R=f00000001,G=f271d8380,B=f00000000,A=f00000000),CustomPhaseRequirementProgressBarColor=(LinearColor R=f00000000,G=f00000000,B=f00000000,A=f429ac22d))], ours Value.Array { 0: [Value.Struct { type_name: MissionPhaseRequirement, fields: [StructFieldEntry { name: DescriptionStringTag, val: Value.Name { 0: Shmup_ProtectCreatures_Message_1 } }] }] }
 /Game/Genesis2/Missions/ModularMission/Shmup/MissionModule_ProtectCreatures_Shmup	HandleMissionDinoDamaged	exact	19	19	5		
 /Game/Genesis2/Missions/ModularMission/Shmup/MissionModule_ProtectCreatures_Shmup	HandleMissionDinoDied	exact	41	41	7		
 /Game/Genesis2/Missions/ModularMission/Shmup/MissionModule_ProtectCreatures_Shmup	HandleMissionGetPerPlayerIndicators	exact	100	100	6		
@@ -17389,7 +17389,7 @@
 /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_ProtectCreatures_Shmup_WhaleRescue	SetPlatformSplineSpawnerActive	exact	73	73	8		
 /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_ProtectCreatures_Shmup_WhaleRescue	SetSplineSpawnerLocation	exact	22	22	5		
 /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_ProtectCreatures_Shmup_WhaleRescue	SpawnBoss	exact	54	54	7	RunMissionModule: access of 0x38 by UObject::CallFunction+0x1e4	
-/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_ProtectCreatures_Shmup_WhaleRescue	SpawnPlatformStructures	exact	25	25	7	HandleMissionModuleBegin: read of /Game/Genesis2/Missions/ModularMission/MissionModule_zSubmodule_SpawnStructures_Base.MissionModule_zSubmodule_SpawnStructures_Base_C.HandleMissionModuleBegin (variable /Game/Genesis2/Missions/ModularMission/Missi	
+/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_ProtectCreatures_Shmup_WhaleRescue	SpawnPlatformStructures	exact	25	25	6	RunMissionModule: access of 0x38 by UObject::CallFunction+0x1e4	
 /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_ProtectCreatures_Shmup_WhaleRescue	StartBossBattle	differs	48	50	6	GetCollisionProfileName	TeleportStuckPeople:591: ARK nCustom;, ours Value.Name { 0: NoCollision }
 /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_ProtectCreatures_Shmup_WhaleRescue	Timed_PlaySpaceWhaleCR	exact	17	17	5		
 /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_ProtectCreatures_Shmup_WhaleRescue	TryGetSpawnCreaturesModuleRef	exact	19	19	6		
@@ -17542,12 +17542,12 @@
 /Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_TeamRace	CanModifyCanoeDesiredRotation	exact	5	5	3		
 /Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_TeamRace	ReceiveAnyDamage	exact	27	27	6		
 /Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe	BPOnMissionDinoDied	exact	51	51	6		
-/Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe	BPOnMissionServerSetup	differs	38	38	6	SetVisibility	OnRep_bIsUnderground:374: ours does not call it on @new USkeletalMeshComponent;
+/Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe	BPOnMissionServerSetup	differs	38	38	6	K2_GetComponentToWorld	ManualOverlapCheck:620: Translation.at Z ours is Value.Float { 0: 180.0 }; ARK (Transform Rotation=(Quat X=f00000000,Y=f00000000,Z=f00000000,W=f3f800000),Translation=(Vector X=f00000000,Y=f00000000,Z=f00000000),Scale3D=(Vector X=f3f800000,Y=f3f800000,Z=f3f800000)), ours Value.Transform { 0: Transform { rotation: Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }, translation: Vec3 { x: 0.0, y: 0.0, z: 180.0 }, scale3d: Vec3 { x: 1.0, y: 1.0, z: 1.0 } } }
 /Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe	OnMissionPhaseEnded	exact	3	3	3		
 /Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe	TeleportPlayerAndDinoToCheckpoint	exact	7	7	4		
 /Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe_Team	BPOnMissionComplete	exact	38	38	6		
 /Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe_Team	BPOnMissionDinoDied	exact	51	51	6		
-/Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe_Team	BPOnMissionServerSetup	differs	38	38	6	SetVisibility	OnRep_bIsUnderground:374: ours does not call it on @new USkeletalMeshComponent;
+/Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe_Team	BPOnMissionServerSetup	differs	38	38	6	K2_GetComponentToWorld	ManualOverlapCheck:620: Translation.at Z ours is Value.Float { 0: 180.0 }; ARK (Transform Rotation=(Quat X=f00000000,Y=f00000000,Z=f00000000,W=f3f800000),Translation=(Vector X=f00000000,Y=f00000000,Z=f00000000),Scale3D=(Vector X=f3f800000,Y=f3f800000,Z=f3f800000)), ours Value.Transform { 0: Transform { rotation: Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }, translation: Vec3 { x: 0.0, y: 0.0, z: 180.0 }, scale3d: Vec3 { x: 1.0, y: 1.0, z: 1.0 } } }
 /Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe_Team	BPOnMissionTriggerBeginOverlap	exact	37	37	7		
 /Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe_Team	BPOnPlayerRemovedFromMission	exact	30	30	5		
 /Game/Genesis2/Missions/Race2/Canoe/MissionType_Race2_Canoe_Team	Get Seat for Player	differs	120	120	5	SpawnMissionDino	Get Seat for Player:2531: ARK @;, ours @Canoe_BP_TeamRace_C_261 of Canoe_BP_TeamRace_C;
@@ -17722,10 +17722,10 @@
 /Game/Genesis2/Structures/EggIncubator/EggIncubator	MC_NotifyPowerChanged	exact	35	35	8		
 /Game/Genesis2/Structures/EggIncubator/EggIncubator	MC_UpdateWarmingLighhts	exact	11	11	1		
 /Game/Genesis2/Structures/EggIncubator/EggIncubator	ReceiveBeginPlay	exact	66	66	8		
-/Game/Genesis2/Structures/EggIncubator/EggIncubator	RefreshEggDisplays	differs	34	34	5	GetItemNetInfo	RefreshEggDisplays:306: at bAllowRemovalFromInventory ours is Value.None; ARK (ItemNetInfo ItemArchetype=@class /Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Egg;,ItemID=(ItemNetID ItemID1=0,ItemID2=0),ItemQuantity=0,CustomItemID=0,SlotIndex=0,CreationTime=d0000000000000000,CustomItemName=s;,CustomItemDescription=s;,UploadEarliestValidTime=d0000000000000000,SteamUserItemID=[],bIsBlueprint=F,bIsEngram=F,bIsCustomRecipe=F,bIsFoodRecipe=F,bIsRepairing=F,bAllowRemovalFromInventory=T,bHideFromInventoryDisplay=F,bAllowRemovalFromSteamInventory=T,bFromSteamInventory=F,bIsFromAllClustersInventory=F,bForcePreventGrinding=F,bIsEquipped=F,bIsSlot=F,bIsInitialItem=F,CraftQueue=0,NextCraftCompletionTime=d0000000000000000,CraftingSkill=f00000000,CraftedSkillBonus=f00000000,CrafterCharacterName=s;,CrafterTribeName=s;,WeaponClipAmmo=0,ItemDurability=f00000000,ItemRating=f00000000,ExpirationTimeUTC=0,ItemQualityIndex=0,ItemCustomClass=@;,ItemStatValues={2,0,0,0,57216,61470,7,0},ItemColorID={-8576,-4066,7,0,-31120,10130},ItemSkinTemplate=@;,CustomItemDatas=[],CustomItemColors=[],CustomResourceRequirements=[],NextSpoilingTime=d0000000000000000,LastSpoilingTime=d0000000000000000,OwnerPlayerDataId=0,LastOwnerPlayer=@;,LastAutoDurabilityDecreaseTime=d0000000000000000,ItemStatClampsMultiplier=f00000000,OriginalItemDropLocation=(Vector X=f00000000,Y=f00000000,Z=f00000000),PreSkinItemColorID={0,0,0,0,0,0},EggNumberOfLevelUpPointsApplied={0,0,0,0,100,75,103,39,0,0,0,0},EggTamedIneffectivenessModifier=f27675e40,EggColorSetIndices={0,0,0,0,224,94},EggGenderOverride=0,ItemVersion=0,ClusterSpoilingTimeUTC=d0000000000000000,EggDinoAncestors=[],EggDinoAncestorsMale=[],EggRandomMutationsFemale=0,EggRandomMutationsMale=0,ItemProfileVersion=56,bNetInfoFromClient=F), ours Value.Struct { type_name: ItemNetInfo, fields: [StructFieldEntry { name: ItemArchetype, val: Value.Class { 0: Option.Some { value: PrimalItemConsumable_Egg_C } } }, StructFieldEntry { name: ItemID, val: Value.Struct { type_name: ItemNetID, fields: [StructFieldEntry { name: ItemID1, val: Value.Int { 0: 0 } }, StructFieldEntry { name: ItemID2, val: Value.Int { 0: 0 } }] } }, StructFieldEntry { name: ItemQuantity, val: Value.Int { 0: 0 } }, StructFieldEntry { name: CustomItemID, val: Value.Int { 0: 0 } }, StructFieldEntry { name: SlotIndex, val: Value.Int { 0: 0 } }, StructFieldEntry { name: CreationTime, val: Value.Double { 0: 0.0 } }, StructFieldEntry { name: CustomItemName, val: Value.Str { 0:  } }, StructFieldEntry { name: CustomItemDescription, val: Value.Str { 0:  } }, StructFieldEntry { name: bIsBlueprint, val: Value.Bool { 0: false } }, StructFieldEntry { name: bIsEngram, val: Value.Bool { 0: false } }, StructFieldEntry { name: bIsEquipped, val: Value.Bool { 0: false } }, StructFieldEntry { name: ItemDurability, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: ItemRating, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: ItemQualityIndex, val: Value.Byte { 0: 0 } }, StructFieldEntry { name: WeaponClipAmmo, val: Value.Int { 0: 0 } }, StructFieldEntry { name: CrafterCharacterName, val: Value.Str { 0:  } }, StructFieldEntry { name: CrafterTribeName, val: Value.Str { 0:  } }, StructFieldEntry { name: NextSpoilingTime, val: Value.Double { 0: 0.0 } }] }
+/Game/Genesis2/Structures/EggIncubator/EggIncubator	RefreshEggDisplays	differs	34	34	5	GetItemNetInfo	RefreshEggDisplays:306: at bAllowRemovalFromInventory ours is Value.None; ARK (ItemNetInfo ItemArchetype=@class /Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Egg;,ItemID=(ItemNetID ItemID1=0,ItemID2=0),ItemQuantity=0,CustomItemID=0,SlotIndex=0,CreationTime=d0000000000000000,CustomItemName=s;,CustomItemDescription=s;,UploadEarliestValidTime=d0000000000000000,SteamUserItemID=[],bIsBlueprint=F,bIsEngram=F,bIsCustomRecipe=F,bIsFoodRecipe=F,bIsRepairing=F,bAllowRemovalFromInventory=T,bHideFromInventoryDisplay=F,bAllowRemovalFromSteamInventory=T,bFromSteamInventory=F,bIsFromAllClustersInventory=F,bForcePreventGrinding=F,bIsEquipped=F,bIsSlot=F,bIsInitialItem=F,CraftQueue=0,NextCraftCompletionTime=d0000000000000000,CraftingSkill=f00000000,CraftedSkillBonus=f00000000,CrafterCharacterName=s;,CrafterTribeName=s;,WeaponClipAmmo=0,ItemDurability=f00000000,ItemRating=f00000000,ExpirationTimeUTC=0,ItemQualityIndex=0,ItemCustomClass=@;,ItemStatValues={2,0,0,0,57216,61470,7,0},ItemColorID={-8576,-4066,7,0,-31120,10130},ItemSkinTemplate=@;,CustomItemDatas=[],CustomItemColors=[],CustomResourceRequirements=[],NextSpoilingTime=d0000000000000000,LastSpoilingTime=d0000000000000000,OwnerPlayerDataId=0,LastOwnerPlayer=@;,LastAutoDurabilityDecreaseTime=d0000000000000000,ItemStatClampsMultiplier=f00000000,OriginalItemDropLocation=(Vector X=f00000000,Y=f00000000,Z=f00000000),PreSkinItemColorID={0,0,0,0,0,0},EggNumberOfLevelUpPointsApplied={0,0,0,0,20,29,102,39,0,0,0,0},EggTamedIneffectivenessModifier=f27662ff0,EggColorSetIndices={0,0,0,0,224,94},EggGenderOverride=0,ItemVersion=0,ClusterSpoilingTimeUTC=d0000000000000000,EggDinoAncestors=[],EggDinoAncestorsMale=[],EggRandomMutationsFemale=0,EggRandomMutationsMale=0,ItemProfileVersion=56,bNetInfoFromClient=F), ours Value.Struct { type_name: ItemNetInfo, fields: [StructFieldEntry { name: ItemArchetype, val: Value.Class { 0: Option.Some { value: PrimalItemConsumable_Egg_C } } }, StructFieldEntry { name: ItemID, val: Value.Struct { type_name: ItemNetID, fields: [StructFieldEntry { name: ItemID1, val: Value.Int { 0: 0 } }, StructFieldEntry { name: ItemID2, val: Value.Int { 0: 0 } }] } }, StructFieldEntry { name: ItemQuantity, val: Value.Int { 0: 0 } }, StructFieldEntry { name: CustomItemID, val: Value.Int { 0: 0 } }, StructFieldEntry { name: SlotIndex, val: Value.Int { 0: 0 } }, StructFieldEntry { name: CreationTime, val: Value.Double { 0: 0.0 } }, StructFieldEntry { name: CustomItemName, val: Value.Str { 0:  } }, StructFieldEntry { name: CustomItemDescription, val: Value.Str { 0:  } }, StructFieldEntry { name: bIsBlueprint, val: Value.Bool { 0: false } }, StructFieldEntry { name: bIsEngram, val: Value.Bool { 0: false } }, StructFieldEntry { name: bIsEquipped, val: Value.Bool { 0: false } }, StructFieldEntry { name: ItemDurability, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: ItemRating, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: ItemQualityIndex, val: Value.Byte { 0: 0 } }, StructFieldEntry { name: WeaponClipAmmo, val: Value.Int { 0: 0 } }, StructFieldEntry { name: CrafterCharacterName, val: Value.Str { 0:  } }, StructFieldEntry { name: CrafterTribeName, val: Value.Str { 0:  } }, StructFieldEntry { name: NextSpoilingTime, val: Value.Double { 0: 0.0 } }] }
 /Game/Genesis2/Structures/EggIncubator/EggIncubator	ServerAddFertilizedEgg	exact	35	35	5		
 /Game/Genesis2/Structures/EggIncubator/EggIncubator	ServerRemoveFertilizedEgg	exact	28	28	5		
-/Game/Genesis2/Structures/EggIncubator/EggIncubator	ServerSyncEggDisplay	differs	38	38	5	GetItemNetInfo	ServerSyncEggDisplay:363: at bAllowRemovalFromInventory ours is Value.None; ARK (ItemNetInfo ItemArchetype=@class /Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Egg;,ItemID=(ItemNetID ItemID1=0,ItemID2=0),ItemQuantity=0,CustomItemID=0,SlotIndex=0,CreationTime=d0000000000000000,CustomItemName=s;,CustomItemDescription=s;,UploadEarliestValidTime=d0000000000000000,SteamUserItemID=[],bIsBlueprint=F,bIsEngram=F,bIsCustomRecipe=F,bIsFoodRecipe=F,bIsRepairing=F,bAllowRemovalFromInventory=T,bHideFromInventoryDisplay=F,bAllowRemovalFromSteamInventory=T,bFromSteamInventory=F,bIsFromAllClustersInventory=F,bForcePreventGrinding=F,bIsEquipped=F,bIsSlot=F,bIsInitialItem=F,CraftQueue=0,NextCraftCompletionTime=d0000000000000000,CraftingSkill=f00000000,CraftedSkillBonus=f00000000,CrafterCharacterName=s;,CrafterTribeName=s;,WeaponClipAmmo=0,ItemDurability=f00000000,ItemRating=f00000000,ExpirationTimeUTC=0,ItemQualityIndex=0,ItemCustomClass=@;,ItemStatValues={56928,61470,7,0,3392,10122,0,0},ItemColorID={-10112,-4066,7,0,0,0},ItemSkinTemplate=@;,CustomItemDatas=[],CustomItemColors=[],CustomResourceRequirements=[],NextSpoilingTime=d0000000000000000,LastSpoilingTime=d0000000000000000,OwnerPlayerDataId=0,LastOwnerPlayer=@;,LastAutoDurabilityDecreaseTime=d0000000000000000,ItemStatClampsMultiplier=f00000000,OriginalItemDropLocation=(Vector X=f00000000,Y=f00000000,Z=f00000000),PreSkinItemColorID={0,0,0,0,0,0},EggNumberOfLevelUpPointsApplied={0,0,0,0,0,0,0,0,0,0,0,0},EggTamedIneffectivenessModifier=f00000000,EggColorSetIndices={0,0,0,0,0,0},EggGenderOverride=0,ItemVersion=0,ClusterSpoilingTimeUTC=d0000000000000000,EggDinoAncestors=[],EggDinoAncestorsMale=[],EggRandomMutationsFemale=0,EggRandomMutationsMale=0,ItemProfileVersion=0,bNetInfoFromClient=F), ours Value.Struct { type_name: ItemNetInfo, fields: [StructFieldEntry { name: ItemArchetype, val: Value.Class { 0: Option.Some { value: PrimalItemConsumable_Egg_C } } }, StructFieldEntry { name: ItemID, val: Value.Struct { type_name: ItemNetID, fields: [StructFieldEntry { name: ItemID1, val: Value.Int { 0: 0 } }, StructFieldEntry { name: ItemID2, val: Value.Int { 0: 0 } }] } }, StructFieldEntry { name: ItemQuantity, val: Value.Int { 0: 0 } }, StructFieldEntry { name: CustomItemID, val: Value.Int { 0: 0 } }, StructFieldEntry { name: SlotIndex, val: Value.Int { 0: 0 } }, StructFieldEntry { name: CreationTime, val: Value.Double { 0: 0.0 } }, StructFieldEntry { name: CustomItemName, val: Value.Str { 0:  } }, StructFieldEntry { name: CustomItemDescription, val: Value.Str { 0:  } }, StructFieldEntry { name: bIsBlueprint, val: Value.Bool { 0: false } }, StructFieldEntry { name: bIsEngram, val: Value.Bool { 0: false } }, StructFieldEntry { name: bIsEquipped, val: Value.Bool { 0: false } }, StructFieldEntry { name: ItemDurability, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: ItemRating, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: ItemQualityIndex, val: Value.Byte { 0: 0 } }, StructFieldEntry { name: WeaponClipAmmo, val: Value.Int { 0: 0 } }, StructFieldEntry { name: CrafterCharacterName, val: Value.Str { 0:  } }, StructFieldEntry { name: CrafterTribeName, val: Value.Str { 0:  } }, StructFieldEntry { name: NextSpoilingTime, val: Value.Double { 0: 0.0 } }] }
+/Game/Genesis2/Structures/EggIncubator/EggIncubator	ServerSyncEggDisplay	differs	38	38	5	GetItemNetInfo	ServerSyncEggDisplay:363: at bAllowRemovalFromInventory ours is Value.None; ARK (ItemNetInfo ItemArchetype=@class /Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_Egg;,ItemID=(ItemNetID ItemID1=0,ItemID2=0),ItemQuantity=0,CustomItemID=0,SlotIndex=0,CreationTime=d0000000000000000,CustomItemName=s;,CustomItemDescription=s;,UploadEarliestValidTime=d0000000000000000,SteamUserItemID=[],bIsBlueprint=F,bIsEngram=F,bIsCustomRecipe=F,bIsFoodRecipe=F,bIsRepairing=F,bAllowRemovalFromInventory=T,bHideFromInventoryDisplay=F,bAllowRemovalFromSteamInventory=T,bFromSteamInventory=F,bIsFromAllClustersInventory=F,bForcePreventGrinding=F,bIsEquipped=F,bIsSlot=F,bIsInitialItem=F,CraftQueue=0,NextCraftCompletionTime=d0000000000000000,CraftingSkill=f00000000,CraftedSkillBonus=f00000000,CrafterCharacterName=s;,CrafterTribeName=s;,WeaponClipAmmo=0,ItemDurability=f00000000,ItemRating=f00000000,ExpirationTimeUTC=0,ItemQualityIndex=0,ItemCustomClass=@;,ItemStatValues={56928,61470,7,0,64208,10121,0,0},ItemColorID={-10112,-4066,7,0,0,0},ItemSkinTemplate=@;,CustomItemDatas=[],CustomItemColors=[],CustomResourceRequirements=[],NextSpoilingTime=d0000000000000000,LastSpoilingTime=d0000000000000000,OwnerPlayerDataId=0,LastOwnerPlayer=@;,LastAutoDurabilityDecreaseTime=d0000000000000000,ItemStatClampsMultiplier=f00000000,OriginalItemDropLocation=(Vector X=f00000000,Y=f00000000,Z=f00000000),PreSkinItemColorID={0,0,0,0,0,0},EggNumberOfLevelUpPointsApplied={0,0,0,0,0,0,0,0,0,0,0,0},EggTamedIneffectivenessModifier=f00000000,EggColorSetIndices={0,0,0,0,0,0},EggGenderOverride=0,ItemVersion=0,ClusterSpoilingTimeUTC=d0000000000000000,EggDinoAncestors=[],EggDinoAncestorsMale=[],EggRandomMutationsFemale=0,EggRandomMutationsMale=0,ItemProfileVersion=0,bNetInfoFromClient=F), ours Value.Struct { type_name: ItemNetInfo, fields: [StructFieldEntry { name: ItemArchetype, val: Value.Class { 0: Option.Some { value: PrimalItemConsumable_Egg_C } } }, StructFieldEntry { name: ItemID, val: Value.Struct { type_name: ItemNetID, fields: [StructFieldEntry { name: ItemID1, val: Value.Int { 0: 0 } }, StructFieldEntry { name: ItemID2, val: Value.Int { 0: 0 } }] } }, StructFieldEntry { name: ItemQuantity, val: Value.Int { 0: 0 } }, StructFieldEntry { name: CustomItemID, val: Value.Int { 0: 0 } }, StructFieldEntry { name: SlotIndex, val: Value.Int { 0: 0 } }, StructFieldEntry { name: CreationTime, val: Value.Double { 0: 0.0 } }, StructFieldEntry { name: CustomItemName, val: Value.Str { 0:  } }, StructFieldEntry { name: CustomItemDescription, val: Value.Str { 0:  } }, StructFieldEntry { name: bIsBlueprint, val: Value.Bool { 0: false } }, StructFieldEntry { name: bIsEngram, val: Value.Bool { 0: false } }, StructFieldEntry { name: bIsEquipped, val: Value.Bool { 0: false } }, StructFieldEntry { name: ItemDurability, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: ItemRating, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: ItemQualityIndex, val: Value.Byte { 0: 0 } }, StructFieldEntry { name: WeaponClipAmmo, val: Value.Int { 0: 0 } }, StructFieldEntry { name: CrafterCharacterName, val: Value.Str { 0:  } }, StructFieldEntry { name: CrafterTribeName, val: Value.Str { 0:  } }, StructFieldEntry { name: NextSpoilingTime, val: Value.Double { 0: 0.0 } }] }
 /Game/Genesis2/Structures/EggIncubator/EggIncubator	SetIncubatorCustomDatasForEgg	exact	28	28	4		
 /Game/Genesis2/Structures/EggIncubator/EggIncubator	SetIncubatorMaterialValues	exact	6	6	1		
 /Game/Genesis2/Structures/EggIncubator/EggIncubator	SetupEggSlots	exact	42	42	7		
@@ -20314,7 +20314,7 @@
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantLunar	Update Player Movement Server	exact	103	103	14		
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantPsychotropic	BPExcludeAoEActor	exact	18	18	5		
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantPsychotropic	BPGetMultiUseEntries	exact	39	39	4		
-/Game/Mods/Shiny/Buffs/Buff_ShinyVariantPsychotropic	BPTryMultiUse	exact	23	23	7	HasBuff: read of class /Game/Aberration/CoreBlueprints/Buffs/Buff_PostPoisonousTrap.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
+/Game/Mods/Shiny/Buffs/Buff_ShinyVariantPsychotropic	BPTryMultiUse	exact	23	23	6		
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantPsychotropic	SetupDinoVariant	differs	37	37	7	handed to Array_Length	GetMaterialOverride:523 argument 1: ARK [(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Para/Parasaur_Colorize.Parasaur_Colorize;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Para/Parasaur_Psychotropic.Parasaur_Psychotropic;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Para/AB_Parasaur_Colorize.AB_Parasaur_Colorize;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Para/AB_Parasaur_Psychotropic.AB_Parasaur_Psychotropic;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis/Dinos/BiomeVariants/BogPara/Parasaur_Bog_Colorize_MIC.Parasaur_Bog_Colorize;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Para/Parasaur_Bog_Psychotropic.Parasaur_Bog_Psychotropic;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Sauropod/SauropodBody_colorize_MIC.SauropodBody_colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Bronto/SauropodBody_colorize_Psychotropic_MIC.SauropodBody_colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Sauropod/SauropodHead_Colorize_MIC.SauropodHead_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Bronto/SauropodHead_Colorize_Psychotropic_MIC.SauropodHead_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Sauropod/SauropodLegs_Colorize_MIC.SauropodLegs_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Bronto/SauropodLegs_Colorize_Psychotropic_MIC.SauropodLegs_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Argentavis/Argentavis_Colorize_MIC.Argentavis_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Argent/Argentavis_Colorize_Psychotropic_MIC.Argentavis_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Argentavis/Argentavis_Feather_MIC.Argentavis_Feather_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Argent/Argentavis_Feather_Psychotropic_MIC.Argentavis_Feather_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis/Dinos/BiomeVariants/Snow_Argentavis/Argentavis_Snow_Colorize_MIC.Argentavis_Snow_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Argent/Argentavis_Snow_Colorize_Psychotropic_MIC.Argentavis_Snow_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis/Dinos/BiomeVariants/Snow_Argentavis/Argentavis_Snow_Feather_MIC.Argentavis_Snow_Feather_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Argent/Argentavis_Snow_Feather_Psychotropic_MIC.Argentavis_Snow_Feather_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Allosaurus/Allosaurus_Colorize_MIC.Allosaurus_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Allosaurus/Allosaurus_Colorize_Psychotropic_MIC.Allosaurus_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Ankylo/AnkyloHead_Colorize_MIC.AnkyloHead_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Ankylo/AnkyloHead_Colorize_Psychotropic_MIC.AnkyloHead_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Ankylo/AnkyloBody_Colorize_MIC.AnkyloBody_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Ankylo/AnkyloBody_Colorize_Psychotropic_MIC.AnkyloBody_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Ankylo/AB_AnkyloHead_Colorize_MIC.AB_AnkyloHead_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Ankylo/AB_AnkyloHead_Colorize__Psychotropic_MIC.AB_AnkyloHead_Colorize__Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Ankylo/AB_AnkyloBody_Colorize.AB_AnkyloBody_Colorize;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Ankylo/AB_AnkyloBody_Colorize_Psychotropic.AB_AnkyloBody_Colorize_Psychotropic;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Baryonyx/Baryonyx_Colorize_MIC.Baryonyx_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Baryonyx/Baryonyx_Colorize_Psychotropic_MIC.Baryonyx_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Baryonyx/AB_Baryonyx_Colorize_MIC.AB_Baryonyx_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Baryonyx/AB_Baryonyx_Colorize_Psychotropic_MIC.AB_Baryonyx_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Toad/Toad_Colorize_MIC.Toad_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Beelzebufo/Toad_Colorize_Psychotropic_MIC.Toad_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Toad/AB_Toad_Colorize_MIC.AB_Toad_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Beelzebufo/AB_Toad_Colorize_Psychotropic_MIC.AB_Toad_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Turtle/Carbonemys_Colorize_MIC.Carbonemys_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Carbonemys/Carbonemys_Colorize_Psychotropic_MIC.Carbonemys_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Turtle/AB_Carbonemys_Colorize_MIC.AB_Carbonemys_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Carbonemys/AB_Carbonemys_Colorize_Psychotropic_MIC.AB_Carbonemys_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Carno/Carno_Colorize_MIC.Carno_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Carno/Carno_Colorize_Psychotropic_MIC.Carno_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Carno/AB_Carno_Colorize_MIC.AB_Carno_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Carno/AB_Carno_Colorize_Psychotropic_MIC.AB_Carno_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Therizinosaurus/therizinosaurus_Colorize_MIC.therizinosaurus_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Therizinosaurus/therizinosaurus_Colorize_Psychotropic_MIC.therizinosaurus_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Therizinosaurus/Therizino_Feather_MIC.Therizino_Feather_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Therizinosaurus/Therizino_Feather_Psychotropic_MIC.Therizino_Feather_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Yutyrannus/Yutyrannus_colorized_MIC.Yutyrannus_colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Yutyrannus/Yutyrannus_colorized_Psychotropic_MIC.Yutyrannus_colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Yutyrannus/Yutyrannus_Feather_MIC.Yutyrannus_Feather_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Yutyrannus/Yutyrannus_Feather_Psychotropic_MIC.Yutyrannus_Feather_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis/Dinos/BiomeVariants/Snow_Yutyrannus/Snow_Yutyrannus_colorized_MIC.Snow_Yutyrannus_colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Yutyrannus/Snow_Yutyrannus_colorized_Psychotropic_MIC.Snow_Yutyrannus_colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis/Dinos/BiomeVariants/Snow_Yutyrannus/Snow_Yutyrannus_Feather_MIC.Snow_Yutyrannus_Feather_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Yutyrannus/Snow_Yutyrannus_Feather_Psychotropic_MIC.Snow_Yutyrannus_Feather_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Spino/Spino_new/Spino_colorized_new_MIC.Spino_colorized_new_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Spino/Spino_colorized_new_Psychotropic_MIC.Spino_colorized_new_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Spino/Spino_new/AB_Spino_new_MIC.AB_Spino_new_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Spino/AB_Spino_new_Psychotropic_MIC.AB_Spino_new_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis/Dinos/BiomeVariants/Bog_Spino/Spino_Bog_colorized_MIC.Spino_Bog_colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Spino/Spino_Bog_colorized_Psychotropic_MIC.Spino_Bog_colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Ptero/Ptero_Colorize_MIC.Ptero_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Ptero/Ptero_Colorize_Psychotropic_MIC.Ptero_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Compy/Compy_Colorize_MIC.Compy_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Compy/Compy_Colorize_Psychotropic_MIC.Compy_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Daeodon/Daeodon_Colorize_MIC.Daeodon_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Daeodon/Daeodon_Colorize_Psychotropic_MIC.Daeodon_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Daeodon/Daeodon_Fur_MIC.Daeodon_Fur_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Daeodon/Daeodon_Fur_Psychotropic_MIC.Daeodon_Fur_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Dilo/Dilophosaur_Colorize.Dilophosaur_Colorize;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Dilo/Dilophosaur_Colorize_Psychotropic.Dilophosaur_Colorize_Psychotropic;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Dodo/Dodo_Colorize.Dodo_Colorize;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Dodo/Dodo_Colorize_Psychotropic.Dodo_Colorize_Psychotropic;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Dodo/Dodo_Feather_MIC.Dodo_Feather_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Dodo/Dodo_Feather_Psychotropic_MIC.Dodo_Feather_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Dodo/AB_Dodo_Colorize.AB_Dodo_Colorize;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Dodo/AB_Dodo_Colorize_Psychotropic.AB_Dodo_Colorize_Psychotropic;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Doedicurus/Doedicurus_Colorize_Mat.Doedicurus_Colorize_Mat;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Doedicurus/Doedicurus_Colorize_Mat_Psychotropic.Doedicurus_Colorize_Mat_Psychotropic;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Doedicurus/AB_Doedicurus_Colorize_Mat.AB_Doedicurus_Colorize_Mat;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Doedicurus/AB_Doedicurus_Colorize_Mat_Psychostropic.AB_Doedicurus_Colorize_Mat_Psychostropic;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Gallimimus/Gallimimus_Colorize_MIC.Gallimimus_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Gallimimus/Gallimimus_Colorize_Psychotropic_MIC.Gallimimus_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Giganotosaurus/Gigantosaurus_Colorize_MIC.Gigantosaurus_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Giganotosaurus/Gigantosaurus_Colorize_Psychotropic_MIC.Gigantosaurus_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Griffin/Griffin_colorize_MIC.Griffin_colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Griffin/Griffin_colorize_Psychotropic_MIC.Griffin_colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Griffin/Griffin_Feather_MIC.Griffin_Feather_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Griffin/Griffin_Feather_Psychotropic_MIC.Griffin_Feather_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Iguanodon/Iguanodon_Colorize_MIC.Iguanodon_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Iguanodon/Iguanodon_Colorize_Psychotropic_MIC.Iguanodon_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Iguanodon/AB_Iguanodon_Colorize_MIC.AB_Iguanodon_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Iguanodon/AB_Iguanodon_Colorize_Psychotropic_MIC.AB_Iguanodon_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Kairuku/Kaikuru_Colorize_MIC.Kaikuru_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Kairuku/Kaikuru_Colorize_Psychotropic_MIC.Kaikuru_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Kaprosuchus/Kaprosuchus_Colorize_MIC.Kaprosuchus_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Kaprosuchus/Kaprosuchus_Colorize_Psychotropic_MIC.Kaprosuchus_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Aberration/Dinos/Crab/Crab_Colorize_MIC.Crab_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Karkinos/Crab_Colorize_Psychotropic_MIC.Crab_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/ScorchedEarth/Dinos/Mantis/Mantis_Colorize_MIC.Mantis_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Mantis/Mantis_Colorize_Psychotropic_MIC.Mantis_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Moschops/AB_Moschop_Colorize_MIC.AB_Moschop_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Moschops/AB_Moschop_Colorize_Psychotropic_MIC.AB_Moschop_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Moschops/Moschop_Colorize_MIC.Moschop_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Moschops/Moschop_Colorize_Psychotropic_MIC.Moschop_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Oviraptor/Oviraptor_Colorize_MIC.Oviraptor_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Oviraptor/Oviraptor_Colorize_Psychotropic_MIC.Oviraptor_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Pachy/Pachy_Colorize_MIC.Pachy_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Pachy/Pachy_Colorize_Psychotropic_MIC.Pachy_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Pachyrhinosaurus/Pachyrhinosaurus_Colorize_MIC.Pachyrhinosaurus_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Pachyrhinosaurus/Pachyrhinosaurus_Colorize_Psychotropic_MIC.Pachyrhinosaurus_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Paraceratherium/Paraceratherium_Colorize_MIC.Paraceratherium_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Paracer/Paraceratherium_Colorize_Psychotropic_MIC.Paraceratherium_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis/Dinos/BiomeVariants/BogParaceratherium/Paraceratherium_Bog_Colorize_MIC.Paraceratherium_Bog_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Paracer/Paraceratherium_Bog_Colorize_Psychotropic_MIC.Paraceratherium_Bog_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Phiomia/Phinomia_Colorize_MIC.Phinomia_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Phiomia/Phinomia_Colorize_Psychotropic_MIC.Phinomia_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Scorpion/ScorpionBody_Colorized_MIC.ScorpionBody_Colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Pulmonoscorpius/ScorpionBody_Colorized_Psychotropic_MIC.ScorpionBody_Colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Scorpion/ScorpionLegs_Colorized_MIC.ScorpionLegs_Colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Pulmonoscorpius/ScorpionLegs_Colorized_Psychotropic_MIC.ScorpionLegs_Colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Scorpion/AB_ScorpionBody_Colorized_MIC.AB_ScorpionBody_Colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Pulmonoscorpius/AB_ScorpionBody_Colorized_Psychotropic_MIC.AB_ScorpionBody_Colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Scorpion/AB_ScorpionLegs_Colorized_MIC.AB_ScorpionLegs_Colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Pulmonoscorpius/AB_ScorpionLegs_Colorized_Psychotropic_MIC.AB_ScorpionLegs_Colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Quetzalcoatlus/Queltzacoatlus_Colorize_MIC.Queltzacoatlus_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Quetzal/Queltzacoatlus_Colorize_Psychotropic_MIC.Queltzacoatlus_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Quetzalcoatlus/Quetz_Fur_MIC.Quetz_Fur_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Quetzal/Quetz_Fur_Psychotropic_MIC.Quetz_Fur_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Raptor/Raptor_new/Raptor_colorized_new_MIC.Raptor_colorized_new_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Raptor/Raptor_colorized_new_Psychotropic_MIC.Raptor_colorized_new_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Raptor/Raptor_new/Raptor_new_Feather_MIC.Raptor_new_Feather_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Raptor/Raptor_new_Feather_Psychotropic_MIC.Raptor_new_Feather_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Raptor/Raptor_new/AB_Raptor_new_MIC.AB_Raptor_new_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Raptor/AB_Raptor_new_Psychotropic_MIC.AB_Raptor_new_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Raptor/Raptor_new/AB_Raptor_new_Feather_MIC.AB_Raptor_new_Feather_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Raptor/AB_Raptor_new_Feather_Psychotropic_MIC.AB_Raptor_new_Feather_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis/Dinos/BiomeVariants/Bog_Raptor/Raptor_Bog_MIC.Raptor_Bog_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Raptor/Raptor_Bog_Psychotropic_MIC.Raptor_Bog_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis/Dinos/BiomeVariants/Bog_Raptor/Raptor_Bog_Feather_MIC.Raptor_Bog_Feather_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Raptor/Raptor_Bog_Feather_Psychotropic_MIC.Raptor_Bog_Feather_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Aberration/Dinos/CaveWolf/CaveWolf_colorized_MIC.CaveWolf_colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Ravager/CaveWolf_colorized_Psychotropic_MIC.CaveWolf_colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Aberration/Dinos/CaveWolf/CaveWolf_Fur_MIC.CaveWolf_Fur_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Ravager/CaveWolf_Fur_Psychotropic_MIC.CaveWolf_Fur_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Rex/Rex_New/RexLegs_New_colorized_MIC.RexLegs_New_colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Rex/RexLegs_New_colorized_Psychotropic_MIC.RexLegs_New_colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Rex/Rex_New/RexHead_New_colorized_MIC.RexHead_New_colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Rex/RexHead_New_colorized_Psychotropic_MIC.RexHead_New_colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Sarco/Sarco_New/Sarco_new_Colorize_MIC.Sarco_new_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Sarco/Sarco_new_Colorize_Psychotropic_MIC.Sarco_new_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Sarco/Sarco_New/AB_Sarco_new_Colorize_MIC.AB_Sarco_new_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Sarco/AB_Sarco_new_Colorize_Psychotropic_MIC.AB_Sarco_new_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Extinction/Dinos/Owl/Owl_colorized_MIC.Owl_colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/SnowOwl/Owl_colorized_Psychotropic_MIC.Owl_colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Extinction/Dinos/Owl/Owl_feather_colorized_MIC.Owl_feather_colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/SnowOwl/Owl_feather_colorized_Psychotropic_MIC.Owl_feather_colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Stego/Stego_New/MIC_Stego_New.MIC_Stego_New;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Stegosaurus/MIC_Stego_New_Psychotropic.MIC_Stego_New_Psychotropic;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Stego/Stego_New/AB_Stego_New_Colorized_MIC.AB_Stego_New_Colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Stegosaurus/AB_Stego_New_Colorized_Psychotropic_MIC.AB_Stego_New_Colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Tapejara/Tapejara_Colorize_MIC.Tapejara_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Tapejara/Tapejara_Colorize_Psychotropic_MIC.Tapejara_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Tapejara/Tapejara_Fur_MIC.Tapejara_Fur_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Tapejara/Tapejara_Fur_Psychotropic_MIC.Tapejara_Fur_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis/Dinos/BiomeVariants/Bog_Tapejara/Tapejara_Bog_Colorize_MIC.Tapejara_Bog_Colorize_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Tapejara/Tapejara_Bog_Colorize_Psychotropic_MIC.Tapejara_Bog_Colorize_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis/Dinos/BiomeVariants/Bog_Tapejara/Tapejara_Bog_Fur_MIC.Tapejara_Bog_Fur_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Tapejara/Tapejara_Bog_Fur_Psychotropic_MIC.Tapejara_Bog_Fur_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Trike/Trike_new/Trike_colorized_new_MIC.Trike_colorized_new_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Trike/Trike_colorized_new_Psychotropic_MIC.Trike_colorized_new_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Trike/Trike_new/AB_Trike_new_MIC.AB_Trike_new_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Trike/AB_Trike_new_Psychotropic_MIC.AB_Trike_new_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Equus/EquusUnicorn_MIC.EquusUnicorn_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Unicorn/EquusUnicorn_Psychotropic_MIC.EquusUnicorn_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/PrimalEarth/Dinos/Equus/EquusUnicorn_Fur_MIC.EquusUnicorn_Fur_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Unicorn/EquusUnicorn_Fur_Psychotropic_MIC.EquusUnicorn_Fur_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Aberration/Dinos/LanternLizard/LanternLizard_colorizedMIC.LanternLizard_colorizedMIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Glowtail/LanternLizard_colorized_Psychotropic_MIC.LanternLizard_colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Aberration/Dinos/LanternBird/LanternBird_colorized_MIC.LanternBird_colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Featherlight/LanternBird_colorized_Psychotropic_MIC.LanternBird_colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Aberration/Dinos/LanternBird/LanternBird_Feather_Emissive_MIC.LanternBird_Feather_Emissive_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Featherlight/LanternBird_Feather_Emissive_Psychotropic_MIC.LanternBird_Feather_Emissive_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Allosaurus_Rockwell/Allosaurus_Rockwell_MIC.Allosaurus_Rockwell_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Allosaurus/Allosaurus_Rockwell_Psychotropic_MIC.Allosaurus_Rockwell_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Sauropod_Rockwell/SauropodBody_Rockwell_MIC.SauropodBody_Rockwell_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Bronto/SauropodBody_Rockwell_Psychotropic_MIC.SauropodBody_Rockwell_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Sauropod_Rockwell/SauropodHead_Rockwell_MIC.SauropodHead_Rockwell_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Bronto/SauropodHead_Rockwell_Psychotropic_MIC.SauropodHead_Rockwell_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Sauropod_Rockwell/SauropodLegs_Rockwell_MIC.SauropodLegs_Rockwell_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Bronto/SauropodLegs_Rockwell_Psychotropic_MIC.SauropodLegs_Rockwell_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Turtle_Rockwell/Turtle_Rockwell_MIC.Turtle_Rockwell_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Carbonemys/Turtle_Rockwell_Psychotropic_MIC.Turtle_Rockwell_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Carno_Rockwell/MI_Carno_Rockwell.MI_Carno_Rockwell;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Carno/MI_Carno_Rockwell_Psychotropic.MI_Carno_Rockwell_Psychotropic;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Daeodon_Eden/Daeodon_Eden_MIC.Daeodon_Eden_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Daeodon/Daeodon_Eden_Psychotropic_MIC.Daeodon_Eden_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Daeodon_Eden/Daeodon_Eden_Fur_MIC.Daeodon_Eden_Fur_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Daeodon/Daeodon_Eden_Fur_Psychotropic_MIC.Daeodon_Eden_Fur_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Dilo_Rockwell/Dilophosaur_Rockwell_MIC.Dilophosaur_Rockwell_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Dilo/Dilophosaur_Rockwell_Psychotropic_MIC.Dilophosaur_Rockwell_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Giga_Rockwell/Giga_Rockwell_MIC.Giga_Rockwell_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Giganotosaurus/Giga_Rockwell_Psychotropic_MIC.Giga_Rockwell_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Parasaur_Eden/Parasaur_Eden_MIC.Parasaur_Eden_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Para/Parasaur_Eden_Psychotropic_MIC.Parasaur_Eden_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Quetzalcoatlus_Rockwell/Queltzacoatlus_Rockwell_MIC.Queltzacoatlus_Rockwell_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Quetzal/Queltzacoatlus_Rockwell_Psychotropic_MIC.Queltzacoatlus_Rockwell_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Quetzalcoatlus_Rockwell/Quetz_Rockwell_Fur_MIC.Quetz_Rockwell_Fur_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/Quetzal/Quetz_Rockwell_Fur_Psychotropic_MIC.Quetz_Rockwell_Fur_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Owl_Eden/Owl_Eden_colorized_MIC.Owl_Eden_colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/SnowOwl/Owl_Eden_colorized_Psychotropic_MIC.Owl_Eden_colorized_Psychotropic_MIC;),(ShinyMaterialMap MatOriginal_2_AC924F64417D8456AA81808EBE568950=@asset /Game/Genesis2/Dinos/BiomeVariants/Owl_Eden/Owl_Eden_feather_colorized_MIC.Owl_Eden_feather_colorized_MIC;,MatReplacement_5_178651C34817FA2C8FBA7FBCFBDE437D=@asset /Game/Mods/Shiny/Materials/Psychotropic/SnowOwl/Owl_Eden_feather_colorized_Psychotropic_MIC.Owl_Eden_feather_colorized_Psychotropic_MIC;)], ours Value.None
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantRadioactive	BPGetMultiUseEntries	exact	74	74	6		
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantRadioactive	BPPreventAddingOtherBuff	exact	8	8	1		
@@ -20346,7 +20346,7 @@
 /Game/Mods/Shiny/Buffs/Buff_ShinyWildDino	BPDeactivated	exact	5	5	4		
 /Game/Mods/Shiny/Buffs/Buff_ShinyWildDino	BPInstigatorDied	exact	10	10	1		
 /Game/Mods/Shiny/Buffs/Buff_ShinyWildDino	BuffTickServer	exact	10	10	5		
-/Game/Mods/Shiny/Buffs/Buff_ShinyWildDino	Give Loot	exact	131	131	15		
+/Game/Mods/Shiny/Buffs/Buff_ShinyWildDino	Give Loot	differs	131	131	5	BPDropInventoryDeposit	Give Loot:4182: ours does not call it on @new /Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_SupplyCrate;
 /Game/Mods/Shiny/Buffs/Buff_ShinyWildDino	NotifyDamage	exact	103	103	12		
 /Game/Mods/Shiny/Buffs/Buff_ShinyWildDino	NotifyUnstasis_Event	exact	13	13	4		
 /Game/Mods/Shiny/Buffs/Buff_ShinyWildDino	On Buff Deactivated	exact	16	16	2		
@@ -20434,7 +20434,7 @@
 /Game/Mods/Shiny/Buffs/_Effects/ExplosionEmitter_BurningNova	ReceiveBeginPlay	exact	13	13	1		
 /Game/Mods/Shiny/Buffs/_Player/Buff_ShinyFireProtection	BuffAdjustDamage	exact	13	13	4		
 /Game/Mods/Shiny/Buffs/_Player/Buff_ShinyHoloVision	BPDeactivated	exact	24	24	6		
-/Game/Mods/Shiny/Buffs/_Player/Buff_ShinyHoloVision	Get Character Stencil Value	exact	64	64	11		
+/Game/Mods/Shiny/Buffs/_Player/Buff_ShinyHoloVision	Get Character Stencil Value	exact	64	64	11	this program: TypeError('exceptions must derive from BaseException')	
 /Game/Mods/Shiny/Buffs/_Player/Buff_ShinyHoloVision	ReceiveBeginPlay	exact	39	39	6		
 /Game/Mods/Shiny/Buffs/_Player/Buff_ShinyHoloVision	ReceiveDestroyed	exact	5	5	1		
 /Game/Mods/Shiny/Buffs/_Player/Buff_ShinyHoloVision	Reset Outlined Characters	exact	28	28	3		
@@ -20815,7 +20815,7 @@
 /Game/Mods/StructuresPlusMod/Doors/Gates/Base_Gate_Large	BndEvt__PlayerCheckBox_K2Node_ComponentBoundEvent_164_ComponentEndOverlapSignature__DelegateSignature	exact	15	15	4		
 /Game/Mods/StructuresPlusMod/Doors/Gates/Dynamic/BP_Gate_Dynamic	ApplyDynamicBuff	exact	22	22	6	AddToViewport: read of an address, which nothing filled, by TArray<FInputActionKeyMapping,TSizedDefaultAllocator<32> >::FindByPredicate<<lambda_ae33364a2d69204c9a2f7a5454c3ddb5> >+0x12	
 /Game/Mods/StructuresPlusMod/Doors/Gates/Dynamic/BP_Gate_Dynamic	ApplyGlassMaterial	exact	28	28	4		
-/Game/Mods/StructuresPlusMod/Doors/Gates/Dynamic/BP_Gate_Dynamic	BPAdjustDamage	unasked	0	7	0	ClassIsChildOf: read of class /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Dino_Carnivore_Medium_Flyer.SuperStruct, which nothing filled, by UKismetMathLibrary::ClassIsChildOf+0x55	
+/Game/Mods/StructuresPlusMod/Doors/Gates/Dynamic/BP_Gate_Dynamic	BPAdjustDamage	unasked	0	7	0	ClassIsChildOf: read of class /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Dino_Herbivore_Small_LargeTorp.SuperStruct, which nothing filled, by UKismetMathLibrary::ClassIsChildOf+0x55	
 /Game/Mods/StructuresPlusMod/Doors/Gates/Dynamic/BP_Gate_Dynamic	BPClientHandleNetExecCommand	exact	25	25	5		
 /Game/Mods/StructuresPlusMod/Doors/Gates/Dynamic/BP_Gate_Dynamic	BPGetMultiUseEntries	exact	211	211	7	CanOpen: access of 0x218 by APrimalStructureDoor::CanOpen+0x4b	
 /Game/Mods/StructuresPlusMod/Doors/Gates/Dynamic/BP_Gate_Dynamic	BPGotoDoorState	exact	40	40	11		
@@ -21328,7 +21328,7 @@
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	BPGetMultiUseEntries	exact	109	109	5		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	BPTriggerStasisEvent	exact	5	5	1		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	BPTryMultiUse	exact	93	93	14		
-/Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	BPUnstasis	differs	17	17	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	BPUnstasis	exact	17	17	3		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	CancelTekGen	exact	19	19	6		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	Charge Variable Event Boolean Interface	exact	14	14	4		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	Charge Variable Event Boolean MulticastInterface	exact	14	14	4		
@@ -21349,9 +21349,9 @@
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	ChargeVariableEvent_Int	exact	20	20	5		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	ChargeVariableEvent_Int_Multicast	exact	14	14	4		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	CheckForBatteriesAndUpdate_Multicast	exact	15	15	5		
-/Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	CreateChargeBuff	differs	16	16	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
-/Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	CreateChargeBuff_Multicast	differs	11	11	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
-/Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	CreateChargeManager	differs	13	13	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	CreateChargeBuff	exact	16	16	5		
+/Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	CreateChargeBuff_Multicast	exact	11	11	1		
+/Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	CreateChargeManager	exact	13	13	3		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	DestroyChargeBuff	exact	11	11	3		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	DestroyChargeBuff_Multicast	exact	11	11	1		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	Get Charge Variable Interface	exact	57	57	15		
@@ -21361,7 +21361,7 @@
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	OnRep_IsElevated	exact	6	6	1		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	OnRep_IsRangeHidden	exact	13	13	5		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	OnRep_RangeSetting	exact	30	30	4		
-/Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	ReceiveBeginPlay	differs	37	37	1	SetWorldScale3D	ExecuteUbergraph_Buff_ChargeEmitter:1894: ours does not call it on @new USphereComponent;
+/Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	ReceiveBeginPlay	exact	37	37	5		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	ReceiveDestroyed	exact	7	7	1		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	Set Charge Variable Interface	exact	121	121	17		
 /Game/Mods/StructuresPlusMod/Misc/ChargeInjector/BP_ChargeInjector	SetDefaultsEvent	exact	25	25	6		
@@ -21379,7 +21379,7 @@
 /Game/Mods/StructuresPlusMod/Misc/ChargeStation/BP_ChargeStation	GetInterval	exact	8	8	4		
 /Game/Mods/StructuresPlusMod/Misc/ChargeStation/BP_ChargeStation	HandleChargeStation	exact	28	28	6		
 /Game/Mods/StructuresPlusMod/Misc/ChargeStation/BP_ChargeStation	HandleGetVivariumCharge	exact	27	27	6		
-/Game/Mods/StructuresPlusMod/Misc/ChargeStation/BP_ChargeStation	LeechChargeFromPets	partly	41	87	5	GetClassDefaultObject: GetDefaultObject on unknown or recursive class	
+/Game/Mods/StructuresPlusMod/Misc/ChargeStation/BP_ChargeStation	LeechChargeFromPets	differs	84	87	6	handed to GetBuff	UpdateChargeRadius:141 argument 1: ARK @asset /Game/Aberration/CoreBlueprints/Buffs/Buff_ChargeEmitter_LanternPet.Buff_ChargeEmitter_LanternPet_C;, ours Value.Class { 0: Option.Some { value: Buff_ChargeEmitter_LanternPet_C } }
 /Game/Mods/StructuresPlusMod/Misc/ChargeStation/BP_ChargeStation	OnRep_InventorySlots	exact	5	5	4		
 /Game/Mods/StructuresPlusMod/Misc/ChargeStation/BP_ChargeStation	OnRep_IsRangeMeshHidden	exact	6	6	2		
 /Game/Mods/StructuresPlusMod/Misc/ChargeStation/BP_ChargeStation	OnRep_PullRange	exact	13	13	6		
@@ -21548,7 +21548,7 @@
 /Game/Mods/StructuresPlusMod/Misc/ElementCatalyzer/BP_ElementCatalyzer	ReceiveBeginPlay	exact	16	16	2		
 /Game/Mods/StructuresPlusMod/Misc/ElementCatalyzer/BP_ElementCatalyzer	UserConstructionScript	exact	18	18	6		
 /Game/Mods/StructuresPlusMod/Misc/ElementCatalyzer/PrimalItemResource_ElementPlus	BPSupportUseOntoItem	exact	31	31	5		
-/Game/Mods/StructuresPlusMod/Misc/ElementCatalyzer/PrimalItemResource_ElementPlus	BPUsedOntoItem	exact	15	15	5	GetInternalMapRestrictedTekArmorBuff: read of /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek.PrimalItemArmor_Base_Tek_C.GetInternalMapRestrictedTekArmorBuff (variable /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArm	
+/Game/Mods/StructuresPlusMod/Misc/ElementCatalyzer/PrimalItemResource_ElementPlus	BPUsedOntoItem	exact	15	15	5		
 /Game/Mods/StructuresPlusMod/Misc/ElevatorCallButton/BP_ElevatorCallButton	BPGetMultiUseEntries	exact	26	26	5		
 /Game/Mods/StructuresPlusMod/Misc/ElevatorCallButton/BP_ElevatorCallButton	BPIsAllowedToBuild	exact	7	7	4		
 /Game/Mods/StructuresPlusMod/Misc/ElevatorCallButton/BP_ElevatorCallButton	BPTryMultiUse	exact	19	19	6		
@@ -22424,7 +22424,7 @@
 /Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus	AddRotationMultiUse	exact	96	96	4		
 /Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus	AddScaleMultiUse	exact	66	66	4		
 /Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus	ApplyEquippedSnapshot	exact	13	13	5		
-/Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus	ApplySnapshot	differs	88	88	5	StaticGetSnapshotPose	ApplySnapshot:1428: at Time ours is Value.Float { 0: 0.0 }; ARK (PrimalSnapshotPose Name=s;,Sequence=?,Time=f2766f680,Pedestal=F,PedestalBone=s;,RootOffset=(Vector X=f417187ee,Y=f00000001,Z=f20351df0)), ours Value.Struct { type_name: PrimalSnapshotPose, fields: [StructFieldEntry { name: Name, val: Value.Str { 0:  } }, StructFieldEntry { name: Sequence, val: Value.Object { 0: Option.None } }, StructFieldEntry { name: Time, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Pedestal, val: Value.Bool { 0: false } }, StructFieldEntry { name: PedestalBone, val: Value.Str { 0:  } }, StructFieldEntry { name: RootOffset, val: Value.Vector { 0: Vec3 { x: 0.0, y: 0.0, z: 0.0 } } }] }
+/Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus	ApplySnapshot	differs	88	88	5	StaticGetSnapshotPose	ApplySnapshot:1428: at Time ours is Value.Float { 0: 0.0 }; ARK (PrimalSnapshotPose Name=s;,Sequence=?,Time=f27666b10,Pedestal=F,PedestalBone=s;,RootOffset=(Vector X=f417187ee,Y=f00000001,Z=f20351df0)), ours Value.Struct { type_name: PrimalSnapshotPose, fields: [StructFieldEntry { name: Name, val: Value.Str { 0:  } }, StructFieldEntry { name: Sequence, val: Value.Object { 0: Option.None } }, StructFieldEntry { name: Time, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Pedestal, val: Value.Bool { 0: false } }, StructFieldEntry { name: PedestalBone, val: Value.Str { 0:  } }, StructFieldEntry { name: RootOffset, val: Value.Vector { 0: Vec3 { x: 0.0, y: 0.0, z: 0.0 } } }] }
 /Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus	BPContainerActivated	exact	33	33	7		
 /Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus	BPContainerDeactivated	exact	12	12	3		
 /Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus	BPGetMultiUseEntries	exact	52	52	6		
@@ -22663,7 +22663,7 @@
 /Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	BPTryMultiUse	exact	83	83	13		
 /Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	ConvertDinoVisualsEvent	exact	30	30	6		
 /Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	GetConversionCost	exact	11	11	4		
-/Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	GetConvertedDinoClass	exact	69	69	12		
+/Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	GetConvertedDinoClass	partly	57	69	9	Array_Get: still going when its time was up	
 /Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	GetCurrentMode	exact	6	6	4		
 /Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	GetDinoBasePoints	exact	29	29	4		
 /Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	GetMaterialColor	exact	23	23	5		
@@ -23235,7 +23235,7 @@
 /Game/Mods/StructuresPlusMod/Structures/Gateways/Base_Gateway_Large	ReceiveBeginPlay	exact	22	22	7		
 /Game/Mods/StructuresPlusMod/Structures/Gateways/Base_Gateway_Large	UserConstructionScript	exact	12	12	5		
 /Game/Mods/StructuresPlusMod/Structures/Gateways/Dynamic/BP_Gateway_Dynamic	ApplyDynamicBuff	exact	22	22	6		
-/Game/Mods/StructuresPlusMod/Structures/Gateways/Dynamic/BP_Gateway_Dynamic	BPAdjustDamage	unasked	0	7	0	ClassIsChildOf: read of class /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Dino_Carnivore_Medium_Flyer.SuperStruct, which nothing filled, by UKismetMathLibrary::ClassIsChildOf+0x55	
+/Game/Mods/StructuresPlusMod/Structures/Gateways/Dynamic/BP_Gateway_Dynamic	BPAdjustDamage	unasked	0	7	0	ClassIsChildOf: read of class /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Dino_Herbivore_Small_LargeTorp.SuperStruct, which nothing filled, by UKismetMathLibrary::ClassIsChildOf+0x55	
 /Game/Mods/StructuresPlusMod/Structures/Gateways/Dynamic/BP_Gateway_Dynamic	BPClientHandleNetExecCommand	exact	25	25	5		
 /Game/Mods/StructuresPlusMod/Structures/Gateways/Dynamic/BP_Gateway_Dynamic	BPGetMultiUseEntries	exact	114	114	6		
 /Game/Mods/StructuresPlusMod/Structures/Gateways/Dynamic/BP_Gateway_Dynamic	BPIsAllowedToBuild	exact	72	72	17		
@@ -23809,7 +23809,7 @@
 /Game/Mods/StructuresPlusMod/_Scripts/DoorFunctions	SP_CloseDoor	exact	15	15	6		
 /Game/Mods/StructuresPlusMod/_Scripts/DoorFunctions	SP_HandleDoorCloseDelay	exact	29	29	8		
 /Game/Mods/StructuresPlusMod/_Scripts/DoorFunctions	SP_OpenDoor	exact	38	38	9		
-/Game/Mods/StructuresPlusMod/_Scripts/DynamicFunctions	SP_AdjustDamageToDynamicStructure	partly	88	110	11	ClassIsChildOf: read of class /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Dino_Carnivore_Medium_Flyer.SuperStruct, which nothing filled, by UKismetMathLibrary::ClassIsChildOf+0x55	
+/Game/Mods/StructuresPlusMod/_Scripts/DynamicFunctions	SP_AdjustDamageToDynamicStructure	partly	88	110	11	ClassIsChildOf: read of class /Game/PrimalEarth/CoreBlueprints/DamageTypes/DmgType_Melee_Dino_Herbivore_Small_LargeTorp.SuperStruct, which nothing filled, by UKismetMathLibrary::ClassIsChildOf+0x55	
 /Game/Mods/StructuresPlusMod/_Scripts/DynamicFunctions	SP_DemolishDynamicStructure	exact	34	34	7		
 /Game/Mods/StructuresPlusMod/_Scripts/DynamicFunctions	SP_DepositMaterials	exact	118	118	12		
 /Game/Mods/StructuresPlusMod/_Scripts/DynamicFunctions	SP_GetRepairMenuEntryData	exact	28	28	4		
@@ -25875,7 +25875,7 @@
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	UserConstructionScript	exact	3	3	1		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	AdvanceStage	exact	53	53	8		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	ApplyDamageIfInFinalStages	exact	11	11	5		
-/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	CheckAndSpawnDamageDeathParticle	exact	17	17	3		
+/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	CheckAndSpawnDamageDeathParticle	exact	17	17	5		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	DecollideAndDamageImmune	exact	9	9	4		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	DelayForceSpawnMinions	partly	37	42	7	StaticAddBuff: read of class /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossSpawningMinions_IgnoreTimeCheck.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	DestroyImproperSubbosses	exact	14	14	3		
@@ -25907,7 +25907,7 @@
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	EventTeleportToHome	exact	16	16	2		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	KillAllOccupants	exact	63	63	7		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveBeginPlay	exact	19	19	3		
-/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveTick	partly	132	135	12	ClientUnlockAchievement: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
+/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveTick	partly	132	135	13	ClientUnlockAchievement: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	StartBoss	exact	54	54	5		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossTeleporter	BackupCallArenaDidTeleportOnLevelLoaded	exact	24	24	4		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossTeleporter	Do TeleportSound	exact	56	56	4		
@@ -26042,7 +26042,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_DinoTekHelmet_Base	ServerDoAttack	exact	67	67	8		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_DinoTekHelmet_Base	SetTargeting	exact	6	6	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_DinoTekHelmet_Base	UserConstructionScript	exact	3	3	1		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_DinoTekHelmet_RockDrake	GetSocketClampDelta	exact	12	12	5	GetValidIndex: read of /Game/PrimalEarth/CoreBlueprints/E_DinoClimberState.E_DinoClimberState (no file of /Game/PrimalEarth/CoreBlueprints/E_DinoClimberState in the cooked content here).0x48, which nothing filled, by UKismetNodeHelperL	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_DinoTekHelmet_RockDrake	GetSocketClampDelta	exact	12	12	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Electrocuted_EelBoss	BPDeactivated	exact	11	11	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Electrocuted_EelBoss	BPPreSetupForInstigator	exact	33	33	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Electrocuted_EelBoss	BPSetupForInstigator	exact	3	3	4		
@@ -26432,10 +26432,10 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor	SpawnFX	exact	6	6	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor	UpdatePlayerFOV	exact	50	50	9		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor	check genesis restrictions for player	exact	52	52	10		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Boots	AdjustFallDamageAndElement	exact	66	66	6	GetInternalMapRestrictedTekArmorBuff: read of /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek.PrimalItemArmor_Base_Tek_C.GetInternalMapRestrictedTekArmorBuff (variable /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArm	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Boots	AdjustFallDamageAndElement	exact	66	66	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Boots	BPDeactivated	exact	24	24	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Boots	BuffAdjustDamage	exact	38	38	7		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Boots	BuffTickServer	exact	132	132	16	GetInternalMapRestrictedTekArmorBuff: read of /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek.PrimalItemArmor_Base_Tek_C.GetInternalMapRestrictedTekArmorBuff (variable /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArm	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Boots	BuffTickServer	exact	132	132	15		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Boots	CanUseTekAbility	exact	39	39	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Boots	IsOnSteepSlope	partly	24	36	5	BreakHitResult: access of 0x8 by UGameplayStatics::BreakHitResult+0x14	
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Boots	OnRep_IsParticleActive	exact	12	12	3		
@@ -26443,7 +26443,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Boots	PlayDamageAbsorbFX	exact	14	14	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Boots	SetCastedArmorPieceRef	exact	11	11	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	ArePunchChargeAnimsPlaying	exact	77	77	12		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	AreTekPantsEquipped	exact	30	30	6	GetInternalMapRestrictedTekArmorBuff: read of /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek.PrimalItemArmor_Base_Tek_C.GetInternalMapRestrictedTekArmorBuff (variable /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArm	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	AreTekPantsEquipped	exact	30	30	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	BPCheckPreventInput	exact	18	18	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	BPDeactivated	exact	19	19	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	BPSetupForInstigator	exact	8	8	4		
@@ -26452,7 +26452,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	CanPhysicallyTekPunch	exact	49	49	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	CanUseTekAbility	exact	35	35	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	CheckForTargetsWhileRocketPunching	exact	24	24	6		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	Client_SetTekPunchState	exact	65	65	14	GetInternalMapRestrictedTekArmorBuff: read of /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek.PrimalItemArmor_Base_Tek_C.GetInternalMapRestrictedTekArmorBuff (variable /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArm	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	Client_SetTekPunchState	exact	65	65	14		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	Get Punch Location	exact	12	12	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	GetBuffPostprocessIntensity	exact	31	31	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	GetPlayerCameraLocation	exact	9	9	4		
@@ -26497,7 +26497,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	FadeInAndOut	exact	20	20	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	HelmetFadeIn	exact	22	22	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	HelmetFadeOut	exact	22	22	6		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	MoveToNextState	partly	72	144	11	GetInternalMapRestrictedTekArmorBuff: read of /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek.PrimalItemArmor_Base_Tek_C.GetInternalMapRestrictedTekArmorBuff (variable /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArm	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	MoveToNextState	partly	72	144	11	its own CallFunc_HasBuff_ReturnValue is never true	
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	OnTogglePressed	exact	14	14	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	PlayAnim_Multicast	exact	34	34	8		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	PlayAnim_Server	exact	13	13	3		
@@ -26505,7 +26505,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	RefreshFullTekSuitBuff	exact	23	23	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	RemovePostProcessBuff	exact	21	21	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	RemoveToggleBuffs	exact	7	7	3		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	Server_Active	exact	18	18	5	GetInternalMapRestrictedTekArmorBuff: read of /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek.PrimalItemArmor_Base_Tek_C.GetInternalMapRestrictedTekArmorBuff (variable /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArm	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	Server_Active	exact	18	18	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	Server_AddPostProcessBuffToPlayer	exact	15	15	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	Server_RemoveAllPostProcessBuffs	exact	22	22	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Helmet	Server_RemovePostProcessBuffFromPlayer	exact	13	13	4		
@@ -26582,7 +26582,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework	UpdateThrusterFX	exact	143	143	21		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword	AllowTekPunch	exact	5	5	3		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword	ArePunchChargeAnimsPlaying	exact	77	77	12		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword	AreTekPantsEquipped	exact	30	30	6	GetInternalMapRestrictedTekArmorBuff: read of /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek.PrimalItemArmor_Base_Tek_C.GetInternalMapRestrictedTekArmorBuff (variable /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArm	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword	AreTekPantsEquipped	exact	30	30	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword	BPCheckPreventInput	exact	32	32	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword	BPDeactivated	exact	7	7	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword	BPSetupForInstigator	exact	8	8	4		
@@ -27584,10 +27584,10 @@
 /Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element	BPPreUseItem	exact	55	55	7		
 /Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element	BPServerHandleItemNetExecCommand	exact	29	29	6		
 /Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element	BPSupportUseOntoItem	exact	38	38	6		
-/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element	BPUsedOntoItem	exact	18	18	7	GetInternalMapRestrictedTekArmorBuff: read of /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek.PrimalItemArmor_Base_Tek_C.GetInternalMapRestrictedTekArmorBuff (variable /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArm	
+/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element	BPUsedOntoItem	exact	18	18	6		
 /Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_Element	FindShapeshifter	exact	123	123	12		
 /Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_ElementPowerNode	BPSupportUseOntoItem	exact	31	31	5		
-/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_ElementPowerNode	BPUsedOntoItem	exact	15	15	5	GetInternalMapRestrictedTekArmorBuff: read of /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek.PrimalItemArmor_Base_Tek_C.GetInternalMapRestrictedTekArmorBuff (variable /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArm	
+/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_ElementPowerNode	BPUsedOntoItem	exact	15	15	5		
 /Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_ElementShard	BPSupportUseOntoItem	exact	7	7	3		
 /Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_ElementShard	BPUsedOntoItem	exact	5	5	4		
 /Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_ElementShard	CheckForElementShardData	exact	19	19	5		
@@ -27610,7 +27610,7 @@
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	BPPreSpawnedDino	exact	149	149	19		
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	OnShooterCharacterSpawned_Event	exact	13	13	4		
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	ReceiveBeginPlay	exact	26	26	5		
-/Game/PrimalEarth/CoreBlueprints/TestGameMode	ReceiveTick	partly	225	226	21	PrintMessageInShippingBuild: read of an address, which nothing filled, by FOutputDevice::Logf__VA+0x121	
+/Game/PrimalEarth/CoreBlueprints/TestGameMode	ReceiveTick	differs	225	226	11	K2_GetActorRotation	SpawnNewYearGift:1476: at Yaw ours is Value.Float { 0: 28.202763 }; ARK (Rotator Pitch=f00000000,Yaw=f41e19f43,Roll=f80000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 28.202763, roll: -0.0 } }
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	SetNewYearLocation	exact	38	38	4		
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	SpawnNewYearGift	differs	77	77	3	K2_GetActorRotation	SpawnNewYearGift:1476: at Yaw ours is Value.Float { 0: 123.78672 }; ARK (Rotator Pitch=f00000000,Yaw=f42f792cf,Roll=f80000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 123.78672, roll: -0.0 } }
 /Game/PrimalEarth/CoreBlueprints/TestGameMode	StartNewYear	exact	28	28	5		
@@ -27914,7 +27914,7 @@
 /Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP	BPDoAttack	exact	12	12	4		
 /Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP	BPGetMultiUseEntries	exact	45	45	5		
 /Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP	BPHandleControllerInitiatedAttack	exact	15	15	4		
-/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP	BPModifyHarvestDamage	partly	12	48	4	GetClassDefaultObject: no C++ class 	
+/Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP	BPModifyHarvestDamage	exact	48	48	6		
 /Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP	BPNotifyAddPassenger	exact	9	9	4		
 /Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP	BPNotifyClearPassenger	exact	15	15	4		
 /Game/PrimalEarth/Dinos/Bigfoot/Bigfoot_Character_BP	BPNotifyClearRider	exact	17	17	4		
@@ -27965,7 +27965,7 @@
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BPOnTamedProcessOrder	exact	34	34	15		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BPOverrideMoveToOrder	exact	9	9	4		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BPTimerServer	exact	18	18	3		
-/Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BlueprintAnimNotifyCustomEvent	exact	126	126	13		
+/Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BlueprintAnimNotifyCustomEvent	exact	126	126	12		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BlueprintOverrideWantsToRun	exact	17	17	6		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	CreateZiplineBuffAndStartRiding	exact	20	20	5		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	DoZiplineTurn	exact	88	88	8		
@@ -27986,7 +27986,7 @@
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	SoftSetTransform	exact	20	20	3		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	StartZiplineJumping	exact	36	36	7		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	TryAttachToZipline_RunOnServer	exact	11	11	3		
-/Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	TryAttachingToZipline	partly	72	112	6	K2_GetPawn: read of /Game/Aberration/Dinos/CaveWolf/CaveWolf_Character_BP.CaveWolf_Character_BP_C (no file of /Game/Aberration/Dinos/CaveWolf/CaveWolf_Character_BP in the cooked content here).0xa0, which nothing filled, by UObject::	
+/Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	TryAttachingToZipline	partly	72	112	6	GetClassDefaultObject: read of /Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base.Buff_Zipline_Base_C (no file of /Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base in the cooked content here).0xa0, which nothing filled, by UObject::	
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	Update Non Dedi Limits	exact	7	7	4		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	UpdateCrosshair	exact	5	5	4		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	UpdateNonDediActive	exact	7	7	3		
@@ -28917,7 +28917,7 @@
 /Game/PrimalEarth/Dinos/Moschops/Moschops_Character_BP	ReceiveBeginPlay	unasked	0	28	0	GetClassDefaultObject: no C++ class 	
 /Game/PrimalEarth/Dinos/Moschops/Moschops_Character_BP	UserConstructionScript	exact	20	20	1		
 /Game/PrimalEarth/Dinos/Moschops/Moschops_Chibi_AnimBP		carries	0			/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Chibi_AnimBP_BASE	ModifyBones
-/Game/PrimalEarth/Dinos/Otter/Otter_AIController_BP	BPGetTargetingDesire	partly	23	30	6	ClassIsChildOf: read of class /Game/PrimalEarth/Dinos/Coelacanth/Coel_Character_BP.SuperStruct, which nothing filled, by UKismetMathLibrary::ClassIsChildOf+0x55	
+/Game/PrimalEarth/Dinos/Otter/Otter_AIController_BP	BPGetTargetingDesire	exact	30	30	8		
 /Game/PrimalEarth/Dinos/Otter/Otter_Anim_BP		carries	0			/Game/PrimalEarth/CoreBlueprints/BaseAnimBlueprints/DinoBlueprintBase_RootBoneName_SwimmerWithLandAndSwimCharge	GroundBones
 /Game/PrimalEarth/Dinos/Otter/Otter_Character_BP	AttemptToGetAPearl	exact	18	18	3		
 /Game/PrimalEarth/Dinos/Otter/Otter_Character_BP	BPClientDoMultiUse	exact	15	15	6		
@@ -29072,7 +29072,7 @@
 /Game/PrimalEarth/Dinos/Piranha/Piranha_AIController_BP	ChangedAITarget	exact	5	5	1		
 /Game/PrimalEarth/Dinos/Piranha/Piranha_AIController_BP	MaybeFleeTamedSarco	differs	64	64	8	SetTarget	MaybeFleeTamedSarco: ARK runs ChangedAITarget, ours goes to 1379
 /Game/PrimalEarth/Dinos/Piranha/Piranha_AIController_BP	UserConstructionScript	exact	3	3	1		
-/Game/PrimalEarth/Dinos/Piranha/Piranha_Character_BP	BPTimerServer	exact	10	10	2	Greater_FloatFloat: read of /Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP.Sarco_Character_BP_C (no file of /Game/PrimalEarth/Dinos/Sarco/Sarco_Character_BP in the cooked content here).0xa0, which nothing filled, by UObject::execDynamicCa	
+/Game/PrimalEarth/Dinos/Piranha/Piranha_Character_BP	BPTimerServer	exact	10	10	2		
 /Game/PrimalEarth/Dinos/Plesiosaur/Plesiosaur_Anim_BP		carries	0			/Game/PrimalEarth/CoreBlueprints/BaseAnimBlueprints/DinoBlueprintBase_RootTransform	touches nothing
 /Game/PrimalEarth/Dinos/Plesiosaur/Plesiosaur_Chibi_AnimBP		carries	0			/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Chibi_AnimBP_BASE	ModifyBones
 /Game/PrimalEarth/Dinos/Procoptodon/Buff_Nursing	BPGetBabyImprintingSpeedMultiplier	exact	5	5	4		
@@ -31793,7 +31793,7 @@
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	PhoenixRise_MeshVisuals	exact	19	19	5		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	ReceiveBeginPlay	exact	61	61	11		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	ReceiveHit	exact	14	14	6		
-/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise	exact	47	47	7		
+/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise	exact	47	47	8		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	RiseFailsafe	exact	34	34	7		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise_AllEffects	exact	19	19	4		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise_AshFireParticles	exact	19	19	4		
