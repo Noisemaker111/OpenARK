@@ -208,15 +208,16 @@ priv fn lifted_server_call_2_tied_1(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "APrimalCharacter::NetAddCharacterMovementImpulse_Implementation" => {
-            let this = APrimalCharacter { left_dynamic_actor_base_time: f.f32(["this.LeftDynamicActorBaseTime"]), character_movement_object: f.thing(["this.CharacterMovement.Object"]) }
+            let this = APrimalCharacter { left_dynamic_actor_base_time: f.f32(["this.LeftDynamicActorBaseTime"]), character_movement_object: f.thing(["this.CharacterMovement.Object"]), replicated_movement_rotation_yaw: f.f32(["this.ReplicatedMovement.Rotation.Yaw"]), replicated_movement_rotation_roll: f.f32(["this.ReplicatedMovement.Rotation.Roll"]) }
             let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
             let arg3 = 0u64
             let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
             let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
-            let n1_0 = UCharacterMovementComponent { movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8(), updated_component: f.thing(["this.CharacterMovement.Object.UpdatedComponent"]), b_prevent_adding_impulse: f.bool(["this.CharacterMovement.Object.bPreventAddingImpulse"]), b_cheat_flying: f.bool(["this.CharacterMovement.Object.bCheatFlying"]), custom_movement_mode: f.number(["this.CharacterMovement.Object.CustomMovementMode"]).to_u8(), character_owner: f.thing(["this.CharacterMovement.Object.CharacterOwner"]), b_prevent_physics_mode_change: f.bool(["this.CharacterMovement.Object.bPreventPhysicsModeChange"]) }
+            let arg6 = (if f.bool(["arg5"]) { 1u64 } else { 0u64 })
+            let n1_0 = UCharacterMovementComponent { movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8(), updated_component: f.thing(["this.CharacterMovement.Object.UpdatedComponent"]), b_prevent_adding_impulse: f.bool(["this.CharacterMovement.Object.bPreventAddingImpulse"]), velocity_x: f.f32(["this.CharacterMovement.Object.Velocity.X"]), velocity_y: f.f32(["this.CharacterMovement.Object.Velocity.Y"]), velocity_z: f.f32(["this.CharacterMovement.Object.Velocity.Z"]), b_cheat_flying: f.bool(["this.CharacterMovement.Object.bCheatFlying"]), custom_movement_mode: f.number(["this.CharacterMovement.Object.CustomMovementMode"]).to_u8(), character_owner: f.thing(["this.CharacterMovement.Object.CharacterOwner"]), b_prevent_physics_mode_change: f.bool(["this.CharacterMovement.Object.bPreventPhysicsModeChange"]) }
             let n13_5 = UPrimitiveComponent { mobility: f.number(["this.CharacterMovement.Object.UpdatedComponent.Mobility"]).to_u8(), body_instance_b_simulate_physics: f.bool(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.bSimulatePhysics"]), body_instance_rigid_actor_sync: f.thing(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.RigidActorSync"]), body_instance_rigid_actor_async: f.thing(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.RigidActorAsync"]), body_instance_b_welded: f.bool(["this.CharacterMovement.Object.UpdatedComponent.BodyInstance.bWelded"]), attach_parent: f.thing(["this.CharacterMovement.Object.UpdatedComponent.AttachParent"]), attach_socket_name: f.name(["this.CharacterMovement.Object.UpdatedComponent.AttachSocketName"]) }
             let arg5 = f.number(["arg4"])
-            a_primal_character_net_add_character_movement_impulse_implementation(mut this, arg2, arg3, xmm3, arg4, n1_0, n13_5, arg5, mut f.heard)
+            a_primal_character_net_add_character_movement_impulse_implementation(mut this, arg2, arg3, xmm3, arg4, arg6, n1_0, n13_5, arg5, mut f.heard)
             f.put(["this.LeftDynamicActorBaseTime"], f.heard.f32(this.left_dynamic_actor_base_time))
             f.give("-")
         }
@@ -252,11 +253,13 @@ priv fn lifted_server_call_2_tied_1(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "APrimalCharacter::NetSetCharacterMovementVelocity_Implementation" => {
-            let this = APrimalCharacter { character_movement_object: f.thing(["this.CharacterMovement.Object"]) }
+            let this = APrimalCharacter { character_movement_object: f.thing(["this.CharacterMovement.Object"]), replicated_movement_rotation_yaw: f.f32(["this.ReplicatedMovement.Rotation.Yaw"]), replicated_movement_rotation_roll: f.f32(["this.ReplicatedMovement.Rotation.Roll"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
             let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
             let arg4 = f.number(["arg3"])
-            let n1_0 = UCharacterMovementComponent { b_cheat_flying: f.bool(["this.CharacterMovement.Object.bCheatFlying"]), movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8(), custom_movement_mode: f.number(["this.CharacterMovement.Object.CustomMovementMode"]).to_u8(), character_owner: f.thing(["this.CharacterMovement.Object.CharacterOwner"]), b_prevent_physics_mode_change: f.bool(["this.CharacterMovement.Object.bPreventPhysicsModeChange"]) }
-            a_primal_character_net_set_character_movement_velocity_implementation(this, arg3, arg4, n1_0, mut f.heard)
+            let n1_0 = UCharacterMovementComponent { b_cheat_flying: f.bool(["this.CharacterMovement.Object.bCheatFlying"]), movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8(), custom_movement_mode: f.number(["this.CharacterMovement.Object.CustomMovementMode"]).to_u8(), character_owner: f.thing(["this.CharacterMovement.Object.CharacterOwner"]), b_prevent_physics_mode_change: f.bool(["this.CharacterMovement.Object.bPreventPhysicsModeChange"]), updated_component: f.thing(["this.CharacterMovement.Object.UpdatedComponent"]) }
+            let arg2_obj = FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            a_primal_character_net_set_character_movement_velocity_implementation(this, arg1, arg3, arg4, n1_0, arg2_obj, mut f.heard)
             f.give("-")
         }
         "APrimalCharacter::NetSetMovementModeSimulatedInternal" => {

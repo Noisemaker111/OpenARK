@@ -2509,7 +2509,7 @@ pub fn a_primal_weapon_bow_attach_arrow3_p_to_bow(this: APrimalWeaponBow, mut he
 }
 
 /// @derived pure-blood APrimalWeaponGPS::HideGPS1P
-pub fn a_primal_weapon_gps_hide_gps1_p(this: APrimalWeaponGPS, n1_6: USkeletalMeshComponent, n13_7: USkeletalMesh, n13_18: AActor, arr_281_u64: Vec<u64>, arr_289_u32: Vec<u32>, arr_289_u64: Vec<u64>, mut heard: Heard) {
+pub fn a_primal_weapon_gps_hide_gps1_p(this: APrimalWeaponGPS, arg1: u64, arg2: u64, arg3: u64, n1_6: USkeletalMeshComponent, n13_7: USkeletalMesh, n13_18: AActor, arr_281_u64: Vec<u64>, arr_289_u32: Vec<u32>, arr_289_u64: Vec<u64>, mut heard: Heard) {
     let b1 = (n1_6.skeletal_mesh == 0u64)
     let b2 = (n1_6.master_pose_component_object_serial_number == 0i32)
     let v3 = (if ((n1_6.master_pose_component_object_index.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32()
@@ -2525,44 +2525,51 @@ pub fn a_primal_weapon_gps_hide_gps1_p(this: APrimalWeaponGPS, n1_6: USkeletalMe
     let b13 = !b12
     let b14 = (b1 || b13)
     let b15 = (n1_6.skeletal_mesh != 0u64)
-    let b16 = (b15 && b12)
-    let b17 = (n1_6.space_bases_count == n13_7.ref_skeleton_ref_bone_info_count)
-    let b18 = (b16 && (n1_6.space_bases_count != n13_7.ref_skeleton_ref_bone_info_count))
-    let b19 = (n13_7.ref_skeleton_ref_bone_info_count == 0i32)
-    let b20 = (b18 && (n13_7.ref_skeleton_ref_bone_info_count != 0i32))
-    let b21 = (0i32 < n13_7.ref_skeleton_ref_bone_info_count)
-    let b22 = (b20 && b21)
-    let b23 = (n1_6.space_bases_room == n13_7.ref_skeleton_ref_bone_info_count)
-    let b24 = (n1_6.space_bases_room != n13_7.ref_skeleton_ref_bone_info_count)
-    let v25 = n13_7.ref_skeleton_ref_bone_info_count.to_u32().to_u64()
-    let v26 = v25.wrapping_mul(48u64)
-    let b27 = (this.b_use_compass_instead_of_gps && (b16 && b22))
-    let b28 = (((if b23 { this.associated_item_net_info_craft_queue.to_u8() } else { n13_7.ref_skeleton_ref_bone_info_count.to_u32().to_u8() }).to_u32() | ((if b23 { (this.associated_item_net_info_craft_queue >> 8u16).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b23 { this.f_0x6a6 } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b23 { this.f_0x6a7 } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 24u32).to_u8() }).to_u32() << 24u32)) < n13_7.ref_skeleton_ref_bone_info_count.to_u32())
-    let v29 = ((if b23 { this.associated_item_net_info_steam_user_item_id_count.to_u8() } else { ark_place(6, 0).to_u8() }).to_u64() | ((if b23 { (this.associated_item_net_info_steam_user_item_id_count.to_u32() >> 8u32).to_u8() } else { (ark_place(6, 0) >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b23 { (this.associated_item_net_info_steam_user_item_id_count.to_u32() >> 16u32).to_u8() } else { (ark_place(6, 0) >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b23 { (this.associated_item_net_info_steam_user_item_id_count.to_u32() >> 24u32).to_u8() } else { (ark_place(6, 0) >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b23 { this.associated_item_net_info_steam_user_item_id_room.to_u8() } else { (ark_place(6, 0) >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b23 { (this.associated_item_net_info_steam_user_item_id_room.to_u32() >> 8u32).to_u8() } else { (ark_place(6, 0) >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b23 { (this.associated_item_net_info_steam_user_item_id_room.to_u32() >> 16u32).to_u8() } else { (ark_place(6, 0) >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b23 { (this.associated_item_net_info_steam_user_item_id_room.to_u32() >> 24u32).to_u8() } else { (ark_place(6, 0) >> 56u64).to_u8() }).to_u64() << 56u64))
-    let v30 = this.mesh1_p_object.to_u32().wrapping_add(1688u32).to_u64().wrapping_mul(48u64)
-    let b31 = (n1_6.bone_visibility_states_room == n13_7.ref_skeleton_ref_bone_info_count)
-    let b32 = (n1_6.bone_visibility_states_room != n13_7.ref_skeleton_ref_bone_info_count)
-    let b33 = (((if b31 { this.associated_item_net_info_custom_resource_requirements_room.to_u8() } else { n13_7.ref_skeleton_ref_bone_info_count.to_u32().to_u8() }).to_u32() | ((if b31 { (this.associated_item_net_info_custom_resource_requirements_room.to_u32() >> 8u32).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b31 { (this.associated_item_net_info_custom_resource_requirements_room.to_u32() >> 16u32).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b31 { (this.associated_item_net_info_custom_resource_requirements_room.to_u32() >> 24u32).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 24u32).to_u8() }).to_u32() << 24u32)) < n13_7.ref_skeleton_ref_bone_info_count.to_u32())
-    let v34 = ((if b31 { this.associated_item_net_info_custom_resource_requirements_data.to_u8() } else { ark_place(6, 0).to_u8() }).to_u64() | ((if b31 { (this.associated_item_net_info_custom_resource_requirements_data >> 8u64).to_u8() } else { (ark_place(6, 0) >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b31 { (this.associated_item_net_info_custom_resource_requirements_data >> 16u64).to_u8() } else { (ark_place(6, 0) >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b31 { (this.associated_item_net_info_custom_resource_requirements_data >> 24u64).to_u8() } else { (ark_place(6, 0) >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b31 { (this.associated_item_net_info_custom_resource_requirements_data >> 32u64).to_u8() } else { (ark_place(6, 0) >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b31 { (this.associated_item_net_info_custom_resource_requirements_data >> 40u64).to_u8() } else { (ark_place(6, 0) >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b31 { (this.associated_item_net_info_custom_resource_requirements_data >> 48u64).to_u8() } else { (ark_place(6, 0) >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b31 { (this.associated_item_net_info_custom_resource_requirements_data >> 56u64).to_u8() } else { (ark_place(6, 0) >> 56u64).to_u8() }).to_u64() << 56u64))
-    let v35 = this.mesh1_p_object.to_u32().wrapping_add(1856u32).to_u64()
-    let b36 = !b22
-    let b37 = (b20 && !b21)
-    let b38 = (this.b_use_compass_instead_of_gps && (b16 && (b36 && b37)))
-    let b39 = (((b14 || b17) || b19) || b21)
-    let b40 = (b18 && b19)
-    let b41 = (this.b_use_compass_instead_of_gps && (b16 && (b36 && (b39 && b40))))
-    let b42 = ((((((b16 && b17) || b40) || b37) || b22) && (n1_6.cached_owner != 0u64)) && n13_18.b_use_bp_get_bones_to_hide_on_allocation)
-    let b43 = (this.b_use_compass_instead_of_gps && (b16 && b42))
-    let b44 = (b15 && ((b8 || (b9 && ((n1_6.master_pose_component_object_index.to_u8() & 0x1u8) != 0u8))) || ((b9 && b11) && ((n1_6.master_pose_component_object_index.to_u8() & 0x40u8) != 0u8))))
-    let b45 = (n1_6.local_atoms_count != n13_7.ref_skeleton_ref_bone_info_count)
-    let b46 = (n1_6.local_atoms_room == n13_7.ref_skeleton_ref_bone_info_count)
-    let b47 = (b44 && (b45 && (((if b46 { (this.weapon_mesh3_p_fire_anim >> 32u64).to_u8() } else { n13_7.ref_skeleton_ref_bone_info_count.to_u32().to_u8() }).to_u32() | ((if b46 { (this.weapon_mesh3_p_fire_anim >> 40u64).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b46 { (this.weapon_mesh3_p_fire_anim >> 48u64).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b46 { (this.weapon_mesh3_p_fire_anim >> 56u64).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 24u32).to_u8() }).to_u32() << 24u32)) < n13_7.ref_skeleton_ref_bone_info_count.to_u32())))
-    let b48 = (this.gps_bone_name1_p.to_u32() == 0u32)
-    let b49 = (this.gps_bone_name1_p.to_u32() != 0u32)
-    let b50 = ((this.gps_bone_name1_p >> 32u64).to_u32() != 0u32)
-    let b51 = ((b49 || b50) && b15)
-    let b52 = ((b51 && b49) || ((b51 && b48) && b50))
-    let b53 = (this.b_use_compass_instead_of_gps && (b52 && (n13_7.ref_skeleton_name_to_index_map_pairs_hash_size != 0i32)))
+    let v16 = this.mesh1_p_object.wrapping_add(1728u64)
+    let b17 = (b15 && b12)
+    let b18 = (n1_6.space_bases_count == n13_7.ref_skeleton_ref_bone_info_count)
+    let b19 = (b17 && (n1_6.space_bases_count != n13_7.ref_skeleton_ref_bone_info_count))
+    let b20 = (n13_7.ref_skeleton_ref_bone_info_count == 0i32)
+    let b21 = (b19 && (n13_7.ref_skeleton_ref_bone_info_count != 0i32))
+    let b22 = (0i32 < n13_7.ref_skeleton_ref_bone_info_count)
+    let b23 = (b21 && b22)
+    let b24 = (n1_6.space_bases_room == n13_7.ref_skeleton_ref_bone_info_count)
+    let b25 = (n1_6.space_bases_room != n13_7.ref_skeleton_ref_bone_info_count)
+    let v26 = n13_7.ref_skeleton_ref_bone_info_count.to_u32().to_u64()
+    let v27 = v26.wrapping_mul(48u64)
+    let b28 = (this.b_use_compass_instead_of_gps && (b17 && b23))
+    let v29 = this.mesh1_p_object.wrapping_add(1688u64)
+    let b30 = (((if b24 { this.associated_item_net_info_craft_queue.to_u8() } else { n13_7.ref_skeleton_ref_bone_info_count.to_u32().to_u8() }).to_u32() | ((if b24 { (this.associated_item_net_info_craft_queue >> 8u16).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b24 { this.f_0x6a6 } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b24 { this.f_0x6a7 } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 24u32).to_u8() }).to_u32() << 24u32)) < n13_7.ref_skeleton_ref_bone_info_count.to_u32())
+    let v31 = ((if b24 { this.associated_item_net_info_steam_user_item_id_count.to_u8() } else { ark_place(6, 0).to_u8() }).to_u64() | ((if b24 { (this.associated_item_net_info_steam_user_item_id_count.to_u32() >> 8u32).to_u8() } else { (ark_place(6, 0) >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b24 { (this.associated_item_net_info_steam_user_item_id_count.to_u32() >> 16u32).to_u8() } else { (ark_place(6, 0) >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b24 { (this.associated_item_net_info_steam_user_item_id_count.to_u32() >> 24u32).to_u8() } else { (ark_place(6, 0) >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b24 { this.associated_item_net_info_steam_user_item_id_room.to_u8() } else { (ark_place(6, 0) >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b24 { (this.associated_item_net_info_steam_user_item_id_room.to_u32() >> 8u32).to_u8() } else { (ark_place(6, 0) >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b24 { (this.associated_item_net_info_steam_user_item_id_room.to_u32() >> 16u32).to_u8() } else { (ark_place(6, 0) >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b24 { (this.associated_item_net_info_steam_user_item_id_room.to_u32() >> 24u32).to_u8() } else { (ark_place(6, 0) >> 56u64).to_u8() }).to_u64() << 56u64))
+    let v32 = this.mesh1_p_object.to_u32().wrapping_add(1688u32)
+    let v33 = v32.to_u64().wrapping_mul(48u64)
+    let v34 = this.mesh1_p_object.wrapping_add(1856u64)
+    let b35 = (n1_6.bone_visibility_states_room == n13_7.ref_skeleton_ref_bone_info_count)
+    let b36 = (n1_6.bone_visibility_states_room != n13_7.ref_skeleton_ref_bone_info_count)
+    let b37 = (((if b35 { this.associated_item_net_info_custom_resource_requirements_room.to_u8() } else { n13_7.ref_skeleton_ref_bone_info_count.to_u32().to_u8() }).to_u32() | ((if b35 { (this.associated_item_net_info_custom_resource_requirements_room.to_u32() >> 8u32).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b35 { (this.associated_item_net_info_custom_resource_requirements_room.to_u32() >> 16u32).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b35 { (this.associated_item_net_info_custom_resource_requirements_room.to_u32() >> 24u32).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 24u32).to_u8() }).to_u32() << 24u32)) < n13_7.ref_skeleton_ref_bone_info_count.to_u32())
+    let v38 = ((if b35 { this.associated_item_net_info_custom_resource_requirements_data.to_u8() } else { ark_place(6, 0).to_u8() }).to_u64() | ((if b35 { (this.associated_item_net_info_custom_resource_requirements_data >> 8u64).to_u8() } else { (ark_place(6, 0) >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b35 { (this.associated_item_net_info_custom_resource_requirements_data >> 16u64).to_u8() } else { (ark_place(6, 0) >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b35 { (this.associated_item_net_info_custom_resource_requirements_data >> 24u64).to_u8() } else { (ark_place(6, 0) >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b35 { (this.associated_item_net_info_custom_resource_requirements_data >> 32u64).to_u8() } else { (ark_place(6, 0) >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b35 { (this.associated_item_net_info_custom_resource_requirements_data >> 40u64).to_u8() } else { (ark_place(6, 0) >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b35 { (this.associated_item_net_info_custom_resource_requirements_data >> 48u64).to_u8() } else { (ark_place(6, 0) >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b35 { (this.associated_item_net_info_custom_resource_requirements_data >> 56u64).to_u8() } else { (ark_place(6, 0) >> 56u64).to_u8() }).to_u64() << 56u64))
+    let v39 = this.mesh1_p_object.to_u32().wrapping_add(1856u32)
+    let v40 = v39.to_u64()
+    let b41 = !b23
+    let b42 = (b21 && !b22)
+    let b43 = (this.b_use_compass_instead_of_gps && (b17 && (b41 && b42)))
+    let b44 = (((b14 || b18) || b20) || b22)
+    let b45 = (b19 && b20)
+    let b46 = (this.b_use_compass_instead_of_gps && (b17 && (b41 && (b44 && b45))))
+    let b47 = ((((((b17 && b18) || b45) || b42) || b23) && (n1_6.cached_owner != 0u64)) && n13_18.b_use_bp_get_bones_to_hide_on_allocation)
+    let b48 = (this.b_use_compass_instead_of_gps && (b17 && b47))
+    let v49 = (if b35 { (if b30 { v32 } else { n13_7.ref_skeleton_ref_bone_info_count.to_u32() }) } else { n13_7.ref_skeleton_ref_bone_info_count.to_u32() })
+    let v50 = (if b37 { v39 } else { v49 })
+    let b51 = (b15 && ((b8 || (b9 && ((n1_6.master_pose_component_object_index.to_u8() & 0x1u8) != 0u8))) || ((b9 && b11) && ((n1_6.master_pose_component_object_index.to_u8() & 0x40u8) != 0u8))))
+    let b52 = (n1_6.local_atoms_count != n13_7.ref_skeleton_ref_bone_info_count)
+    let b53 = (n1_6.local_atoms_room == n13_7.ref_skeleton_ref_bone_info_count)
+    let b54 = (b51 && (b52 && (((if b53 { (this.weapon_mesh3_p_fire_anim >> 32u64).to_u8() } else { n13_7.ref_skeleton_ref_bone_info_count.to_u32().to_u8() }).to_u32() | ((if b53 { (this.weapon_mesh3_p_fire_anim >> 40u64).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b53 { (this.weapon_mesh3_p_fire_anim >> 48u64).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b53 { (this.weapon_mesh3_p_fire_anim >> 56u64).to_u8() } else { (n13_7.ref_skeleton_ref_bone_info_count.to_u32() >> 24u32).to_u8() }).to_u32() << 24u32)) < n13_7.ref_skeleton_ref_bone_info_count.to_u32())))
+    let b55 = (this.gps_bone_name1_p.to_u32() == 0u32)
+    let b56 = (this.gps_bone_name1_p.to_u32() != 0u32)
+    let b57 = ((this.gps_bone_name1_p >> 32u64).to_u32() != 0u32)
+    let b58 = ((b56 || b57) && b15)
+    let b59 = ((b58 && b56) || ((b58 && b55) && b57))
+    let b60 = (this.b_use_compass_instead_of_gps && (b59 && (n13_7.ref_skeleton_name_to_index_map_pairs_hash_size != 0i32)))
     if heard.on && (this.b_use_compass_instead_of_gps) {
         heard.call(">USkeletalMeshComponent::AllocateTransformData(${heard.thing(this.mesh1_p_object)})")
     }
@@ -2570,115 +2577,115 @@ pub fn a_primal_weapon_gps_hide_gps1_p(this: APrimalWeaponGPS, n1_6: USkeletalMe
         heard.call(">USkinnedMeshComponent::AllocateTransformData(${heard.thing(this.mesh1_p_object)})")
     }
     if heard.on && ((this.b_use_compass_instead_of_gps && (b14 && (b15 && b13)))) {
-        heard.call(">folded%5boperator%3d%3d<UWorld%2cFWeakObjectPtr%2cFIndexToObject%3e/+3%5d()")
+        heard.call(">folded%5boperator%3d%3d<UWorld%2cFWeakObjectPtr%2cFIndexToObject%3e/+3%5d(${heard.thing(v16)},${arg1},${arg2},${arg3})")
     }
-    if heard.on && ((this.b_use_compass_instead_of_gps && b16)) {
-        heard.call(">folded%5boperator%3d%3d<UWorld%2cFWeakObjectPtr%2cFIndexToObject%3e/+3%5d()")
+    if heard.on && ((this.b_use_compass_instead_of_gps && b17)) {
+        heard.call(">folded%5boperator%3d%3d<UWorld%2cFWeakObjectPtr%2cFIndexToObject%3e/+3%5d(${heard.thing(v16)},${arg1},${arg2},${arg3})")
     }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b16 && (b22 && b24)))) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.space_bases_data)},${v26})")
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b17 && (b23 && b25)))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.space_bases_data)},${v27})")
     }
-    if heard.on && (b27) {
-        heard.call(">folded%5bTArray<FTribeWar%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+9%5d()")
+    if heard.on && (b28) {
+        heard.call(">TArray<FTransform%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(v29)},${v26})")
     }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b16 && (b22 && b28)))) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(v29)},${v30})")
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b17 && (b23 && b30)))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v31)},${v33})")
     }
-    if heard.on && (b27) {
-        heard.call(">folded%5bTArray<bool%2cTSizedDefaultAllocator<32%3e %3e::Empty/+2%5d()")
+    if heard.on && (b28) {
+        heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(v34)},${v26})")
     }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b16 && (b22 && b32)))) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.bone_visibility_states_data)},${v25})")
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b17 && (b23 && b36)))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.bone_visibility_states_data)},${v26})")
     }
-    if heard.on && (b27) {
-        heard.call(">folded%5bTArray<bool%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+9%5d()")
+    if heard.on && (b28) {
+        heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(v34)},${v26})")
     }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b16 && (b22 && b33)))) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(v34)},${v35})")
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b17 && (b23 && b37)))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v38)},${v40})")
     }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b16 && (b36 && (b37 && b24))))) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.space_bases_data)},${v26})")
-    }
-    if heard.on && (b38) {
-        heard.call(">folded%5bTArray<FTribeWar%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+9%5d()")
-    }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b16 && (b36 && (b37 && b28))))) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(v29)},${v30})")
-    }
-    if heard.on && (b38) {
-        heard.call(">folded%5bTArray<bool%2cTSizedDefaultAllocator<32%3e %3e::Empty/+2%5d()")
-    }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b16 && (b36 && (b37 && b32))))) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.bone_visibility_states_data)},${v25})")
-    }
-    if heard.on && (b38) {
-        heard.call(">folded%5bTArray<bool%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+9%5d()")
-    }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b16 && (b36 && (b37 && b33))))) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(v34)},${v35})")
-    }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b16 && (b36 && (b39 && (b40 && b24)))))) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.space_bases_data)},${v26})")
-    }
-    if heard.on && (b41) {
-        heard.call(">folded%5bTArray<FTribeWar%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+9%5d()")
-    }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b16 && (b36 && (b39 && (b40 && b28)))))) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(v29)},${v30})")
-    }
-    if heard.on && (b41) {
-        heard.call(">folded%5bTArray<bool%2cTSizedDefaultAllocator<32%3e %3e::Empty/+2%5d()")
-    }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b16 && (b36 && (b39 && (b40 && b32)))))) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.bone_visibility_states_data)},${v25})")
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b17 && (b41 && (b42 && b25))))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.space_bases_data)},${v27})")
     }
     if heard.on && (b43) {
+        heard.call(">TArray<FTransform%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(v29)},${v26})")
+    }
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b17 && (b41 && (b42 && b30))))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v31)},${v33})")
+    }
+    if heard.on && (b43) {
+        heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(v34)},${v26})")
+    }
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b17 && (b41 && (b42 && b36))))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.bone_visibility_states_data)},${v26})")
+    }
+    if heard.on && (b43) {
+        heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(v34)},${v26})")
+    }
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b17 && (b41 && (b42 && b37))))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v38)},${v40})")
+    }
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b17 && (b41 && (b44 && (b45 && b25)))))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.space_bases_data)},${v27})")
+    }
+    if heard.on && (b46) {
+        heard.call(">TArray<FTransform%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(v29)},${v26})")
+    }
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b17 && (b41 && (b44 && (b45 && b30)))))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v31)},${v33})")
+    }
+    if heard.on && (b46) {
+        heard.call(">TArray<unsigned char%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(v34)},${v26})")
+    }
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b17 && (b41 && (b44 && (b45 && b36)))))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.bone_visibility_states_data)},${v26})")
+    }
+    if heard.on && (b48) {
         heard.call(">AActor::BPGetBonesToHideOnAllocation(${heard.thing(n1_6.cached_owner)})")
     }
-    if heard.on && (b43) {
+    if heard.on && (b48) {
         heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+483%5d()")
     }
-    if heard.on && (b43) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::GetInitialCapacity(${heard.thing(ark_place(4, -232))},${heard.thing(ark_place(4, -160))})")
+    if heard.on && (b48) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(ark_place(4, -232))},${heard.thing(ark_place(4, -160))})")
     }
-    if heard.on && (b43) {
-        heard.call(">UClass::FindFunctionByName(${heard.thing(n13_18.class)},${heard.name(this.f_0x495d458)})")
+    if heard.on && (b48) {
+        heard.call(">UClass::FindFunctionByName(${heard.thing(n13_18.class)},${heard.name(this.f_0x495d458)},~)")
     }
-    if heard.on && (b43) {
+    if heard.on && (b48) {
         heard.call(">AActor::ProcessEvent(${heard.thing(n1_6.cached_owner)},${heard.thing(ark_place(3, 27))},${heard.thing(ark_place(4, -232))})")
     }
-    if heard.on && (b43) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+19%5d()")
+    if heard.on && (b48) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+19%5d(${heard.thing(ark_place(4, -160))},${heard.thing(ark_place(4, -232))})")
     }
-    if heard.on && (b43) {
+    if heard.on && (b48) {
         heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FName%2cTSizedDefaultAllocator<32%3e %3e/+47%5d()")
     }
-    if heard.on && (b43) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+203%5d()")
+    if heard.on && (b48) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+203%5d(${heard.thing(ark_place(4, -232))})")
     }
-    if heard.on && (b43) {
+    if heard.on && (b48) {
         heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+204%5d()")
     }
-    if heard.on && (b43) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
+    if heard.on && (b48) {
+        heard.call(">folded%5bEOSFree/+8%5d(${heard.thing(1u64)})")
     }
-    if heard.on && (b43) {
+    if heard.on && (b48) {
         heard.call(">FMalloc::Free(${heard.thing(1u64)})")
     }
-    if heard.on && (b43) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+203%5d()")
+    if heard.on && (b48) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+203%5d(${heard.thing(ark_place(4, -160))})")
     }
-    if heard.on && (b43) {
+    if heard.on && (b48) {
         heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+204%5d()")
     }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b44 && (b45 && (n1_6.local_atoms_room != n13_7.ref_skeleton_ref_bone_info_count))))) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.local_atoms_data)},${v26})")
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b51 && (b52 && (n1_6.local_atoms_room != n13_7.ref_skeleton_ref_bone_info_count))))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(n1_6.local_atoms_data)},${v27})")
     }
-    if heard.on && ((this.b_use_compass_instead_of_gps && (b44 && b45))) {
-        heard.call(">folded%5bTArray<FTribeWar%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+9%5d()")
+    if heard.on && ((this.b_use_compass_instead_of_gps && (b51 && b52))) {
+        heard.call(">TArray<FTransform%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(this.mesh1_p_object.wrapping_add(2520u64))},${v26})")
     }
-    if heard.on && ((this.b_use_compass_instead_of_gps && b47)) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(((if b46 { this.unequip_no_ammo_clip_anim_pawn3_p.to_u8() } else { ark_place(6, 0).to_u8() }).to_u64() | ((if b46 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 8u64).to_u8() } else { (ark_place(6, 0) >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b46 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 16u64).to_u8() } else { (ark_place(6, 0) >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b46 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 24u64).to_u8() } else { (ark_place(6, 0) >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b46 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 32u64).to_u8() } else { (ark_place(6, 0) >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b46 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 40u64).to_u8() } else { (ark_place(6, 0) >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b46 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 48u64).to_u8() } else { (ark_place(6, 0) >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b46 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 56u64).to_u8() } else { (ark_place(6, 0) >> 56u64).to_u8() }).to_u64() << 56u64)))},${this.mesh1_p_object.to_u32().wrapping_add(2520u32).to_u64().wrapping_mul(48u64)})")
+    if heard.on && ((this.b_use_compass_instead_of_gps && b54)) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(((if b53 { this.unequip_no_ammo_clip_anim_pawn3_p.to_u8() } else { ark_place(6, 0).to_u8() }).to_u64() | ((if b53 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 8u64).to_u8() } else { (ark_place(6, 0) >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b53 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 16u64).to_u8() } else { (ark_place(6, 0) >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b53 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 24u64).to_u8() } else { (ark_place(6, 0) >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b53 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 32u64).to_u8() } else { (ark_place(6, 0) >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b53 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 40u64).to_u8() } else { (ark_place(6, 0) >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b53 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 48u64).to_u8() } else { (ark_place(6, 0) >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b53 { (this.unequip_no_ammo_clip_anim_pawn3_p >> 56u64).to_u8() } else { (ark_place(6, 0) >> 56u64).to_u8() }).to_u64() << 56u64)))},${this.mesh1_p_object.to_u32().wrapping_add(2520u32).to_u64().wrapping_mul(48u64)})")
     }
     if heard.on && (this.b_use_compass_instead_of_gps) {
         heard.call(">USkinnedMeshComponent::HideBoneByName(${heard.thing(this.mesh1_p_object)},${heard.name(this.gps_bone_name1_p)},${0u64})")
@@ -2686,14 +2693,14 @@ pub fn a_primal_weapon_gps_hide_gps1_p(this: APrimalWeaponGPS, n1_6: USkeletalMe
     if heard.on && (this.b_use_compass_instead_of_gps) {
         heard.call(">USkinnedMeshComponent::GetBoneIndex(${heard.thing(this.mesh1_p_object)},${heard.name(this.gps_bone_name1_p)})")
     }
-    if heard.on && ((this.b_use_compass_instead_of_gps && b52)) {
-        heard.call(">folded%5bTSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d()")
+    if heard.on && ((this.b_use_compass_instead_of_gps && b59)) {
+        heard.call(">folded%5bTSet<TPair<FName%2cint%3e%2cTDefaultMapKeyFuncs<FName%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+2%5d(${heard.thing(n1_6.skeletal_mesh.wrapping_add(344u64))},${heard.name(ark_place(4, -104))})")
     }
-    if heard.on && (b53) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (b60) {
+        heard.call(">folded%5bCheckVA/GetTypeHash%5d(${heard.name(this.gps_bone_name1_p)})")
     }
-    if heard.on && (b53) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
+    if heard.on && (b60) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(${heard.thing(n1_6.skeletal_mesh.wrapping_add(400u64))})")
     }
 }
 

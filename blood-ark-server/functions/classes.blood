@@ -155,6 +155,7 @@ pub struct AActor {
     pub b_auto_destroy_when_finished: bool = false
     pub anim_update_rate_frame_count: u32 = 0u32
     pub anim_update_rate_shift_tag: u32 = 0u32
+    pub serialized_components_count: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb ABasePlayerController
@@ -218,6 +219,18 @@ pub struct ABasePlayerController {
     pub spawn_location_z: f32 = 0.0f32
     pub f_0x4934aa8: u64 = 0u64
     pub internal_index: i32 = 0i32
+    pub f_0x4959780: u64 = 0u64
+    pub f_0x49597a0: u64 = 0u64
+    pub f_0x34338: u8 = 0u8
+    pub f_0x34339: u8 = 0u8
+    pub f_0x3433a: u8 = 0u8
+    pub f_0x3433b: u8 = 0u8
+    pub f_0x3433c: u8 = 0u8
+    pub f_0x3433d: u8 = 0u8
+    pub f_0x3433e: u8 = 0u8
+    pub f_0x3433f: u8 = 0u8
+    pub primary_actor_tick_prerequisites_data: u64 = 0u64
+    pub primary_actor_tick_prerequisites_count: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb ABiomeZoneSettings
@@ -476,6 +489,7 @@ pub struct ADayCycleManager {
     pub on_day_change_invocation_list_count: i32 = 0i32
     pub on_start_nighttime_invocation_list_count: i32 = 0i32
     pub on_start_daytime_invocation_list_count: i32 = 0i32
+    pub role: u8 = 0u8
 }
 
 /// @derived ShooterGameServer.pdb ADebugCameraController
@@ -542,6 +556,10 @@ pub struct AFadingDestructibleActor {
     pub owned_components_count: i32 = 0i32
     pub object_flags: u32 = 0u32
     pub destructible_component_object: u64 = 0u64
+    pub fall_spin_rand: f32 = 0.0f32
+    pub fall_direction_right_y: f32 = 0.0f32
+    pub fall_direction_right_x: f32 = 0.0f32
+    pub fall_direction_right_z: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb AGameMode
@@ -615,6 +633,12 @@ pub struct AHazardTrigger_Slide {
     pub f_0x4934598: u64 = 0u64
     pub f_0x49353e0: u64 = 0u64
     pub f_0x4935500: u64 = 0u64
+    pub f_0x497af78: u64 = 0u64
+    pub f_0x43fc9830: u8 = 0u8
+    pub f_0x43fc9831: u8 = 0u8
+    pub f_0x43fc9832: u8 = 0u8
+    pub f_0x43fc9833: u8 = 0u8
+    pub instigator: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb AMatineeActor
@@ -894,6 +918,8 @@ pub struct APawn {
     pub instigator: u64 = 0u64
     pub b_collide_when_placing: bool = false
     pub b_replicates: bool = false
+    pub primary_actor_tick_prerequisites_count: i32 = 0i32
+    pub player_state: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb APlayerCameraManager
@@ -949,6 +975,7 @@ pub struct APlayerCameraManager {
     pub active_anims_count: i32 = 0i32
     pub active_anims_data: u64 = 0u64
     pub b_client_simulating_view_target: bool = false
+    pub view_target_player_state: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb APlayerController
@@ -1170,6 +1197,41 @@ pub struct APlayerController {
     pub f_0x495d710: u64 = 0u64
     pub f_0x495d718: u64 = 0u64
     pub b_is_delayed_net_cleanup: bool = false
+    pub default_actor_location_x: f32 = 0.0f32
+    pub default_actor_location_y: f32 = 0.0f32
+    pub default_actor_location_z: f32 = 0.0f32
+    pub f_0x4959780: u64 = 0u64
+    pub f_0x49597a0: u64 = 0u64
+    pub replicated_movement_angular_velocity_z: f32 = 0.0f32
+    pub replicated_movement_location_x: f32 = 0.0f32
+    pub replicated_movement_rotation_pitch: f32 = 0.0f32
+    pub replicated_movement_rotation_yaw: f32 = 0.0f32
+    pub attachment_replication_rotation_offset_roll: f32 = 0.0f32
+    pub attachment_replication_attach_socket: u64 = 0u64
+    pub net_dormancy: u8 = 0u8
+    pub f_0x132: u8 = 0u8
+    pub f_0x133: u8 = 0u8
+    pub f_0x134: u8 = 0u8
+    pub f_0x135: u8 = 0u8
+    pub f_0x136: u8 = 0u8
+    pub f_0x137: u8 = 0u8
+    pub replicated_components_count: i32 = 0i32
+    pub replicated_components_room: i32 = 0i32
+    pub network_and_stasis_range_multiplier: f32 = 0.0f32
+    pub f_0x17c: u8 = 0u8
+    pub f_0x17d: u8 = 0u8
+    pub f_0x17e: u8 = 0u8
+    pub f_0x17f: u8 = 0u8
+    pub timer_stasis_store_data: u64 = 0u64
+    pub timer_stasis_store_room: i32 = 0i32
+    pub f_0x34338: u8 = 0u8
+    pub f_0x34339: u8 = 0u8
+    pub f_0x3433a: u8 = 0u8
+    pub f_0x3433b: u8 = 0u8
+    pub f_0x3433c: u8 = 0u8
+    pub f_0x3433d: u8 = 0u8
+    pub f_0x3433e: u8 = 0u8
+    pub f_0x3433f: u8 = 0u8
 }
 
 /// @derived ShooterGameServer.pdb APointOfInterestActor
@@ -6314,6 +6376,7 @@ pub struct APrimalCharacter {
     pub f_0x4935ae8: u64 = 0u64
     pub f_0x4935b80: u64 = 0u64
     pub f_0x4935e40: u64 = 0u64
+    pub f_0x499a128: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController
@@ -10980,6 +11043,9 @@ pub struct APrimalProjectileGrapplingHook {
     pub f_0x17f: u8 = 0u8
     pub instigator: u64 = 0u64
     pub f_0x497c180: u64 = 0u64
+    pub grap_hook_end_point_offset_z: f32 = 0.0f32
+    pub grap_hook_end_point_offset_y: f32 = 0.0f32
+    pub grap_hook_end_point_offset_x: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb APrimalProjectileNetGun
@@ -30946,6 +31012,7 @@ pub struct APrimalStructureTurret {
     pub f_0x497ef78: u64 = 0u64
     pub f_0x49333b8: u64 = 0u64
     pub f_0x49343b0: u64 = 0u64
+    pub instigator: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureTurretBallista
@@ -39746,6 +39813,7 @@ pub struct AShooterCharacter {
     pub f_0x4936190: u64 = 0u64
     pub f_0x49361a8: u64 = 0u64
     pub f_0x4936260: u64 = 0u64
+    pub ladder_lateral_jump_velocity: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb AShooterGameMode
@@ -41732,6 +41800,7 @@ pub struct AShooterGameState {
     pub f_0x497cc40: u64 = 0u64
     pub f_0x4932d08: u64 = 0u64
     pub b_is_ark_downloads_allowed: bool = false
+    pub vivox_attenuation_model: u32 = 0u32
 }
 
 /// @derived ShooterGameServer.pdb AShooterHUD
@@ -46505,6 +46574,26 @@ pub struct AShooterPlayerController {
     pub f_0x49361e0: u64 = 0u64
     pub f_0x4936240: u64 = 0u64
     pub f_0x4936248: u64 = 0u64
+    pub f_0x4959780: u64 = 0u64
+    pub f_0x49597a0: u64 = 0u64
+    pub f_0x132: u8 = 0u8
+    pub f_0x133: u8 = 0u8
+    pub f_0x134: u8 = 0u8
+    pub f_0x135: u8 = 0u8
+    pub f_0x136: u8 = 0u8
+    pub f_0x137: u8 = 0u8
+    pub f_0x511: u8 = 0u8
+    pub f_0x512: u8 = 0u8
+    pub f_0x513: u8 = 0u8
+    pub f_0x19f0: u8 = 0u8
+    pub f_0x19f1: u8 = 0u8
+    pub f_0x19f2: u8 = 0u8
+    pub f_0x19f3: u8 = 0u8
+    pub f_0x19f4: u8 = 0u8
+    pub f_0x19f5: u8 = 0u8
+    pub f_0x19f6: u8 = 0u8
+    pub f_0x19f7: u8 = 0u8
+    pub f_0x499a128: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerState
@@ -47413,6 +47502,12 @@ pub struct AShooterPlayerState {
     pub f_0x49361f0: u64 = 0u64
     pub f_0x49361f8: u64 = 0u64
     pub f_0x4936200: u64 = 0u64
+    pub f_0x499a920: u64 = 0u64
+    pub f_0x10c0: u8 = 0u8
+    pub f_0xb17: u8 = 0u8
+    pub f_0xb14: u8 = 0u8
+    pub f_0xb15: u8 = 0u8
+    pub f_0xb16: u8 = 0u8
 }
 
 /// @derived ShooterGameServer.pdb AShooterProjectile
@@ -53304,6 +53399,7 @@ pub struct AShooterWeapon_Placer {
     pub f_0x497c0d8: u64 = 0u64
     pub f_0x4934008: u64 = 0u64
     pub f_0x4935b78: u64 = 0u64
+    pub detonate_explosives_max_radius: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_PlacerTransGPS
@@ -56368,6 +56464,7 @@ pub struct UBrushComponent {
     pub b_visible: bool = false
     pub b_hidden_in_game: bool = false
     pub b_solid_when_shown_in_game: bool = false
+    pub move_ignore_actors_data: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UCameraComponent
@@ -56598,6 +56695,8 @@ pub struct UCharacterMovementComponent {
     pub b_hack_ticked: bool = false
     pub last_lost_delta_time: f32 = 0.0f32
     pub f_0x495d4a8: u64 = 0u64
+    pub client_moved_data_count: i32 = 0i32
+    pub b_just_teleported: bool = false
 }
 
 /// @derived ShooterGameServer.pdb UCheatManager
@@ -56655,6 +56754,7 @@ pub struct UClass {
     pub destructor_link: u64 = 0u64
     pub internal_index: i32 = 0i32
     pub property_link: u64 = 0u64
+    pub b_is_game_class: bool = false
 }
 
 /// @derived ShooterGameServer.pdb UControlPointMeshComponent
@@ -57182,6 +57282,7 @@ pub struct UInstancedStaticMeshComponent {
     pub f_0x6: u8 = 0u8
     pub f_0x7: u8 = 0u8
     pub f_0x495d820: u64 = 0u64
+    pub move_ignore_actors_data: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UInteractiveFoliageComponent
@@ -57413,6 +57514,7 @@ pub struct ULineBatchComponent {
     pub on_component_hit_invocation_list_data: u64 = 0u64
     pub move_ignore_actors_count: i32 = 0i32
     pub on_component_begin_overlap_invocation_list_data: u64 = 0u64
+    pub move_ignore_actors_data: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UMaterialBillboardComponent
@@ -57918,6 +58020,7 @@ pub struct UPlayer {
     pub class: u64 = 0
     pub transferring_player_data_id: u64 = 0u64
     pub outer: u64 = 0u64
+    pub current_net_speed: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb UPointLightComponent
@@ -58422,6 +58525,8 @@ pub struct UPrimalCableComponent {
     pub f_0x493d4c8: u32 = 0u32
     pub object_flags: u32 = 0u32
     pub f_0x497bcd8: u64 = 0u64
+    pub body_instance_body_setup_object_index: i32 = 0i32
+    pub body_instance_body_setup_object_serial_number: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent
@@ -63452,6 +63557,8 @@ pub struct USceneComponent {
     pub b_never_needs_render_update: bool = false
     pub b_allow_concurrent_tick: bool = false
     pub class: u64 = 0u64
+    pub b_replicates: bool = false
+    pub b_net_addressable: bool = false
 }
 
 /// @derived ShooterGameServer.pdb UShapeComponent
@@ -64245,6 +64352,8 @@ pub struct UShooterGameViewportClient {
     pub f_0x1ebe: u8 = 0u8
     pub f_0x1ebf: u8 = 0u8
     pub f_0x497c8f0: u64 = 0u64
+    pub f_0x4959780: u64 = 0u64
+    pub f_0x49597a0: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UShooterLaserBeamComponent
@@ -65186,6 +65295,7 @@ pub struct USkinnedMeshComponent {
     pub move_ignore_actors_count: i32 = 0i32
     pub on_component_begin_overlap_invocation_list_data: u64 = 0u64
     pub b_render_dynamic_data_dirty: bool = false
+    pub move_ignore_actors_data: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb USkyLightComponent
@@ -65649,6 +65759,10 @@ pub struct UStructurePaintingComponent {
     pub f_0x4934870: u64 = 0u64
     pub f_0x493d494: u32 = 0u32
     pub f_0x4935d08: u64 = 0u64
+    pub color_table_room: i32 = 0i32
+    pub color_table_count: i32 = 0i32
+    pub color_table_data: u64 = 0u64
+    pub b_is_painting_from_loaded_file: bool = false
 }
 
 /// @derived ShooterGameServer.pdb UTextRenderComponent
@@ -66078,6 +66192,7 @@ pub struct AOceanDinoManager {
     pub b_auto_destroy_when_finished: bool = false
     pub owned_components_count: i32 = 0i32
     pub object_flags: u32 = 0u32
+    pub current_ocean_viewer_last_updated_positions_pairs_elements_allocation_flags_num_bits: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb AOnlineBeaconClient
@@ -66534,6 +66649,10 @@ pub struct APrimalRift {
     pub f_0x2e: u8 = 0u8
     pub f_0x2f: u8 = 0u8
     pub f_0x497f640: u64 = 0u64
+    pub f_0x6a0: u8 = 0u8
+    pub f_0x6a1: u8 = 0u8
+    pub f_0x6a2: u8 = 0u8
+    pub f_0x6a3: u8 = 0u8
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructurePlacer
@@ -68012,6 +68131,7 @@ pub struct AShooterSpectatorPawn {
     pub default_actor_location_y: f32 = 0.0f32
     pub last_teleport_time: f32 = 0.0f32
     pub f_0x497c150: u64 = 0u64
+    pub default_actor_location_z: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb AStaticMeshActor
@@ -68076,6 +68196,7 @@ pub struct ATogglePainVolume {
     pub overlapped_actors_elements_data_count: i32 = 0i32
     pub overlapped_actors_elements_num_free_indices: i32 = 0i32
     pub internal_index: i32 = 0i32
+    pub overlapped_actors_elements_allocation_flags_num_bits: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb ATrueSkySequenceActor
@@ -69094,6 +69215,8 @@ pub struct UCameraAnim {
 pub struct UCameraAnimInst {
     pub interp_group_inst_object: u64 = 0u64
     pub b_finished: bool = false
+    pub b_blending_in: bool = false
+    pub b_blending_out: bool = false
 }
 
 /// @derived ShooterGameServer.pdb UCameraModifier_CameraShake
@@ -69133,6 +69256,35 @@ pub struct UEditableTextBox {
 
 /// @derived ShooterGameServer.pdb UEnvQueryManager
 pub struct UEnvQueryManager {
+    pub pawn_owner: u64 = 0u64
+    pub updated_component: u64 = 0u64
+    pub b_update_only_if_rendered: bool = false
+    pub max_frame_movement: f32 = 0.0f32
+    pub f_0x497af78: u64 = 0u64
+    pub velocity_x: f32 = 0.0f32
+    pub velocity_y: f32 = 0.0f32
+    pub velocity_z: f32 = 0.0f32
+    pub max_speed: f32 = 0.0f32
+    pub deceleration: f32 = 0.0f32
+    pub acceleration: f32 = 0.0f32
+    pub f_0x9e0: u8 = 0u8
+    pub f_0xa20: u8 = 0u8
+    pub f_0xa21: u8 = 0u8
+    pub f_0xa22: u8 = 0u8
+    pub f_0xa23: u8 = 0u8
+    pub b_position_corrected: bool = false
+    pub f_0x151: u8 = 0u8
+    pub f_0x152: u8 = 0u8
+    pub f_0x153: u8 = 0u8
+    pub b_use_bp_on_component_tick: bool = false
+    pub class: u64 = 0u64
+    pub f_0x495d4a8: u64 = 0u64
+    pub b_is_active: bool = false
+    pub move_component_flags: u32 = 0u32
+    pub b_constrain_to_plane: bool = false
+    pub plane_constraint_normal_y: f32 = 0.0f32
+    pub plane_constraint_normal_x: f32 = 0.0f32
+    pub plane_constraint_normal_z: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb UGameInstance
@@ -69251,6 +69403,28 @@ pub struct UPaintingCache {
     pub streaming_jobs_room: i32 = 0i32
     pub streaming_jobs_count: i32 = 0i32
     pub streaming_jobs_data: u64 = 0u64
+    pub f_0x4935ae0: u64 = 0u64
+    pub f_0x4935ec8: u64 = 0u64
+    pub f_0x4935ff8: u64 = 0u64
+    pub f_0x49345d8: u64 = 0u64
+    pub f_0x49345e0: u64 = 0u64
+    pub f_0x4934658: u64 = 0u64
+    pub object_flags: u32 = 0u32
+    pub f_0x0: u8 = 0u8
+    pub f_0x1: u8 = 0u8
+    pub f_0x2: u8 = 0u8
+    pub f_0x3: u8 = 0u8
+    pub f_0x4: u8 = 0u8
+    pub f_0x5: u8 = 0u8
+    pub f_0x6: u8 = 0u8
+    pub f_0x7: u8 = 0u8
+    pub f_0x4934918: u64 = 0u64
+    pub b_use_bp_on_component_tick: bool = false
+    pub class: u64 = 0u64
+    pub f_0x495d4a8: u64 = 0u64
+    pub b_is_active: bool = false
+    pub cached_owner: u64 = 0u64
+    pub outer: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UPanelWidget
@@ -72019,6 +72193,7 @@ pub struct UUI_ChatBox {
     pub intial_pos_y: f32 = 0.0f32
     pub chat_marker_inventory: u64 = 0u64
     pub display_mode_label: u64 = 0u64
+    pub chat_editable_box: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UUI_Hub
@@ -72501,4 +72676,12 @@ priv fn ark_table_3c83090_4_256_32(i: u64) -> u32 {
         255u64 => 0x3f800000u32
         _ => 0u32
     }
+}
+
+/// @derived ShooterGameServer.pdb FRotator_NetQuantize
+/// @derived ShooterGameServer.pdb FRotator_NetQuantize
+pub struct FRotator_NetQuantize {
+    pub pitch: f32 = 0.0f32
+    pub yaw: f32 = 0.0f32
+    pub roll: f32 = 0.0f32
 }

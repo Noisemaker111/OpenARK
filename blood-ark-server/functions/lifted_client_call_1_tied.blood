@@ -189,19 +189,19 @@ priv fn lifted_client_call_1_tied_1(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "APrimalStingerShip::Server_FireAbilityA_Implementation" => {
-            let this = APrimalStingerShip { role: f.number(["this.Role"]).to_u8(), moving_sound_component_object: f.thing(["this.MovingSoundComponent.Object"]) }
-            let n1_1 = UAudioComponent { component_to_world_rotation_x: f.f32(["this.MovingSoundComponent.Object.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.MovingSoundComponent.Object.ComponentToWorld.Rotation.Y"]), cached_owner: f.thing(["this.MovingSoundComponent.Object.CachedOwner"]), attenuation_overrides_lpf_radius_max: f.f32(["this.MovingSoundComponent.Object.AttenuationOverrides.LPFRadiusMax"]), internal_index: f.number(["this.MovingSoundComponent.Object.InternalIndex"]).to_i32(), component_to_world_scale3_d_w: f.f32(["this.MovingSoundComponent.Object.ComponentToWorld.Scale3D.W"]), component_to_world_scale3_d_z: f.f32(["this.MovingSoundComponent.Object.ComponentToWorld.Scale3D.Z"]), component_to_world_scale3_d_x: f.f32(["this.MovingSoundComponent.Object.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.MovingSoundComponent.Object.ComponentToWorld.Scale3D.Y"]), bounds_origin_x: f.f32(["this.MovingSoundComponent.Object.Bounds.Origin.X"]) }
-            let n15_4 = AActor { role: f.number(["this.MovingSoundComponent.Object.CachedOwner.Role"]).to_u8(), class: f.thing(["this.MovingSoundComponent.Object.CachedOwner.Class"]) }
+            let this = APrimalStingerShip { role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
+            let n1_1 = UPrimalShipAbilityComponent { default_ability_a_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityAClass.Class"]), cached_owner: f.thing(["this.AbilityComp.Object.CachedOwner"]), b_ability_a_active: f.bool(["this.AbilityComp.Object.bAbilityAActive"]), b_ability_a_on_cooldown: f.bool(["this.AbilityComp.Object.bAbilityAOnCooldown"]), internal_index: f.number(["this.AbilityComp.Object.InternalIndex"]).to_i32(), active_abilities_room: f.number(["this.AbilityComp.Object.ActiveAbilities#max"]).to_i32(), active_abilities_count: f.number(["this.AbilityComp.Object.ActiveAbilities#num"]).to_i32(), active_abilities_data: f.thing(["this.AbilityComp.Object.ActiveAbilities#data"]), on_ability_a_activated_invocation_list_count: f.number(["this.AbilityComp.Object.OnAbilityAActivated.InvocationList#num"]).to_i32() }
+            let n15_3 = AActor { role: f.number(["this.AbilityComp.Object.CachedOwner.Role"]).to_u8(), class: f.thing(["this.AbilityComp.Object.CachedOwner.Class"]) }
             let cdo_u_object = UPrimalAbility {}
             let n19_14 = FAbilityFuel {}
             let n19_15 = FAbilityFuel {}
             let obj_2 = UPrimalShipAbility {}
-            let n15_4_a_player_controller = APlayerController { owner: f.thing(["this.MovingSoundComponent.Object.CachedOwner.Owner"]) }
-            let arr_4552_u32: Vec<u32> = []
-            let arr_4544_u64: Vec<u64> = []
-            let arr_5069_u32: Vec<u32> = []
-            let arr_5069_u64: Vec<u64> = []
-            a_primal_stinger_ship_server_fire_ability_a_implementation(this, n1_1, n15_4, cdo_u_object, n19_14, n19_15, obj_2, n15_4_a_player_controller, arr_4552_u32, arr_4544_u64, arr_5069_u32, arr_5069_u64, mut f.heard)
+            let n15_3_a_player_controller = APlayerController { owner: f.thing(["this.AbilityComp.Object.CachedOwner.Owner"]) }
+            let arr_4518_u32: Vec<u32> = []
+            let arr_4510_u64: Vec<u64> = []
+            let arr_5048_u32: Vec<u32> = []
+            let arr_5048_u64: Vec<u64> = []
+            a_primal_stinger_ship_server_fire_ability_a_implementation(this, n1_1, n15_3, cdo_u_object, n19_14, n19_15, obj_2, n15_3_a_player_controller, arr_4518_u32, arr_4510_u64, arr_5048_u32, arr_5048_u64, mut f.heard)
             f.give("-")
         }
         "APrimalStingerShip::Server_FireAbilityB" => {
@@ -210,19 +210,19 @@ priv fn lifted_client_call_1_tied_1(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "APrimalStingerShip::Server_FireAbilityB_Implementation" => {
-            let this = APrimalStingerShip { b_overrides_fire_ability_b: f.bool(["this.bOverridesFireAbilityB"]), role: f.number(["this.Role"]).to_u8(), moving_sound_component_object: f.thing(["this.MovingSoundComponent.Object"]) }
-            let n1_2 = UAudioComponent { component_to_world_rotation_z: f.f32(["this.MovingSoundComponent.Object.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.MovingSoundComponent.Object.ComponentToWorld.Rotation.W"]), cached_owner: f.thing(["this.MovingSoundComponent.Object.CachedOwner"]), attenuation_overrides_lpf_radius_max: f.f32(["this.MovingSoundComponent.Object.AttenuationOverrides.LPFRadiusMax"]), internal_index: f.number(["this.MovingSoundComponent.Object.InternalIndex"]).to_i32(), component_to_world_scale3_d_w: f.f32(["this.MovingSoundComponent.Object.ComponentToWorld.Scale3D.W"]), component_to_world_scale3_d_z: f.f32(["this.MovingSoundComponent.Object.ComponentToWorld.Scale3D.Z"]), component_to_world_scale3_d_x: f.f32(["this.MovingSoundComponent.Object.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.MovingSoundComponent.Object.ComponentToWorld.Scale3D.Y"]), attach_parent: f.thing(["this.MovingSoundComponent.Object.AttachParent"]) }
-            let n15_5 = AActor { role: f.number(["this.MovingSoundComponent.Object.CachedOwner.Role"]).to_u8(), owned_components_count: f.number(["this.MovingSoundComponent.Object.CachedOwner.OwnedComponents#num"]).to_i32(), class: f.thing(["this.MovingSoundComponent.Object.CachedOwner.Class"]) }
+            let this = APrimalStingerShip { b_overrides_fire_ability_b: f.bool(["this.bOverridesFireAbilityB"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
+            let n1_2 = UPrimalShipAbilityComponent { default_ability_b_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityBClass.Class"]), cached_owner: f.thing(["this.AbilityComp.Object.CachedOwner"]), b_ability_b_active: f.bool(["this.AbilityComp.Object.bAbilityBActive"]), b_ability_b_on_cooldown: f.bool(["this.AbilityComp.Object.bAbilityBOnCooldown"]), internal_index: f.number(["this.AbilityComp.Object.InternalIndex"]).to_i32(), active_abilities_room: f.number(["this.AbilityComp.Object.ActiveAbilities#max"]).to_i32(), active_abilities_count: f.number(["this.AbilityComp.Object.ActiveAbilities#num"]).to_i32(), active_abilities_data: f.thing(["this.AbilityComp.Object.ActiveAbilities#data"]), on_ability_b_activated_invocation_list_count: f.number(["this.AbilityComp.Object.OnAbilityBActivated.InvocationList#num"]).to_i32() }
+            let n15_4 = AActor { role: f.number(["this.AbilityComp.Object.CachedOwner.Role"]).to_u8(), owned_components_count: f.number(["this.AbilityComp.Object.CachedOwner.OwnedComponents#num"]).to_i32(), class: f.thing(["this.AbilityComp.Object.CachedOwner.Class"]) }
             let cdo_u_object = UPrimalAbility {}
             let n19_15 = FAbilityFuel {}
             let n19_16 = FAbilityFuel {}
             let obj_2 = UPrimalShipAbility {}
-            let n15_5_a_player_controller = APlayerController { owner: f.thing(["this.MovingSoundComponent.Object.CachedOwner.Owner"]) }
-            let arr_4602_u32: Vec<u32> = []
-            let arr_4594_u64: Vec<u64> = []
-            let arr_5119_u32: Vec<u32> = []
-            let arr_5119_u64: Vec<u64> = []
-            a_primal_stinger_ship_server_fire_ability_b_implementation(this, n1_2, n15_5, cdo_u_object, n19_15, n19_16, obj_2, n15_5_a_player_controller, arr_4602_u32, arr_4594_u64, arr_5119_u32, arr_5119_u64, mut f.heard)
+            let n15_4_a_player_controller = APlayerController { owner: f.thing(["this.AbilityComp.Object.CachedOwner.Owner"]) }
+            let arr_4555_u32: Vec<u32> = []
+            let arr_4547_u64: Vec<u64> = []
+            let arr_5085_u32: Vec<u32> = []
+            let arr_5085_u64: Vec<u64> = []
+            a_primal_stinger_ship_server_fire_ability_b_implementation(this, n1_2, n15_4, cdo_u_object, n19_15, n19_16, obj_2, n15_4_a_player_controller, arr_4555_u32, arr_4547_u64, arr_5085_u32, arr_5085_u64, mut f.heard)
             f.give("-")
         }
         "APrimalStingerShip::Server_FireAbilityC" => {
@@ -239,11 +239,11 @@ priv fn lifted_client_call_1_tied_1(function: str, mut f: Frame) -> bool {
             let n19_16 = FAbilityFuel {}
             let obj_2 = UPrimalShipAbility {}
             let n15_4_a_player_controller = APlayerController { owner: f.thing(["this.AbilityComp.Object.CachedOwner.Owner"]) }
-            let arr_4548_u32: Vec<u32> = []
-            let arr_4540_u64: Vec<u64> = []
-            let arr_5066_u32: Vec<u32> = []
-            let arr_5066_u64: Vec<u64> = []
-            a_primal_stinger_ship_server_fire_ability_c_implementation(this, n1_2, n15_4, cdo_u_object, n19_15, n19_16, obj_2, n15_4_a_player_controller, arr_4548_u32, arr_4540_u64, arr_5066_u32, arr_5066_u64, mut f.heard)
+            let arr_4555_u32: Vec<u32> = []
+            let arr_4547_u64: Vec<u64> = []
+            let arr_5085_u32: Vec<u32> = []
+            let arr_5085_u64: Vec<u64> = []
+            a_primal_stinger_ship_server_fire_ability_c_implementation(this, n1_2, n15_4, cdo_u_object, n19_15, n19_16, obj_2, n15_4_a_player_controller, arr_4555_u32, arr_4547_u64, arr_5085_u32, arr_5085_u64, mut f.heard)
             f.give("-")
         }
         "APrimalStingerShip::Server_FireAbilityD" => {
@@ -260,11 +260,11 @@ priv fn lifted_client_call_1_tied_1(function: str, mut f: Frame) -> bool {
             let n19_16 = FAbilityFuel {}
             let obj_2 = UPrimalShipAbility {}
             let n15_4_a_player_controller = APlayerController { owner: f.thing(["this.AbilityComp.Object.CachedOwner.Owner"]) }
-            let arr_4552_u32: Vec<u32> = []
-            let arr_4544_u64: Vec<u64> = []
-            let arr_5070_u32: Vec<u32> = []
-            let arr_5070_u64: Vec<u64> = []
-            a_primal_stinger_ship_server_fire_ability_d_implementation(mut this, n1_2, n15_4, cdo_u_object, n19_15, n19_16, obj_2, n15_4_a_player_controller, arr_4552_u32, arr_4544_u64, arr_5070_u32, arr_5070_u64, mut f.heard)
+            let arr_4559_u32: Vec<u32> = []
+            let arr_4551_u64: Vec<u64> = []
+            let arr_5089_u32: Vec<u32> = []
+            let arr_5089_u64: Vec<u64> = []
+            a_primal_stinger_ship_server_fire_ability_d_implementation(mut this, n1_2, n15_4, cdo_u_object, n19_15, n19_16, obj_2, n15_4_a_player_controller, arr_4559_u32, arr_4551_u64, arr_5089_u32, arr_5089_u64, mut f.heard)
             f.put(["this.bIsFiring"], if this.b_is_firing { "T" } else { "F" })
             f.give("-")
         }
@@ -343,7 +343,7 @@ priv fn lifted_client_call_1_tied_1(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "APrimalStingerShip::Server_ToggleHeadlights_Implementation" => {
-            let this = APrimalStingerShip { role: f.number(["this.Role"]).to_u8(), moving_sound_cue: f.thing(["this.MovingSoundCue"]), raft_spawn_effect_class: f.thing(["this.RaftSpawnEffect.Class"]), ship_turbine_sk_object: f.thing(["this.ShipTurbineSK.Object"]), b_cur_light_state: f.bool(["this.bCurLightState"]) }
+            let this = APrimalStingerShip { role: f.number(["this.Role"]).to_u8(), ship_head_light_01_object: f.thing(["this.ShipHeadLight_01.Object"]), ship_head_light_02_object: f.thing(["this.ShipHeadLight_02.Object"]), b_cur_light_state: f.bool(["this.bCurLightState"]) }
             a_primal_stinger_ship_server_toggle_headlights_implementation(mut this, mut f.heard)
             f.put(["this.bCurLightState"], if this.b_cur_light_state { "T" } else { "F" })
             f.give("-")

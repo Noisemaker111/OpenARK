@@ -145,8 +145,8 @@ priv fn lifted_server_call_0_tied_1(function: str, mut f: Frame) -> bool {
         }
         "ABasePlayerController::ClientSetSpectatorCamera_Implementation" => {
             let this = ABasePlayerController { root_component: f.thing(["this.RootComponent"]), spectator_pawn: f.thing(["this.SpectatorPawn"]), player_camera_manager: f.thing(["this.PlayerCameraManager"]) }
-            let arg1 = f.number(["arg0"])
-            let arg2 = f.number(["arg1"])
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
             let arg2_obj = FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
             let arg1_obj = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let n1_3 = USceneComponent { b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]), b_absolute_rotation: f.bool(["this.RootComponent.bAbsoluteRotation"]) }
@@ -158,8 +158,8 @@ priv fn lifted_server_call_0_tied_1(function: str, mut f: Frame) -> bool {
             let n16_55 = USceneComponent { component_to_world_rotation_w: f.f32(["this.SpectatorPawn.RootComponent.AttachParent.ComponentToWorld.Rotation.W"]), component_to_world_rotation_x: f.f32(["this.SpectatorPawn.RootComponent.AttachParent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.SpectatorPawn.RootComponent.AttachParent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.SpectatorPawn.RootComponent.AttachParent.ComponentToWorld.Rotation.Z"]), component_to_world_scale3_d_w: f.f32(["this.SpectatorPawn.RootComponent.AttachParent.ComponentToWorld.Scale3D.W"]), component_to_world_scale3_d_x: f.f32(["this.SpectatorPawn.RootComponent.AttachParent.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_z: f.f32(["this.SpectatorPawn.RootComponent.AttachParent.ComponentToWorld.Scale3D.Z"]), component_to_world_scale3_d_y: f.f32(["this.SpectatorPawn.RootComponent.AttachParent.ComponentToWorld.Scale3D.Y"]), component_to_world_translation_x: f.f32(["this.SpectatorPawn.RootComponent.AttachParent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.SpectatorPawn.RootComponent.AttachParent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.SpectatorPawn.RootComponent.AttachParent.ComponentToWorld.Translation.Z"]) }
             let n1_95 = APlayerCameraManager { pc_owner: f.thing(["this.PlayerCameraManager.PCOwner"]), pending_view_target_target: f.thing(["this.PlayerCameraManager.PendingViewTarget.Target"]), view_target_target: f.thing(["this.PlayerCameraManager.ViewTarget.Target"]) }
             let n27_96 = APlayerController { b_pending_kill_pending: f.bool(["this.PlayerCameraManager.PCOwner.bPendingKillPending"]), object_flags: f.number(["this.PlayerCameraManager.PCOwner.ObjectFlags"]).to_u32(), class: f.thing(["this.PlayerCameraManager.PCOwner.Class"]) }
-            let arr_8526_u64: Vec<u64> = []
-            a_base_player_controller_client_set_spectator_camera_implementation(mut this, arg1, arg2, arg2_obj, arg1_obj, n1_3, n1_30, n15_31, world, n17_33, n15_31_u_primitive_component, n16_55, n1_95, n27_96, arr_8526_u64, mut f.heard)
+            let arr_8544_u64: Vec<u64> = []
+            a_base_player_controller_client_set_spectator_camera_implementation(mut this, arg1, arg2, arg2_obj, arg1_obj, n1_3, n1_30, n15_31, world, n17_33, n15_31_u_primitive_component, n16_55, n1_95, n27_96, arr_8544_u64, mut f.heard)
             f.put(["this.ControlRotation.Pitch"], f.heard.f32(this.control_rotation_pitch))
             f.put(["this.ControlRotation.Yaw"], f.heard.f32(this.control_rotation_yaw))
             f.put(["this.ControlRotation.Roll"], f.heard.f32(this.control_rotation_roll))
@@ -315,11 +315,12 @@ priv fn lifted_server_call_0_tied_1(function: str, mut f: Frame) -> bool {
         }
         "AController::ClientSetRotation_Implementation" => {
             let this = AController { root_component: f.thing(["this.RootComponent"]), pawn: f.thing(["this.Pawn"]) }
-            let arg1 = f.number(["arg0"])
+            let arg1 = f.thing(["arg0"])
             let arg1_obj = FRotator { pitch: f.f32(["arg0.Pitch"]), yaw: f.f32(["arg0.Yaw"]), roll: f.f32(["arg0.Roll"]) }
             let n1_3 = USceneComponent { b_absolute_rotation: f.bool(["this.RootComponent.bAbsoluteRotation"]) }
             let n1_15 = APawn { root_component: f.thing(["this.Pawn.RootComponent"]) }
-            a_controller_client_set_rotation_implementation(mut this, arg1, arg1_obj, n1_3, n1_15, mut f.heard)
+            let n15_16 = USceneComponent { component_to_world_rotation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_w: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_rotation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Rotation.Z"]) }
+            a_controller_client_set_rotation_implementation(mut this, arg1, arg1_obj, n1_3, n1_15, n15_16, mut f.heard)
             f.put(["this.ControlRotation.Pitch"], f.heard.f32(this.control_rotation_pitch))
             f.put(["this.ControlRotation.Yaw"], f.heard.f32(this.control_rotation_yaw))
             f.put(["this.ControlRotation.Roll"], f.heard.f32(this.control_rotation_roll))
@@ -567,36 +568,37 @@ priv fn lifted_server_call_0_tied_2(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "APlayerController::ClientPlayCameraShake_Implementation" => {
-            let this = APlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]), timer_stasis_store_count: f.number(["this.TimerStasisStore#num"]).to_i32(), custom_time_dilation: f.f32(["this.CustomTimeDilation"]), primary_actor_tick_enable_parent: f.thing(["this.PrimaryActorTick.EnableParent"]), primary_actor_tick_target: f.thing(["this.PrimaryActorTick.Target"]), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), net_driver_name: f.number(["this.NetDriverName"]), owner: f.thing(["this.Owner"]) }
-            let arg1 = f.number(["arg0"])
+            let this = APlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]), timer_stasis_store_count: f.number(["this.TimerStasisStore#num"]).to_i32(), custom_time_dilation: f.f32(["this.CustomTimeDilation"]), primary_actor_tick_enable_parent: f.thing(["this.PrimaryActorTick.EnableParent"]), primary_actor_tick_target: f.thing(["this.PrimaryActorTick.Target"]), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), net_driver_name: f.number(["this.NetDriverName"]), owner: f.thing(["this.Owner"]), timer_stasis_store_data: f.thing(["this.TimerStasisStore#data"]), timer_stasis_store_room: f.number(["this.TimerStasisStore#max"]).to_i32() }
+            let arg1 = f.thing(["arg0.Class"])
             let arg3 = f.number(["arg2"])
-            let xmm2 = f.number(["xmm2"])
-            let arg6 = f.number(["arg5"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let arg5 = std.f32.to_bits(f.f32(["arg4"])).to_u64()
+            let arg6 = (if f.bool(["arg5"]) { 1u64 } else { 0u64 })
             let n1_0 = APlayerCameraManager { pc_owner: f.thing(["this.PlayerCameraManager.PCOwner"]), camera_shake_cam_mod: f.thing(["this.PlayerCameraManager.CameraShakeCamMod"]) }
-            let n13_1 = APlayerController { pawn: f.thing(["this.PlayerCameraManager.PCOwner.Pawn"]) }
-            let n13_3 = UCameraModifier_CameraShake { camera_owner: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner"]), split_screen_shake_scale: f.f32(["this.PlayerCameraManager.CameraShakeCamMod.SplitScreenShakeScale"]) }
+            let n13_4 = APlayerController { pawn: f.thing(["this.PlayerCameraManager.PCOwner.Pawn"]) }
+            let n13_6 = UCameraModifier_CameraShake { camera_owner: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner"]), split_screen_shake_scale: f.f32(["this.PlayerCameraManager.CameraShakeCamMod.SplitScreenShakeScale"]) }
             let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
             let u_game_maps_settings = UClass {}
-            let n53_42 = UInterpGroupInst {}
-            let n55_45 = UInterpTrackInst {}
-            let n55_43 = UInterpGroup {}
-            let n57_47 = UInterpTrack {}
-            let n59_48 = UInterpTrack {}
-            let n21_32 = ACameraActor { root_component: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent"]), class: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.Class"]) }
-            let n54_64 = USceneComponent { component_to_world_translation_w: f.f32(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.ComponentToWorld.Translation.W"]), b_requires_custom_location: f.bool(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.bAbsoluteTranslation_DEPRECATED"]), b_absolute_rotation: f.bool(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.bAbsoluteScale"]), b_visible: f.bool(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.bVisible"]) }
-            let n69_84 = UInterpTrack {}
-            let n20_5 = APlayerCameraManager { anim_camera_actor: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor"]), free_anims_count: f.number(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.FreeAnims#num"]).to_i32(), free_anims_data: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.FreeAnims#data"]), free_anims_room: f.number(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.FreeAnims#max"]).to_i32(), active_anims_room: f.number(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.ActiveAnims#max"]).to_i32(), active_anims_count: f.number(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.ActiveAnims#num"]).to_i32(), active_anims_data: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.ActiveAnims#data"]) }
             let n17_144 = UCameraAnim {}
-            let e_45_35 = UCameraAnimInst {}
-            let n55_55 = AActor {}
-            let n44_41 = UInterpGroup {}
-            let n65_83 = UInterpTrack {}
+            let e_45_38 = UCameraAnimInst {}
+            let n53_45 = UInterpGroupInst {}
+            let n55_48 = UInterpTrackInst {}
+            let n55_46 = UInterpGroup {}
+            let n57_50 = UInterpTrack {}
+            let n54_67 = USceneComponent { component_to_world_translation_x: f.f32(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.ComponentToWorld.Translation.X"]), b_requires_custom_location: f.bool(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent.bAbsoluteTranslation_DEPRECATED"]) }
+            let n69_87 = UInterpTrack {}
+            let n21_35 = ACameraActor { class: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.Class"]), root_component: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor.RootComponent"]) }
+            let n20_8 = APlayerCameraManager { anim_camera_actor: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.AnimCameraActor"]), free_anims_count: f.number(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.FreeAnims#num"]).to_i32(), free_anims_data: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.FreeAnims#data"]), free_anims_room: f.number(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.FreeAnims#max"]).to_i32(), active_anims_room: f.number(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.ActiveAnims#max"]).to_i32(), active_anims_count: f.number(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.ActiveAnims#num"]).to_i32(), active_anims_data: f.thing(["this.PlayerCameraManager.CameraShakeCamMod.CameraOwner.ActiveAnims#data"]) }
+            let n55_58 = AActor {}
+            let n44_44 = UInterpGroup {}
+            let n65_86 = UInterpTrack {}
+            let arg4_obj = FRotator {}
             let u_package = UClass {}
-            let arr_820_u64: Vec<u64> = []
-            let arr_966_u64: Vec<u64> = []
-            let arr_6850_u64: Vec<u64> = []
-            let arr_11084_u16: Vec<u16> = []
-            a_player_controller_client_play_camera_shake_implementation(this, arg1, arg3, xmm2, arg6, n1_0, n13_1, n13_3, engine, u_game_maps_settings, n53_42, n55_45, n55_43, n57_47, n59_48, n21_32, n54_64, n69_84, n20_5, n17_144, e_45_35, n55_55, n44_41, n65_83, u_package, arr_820_u64, arr_966_u64, arr_6850_u64, arr_11084_u16, mut f.heard)
+            let arr_839_u64: Vec<u64> = []
+            let arr_985_u64: Vec<u64> = []
+            let arr_6875_u64: Vec<u64> = []
+            let arr_11109_u16: Vec<u16> = []
+            a_player_controller_client_play_camera_shake_implementation(this, arg1, arg3, xmm2, arg5, arg6, n1_0, n13_4, n13_6, engine, u_game_maps_settings, n17_144, e_45_38, n53_45, n55_48, n55_46, n57_50, n54_67, n69_87, n21_35, n20_8, n55_58, n44_44, n65_86, arg4_obj, u_package, arr_839_u64, arr_985_u64, arr_6875_u64, arr_11109_u16, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientPlayForceFeedback" => {

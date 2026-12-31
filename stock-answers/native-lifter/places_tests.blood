@@ -26,4 +26,5 @@ test "places resolves nested structs, bitfields, TArray, FString, FName, and uni
     assert(bf_pieces.len() == 2u64)
     assert(bf_pieces[0u64].paths[0u64] == ".bHidden" && bf_pieces[0u64].kind == "bool")
     assert(bf_pieces[1u64].paths[0u64] == ".bNetTemporary" && bf_pieces[1u64].kind == "bool")
+    assert(pl.field_type_at("AActor", 0x18u32) == "FString")
 }

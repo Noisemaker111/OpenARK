@@ -445,16 +445,21 @@ fn SymReader.register_ptr_class(mut r: SymReader, mut pl: Places, addr: u32, cls
             let prev = r.base_kinds.lookup(tsym) ?? ""
             let do_set = if prev.is_empty() {
                 true
+            } else if prev == cls {
+                true
             } else if !allow_narrow {
                 false
             } else if prev == "UObject" && (cls.starts_with("U") || cls.starts_with("A")) {
                 true
-            } else if (prev.starts_with("A") && cls.starts_with("A")) || (prev.starts_with("U") && cls.starts_with("U")) {
-                let psz = pl.size_of(prev) catch { _ => 0u32 }
-                let csz = pl.size_of(cls.clone()) catch { _ => 0u32 }
-                psz > 0u32 && csz > psz
             } else {
-                false
+                let bases = pl.all_bases(cls.clone())
+                let derived = false
+                let bi = 0u64
+                while bi < bases.len() {
+                    if bases[bi].1 == prev { derived = true; break }
+                    bi += 1u64
+                }
+                derived
             }
             if do_set {
                 r.base_kinds.insert(tsym, cls.clone())
@@ -2188,9 +2193,24 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
             let wsym = r.arena.intern_sym("world")
             if !r.base_kinds.contains(wsym) { r.base_kinds.insert(wsym, "UWorld") }
             let wptr = r.arena.ptr_sym(wsym, 0i64)
+            let gw_name = "UObject::GetWorld"
+            if r.resolve_ptr(rcx) is .Some(tp) {
+                let bk = r.base_kinds.lookup(tp.0) ?? ""
+                if !bk.is_empty() {
+                    let bases = pl.all_bases(bk.clone())
+                    let bi = 0u64
+                    while bi < bases.len() {
+                        if bases[bi].1 == "AActor" { gw_name = "AActor::GetWorld"; break }
+                        if bases[bi].1 == "UActorComponent" && gw_name == "UObject::GetWorld" { gw_name = "UActorComponent::GetWorld" }
+                        bi += 1u64
+                    }
+                    if bk == "AActor" { gw_name = "AActor::GetWorld" }
+                    if bk == "UActorComponent" && gw_name == "UObject::GetWorld" { gw_name = "UActorComponent::GetWorld" }
+                }
+            }
             let args = Vec.new<u32>()
             args.push(rcx)
-            s.calls.push(CallRecord { cond: NODE_ONE, name: ">UObject::GetWorld", args: args, arg_kinds: ["thing"] })
+            s.calls.push(CallRecord { cond: NODE_ONE, name: ">${gw_name}", args: args, arg_kinds: ["thing"] })
             s.set_reg(mut r.arena, REG_RAX, wptr)
             return
         }
@@ -2494,6 +2514,16 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
     if cname == "_finite" || cname == "_finitef" || cname == "TryEnterCriticalSection" {
+        if cname == "_finite" || cname == "_finitef" {
+            let x0 = s.get_reg(mut r.arena, REG_XMM0)
+            let fw: u32 = if cname == "_finitef" { 32u32 } else { 64u32 }
+            let f0 = r.arena.ext(x0, 0u32, fw)
+            let margs = Vec.new<u32>()
+            margs.push(f0)
+            let mk = Vec.new<str>()
+            mk.push(if fw == 64u32 { "f64" } else { "f32" })
+            s.calls.push(CallRecord { cond: NODE_ONE, name: ">MSVCR120!${cname}", args: margs, arg_kinds: mk })
+        }
         let o = r.arena.const_u64(1u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, o)
         return true
@@ -2502,6 +2532,11 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let x0 = s.get_reg(mut r.arena, REG_XMM0)
         let fw: u32 = if cname == "_isnanf" { 32u32 } else { 64u32 }
         let a = r.arena.ext(x0, 0u32, fw)
+        let margs = Vec.new<u32>()
+        margs.push(a)
+        let mk = Vec.new<str>()
+        mk.push(if fw == 64u32 { "f64" } else { "f32" })
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">MSVCR120!${cname}", args: margs, arg_kinds: mk })
         let nan_b = r.arena.raw_node(1u32, ExprOp.Unary { op: UOP_NAN, a: a })
         let nan64 = r.arena.zext(nan_b, 64u32)
         s.set_reg(mut r.arena, REG_RAX, nan64)
@@ -2615,6 +2650,9 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let wsym = r.arena.intern_sym("world")
         if !r.base_kinds.contains(wsym) { r.base_kinds.insert(wsym, "UWorld") }
         let wp = r.arena.ptr_sym(wsym, 0i64)
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${cname}", args: args, arg_kinds: ["thing"] })
         s.set_reg(mut r.arena, REG_RAX, wp)
         return true
     }
@@ -2728,6 +2766,23 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, z)
         return true
     }
+    if cname == "USkeletalMeshComponent::PutAllRigidBodiesToSleep" || cname == "UPrimitiveComponent::PutAllRigidBodiesToSleep" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${cname}", args: args, arg_kinds: ["thing"] })
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "UPrimalLocalProfile::Save" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(r.arena.ext(s.get_reg(mut r.arena, REG_RDX), 0u32, 1u32))
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${cname}", args: args, arg_kinds: ["thing", "bool"] })
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
     if cname == "FAIMessage::Send"
         || cname == "AShooterGameMode::LoadPlayerData"
         || cname == "APlayerController::GetPlayerViewPoint"
@@ -2763,8 +2818,6 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname.ends_with("::AddDelegateInstance")
         || cname.starts_with("UAnimInstance::")
         || cname.starts_with("FAnimationRuntime::")
-        || cname == "USkeletalMeshComponent::TickAnimation"
-        || cname == "USkeletalMeshComponent::TickPose"
         || cname == "USkeletalMeshComponent::RecalcRequiredBones"
         || cname == "USkeletalMeshComponent::IsAnyRigidBodyAwake"
         || cname == "USkeletalMesh::FindSocket"
@@ -2785,6 +2838,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UUserWidget::RebuildWidget"
         || cname == "UUserWidget::MakeViewportWidget"
         || cname == "UWidget::TakeWidget"
+        || cname == "USkeletalMeshComponent::TickAnimation"
+        || cname == "USkeletalMeshComponent::TickPose"
         || cname == "UWidget::SetVisibility"
         || cname == "UWidget::UpdateRenderTransform"
         || cname == "UUserWidget::RemoveFromViewport"
@@ -3295,6 +3350,12 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let dst = s.get_reg(mut r.arena, REG_RCX)
         let src = s.get_reg(mut r.arena, REG_RDX)
         let len_n = s.get_reg(mut r.arena, REG_R8)
+        let disp = if cname.contains("::") { cname.clone() } else { "MSVCR120!${cname}" }
+        let margs = Vec.new<u32>()
+        margs.push(dst)
+        margs.push(src)
+        margs.push(len_n)
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${disp}", args: margs, arg_kinds: ["thing", "thing", "u64"] })
         if r.arena.is_const_any(len_n) && r.arena.const_val(len_n) <= 2048u64 {
             let total = r.arena.const_val(len_n)
             let off = 0u64
@@ -3310,11 +3371,6 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             s.set_reg(mut r.arena, REG_RAX, dst)
             return true
         }
-        let args = Vec.new<u32>()
-        args.push(dst)
-        args.push(src)
-        args.push(len_n)
-        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${cname}", args: args, arg_kinds: ["thing", "thing", "u64"] })
         s.set_reg(mut r.arena, REG_RAX, dst)
         return true
     }
@@ -3323,6 +3379,12 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let rdx_v = s.get_reg(mut r.arena, REG_RDX)
         let fill_b = if cname == "FMemory::Memzero" { r.arena.const_u64(0u64, 8u32) } else { r.arena.ext(rdx_v, 0u32, 8u32) }
         let len_n = if cname == "FMemory::Memzero" { rdx_v } else { s.get_reg(mut r.arena, REG_R8) }
+        let disp = if cname.contains("::") { cname.clone() } else { "MSVCR120!${cname}" }
+        let margs = Vec.new<u32>()
+        margs.push(dst)
+        margs.push(fill_b)
+        margs.push(len_n)
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${disp}", args: margs, arg_kinds: ["thing", "u8", "u64"] })
         if r.arena.is_const_any(len_n) && r.arena.const_val(len_n) <= 2048u64 {
             let total = r.arena.const_val(len_n)
             let off = 0u64
@@ -3335,11 +3397,6 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             s.set_reg(mut r.arena, REG_RAX, dst)
             return true
         }
-        let args = Vec.new<u32>()
-        args.push(dst)
-        args.push(fill_b)
-        args.push(len_n)
-        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${cname}", args: args, arg_kinds: ["thing", "u8", "u64"] })
         s.set_reg(mut r.arena, REG_RAX, dst)
         return true
     }
@@ -3368,6 +3425,12 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if !math_u.is_empty() {
         let x0 = s.get_reg(mut r.arena, REG_XMM0)
         let a = r.arena.ext(x0, 0u32, fw)
+        let disp = if cname.contains("::") { cname.clone() } else { "MSVCR120!${cname}" }
+        let margs = Vec.new<u32>()
+        margs.push(a)
+        let mk = Vec.new<str>()
+        mk.push(if fw == 64u32 { "f64" } else { "f32" })
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${disp}", args: margs, arg_kinds: mk })
         let res = if math_u == "sqrt" {
             r.arena.f_unary(UOP_FSQRT, a)
         } else if math_u == "fabs" {
@@ -3391,6 +3454,15 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let x1 = s.get_reg(mut r.arena, REG_XMM0 + 1u8)
         let a = r.arena.ext(x0, 0u32, fw)
         let b = r.arena.ext(x1, 0u32, fw)
+        let disp = if cname.contains("::") { cname.clone() } else { "MSVCR120!${cname}" }
+        let margs = Vec.new<u32>()
+        margs.push(a)
+        margs.push(b)
+        let mk = Vec.new<str>()
+        let fk = if fw == 64u32 { "f64" } else { "f32" }
+        mk.push(fk.clone())
+        mk.push(fk)
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${disp}", args: margs, arg_kinds: mk })
         let msym = r.arena.intern_sym(math_b)
         let res = r.arena.raw_node(fw, ExprOp.Math { name_sym: msym, a: a, b: b, has_b: true })
         let z128 = r.arena.zext(res, 128u32)
@@ -3398,6 +3470,51 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
     false
+}
+
+fn sig_shape_key(sig: FnSig) -> str {
+    let ret = if sig.ret_is_ptr { "*" } else { sig.ret_kind.clone() }
+    let out = "${sig.is_member}|${ret}"
+    let i = 0u64
+    while i < sig.param_kinds.len() {
+        let isp = i < sig.param_is_ptr.len() && sig.param_is_ptr[i]
+        let pcls = if i < sig.param_classes.len() { sig.param_classes[i].clone() } else { "" }
+        let pt = if isp { if !pcls.is_empty() { "${pcls} *" } else { "void *" } } else { if !pcls.is_empty() { pcls } else { sig.param_kinds[i].clone() } }
+        out = "${out}|${pt}"
+        i += 1u64
+    }
+    out
+}
+
+/// Common signature of a folded alias group when every alias agrees on its call frame.
+fn folded_common_sig(syms: SymbolTable, rva: u64) -> Option<FnSig> {
+    let names = syms.alias_names(rva)
+    if names.len() < 2u64 { return .None }
+    let have = false
+    let first_key = ""
+    let first_sig = FnSig.unknown(true)
+    let i = 0u64
+    while i < names.len() {
+        let nm = names[i].clone()
+        i += 1u64
+        let m = syms.mangled_at(rva, nm.clone())
+        let sig = if nm.contains("::~") {
+            FnSig { is_member: true, ret_kind: "void", ret_is_ptr: false, ret_class: "", param_kinds: Vec.new<str>(), param_is_ptr: Vec.new<bool>(), param_classes: Vec.new<str>() }
+        } else if m.is_empty() {
+            return .None
+        } else {
+            parse_msvc_sig(m, nm.contains("::"))
+        }
+        let key = sig_shape_key(sig.clone())
+        if !have {
+            first_sig = sig
+            first_key = key
+            have = true
+        } else if key != first_key {
+            return .None
+        }
+    }
+    if have { .Some(first_sig) } else { .None }
 }
 
 fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, rva: u64, mut s: SymState, depth: u32) -> () fails { LiftError } {
@@ -3468,58 +3585,175 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
         fail .NotPlain { reason: "calls ${cname}" }
     }
     // Record side-effecting call trace (matching Python `Reader` / `native-actions.tsv`)
-    let is_folded_many = match syms.rva_names.lookup(rva) {
-        .Some(rn) => rn.len() > 2u64
-        .None => false
+    let alias_count = match syms.rva_names.lookup(rva) {
+        .Some(rn) => rn.len()
+        .None => 1u64
+    }
+    let resolved_name = cname.clone()
+    let chosen = false
+    if alias_count > 1u64 {
+        let kinds = Vec.new<str>()
+        let rcx_v = s.get_reg(mut r.arena, REG_RCX)
+        if r.resolve_ptr(rcx_v) is .Some(tp) {
+            let (bsym, boff) = tp
+            let bk = r.base_kinds.lookup(bsym) ?? ""
+            if !bk.is_empty() {
+                if boff == 0i64 {
+                    kinds.push(bk.clone())
+                    let bases = pl.all_bases(bk.clone())
+                    let bi = 0u64
+                    while bi < bases.len() {
+                        let (boff2, bname) = bases[bi].clone()
+                        bi += 1u64
+                        if boff2 == 0u32 && !bname.is_empty() { kinds.push(bname) }
+                    }
+                } else if boff > 0i64 && boff < 1048576i64 {
+                    let ft = pl.field_type_at(bk.clone(), boff.to_u32())
+                    if !ft.is_empty() { kinds.push(strip_cv(ft)) }
+                }
+            }
+        }
+        if !kinds.is_empty() {
+            match syms.member_at(rva, kinds) {
+                .Some(nm) => {
+                    resolved_name = nm.clone()
+                    chosen = true
+                }
+                .None => {}
+            }
+        }
     }
     let c_args = Vec.new<u32>()
     let c_kinds = Vec.new<str>()
     let ret_ptr_cls = ""
-    if !is_folded_many {
-        let c_sig = parse_msvc_sig(entry.mangled.clone(), entry.name.contains("::"))
-        if c_sig.ret_is_ptr && !c_sig.ret_class.is_empty() && c_sig.ret_class != "void" {
+    let use_sig = alias_count <= 1u64 || chosen
+    let c_sig = FnSig.unknown(true)
+    let common_folded = false
+    let leaf_kind = ""
+    if alias_count <= 1u64 {
+        c_sig = parse_msvc_sig(entry.mangled.clone(), entry.name.contains("::"))
+    } else if chosen {
+        let m = syms.mangled_at(rva, resolved_name.clone())
+        if m.is_empty() { m = syms.mangled_at(rva, "") }
+        if !m.is_empty() {
+            c_sig = parse_msvc_sig(m, resolved_name.contains("::"))
+        } else {
+            use_sig = false
+        }
+    } else {
+        // Native call observer handles tiny folded bodies and shape-identical groups.
+        if pe.read_rva(rva, entry.size) is .Some(code_b) {
+            let b = code_b.view_of()
+            if b.len() == 1u64 && b[0u64] == 0xC3u8 {
+                leaf_kind = "empty"
+            } else if b.len() >= 3u64 && ((b[0u64] == 0x33u8 || b[0u64] == 0x31u8) && b[1u64] == 0xC0u8 && b[2u64] == 0xC3u8) {
+                leaf_kind = "empty"
+            } else if b.len() >= 4u64 && (((b[0u64] == 0x48u8 && b[1u64] == 0x8Bu8 && b[2u64] == 0xC8u8) || (b[0u64] == 0x48u8 && b[1u64] == 0x89u8 && b[2u64] == 0xC8u8)) && b[3u64] == 0xC3u8) {
+                leaf_kind = "pointer"
+            } else if b.len() >= 10u64 && (b[0u64] == 0x33u8 || b[0u64] == 0x31u8) && b[1u64] == 0xC0u8 && b[2u64] == 0x48u8 && b[3u64] == 0x89u8 && b[4u64] == 0x01u8 && b[5u64] == 0x48u8 && b[6u64] == 0x89u8 && b[7u64] == 0x41u8 && b[8u64] == 0x08u8 {
+                leaf_kind = "ctor5"
+            }
+        }
+        if leaf_kind.is_empty() {
+            if folded_common_sig(syms, rva) is .Some(cs) {
+                c_sig = cs
+                common_folded = true
+            }
+        }
+    }
+    if common_folded || leaf_kind == "ctor5" {
+        use_sig = true
+    } else if leaf_kind == "empty" || leaf_kind == "pointer" {
+        use_sig = false
+    }
+    if leaf_kind == "pointer" {
+        let rcx_p = s.get_reg(mut r.arena, REG_RCX)
+        c_args.push(rcx_p)
+        c_kinds.push("thing")
+    } else if common_folded || leaf_kind == "ctor5" {
+        // args are populated below from c_sig
+    }
+    if use_sig {
+        let may_type = chosen || alias_count <= 1u64
+        if may_type && c_sig.ret_is_ptr && !c_sig.ret_class.is_empty() && c_sig.ret_class != "void" {
             ret_ptr_cls = c_sig.ret_class.clone()
         }
         let slot_base: u64 = if c_sig.is_member {
             let this_v = s.get_reg(mut r.arena, REG_RCX)
-            let c_owner = owner_class(cname.clone())
-            r.register_ptr_class(mut pl, this_v, c_owner, true, 0u32)
+            if may_type {
+                let c_owner = owner_class(resolved_name.clone())
+                r.register_ptr_class(mut pl, this_v, c_owner, true, 0u32)
+            }
             c_args.push(this_v)
             c_kinds.push("thing")
             1u64
         } else { 0u64 }
         let pi = 0u64
-        while pi < c_sig.param_kinds.len() && slot_base + pi < 4u64 {
+        while pi < c_sig.param_kinds.len() && pi < 16u64 {
             let pk = c_sig.param_kinds[pi].clone()
             let is_ptr = pi < c_sig.param_is_ptr.len() && c_sig.param_is_ptr[pi]
             let pcls = if pi < c_sig.param_classes.len() { c_sig.param_classes[pi].clone() } else { "" }
             let slot_i = slot_base + pi
-            if pk == "f32" || pk == "f64" {
-                let xv = s.get_reg(mut r.arena, REG_XMM0 + slot_i.to_u8())
-                c_args.push(r.arena.ext(xv, 0u32, if pk == "f32" { 32u32 } else { 64u32 }))
-                c_kinds.push(pk)
+            let rv = if slot_i < 4u64 {
+                if pk == "f32" || pk == "f64" {
+                    let xv = s.get_reg(mut r.arena, REG_XMM0 + slot_i.to_u8())
+                    r.arena.ext(xv, 0u32, if pk == "f32" { 32u32 } else { 64u32 })
+                } else {
+                    let reg_id: u8 = if slot_i == 0u64 { REG_RCX } else if slot_i == 1u64 { REG_RDX } else if slot_i == 2u64 { REG_R8 } else { REG_R9 }
+                    s.get_reg(mut r.arena, reg_id)
+                }
             } else {
-                let reg_id: u8 = if slot_i == 0u64 { REG_RCX } else if slot_i == 1u64 { REG_RDX } else if slot_i == 2u64 { REG_R8 } else { REG_R9 }
-                let rv = s.get_reg(mut r.arena, reg_id)
-                if pk == "bool" {
-                    c_args.push(r.arena.ext(rv, 0u32, 1u32))
-                    c_kinds.push("bool")
-                } else if is_ptr {
-                    r.register_ptr_class(mut pl, rv, pcls.clone(), false, 0u32)
+                let stack_sym = r.arena.intern_sym("stack")
+                let rsp_v = s.get_reg(mut r.arena, REG_RSP)
+                let rsp_off = match r.resolve_ptr(rsp_v) {
+                    .Some(tp) => if tp.0 == stack_sym { tp.1 } else { 0i64 }
+                    .None => 0i64
+                }
+                let off = rsp_off + 32i64 + 8i64 * (slot_i - 4u64).to_i64()
+                let nbytes: u32 = if pk == "bool" { 1u32 } else if pk == "f32" { 4u32 } else if pk == "f64" { 8u32 } else if is_ptr { 8u32 } else {
+                    let psz0 = pl.size_of(pk.clone()) catch { _ => 0u32 }
+                    if psz0 > 0u32 && psz0 < 8u32 { psz0 } else { 8u32 }
+                }
+                let rv_opt: Option<u32> = try { .Some(s.load_bytes(mut r.arena, r.allocs, stack_sym, off, nbytes)?) } catch { _ => .None }
+                match rv_opt {
+                    .Some(v) => v
+                    .None => r.arena.unk(64u32)
+                }
+            }
+            if pk == "f32" || pk == "f64" {
+                c_args.push(rv)
+                c_kinds.push(pk)
+            } else if pk == "bool" {
+                c_args.push(r.arena.ext(rv, 0u32, 1u32))
+                c_kinds.push("bool")
+            } else if is_ptr {
+                if may_type { r.register_ptr_class(mut pl, rv, pcls.clone(), false, 0u32) }
+                c_args.push(rv)
+                c_kinds.push("thing")
+            } else if pcls == "FName" {
+                c_args.push(rv)
+                c_kinds.push("name")
+            } else if pk != "u64" && pk != "i32" && pk != "u32" && pk != "i64" && pk != "i16" && pk != "u16" && pk != "i8" && pk != "u8" && !pk.starts_with("i") && !pk.starts_with("u") {
+                // By-value struct larger than 8 bytes is passed by hidden pointer.
+                let psz = pl.size_of(pk.clone()) catch { _ => 0u32 }
+                if psz > 8u32 {
                     c_args.push(rv)
                     c_kinds.push("thing")
-                } else if pcls == "FName" {
+                } else if pk.starts_with("TSubclassOf<") {
                     c_args.push(rv)
-                    c_kinds.push("name")
+                    c_kinds.push("subclass:${pk}")
                 } else {
                     c_args.push(rv)
                     c_kinds.push(pk)
                 }
+            } else {
+                c_args.push(rv)
+                c_kinds.push(pk)
             }
             pi += 1u64
         }
     }
-    let disp_name = syms.call_display_name(rva, cname.clone())
+    let disp_name = if chosen { escape_call_name(resolved_name.clone()) } else if leaf_kind == "pointer" { "folded-pointer" } else { syms.call_display_name(rva, cname.clone()) }
     s.calls.push(CallRecord { cond: NODE_ONE, name: ">${disp_name}", args: c_args, arg_kinds: c_kinds })
     if is_recursive {
         let z64 = r.arena.const_u64(0u64, 64u32)

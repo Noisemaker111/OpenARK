@@ -79,8 +79,8 @@ fn MsvcCursor.read_qual_name(mut c: MsvcCursor) -> str {
                 parts.push("")
             }
         } else if ch == 63u8 && c.pos + 1u64 < c.buf.len() && c.buf[c.pos + 1u64] == 36u8 {
-            // Template name `?$Name@...@`
-            let tstart = c.pos
+            // Template name `?$Name@<template-args>@`: each argument is a
+            // self-delimiting type or `$...@` value literal.
             c.pos += 2u64
             let name_start = c.pos
             while c.pos < c.buf.len() && c.buf[c.pos] != 64u8 {
@@ -90,27 +90,40 @@ fn MsvcCursor.read_qual_name(mut c: MsvcCursor) -> str {
             if c.pos < c.buf.len() && c.buf[c.pos] == 64u8 {
                 c.pos += 1u64
             }
-            // Skip template args until matching '@'
-            let depth = 1i32
-            while c.pos < c.buf.len() && depth > 0i32 {
-                let b = c.buf[c.pos]
-                if b == 63u8 && c.pos + 1u64 < c.buf.len() && c.buf[c.pos + 1u64] == 36u8 {
-                    depth += 1i32
-                    c.pos += 2u64
-                } else if b == 64u8 {
-                    if c.pos + 1u64 < c.buf.len() && c.buf[c.pos + 1u64] == 64u8 {
-                        depth -= 1i32
-                        c.pos += 2u64
-                    } else {
+            let done = false
+            let has_value = false
+            let all_class = true
+            let targs = Vec.new<str>()
+            while c.pos < c.buf.len() && !done {
+                let ac = c.buf[c.pos]
+                if ac == 64u8 {
+                    c.pos += 1u64
+                    done = true
+                } else if ac == 36u8 {
+                    has_value = true
+                    while c.pos < c.buf.len() && c.buf[c.pos] != 64u8 {
                         c.pos += 1u64
                     }
+                    if c.pos < c.buf.len() { c.pos += 1u64 }
                 } else {
-                    c.pos += 1u64
+                    let (ak, aptr, acls) = c.read_type()
+                    if acls.is_empty() {
+                        all_class = false
+                    } else if aptr {
+                        targs.push("${acls} *")
+                    } else {
+                        let _ = ak
+                        targs.push(acls)
+                    }
                 }
             }
-            let _ = tstart
+            let full = if tname == "TSubclassOf" && !has_value && all_class && !targs.is_empty() {
+                "${tname}<${std.text.join(targs, ",")}>"
+            } else {
+                tname.clone()
+            }
             c.record_name(tname.clone())
-            parts.push(tname)
+            parts.push(full)
         } else {
             parts.push(c.read_ident())
         }

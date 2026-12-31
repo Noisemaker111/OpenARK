@@ -2896,12 +2896,15 @@ pub fn a_primal_character_server_set_running_implementation(mut this: APrimalCha
     let b2 = (this.role.to_u32().to_i32() < 3i32)
     if heard.on { heard.call(">UCharacterMovementComponent::ExecuteStoredMoves(${heard.thing(this.character_movement_object)})") }
     if heard.on { heard.call(">TGuardValue<bool%3e::TGuardValue<bool%3e(${heard.thing(ark_place(4, -512))},${0x144924097u64},${heard.thing(ark_place(4, -903))})") }
-    if heard.on { heard.call(">folded%5bCheckVA/+70%5d()") }
+    if heard.on { heard.call(">folded%5bCheckVA/+68%5d()") }
+    if heard.on && ((n1_0.client_moved_data_count != 0i32)) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(this.character_movement_object)})")
+    }
     if heard.on && ((n1_0.client_moved_data_room != 30i32)) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(n1_0.client_moved_data_data)},${2160u64})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(n1_0.client_moved_data_data)},${2160u64})")
     }
     if heard.on { heard.call(">TGuardValue<bool%3e::~TGuardValue<bool%3e(${heard.thing(ark_place(4, -512))})") }
-    if heard.on { heard.call(">folded%5bCheckVA/+3290%5d()") }
+    if heard.on { heard.call(">folded%5bCheckVA/+3245%5d()") }
     if heard.on { heard.call(">APrimalCharacter::SetRunning(${heard.thing(ark_place(1, 0))},${if ((arg1 & 0x1u64) != 0u64) { "T" } else { "F" }})") }
     if heard.on && (this.b_use_bp_on_set_running_event) {
         heard.call(">APrimalCharacter::BP_OnSetRunning(${heard.thing(ark_place(1, 0))},${if ((arg1 & 0x1u64) != 0u64) { "T" } else { "F" }})")

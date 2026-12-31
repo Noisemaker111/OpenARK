@@ -143,15 +143,13 @@ priv fn lifted_server_call_7_tied_1(function: str, mut f: Frame) -> bool {
         }
         "AShooterProjectile::ClientOnImpact" => {
             let this = AShooterProjectile {  }
-            let arg1 = f.number(["arg0"])
-            let arg3 = f.number(["arg2"])
-            a_shooter_projectile_client_on_impact(this, arg1, arg3, mut f.heard)
+            a_shooter_projectile_client_on_impact(this, mut f.heard)
             f.give("-")
         }
         "AShooterProjectile::ClientOnImpact_Implementation" => {
             let this = AShooterProjectile { root_component: f.thing(["this.RootComponent"]) }
-            let arg1 = f.number(["arg0"])
-            let arg3 = f.number(["arg2"])
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.thing(["arg2"])
             let n1_3 = USceneComponent { b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]) }
             a_shooter_projectile_client_on_impact_implementation(this, arg1, arg3, n1_3, mut f.heard)
             f.give("-")

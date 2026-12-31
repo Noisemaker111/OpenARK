@@ -2139,190 +2139,298 @@ pub fn a_primal_character_net_add_character_movement_impulse(this: APrimalCharac
 }
 
 /// @derived pure-blood APrimalCharacter::NetAddCharacterMovementImpulse_Implementation
-pub fn a_primal_character_net_add_character_movement_impulse_implementation(mut this: APrimalCharacter, arg2: u64, arg3: u64, xmm3: u64, arg4: u64, n1_0: UCharacterMovementComponent, n13_5: UPrimitiveComponent, arg5: u64, mut heard: Heard) {
+pub fn a_primal_character_net_add_character_movement_impulse_implementation(mut this: APrimalCharacter, arg2: u64, arg3: u64, xmm3: u64, arg4: u64, arg6: u64, n1_0: UCharacterMovementComponent, n13_5: UPrimitiveComponent, arg5: u64, mut heard: Heard) {
     let b1 = (arg4.to_u8() == 0u8)
-    let b2 = (n1_0.movement_mode == 0u8)
-    let b3 = (n13_5.mobility == 2u8)
-    let b4 = (n13_5.mobility != 2u8)
-    let b5 = (b2 || b4)
-    let b6 = (if (n1_0.updated_component == 0xfffffffffffffc80u64) { (n1_0.updated_component.wrapping_add(896u64).to_u8() == 0u8) } else { (!n13_5.body_instance_b_simulate_physics || ((n13_5.body_instance_rigid_actor_sync == 0u64) && (n13_5.body_instance_rigid_actor_async == 0u64))) })
-    let b7 = !b6
-    let b8 = ((b5 || b7) || n1_0.b_prevent_adding_impulse)
-    let b9 = (n1_0.movement_mode != 0u8)
-    let b10 = (b9 && b3)
-    let b11 = ((b10 && b6) && n1_0.b_prevent_adding_impulse)
-    let b12 = (b8 && b11)
-    let b13 = (n13_5.attach_parent == 0u64)
-    let b14 = heard.is_a(n13_5.attach_parent, "UPrimitiveComponent")
-    let b15 = ((n13_5.attach_parent != 0u64) && b14)
-    let b16 = (n13_5.body_instance_b_welded && b15)
-    let b17 = (b8 && (b11 && b16))
-    let b18 = (b16 && b15)
-    let b19 = (b13 || !b14)
-    let v20 = (if b19 { 0u64 } else { n13_5.attach_parent })
-    let v21 = (if b19 { 0u64 } else { n13_5.attach_socket_name })
-    let b22 = !b16
-    let b23 = (n13_5.body_instance_b_welded && b19)
-    let b24 = (b22 && b23)
-    let b25 = (b8 && (b11 && b24))
-    let b26 = (b22 && (b23 && b15))
-    let b27 = !b11
-    let b28 = (b10 && b7)
-    let b29 = (b8 && (b27 && b28))
-    let b30 = (b8 && (b27 && (b28 && b16)))
-    let b31 = (b8 && (b27 && (b28 && b24)))
-    let b32 = !b8
-    let b33 = (b32 && b16)
-    let b34 = (b32 && b24)
-    let b35 = (arg4.to_u8() != 0u8)
-    let b36 = (!n1_0.b_cheat_flying || (arg5.to_u32() != 3u32))
-    let b37 = ((n1_0.movement_mode == arg5.to_u8()) && (((arg5 >> 8u64).to_u32() & 0xffffffu32) == 0u32))
-    let b38 = (b36 && b37)
-    let b39 = (arg5.to_u32() == 5u32)
-    let b40 = (b38 && b39)
-    let b41 = (n1_0.custom_movement_mode == 0u8)
-    let b42 = ((b36 && !b37) || (b40 && (n1_0.custom_movement_mode != 0u8)))
-    let b43 = (n1_0.character_owner == 0u64)
-    let b44 = (b42 && (n1_0.character_owner != 0u64))
-    let b45 = (b44 && n1_0.b_prevent_physics_mode_change)
-    let b46 = (arg5.to_u32() == 2u32)
-    let b47 = (b45 && b46)
-    let b48 = ((b44 && !n1_0.b_prevent_physics_mode_change) || (b45 && (arg5.to_u32() != 2u32)))
-    let b49 = (((((b38 && (arg5.to_u32() != 5u32)) || (b40 && b41)) || (b42 && b43)) || b47) || b48)
-    let b50 = (b35 && (b49 && b48))
-    if heard.on { heard.call(">UCharacterMovementComponent::AddImpulse(${heard.thing(this.character_movement_object)},${heard.thing(ark_place(4, -40))},${if ((arg2 & 0x1u64) != 0u64) { "T" } else { "F" }},${heard.f32(std.f32.from_bits(xmm3.to_u32()))})") }
-    if heard.on { heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()") }
-    if heard.on && (b12) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
+    let v2 = this.character_movement_object.wrapping_add(384u64)
+    let b3 = (n1_0.movement_mode == 0u8)
+    let b4 = (n13_5.mobility == 2u8)
+    let b5 = (n13_5.mobility != 2u8)
+    let b6 = (b3 || b5)
+    let b7 = (if (n1_0.updated_component == 0xfffffffffffffc80u64) { (n1_0.updated_component.wrapping_add(896u64).to_u8() == 0u8) } else { (!n13_5.body_instance_b_simulate_physics || ((n13_5.body_instance_rigid_actor_sync == 0u64) && (n13_5.body_instance_rigid_actor_async == 0u64))) })
+    let b8 = !b7
+    let b9 = ((b6 || b8) || n1_0.b_prevent_adding_impulse)
+    let b10 = (n1_0.movement_mode != 0u8)
+    let b11 = (b10 && b4)
+    let b12 = ((b11 && b7) && n1_0.b_prevent_adding_impulse)
+    let b13 = (b9 && b12)
+    let b14 = (n13_5.attach_parent == 0u64)
+    let b15 = heard.is_a(n13_5.attach_parent, "UPrimitiveComponent")
+    let b16 = ((n13_5.attach_parent != 0u64) && b15)
+    let b17 = (n13_5.body_instance_b_welded && b16)
+    let b18 = (b9 && (b12 && b17))
+    let b19 = (b17 && b16)
+    let b20 = (b14 || !b15)
+    let v21 = (if b20 { 0u64 } else { n13_5.attach_parent })
+    let v22 = (if b20 { 0u64 } else { n13_5.attach_socket_name })
+    let b23 = !b17
+    let b24 = (n13_5.body_instance_b_welded && b20)
+    let b25 = (b23 && b24)
+    let b26 = (b9 && (b12 && b25))
+    let b27 = (b23 && (b24 && b16))
+    let b28 = !b12
+    let b29 = (b11 && b8)
+    let b30 = (b9 && (b28 && b29))
+    let b31 = (b9 && (b28 && (b29 && b17)))
+    let b32 = (b9 && (b28 && (b29 && b25)))
+    let b33 = !b9
+    let b34 = (b33 && b17)
+    let b35 = (b33 && b25)
+    let b36 = (n1_0.updated_component != 0u64)
+    let v37 = std.f64.to_bits(n1_0.velocity_x.to_f64())
+    let b38 = std.f64.is_nan(std.f64.from_bits(v37))
+    let b39 = (b36 && !b38)
+    let v40 = std.f64.to_bits(n1_0.velocity_y.to_f64())
+    let b41 = std.f64.is_nan(std.f64.from_bits(v40))
+    let b42 = (b39 && b41)
+    let b43 = (b39 && !b41)
+    let v44 = std.f64.to_bits(n1_0.velocity_z.to_f64())
+    let b45 = std.f64.is_nan(std.f64.from_bits(v44))
+    let b46 = (b43 && b45)
+    let b47 = (((b36 && b38) || b42) || b46)
+    let b48 = (b33 && (b47 && b46))
+    let b49 = (b33 && (b47 && (!b46 && b42)))
+    let b50 = (b33 && (!b47 && (b43 && !b45)))
+    let b51 = (arg4.to_u8() != 0u8)
+    let b52 = (!n1_0.b_cheat_flying || (arg5.to_u32() != 3u32))
+    let b53 = ((n1_0.movement_mode == arg5.to_u8()) && (((arg5 >> 8u64).to_u32() & 0xffffffu32) == 0u32))
+    let b54 = (b52 && b53)
+    let b55 = (arg5.to_u32() == 5u32)
+    let b56 = (b54 && b55)
+    let b57 = (n1_0.custom_movement_mode == 0u8)
+    let b58 = ((b52 && !b53) || (b56 && (n1_0.custom_movement_mode != 0u8)))
+    let b59 = (n1_0.character_owner == 0u64)
+    let b60 = (b58 && (n1_0.character_owner != 0u64))
+    let b61 = (b60 && n1_0.b_prevent_physics_mode_change)
+    let b62 = (arg5.to_u32() == 2u32)
+    let b63 = (b61 && b62)
+    let b64 = ((b60 && !n1_0.b_prevent_physics_mode_change) || (b61 && (arg5.to_u32() != 2u32)))
+    let b65 = (((((b54 && (arg5.to_u32() != 5u32)) || (b56 && b57)) || (b58 && b59)) || b63) || b64)
+    let b66 = (b51 && (b65 && b64))
+    let v67 = std.f64.to_bits(std.f32.from_bits(((if b9 { std.f32.to_bits(this.replicated_movement_rotation_yaw).to_u8() } else { (if b47 { this.f_0x497af78.to_u8() } else { std.f32.to_bits(this.replicated_movement_rotation_yaw).to_u8() }) }).to_u32() | ((if b9 { (std.f32.to_bits(this.replicated_movement_rotation_yaw) >> 8u32).to_u8() } else { (if b47 { (this.f_0x497af78 >> 8u64).to_u8() } else { (std.f32.to_bits(this.replicated_movement_rotation_yaw) >> 8u32).to_u8() }) }).to_u32() << 8u32) | ((if b9 { (std.f32.to_bits(this.replicated_movement_rotation_yaw) >> 16u32).to_u8() } else { (if b47 { (this.f_0x497af78 >> 16u64).to_u8() } else { (std.f32.to_bits(this.replicated_movement_rotation_yaw) >> 16u32).to_u8() }) }).to_u32() << 16u32) | ((if b9 { (std.f32.to_bits(this.replicated_movement_rotation_yaw) >> 24u32).to_u8() } else { (if b47 { (this.f_0x497af78 >> 24u64).to_u8() } else { (std.f32.to_bits(this.replicated_movement_rotation_yaw) >> 24u32).to_u8() }) }).to_u32() << 24u32))).to_f64())
+    let b68 = std.f64.is_nan(std.f64.from_bits(v67))
+    let b69 = (b36 && !b68)
+    let v70 = std.f64.to_bits(std.f32.from_bits(((if b9 { std.f32.to_bits(this.replicated_movement_rotation_roll).to_u8() } else { (if b47 { (this.f_0x497af78 >> 32u64).to_u8() } else { std.f32.to_bits(this.replicated_movement_rotation_roll).to_u8() }) }).to_u32() | ((if b9 { (std.f32.to_bits(this.replicated_movement_rotation_roll) >> 8u32).to_u8() } else { (if b47 { (this.f_0x497af78 >> 40u64).to_u8() } else { (std.f32.to_bits(this.replicated_movement_rotation_roll) >> 8u32).to_u8() }) }).to_u32() << 8u32) | ((if b9 { (std.f32.to_bits(this.replicated_movement_rotation_roll) >> 16u32).to_u8() } else { (if b47 { (this.f_0x497af78 >> 48u64).to_u8() } else { (std.f32.to_bits(this.replicated_movement_rotation_roll) >> 16u32).to_u8() }) }).to_u32() << 16u32) | ((if b9 { (std.f32.to_bits(this.replicated_movement_rotation_roll) >> 24u32).to_u8() } else { (if b47 { (this.f_0x497af78 >> 56u64).to_u8() } else { (std.f32.to_bits(this.replicated_movement_rotation_roll) >> 24u32).to_u8() }) }).to_u32() << 24u32))).to_f64())
+    let b71 = std.f64.is_nan(std.f64.from_bits(v70))
+    let b72 = (b69 && b71)
+    let b73 = (b69 && !b71)
+    let v74 = std.f64.to_bits(std.f32.from_bits(((if b9 { this.f_0xec } else { (if b47 { 0u8 } else { this.f_0xec }) }).to_u32() | ((if b9 { this.f_0xed } else { (if b47 { 0u8 } else { this.f_0xed }) }).to_u32() << 8u32) | ((if b9 { this.f_0xee } else { (if b47 { 0u8 } else { this.f_0xee }) }).to_u32() << 16u32) | ((if b9 { this.f_0xef } else { (if b47 { 0u8 } else { this.f_0xef }) }).to_u32() << 24u32))).to_f64())
+    let b75 = std.f64.is_nan(std.f64.from_bits(v74))
+    let b76 = (b73 && b75)
+    let b77 = (((b36 && b68) || b72) || b76)
+    let b78 = (b51 && (b65 && (b64 && (b77 && b76))))
+    let b79 = (b51 && (b65 && (b64 && (b77 && (!b76 && b72)))))
+    let b80 = (b51 && (b65 && (b64 && (!b77 && (b73 && !b75)))))
+    if heard.on { heard.call(">UCharacterMovementComponent::AddImpulse(${heard.thing(this.character_movement_object)},${heard.thing(ark_place(4, -40))},${if ((arg2 & 0x1u64) != 0u64) { "T" } else { "F" }},${heard.f32(std.f32.from_bits(xmm3.to_u32()))},${if ((arg6 & 0x1u64) != 0u64) { "T" } else { "F" }})") }
+    if heard.on { heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(v2)},${0u64})") }
+    if heard.on && (b13) {
+        heard.call(">TEnumAsByte<enum EComponentMobility::Type%3e::operator enum EComponentMobility::Type()")
     }
-    if heard.on && (b12) {
+    if heard.on && (b13) {
         heard.call(">UPrimitiveComponent::IsSimulatingPhysics(${heard.thing(n1_0.updated_component)},${heard.name(0u64)})")
     }
-    if heard.on && (b12) {
+    if heard.on && (b13) {
         heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(n1_0.updated_component)},${heard.name(0u64)},${if true { "T" } else { "F" }})")
     }
-    if heard.on && (b17) {
+    if heard.on && (b18) {
         heard.call(">GetRootWelded(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${heard.thing(ark_place(4, -368))},${if ((arg3 & 0x1u64) != 0u64) { "T" } else { "F" }})")
     }
-    if heard.on && (b17) {
-        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d()")
+    if heard.on && (b18) {
+        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d(${heard.thing(n13_5.attach_parent)})")
     }
-    if heard.on && (b17) {
+    if heard.on && (b18) {
         heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b8 && (b11 && b18))) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v20)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
+    if heard.on && ((b9 && (b12 && b19))) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v21)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b17) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v20)},${heard.name(v21)},${if true { "T" } else { "F" }})")
+    if heard.on && (b18) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v21)},${heard.name(v22)},${if true { "T" } else { "F" }})")
     }
-    if heard.on && (b25) {
+    if heard.on && (b26) {
         heard.call(">GetRootWelded(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${heard.thing(ark_place(4, -368))},${if ((arg3 & 0x1u64) != 0u64) { "T" } else { "F" }})")
     }
-    if heard.on && (b25) {
-        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d()")
+    if heard.on && (b26) {
+        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d(${heard.thing(n13_5.attach_parent)})")
     }
-    if heard.on && (b25) {
+    if heard.on && (b26) {
         heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b8 && (b11 && b26))) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v20)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
+    if heard.on && ((b9 && (b12 && b27))) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v21)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b29) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
+    if heard.on && (b30) {
+        heard.call(">TEnumAsByte<enum EComponentMobility::Type%3e::operator enum EComponentMobility::Type()")
     }
-    if heard.on && (b29) {
+    if heard.on && (b30) {
         heard.call(">UPrimitiveComponent::IsSimulatingPhysics(${heard.thing(n1_0.updated_component)},${heard.name(0u64)})")
     }
-    if heard.on && (b29) {
+    if heard.on && (b30) {
         heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(n1_0.updated_component)},${heard.name(0u64)},${if true { "T" } else { "F" }})")
-    }
-    if heard.on && (b30) {
-        heard.call(">GetRootWelded(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${heard.thing(ark_place(4, -368))},${if ((arg3 & 0x1u64) != 0u64) { "T" } else { "F" }})")
-    }
-    if heard.on && (b30) {
-        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d()")
-    }
-    if heard.on && (b30) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
-    }
-    if heard.on && ((b8 && (b27 && (b28 && b18)))) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v20)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
-    }
-    if heard.on && (b30) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v20)},${heard.name(v21)},${if true { "T" } else { "F" }})")
     }
     if heard.on && (b31) {
         heard.call(">GetRootWelded(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${heard.thing(ark_place(4, -368))},${if ((arg3 & 0x1u64) != 0u64) { "T" } else { "F" }})")
     }
     if heard.on && (b31) {
-        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d()")
+        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d(${heard.thing(n13_5.attach_parent)})")
     }
     if heard.on && (b31) {
         heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b8 && (b27 && (b28 && b26)))) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v20)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
+    if heard.on && ((b9 && (b28 && (b29 && b19)))) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v21)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b8 && (b27 && ((b5 || b6) && (b9 && b4))))) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
-    }
-    if heard.on && (b32) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
+    if heard.on && (b31) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v21)},${heard.name(v22)},${if true { "T" } else { "F" }})")
     }
     if heard.on && (b32) {
+        heard.call(">GetRootWelded(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${heard.thing(ark_place(4, -368))},${if ((arg3 & 0x1u64) != 0u64) { "T" } else { "F" }})")
+    }
+    if heard.on && (b32) {
+        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d(${heard.thing(n13_5.attach_parent)})")
+    }
+    if heard.on && (b32) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && ((b9 && (b28 && (b29 && b27)))) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v21)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && ((b9 && (b28 && ((b6 || b7) && (b10 && b5))))) {
+        heard.call(">TEnumAsByte<enum EComponentMobility::Type%3e::operator enum EComponentMobility::Type()")
+    }
+    if heard.on && (b33) {
+        heard.call(">TEnumAsByte<enum EComponentMobility::Type%3e::operator enum EComponentMobility::Type()")
+    }
+    if heard.on && (b33) {
         heard.call(">UPrimitiveComponent::IsSimulatingPhysics(${heard.thing(n1_0.updated_component)},${heard.name(0u64)})")
     }
-    if heard.on && (b32) {
+    if heard.on && (b33) {
         heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(n1_0.updated_component)},${heard.name(0u64)},${if true { "T" } else { "F" }})")
     }
-    if heard.on && (b33) {
-        heard.call(">GetRootWelded(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${heard.thing(ark_place(4, -368))},${if ((arg3 & 0x1u64) != 0u64) { "T" } else { "F" }})")
-    }
-    if heard.on && (b33) {
-        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d()")
-    }
-    if heard.on && (b33) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
-    }
-    if heard.on && ((b32 && b18)) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v20)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
-    }
-    if heard.on && (b33) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v20)},${heard.name(v21)},${if true { "T" } else { "F" }})")
-    }
     if heard.on && (b34) {
         heard.call(">GetRootWelded(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${heard.thing(ark_place(4, -368))},${if ((arg3 & 0x1u64) != 0u64) { "T" } else { "F" }})")
     }
     if heard.on && (b34) {
-        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d()")
+        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d(${heard.thing(n13_5.attach_parent)})")
     }
     if heard.on && (b34) {
         heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b32 && b26)) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v20)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
+    if heard.on && ((b33 && b19)) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v21)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b32) {
-        heard.call(">UCharacterMovementComponent::HasValidData(${heard.thing(this.character_movement_object)})")
+    if heard.on && (b34) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v21)},${heard.name(v22)},${if true { "T" } else { "F" }})")
     }
     if heard.on && (b35) {
-        heard.call(">UCharacterMovementComponent::SetMovementMode(${heard.thing(this.character_movement_object)},${arg5},${0u64})")
+        heard.call(">GetRootWelded(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${heard.thing(ark_place(4, -368))},${if ((arg3 & 0x1u64) != 0u64) { "T" } else { "F" }})")
     }
-    if heard.on && ((b35 && b49)) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
+    if heard.on && (b35) {
+        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d(${heard.thing(n13_5.attach_parent)})")
     }
-    if heard.on && (b50) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && (b35) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(n1_0.updated_component)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b50) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
+    if heard.on && ((b33 && b27)) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v21)},${heard.name(n13_5.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b50) {
+    if heard.on && (b33) {
         heard.call(">UCharacterMovementComponent::HasValidData(${heard.thing(this.character_movement_object)})")
     }
-    if heard.on && ((b35 && (b49 && (!b48 && b47)))) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && ((b33 && b47)) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v37))})")
+    }
+    if heard.on && (b48) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v37))})")
+    }
+    if heard.on && (b48) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v40))})")
+    }
+    if heard.on && (b48) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v40))})")
+    }
+    if heard.on && (b48) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v44))})")
+    }
+    if heard.on && (b49) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v37))})")
+    }
+    if heard.on && (b49) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v40))})")
+    }
+    if heard.on && (b50) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v37))})")
+    }
+    if heard.on && (b50) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v37))})")
+    }
+    if heard.on && (b50) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v40))})")
+    }
+    if heard.on && (b50) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v40))})")
+    }
+    if heard.on && (b50) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v44))})")
+    }
+    if heard.on && (b50) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v44))})")
+    }
+    if heard.on && (b51) {
+        heard.call(">UCharacterMovementComponent::SetMovementMode(${heard.thing(this.character_movement_object)},${arg5},${0u64})")
+    }
+    if heard.on && ((b51 && b65)) {
+        heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(v2)},${arg5})")
+    }
+    if heard.on && (b66) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+    }
+    if heard.on && (b66) {
+        heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d()")
+    }
+    if heard.on && (b66) {
+        heard.call(">UCharacterMovementComponent::HasValidData(${heard.thing(this.character_movement_object)})")
+    }
+    if heard.on && ((b51 && (b65 && (b64 && b77)))) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v67))})")
+    }
+    if heard.on && (b78) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v67))})")
+    }
+    if heard.on && (b78) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v70))})")
+    }
+    if heard.on && (b78) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v70))})")
+    }
+    if heard.on && (b78) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v74))})")
+    }
+    if heard.on && (b79) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v67))})")
+    }
+    if heard.on && (b79) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v70))})")
+    }
+    if heard.on && (b80) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v67))})")
+    }
+    if heard.on && (b80) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v67))})")
+    }
+    if heard.on && (b80) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v70))})")
+    }
+    if heard.on && (b80) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v70))})")
+    }
+    if heard.on && (b80) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v74))})")
+    }
+    if heard.on && (b80) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v74))})")
+    }
+    if heard.on && ((b51 && (b65 && (!b64 && b63)))) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     this.left_dynamic_actor_base_time = std.f32.from_bits(((if b1 { std.f32.to_bits(this.left_dynamic_actor_base_time).to_u8() } else { 0u8 }).to_u32() | ((if b1 { (std.f32.to_bits(this.left_dynamic_actor_base_time) >> 8u32).to_u8() } else { 64u8 }).to_u32() << 8u32) | ((if b1 { (std.f32.to_bits(this.left_dynamic_actor_base_time) >> 16u32).to_u8() } else { 28u8 }).to_u32() << 16u32) | ((if b1 { (std.f32.to_bits(this.left_dynamic_actor_base_time) >> 24u32).to_u8() } else { 198u8 }).to_u32() << 24u32)))
 }
@@ -2652,7 +2760,7 @@ pub fn a_primal_character_net_set_character_movement_velocity(this: APrimalChara
 }
 
 /// @derived pure-blood APrimalCharacter::NetSetCharacterMovementVelocity_Implementation
-pub fn a_primal_character_net_set_character_movement_velocity_implementation(this: APrimalCharacter, arg3: u64, arg4: u64, n1_0: UCharacterMovementComponent, mut heard: Heard) {
+pub fn a_primal_character_net_set_character_movement_velocity_implementation(this: APrimalCharacter, arg1: u64, arg3: u64, arg4: u64, n1_0: UCharacterMovementComponent, arg2_obj: FVector, mut heard: Heard) {
     let b1 = (arg3.to_u8() != 0u8)
     let b2 = (!n1_0.b_cheat_flying || (arg4.to_u32() != 3u32))
     let b3 = ((n1_0.movement_mode == arg4.to_u8()) && (((arg4 >> 8u64).to_u32() & 0xffffffu32) == 0u32))
@@ -2669,23 +2777,78 @@ pub fn a_primal_character_net_set_character_movement_velocity_implementation(thi
     let b14 = ((b10 && !n1_0.b_prevent_physics_mode_change) || (b11 && (arg4.to_u32() != 2u32)))
     let b15 = (((((b4 && (arg4.to_u32() != 5u32)) || (b6 && b7)) || (b8 && b9)) || b13) || b14)
     let b16 = (b1 && (b15 && b14))
+    let b17 = (n1_0.updated_component != 0u64)
+    let b18 = (arg1.to_u8() == 0u8)
+    let v19 = std.f64.to_bits(std.f32.from_bits(((if b18 { std.f32.to_bits(this.replicated_movement_rotation_yaw).to_u8() } else { std.f32.to_bits(arg2_obj.x).to_u8() }).to_u32() | ((if b18 { (std.f32.to_bits(this.replicated_movement_rotation_yaw) >> 8u32).to_u8() } else { (std.f32.to_bits(arg2_obj.x) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b18 { (std.f32.to_bits(this.replicated_movement_rotation_yaw) >> 16u32).to_u8() } else { (std.f32.to_bits(arg2_obj.x) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b18 { (std.f32.to_bits(this.replicated_movement_rotation_yaw) >> 24u32).to_u8() } else { (std.f32.to_bits(arg2_obj.x) >> 24u32).to_u8() }).to_u32() << 24u32))).to_f64())
+    let b20 = std.f64.is_nan(std.f64.from_bits(v19))
+    let b21 = (b17 && !b20)
+    let v22 = std.f64.to_bits(std.f32.from_bits(((if b18 { std.f32.to_bits(this.replicated_movement_rotation_roll).to_u8() } else { std.f32.to_bits(arg2_obj.y).to_u8() }).to_u32() | ((if b18 { (std.f32.to_bits(this.replicated_movement_rotation_roll) >> 8u32).to_u8() } else { (std.f32.to_bits(arg2_obj.y) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b18 { (std.f32.to_bits(this.replicated_movement_rotation_roll) >> 16u32).to_u8() } else { (std.f32.to_bits(arg2_obj.y) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b18 { (std.f32.to_bits(this.replicated_movement_rotation_roll) >> 24u32).to_u8() } else { (std.f32.to_bits(arg2_obj.y) >> 24u32).to_u8() }).to_u32() << 24u32))).to_f64())
+    let b23 = std.f64.is_nan(std.f64.from_bits(v22))
+    let b24 = (b21 && b23)
+    let b25 = (b21 && !b23)
+    let v26 = std.f64.to_bits(std.f32.from_bits(((if b18 { this.f_0xec } else { std.f32.to_bits(arg2_obj.z).to_u8() }).to_u32() | ((if b18 { this.f_0xed } else { (std.f32.to_bits(arg2_obj.z) >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b18 { this.f_0xee } else { (std.f32.to_bits(arg2_obj.z) >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b18 { this.f_0xef } else { (std.f32.to_bits(arg2_obj.z) >> 24u32).to_u8() }).to_u32() << 24u32))).to_f64())
+    let b27 = std.f64.is_nan(std.f64.from_bits(v26))
+    let b28 = (b25 && b27)
+    let b29 = (((b17 && b20) || b24) || b28)
+    let b30 = (b1 && (b15 && (b14 && (b29 && b28))))
+    let b31 = (b1 && (b15 && (b14 && (b29 && (!b28 && b24)))))
+    let b32 = (b1 && (b15 && (b14 && (!b29 && (b25 && !b27)))))
     if heard.on && (b1) {
         heard.call(">UCharacterMovementComponent::SetMovementMode(${heard.thing(this.character_movement_object)},${arg4},${0u64})")
     }
     if heard.on && ((b1 && b15)) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
+        heard.call(">TEnumAsByte<enum EMovementMode%3e::operator%3d%3d(${heard.thing(this.character_movement_object.wrapping_add(384u64))},${arg4})")
     }
     if heard.on && (b16) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (b16) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
+        heard.call(">folded%5bTEnumAsByte<enum EMovementMode%3e::GetValue/+14%5d()")
     }
     if heard.on && (b16) {
         heard.call(">UCharacterMovementComponent::HasValidData(${heard.thing(this.character_movement_object)})")
     }
+    if heard.on && ((b1 && (b15 && (b14 && b29)))) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v19))})")
+    }
+    if heard.on && (b30) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v19))})")
+    }
+    if heard.on && (b30) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v22))})")
+    }
+    if heard.on && (b30) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v22))})")
+    }
+    if heard.on && (b30) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v26))})")
+    }
+    if heard.on && (b31) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v19))})")
+    }
+    if heard.on && (b31) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v22))})")
+    }
+    if heard.on && (b32) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v19))})")
+    }
+    if heard.on && (b32) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v19))})")
+    }
+    if heard.on && (b32) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v22))})")
+    }
+    if heard.on && (b32) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v22))})")
+    }
+    if heard.on && (b32) {
+        heard.call(">MSVCR120%21_isnan(${heard.f64(std.f64.from_bits(v26))})")
+    }
+    if heard.on && (b32) {
+        heard.call(">MSVCR120%21_finite(${heard.f64(std.f64.from_bits(v26))})")
+    }
     if heard.on && ((b1 && (b15 && (!b14 && b13)))) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
 }
 
@@ -5507,17 +5670,17 @@ pub fn a_primal_structure_net_update_team_and_owner_name(this: APrimalStructure,
     let b1 = (ark_place(4, -24) == arg2)
     let b2 = (ark_place(4, -24) != arg2)
     let v3 = arg2_obj.count.to_i64().to_u64()
-    if heard.on { heard.call(">folded%5bFGuid::FGuid/+78%5d()") }
+    if heard.on { heard.call(">folded%5bFGuid::FGuid/+77%5d(${heard.thing(ark_place(4, -24))})") }
     if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(ark_place(4, -24))},${heard.thing(arg2)})") }
     if heard.on && (b2) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(0u64)},${(arg2_obj.count.to_u32().to_u64() << 1u64)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(0u64)},${(arg2_obj.count.to_u32().to_u64() << 1u64)})")
     }
     if heard.on && (b2) {
-        heard.call(">memcpy(${heard.thing(ark_place(6, 0))},${heard.thing(arg2_obj.data)},${v3.wrapping_add(v3)})")
+        heard.call(">MSVCR120%21memcpy(${heard.thing(ark_place(6, 0))},${heard.thing(arg2_obj.data)},${v3.wrapping_add(v3)})")
     }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(this.f_0x4935350)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(3, 27))},${heard.thing(ark_place(4, -32))})") }
-    if heard.on { heard.call(">folded%5bFString::~FString/+1185%5d()") }
+    if heard.on { heard.call(">folded%5bFString::~FString/+1185%5d(${heard.thing(ark_place(4, -24))})") }
     if heard.on && (b2) {
         heard.call(">FMalloc::Free(${heard.thing((if b1 { 0u64 } else { ark_place(6, 0) }))})")
     }

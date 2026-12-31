@@ -487,7 +487,7 @@ priv fn lifted_client_call_0_tied_2(function: str, mut f: Frame) -> bool {
         "APrimalCharacter::ServerSetRunning_Implementation" => {
             let this = APrimalCharacter { b_is_sleeping: f.bool(["this.bIsSleeping"]), b_active_run_toggle: f.bool(["this.bActiveRunToggle"]), b_is_being_dragged: f.bool(["this.bIsBeingDragged"]), b_disable_spawn_default_controller: f.bool(["this.bDisableSpawnDefaultController"]), b_is_dragging: f.bool(["this.bIsDragging"]), b_is_dragging_with_grap_hook: f.bool(["this.bIsDraggingWithGrapHook"]), b_death_keep_capsule_collision: f.bool(["this.bDeathKeepCapsuleCollision"]), character_movement_object: f.thing(["this.CharacterMovement.Object"]), b_use_bp_on_set_running_event: f.bool(["this.bUseBP_OnSetRunningEvent"]), role: f.number(["this.Role"]).to_u8() }
             let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
-            let n1_0 = UCharacterMovementComponent { client_moved_data_room: f.number(["this.CharacterMovement.Object.ClientMovedData#max"]).to_i32(), client_moved_data_data: f.thing(["this.CharacterMovement.Object.ClientMovedData#data"]) }
+            let n1_0 = UCharacterMovementComponent { client_moved_data_count: f.number(["this.CharacterMovement.Object.ClientMovedData#num"]).to_i32(), client_moved_data_room: f.number(["this.CharacterMovement.Object.ClientMovedData#max"]).to_i32(), client_moved_data_data: f.thing(["this.CharacterMovement.Object.ClientMovedData#data"]) }
             a_primal_character_server_set_running_implementation(mut this, arg1, n1_0, mut f.heard)
             f.put(["this.bWantsToRun"], if this.b_wants_to_run { "T" } else { "F" })
             f.give("-")

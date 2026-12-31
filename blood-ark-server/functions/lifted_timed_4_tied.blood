@@ -204,13 +204,16 @@ priv fn lifted_timed_4_tied_1(function: str, mut f: Frame) -> bool {
         }
         "APrimalWeaponGPS::HideGPS1P" => {
             let this = APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), associated_item_net_info_craft_queue: f.number(["this.AssociatedItemNetInfo.CraftQueue"]).to_u16(), associated_item_net_info_steam_user_item_id_count: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#num"]).to_i32(), associated_item_net_info_steam_user_item_id_room: f.number(["this.AssociatedItemNetInfo.SteamUserItemID#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_room: f.number(["this.AssociatedItemNetInfo.CustomResourceRequirements#max"]).to_i32(), associated_item_net_info_custom_resource_requirements_data: f.thing(["this.AssociatedItemNetInfo.CustomResourceRequirements#data"]), weapon_mesh3_p_fire_anim: f.thing(["this.WeaponMesh3PFireAnim"]), unequip_no_ammo_clip_anim_pawn3_p: f.thing(["this.UnequipNoAmmoClipAnim.Pawn3P"]), gps_bone_name1_p: f.number(["this.GPSBoneName1P"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
             let n1_6 = USkeletalMeshComponent { skeletal_mesh: f.thing(["this.Mesh1P.Object.SkeletalMesh"]), master_pose_component_object_serial_number: f.number(["this.Mesh1P.Object.MasterPoseComponent.ObjectSerialNumber"]).to_i32(), master_pose_component_object_index: f.number(["this.Mesh1P.Object.MasterPoseComponent.ObjectIndex"]).to_i32(), space_bases_count: f.number(["this.Mesh1P.Object.SpaceBases#num"]).to_i32(), space_bases_room: f.number(["this.Mesh1P.Object.SpaceBases#max"]).to_i32(), space_bases_data: f.thing(["this.Mesh1P.Object.SpaceBases#data"]), bone_visibility_states_room: f.number(["this.Mesh1P.Object.BoneVisibilityStates#max"]).to_i32(), bone_visibility_states_data: f.thing(["this.Mesh1P.Object.BoneVisibilityStates#data"]), cached_owner: f.thing(["this.Mesh1P.Object.CachedOwner"]), local_atoms_count: f.number(["this.Mesh1P.Object.LocalAtoms#num"]).to_i32(), local_atoms_room: f.number(["this.Mesh1P.Object.LocalAtoms#max"]).to_i32(), local_atoms_data: f.thing(["this.Mesh1P.Object.LocalAtoms#data"]) }
             let n13_7 = USkeletalMesh { ref_skeleton_ref_bone_info_count: f.number(["this.Mesh1P.Object.SkeletalMesh.RefSkeleton.RefBoneInfo#num"]).to_i32(), ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.Mesh1P.Object.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
             let n13_18 = AActor { b_use_bp_get_bones_to_hide_on_allocation: f.bool(["this.Mesh1P.Object.CachedOwner.bUseBPGetBonesToHideOnAllocation"]), class: f.thing(["this.Mesh1P.Object.CachedOwner.Class"]) }
             let arr_281_u64: Vec<u64> = []
             let arr_289_u32: Vec<u32> = []
             let arr_289_u64: Vec<u64> = []
-            a_primal_weapon_gps_hide_gps1_p(this, n1_6, n13_7, n13_18, arr_281_u64, arr_289_u32, arr_289_u64, mut f.heard)
+            a_primal_weapon_gps_hide_gps1_p(this, arg1, arg2, arg3, n1_6, n13_7, n13_18, arr_281_u64, arr_289_u32, arr_289_u64, mut f.heard)
             f.give("-")
         }
         "APrimalWeaponGPS::SetAndShowCompass" => {

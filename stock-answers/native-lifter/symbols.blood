@@ -175,8 +175,15 @@ pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, m
         }
     }
     let entry = SymEntry { rva: rva, size: size, name: name.clone(), mangled: mangled.clone() }
-    if !st.by_rva.contains(rva) {
+    if !st.by_rva.contains(rva)
+        || size > (st.by_rva.lookup(rva) ?? entry.clone()).size {
         st.by_rva.insert(rva, entry.clone())
+    }
+    if size == 0u64 {
+        let lst0 = st.by_name.lookup(name.clone()) ?? Vec.new<SymEntry>()
+        lst0.push(entry)
+        st.by_name.insert(name.clone(), lst0)
+        return
     }
     let has_mangled = !mangled.is_empty()
     let rn = st.rva_names.lookup(rva) ?? Vec.new<(str, bool)>()
@@ -243,7 +250,97 @@ pub fn SymbolTable.lookup_rva(st: SymbolTable, rva: u64) -> Option<SymEntry> {
 }
 
 fn escape_call_name(s: str) -> str {
-    s.replace("=", "%3d").replace(",", "%2c").replace(">", "%3e")
+    s.replace("=", "%3d").replace(",", "%2c").replace(">", "%3e").replace("!", "%21")
+}
+
+/// Owner class of a qualified function alias name, respecting template angle brackets.
+fn alias_owner(name: str) -> str {
+    if name.contains("::operator ") {
+        let b = std.bytes.of_str(name)
+        let at = name.find("::operator ") catch { _ => b.len() }
+        if at > 0u64 { return std.text.from_utf8_slice(b.view_of()[0u64..at]) catch { _ => "" } }
+    }
+    let b = std.bytes.of_str(name)
+    let v = b.view_of()
+    let depth = 0i32
+    let i = v.len()
+    while i > 1u64 {
+        i -= 1u64
+        let c = v[i]
+        if c == 62u8 { depth += 1i32 }
+        else if c == 60u8 { depth -= 1i32 }
+        else if depth == 0i32 && c == 58u8 && v[i - 1u64] == 58u8 {
+            return std.text.from_utf8_slice(v[0u64..i - 1u64]) catch { _ => "" }
+        }
+    }
+    ""
+}
+
+/// Returns the first mangled symbol spelling for `rva`, preferring one matching `want`.
+pub fn SymbolTable.mangled_at(st: SymbolTable, rva: u64, want: str) -> str {
+    let .Some(rn) = st.rva_names.lookup(rva) else { return "" }
+    let .Some(entries) = st.by_name.lookup(want.clone()) else { return "" }
+    let i = 0u64
+    while i < entries.len() {
+        if entries[i].rva == rva && !entries[i].mangled.is_empty() {
+            return entries[i].mangled.clone()
+        }
+        i += 1u64
+    }
+    let any = ""
+    let j = 0u64
+    while j < rn.len() {
+        let nm = rn[j].0.clone()
+        j += 1u64
+        if st.by_name.lookup(nm.clone()) is .Some(lst) {
+            let k = 0u64
+            while k < lst.len() {
+                if lst[k].rva == rva && !lst[k].mangled.is_empty() {
+                    any = lst[k].mangled.clone()
+                    break
+                }
+                k += 1u64
+            }
+        }
+        if !any.is_empty() { break }
+    }
+    any
+}
+
+/// Picks the folded alias whose owner class is among `kinds`, mirroring `Program.member_at`.
+pub fn SymbolTable.member_at(st: SymbolTable, rva: u64, kinds: Vec<str>) -> Option<str> {
+    let .Some(rn) = st.rva_names.lookup(rva) else { return .None }
+    let found = ""
+    let count = 0u64
+    let i = 0u64
+    while i < rn.len() {
+        let nm = rn[i].0.clone()
+        i += 1u64
+        let own = alias_owner(nm.clone())
+        if own.is_empty() { continue }
+        let k = 0u64
+        while k < kinds.len() {
+            if own == kinds[k] {
+                found = nm.clone()
+                count += 1u64
+                break
+            }
+            k += 1u64
+        }
+    }
+    if count == 1u64 { .Some(found) } else { .None }
+}
+
+/// All display names in a folded group (unique spellings from size-bearing records).
+pub fn SymbolTable.alias_names(st: SymbolTable, rva: u64) -> Vec<str> {
+    let out = Vec.new<str>()
+    let .Some(rn) = st.rva_names.lookup(rva) else { return out }
+    let i = 0u64
+    while i < rn.len() {
+        out.push(rn[i].0.clone())
+        i += 1u64
+    }
+    out
 }
 
 /// Returns the URL-escaped display name for `rva` (matching `native_program.py:aliases` + `folded_name`:

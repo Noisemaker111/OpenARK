@@ -45,3 +45,15 @@ test "parse_msvc_sig decodes real ARK member and free function signatures" {
     assert(s6.param_classes[0u64] == "FTransform")
     assert(s6.param_classes[1u64] == "USceneComponent")
 }
+
+test "parse_msvc_sig keeps parameters after TSubclassOf template types" {
+    let s = parse_msvc_sig("?ClientPlayCameraShake_Implementation@APlayerController@@UEAAXV?$$TSubclassOf@VUCameraShake@@@@MW4Type@ECameraAnimPlaySpace@@VFRotator@@M_N@Z", true)
+    assert(s.is_member)
+    assert(s.param_kinds.len() == 6u64)
+    assert(s.param_kinds[0u64] == "TSubclassOf<UCameraShake>")
+    assert(s.param_kinds[1u64] == "f32")
+    assert(s.param_kinds[2u64] == "i32")
+    assert(s.param_kinds[3u64] == "FRotator")
+    assert(s.param_kinds[4u64] == "f32")
+    assert(s.param_kinds[5u64] == "bool")
+}

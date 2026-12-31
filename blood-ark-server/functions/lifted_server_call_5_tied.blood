@@ -178,7 +178,7 @@ priv fn lifted_server_call_5_tied_1(function: str, mut f: Frame) -> bool {
         "AShooterPlayerController::ClientPlayerIsValidToDownload" => {
             let this = AShooterPlayerController {  }
             let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
-            let arg2 = f.number(["arg1"])
+            let arg2 = f.thing(["arg1"])
             let arg2_obj = FArkTributePlayerData { player_data_bytes_count: f.number(["arg1.PlayerDataBytes#num"]).to_i32(), player_data_bytes_data: f.thing(["arg1.PlayerDataBytes#data"]), player_name_count: f.number(["arg1.PlayerName#num"]).to_i32(), player_name_data: f.thing(["arg1.PlayerName#data"]), player_stats_0_count: f.number(["arg1.PlayerStats.0#num"]).to_i32(), player_stats_0_data: f.thing(["arg1.PlayerStats.0#data"]), player_stats_1_count: f.number(["arg1.PlayerStats.1#num"]).to_i32(), player_stats_1_data: f.thing(["arg1.PlayerStats.1#data"]), player_stats_2_count: f.number(["arg1.PlayerStats.2#num"]).to_i32(), player_stats_2_data: f.thing(["arg1.PlayerStats.2#data"]), player_stats_3_count: f.number(["arg1.PlayerStats.3#num"]).to_i32(), player_stats_3_data: f.thing(["arg1.PlayerStats.3#data"]), player_stats_4_count: f.number(["arg1.PlayerStats.4#num"]).to_i32(), player_stats_4_data: f.thing(["arg1.PlayerStats.4#data"]), player_stats_5_count: f.number(["arg1.PlayerStats.5#num"]).to_i32(), player_stats_5_data: f.thing(["arg1.PlayerStats.5#data"]), player_stats_6_count: f.number(["arg1.PlayerStats.6#num"]).to_i32(), player_stats_6_data: f.thing(["arg1.PlayerStats.6#data"]), player_stats_7_count: f.number(["arg1.PlayerStats.7#num"]).to_i32(), player_stats_7_data: f.thing(["arg1.PlayerStats.7#data"]), player_stats_8_count: f.number(["arg1.PlayerStats.8#num"]).to_i32(), player_stats_8_data: f.thing(["arg1.PlayerStats.8#data"]), player_stats_9_count: f.number(["arg1.PlayerStats.9#num"]).to_i32(), player_stats_9_data: f.thing(["arg1.PlayerStats.9#data"]), player_stats_10_count: f.number(["arg1.PlayerStats.10#num"]).to_i32(), player_stats_10_data: f.thing(["arg1.PlayerStats.10#data"]), player_stats_11_count: f.number(["arg1.PlayerStats.11#num"]).to_i32(), player_stats_11_data: f.thing(["arg1.PlayerStats.11#data"]), uploading_server_map_name_count: f.number(["arg1.UploadingServerMapName#num"]).to_i32(), uploading_server_map_name_data: f.thing(["arg1.UploadingServerMapName#data"]), uploading_server_name_count: f.number(["arg1.UploadingServerName#num"]).to_i32(), uploading_server_name_data: f.thing(["arg1.UploadingServerName#data"]) }
             a_shooter_player_controller_client_player_is_valid_to_download(this, arg1, arg2, arg2_obj, mut f.heard)
             f.give("-")
@@ -465,7 +465,7 @@ priv fn lifted_server_call_5_tied_2(function: str, mut f: Frame) -> bool {
         }
         "AShooterPlayerController::ClientSetControlRotation_Implementation" => {
             let this = AShooterPlayerController { pawn: f.thing(["this.Pawn"]), root_component: f.thing(["this.RootComponent"]) }
-            let arg1 = f.number(["arg0"])
+            let arg1 = f.thing(["arg0"])
             let arg1_obj = FRotator { pitch: f.f32(["arg0.Pitch"]), yaw: f.f32(["arg0.Yaw"]), roll: f.f32(["arg0.Roll"]) }
             let n1_3 = APrimalDinoCharacter { b_use_bp_modify_control_rotation: f.bool(["this.Pawn.bUseBPModifyControlRotation"]) }
             let n1_10 = USceneComponent { b_absolute_rotation: f.bool(["this.RootComponent.bAbsoluteRotation"]) }

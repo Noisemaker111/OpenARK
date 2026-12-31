@@ -869,6 +869,39 @@ fn PdbTypeIndex.collect_bases(mut idx: PdbTypeIndex, cls: str, base_off: u32, de
     }
 }
 
+/// Full declared type of the field covering byte offset `byte_off` in `cls`, including inherited fields.
+pub fn Places.field_type_at(mut pl: Places, cls: str, byte_off: u32) -> str {
+    pl.field_type_at_depth(cls, byte_off, 0u32)
+}
+
+fn Places.field_type_at_depth(mut pl: Places, cls: str, byte_off: u32, depth: u32) -> str {
+    if depth > 16u32 || cls.is_empty() { return "" }
+    let lay = pl.layouts.layout_of(cls.clone()) catch { _ => return "" }
+    let i = 0u64
+    while i < lay.fields.len() {
+        let f = lay.fields[i].clone()
+        if f.bits == 0u32 && f.off <= byte_off && byte_off < f.off + f.size {
+            let ft = strip_field_name(f.decl.clone(), f.name.clone())
+            if byte_off == f.off || ft.is_empty() { return ft }
+            let sub = pl.field_type_at_depth(ft.clone(), byte_off - f.off, depth + 1u32)
+            if !sub.is_empty() { return sub }
+            return ft
+        }
+        i += 1u64
+    }
+    let bases = pl.all_bases(cls)
+    let bi = 0u64
+    while bi < bases.len() {
+        let (boff, bname) = bases[bi].clone()
+        bi += 1u64
+        if boff <= byte_off && bname != cls {
+            let bt = pl.field_type_at_depth(bname, byte_off - boff, depth + 1u32)
+            if !bt.is_empty() { return bt }
+        }
+    }
+    ""
+}
+
 /// Returns all direct and transitive `(byte_offset, base_class_name)` pairs for `cls` (including offset 0).
 pub fn Places.all_bases(mut pl: Places, cls: str) -> Vec<(u32, str)> {
     let out = Vec.new<(u32, str)>()

@@ -2552,7 +2552,7 @@ pub fn a_shooter_player_controller_on_use_held_timer(mut this: AShooterPlayerCon
 /// @derived pure-blood AShooterPlayerController::SaveProfile
 pub fn a_shooter_player_controller_save_profile(this: AShooterPlayerController, mut heard: Heard) {
     if heard.on && ((this.primal_local_profile != 0u64)) {
-        heard.call(">UPrimalLocalProfile::Save(${heard.thing(this.primal_local_profile)},${0u64})")
+        heard.call(">UPrimalLocalProfile::Save(${heard.thing(this.primal_local_profile)},${if false { "T" } else { "F" }})")
     }
 }
 

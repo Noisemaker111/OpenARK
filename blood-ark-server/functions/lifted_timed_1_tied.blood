@@ -167,8 +167,7 @@ priv fn lifted_timed_1_tied_1(function: str, mut f: Frame) -> bool {
         }
         "APrimalCharacter::ForceSleepRagdoll" => {
             let this = APrimalCharacter { b_is_being_dragged: f.bool(["this.bIsBeingDragged"]), mesh_object: f.thing(["this.Mesh.Object"]) }
-            let arg1 = f.number(["arg0"])
-            a_primal_character_force_sleep_ragdoll(this, arg1, mut f.heard)
+            a_primal_character_force_sleep_ragdoll(this, mut f.heard)
             f.give("-")
         }
         "APrimalCharacter::ForceSleepRagdollEx" => {
@@ -209,8 +208,7 @@ priv fn lifted_timed_1_tied_1(function: str, mut f: Frame) -> bool {
         }
         "APrimalCharacter::SleepBodies" => {
             let this = APrimalCharacter { mesh_object: f.thing(["this.Mesh.Object"]) }
-            let arg1 = f.number(["arg0"])
-            a_primal_character_sleep_bodies(this, arg1, mut f.heard)
+            a_primal_character_sleep_bodies(this, mut f.heard)
             f.give("-")
         }
         "APrimalCharacter::UpdateDragging" => {

@@ -2903,9 +2903,9 @@ pub fn a_primal_character_fade_out_loading_music(this: APrimalCharacter, mut hea
 }
 
 /// @derived pure-blood APrimalCharacter::ForceSleepRagdoll
-pub fn a_primal_character_force_sleep_ragdoll(this: APrimalCharacter, arg1: u64, mut heard: Heard) {
+pub fn a_primal_character_force_sleep_ragdoll(this: APrimalCharacter, mut heard: Heard) {
     if heard.on && (!this.b_is_being_dragged) {
-        heard.call(">USkeletalMeshComponent::PutAllRigidBodiesToSleep(${heard.thing(this.mesh_object)},${arg1})")
+        heard.call(">USkeletalMeshComponent::PutAllRigidBodiesToSleep(${heard.thing(this.mesh_object)})")
     }
 }
 
@@ -3513,8 +3513,8 @@ pub fn a_primal_character_replicate_ragdoll(mut this: APrimalCharacter, arg1: u6
 }
 
 /// @derived pure-blood APrimalCharacter::SleepBodies
-pub fn a_primal_character_sleep_bodies(this: APrimalCharacter, arg1: u64, mut heard: Heard) {
-    if heard.on { heard.call(">USkeletalMeshComponent::PutAllRigidBodiesToSleep(${heard.thing(this.mesh_object)},${arg1})") }
+pub fn a_primal_character_sleep_bodies(this: APrimalCharacter, mut heard: Heard) {
+    if heard.on { heard.call(">USkeletalMeshComponent::PutAllRigidBodiesToSleep(${heard.thing(this.mesh_object)})") }
 }
 
 /// @derived pure-blood APrimalCharacter::UpdateDragging

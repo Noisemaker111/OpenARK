@@ -1494,9 +1494,10 @@ pub fn a_shooter_projectile_client_net_explode_implementation(mut this: AShooter
 }
 
 /// @derived pure-blood AShooterProjectile::ClientOnImpact
-pub fn a_shooter_projectile_client_on_impact(this: AShooterProjectile, arg1: u64, arg3: u64, mut heard: Heard) {
-    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FPenetrationTraceHit::FPenetrationTraceHit%5d(${heard.thing(ark_place(4, -160))},${arg1})") }
-    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d(${heard.thing(ark_place(4, -160))},${heard.thing(arg3)})") }
+pub fn a_shooter_projectile_client_on_impact(this: AShooterProjectile, mut heard: Heard) {
+    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FPenetrationTraceHit::FPenetrationTraceHit%5d()") }
+    if heard.on { heard.call(">MSVCR120%21memset(${heard.thing(ark_place(4, -160))},${0u8},${136u64})") }
+    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d()") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(this.f_0x4934848)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(3, 27))},${heard.thing(ark_place(4, -184))})") }
 }
@@ -1506,13 +1507,13 @@ pub fn a_shooter_projectile_client_on_impact_implementation(this: AShooterProjec
     let b1 = (this.root_component != 0u64)
     if heard.on { heard.call(">AActor::SetActorLocationAndRotation(${heard.thing(ark_place(1, 0))},${heard.thing(arg1)},${heard.thing(ark_place(4, -40))},${if false { "T" } else { "F" }})") }
     if heard.on && (b1) {
-        heard.call(">folded%5bCheckVA/+3290%5d()")
+        heard.call(">folded%5bCheckVA/+3245%5d()")
     }
     if heard.on && ((b1 && n1_3.b_requires_custom_location)) {
         heard.call(">USceneComponent::GetCustomLocation(${heard.thing(this.root_component)})")
     }
     if heard.on && (b1) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+        heard.call(">folded%5bRendererExec/+12956%5d()")
     }
     if heard.on && (b1) {
         heard.call(">FRotator::Quaternion(${heard.thing(ark_place(4, -40))})")
@@ -1521,8 +1522,9 @@ pub fn a_shooter_projectile_client_on_impact_implementation(this: AShooterProjec
         heard.call(">USceneComponent::MoveComponentImpl(${heard.thing(this.root_component)},${heard.thing(ark_place(4, -120))})")
     }
     if heard.on { heard.call(">AShooterProjectile::OnImpact(${heard.thing(ark_place(1, 0))},${heard.thing(arg3)},${if true { "T" } else { "F" }})") }
-    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FPenetrationTraceHit::FPenetrationTraceHit%5d(${heard.thing(ark_place(4, -232))},${arg3})") }
-    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d(${heard.thing(ark_place(4, -232))},${heard.thing(arg3)})") }
+    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FPenetrationTraceHit::FPenetrationTraceHit%5d()") }
+    if heard.on { heard.call(">MSVCR120%21memset(${heard.thing(ark_place(4, -232))},${0u8},${136u64})") }
+    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d()") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(this.f_0x49355d8)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(3, 27))},${heard.thing(ark_place(4, -232))})") }
 }
