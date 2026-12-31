@@ -49,7 +49,7 @@ class NativeEffects(unittest.TestCase):
                             if encoded is None:
                                 encoded = " ".join(map(str, words(text)))
                             out.write(f"{encoded}\t{' '.join(map(str, words(wrong)))}\n")
-            subprocess.run(["blood", "run", "blood-ark-client/compare", "--", pairs, result], cwd=ROOT, check=True)
+            subprocess.run(["blood", "run", "blood-ark-client/compare-cli", "--", pairs, result], cwd=ROOT, check=True)
             verdicts = result.read_text()
         counts = Counter(kind for _, kind in tried)
         print(counts)

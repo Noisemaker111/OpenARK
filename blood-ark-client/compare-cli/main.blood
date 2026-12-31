@@ -1,0 +1,32 @@
+/// Command-line entry for the native comparison library (`blood run blood-ark-client/compare-cli`).
+namespace native_compare_cli
+
+/// @derived docs/client-answers.md — the blind native frame judge driver: parse pairs, compare frames, write verdicts.
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() != 2u64 { return 2u8 }
+    let private_calls = native_compare.inventory()
+    let pairs = std.sys.Fs.read_text(args[0]) catch { std.sys.IoError { .. } => return 1u8, std.Malformed { .. } => return 1u8 }
+    let out = ""
+    for row in pairs.lines() {
+        let fields = row.split("\t")
+        if fields.len() != 2u64 { out.push("0"); continue }
+        let want = Vec.new<f32>()
+        let have = Vec.new<f32>()
+        let bad = false
+        for cell in fields[0].split(" ") {
+            let n = std.num.parse_u64(cell) catch { std.Malformed { .. } => { bad = true; break }, std.Overflow { .. } => { bad = true; break } }
+            if n > 16777216u64 { bad = true; break }
+            want.push(n.to_f32())
+        }
+        if bad { out.push("0"); continue }
+        for cell in fields[1].split(" ") {
+            let n = std.num.parse_u64(cell) catch { std.Malformed { .. } => { bad = true; break }, std.Overflow { .. } => { bad = true; break } }
+            if n > 16777216u64 { bad = true; break }
+            have.push(n.to_f32())
+        }
+        out.push(if !bad && native_compare.equivalent(want, have, private_calls) { "1" } else { "0" })
+    }
+    std.sys.write_text(args[1], out) catch { std.sys.IoError { .. } => return 1u8 }
+    0u8
+}

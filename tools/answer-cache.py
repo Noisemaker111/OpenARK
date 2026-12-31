@@ -131,7 +131,7 @@ def affected_by_diff(side: str, diff_files: list[str] | None, all_tsvs: list[Pat
                 base = os.path.basename(path)
                 if base in names:
                     affected.add(base)
-            elif path.startswith(("blood-ark-client/functions/", "blood-ark-client/compare/")) or path == "client-answers/private-calls.tsv":
+            elif path.startswith(("blood-ark-client/functions/", "blood-ark-client/compare/", "blood-ark-client/compare-cli/")) or path == "client-answers/private-calls.tsv":
                 affected.update(sheets("frame"))
             elif path.startswith("blood-ark-client/"):
                 affected.update(sheets("ordinary"))

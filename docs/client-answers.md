@@ -544,7 +544,7 @@ with the same folder first and check the new sheet with `bun test client-answers
 
 ## Comparing visible effects
 
-The local check and the independent blanked check use the same Blood package in `blood-ark-client/compare`.
+The local check and the independent blanked check use the same Blood library in `blood-ark-client/compare`, run by its command-line entry point in `blood-ark-client/compare-cli`.
 The independent check gives the client only questions, then sends unequal native frames to the judge in its own
 checkout. The client still writes its full trace. The local summary reports both strict matches and matches by
 effect across completely answered functions. A changed rule can move that second number without adding code.
