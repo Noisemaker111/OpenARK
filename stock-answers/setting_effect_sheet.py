@@ -213,17 +213,68 @@ def argument_variants(ask):
                 yield True, (i, value)
 
 
+def argument_description(text):
+    """Split a sparse struct argument into its type and top-level field values."""
+    if not (text.startswith("(") and text.endswith(")")):
+        return None
+    m = re.match(r"([^% ]+)(?:(?:%20| )(.*))?$", text[1:-1])
+    if not m:
+        return None
+    kind, rest = m.group(1), m.group(2) or ""
+    if not rest:
+        return kind, {}
+    fields, start, depth, quote = {}, 0, 0, None
+    parts = []
+    for j, c in enumerate(rest):
+        if quote:
+            if c == quote:
+                quote = None
+        elif c in "'\"":
+            quote = c
+        elif c in "([{<":
+            depth += 1
+        elif c in ")]}>":
+            depth -= 1
+        elif c == "," and depth == 0:
+            parts.append(rest[start:j])
+            start = j + 1
+    parts.append(rest[start:])
+    for part in parts:
+        name, sep, value = part.partition("=")
+        if not sep or not name or name in fields:
+            return None
+        fields[name] = value
+    return kind, fields
+
+
 def fixed_arguments(frames, count):
-    """A sparse pointer is just @argN; on branches that never dereference it."""
+    """Sparse struct arguments name only the fields each branch read; keep their union fixed."""
     rows = [frame.split("|") for frame in frames]
     for i in range(count):
         given = {row[i+1] for row in rows}
         if len(given) == 1:
             continue
         identity = f"@arg{i};"
-        descriptions = {s for s in given if s != identity and not re.fullmatch(r"\(@?[\w:]+(?: |%20)\)", s)}
-        if len(descriptions) != 1 or not (obj := descriptions.pop()).startswith("("):
+        kind = fields = None
+        for text in given:
+            if text == identity or re.fullmatch(r"\(@?[\w:]+(?: |%20)\)", text):
+                continue
+            description = argument_description(text)
+            if description is None or not text.startswith("("):
+                raise image.Unanswered("argument fields differ across branches")
+            this_kind, this_fields = description
+            if kind is None:
+                kind, fields = this_kind, dict(this_fields)
+            else:
+                if this_kind != kind:
+                    raise image.Unanswered("argument fields differ across branches")
+                for name, value in this_fields.items():
+                    if name in fields and fields[name] != value:
+                        raise image.Unanswered("argument fields differ across branches")
+                    fields[name] = value
+        if kind is None:
             raise image.Unanswered("argument fields differ across branches")
+        obj = "(" + kind + "%20" + ",".join(f"{name}={fields[name]}" for name in sorted(fields)) + ")"
         for row in rows:
             row[i+1] = obj
     return ["|".join(row) for row in rows]

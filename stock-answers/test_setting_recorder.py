@@ -3,9 +3,10 @@ from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
+import ark_image as image
 import server_class_methods
 from lifter_cli import InspectRow
-from setting_effect_sheet import prod_fields
+from setting_effect_sheet import fixed_arguments, prod_fields
 
 
 class ProdFields(TestCase):
@@ -51,3 +52,28 @@ class StructInputs(TestCase):
     def test_whole_struct_read_is_left_to_its_own_handling(self):
         prop = {"kind": "StructProperty", "ArrayDim": 1}
         self.assertEqual(self.bound(self.row((".Gadget.Value", "f32"), (".Gadget", "obj")), prop), [])
+
+
+class FixedArguments(TestCase):
+    def test_branches_keep_the_union_of_observed_argument_fields(self):
+        frames = [
+            "member|(ItemNetInfo%20A=f00000000,B=[1,2])|.Setting=F",
+            "member|(ItemNetInfo%20A=f00000000,C=(Inner%20X=0,Y=0))|.Setting=T",
+            "member|(ItemNetInfo%20B=[1,2],C=(Inner%20X=0,Y=0))|.Setting=F",
+        ]
+        fixed = fixed_arguments(frames, 1)
+        self.assertEqual(fixed, ["member|(ItemNetInfo%20A=f00000000,B=[1,2],C=(Inner%20X=0,Y=0))|.Setting=F",
+                                 "member|(ItemNetInfo%20A=f00000000,B=[1,2],C=(Inner%20X=0,Y=0))|.Setting=T",
+                                 "member|(ItemNetInfo%20A=f00000000,B=[1,2],C=(Inner%20X=0,Y=0))|.Setting=F"])
+
+    def test_identity_and_empty_descriptions_use_the_observed_struct_fields(self):
+        frames = ["member|@arg0;|.Setting=F", "member|(ItemNetInfo%20)|.Setting=T",
+                  "member|(ItemNetInfo%20SlotIndex=1)|.Setting=F"]
+        fixed = fixed_arguments(frames, 1)
+        self.assertTrue(all("(ItemNetInfo%20SlotIndex=1)" in frame for frame in fixed))
+
+    def test_conflicting_argument_fields_are_rejected(self):
+        with self.assertRaises(image.Unanswered):
+            fixed_arguments(["member|(ItemNetInfo%20SlotIndex=0)", "member|(ItemNetInfo%20SlotIndex=1)"], 1)
+        with self.assertRaises(image.Unanswered):
+            fixed_arguments(["member|(ItemNetInfo%20SlotIndex=0)", "member|(FOther%20SlotIndex=0)"], 1)
