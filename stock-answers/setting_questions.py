@@ -250,7 +250,34 @@ def ask_one(ask, objects, fn, kind, props, setting, arguments=None, state=(), in
                 at, _, _, _, decl = a.layouts.field(base, name)
                 obj += at
                 base = decl.split(" ")[0]
-            a.set(obj, base, parts[-1], v)
+            if isinstance(v, tuple) and len(v) == 2 and v[0] == "weak":
+                at, size, _, _, decl = a.layouts.field(base, parts[-1])
+                if not decl.startswith("TWeakObjectPtr<") or size != 8:
+                    raise image.Unanswered(f"not a weak pointer field {base}.{parts[-1]}")
+                if v[1] == "valid":
+                    m_tgt = re.match(r"TWeakObjectPtr<([A-Za-z0-9_]+)\s*[,>]", decl)
+                    if not m_tgt:
+                        raise image.Unanswered(f"cannot parse weak target {decl}")
+                    target_cls = m_tgt.group(1)
+                    if target_cls not in objects:
+                        mark_w = a.mark()
+                        saved_budget = ask.budget
+                        ask.budget = 500000
+                        try:
+                            wobj = ask.make(target_cls)
+                            objects[target_cls] = wobj, a.keep(mark_w[0])
+                        except FAULTS:
+                            a.release(mark_w)
+                            raise
+                        finally:
+                            ask.budget = saved_budget
+                    wobj, _ = objects[target_cls]
+                    raw_weak = engine_calls.weak(a, wobj)
+                    a.write(obj + at, raw_weak)
+                else:
+                    a.write(obj + at, struct.pack("<ii", -1, 0))
+            else:
+                a.set(obj, base, parts[-1], v)
         original = ask.run(args)[:2]
         reads = ask.reads
         for path, (offset, base, name, leaf, value) in sorted(paths.items()):

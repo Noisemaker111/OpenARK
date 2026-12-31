@@ -94,10 +94,44 @@ def state(frame, bound):
                           if not (p.startswith(".") and p[1:].partition("=")[0] in bound)))
 
 
+def _field_layout(layouts, kind, path):
+    """Walk a top-level or dotted struct member path and return `(at, size, bit, width, decl)`."""
+    parts = path.split(".")
+    base = kind
+    total_at = 0
+    for name in parts[:-1]:
+        if not layouts.known(base) or name not in layouts.of(base)[1]:
+            return None
+        at, _, _, _, decl = layouts.field(base, name)
+        total_at += at
+        base = decl.split(" ")[0]
+    leaf = parts[-1]
+    if not layouts.known(base) or leaf not in layouts.of(base)[1]:
+        return None
+    at, size, bit, width, decl = layouts.field(base, leaf)
+    return total_at + at, size, bit, width, decl
+
+
 def controls(fn, bound, kind, field, layouts, program, configured=False, length=None, extra_names=()):
     """Probe one observed branch input, never the subject of the trial."""
     seen = set()
     candidates = list(fn.reads)
+    if not configured:
+        weak_roots = {}
+        for raw_path, _ in candidates:
+            nm = raw_path.removeprefix(".")
+            if nm.endswith((".ObjectIndex", ".ObjectSerialNumber")):
+                root = nm.rsplit(".", 1)[0]
+                if root != field and root not in bound:
+                    weak_roots.setdefault(root, set()).add(nm.rsplit(".", 1)[1])
+        for root, subs in sorted(weak_roots.items()):
+            if {"ObjectIndex", "ObjectSerialNumber"}.issubset(subs):
+                info = _field_layout(layouts, kind, root)
+                if info and info[4].startswith("TWeakObjectPtr<") and info[1] == 8:
+                    seen.add(root)
+                    seen.add(root + ".ObjectIndex")
+                    seen.add(root + ".ObjectSerialNumber")
+                    yield root, (("weak", "valid"), ("weak", "invalid"))
     if not configured and extra_names:
         own_fields = layouts.of(kind)[1]
         for ename in sorted(extra_names):
@@ -112,14 +146,15 @@ def controls(fn, bound, kind, field, layouts, program, configured=False, length=
                     candidates.append(("." + ename, ekind))
     for raw_path, lkind in candidates:
         name = raw_path.removeprefix(".")
-        if name == field or name in seen or (name in bound) != configured or not re.fullmatch(r"\w+", name):
+        if name == field or name in seen or (name in bound) != configured or not re.fullmatch(r"\w+(?:\.\w+)*", name):
             continue
         if lkind not in ("bool", "u8", "u16", "i32", "u32", "f32"):
             continue
         seen.add(name)
-        if name not in layouts.of(kind)[1]:
+        info = _field_layout(layouts, kind, name)
+        if info is None:
             continue
-        at, size, bit, width, decl = layouts.field(kind, name)
+        at, size, bit, width, decl = info
         bits = width or size * 8
         if lkind == "bool":
             yield name, (0, 1)
@@ -246,14 +281,16 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
         for configured in (False, True):
             length = value if identity == "count" else None
             for name, choices in controls(fn, bound, kind, field, ask.a.layouts, ask.p, configured, length, extra_names=seen):
-                if name not in seen:
+                if name not in seen and name.partition(".")[0] not in seen:
                     continue
                 if emitted and configured and bound.get(name) not in ("bool", "u8"):
                     continue
                 for n in choices:
-                    word = control_token(bound[name], n) if configured else str(n)
-                    if seen[name] == word.removeprefix("i") or not configured and seen[name] == ("T" if n else "F"):
-                        continue
+                    is_weak = isinstance(n, tuple) and len(n) == 2 and n[0] == "weak"
+                    if not is_weak:
+                        word = control_token(bound[name], n) if configured else str(n)
+                        if seen.get(name) == word.removeprefix("i") or (not configured and seen.get(name) == ("T" if n else "F")):
+                            continue
                     try:
                         other, observed = attempt(((name, n),), backed, scalar, skip_unread_changed=True)
                     except FAULTS:
@@ -263,29 +300,54 @@ def trials(ask, objects, fn, bound, kind, props, key, alternate=None, member=Non
                             yield emit(samples)
                         yield emit(other, [name + "=" + word] if configured else None)
                         return True
-                    if not emitted and not configured and observed:
+                    if not emitted and observed:
                         other_seen = {p[1:].partition("=")[0]: p.partition("=")[2] for p in other[1][0].split("|") if p.startswith(".")}
-                        opened.append((name, n, other_seen))
-        # A runtime guard (e.g. bIsBaby=T) can make the subject observed while a
-        # second runtime control (e.g. BabyAge=0) is still needed to change the effect.
+                        opened.append((configured, name, n, word if configured else None, other_seen))
+        # A runtime or configured guard (e.g. bIsBaby=T or BoxExtent.X=0) can make the subject
+        # observed while a second control (e.g. BabyAge=0 or BoxExtent.Z=0) is still needed to change the effect.
         if opened:
             length = value if identity == "count" else None
-            for name1, n1, seen1 in opened[:2]:
-                runtime_controls = list(controls(fn, bound, kind, field, ask.a.layouts, ask.p, False, length, extra_names=seen1))
-                for name2, choices2 in runtime_controls:
-                    if name2 == name1 or name2 not in seen1 or len(choices2) > 4:
-                        continue
-                    for n2 in choices2:
-                        if seen1[name2] == str(n2) or seen1[name2] == ("T" if n2 else "F"):
+            for cfg1, name1, n1, w1, seen1 in opened[:4]:
+                for cfg2 in (cfg1,):
+                    second_controls = list(controls(fn, bound, kind, field, ask.a.layouts, ask.p, cfg2, length, extra_names=seen1))
+                    for name2, choices2 in second_controls:
+                        if name2 == name1 or (name2 not in seen1 and name2.partition(".")[0] not in seen1) or len(choices2) > 4:
                             continue
+                        for n2 in choices2:
+                            is_weak2 = isinstance(n2, tuple) and len(n2) == 2 and n2[0] == "weak"
+                            w2 = None if is_weak2 else (control_token(bound[name2], n2) if cfg2 else str(n2))
+                            if not is_weak2 and (seen1.get(name2) == w2.removeprefix("i") or (not cfg2 and seen1.get(name2) == ("T" if n2 else "F"))):
+                                continue
+                            try:
+                                other, observed = attempt(((name1, n1), (name2, n2)), backed, scalar, skip_unread_changed=True)
+                            except FAULTS:
+                                continue
+                            if observed and other[1][1] != other[2][1]:
+                                if not emitted:
+                                    yield emit(samples)
+                                ctrl = [f"{name1}={w1}", f"{name2}={w2}"] if cfg2 else None
+                                yield emit(other, ctrl)
+                                return True
+        # Two short-circuiting configured guards (e.g. BoxExtent.X=0 && BoxExtent.Y=0 before reading BoxExtent.Z)
+        # can hide the subject on every single-control probe.
+        if not emitted and not opened:
+            cfg_controls = [
+                (name, choices) for name, choices in controls(fn, bound, kind, field, ask.a.layouts, ask.p, True, None, extra_names=seen)
+                if (name in seen or name.partition(".")[0] in seen) and len(choices) <= 2
+            ]
+            if len(cfg_controls) == 2:
+                (n_a, ch_a), (n_b, ch_b) = cfg_controls
+                for va in ch_a:
+                    wa = control_token(bound[n_a], va)
+                    for vb in ch_b:
+                        wb = control_token(bound[n_b], vb)
                         try:
-                            other, observed = attempt(((name1, n1), (name2, n2)), backed, scalar, skip_unread_changed=True)
+                            other, observed = attempt(((n_a, va), (n_b, vb)), backed, scalar, skip_unread_changed=True)
                         except FAULTS:
                             continue
                         if observed and other[1][1] != other[2][1]:
-                            if not emitted:
-                                yield emit(samples)
-                            yield emit(other)
+                            yield emit(samples)
+                            yield emit(other, [f"{n_a}={wa}", f"{n_b}={wb}"])
                             return True
         if member and identity == "asset":
             # A selector can choose among several struct properties using

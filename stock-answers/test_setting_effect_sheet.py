@@ -76,7 +76,7 @@ class SettingEffects(unittest.TestCase):
                 guards = set()
                 for word in control:
                     other, value = word.split("=")
-                    self.assertRegex(other, r"^\w+$")
+                    self.assertRegex(other, r"^\w+(?:\.\w+)*$")
                     self.assertNotEqual(other, root)
                     self.assertNotIn(other, guards)
                     guards.add(other)
