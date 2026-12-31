@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Print the Steam download list. With --record, capture a successful game-file
 # test on an installed server, including assets opened through other assets.
-#   cd blood-ark-client && bash ../tools/ark-test-files.sh --record line_rules blood test -k 'a long text may break'
+#   cd blood-ark-client && bash ../tools/ark-test-files.sh --record line_rules blood test . -k 'a long text may break'
 set -euo pipefail
 dir=$(cd "$(dirname "$0")" && pwd)/ark-test-files
 export LC_ALL=C
@@ -21,7 +21,7 @@ strace -qq -f -yy -s 4096 -e trace=openat,openat2,open -o "$trace" -- "$@"
 awk -v root="$root/" '
   / = [0-9]+<.*>$/ {
     sub(/^.* = [0-9]+</,""); sub(/>$/,"")
-    if (index($0,root)==1 && /\/(ShooterGame|Engine)\/Content\/.*\.(uasset|umap|brk)$/)
+    if (index($0,root)==1 && (/\/(ShooterGame|Engine)\/Content\/.*\.(uasset|umap|brk)$/ || /\/ShooterGame\/Config\/DefaultInput\.ini$/))
       print substr($0,length(root)+1)
   }' "$trace" | sort -u > "$next"
 [ -s "$next" ] || { echo "No ARK files opened under $root" >&2; exit 1; }

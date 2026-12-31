@@ -188,10 +188,11 @@ test "static_mesh_of decodes UE 4.5 UStaticMesh::Serialize with unread == 0" {
 @tag("game-files")
 test "dump_asset decodes real cooked StaticMesh files with unread == 0" {
     provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content"
         let paths = [
-            "/srv/ark/server/ShooterGame/Content/Mods/731604991/_Models/SM_RangeCube.uasset",
-            "/srv/ark/server/ShooterGame/Content/Mods/731604991/Structures/Underwater/Underwater_Cube/Models/SM_UnderwaterCube.uasset",
-            "/srv/ark/server/ShooterGame/Content/Mods/731604991/Structures/Underwater/Underwater_Cube_Sloped/Models/SM_UnderwaterCube_Sloped.uasset",
+            "$root/Mods/731604991/_Models/SM_RangeCube.uasset",
+            "$root/Mods/731604991/Structures/Underwater/Underwater_Cube/Models/SM_UnderwaterCube.uasset",
+            "$root/Mods/731604991/Structures/Underwater/Underwater_Cube_Sloped/Models/SM_UnderwaterCube_Sloped.uasset",
         ]
         for i in 0..paths.len() {
             let p = paths[i]

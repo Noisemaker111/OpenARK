@@ -678,7 +678,7 @@ test "client HUD, stasis, inventory, item equip, and dino attack dispatches run"
         for ev in ["BlueprintDrawHUD", "BPNotifyInventoryItemChange", "BPTriggerStasisEvent", "BPUnstasis", "BPPostSetStructureCollisionChannels", "BPCanBeActivatedByPlayer", "ThrottledTick"] {
             make_bp_event(mut s, "W28Struct", ev)
         }
-        for ev in ["BPNotifyInventoryItemChange", "BPTriggerStasisEvent", "BPUnstasis", "BPCanCryo", "ThrottledTick", "BlueprintCanAttack", "BlueprintCanRiderAttack", "BPOverrideGetAttackAnimationIndex"] {
+        for ev in ["BPNotifyInventoryItemChange", "BPTriggerStasisEvent", "BPUnstasis", "BPCanCryo", "ThrottledTick", "BPHandleControllerInitiatedAttack", "BlueprintCanAttack", "BlueprintCanRiderAttack", "BPOverrideGetAttackAnimationIndex"] {
             make_bp_event(mut s, "W28Dino", ev)
         }
         for ev in ["BPUnstasis", "ThrottledTick"] {
@@ -719,10 +719,16 @@ test "client HUD, stasis, inventory, item equip, and dino attack dispatches run"
         assert(s.host.has_run("W28Item", "BlueprintUnequipped"))
 
         let btn = AttackButton { keys: 1u32, owner: .None }
+        s.host.keep(dino, "AttackInfos", .Array([.Struct { type_name: "DinoAttackInfo", fields: [
+            blood_ark_bpvm.StructFieldEntry { name: "bUseBlueprintCanRiderAttack", val: .Bool(true) },
+        ] }]))
         btn.edge(mut s.host, dino, true, 0u32, 1u32, 0u32)
-        assert(s.host.has_run("W28Dino", "BlueprintCanAttack"))
-        assert(s.host.has_run("W28Dino", "BlueprintCanRiderAttack"))
-        assert(s.host.has_run("W28Dino", "BPOverrideGetAttackAnimationIndex"))
+        assert(s.host.has_run("W28Dino", "BPHandleControllerInitiatedAttack"))
+        assert(s.host.asked.len() == 1u64 && s.host.asked[0].what == "Attack")
+        assert(s.host.asked[0].who == dino && s.host.asked[0].amount == 0i32)
+        assert(!s.host.has_run("W28Dino", "BlueprintCanAttack"))
+        assert(!s.host.has_run("W28Dino", "BlueprintCanRiderAttack"))
+        assert(!s.host.has_run("W28Dino", "BPOverrideGetAttackAnimationIndex"))
     }
 }
 
@@ -767,9 +773,10 @@ test "client attack, placement, item use, buff add/status, and dino/character in
 
         let btn1 = AttackButton { keys: 1u32, owner: .None }
         btn1.edge(mut s.host, dino, true, 0u32, 1u32, 0u32)
-        for ev in ["BPGetCrosshairColor", "BPShouldCancelDoAttack", "BPDoAttack"] {
-            assert(s.host.has_run("W2Dino", ev))
-        }
+        assert(s.host.has_run("W2Dino", "BPGetCrosshairColor"))
+        assert(!s.host.has_run("W2Dino", "BPShouldCancelDoAttack"))
+        assert(!s.host.has_run("W2Dino", "BPDoAttack"))
+        assert(s.host.asked.is_empty())
 
         let btn2 = AttackButton { keys: 1u32, owner: .None }
         btn2.edge(mut s.host, ch, true, 0u32, 1u32, 0u32)
