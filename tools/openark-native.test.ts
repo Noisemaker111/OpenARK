@@ -1,7 +1,7 @@
 // openark-native.test.ts — unit & live tests for workspace-current Blood `openark-cli` resolution,
 // atomic caching, invalidation, stale-binary bypass in Linux InstaBox worker checkouts, and Bun fallback.
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -155,6 +155,7 @@ describe("resolveNativeCli", () => {
         homeDir: tmp,
         env: { T3CODE_BOX_UNIT: "instabox:test", OPENARK_CLI_CACHE_DIR: path.join(tmp, "cache") },
         which: (cmd) => (cmd === "openark-cli" ? stale : cmd === "blood" ? bloodBin : null),
+        exists: (p) => p !== "/srv/ark" && existsSync(p),
       });
       expect(resolved).toBeNull();
     } finally {
@@ -237,6 +238,7 @@ describe("computeNativeCliKey & ensureWorkspaceNativeCli", () => {
         homeDir: tmp,
         env: { OPENARK_CLI_CACHE_DIR: cache, T3CODE_BOX_UNIT: "instabox:test" },
         which: (c: string) => (c === "blood" ? bloodBin : null),
+        exists: (p: string) => p !== "/srv/ark" && existsSync(p),
         stderr: (m: string) => logs.push(m),
         build: (_r: string, _b: string, tmpOut: string) => {
           buildCalls++;
@@ -426,7 +428,7 @@ describe("tools/openark.ts live native delegation, stale bypass & Bun fallback",
     }
   }, LIVE_TIMEOUT_MS);
 
-  test("worker checkout fails loudly with missing-compiler diagnostic instead of running stale binary", () => {
+  test.skipIf(existsSync("/srv/ark"))("worker checkout fails loudly with missing-compiler diagnostic instead of running stale binary", () => {
     const tmp = mkdtempSync(path.join(os.tmpdir(), "openark-noblood-"));
     try {
       const fakeBinDir = path.join(tmp, "bin");

@@ -9,7 +9,7 @@
 ///   bench-physics [boxes] [sweeps]                - benchmark SAH BVH + heightfield zero-alloc ray/sphere/capsule sweeps
 ///   bench-tick-collision [actors] [ticks]         - benchmark 1,000-actor 30 Hz tick with live collision + FRepLayout replication
 ///   e2e-udp [actors] [clients] [ticks]            - live localhost UDP A2S + multi-client join + ActorChannels + ServerMove + collision + .arkprofile
-///   serve [--game-port P] [--query-port Q] [--actors N] [--save PATH] [--max-ticks T] [--record-net | --replay-net LOG]
+///   serve [--bind IP:PORT] [--config server.json] [--game-port P] [--query-port Q] [--actors N] [--save PATH] [--max-ticks T] [--record-net | --replay-net LOG]
 ///   self-check                                    - quick sanity check
 namespace blood_ark_server
 
@@ -440,8 +440,11 @@ priv fn cmd_e2e_udp(actors_n: u64, clients_n: u64, ticks: u64) -> u8 needs { std
 }
 
 priv fn cmd_serve(args: Vec<str>) -> u8 needs { OwnCode, blood_mod_host.Libraries, blood_mod_host.ModCalls, std.Unsafe, SessionProcess, blood_ark_bpvm.BpAotBridge, std.sys.Fs, std.sys.Net, std.sys.Clock, std.sys.Stdio, std.sys.Process, std.sys.Env, std.tasks.Tasks } {
+    let bind_ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let bind_ip_str = "127.0.0.1"
     let game_port = 17777u16
     let query_port = 27015u16
+    let config_path = ""
     let actors_n = 0u64 // the synthetic herd is for load tests; a world starts empty and fills from its map
     let max_ticks = 0u64
     let save_path = ""
@@ -463,6 +466,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { OwnCode, blood_mod_host.Librarie
     let mods_csv = ""
     let mods_dir = ""
     let max_players = 70u64
+    let max_players_set = false
     let patch = MapPatch.whole()
     let aquatic_n = 0u64
     let tek_turrets_n = 0u64
@@ -476,7 +480,19 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { OwnCode, blood_mod_host.Librarie
     let i = 1u64
     while i < args.len() {
         let a = args[i]
-        if a == "--game-port" && i + 1u64 < args.len() {
+        if a == "--bind" && i + 1u64 < args.len() {
+            let .Some(b) = parse_bind_addr(args[i + 1u64]) else {
+                write_line("FAIL serve: --bind wants <ipv4>:<port>")
+                return 2u8
+            }
+            bind_ip = b.ip
+            bind_ip_str = b.ip_str
+            game_port = b.port
+            i += 2u64
+        } else if (a == "--config" || a == "--server-json") && i + 1u64 < args.len() {
+            config_path = args[i + 1u64].clone()
+            i += 2u64
+        } else if a == "--game-port" && i + 1u64 < args.len() {
             game_port = parse_u64_or(args[i + 1u64], 17777u64).to_u16()
             i += 2u64
         } else if a == "--query-port" && i + 1u64 < args.len() {
@@ -550,6 +566,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { OwnCode, blood_mod_host.Librarie
             i += 2u64
         } else if a == "--max-players" && i + 1u64 < args.len() {
             max_players = parse_u64_or(args[i + 1u64], 70u64)
+            max_players_set = true
             i += 2u64
         } else if a == "--around" && i + 1u64 < args.len() {
             let parts = args[i + 1u64].split(",")
@@ -595,6 +612,43 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { OwnCode, blood_mod_host.Librarie
         }
     }
 
+    if !config_path.is_empty() {
+        let raw_cfg = try {
+            std.sys.Fs.read_text(config_path)?
+        } catch {
+            std.sys.IoError { .. } => {
+                write_line("FAIL serve --config: could not read $config_path")
+                return 1u8
+            }
+            std.Malformed { .. } => {
+                write_line("FAIL serve --config: invalid UTF-8 in $config_path")
+                return 1u8
+            }
+        }
+        let cfg = match parse_server_json(raw_cfg) {
+            .Ok(c) => c
+            .Err(detail) => {
+                write_line("FAIL serve --config: $detail")
+                return 1u8
+            }
+        }
+        if map_name.is_empty() {
+            let dmap = cfg.default_map()
+            if !dmap.is_empty() {
+                map_name = dmap
+            }
+        }
+        if mods_csv.is_empty() && !cfg.mods.is_empty() {
+            mods_csv = cfg.mods_csv()
+        }
+        if !max_players_set {
+            if cfg.max_players is .Some(mp) {
+                max_players = mp
+            }
+        }
+        write_line("CONFIG-LOAD ok: $config_path map=${if map_name.is_empty() { "TheIsland" } else { map_name.clone() }} mods=${cfg.mods.len()} max_players=$max_players")
+    }
+
     let init_map = if map_name.is_empty() { "TheIsland" } else { map_name.clone() }
     if !save_dir.is_empty() {
         let _ = try { std.sys.Fs.make_dir_all(save_dir)?; true } catch { std.sys.IoError { .. } => false }
@@ -609,9 +663,8 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { OwnCode, blood_mod_host.Librarie
         spawn_dino_herd(actors_n)
     }
 
-    let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
-    let q_addr = std.sys.SocketAddr.V4 { ip: lo, port: query_port }
-    let g_addr = std.sys.SocketAddr.V4 { ip: lo, port: game_port }
+    let q_addr = std.sys.SocketAddr.V4 { ip: bind_ip, port: query_port }
+    let g_addr = std.sys.SocketAddr.V4 { ip: bind_ip, port: game_port }
 
     let ok: Result<u8, str> = try {
         let qfd = std.sys.bind_udp(q_addr)?
@@ -644,12 +697,21 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { OwnCode, blood_mod_host.Librarie
         }
         if !dynamic_config_path.is_empty() { let _ = srv.use_dynamic_config(dynamic_config_path.clone()) }
         if !mods_csv.is_empty() {
+            let expected_ids = parse_mod_ids_csv(mods_csv)
             let mwarns = srv.load_workshop_mods(mods_dir, map_dir, mods_csv)
-            write_line("MODS-LOAD ok: mods=${srv.workshop_mods.mods.len()} item_overrides=${srv.workshop_mods.item_overrides.len()} splus_pickup=${srv.structures.mod_rules.allow_pickup} warnings=${mwarns.len()}")
+            let loaded_mods = count_loaded_mods(srv.workshop_mods.mods)
+            if check_expected_mod_count(expected_ids.len(), loaded_mods) is .Err(detail) {
+                write_line("FAIL serve: $detail (warnings=${mwarns.len()})")
+                for wi in 0..mwarns.len() {
+                    write_line("  mod warning: ${mwarns[wi]}")
+                }
+                return 1u8
+            }
+            write_line("MODS-LOAD ok: mods=$loaded_mods item_overrides=${srv.workshop_mods.item_overrides.len()} splus_pickup=${srv.structures.mod_rules.allow_pickup} warnings=${mwarns.len()}")
         }
         if rcon_port > 0u16 {
-            let rs = RconServer.bind(lo, rcon_port, admin_password)?
-            write_line("RCON-LISTEN ok: tcp://127.0.0.1:${rs.port}")
+            let rs = RconServer.bind(bind_ip, rcon_port, admin_password)?
+            write_line("RCON-LISTEN ok: tcp://$bind_ip_str:${rs.port}")
             rcon_holders.push_linear(move rs)
         }
         if !cluster_dir.is_empty() && !cluster_id.is_empty() {
@@ -728,7 +790,7 @@ priv fn cmd_serve(args: Vec<str>) -> u8 needs { OwnCode, blood_mod_host.Librarie
             let (aq_c, tk_c) = setup_bench_aquatic_and_tek(mut srv, aquatic_n, tek_turrets_n)
             write_line("ECOSYSTEM-INIT ok: aquatic=$aq_c tek_turrets=$tk_c")
         }
-        write_line("READY blood-ark-server map=${srv.a2s_state.map_name} game=127.0.0.1:$actual_gport query=127.0.0.1:$actual_qport max_players=${srv.a2s_state.max_players} mods=${srv.workshop_mods.mods.len()} aot_modules=${srv.bp_runtime.aot_modules.len()} actors=${srv.actors.len()} rate=30Hz")
+        write_line("READY blood-ark-server map=${srv.a2s_state.map_name} game=$bind_ip_str:$actual_gport query=$bind_ip_str:$actual_qport max_players=${srv.a2s_state.max_players} mods=${srv.workshop_mods.mods.len()} aot_modules=${srv.bp_runtime.aot_modules.len()} actors=${srv.actors.len()} rate=30Hz")
         // A recorded session stands in for the clients; the save it was started from is left as it was.
         if !replay_net.is_empty() { return if srv.replay_net(replay_net, gfd) { 0u8 } else { 1u8 } }
 

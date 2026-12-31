@@ -1,0 +1,149 @@
+/// CLI bind-address parsing, `server.json` configuration loading, and fail-closed mod count checks
+/// for `blood-ark-server serve`.
+namespace blood_ark_server
+
+pub struct ServerJsonConfig {
+    pub maps: Vec<str>
+    pub run: Vec<str>
+    pub mods: Vec<str>
+    pub max_players: Option<u64>
+}
+
+pub struct ParsedBindAddr {
+    pub ip: std.sys.Ipv4Addr
+    pub ip_str: str
+    pub port: u16
+}
+
+priv fn is_ascii_digits(s: str) -> bool {
+    if s.is_empty() {
+        return false
+    }
+    for i in 0..s.len() {
+        let ch = s.byte(i)
+        if ch < 48u8 || ch > 57u8 {
+            return false
+        }
+    }
+    true
+}
+
+priv fn parse_u8_strict(s: str) -> Option<u32> {
+    if !is_ascii_digits(s) || s.len() > 3u64 {
+        return .None
+    }
+    let v = std.num.parse_u64(s) catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    if v > 255u64 {
+        return .None
+    }
+    .Some(v.to_u32())
+}
+
+priv fn parse_port_strict(s: str) -> Option<u16> {
+    if !is_ascii_digits(s) || s.len() > 5u64 {
+        return .None
+    }
+    let v = std.num.parse_u64(s) catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    if v > 65535u64 {
+        return .None
+    }
+    .Some(v.to_u16())
+}
+
+/// Parses a strict dotted-quad IPv4 address (`a.b.c.d`, each octet `0..=255`).
+pub fn parse_ipv4_addr(s: str) -> Option<std.sys.Ipv4Addr> {
+    let parts = s.split(".")
+    if parts.len() != 4u64 {
+        return .None
+    }
+    let .Some(a) = parse_u8_strict(parts[0]) else { return .None }
+    let .Some(b) = parse_u8_strict(parts[1]) else { return .None }
+    let .Some(c) = parse_u8_strict(parts[2]) else { return .None }
+    let .Some(d) = parse_u8_strict(parts[3]) else { return .None }
+    let bits = (a << 24u32) | (b << 16u32) | (c << 8u32) | d
+    .Some(std.sys.Ipv4Addr.from_bits(bits))
+}
+
+/// Parses `--bind <ipv4>:<port>` (e.g. `0.0.0.0:7777` or `127.0.0.1:17777`).
+pub fn parse_bind_addr(spec: str) -> Option<ParsedBindAddr> {
+    let trimmed = spec.trim()
+    let colon_pos = trimmed.find(":") catch { std.NotFound { .. } => return .None }
+    let ip_part = trimmed[0u64..colon_pos].clone()
+    let port_part = trimmed[(colon_pos + 1u64)..trimmed.len()].clone()
+    let .Some(ip) = parse_ipv4_addr(ip_part) else { return .None }
+    let .Some(port) = parse_port_strict(port_part) else { return .None }
+    .Some(ParsedBindAddr { ip, ip_str: ip_part, port })
+}
+
+priv fn json_str_array(root: std.json.Value, key: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let .Some(arr) = root.get_view(key) else { return out }
+    let idx = 0u64
+    while true {
+        let .Some(elem) = arr.at_view(idx) else { break }
+        if elem.as_str() is .Some(s) {
+            out.push(s.clone())
+        }
+        idx += 1u64
+    }
+    out
+}
+
+/// Parses the subset of `server.json` used by `blood-ark-server serve`.
+pub fn parse_server_json(raw: str) -> Result<ServerJsonConfig, str> {
+    let root = std.json.Value.parse(raw) catch {
+        std.json.Bad { .. } => return .Err("invalid JSON in server.json")
+    }
+    let maps = json_str_array(root, "maps")
+    let run = json_str_array(root, "run")
+    let mods = json_str_array(root, "mods")
+    let max_players: Option<u64> = if root.get_view("game") is .Some(game_obj) {
+        if game_obj.get_view("max_players") is .Some(mp_val) {
+            if mp_val.as_f64() is .Some(n) {
+                if n > 0.0 && n <= 255.0 { .Some(n.to_u64()) } else { .None }
+            } else { .None }
+        } else { .None }
+    } else { .None }
+    .Ok(ServerJsonConfig { maps, run, mods, max_players })
+}
+
+/// Returns the default map name from `server.json` (`run[0]`, falling back to `maps[0]`).
+pub fn ServerJsonConfig.default_map(cfg: ServerJsonConfig) -> str {
+    if !cfg.run.is_empty() {
+        return cfg.run[0].clone()
+    }
+    if !cfg.maps.is_empty() {
+        return cfg.maps[0].clone()
+    }
+    ""
+}
+
+/// Returns the comma-separated mod ID list from `server.json`.
+pub fn ServerJsonConfig.mods_csv(cfg: ServerJsonConfig) -> str {
+    std.text.join(cfg.mods, ",")
+}
+
+/// Counts mods that actually loaded from disk (excluding `"cli-id-only"` placeholders).
+pub fn count_loaded_mods(mods: Vec<LoadedWorkshopMod>) -> u64 {
+    let loaded = 0u64
+    for i in 0..mods.len() {
+        if mods[i].manifest_source != "cli-id-only" {
+            loaded += 1u64
+        }
+    }
+    loaded
+}
+
+/// Fail-closed check ensuring every requested mod from `--mods` or `server.json` actually loaded.
+pub fn check_expected_mod_count(expected: u64, loaded: u64) -> Result<(), str> {
+    if loaded != expected {
+        return .Err("expected $expected mod(s) from --mods/server.json, loaded $loaded")
+    }
+    .Ok(())
+}
