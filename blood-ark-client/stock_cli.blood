@@ -1,0 +1,9 @@
+/// Command line root for the client stock-answer comparison, kept as a separate
+/// entry so building the game client does not compile every lifted function.
+namespace blood_ark_client_stock
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, blood_ark_client.WgpuFfi } {
+        blood_ark_client.cmd_stock_answers(std.os.args())
+    }
+}
