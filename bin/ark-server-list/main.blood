@@ -1,0 +1,7 @@
+namespace ark_server_list_bin
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        ark_server_list.run_command(std.os.args()) catch { ark_server_list.ReadFault { what } => { std.sys.Stdio.eprintln(what); 1u8 } }
+    }
+}

@@ -31,4 +31,4 @@ calls=$cache/server-calls.txt
   "$venv/bin/python" -c 'import iced_x86, unicorn' 2>/dev/null || "$venv/bin/pip" install -q unicorn==2.1.4 iced-x86==1.21.0
   "$venv/bin/python" stock-answers/server_calls.py "$cache/decompiled/server" "$calls"
 }
-blood run ark-server-list -- build "$cache/decompiled/server" "$cache/decompiled/client" "$engine/ShooterGameServer.exe" "$types" "$tables" "$game/ShooterGame" "$calls"
+blood run bin/ark-server-list -- build "$cache/decompiled/server" "$cache/decompiled/client" "$engine/ShooterGameServer.exe" "$types" "$tables" "$game/ShooterGame" "$calls"
