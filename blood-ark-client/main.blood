@@ -2554,7 +2554,6 @@ pub fn main() -> u8 {
         if cmd == "script-actor-events" { return cmd_script_actor_events(args) }
         if cmd == "script-meshes" { return cmd_script_meshes(args) }
         if cmd == "script-graph-inputs" { return cmd_graph_handlers(args) }
-        if cmd == "stock-answers" { return cmd_stock_answers(args) }
         if cmd == "shader-texts" { return if args.len() < 2u64 { 2u8 } else { cmd_shader_texts(args[1]) } }
         if cmd == "cue-files" { return if args.len() < 3u64 { 2u8 } else { cmd_cue_files(args[1], args[2]) } }
         if cmd == "animation-files" { return if args.len() < 3u64 { 2u8 } else { cmd_animation_files(args[1], args.slice(2u64, args.len())) } }

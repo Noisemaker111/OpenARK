@@ -22,6 +22,15 @@ describe("Blood build and check cache entrypoints", () => {
     }
   });
 
+  test("the stock-answer comparer is built from its own entry, not the game client", () => {
+    const main = read("blood-ark-client/main.blood");
+    expect(main).not.toContain("cmd_stock_answers");
+    expect(read("blood-ark-client/stock_cli.blood")).toContain("blood_ark_client.cmd_stock_answers");
+    expect(read("tools/client-answers.sh")).toContain("blood build --dev blood_ark_client_stock.main");
+    expect(read("tools/prove-player-copy.sh")).toContain("blood build --dev blood_ark_client_stock.main");
+    expect(read("truth-pack/score.ts")).toContain('"blood_ark_client_stock.main"');
+  });
+
   test("warm's rebuild-from-nothing keeps the verified package cache", () => {
     const warm = read(".github/workflows/warm.yml");
     expect(warm).not.toContain("blood-ark-bpvm/.blood ~/.cache/blood\n");

@@ -36,7 +36,7 @@ Pure-Blood native ARK: Survival Evolved (UE 4.5) client backed ONLY by thin C11 
 
 ```powershell
 # Unit tests & typecheck, in blood-ark-client/. Without the dot, the whole workspace: the client shares it with
-# blood-ark-bpvm, which runs ARK's own scripts
+# blood-ark-bpvm, which runs ARK's own scripts. The stock-answer comparer builds the separate `blood_ark_client_stock.main` entry.
 blood test .
 blood check --all-errors .
 

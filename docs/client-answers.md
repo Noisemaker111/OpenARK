@@ -7,6 +7,8 @@ its answer is written down, and the Blood function that does the same job is giv
 graphics card or recording is involved.
 
 ```
+The comparison command is its own entry, `blood_ark_client_stock.main`, in the client package; the game client entry no longer links `stock_answers.blood`, so ordinary client builds do not compile the lifted functions package. `tools/client-answers.sh`, `truth-pack/score.ts`, and `tools/prove-player-copy.sh` build that entry for comparisons.
+
 bash tools/client-answers.sh                                   # every function
 bash tools/client-answers.sh FLinearColor::ToFColor            # one, by its name or a part of it
 ```

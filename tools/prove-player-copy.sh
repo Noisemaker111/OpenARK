@@ -27,7 +27,7 @@ if (( $# )); then
   SHAPES_CODE=$(mesh_reader_stamp)
   RECORDINGS_CODE=$(recording_reader_stamp)
   export SHAPES_CODE RECORDINGS_CODE
-  (cd blood-ark-client && blood build --dev -o "$cache/player-reader")
+  (cd blood-ark-client && blood build --dev blood_ark_client_stock.main -o "$cache/player-reader")
   if [[ " $* " == *" --private "* ]]; then
     source tools/private-files.sh
     export PLAYER_TAR="$from/player-copy.tar"
