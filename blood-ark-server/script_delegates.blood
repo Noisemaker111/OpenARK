@@ -42,7 +42,7 @@ pub fn ArkServer.step_script_delegates(mut srv: ArkServer) {
     let batch = std.mem.take(mut srv.pending_delegates)
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     for i in 0..batch.len() {
-        let item = batch[i]
+        let item = batch[i].clone()
         let _ = rt.host.raise(item.object, item.function_name, item.args)
     }
     srv.creature_scripts.rt = .Some(move rt)

@@ -213,46 +213,44 @@ priv fn cmd_self_check() -> u8 needs { std.sys.Stdio } {
     0u8
 }
 
-pub fn main() -> u8 {
-    provide { std.sys.Host } {
-        let args = std.os.args()
-        if args.is_empty() {
-            return cmd_self_check()
-        }
-        let sub = args[0]
-        if sub == "inspect-uasset" {
-            let paths = Vec.new<str>()
-            for i in 1..args.len() {
-                paths.push(args[i].clone())
-            }
-            return cmd_inspect_uasset(paths)
-        }
-        if sub == "bench" {
-            let entities = if args.len() > 1u64 {
-                std.num.parse_u64(args[1]) catch {
-                    std.Malformed { .. } => 10_000u64
-                    std.Overflow { .. } => 10_000u64
-                }
-            } else {
-                10_000u64
-            }
-            let ticks = if args.len() > 2u64 {
-                std.num.parse_u64(args[2]) catch {
-                    std.Malformed { .. } => 100u64
-                    std.Overflow { .. } => 100u64
-                }
-            } else {
-                100u64
-            }
-            return cmd_bench(entities, ticks)
-        }
-        if sub == "inspect-mod" && args.len() > 1u64 {
-            return cmd_inspect_mod(args[1])
-        }
-        if sub == "self-check" {
-            return cmd_self_check()
-        }
-        write_line("usage: blood-ark-core <inspect-uasset <file>... | inspect-mod <file> | bench [entities] [ticks] | self-check>")
-        2u8
+pub fn cli_main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock } {
+    let args = std.os.args()
+    if args.is_empty() {
+        return cmd_self_check()
     }
+    let sub = args[0]
+    if sub == "inspect-uasset" {
+        let paths = Vec.new<str>()
+        for i in 1..args.len() {
+            paths.push(args[i].clone())
+        }
+        return cmd_inspect_uasset(paths)
+    }
+    if sub == "bench" {
+        let entities = if args.len() > 1u64 {
+            std.num.parse_u64(args[1]) catch {
+                std.Malformed { .. } => 10_000u64
+                std.Overflow { .. } => 10_000u64
+            }
+        } else {
+            10_000u64
+        }
+        let ticks = if args.len() > 2u64 {
+            std.num.parse_u64(args[2]) catch {
+                std.Malformed { .. } => 100u64
+                std.Overflow { .. } => 100u64
+            }
+        } else {
+            100u64
+        }
+        return cmd_bench(entities, ticks)
+    }
+    if sub == "inspect-mod" && args.len() > 1u64 {
+        return cmd_inspect_mod(args[1])
+    }
+    if sub == "self-check" {
+        return cmd_self_check()
+    }
+    write_line("usage: blood-ark-core <inspect-uasset <file>... | inspect-mod <file> | bench [entities] [ticks] | self-check>")
+    2u8
 }

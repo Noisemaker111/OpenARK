@@ -451,7 +451,7 @@ pub fn build_client_info(ark_dir: str) -> ClientInfoResp needs { std.sys.Fs } {
                             }
                             let matched = for ei in 0u64..players.len() {
                                 if eq_ignore_ascii_case(players[ei].player, pname) {
-                                    let prev = players[ei]
+                                    let prev = players[ei].clone()
                                     let next_pv = pls[pi].payload_version ?? prev.payload_version
                                     players[ei] = ClientPlayerStatus {
                                         player: pname.clone(),

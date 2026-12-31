@@ -238,11 +238,11 @@ test "PanelApi full role boundary matrix, #31 server_password guard, RCON action
                 PanelEnvVars([]),
                 JobRunnerInline,
                 PanelApiLive,
-                PanelApi.App,
+                PanelApi.Http.App,
                 PanelExchange(cache, 120u64, 2u64, false),
             } {
                 provide { http.Call.Loopback } {
-                    let c = PanelApi.Client { base: "http://local" }
+                    let c = PanelApi.Http.Client { base: "http://local" }
                     let server = http.TestServer.new()?
 
                     // 1. Public health + SPA routes + traversal protection
@@ -539,11 +539,11 @@ test "Ask 113 people CRUD, role boundaries (owner/manager/helper/friend/kept_fri
                 PanelEnvVars([]),
                 JobRunnerInline,
                 PanelApiLive,
-                PanelApi.App,
+                PanelApi.Http.App,
                 PanelExchange(cache, 120u64, 2u64, false),
             } {
                 provide { http.Call.Loopback } {
-                    let c = PanelApi.Client { base: "http://local" }
+                    let c = PanelApi.Http.Client { base: "http://local" }
                     let server = http.TestServer.new()?
 
                     assert (try c.people_list(.None, .None, .None)) is .Err(http.ClientError.Response { status: 401u16, .. })
@@ -722,10 +722,10 @@ test "Google OAuth2/PKCE flow, RFC 7636 challenge, state/TTL/replay checks, invi
                 OAuthClientMock(.Some(mock_cfg)),
                 JobBoardMem,
                 PanelApiLive,
-                PanelApi.App,
+                PanelApi.Http.App,
             } {
                 provide { http.Call.Loopback } {
-                    let c = PanelApi.Client { base: "http://local" }
+                    let c = PanelApi.Http.Client { base: "http://local" }
 
                     let info = c.auth_info()?
                     assert info.google
@@ -930,10 +930,10 @@ test "HostOps Linux /proc + cgroup + systemctl + live-servers parsers and PanelA
                 OAuthClientMock(.None),
                 JobBoardMem,
                 PanelApiLive,
-                PanelApi.App,
+                PanelApi.Http.App,
             } {
                 provide { http.Call.Loopback } {
-                    let c = PanelApi.Client { base: "http://local" }
+                    let c = PanelApi.Http.Client { base: "http://local" }
                     let st = c.status(.Some("owner-tok"), .None, .None)?
                     assert st.maps.len() == 3u64
                     assert st.maps[0u64].map == "Gen2" && st.maps[0u64].state == "starting" && st.maps[0u64].ram_mb == 1800i64
@@ -986,11 +986,11 @@ test "Phase 4: /icons, /maps-art, gzip negotiation, X-Ark-Panel CSRF, and .token
                 PanelEnvVars([]),
                 JobRunnerInline,
                 PanelApiLive,
-                PanelApi.App,
+                PanelApi.Http.App,
                 PanelExchange(cache, 120u64, 2u64, false),
             } {
                 provide { http.Call.Loopback } {
-                    let c = PanelApi.Client { base: "http://local" }
+                    let c = PanelApi.Http.Client { base: "http://local" }
                     let server = http.TestServer.new()?
 
                     // 1. Gzip on /assets/big.js when Accept-Encoding: gzip, plain when gzip;q=0
@@ -1087,11 +1087,11 @@ test "Phase 4: atomic INI + live-settings.kv apply preserving unrelated sections
                 PanelEnvVars([]),
                 JobRunnerInline,
                 PanelApiLive,
-                PanelApi.App,
+                PanelApi.Http.App,
                 PanelExchange(cache, 120u64, 2u64, false),
             } {
                 provide { http.Call.Loopback } {
-                    let c = PanelApi.Client { base: "http://local" }
+                    let c = PanelApi.Http.Client { base: "http://local" }
                     let server = http.TestServer.new()?
 
                     let patch = "{\"game\":{\"tick_rate\":90},\"mods\":[\"731604991\",\"1967741708\"],\"settings\":{\"GameUserSettings.ini|ServerSettings|XPMultiplier\":\"3.0\",\"GameUserSettings.ini|ServerSettings|TamingSpeedMultiplier\":\"15.0\",\"GameUserSettings.ini|ServerSettings|serverPVE\":\"True\",\"Game.ini|/script/shootergame.shootergamemode|PerLevelStatsMultiplier_Player[7]\":\"3.0\"}}"
@@ -1246,10 +1246,10 @@ test "Phase 4: /api/client/*, /api/diag-report, /api/map/{map}/atlas.json, and /
                 OAuthClientMock(.None),
                 JobBoardMem,
                 PanelApiLive,
-                PanelApi.App,
+                PanelApi.Http.App,
             } {
                 provide { http.Call.Loopback } {
-                    let c = PanelApi.Client { base: "http://local" }
+                    let c = PanelApi.Http.Client { base: "http://local" }
                     let bearer: Option<str> = .Some("Bearer $TEST_API_TOKEN")
                     let rep_tok = telemetry_token("cluster-xyz", "TestAdminPW")
 
@@ -1626,10 +1626,10 @@ test "Shadow parity: SPA schemas for auth/info, status, client/info and atlas.js
                 OAuthClientMock(.None),
                 JobBoardMem,
                 PanelApiLive,
-                PanelApi.App,
+                PanelApi.Http.App,
             } {
                 provide { http.Call.Loopback } {
-                    let c = PanelApi.Client { base: "http://local" }
+                    let c = PanelApi.Http.Client { base: "http://local" }
 
                     let ai = c.auth_info()?
                     assert !ai.dev_test_user && ai.cluster == "ShadowCluster"
@@ -1922,7 +1922,7 @@ test "Persistent multi-client SSE stream pushes heartbeats, live status updates 
                     PanelEnvVars([]),
                     JobRunnerInline,
                     PanelApiLive,
-                    PanelApi.App,
+                    PanelApi.Http.App,
                     PanelExchange(cache, 120u64, 2u64, false),
                     http.Ticker.None,
                     http.SseHub.None,
@@ -1982,7 +1982,7 @@ test "v1 CLI table/status/players/backup and hub overview parity" {
                     PanelEnvVars([]),
                     JobRunnerInline,
                     PanelApiLive,
-                    PanelApi.App,
+                    PanelApi.Http.App,
                     PanelExchange(cache, 120u64, 2u64, false),
                 } {
                     let hub = PanelApi.hub_overview(.None, .Some("Bearer $TEST_API_TOKEN"), .None)?
@@ -2127,7 +2127,7 @@ test "Dino Books cannot be turned on before the client is out, and its switch wr
                 PanelEnvVars([]),
                 JobRunnerInline,
                 PanelApiLive,
-                PanelApi.App,
+                PanelApi.Http.App,
                 PanelExchange(cache, 120u64, 2u64, false),
             } {
                 provide { http.Call.Loopback } {

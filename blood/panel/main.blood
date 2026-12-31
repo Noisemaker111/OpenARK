@@ -76,7 +76,7 @@ pub fn seed_maps_from_config_or_default(allow_mock_sample: bool) needs { sql.Db,
             match (try HostOps.load_live_servers(cfg_path)) {
                 .Ok(specs) => {
                     for i in 0u64..specs.len() {
-                        let s = specs[i]
+                        let s = specs[i].clone()
                         match (try upsert_map(MapRecord {
                             map: s.map,
                             title: s.title,
@@ -200,7 +200,7 @@ priv fn serve_panel_bound(
             PanelEnvVars(env_vars),
             JobRunnerInline,
             PanelApiLive,
-            PanelApi.App,
+            PanelApi.Http.App,
             PanelExchange(shared_cache, hb_ms, max_sse, google_enabled),
             http.Ticker.None,
             http.SseHub.None,
@@ -258,7 +258,7 @@ priv fn serve_panel_bound(
                 PanelEnvVars(env_vars),
                 JobRunnerQueue(jobs_tx),
                 PanelApiLive,
-                PanelApi.App,
+                PanelApi.Http.App,
                 PanelExchange(shared_cache, hb_ms, max_sse, google_enabled),
                 http.Ticker.None,
                 http.SseHub.None,

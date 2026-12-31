@@ -1298,8 +1298,8 @@ priv fn cmd_self_check() -> u8 needs { BpAotBridge, std.sys.Fs, std.sys.Env, std
     0u8
 }
 
-pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, BpAotBridge } {
+pub fn cli_main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.tasks.Tasks, BpAotBridge } {
+    provide { std.tasks.PoolTasks } {
         let args = std.os.args()
         if args.is_empty() {
             return cmd_self_check()

@@ -113,7 +113,7 @@ fn told_screen(doc: UmgDocument, mut bank: UmgAssetBank) -> Vec<Vec<f32>> needs 
             d.clip.left, d.clip.top, d.clip.right, d.clip.bottom, d.tint.r, d.tint.g, d.tint.b, d.tint.a, yes(d.disabled),
         ]
         if d.kind == .Text {
-            let (font, points) = if d.font.has_font_obj { (d.font.font_path, 0.0f32) } else { ("/Engine/${d.font.file}", d.font.size.to_f32()) }
+            let (font, points) = if d.font.has_font_obj { (d.font.font_path.clone(), 0.0f32) } else { ("/Engine/${d.font.file}", d.font.size.to_f32()) }
             for v in [screen_number(d.text), screen_number(screen_package(font)), 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, if slate_is_text(doc.nodes[d.node].class_name) && (d.font.has_font_obj || doc.nodes[d.node].class_name != "TextBlock") { d.font.draw_scalar } else { 1.0f32 }, points] { row.push(v) }
         } else {
             let b = d.brush

@@ -216,7 +216,8 @@ test "dispatch_post_join_pc_rpc drives complete post-join lifecycle and Island s
     named.write_u32(46u32)
     named.write_fstring("DinoInventory")
     let pm = PackageMapClient.new()
-    let owned = pm.read_object_param(mut BitReader.new(named.buf.len(), named.num_bits)?, named.buf.view_of())?
+    let r = BitReader.new(named.buf.len(), named.num_bits)?
+    let owned = pm.read_object_param(mut r, named.buf.view_of())?
     let a5b = dispatch_post_join_pc_rpc(mut st, DecodedRpc {
         function_name: "ServerRequestActorItems",
         field_net_index: RPC_PC_SERVER_REQUEST_ACTOR_ITEMS,

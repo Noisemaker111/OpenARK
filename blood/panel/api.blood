@@ -251,172 +251,172 @@ pub fn sanitize_spa_asset(file: str) -> Option<str> {
 }
 
 @derive(http.Api)
-@http.api(summary: "OpenARK Private Server Panel (Blood Phase 4)")
+@http.Api(description: "OpenARK Private Server Panel (Blood Phase 4)")
 pub service PanelApi {
     // --- SPA shell & static assets (gzip-aware) ---
-    @http.get(path: "/", public: true, summary: "SPA index shell")
+    @http.get(path: "/", public: true, description: "SPA index shell")
     @http.headers(accept_encoding: "Accept-Encoding")
     fn spa_root(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    @http.get(path: "/access", public: true, summary: "SPA access route")
+    @http.get(path: "/access", public: true, description: "SPA access route")
     @http.headers(accept_encoding: "Accept-Encoding")
     fn spa_access(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    @http.get(path: "/ark", public: true, summary: "SPA ark cluster route")
+    @http.get(path: "/ark", public: true, description: "SPA ark cluster route")
     @http.headers(accept_encoding: "Accept-Encoding")
     fn spa_ark(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    @http.get(path: "/server/{id}", public: true, summary: "SPA server detail route")
+    @http.get(path: "/server/{id}", public: true, description: "SPA server detail route")
     @http.headers(accept_encoding: "Accept-Encoding")
     fn spa_server(id: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    @http.get(path: "/assets/{file}", public: true, summary: "SPA compiled static assets")
+    @http.get(path: "/assets/{file}", public: true, description: "SPA compiled static assets")
     @http.headers(accept_encoding: "Accept-Encoding")
     fn spa_asset(file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    @http.get(path: "/icons/{file}", public: true, summary: "Sanitized icon assets")
+    @http.get(path: "/icons/{file}", public: true, description: "Sanitized icon assets")
     @http.headers(accept_encoding: "Accept-Encoding")
     fn serve_icon(file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    @http.get(path: "/maps-art/{file}", public: true, summary: "Sanitized map art and tile assets")
+    @http.get(path: "/maps-art/{file}", public: true, description: "Sanitized map art and tile assets")
     @http.headers(accept_encoding: "Accept-Encoding")
     fn serve_map_art(file: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
     // --- Auth & Google OAuth2/PKCE boundary ---
-    @http.get(path: "/api/auth/info", public: true, summary: "Sign-in capabilities (Google OAuth / password login toggle)")
+    @http.get(path: "/api/auth/info", public: true, description: "Sign-in capabilities (Google OAuth / password login toggle)")
     fn auth_info() -> AuthInfoResp fails { PanelError }
 
-    @http.get(path: "/auth/google", public: true, summary: "Start Google OAuth2/PKCE flow")
+    @http.get(path: "/auth/google", public: true, description: "Start Google OAuth2/PKCE flow")
     fn auth_google_start() -> http.With<str> fails { PanelError }
 
-    @http.get(path: "/auth/google/callback", public: true, summary: "Complete Google OAuth2/PKCE callback")
+    @http.get(path: "/auth/google/callback", public: true, description: "Complete Google OAuth2/PKCE callback")
     @http.query_struct(q)
     @http.cookies(oauth_state: "ark_oauth_state", invite: "ark_invite")
     fn auth_google_callback(q: OAuthCallbackQuery, oauth_state: Option<str>, invite: Option<str>) -> http.With<str> fails { PanelError }
 
-    @http.post(path: "/auth/logout", public: true, summary: "Sign out and clear session cookie")
+    @http.post(path: "/auth/logout", public: true, description: "Sign out and clear session cookie")
     @http.cookies(session: "ark_session")
     fn auth_logout(session: Option<str>) -> http.With<OkResp> fails { PanelError }
 
-    @http.post(path: "/api/logout", public: true, summary: "Sign out (SPA alias) and clear session cookie")
+    @http.post(path: "/api/logout", public: true, description: "Sign out (SPA alias) and clear session cookie")
     @http.cookies(session: "ark_session")
     fn api_logout(session: Option<str>) -> http.With<OkResp> fails { PanelError }
 
     // --- One-use invite link endpoints ---
-    @http.get(path: "/invite/{token}", public: true, summary: "View one-use invite page")
+    @http.get(path: "/invite/{token}", public: true, description: "View one-use invite page")
     fn invite_page(token: str) -> http.With<str> fails { PanelError }
 
-    @http.post(path: "/invite/{token}", public: true, summary: "Accept one-use invite link")
+    @http.post(path: "/invite/{token}", public: true, description: "Accept one-use invite link")
     fn invite_accept(token: str) -> http.With<str> fails { PanelError }
 
     // --- Core panel APIs ---
-    @http.get(path: "/api/health", public: true, summary: "Panel health and SQLite readiness")
+    @http.get(path: "/api/health", public: true, description: "Panel health and SQLite readiness")
     fn health() -> HealthResp fails { PanelError }
 
-    @http.get(path: "/api/me", summary: "Current authenticated caller identity and live grants")
+    @http.get(path: "/api/me", description: "Current authenticated caller identity and live grants")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
     fn me(session: Option<str>, auth: Option<str>, actor: Option<str>) -> MeResp fails { PanelError }
 
-    @http.get(path: "/api/status", summary: "Cluster status: live HostOps map stats, players, join info, and role flags")
+    @http.get(path: "/api/status", description: "Cluster status: live HostOps map stats, players, join info, and role flags")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
     fn status(session: Option<str>, auth: Option<str>, actor: Option<str>) -> StatusResp fails { PanelError }
 
-    @http.get(path: "/api/hub/overview", summary: "Hub overview (ARK-only mode returns enabled=false)")
+    @http.get(path: "/api/hub/overview", description: "Hub overview (ARK-only mode returns enabled=false)")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
     fn hub_overview(session: Option<str>, auth: Option<str>, actor: Option<str>) -> HubOverviewResp fails { PanelError }
 
-    @http.get(path: "/api/events", summary: "Server-Sent Events stream for SPA refresh")
+    @http.get(path: "/api/events", description: "Server-Sent Events stream for SPA refresh")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
     fn events_stream(session: Option<str>, auth: Option<str>, actor: Option<str>) -> http.With<str> fails { PanelError }
 
-    @http.get(path: "/api/server.json", public: true, summary: "What this server is (the repo's server.json as this box has it) and the repo version it took")
+    @http.get(path: "/api/server.json", public: true, description: "What this server is (the repo's server.json as this box has it) and the repo version it took")
     fn server_file() -> http.With<str> fails { PanelError }
 
-    @http.get(path: "/api/map/{map}/atlas.json", public: true, summary: "Map art atlas data for web map view")
+    @http.get(path: "/api/map/{map}/atlas.json", public: true, description: "Map art atlas data for web map view")
     @http.headers(accept_encoding: "Accept-Encoding")
     fn map_atlas(map: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
     // --- Mods & Backups APIs ---
 
     // --- Client Payload Feed, Loader DLL, Status & Diagnostics Ingest ---
-    @http.get(path: "/api/client/info", summary: "Client loader DLL metadata, latest payload feed, and reported players")
+    @http.get(path: "/api/client/info", description: "Client loader DLL metadata, latest payload feed, and reported players")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
     fn client_info(session: Option<str>, auth: Option<str>, actor: Option<str>) -> ClientInfoResp fails { PanelError }
 
-    @http.get(path: "/api/client/dll", summary: "Download d3d11.dll (streams precompressed .gz when accepted)")
+    @http.get(path: "/api/client/dll", description: "Download d3d11.dll (streams precompressed .gz when accepted)")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor", accept_encoding: "Accept-Encoding")
     fn client_dll(session: Option<str>, auth: Option<str>, actor: Option<str>, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    @http.get(path: "/api/client/payload/latest", public: true, summary: "Latest signed client payload manifest")
+    @http.get(path: "/api/client/payload/latest", public: true, description: "Latest signed client payload manifest")
     @http.headers(accept_encoding: "Accept-Encoding")
     fn client_payload_latest(accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    @http.get(path: "/api/client/payload/v/{ver}/manifest", public: true, summary: "Signed client payload manifest for version")
+    @http.get(path: "/api/client/payload/v/{ver}/manifest", public: true, description: "Signed client payload manifest for version")
     @http.headers(accept_encoding: "Accept-Encoding")
     fn client_payload_manifest(ver: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    @http.get(path: "/api/client/payload/v/{ver}/dll", public: true, summary: "Signed client payload DLL (streams precompressed .dll.gz when accepted)")
+    @http.get(path: "/api/client/payload/v/{ver}/dll", public: true, description: "Signed client payload DLL (streams precompressed .dll.gz when accepted)")
     @http.headers(accept_encoding: "Accept-Encoding")
     fn client_payload_dll(ver: str, accept_encoding: Option<str>) -> http.With<Vec<u8>> fails { PanelError }
 
-    @http.post(path: "/api/client/status", public: true, summary: "Ingest client status heartbeat (X-Ark-Report-Token)")
+    @http.post(path: "/api/client/status", public: true, description: "Ingest client status heartbeat (X-Ark-Report-Token)")
     @http.headers(report_token: "X-Ark-Report-Token")
     @http.raw_body(body)
     fn client_status_ingest(report_token: Option<str>, body: Vec<u8>) -> ClientStatusIngestResp fails { PanelError }
 
-    @http.post(path: "/api/client-report", public: true, summary: "Ingest client session report (X-Ark-Report-Token)")
+    @http.post(path: "/api/client-report", public: true, description: "Ingest client session report (X-Ark-Report-Token)")
     @http.headers(report_token: "X-Ark-Report-Token")
     @http.raw_body(body)
     fn client_report_ingest(report_token: Option<str>, body: Vec<u8>) -> ClientReportIngestResp fails { PanelError }
 
-    @http.post(path: "/api/diag-report", public: true, summary: "Opt-in client diagnostics report ingest")
+    @http.post(path: "/api/diag-report", public: true, description: "Opt-in client diagnostics report ingest")
     @http.raw_body(body)
     fn diag_report_ingest(body: Vec<u8>) -> OkResp fails { PanelError }
 
     // --- People & Invites APIs (REST + SPA /api/v1/people/* parity) ---
-    @http.get(path: "/api/people", summary: "List people with access (emails redacted for non-owners)")
+    @http.get(path: "/api/people", description: "List people with access (emails redacted for non-owners)")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
     fn people_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> PeopleListResp fails { PanelError }
 
-    @http.post(path: "/api/people", summary: "Owner-only add person and issue 7-day one-use invite link")
+    @http.post(path: "/api/people", description: "Owner-only add person and issue 7-day one-use invite link")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
     fn people_add(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonAddReq) -> PersonAddResp fails { PanelError }
 
-    @http.put(path: "/api/people/{id}", summary: "Owner-only update a person's role/server grants (takes effect immediately)")
+    @http.put(path: "/api/people/{id}", description: "Owner-only update a person's role/server grants (takes effect immediately)")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
     fn people_update(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, id: str, req: PersonUpdateReq) -> OkResp fails { PanelError }
 
-    @http.delete(path: "/api/people/{id}", summary: "Owner-only remove person and sign them out immediately")
+    @http.delete(path: "/api/people/{id}", description: "Owner-only remove person and sign them out immediately")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
     fn people_delete(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, id: str) -> OkResp fails { PanelError }
 
-    @http.get(path: "/api/invites", summary: "Owner-only list of active unexpired pending invites")
+    @http.get(path: "/api/invites", description: "Owner-only list of active unexpired pending invites")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
     fn invites_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> InvitesListResp fails { PanelError }
 
-    @http.post(path: "/api/invites", summary: "Owner-only generate a fresh one-use invite link for a person")
+    @http.post(path: "/api/invites", description: "Owner-only generate a fresh one-use invite link for a person")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", x_ark_panel: "X-Ark-Panel", actor: "X-Ark-Actor")
     fn invites_create(session: Option<str>, auth: Option<str>, x_ark_panel: Option<str>, actor: Option<str>, req: PersonIdReq) -> InviteLinkResp fails { PanelError }
 
-    @http.get(path: "/api/audit", summary: "Owner-only audit log entries")
+    @http.get(path: "/api/audit", description: "Owner-only audit log entries")
     @http.cookies(session: "ark_session")
     @http.headers(auth: "Authorization", actor: "X-Ark-Actor")
     fn audit_list(session: Option<str>, auth: Option<str>, actor: Option<str>) -> AuditListResp fails { PanelError }
 
     // --- Friends whitelist APIs ---
-    @http.post(path: "/api/friends/check", public: true, summary: "Blinded SHA-256 pre-join friends check (zero PII)")
+    @http.post(path: "/api/friends/check", public: true, description: "Blinded SHA-256 pre-join friends check (zero PII)")
     fn friends_check(req: FriendsCheckReq) -> http.With<FriendsCheckResp> fails { PanelError }
 
 }
@@ -632,7 +632,7 @@ priv fn build_people_list_resp(caller: ResolvedCaller) -> PeopleListResp needs {
     let caller_pid = caller.person_id.clone()
     let views: Vec<PersonView> = []
     for i in 0u64..records.len() {
-        let p = records[i]
+        let p = records[i].clone()
         let is_you = match caller_pid {
             .Some(pid) => pid == p.id,
             .None => false,
@@ -1395,7 +1395,7 @@ pub layer PanelApiLive: PanelApi needs { sql.Db, RconExec, HostOps, StatusCache,
         }
         let out: Vec<PendingInviteView> = []
         for i in 0u64..records.len() {
-            let p = records[i]
+            let p = records[i].clone()
             match (p.invite_hash, p.invite_expires) {
                 (.Some(_), .Some(exp)) => {
                     if now < exp {

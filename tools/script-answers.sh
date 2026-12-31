@@ -113,9 +113,9 @@ ensure_bpvm() {
   bpvm_bin=$cache/bin/bpvm-$profile-$key
   if [ ! -x "$bpvm_bin" ]; then
     tmp=$bpvm_bin.$$.part
-    if ! (cd blood-ark-bpvm && blood build "$flag" -o "$tmp" >&2); then
+    if ! (cd bin/blood-ark-bpvm && blood build "$flag" -o "$tmp" >&2); then
       blood pkg fetch >&2
-      (cd blood-ark-bpvm && blood build "$flag" -o "$tmp" >&2)
+      (cd bin/blood-ark-bpvm && blood build "$flag" -o "$tmp" >&2)
     fi
     mv "$tmp" "$bpvm_bin"
   fi
@@ -173,9 +173,9 @@ if [ -n "$ask" ]; then
     if [ ! -x "$bpvm_bin" ]; then
       (
         tmp=$bpvm_bin.$$.part
-        if ! (cd blood-ark-bpvm && blood build "$bpvm_flag" -o "$tmp" >&2); then
+        if ! (cd bin/blood-ark-bpvm && blood build "$bpvm_flag" -o "$tmp" >&2); then
           blood pkg fetch >&2
-          (cd blood-ark-bpvm && blood build "$bpvm_flag" -o "$tmp" >&2)
+          (cd bin/blood-ark-bpvm && blood build "$bpvm_flag" -o "$tmp" >&2)
         fi
         mv "$tmp" "$bpvm_bin"
       ) &

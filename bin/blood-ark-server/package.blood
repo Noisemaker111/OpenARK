@@ -1,0 +1,10 @@
+Package {
+    name: "blood_ark_server_bin"
+    entry: "blood_ark_server_bin.main"
+    deps: [
+        Dep { name: "blood_ark_server", source: .Path { path: "../../blood-ark-server" }, allow_ffi: true }
+        Dep { name: "blood_ark_bpvm", source: .Path { path: "../../blood-ark-bpvm" } }
+        Dep { name: "blood_mod_host", source: .Path { path: "../../blood-ark-client/mod-host" }, allow_ffi: true }
+    ]
+    ffi: Ffi { symbols: [] }
+}

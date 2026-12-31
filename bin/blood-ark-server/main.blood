@@ -1,0 +1,7 @@
+namespace blood_ark_server_bin
+
+pub fn main() -> u8 {
+    provide { std.Unsafe, std.sys.Host, std.tasks.PoolTasks, blood_ark_bpvm.BpAotBridge, blood_ark_server.SessionProcess, blood_ark_server.OwnCode, blood_mod_host.Libraries, blood_mod_host.ModCalls } {
+        blood_ark_server.cli_main()
+    }
+}

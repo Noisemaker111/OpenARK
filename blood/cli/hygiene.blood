@@ -506,7 +506,7 @@ priv fn list_repo_files(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Proce
     }
 
     // Outside git (MemFs tests, tarballs): walk with pkg/walk.
-    let opts = walk.Options.new([root.clone()])
+    let opts = walk.Options.from_strs([root.clone()])
     opts.hidden = true
     opts.sorted = true
     let w = walk.Walk.new(opts)
@@ -517,7 +517,7 @@ priv fn list_repo_files(root: str) -> Vec<str> needs { std.sys.Fs, std.sys.Proce
         if !(entry.kind is std.sys.FileKind.File) {
             continue
         }
-        let rel = normalize_rel(root, entry.path)
+        let rel = normalize_rel(root, entry.path.to_str_lossy())
         if !is_skipped_rel(rel) {
             out.push(move rel)
         }

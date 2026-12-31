@@ -20,7 +20,7 @@ const PANEL_CRATES = ["ark-render/crates/panel", "ark-render/crates/arkswarm"];
 const PAYLOAD_CRATES = ["ark-render/crates/ark-render", "ark-render/crates/ark-loader"];
 const RUST_WORKSPACE = ["ark-render/Cargo.toml", "ark-render/Cargo.lock", "rust-toolchain.toml"];
 /** The website and API the box runs (`openark-panel`). */
-export const PANEL_BLOOD_INPUTS = ["blood/panel", "blood/workspace.blood", "blood/package.lock"];
+export const PANEL_BLOOD_INPUTS = ["blood/panel"];
 /** `ark-restore`, which `ark restore` runs on the box. */
 export const RESTORE_BLOOD_INPUTS = [
   "blood-ark-restore",

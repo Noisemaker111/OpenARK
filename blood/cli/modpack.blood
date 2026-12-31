@@ -25,7 +25,7 @@ pub enum ModPackError {
 pub fn pack_mod_dir(input_dir: str, output_zip: str) -> ModPackSummary needs { std.sys.Fs, std.sys.Process } fails { ModPackError } {
     let verdict = blood_ark_core.judge_mod(input_dir)
     if !verdict.may_pack { fail ModPackError.Held { why: verdict.words } }
-    let opts = walk.Options.new([input_dir.clone()])
+    let opts = walk.Options.from_strs([input_dir.clone()])
     opts.sorted = true
     opts.no_ignore = true
     let w = walk.Walk.new(opts)
@@ -40,11 +40,11 @@ pub fn pack_mod_dir(input_dir: str, output_zip: str) -> ModPackSummary needs { s
         if !(entry.kind is std.sys.FileKind.File) {
             continue
         }
-        let data = match (try std.sys.Fs.read(entry.path)) {
+        let data = match (try std.sys.Fs.read(entry.path.to_str_lossy())) {
             .Ok(v) => v,
             .Err(e) => fail ModPackError.Io { detail: std.text.show(e) },
         }
-        let rel = normalize_rel(input_dir, entry.path)
+        let rel = normalize_rel(input_dir, entry.path.to_str_lossy())
         let method = if data.len() < 64u64 { zip.Method.Stored } else { zip.Method.Deflated }
         match (try archive.put(rel, data.view_of(), method)) {
             .Ok(_) => (),

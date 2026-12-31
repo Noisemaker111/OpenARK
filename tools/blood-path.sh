@@ -2,7 +2,7 @@
 # Prints a PATH on which the Blood compiler and the linker it needs are found, putting this repo's version in ~/.blood first
 # when there is none. A Rust crate that carries a library written in Blood builds with it (ark-render/crates/livemods/build.rs).
 set -euo pipefail
-version=0.0.21
+version=0.0.28
 export PATH="$HOME/.blood/bin:$PATH"
 if ! command -v blood >/dev/null; then
   dir=$(mktemp -d)

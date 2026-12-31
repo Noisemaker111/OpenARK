@@ -1825,102 +1825,100 @@ priv fn cmd_self_check() -> u8 needs { std.sys.Net, std.sys.Clock, std.sys.Stdio
     cmd_e2e_udp(1000u64, 3u64, 30u64)
 }
 
-pub fn main() -> u8 {
-    provide { std.sys.Host, std.tasks.PoolTasks, blood_ark_bpvm.BpAotBridge, SessionProcess } {
-        let args = std.os.args()
-        if args.is_empty() {
-            return cmd_self_check()
-        }
-        let sub = args[0]
-        if sub == "island-evening" { return island_evening() }
-        if sub == "inspect-save" && args.len() > 1u64 {
-            return cmd_inspect_save(args[1])
-        }
-        if sub == "inspect-profile" && args.len() > 1u64 {
-            return cmd_inspect_profile(args[1])
-        }
-        if sub == "inspect-tribe" && args.len() > 1u64 {
-            return cmd_inspect_tribe(args[1])
-        }
-        if sub == "inspect-umap" {
-            return cmd_inspect_umap(args)
-        }
-        if sub == "boot-map" {
-            return cmd_boot_map(args)
-        }
-        if sub == "list-maps" {
-            return cmd_list_maps(args)
-        }
-        if sub == "exec-bp" {
-            return cmd_exec_bp(args)
-        }
-        if sub == "verify-stock" {
-            return cmd_verify_stock()
-        }
-        if sub == "bench-save" {
-            return cmd_bench_save(args)
-        }
-        if sub == "bench-tick" {
-            let actors_n = if args.len() > 1u64 { parse_u64_or(args[1], 1000u64) } else { 1000u64 }
-            let ticks = if args.len() > 2u64 { parse_u64_or(args[2], 300u64) } else { 300u64 }
-            return cmd_bench_tick(actors_n, ticks)
-        }
-        if sub == "bench-physics" {
-            let boxes_n = if args.len() > 1u64 { parse_u64_or(args[1], 340u64) } else { 340u64 }
-            let sweeps = if args.len() > 2u64 { parse_u64_or(args[2], 50_000u64) } else { 50_000u64 }
-            return cmd_bench_physics(boxes_n, sweeps)
-        }
-        if sub == "bench-tick-collision" {
-            let actors_n = if args.len() > 1u64 { parse_u64_or(args[1], 1000u64) } else { 1000u64 }
-            let ticks = if args.len() > 2u64 { parse_u64_or(args[2], 120u64) } else { 120u64 }
-            return cmd_bench_tick_collision(actors_n, ticks)
-        }
-        if sub == "e2e-udp" {
-            let actors_n = if args.len() > 1u64 { parse_u64_or(args[1], 1000u64) } else { 1000u64 }
-            let clients_n = if args.len() > 2u64 { parse_u64_or(args[2], 3u64) } else { 3u64 }
-            let ticks = if args.len() > 3u64 { parse_u64_or(args[3], 60u64) } else { 60u64 }
-            return cmd_e2e_udp(actors_n, clients_n, ticks)
-        }
-        if sub == "e2e-survival" {
-            return cmd_e2e_survival(args)
-        }
-        if sub == "bench-island" {
-            return cmd_bench_island(args)
-        }
-        if sub == "e2e-cluster" {
-            return cmd_e2e_cluster(args)
-        }
-        if sub == "e2e-slice7" {
-            return cmd_e2e_slice7(args)
-        }
-        if sub == "e2e-slice8" {
-            return cmd_e2e_slice8(args)
-        }
-        if sub == "e2e-slice9" {
-            return cmd_e2e_slice9(args)
-        }
-        if sub == "e2e-slice10" {
-            return cmd_e2e_slice10(args)
-        }
-        if sub == "inspect-mods" {
-            return cmd_inspect_mods(args)
-        }
-        if sub == "drive-cluster" {
-            return cmd_drive_cluster(args)
-        }
-        if sub == "drive-cluster4" {
-            return cmd_drive_cluster4(args)
-        }
-        if sub == "drive-async-save" {
-            return cmd_drive_async_save(args)
-        }
-        if sub == "serve" {
-            return provide { std.Unsafe } { provide { OwnCode, blood_mod_host.Libraries, blood_mod_host.ModCalls } { cmd_serve(args) } }
-        }
-        if sub == "self-check" {
-            return cmd_self_check()
-        }
-        write_line("usage: blood-ark-server <inspect-save <file.ark> | bench-save [dinos] [trials] [--file F] | bench-tick [actors] [ticks] | e2e-udp [actors] [clients] [ticks] | serve [...] | self-check>")
-        2u8
+pub fn cli_main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random, std.tasks.Tasks, blood_ark_bpvm.BpAotBridge, SessionProcess, std.Unsafe, OwnCode, blood_mod_host.Libraries, blood_mod_host.ModCalls } {
+    let args = std.os.args()
+    if args.is_empty() {
+        return cmd_self_check()
     }
+    let sub = args[0]
+    if sub == "island-evening" { return island_evening() }
+    if sub == "inspect-save" && args.len() > 1u64 {
+        return cmd_inspect_save(args[1])
+    }
+    if sub == "inspect-profile" && args.len() > 1u64 {
+        return cmd_inspect_profile(args[1])
+    }
+    if sub == "inspect-tribe" && args.len() > 1u64 {
+        return cmd_inspect_tribe(args[1])
+    }
+    if sub == "inspect-umap" {
+        return cmd_inspect_umap(args)
+    }
+    if sub == "boot-map" {
+        return cmd_boot_map(args)
+    }
+    if sub == "list-maps" {
+        return cmd_list_maps(args)
+    }
+    if sub == "exec-bp" {
+        return cmd_exec_bp(args)
+    }
+    if sub == "verify-stock" {
+        return cmd_verify_stock()
+    }
+    if sub == "bench-save" {
+        return cmd_bench_save(args)
+    }
+    if sub == "bench-tick" {
+        let actors_n = if args.len() > 1u64 { parse_u64_or(args[1], 1000u64) } else { 1000u64 }
+        let ticks = if args.len() > 2u64 { parse_u64_or(args[2], 300u64) } else { 300u64 }
+        return cmd_bench_tick(actors_n, ticks)
+    }
+    if sub == "bench-physics" {
+        let boxes_n = if args.len() > 1u64 { parse_u64_or(args[1], 340u64) } else { 340u64 }
+        let sweeps = if args.len() > 2u64 { parse_u64_or(args[2], 50_000u64) } else { 50_000u64 }
+        return cmd_bench_physics(boxes_n, sweeps)
+    }
+    if sub == "bench-tick-collision" {
+        let actors_n = if args.len() > 1u64 { parse_u64_or(args[1], 1000u64) } else { 1000u64 }
+        let ticks = if args.len() > 2u64 { parse_u64_or(args[2], 120u64) } else { 120u64 }
+        return cmd_bench_tick_collision(actors_n, ticks)
+    }
+    if sub == "e2e-udp" {
+        let actors_n = if args.len() > 1u64 { parse_u64_or(args[1], 1000u64) } else { 1000u64 }
+        let clients_n = if args.len() > 2u64 { parse_u64_or(args[2], 3u64) } else { 3u64 }
+        let ticks = if args.len() > 3u64 { parse_u64_or(args[3], 60u64) } else { 60u64 }
+        return cmd_e2e_udp(actors_n, clients_n, ticks)
+    }
+    if sub == "e2e-survival" {
+        return cmd_e2e_survival(args)
+    }
+    if sub == "bench-island" {
+        return cmd_bench_island(args)
+    }
+    if sub == "e2e-cluster" {
+        return cmd_e2e_cluster(args)
+    }
+    if sub == "e2e-slice7" {
+        return cmd_e2e_slice7(args)
+    }
+    if sub == "e2e-slice8" {
+        return cmd_e2e_slice8(args)
+    }
+    if sub == "e2e-slice9" {
+        return cmd_e2e_slice9(args)
+    }
+    if sub == "e2e-slice10" {
+        return cmd_e2e_slice10(args)
+    }
+    if sub == "inspect-mods" {
+        return cmd_inspect_mods(args)
+    }
+    if sub == "drive-cluster" {
+        return cmd_drive_cluster(args)
+    }
+    if sub == "drive-cluster4" {
+        return cmd_drive_cluster4(args)
+    }
+    if sub == "drive-async-save" {
+        return cmd_drive_async_save(args)
+    }
+    if sub == "serve" {
+        return cmd_serve(args)
+    }
+    if sub == "self-check" {
+        return cmd_self_check()
+    }
+    write_line("usage: blood-ark-server <inspect-save <file.ark> | bench-save [dinos] [trials] [--file F] | bench-tick [actors] [ticks] | e2e-udp [actors] [clients] [ticks] | serve [...] | self-check>")
+    2u8
 }
