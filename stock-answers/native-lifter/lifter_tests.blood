@@ -57,3 +57,26 @@ test "layout_keys strips enum const __ptr64 and whitespace" {
     let res = std.text.from_utf8_slice(out.view_of()[0u64..w]) catch { _ => "" }
     assert(res == "ENetRole\nstructFoo*\nmy_const_enum")
 }
+
+test "used_leaf_ids keeps output and branch leaves, drops co-loaded unused bits" {
+    let arena = ExprArena.new()
+    let obj = arena.intern_sym("arg0")
+    let one = arena.leaf(32u32, obj, 1u32, false)
+    let two = arena.leaf(32u32, obj, 2u32, false)
+    let branch = arena.same(two, arena.const_u64(0u64, 32u32))
+    let lifted = LiftedFunction {
+        name: "probe"
+        start: 0u64
+        ret_rax: one
+        ret_xmm0: NODE_ZERO
+        writes: Map.new<MemKey, u32>()
+        calls: Vec.new<CallRecord>()
+        insns_executed: 0u64
+    }
+    let out_only = used_leaf_ids(arena, lifted.clone(), Vec.new<u32>())
+    assert(out_only.contains(1u32) && !out_only.contains(2u32))
+    let conds = Vec.new<u32>()
+    conds.push(branch)
+    let with_cond = used_leaf_ids(arena, lifted, conds)
+    assert(with_cond.contains(1u32) && with_cond.contains(2u32))
+}

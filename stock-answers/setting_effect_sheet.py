@@ -37,7 +37,9 @@ def prod_fields():
     """Return all `(method, field)` pairs already emitted in blood-ark-server/functions/setting_inputs.blood."""
     txt = (ROOT / "blood-ark-server/functions/setting_inputs.blood").read_text(encoding="utf-8", errors="replace")
     pairs = set()
-    for m in re.finditer(r'"([A-Za-z0-9_]+::[A-Za-z0-9_~]+)"\s*=>\s*\.Some\(\("[^"]+",\s*\d+u64,\s*\[([^\]]*)\]\)\)', txt):
+    # A virtual entry point also has receiver-specific arms named `Method@Native`.
+    # They are read with the base method's label, so keep their fields too.
+    for m in re.finditer(r'"([A-Za-z0-9_]+::[A-Za-z0-9_~]+)(?:@[^"]+)?"\s*=>\s*\.Some\(\("[^"]+",\s*\d+u64,\s*\[([^\]]*)\]\)\)', txt):
         method = m.group(1)
         for fm in re.finditer(r'\("([^"]+)",\s*"[^"]+"\)', m.group(2)):
             pairs.add((method, fm.group(1)))

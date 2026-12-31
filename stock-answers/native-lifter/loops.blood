@@ -307,6 +307,7 @@ fn run_loop_iteration(
                 let mb = std.bytes.of_str(mnem)
                 let cc = std.text.from_utf8_slice(mb.view_of()[1u64..mb.len()]) catch { _ => "" }
                 let raw_cond = s.condition(mut r.arena, cc)?
+                r.branch_conds.push(raw_cond)
                 let budget = 512i64
                 let cond = r.arena.given_facts(raw_cond, s.facts.clone(), 0u32, false, mut budget)
                 let taken = ins.op0.imm.to_u64()

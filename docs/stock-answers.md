@@ -360,7 +360,7 @@ The first command ranks candidates even when the full translator stops inside th
 
 The production generator uses the caller scan and translates every candidate before binding settings. A call on a different object cannot by itself supply an input on this receiver. The second command takes only the function names from that ranking. It asks the shared reader to translate each body and determines the inputs again from the resulting Blood.
 
-The first pass follows one path to an instruction. It can miss other paths, indirect reads, computed indices and reads through arguments. A load can also be discarded by later code. Use the second table for comparisons. Neither a candidate nor its absence proves anything about a setting.
+The first pass follows one path to an instruction. It can miss other paths, indirect reads, computed indices and reads through arguments. A load can also be discarded by later code. Use the second table for comparisons. Neither a candidate nor its absence proves anything about a setting. The translated reader reports only leaves whose value reaches a return, write, call argument or tested branch condition, including loop tests, so adjacent bitfields sharing a loaded byte are not counted unless their own bits are used.
 
 ### Comparing the readers on cooked classes
 

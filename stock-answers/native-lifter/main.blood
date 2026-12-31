@@ -1,5 +1,92 @@
 namespace native_lifter
 
+/// Leaf metadata created while decoding one instruction can cover every field sharing
+/// a loaded byte or word. Only leaves still reachable from a returned value, a write
+/// or a call are inputs the lifted function actually uses.
+fn queue_node(mut todo: Vec<u32>, seen: Set<u32>, limit: u64, child: u32) {
+    if child.to_u64() < limit && !seen.contains(child) { todo.push(child) }
+}
+
+fn used_leaf_ids(arena: ExprArena, lifted: LiftedFunction, conds: Vec<u32>) -> Set<u32> {
+    let seen = Set.new<u32>()
+    let leaves = Set.new<u32>()
+    let todo = Vec.new<u32>()
+    let limit = arena.nodes.len()
+    if lifted.ret_rax.to_u64() < limit { todo.push(lifted.ret_rax) }
+    if lifted.ret_xmm0.to_u64() < limit { todo.push(lifted.ret_xmm0) }
+    let qi = 0u64
+    while qi < conds.len() {
+        let qv = conds[qi]
+        if qv.to_u64() < limit && !seen.contains(qv) { todo.push(qv) }
+        qi += 1u64
+    }
+    let wks = lifted.writes.keys_view()
+    let wi = 0u64
+    while wi < wks.len() {
+        if lifted.writes.lookup(wks[wi]) is .Some(wv) {
+            if wv.to_u64() < limit && !seen.contains(wv) { todo.push(wv) }
+        }
+        wi += 1u64
+    }
+    let ci = 0u64
+    while ci < lifted.calls.len() {
+        let call = lifted.calls[ci].clone()
+        if call.cond.to_u64() < limit && !seen.contains(call.cond) { todo.push(call.cond) }
+        let ai = 0u64
+        while ai < call.args.len() {
+            let av = call.args[ai]
+            if av.to_u64() < limit && !seen.contains(av) { todo.push(av) }
+            ai += 1u64
+        }
+        ci += 1u64
+    }
+    while !todo.is_empty() {
+        let nid = todo.pop() catch { _ => break }
+        if seen.contains(nid) { continue }
+        let _ = seen.insert(nid)
+        if nid.to_u64() >= limit { continue }
+        let op = arena.nodes[nid.to_u64()].op.clone()
+        match op {
+            .Unary { a, .. } => queue_node(mut todo, seen, limit, a),
+            .Isa { obj, .. } => queue_node(mut todo, seen, limit, obj),
+            .Math { a, b, .. } => {
+                if b != 0u32 { queue_node(mut todo, seen, limit, b) }
+                queue_node(mut todo, seen, limit, a)
+            }
+            .Binary { a, b, .. } => {
+                queue_node(mut todo, seen, limit, b)
+                queue_node(mut todo, seen, limit, a)
+            }
+            .Ite { cond, t, f } => {
+                queue_node(mut todo, seen, limit, f)
+                queue_node(mut todo, seen, limit, t)
+                queue_node(mut todo, seen, limit, cond)
+            }
+            .Ext { src, .. } => queue_node(mut todo, seen, limit, src),
+            .Elem { arr, idx, leaf_id, .. } => {
+                queue_node(mut todo, seen, limit, arr)
+                queue_node(mut todo, seen, limit, idx)
+                if leaf_id < 0x80000000u32 && !leaves.contains(leaf_id) { let _ = leaves.insert(leaf_id) }
+            }
+            .Table { idx, .. } => queue_node(mut todo, seen, limit, idx),
+            .NameText { src } => queue_node(mut todo, seen, limit, src),
+            .NameLen { src } => queue_node(mut todo, seen, limit, src),
+            .Cat { parts } => {
+                let i = parts.len()
+                while i > 0u64 {
+                    i -= 1u64
+                    queue_node(mut todo, seen, limit, parts[i])
+                }
+            }
+            .Leaf { leaf_id, .. } => {
+                if leaf_id < 0x80000000u32 && !leaves.contains(leaf_id) { let _ = leaves.insert(leaf_id) }
+            }
+            _ => {}
+        }
+    }
+    leaves
+}
+
 fn parse_hex_or_dec(s: str) -> u64 {
     if s.starts_with("0x") || s.starts_with("0X") {
         let v = 0u64
@@ -399,11 +486,12 @@ pub fn main() -> u8 {
                     .Ok(lifted) => {
                         let reads = Vec.new<str>()
                         let rseen = Set.new<str>()
+                        let used = used_leaf_ids(r.arena, lifted.clone(), r.branch_conds.clone())
                         let li = 0u64
                         while li < r.leaf_meta.len() {
                             let lm = r.leaf_meta[li].clone()
                             li += 1u64
-                            if r.arena.sym_str(lm.obj_sym) == "arg0" && !lm.def.paths.is_empty() {
+                            if used.contains(li.to_u32() - 1u32) && r.arena.sym_str(lm.obj_sym) == "arg0" && !lm.def.paths.is_empty() {
                                 let p = "${lm.def.paths[0u64]}:${lm.def.kind}"
                                 if !rseen.contains(p.clone()) {
                                     let _ = rseen.insert(p.clone())

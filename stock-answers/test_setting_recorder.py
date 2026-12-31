@@ -1,0 +1,53 @@
+"""Recorder input-selection invariants without game files or a program image."""
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import patch
+
+import server_class_methods
+from lifter_cli import InspectRow
+from setting_effect_sheet import prod_fields
+
+
+class ProdFields(TestCase):
+    def test_receiver_specific_arms_keep_their_fields(self):
+        pairs = prod_fields()
+        self.assertIn(("APrimalCharacter::CanBeBaseForCharacter", "bUseBPCanBaseOnCharacter"), pairs)
+        self.assertIn(("APrimalCharacter::GetDefaultMovementSpeed", "FlyingRunSpeedModifier"), pairs)
+        self.assertIn(("AShooterWeapon::ShouldDealDamage", "bCanBeDamaged"), pairs)
+        self.assertIn(("USceneComponent::CalcNewComponentToWorld", "StaticMesh"), pairs)
+        self.assertFalse([method for method, _ in pairs if "@" in method])
+
+
+class StructInputs(TestCase):
+    class Layouts:
+        def known(self, kind):
+            return kind in ("ARow", "FStruct")
+
+        def of(self, kind):
+            if kind == "ARow":
+                return (None, {"Gadget": (0, 8, 0, 0, "FStruct Gadget")}, [])
+            return (None, {"Value": (0, 4, 0, 0, "float Value")}, [])
+
+        def field(self, kind, name):
+            return self.of(kind)[1][name]
+
+    def row(self, *reads):
+        return InspectRow("ARow::Read", True, "", "ARow", "", 0, 0, tuple(reads), ())
+
+    def bound(self, row, prop):
+        with patch.object(server_class_methods, "struct_properties", lambda: {"arow::gadget": prop}), \
+                patch.object(server_class_methods, "checked_field",
+                             lambda layouts, owner, prop: ("Gadget", (0, 8, 0, 0, "FStruct Gadget"))):
+            return list(server_class_methods.bound_inputs(row, {"ARow::Gadget"}, self.Layouts()))
+
+    def test_registered_struct_member_is_kept(self):
+        self.assertEqual(self.bound(self.row((".Gadget.Value", "f32")),
+                                    {"kind": "StructProperty", "ArrayDim": 1}), [("Gadget.Value", "f32")])
+
+    def test_class_pseudo_path_is_not_a_struct_member(self):
+        prop = {"kind": "ClassProperty", "ArrayDim": 1}
+        self.assertEqual(self.bound(self.row((".Gadget.Class", "obj")), prop), [])
+
+    def test_whole_struct_read_is_left_to_its_own_handling(self):
+        prop = {"kind": "StructProperty", "ArrayDim": 1}
+        self.assertEqual(self.bound(self.row((".Gadget.Value", "f32"), (".Gadget", "obj")), prop), [])

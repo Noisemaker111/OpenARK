@@ -39,6 +39,7 @@ pub struct SymReader {
     pub active_loops: Set<u64>
     pub ite_depth: u32
     pub temp_facts: Vec<u32>
+    pub branch_conds: Vec<u32>
     pub this_class: str
     pub forced_call_name: str
     pub dynamic_level: u32
@@ -68,6 +69,7 @@ pub fn SymReader.new() -> SymReader {
         active_loops: Set.new<u64>()
         ite_depth: 0u32
         temp_facts: Vec.new<u32>()
+        branch_conds: Vec.new<u32>()
         this_class: ""
         forced_call_name: ""
         dynamic_level: 0u32
@@ -4463,6 +4465,7 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                             if r.arena.nodes[t_inner.to_u64()].op.clone() is .Table { off: tb_va, stride: 4u32, idx: tidx, .. } {
                                 sw_tbl = tb_va
                                 sw_idx = tidx
+                                r.branch_conds.push(sw_idx)
                                 sw_ok = true
                             }
                         }
@@ -4535,6 +4538,7 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                 let mb = std.bytes.of_str(mnem)
                 let cc = std.text.from_utf8_slice(mb.view_of()[1u64..mb.len()]) catch { _ => "" }
                 let raw_cond = s.condition(mut r.arena, cc)?
+                r.branch_conds.push(raw_cond)
                 let budget = 512i64
                 let cond = r.arena.given_facts(raw_cond, s.facts.clone(), 0u32, false, mut budget)
                 let taken_addr = ins.op0.imm.to_u64()
