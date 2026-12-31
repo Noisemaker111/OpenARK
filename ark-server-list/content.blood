@@ -1034,205 +1034,7 @@ pub fn all_calls(classes: Vec<ClassFacts>) -> Map<str, Set<str>> {
     out
 }
 
-/// What every cooked script calls, resolved by its receiver's class and interfaces. A package that cannot be read
-/// stops the walk rather than leaving a hole in it.
-pub fn script_call_graph(root: str, packages: Set<str>) -> Map<str, Vec<str>> needs { std.sys.Fs, std.tasks.Tasks } fails { ReadFault } {
-    let files = Vec.new<ContentFile>()
-    let all = content_files(root)
-    for i in 0..all.len() {
-        if all[i].package.starts_with("/Game/") && packages.contains(all[i].package) { files.push(all[i].clone()) }
-    }
-    let cooked = std.tasks.par_map_dynamic(files, 64u64, { f => target_file(f) })
-    for f in cooked { if !f.error.is_empty() { fail ReadFault { what: "cannot read the scripts of ${f.package}: ${f.error}" } } }
-    let index = ScriptIndex { parent: Map.new(), faces: Map.new(), defined: Map.new(), below: Map.new() }
-    for f in cooked {
-        for c in f.classes {
-            index.parent.insert(c.0.clone(), c.1.clone())
-            index.faces.insert(c.0.clone(), c.2.clone())
-        }
-    }
-    for f in cooked { for s in f.scripts { index.add(s.0, s.1, "${f.package}::${s.1}") } }
-    let by_caller: Map<str, Set<str>> = Map.new()
-    for f in cooked {
-        for s in f.scripts {
-            let key = "${f.package}::${s.1}"
-            let seen: Set<str> = by_caller.remove(key.clone()) ?? Set.new<str>()
-            for call in s.2 {
-                if call.owner.is_empty() { continue }
-                let to = index.resolve(call)
-                for j in 0..to.len() {
-                    if to[j] != key { let _ = seen.insert(to[j].clone()) }
-                }
-            }
-            if !seen.is_empty() { by_caller.insert(key, move seen) }
-        }
-    }
-    let out: Map<str, Vec<str>> = Map.new()
-    let callers = by_caller.keys_view()
-    for i in 0..callers.len() {
-        let key = callers[i].clone()
-        if by_caller.get_view(key.clone()) is .Some(set) {
-            let list = Vec.new<str>()
-            let items = set.items_view()
-            for j in 0..items.len() { list.push(items[j].clone()) }
-            out.insert(key, move list)
-        }
-    }
-    out
-}
-
-const CLIENT_REACHED_WHY: str = "only scripts that run in the player's own game reach it"
-
-fn net_root(flags: u32) -> bool { (flags & FUNC_NET) != 0u32 && (flags & FUNC_NET_CLIENT) == 0u32 }
-
-fn class_only_client(bases: Map<str, str>, deciders: Vec<str>, native: str) -> bool {
-    !screen_reason(bases, native.clone()).is_empty() || !unmade_reason(bases, deciders, native).is_empty()
-}
-
-/// Whether a package, or one it derives from, is already named as a caller of an event.
-fn package_has_caller(pkg: str, callers: Set<str>, parents: Map<str, str>) -> bool {
-    let at = pkg.clone()
-    for _ in 0..64u64 {
-        if callers.contains(at) { return true }
-        at = parents.lookup(at) ?? return true
-        if at.is_empty() { return false }
-    }
-    true
-}
-
-/// The event scripts that the players-own-game rules leave out, by `package::script`.
-fn player_event_scripts(classes: Vec<ClassFacts>, natives: Map<str, str>, bases: Map<str, str>, parents: Map<str, str>) -> Map<str, str> {
-    let out: Map<str, str> = Map.new()
-    let events = players_events()
-    for v in 0..events.len() {
-        let ev = events[v]
-        let callers: Set<str> = Set.new()
-        for i in 0..ev.asked.len() { let _ = callers.insert(ev.asked[i].clone()) }
-        let unknown = false
-        if !ev.by.is_empty() {
-            for i in 0..classes.len() {
-                if unknown { break }
-                let cl = classes[i]
-                for k in 0..cl.scripts.len() {
-                    if cl.scripts[k].name == ev.by { continue }
-                    if cl.scripts[k].calls.contains(ev.by) && !ev.askers.contains(cl.package) { unknown = true; break }
-                }
-            }
-        }
-        if unknown { continue }
-        for i in 0..classes.len() {
-            let cl = classes[i]
-            for k in 0..cl.scripts.len() {
-                if cl.scripts[k].name != ev.name && cl.scripts[k].calls.contains(ev.name) { let _ = callers.insert(cl.package.clone()) }
-            }
-        }
-        for i in 0..classes.len() {
-            let cl = classes[i]
-            let native = natives.lookup(class_key(cl)) ?? ""
-            if !descends(bases, native, ev.owner) { continue }
-            for k in 0..cl.scripts.len() {
-                if cl.scripts[k].name != ev.name { continue }
-                if !package_has_caller(cl.package, callers, parents) {
-                    let key = "${cl.package}::${cl.scripts[k].name}"
-                    if !out.contains(key) { out.insert(key, ev.why.clone()) }
-                }
-            }
-        }
-    }
-    out
-}
-
-fn reach_from(edges: Map<str, Vec<str>>, seeds: Set<str>) -> Set<str> {
-    let seen: Set<str> = Set.new()
-    let todo = Vec.new<str>()
-    let list = seeds.items_view()
-    for i in 0..list.len() { if seen.insert(list[i].clone()) { todo.push(list[i].clone()) } }
-    while !todo.is_empty() {
-        let at = todo.pop() catch { NotFound => break }
-        if edges.get_view(at) is .Some(nexts) {
-            for i in 0..nexts.len() {
-                if seen.insert(nexts[i].clone()) { todo.push(nexts[i].clone()) }
-            }
-        }
-    }
-    seen
-}
-
-/// The scripts reachable only from scripts that run in the player's own game: their event flags, screen-only classes and
-/// the events ARK raises only for a player. A server or network event, a bound event, a native event or anything a kept
-/// script can still reach is kept, and every missing link stays open.
-pub fn client_only_scripts(classes: Vec<ClassFacts>, natives: Map<str, str>, bases: Map<str, str>, deciders: Vec<str>, native_names: Set<str>, parents: Map<str, str>, edges: Map<str, Vec<str>>) -> Set<str> {
-    let excluded_events = player_event_scripts(classes, natives, bases, parents)
-    let client_roots: Set<str> = Set.new()
-    let retained_extra: Set<str> = Set.new()
-    let all_keys: Set<str> = Set.new()
-    for i in 0..classes.len() {
-        let cl = classes[i]
-        let native = natives.lookup(class_key(cl)) ?? ""
-        let class_client = class_only_client(bases, deciders, native)
-        for k in 0..cl.scripts.len() {
-            let s = cl.scripts[k]
-            if s.name.starts_with("ExecuteUbergraph_") { continue }
-            let key = "${cl.package}::${s.name}"
-            let _ = all_keys.insert(key.clone())
-            if net_root(s.flags) {
-                let _ = retained_extra.insert(key)
-            } else if class_client || (s.flags & FUNC_NET_CLIENT) != 0u32 || (s.flags & FUNC_COSMETIC) != 0u32
-                || !drawn_reason(s.name).is_empty()
-                || s.name.starts_with("InpActEvt_") || s.name.starts_with("InpAxisEvt_")
-                || excluded_events.contains(key) {
-                let _ = client_roots.insert(key)
-            } else if native_names.contains(s.name) || s.name.starts_with("BndEvt__")
-                || s.name.starts_with("OnRep_") || s.name.starts_with("AnimNotify_")
-                || s.name.ends_with("__UpdateFunc") || s.name.ends_with("__FinishedFunc") || s.name.ends_with("__EventFunc")
-                || s.name.starts_with("K2Node_MatineeController_") {
-                let _ = retained_extra.insert(key)
-            }
-        }
-    }
-    let client_reach = reach_from(edges, client_roots)
-    let retained_seeds: Set<str> = Set.new()
-    let keys = all_keys.items_view()
-    for i in 0..keys.len() { if !client_reach.contains(keys[i]) { let _ = retained_seeds.insert(keys[i].clone()) } }
-    let extra = retained_extra.items_view()
-    for i in 0..extra.len() { let _ = retained_seeds.insert(extra[i].clone()) }
-    let retained_reach = reach_from(edges, retained_seeds)
-    let out: Set<str> = Set.new()
-    let reached = client_reach.items_view()
-    for i in 0..reached.len() { if !retained_reach.contains(reached[i]) { let _ = out.insert(reached[i].clone()) } }
-    out
-}
-
-fn script_name_of(key: str) -> str {
-    let at = key.find("::") catch { NotFound => return key.clone() }
-    key[at + 2u64..key.len()].clone()
-}
-
-fn leave_out_client_only(mut entries: Vec<ContentEntry>, excluded: Set<str>, native_names: Set<str>) {
-    for i in 0..entries.len() {
-        if entries[i].kind == "script" && entries[i].left_out.is_empty() && excluded.contains(entries[i].key) {
-            entries[i].left_out = CLIENT_REACHED_WHY.clone()
-        }
-    }
-    // A script that is left out no longer answers a call of one that stays.
-    let own: Set<str> = Set.new()
-    for i in 0..entries.len() {
-        if entries[i].kind == "script" && entries[i].left_out.is_empty() && drawn_reason(script_name_of(entries[i].key)).is_empty() {
-            let _ = own.insert(script_name_of(entries[i].key))
-        }
-    }
-    for i in 0..entries.len() {
-        if entries[i].kind != "script" || !entries[i].left_out.is_empty() { continue }
-        let rest = Vec.new<str>()
-        for n in 0..entries[i].names.len() {
-            let name = entries[i].names[n].clone()
-            if native_names.contains(name.clone()) || own.contains(name) { rest.push(name) }
-        }
-        entries[i].names = move rest
-    }
-}
-
-pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fields: Map<str, str>, native_names: Set<str>, silent: Set<str>, idle: Set<str>, mut unrun: Set<str>, edges: Map<str, Vec<str>>) -> Vec<ContentEntry> {
+pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fields: Map<str, str>, native_names: Set<str>, silent: Set<str>, idle: Set<str>, mut unrun: Set<str>) -> Vec<ContentEntry> {
     let kinds = content_kinds()
     let called = named_by_scripts(c)
     let kept_names: Set<str> = Set.new()
@@ -1281,21 +1083,16 @@ pub fn list_content(c: Content, deciders: Vec<str>, code: Map<str, Vec<str>>, fi
             out.push(ContentEntry { kind: "script", key: "${cl.package}::${s.name}", native: native.clone(), from: c.mods[i].clone(), left_out: move reason, names: move list, is_event: native_names.contains(s.name) || s.name.starts_with("BndEvt__") })
         }
     }
-    let parents = parent_packages(c.classes, c.bases)
-    let natives: Map<str, str> = Map.new()
-    for i in 0..c.classes.len() { natives.insert(class_key(c.classes[i]), c.native[i].clone()) }
-    leave_out_unraised(mut out, c.bases, parents.clone())
+    leave_out_unraised(mut out, c.bases, parent_packages(c.classes, c.bases))
     leave_out_idle(mut out)
     leave_out_pieces(mut out, c.bases, hanging_unseen(c.classes))
     leave_out_passed(mut out)
-    let excluded = client_only_scripts(c.classes, natives, c.bases, deciders, native_names, parents, edges)
-    leave_out_client_only(mut out, excluded, native_names)
     out
 }
 
 /// The kept list under the rules as they are now, for a machine without ARK's 17 GB of content. A rule can only take
 /// away here: what an older rule left out comes back when the list is made anew.
-pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, deciders: Vec<str>, parents: Map<str, str>, native_names: Set<str>, calls: Map<str, Set<str>>, unseen: Set<str>, classes: Vec<ClassFacts>, natives: Map<str, str>, edges: Map<str, Vec<str>>) -> Vec<ContentEntry> {
+pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, deciders: Vec<str>, parents: Map<str, str>, native_names: Set<str>, calls: Map<str, Set<str>>, unseen: Set<str>) -> Vec<ContentEntry> {
     let out = Vec.with_capacity<ContentEntry>(k.entries.len())
     let own: Set<str> = Set.new()
     for i in 0..k.entries.len() { if k.entries[i].kind == "script" && k.entries[i].left_out.is_empty() && drawn_reason(k.entries[i].name()).is_empty() { let _ = own.insert(k.entries[i].name()) } }
@@ -1318,11 +1115,9 @@ pub fn Kept.under_rules(k: Kept, bases: Map<str, str>, fields: Map<str, str>, de
         if why.is_empty() && e.kind != "script" && e.kind != "tree node" && names.is_empty() { why = NOTHING_SET.clone() }
         out.push(ContentEntry { kind: e.kind.clone(), key: e.key.clone(), native: e.native.clone(), from: e.from.clone(), left_out: move why, names: move names, is_event: e.is_event })
     }
-    leave_out_unraised(mut out, bases, parents.clone())
+    leave_out_unraised(mut out, bases, parents)
     leave_out_idle(mut out)
     leave_out_pieces(mut out, bases, unseen)
     leave_out_passed(mut out)
-    let excluded = client_only_scripts(classes, natives, bases, deciders, native_names, parents, edges)
-    leave_out_client_only(mut out, excluded, native_names)
     out
 }

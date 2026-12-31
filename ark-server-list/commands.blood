@@ -61,9 +61,6 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let program = read_program(from.exe, functions, gaps, tables, types.bases)?
     let packages = read_content("${from.game}/Content")
     if packages.is_empty() { fail ReadFault { what: "no cooked content in ${from.game}/Content" } }
-    let graph_packages: Set<str> = Set.new()
-    for p in packages { if !p.classes.is_empty() { let _ = graph_packages.insert(p.package.clone()) } }
-    let edges = script_call_graph("${from.game}/Content", graph_packages)?
     let settings = "${text_or_empty("${from.game}/Config/DefaultGame.ini")}${text_or_empty("${from.game}/Config/DefaultEngine.ini")}"
     let trees = trees_of(packages)
     let content = gather(move packages, types.bases.clone(), settings)
@@ -84,7 +81,7 @@ fn build(from: Sources) needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fai
     let idle = drop_unrun(mut by_server, runs)
     let unrun: Set<str> = Set.new()
     let senders = Senders { console: move console, server: move by_server, client: move by_client, scripts: named_by_scripts(content) }
-    let cooked = list_content(content, own_spawn_rules(functions), senders.server, types.fields, native_names, silent_events(functions, facts, program, senders.server), idle, mut unrun, edges)
+    let cooked = list_content(content, own_spawn_rules(functions), senders.server, types.fields, native_names, silent_events(functions, facts, program, senders.server), idle, mut unrun)
     let creatures = Vec.new<str>()
     for i in 0..cooked.len() { if cooked[i].kind == "creature" && cooked[i].left_out.is_empty() { creatures.push(cooked[i].key.clone()) } }
     let (nodes, with_tree) = node_classes(content.classes, trees, creatures)
@@ -122,23 +119,11 @@ fn relist(server_code: str, types_file: str, content: str) needs { std.sys.Fs, s
     check_switches(server_code, functions, switched_off(text_or_empty(SWITCHES))?)?
     let kept = read_content_list(FOLDER)?
     let classes = Vec.new<ClassFacts>()
-    let natives: Map<str, str> = Map.new()
-    let edges: Map<str, Vec<str>> = Map.new()
-    if !content.is_empty() {
-        let read = read_content(content)
-        let graph_packages: Set<str> = Set.new()
-        for i in 0..read.len() {
-            if !read[i].classes.is_empty() { let _ = graph_packages.insert(read[i].package.clone()) }
-            for k in 0..read[i].classes.len() { classes.push(read[i].classes[k].clone()) }
-        }
-        natives = native_ancestors(read, types.bases.clone())
-        edges = script_call_graph(content, graph_packages)?
-    }
+    if !content.is_empty() { let read = read_content(content); for i in 0..read.len() { for k in 0..read[i].classes.len() { classes.push(read[i].classes[k].clone()) } } }
     let native_names: Set<str> = Set.new()
     let registered = read_registrations(server_code, functions)
     for i in 0..registered.calls.len() { let _ = native_names.insert(registered.calls[i].name.clone()) }
-    let parents = parent_packages(classes, types.bases)
-    let cooked = kept.under_rules(types.bases, types.fields, own_spawn_rules(functions), parents, native_names, all_calls(classes), hanging_unseen(classes), classes, natives, edges)
+    let cooked = kept.under_rules(types.bases, types.fields, own_spawn_rules(functions), parent_packages(classes, types.bases), native_names, all_calls(classes), hanging_unseen(classes))
     let set: Set<str> = Set.new()
     for i in 0..cooked.len() { if cooked[i].kind != "script" && cooked[i].left_out.is_empty() { for n in 0..cooked[i].names.len() { let _ = set.insert(cooked[i].names[n].clone()) } } }
     let entries = read_list(LIST)?
@@ -264,3 +249,4 @@ fn write_json(path: str, parts: Vec<Tally>, all: Tally) needs { std.sys.Fs } fai
     let text = "{\"product\": \"ARK server, whole list\", \"matched\": ${all.exact}, \"present\": ${all.present}, \"total\": ${all.total}, \"parts\": [${std.text.join(rows, ", ")}]}\n"
     std.sys.Fs.write(path, std.bytes.of_str(text)) catch { std.sys.IoError { .. } => fail ReadFault { what: "cannot write $path" } }
 }
+

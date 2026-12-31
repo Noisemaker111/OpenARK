@@ -189,7 +189,7 @@ fn inactive_in_cached(repo: str, shipped: Vec<ShippedFile>) -> Inactive needs { 
 fn inactive_in(repo: str) -> Inactive needs { std.sys.Process } fails { ReadFault } {
     let cmd = std.sys.Command {
         program: "blood",
-        args: ["lint", "--dead", "--entry", "blood_ark_server.cli_main", "--json", "blood-ark-server", "blood-ark-bpvm", "blood-ark-core"],
+        args: ["lint", "--dead", "--entry", "blood_ark_server.main", "--json", "blood-ark-server", "blood-ark-bpvm", "blood-ark-core"],
         cwd: repo.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: 240_000_000_000u64,
     }
     let out = std.sys.Process.run_status(cmd) catch {
