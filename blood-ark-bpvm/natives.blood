@@ -634,7 +634,7 @@ pub fn MemoryHost.resolve_choice(host: MemoryHost, move value: Value) -> Value {
         .Array(items) => {
             let needs_resolve = for i in 0..items.len() {
                 if items[i] is .Name(s) && s.contains("::") { break true }
-                if items[i] is .Struct { .. } { break true }
+                if items[i] is .Struct { .. } || items[i] is .Array(_) || items[i] is .Map(_) || items[i] is .Set(_) { break true }
             } else { false }
             if !needs_resolve { return .Array(items.clone()) }
             let out: Vec<Value> = []
@@ -646,7 +646,7 @@ pub fn MemoryHost.resolve_choice(host: MemoryHost, move value: Value) -> Value {
         .Struct { type_name, fields } => {
             let needs_resolve = for i in 0..fields.len() {
                 if fields[i].val is .Name(s) && s.contains("::") { break true }
-                if fields[i].val is .Array(_) || fields[i].val is .Struct { .. } { break true }
+                if fields[i].val is .Array(_) || fields[i].val is .Struct { .. } || fields[i].val is .Map(_) || fields[i].val is .Set(_) { break true }
             } else { false }
             if !needs_resolve { return .Struct { type_name, fields } }
             let out: Vec<StructFieldEntry> = []
@@ -654,6 +654,32 @@ pub fn MemoryHost.resolve_choice(host: MemoryHost, move value: Value) -> Value {
                 out.push(StructFieldEntry { name: fields[i].name.clone(), val: host.resolve_choice(fields[i].val.clone()) })
             }
             .Struct { type_name, fields: move out }
+        }
+        .Map(entries) => {
+            let needs_resolve = for i in 0..entries.len() {
+                if entries[i].key is .Name(s) && s.contains("::") { break true }
+                if entries[i].val is .Name(s) && s.contains("::") { break true }
+                if entries[i].key is .Struct { .. } || entries[i].key is .Array(_) || entries[i].key is .Map(_) || entries[i].key is .Set(_) { break true }
+                if entries[i].val is .Struct { .. } || entries[i].val is .Array(_) || entries[i].val is .Map(_) || entries[i].val is .Set(_) { break true }
+            } else { false }
+            if !needs_resolve { return .Map(entries.clone()) }
+            let out: Vec<MapEntry> = []
+            for i in 0..entries.len() {
+                out.push(MapEntry { key: host.resolve_choice(entries[i].key.clone()), val: host.resolve_choice(entries[i].val.clone()) })
+            }
+            .Map(move out)
+        }
+        .Set(items) => {
+            let needs_resolve = for i in 0..items.len() {
+                if items[i] is .Name(s) && s.contains("::") { break true }
+                if items[i] is .Struct { .. } || items[i] is .Array(_) || items[i] is .Map(_) || items[i] is .Set(_) { break true }
+            } else { false }
+            if !needs_resolve { return .Set(items.clone()) }
+            let out: Vec<Value> = []
+            for i in 0..items.len() {
+                out.push(host.resolve_choice(items[i].clone()))
+            }
+            .Set(move out)
         }
         other => other
     }

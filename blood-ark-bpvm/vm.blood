@@ -226,6 +226,23 @@ priv fn intern_slot(mut slot_names: Vec<str>, mut slot_defaults: Vec<Value>, loc
     idx
 }
 
+priv fn intern_param_slot(
+    mut slot_names: Vec<str>,
+    mut slot_defaults: Vec<Value>,
+    name: str,
+    prop_class: str,
+) -> i32 {
+    for i in 0..slot_names.len() {
+        if eq_ignore_ascii_case(slot_names[i], name) {
+            return i.to_i32()
+        }
+    }
+    let idx = slot_names.len().to_i32()
+    slot_names.push(name.clone())
+    slot_defaults.push(default_value_for_prop_class(prop_class))
+    idx
+}
+
 priv fn find_slot(slot_names: Vec<str>, name: str) -> i32 {
     for i in 0..slot_names.len() {
         if eq_ignore_ascii_case(slot_names[i], name) {
@@ -237,7 +254,7 @@ priv fn find_slot(slot_names: Vec<str>, name: str) -> i32 {
 
 /// Adds a parameter to an already-compiled function (ensuring its dense slot exists).
 pub fn CompiledFunction.add_param(mut f: CompiledFunction, move p: ParamDesc) {
-    let _ = intern_slot(mut f.slot_names, mut f.slot_defaults, f.locals, p.name)
+    let _ = intern_param_slot(mut f.slot_names, mut f.slot_defaults, p.name, p.prop_class)
     f.params.push(move p)
 }
 
@@ -503,7 +520,7 @@ pub fn compile_raw_script(
     let slot_defaults: Vec<Value> = []
     // Pre-intern all declared params and locals so their dense slots exist in deterministic order.
     for i in 0..params.len() {
-        let _ = intern_slot(mut slot_names, mut slot_defaults, locals, params[i].name)
+        let _ = intern_param_slot(mut slot_names, mut slot_defaults, params[i].name, params[i].prop_class)
     }
     for i in 0..locals.len() {
         let _ = intern_slot(mut slot_names, mut slot_defaults, locals, locals[i].name)
@@ -660,7 +677,11 @@ fn write_lvalue(mut frames: Vec<Frame>, mut host: ArkNativeHost, lval: LValue, m
             }
         }
         .Instance { object, prop } => {
-            host.memory.set_property(object, prop, move val)?
+            if host.thunks_enabled {
+                host.set_property(object, prop, move val)?
+            } else {
+                host.memory.set_property(object, prop, move val)?
+            }
         }
         .StructField { base, field, of } => {
             let parent = read_lvalue(frames, host, base.view())?
@@ -1364,7 +1385,7 @@ priv fn run_frame(
             let slot_i = find_slot(func.slot_names, p.name)
             if slot_i >= 0i32 {
                 let su = slot_i.to_u64()
-                let val: Value = if arg_idx < args.len() { args[arg_idx].clone() } else { .None }
+                let val: Value = if arg_idx < args.len() { args[arg_idx].clone() } else { func.slot_defaults[su].clone() }
                 slots[su] = move val
                 if p.is_out() && arg_idx < arg_lvals.len() {
                     if arg_lvals[arg_idx] is .Some(lv) {
@@ -1409,6 +1430,7 @@ priv fn run_frame(
         }
         let stmt = func.nodes[stmt_id.to_u64()]
         let stok = stmt.token
+        frames[depth].most_recent_lvalue = .None
 
         // Fast inline dispatch for hot loop statements (`Jump`, `JumpIfNot`, `Let` to local, `Return`).
         if stok == OP_JUMP && stmt.fast_i32 >= 0i32 {
@@ -1464,6 +1486,7 @@ priv fn run_frame(
                 }
                 match rhs_res {
                     .Ok(v) => {
+                        frames[depth].most_recent_lvalue = .None
                         if frames[depth].leaves_it(func, stmt.child1, v) { continue }
                         frames[depth].slots[lhs_node.fast_i32.to_u64()] = move v
                     }
@@ -1475,8 +1498,6 @@ priv fn run_frame(
                 continue
             }
         }
-
-        frames[depth].most_recent_lvalue = .None
 
         if stok == OP_RETURN {
             steps += 1
@@ -1518,10 +1539,10 @@ priv fn run_frame(
     }
 
     let finished = frames.pop() catch { std.NotFound { .. } => fail .EmptyFlowStack { func: func.name.clone() } }
+    if !func.stmts.is_empty() { host.watch_leave() }
     if err_opt is .Some(e) {
         fail e
     }
-    if !func.stmts.is_empty() { host.watch_leave() }
 
     // Collect out parameters & write back into `args` for top-level callers.
     let out_params: Map<str, Value> = Map.new()
@@ -1559,6 +1580,68 @@ priv fn run_frame(
     }
 
     (move return_value, move out_params)
+}
+
+priv fn eval_switch_value(
+    vm: Vm,
+    mut host: ArkNativeHost,
+    mut frames: Vec<Frame>,
+    mut steps: u64,
+    depth: u64,
+    ctx_obj: ObjectId,
+    func: CompiledFunction,
+    node: ExprNode,
+) -> Value fails { VmError } {
+    // SwitchValue: supports both synthetic `[child0=index, list=[k0, v0, ..., default]]`
+    // and cooked `[U16(num_cases), U32(end_offset), NodeRef(index), (NodeRef(key), U32(next), NodeRef(val))*, NodeRef(default)]`.
+    if node.list_len > 0u32 && node.child0 >= 0i32 {
+        let key = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+        let i: u64 = 0
+        let n = node.list_len.to_u64()
+        let ls = node.list_start.to_u64()
+        while i < n {
+            if i + 1 < n {
+                let case_key = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, func.child_ids[ls + i])?
+                if key.ue_eq(case_key) {
+                    return eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, func.child_ids[ls + i + 1])?
+                }
+                i += 2
+            } else {
+                return eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, func.child_ids[ls + i])?
+            }
+        }
+        return .None
+    }
+    if node.args_len >= 3u32 {
+        let as0 = node.args_start.to_u64()
+        let alen = node.args_len.to_u64()
+        if func.extra_args[as0] is .U16(num_cases) && func.extra_args[as0 + 2] is .NodeRef(idx_node) {
+            let key = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, idx_node)?
+            let pos: u64 = 3
+            for _ in 0..num_cases.to_u64() {
+                if pos >= alen { break }
+                let .NodeRef(ck_node) = func.extra_args[as0 + pos] else { break }
+                let val_pos = if pos + 1 < alen && (func.extra_args[as0 + pos + 1] is .U32(_)) {
+                    pos + 2
+                } else {
+                    pos + 1
+                }
+                if val_pos >= alen { break }
+                let .NodeRef(cv_node) = func.extra_args[as0 + val_pos] else { break }
+                let case_key = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, ck_node)?
+                if key.ue_eq(case_key) {
+                    return eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, cv_node)?
+                }
+                pos = val_pos + 1
+            }
+            if pos < alen {
+                if func.extra_args[as0 + pos] is .NodeRef(def_node) {
+                    return eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, def_node)?
+                }
+            }
+        }
+    }
+    .None
 }
 
 fn extra_sym(func: CompiledFunction, node: ExprNode, i: u64, op_name: str) -> SymbolRef fails { VmError } {
@@ -1708,30 +1791,36 @@ priv fn eval_fast_rval(
         if steps > vm.step_limit {
             fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() }
         }
-        return frames[depth].slots[node.fast_i32.to_u64()].clone()
+        return host.memory.resolve_choice(frames[depth].slots[node.fast_i32.to_u64()].clone())
     }
     if tok == OP_INT_ZERO {
         steps += 1
+        if steps > vm.step_limit { fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() } }
         return .Int(0i32)
     }
     if tok == OP_INT_ONE {
         steps += 1
+        if steps > vm.step_limit { fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() } }
         return .Int(1i32)
     }
     if tok == OP_INT_CONST {
         steps += 1
+        if steps > vm.step_limit { fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() } }
         return .Int(node.fast_u32.to_i32())
     }
     if tok == OP_FLOAT_CONST {
         steps += 1
+        if steps > vm.step_limit { fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() } }
         return .Float(std.f32.from_bits(node.fast_u32))
     }
     if tok == OP_TRUE {
         steps += 1
+        if steps > vm.step_limit { fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() } }
         return .Bool(true)
     }
     if tok == OP_FALSE {
         steps += 1
+        if steps > vm.step_limit { fail .StepLimitExceeded { limit: vm.step_limit, func: func.name.clone() } }
         return .Bool(false)
     }
     if tok == OP_FINAL_FUNCTION && node.fast_u16 != NAT_NONE {
@@ -1751,7 +1840,9 @@ priv fn eval_fast_rval(
         let a2: Value = if argc >= 3u8 {
             eval_fast_rval(vm, mut host, mut frames, mut steps, depth, caller_obj, func, func.child_ids[ls + 2])?
         } else { .None }
-        return call_fast_native(node.fast_u16, a0, a1, a2)
+        let out = call_fast_native(node.fast_u16, a0, a1, a2)
+        frames[depth].most_recent_lvalue = .None
+        return out
     }
     eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node_id)?
 }
@@ -1779,7 +1870,7 @@ fn eval_node(
         if node.fast_i32 >= 0i32 {
             let su = node.fast_i32.to_u64()
             frames[depth].most_recent_lvalue = .Some(.Local { frame_depth: depth, slot: su })
-            return frames[depth].slots[su].clone()
+            return host.memory.resolve_choice(frames[depth].slots[su].clone())
         }
         return .None
     }
@@ -1794,6 +1885,7 @@ fn eval_node(
             }
             frames[depth].nobody = false
             let rhs_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?
+            frames[depth].most_recent_lvalue = .None
             if frames[depth].leaves_it(func, node.child1, rhs_val) { return rhs_val }
             let su = lhs_node.fast_i32.to_u64()
             frames[depth].slots[su] = rhs_val.clone()
@@ -1815,7 +1907,9 @@ fn eval_node(
         let a2: Value = if argc >= 3u8 {
             eval_node(vm, mut host, mut frames, mut steps, depth, caller_obj, func, func.child_ids[ls + 2])?
         } else { .None }
-        return call_fast_native(node.fast_u16, a0, a1, a2)
+        let out = call_fast_native(node.fast_u16, a0, a1, a2)
+        frames[depth].most_recent_lvalue = .None
+        return out
     }
 
     // --- HOT PATH 4: Jump & JumpIfNot using pre-resolved statement indices ---
@@ -1948,6 +2042,7 @@ fn eval_node(
             let s0 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?.as_str_value()
             let s1 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?.as_str_value()
             let s2 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child2.to_u32())?.as_str_value()
+            frames[depth].most_recent_lvalue = .None
             let ns = if s2.is_empty() { "GraphLiteral" } else { s2 }
             let resolved = host.memory.lookup_localized_string(ns, s1, s0)
             .Text(FText { source: move resolved, key: move s1, namespace_name: move s2 })
@@ -1956,6 +2051,7 @@ fn eval_node(
         0x65u8 => {
             let s0 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?.as_str_value()
             let s1 = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?.as_str_value()
+            frames[depth].most_recent_lvalue = .None
             .Str(host.memory.lookup_localized_string("GraphLiteral", s1, s0))
         }
 
@@ -1969,6 +2065,7 @@ fn eval_node(
                 }
                 vals.push(eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, cid)?)
             }
+            frames[depth].most_recent_lvalue = .None
             build_struct_value(host, sym.name, vals)
         }
 
@@ -1981,6 +2078,7 @@ fn eval_node(
                 }
                 items.push(eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, cid)?)
             }
+            frames[depth].most_recent_lvalue = .None
             .Array(move items)
         }
 
@@ -2049,7 +2147,9 @@ fn eval_node(
                 .Array(items) => {
                     if idx < 0i32 || idx.to_u64() >= items.len() {
                         frames[depth].most_recent_lvalue = .None
-                        if !items.is_empty() { items[0].zero_default() } else { .None }
+                        if !items.is_empty() {
+                            host.memory.resolve_choice(items[0].clone()).zero_default()
+                        } else { .None }
                     } else {
                         let iu = idx.to_u64()
                         match base_opt {
@@ -2058,7 +2158,10 @@ fn eval_node(
                                 frames[depth].most_recent_lvalue = .Some(elem_lv.clone())
                                 read_lvalue(frames, host, elem_lv)?
                             }
-                            .None => host.memory.resolve_choice(items[iu].clone())
+                            .None => {
+                                frames[depth].most_recent_lvalue = .None
+                                host.memory.resolve_choice(items[iu].clone())
+                            }
                         }
                     }
                 }
@@ -2076,6 +2179,7 @@ fn eval_node(
             let target_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
             frames[depth].nobody = false
             let rhs_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?
+            frames[depth].most_recent_lvalue = .None
             if tok == OP_LET && frames[depth].leaves_it(func, node.child1, rhs_val) { return rhs_val }
             let coerced: Value = if tok == OP_LET_BOOL {
                 .Bool(rhs_val.as_bool())
@@ -2116,6 +2220,7 @@ fn eval_node(
                 items.push(eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, cid)?)
             }
             let val = Value.Array(move items)
+            frames[depth].most_recent_lvalue = .None
             if target_opt is .Some(lv) {
                 write_lvalue(mut frames, mut host, lv, val.clone())?
             } else if host.watched.on { host.left_nowhere(frames[depth].step, val) }
@@ -2174,63 +2279,17 @@ fn eval_node(
         }
 
         0x56u8 => {
-            // SwitchValue: supports both synthetic `[child0=index, list=[k0, v0, ..., default]]`
-            // and cooked `[U16(num_cases), U32(end_offset), NodeRef(index), (NodeRef(key), U32(next), NodeRef(val))*, NodeRef(default)]`.
-            if node.list_len > 0u32 && node.child0 >= 0i32 {
-                let key = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
-                let i: u64 = 0
-                let n = node.list_len.to_u64()
-                let ls = node.list_start.to_u64()
-                while i < n {
-                    if i + 1 < n {
-                        let case_key = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, func.child_ids[ls + i])?
-                        if key.ue_eq(case_key) {
-                            return eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, func.child_ids[ls + i + 1])?
-                        }
-                        i += 2
-                    } else {
-                        return eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, func.child_ids[ls + i])?
-                    }
-                }
-                .None
-            } else if node.args_len >= 3u32 {
-                let as0 = node.args_start.to_u64()
-                let alen = node.args_len.to_u64()
-                if func.extra_args[as0] is .U16(num_cases) && func.extra_args[as0 + 2] is .NodeRef(idx_node) {
-                    let key = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, idx_node)?
-                    let pos: u64 = 3
-                    for _ in 0..num_cases.to_u64() {
-                        if pos >= alen { break }
-                        let .NodeRef(ck_node) = func.extra_args[as0 + pos] else { break }
-                        let val_pos = if pos + 1 < alen && (func.extra_args[as0 + pos + 1] is .U32(_)) {
-                            pos + 2
-                        } else {
-                            pos + 1
-                        }
-                        if val_pos >= alen { break }
-                        let .NodeRef(cv_node) = func.extra_args[as0 + val_pos] else { break }
-                        let case_key = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, ck_node)?
-                        if key.ue_eq(case_key) {
-                            return eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, cv_node)?
-                        }
-                        pos = val_pos + 1
-                    }
-                    if pos < alen {
-                        if func.extra_args[as0 + pos] is .NodeRef(def_node) {
-                            return eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, def_node)?
-                        }
-                    }
-                }
-                .None
-            } else {
-                .None
-            }
+            frames[depth].most_recent_lvalue = .None
+            let out = eval_switch_value(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node)?
+            frames[depth].most_recent_lvalue = .None
+            out
         }
 
         0x09u8 => {
             let line = node.fast_u32.to_u16()
             let debug_mode = node.fast_u8
             let cond = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            frames[depth].most_recent_lvalue = .None
             if !cond.as_bool() && host.memory.fail_on_assert {
                 fail .AssertionFailed { line, debug_mode, func: func.name.clone() }
             }
@@ -2258,18 +2317,20 @@ fn eval_node(
             match target_obj {
                 .Some(id) => {
                     frames[depth].nobody = false
+                    frames[depth].most_recent_lvalue = .None
                     eval_node(vm, mut host, mut frames, mut steps, depth, id, func, node.child1.to_u32())?
                 }
                 .None => {
                     frames[depth].most_recent_lvalue = .None
                     let cleared = rval_prop_default(func, node)
-                    if cleared is .None { frames[depth].nobody = true }
+                    frames[depth].nobody = cleared is .None
                     cleared
                 }
             }
         }
 
         0x12u8 => {
+            frames[depth].most_recent_lvalue = .None
             if node.child0 >= 0i32 && node.child1 >= 0i32 {
                 let recv = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
                 let target_obj: Option<ObjectId> = match recv {
@@ -2285,33 +2346,43 @@ fn eval_node(
                     _ => .None
                 }
                 if target_obj is .Some(id) {
+                    frames[depth].nobody = false
+                    frames[depth].most_recent_lvalue = .None
                     return eval_node(vm, mut host, mut frames, mut steps, depth, id, func, node.child1.to_u32())?
                 }
             }
             frames[depth].most_recent_lvalue = .None
-            rval_prop_default(func, node)
+            let cleared = rval_prop_default(func, node)
+            frames[depth].nobody = cleared is .None
+            cleared
         }
 
         0x51u8 => {
             let v = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            frames[depth].most_recent_lvalue = .None
             .Object(v.as_object())
         }
 
         // Function Calls
         0x1bu8 => {
             let fn_name = extra_name(func, node, 0, "EX_VirtualFunction")?
-            invoke_call(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, .None, fn_name, node.list_start, node.list_len)?
+            let out = invoke_call(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, .None, fn_name, node.list_start, node.list_len)?
+            frames[depth].most_recent_lvalue = .None
+            out
         }
 
         0x1cu8 => {
             let sym = extra_sym(func, node, 0, "EX_FinalFunction")?
-            invoke_call(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, sym.owner, sym.name, node.list_start, node.list_len)?
+            let out = invoke_call(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, sym.owner, sym.name, node.list_start, node.list_len)?
+            frames[depth].most_recent_lvalue = .None
+            out
         }
 
         // Casts
         0x2eu8 => {
             let target_cls = extra_sym(func, node, 0, "EX_DynamicCast")?
             let obj_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            frames[depth].most_recent_lvalue = .None
             match obj_val.as_object() {
                 .Some(id) => {
                     let matched = if host.thunks_enabled { host.is_a(id, target_cls.name) } else { host.memory.is_a(id, target_cls.name) }
@@ -2330,6 +2401,7 @@ fn eval_node(
         0x13u8 => {
             let target_cls = extra_sym(func, node, 0, "EX_MetaCast")?
             let cls_val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            frames[depth].most_recent_lvalue = .None
             match cls_val {
                 .Class(c) => match c {
                     .Some(cls) => {
@@ -2345,6 +2417,7 @@ fn eval_node(
         0x52u8 | 0x54u8 => {
             let iface = extra_sym(func, node, 0, opcode_name(tok))?
             let src = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            frames[depth].most_recent_lvalue = .None
             match src.as_object() {
                 .Some(id) => {
                     if host.memory.implements_interface(id, iface.name) {
@@ -2360,6 +2433,7 @@ fn eval_node(
         0x38u8 => {
             let ct = node.fast_u8
             let val = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child0.to_u32())?
+            frames[depth].most_recent_lvalue = .None
             if ct == CAST_OBJECT_TO_BOOL {
                 .Bool(match val { .Class(c) => c.is_some(), other => other.as_object().is_some() }) // a UClass is an object too
             } else if ct == CAST_INTERFACE_TO_BOOL {
@@ -2392,6 +2466,7 @@ fn eval_node(
             let target_opt = std.mem.replace(mut frames[depth].most_recent_lvalue, .None)
             let target_obj = eval_node(vm, mut host, mut frames, mut steps, depth, ctx_obj, func, node.child1.to_u32())?.as_object()
             let bound = Value.Delegate(DelegateRef { object: target_obj, function: move fn_name })
+            frames[depth].most_recent_lvalue = .None
             if target_opt is .Some(lv) {
                 write_lvalue(mut frames, mut host, lv, bound.clone())?
             }
@@ -2420,6 +2495,7 @@ fn eval_node(
                 }
                 write_lvalue(mut frames, mut host, lv, .MulticastDelegate(move list))?
             }
+            frames[depth].most_recent_lvalue = .None
             .None
         }
 
@@ -2441,6 +2517,7 @@ fn eval_node(
                 }
                 write_lvalue(mut frames, mut host, lv, .MulticastDelegate(move next))?
             }
+            frames[depth].most_recent_lvalue = .None
             .None
         }
 
@@ -2451,10 +2528,12 @@ fn eval_node(
             if mc_opt is .Some(lv) {
                 write_lvalue(mut frames, mut host, lv, .MulticastDelegate([]))?
             }
+            frames[depth].most_recent_lvalue = .None
             .None
         }
 
         0x63u8 => {
+            frames[depth].most_recent_lvalue = .None
             if node.list_len == 0u32 {
                 return .None
             }
@@ -2493,6 +2572,7 @@ fn eval_node(
                     }
                 }
             }
+            frames[depth].most_recent_lvalue = .None
             .None
         }
 

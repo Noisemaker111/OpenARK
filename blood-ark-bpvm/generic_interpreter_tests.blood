@@ -1,0 +1,372 @@
+/// Focused offline controls for generic Blueprint VM semantics: lvalue state, host property
+/// writes, frame balance on failure, parameter defaults, and value parsing/printing.
+namespace blood_ark_bpvm
+
+priv fn g_ex(token: u8, move args: Vec<RawArg>) -> RawExpr {
+    RawExpr { token, args: move args }
+}
+
+priv fn g_arg(token: u8, move args: Vec<RawArg>) -> RawArg {
+    .Expr(Box.new(RawExpr { token, args: move args }))
+}
+
+priv fn g_name(index: i32) -> NameRef {
+    NameRef { index, instance: 0i32 }
+}
+
+priv fn g_cstr(s: str) -> RawArg {
+    let bs = Vec.with_capacity<u8>(s.len() + 1)
+    for i in 0..s.len() { bs.push(s.byte(i)) }
+    bs.push(0u8)
+    .CStr(move bs)
+}
+
+test "generic comma expression keeps original local when array const is passed to native" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("ArrCtl", "Actor")
+    let tbl = make_syms([
+        (1i32, SymbolRef.named("X")),
+        (2i32, SymbolRef.with_owner("Array_Add", "KismetArrayLibrary")),
+    ], [])
+    let f = compile_raw_script(
+        "ArrayConstArg",
+        "Actor",
+        0u32,
+        [],
+        [ParamDesc.new("X", "IntProperty", 0)],
+        RawScript { memory_size: 0i32, exprs: [
+            g_ex(OP_LET, [g_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)]), g_arg(OP_INT_CONST, [.U32(5u32)])]),
+            g_ex(OP_FINAL_FUNCTION, [
+                .Obj(2i32),
+                .Exprs([
+                    g_ex(OP_ARRAY_CONST, [.Exprs([
+                        g_ex(OP_LOCAL_VARIABLE, [.Obj(1i32)]),
+                        g_ex(OP_END_ARRAY, []),
+                    ])]),
+                    g_ex(OP_INT_CONST, [.U32(7u32)]),
+                    g_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            g_ex(OP_RETURN, [g_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)])]),
+        ] },
+        tbl,
+    )
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    let res = vm.exec_function(mut host, obj, f, mut args)?
+    assert res.return_value == .Int(5i32)
+}
+
+test "generic switch value keeps operand array untouched when result is passed to native" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("SwitchCtl", "Actor")
+    let tbl = make_syms([
+        (1i32, SymbolRef.named("A")),
+        (2i32, SymbolRef.named("B")),
+        (3i32, SymbolRef.with_owner("Array_Add", "KismetArrayLibrary")),
+    ], [])
+    let f = compile_raw_script(
+        "SwitchArg",
+        "Actor",
+        0u32,
+        [],
+        [ParamDesc.new("A", "ArrayProperty", 0), ParamDesc.new("B", "ArrayProperty", 0)],
+        RawScript { memory_size: 0i32, exprs: [
+            g_ex(OP_SET_ARRAY, [g_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)]), .Exprs([
+                g_ex(OP_INT_CONST, [.U32(1u32)]), g_ex(OP_END_ARRAY, []),
+            ])]),
+            g_ex(OP_SET_ARRAY, [g_arg(OP_LOCAL_VARIABLE, [.Obj(2i32)]), .Exprs([
+                g_ex(OP_INT_CONST, [.U32(2u32)]), g_ex(OP_END_ARRAY, []),
+            ])]),
+            g_ex(OP_FINAL_FUNCTION, [
+                .Obj(3i32),
+                .Exprs([
+                    g_ex(OP_SWITCH_VALUE, [
+                        g_arg(OP_INT_ONE, []),
+                        .Exprs([
+                            g_ex(OP_INT_ONE, []),
+                            g_ex(OP_LOCAL_VARIABLE, [.Obj(2i32)]),
+                            g_ex(OP_LOCAL_VARIABLE, [.Obj(1i32)]),
+                        ]),
+                    ]),
+                    g_ex(OP_INT_CONST, [.U32(9u32)]),
+                    g_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            g_ex(OP_RETURN, [g_arg(OP_LOCAL_VARIABLE, [.Obj(2i32)])]),
+        ] },
+        tbl,
+    )
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    let res = vm.exec_function(mut host, obj, f, mut args)?
+    assert res.return_value == .Array([.Int(2i32)])
+}
+
+test "generic instance write reaches native host property hook" {
+    let host = ArkNativeHost.new()
+    let actor = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.movement.insert(actor.id, CharacterMovementState.at(Vec3.zero()))
+    let tbl = make_syms([(1i32, SymbolRef.named("MovementMode"))], [])
+    let f = roundtrip_and_compile(
+        "SetMovementMode",
+        "PrimalDinoCharacter",
+        [],
+        [],
+        [g_ex(OP_LET, [g_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)]), g_arg(OP_BYTE_CONST, [.U8(3u8)])])],
+        tbl,
+    )?
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    let _ = vm.exec_function_native(mut host, actor, f, mut args)?
+    let mv = host.movement.get_view(actor.id) ?? CharacterMovementState.at(Vec3.zero())
+    assert mv.movement_mode == 3u8
+}
+
+test "generic watch log balances leave when a frame fails" {
+    let host = ArkNativeHost.new()
+    host.watched.on = true
+    host.memory.fail_on_assert = true
+    let actor = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let f = roundtrip_and_compile(
+        "FailingFrame",
+        "Actor",
+        [],
+        [],
+        [g_ex(OP_ASSERT, [.U16(7u16), .U8(0u8), g_arg(OP_FALSE, [])])],
+        CompileSymbols.empty(),
+    )?
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    let res: Result<CallResult, VmError> = try {
+        .Ok(vm.exec_function_native(mut host, actor, f, mut args)?)
+    } catch { e => .Err(e) }
+    assert res is .Err(.AssertionFailed { line: 7u16, .. })
+    assert !host.watched.steps.is_empty()
+    assert host.watched.steps[host.watched.steps.len() - 1u64].kind == StepKind.Leave
+}
+
+test "generic missing parameters and return slot use property defaults" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("DefaultCtl", "Actor")
+    let vm = Vm.new()
+    let ret_only = roundtrip_and_compile(
+        "RetOnly",
+        "Actor",
+        [ParamDesc.new("Result", "IntProperty", CPF_PARM | CPF_RETURN_PARM)],
+        [],
+        [g_ex(OP_RETURN, [g_arg(OP_NOTHING, [])])],
+        CompileSymbols.empty(),
+    )?
+    let a0: Vec<Value> = []
+    assert vm.exec_function(mut host, obj, ret_only, mut a0)?.return_value == .Int(0i32)
+
+    let param = roundtrip_and_compile(
+        "ReadParam",
+        "Actor",
+        [ParamDesc.new("Count", "IntProperty", CPF_PARM)],
+        [],
+        [g_ex(OP_RETURN, [g_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)])])],
+        make_syms([(1i32, SymbolRef.named("Count"))], []),
+    )?
+    let a1: Vec<Value> = []
+    assert vm.exec_function(mut host, obj, param, mut a1)?.return_value == .Int(0i32)
+}
+
+test "generic C prefix integer parsers saturate without overflow" {
+    assert parse_c_i32("999999999999999999999999999999") == 2_147_483_647i32
+    assert parse_c_i32("-999999999999999999999999999999") == (-2_147_483_647i32 - 1i32)
+    assert parse_c_i64("18446744073709551616") == 9_223_372_036_854_775_807i64
+    assert parse_c_i64("-999999999999999999999999999999") == -9_223_372_036_854_775_807i64 - 1i64
+    assert parse_c_i64("9223372036854775808") == 9_223_372_036_854_775_807i64
+    assert parse_c_i64("-9223372036854775808") == -9_223_372_036_854_775_807i64 - 1i64
+}
+
+test "generic printed matches C formatting at zero and nonzero places" {
+    assert printed(5.0f32, 0u64) == "5"
+    assert printed(5.5f32, 0u64) == "6"
+    assert printed(-5.5f32, 0u64) == "-6"
+    assert printed(1.25f32, 1u64) == "1.3"
+    assert printed(-0.0f32, 2u64) == "-0.00"
+}
+
+test "generic context receiver lvalue does not leak into its result" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("CtxCtl", "Actor")
+    let actor = host.spawn_object("TargetActor", "Actor")
+    let tbl = make_syms([
+        (1i32, SymbolRef.named("Obj")),
+        (2i32, SymbolRef.with_owner("Unused", "UnusedStruct")),
+        (3i32, SymbolRef.with_owner("Array_Get", "KismetArrayLibrary")),
+    ], [])
+    let f = compile_raw_script(
+        "ContextLvalue",
+        "Actor",
+        0u32,
+        [ParamDesc.new("Obj", "ObjectProperty", CPF_PARM)],
+        [],
+        RawScript { memory_size: 0i32, exprs: [
+            g_ex(OP_FINAL_FUNCTION, [
+                .Obj(3i32),
+                .Exprs([
+                    g_ex(OP_ARRAY_CONST, [.Exprs([
+                        g_ex(OP_FLOAT_CONST, [.U32(std.f32.to_bits(1.5f32))]),
+                        g_ex(OP_END_ARRAY, []),
+                    ])]),
+                    g_ex(OP_INT_ZERO, []),
+                    g_ex(OP_CONTEXT, [
+                        g_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)]),
+                        .U32(0u32),
+                        .Obj(2i32),
+                        .U8(0u8),
+                        g_arg(OP_INT_ZERO, []),
+                    ]),
+                    g_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            g_ex(OP_RETURN, [g_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)])]),
+        ] },
+        tbl,
+    )
+    let vm = Vm.new()
+    let args: Vec<Value> = [.Object(.Some(actor))]
+    let res = vm.exec_function(mut host, obj, f, mut args)?
+    assert res.return_value == .Object(.Some(actor))
+}
+
+test "generic fast constant return observes the step limit" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("StepCtl", "Actor")
+    let f = roundtrip_and_compile(
+        "ConstReturn",
+        "Actor",
+        [],
+        [],
+        [g_ex(OP_RETURN, [g_arg(OP_INT_CONST, [.U32(1u32)])])],
+        CompileSymbols.empty(),
+    )?
+    let vm = Vm.new()
+    vm.step_limit = 1u64
+    let args: Vec<Value> = []
+    let res: Result<CallResult, VmError> = try {
+        .Ok(vm.exec_function(mut host, obj, f, mut args)?)
+    } catch { e => .Err(e) }
+    assert res is .Err(.StepLimitExceeded { limit: 1u64, .. })
+}
+
+test "generic negative zero detection covers double and nested values" {
+    assert Value.Double(std.f64.from_bits(0x8000_0000_0000_0000u64)).is_minus_zero()
+    assert !Value.Double(0.0).is_minus_zero()
+    let neg = Value.Float(std.f32.from_bits(0x8000_0000u32))
+    assert Value.Struct { type_name: "T", fields: [StructFieldEntry { name: "V", val: neg.clone() }] }.is_minus_zero()
+    assert Value.Array([.Int(1i32), neg.clone()]).is_minus_zero()
+    assert Value.Transform(Transform {
+        rotation: Quat.identity(),
+        translation: Vec3.zero(),
+        scale3d: Vec3.new(1.0f32, 1.0f32, -0.0f32),
+    }).is_minus_zero()
+}
+
+test "generic C prefix float parser keeps infinite overflow prefix" {
+    assert parse_c_f64("1e999") > 1.0e300
+    assert parse_c_f64("-1e999") < -1.0e300
+    assert parse_c_f32("1e50") > 1.0e30f32
+}
+
+test "generic enum choice resolution reaches nested containers" {
+    let host = MemoryHost.new()
+    let stamina = Value.Name("EPrimalCharacterStatusValue::Stamina")
+    let speed = Value.Name("EPrimalCharacterStatusValue::SpeedMultiplier")
+    let nested: Value = .Array([.Array([stamina.clone()])])
+    assert host.resolve_choice(nested) == .Array([.Array([.Byte(1u8)])])
+    let mapped: Value = .Map([MapEntry { key: stamina, val: speed }])
+    assert host.resolve_choice(mapped) == .Map([MapEntry { key: .Byte(1u8), val: .Byte(9u8) }])
+}
+
+test "generic local enum names resolve on fast reads and native arguments" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("EnumLocal", "Actor")
+    let tbl = make_syms([
+        (1i32, SymbolRef.named("Stat")),
+        (2i32, SymbolRef.with_owner("EqualEqual_IntInt", "KismetMathLibrary")),
+    ], ["EPrimalCharacterStatusValue::Stamina"])
+    let f = roundtrip_and_compile(
+        "EnumFastRead",
+        "Actor",
+        [],
+        [ParamDesc.new("Stat", "ByteProperty", 0)],
+        [
+            g_ex(OP_LET, [g_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)]), g_arg(OP_NAME_CONST, [.Name(g_name(0i32))])]),
+            g_ex(OP_RETURN, [
+                g_arg(OP_FINAL_FUNCTION, [
+                    .Obj(2i32),
+                    .Exprs([
+                        g_ex(OP_LOCAL_VARIABLE, [.Obj(1i32)]),
+                        g_ex(OP_INT_ONE, []),
+                        g_ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+        ],
+        tbl,
+    )?
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    assert vm.exec_function(mut host, obj, f, mut args)?.return_value == .Bool(true)
+}
+
+test "generic array get fast path resolves enum element names" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("EnumArray", "Actor")
+    let tbl = make_syms([
+        (1i32, SymbolRef.named("Stats")),
+        (2i32, SymbolRef.named("OutStat")),
+        (3i32, SymbolRef.with_owner("Array_Get", "KismetArrayLibrary")),
+    ], ["EPrimalCharacterStatusValue::Stamina"])
+    let f = roundtrip_and_compile(
+        "EnumArrayGet",
+        "Actor",
+        [],
+        [ParamDesc.new("Stats", "ArrayProperty", 0), ParamDesc.new("OutStat", "ByteProperty", 0)],
+        [
+            g_ex(OP_SET_ARRAY, [g_arg(OP_LOCAL_VARIABLE, [.Obj(1i32)]), .Exprs([
+                g_ex(OP_NAME_CONST, [.Name(g_name(0i32))]), g_ex(OP_END_ARRAY, []),
+            ])]),
+            g_ex(OP_FINAL_FUNCTION, [
+                .Obj(3i32),
+                .Exprs([
+                    g_ex(OP_LOCAL_VARIABLE, [.Obj(1i32)]),
+                    g_ex(OP_INT_ZERO, []),
+                    g_ex(OP_LOCAL_VARIABLE, [.Obj(2i32)]),
+                    g_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+            g_ex(OP_RETURN, [g_arg(OP_LOCAL_VARIABLE, [.Obj(2i32)])]),
+        ],
+        tbl,
+    )?
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    assert vm.exec_function(mut host, obj, f, mut args)?.return_value == .Byte(1u8)
+}
+
+test "generic out of bounds array ref of enum literal defaults to zero byte" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("EnumOob", "Actor")
+    let tbl = make_syms([], ["EPrimalCharacterStatusValue::Stamina"])
+    let f = compile_raw_script(
+        "EnumOobRef",
+        "Actor",
+        0u32,
+        [],
+        [],
+        RawScript { memory_size: 0i32, exprs: [g_ex(OP_RETURN, [g_arg(OP_ARRAY_GET_BY_REF, [
+            g_arg(OP_ARRAY_CONST, [.Exprs([g_ex(OP_NAME_CONST, [.Name(g_name(0i32))]), g_ex(OP_END_ARRAY, [])])]),
+            g_arg(OP_INT_CONST, [.U32(5u32)]),
+        ])])] },
+        tbl,
+    )
+    let vm = Vm.new()
+    let args: Vec<Value> = []
+    assert vm.exec_function(mut host, obj, f, mut args)?.return_value == .Byte(0u8)
+}

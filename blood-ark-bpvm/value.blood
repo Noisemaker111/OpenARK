@@ -216,9 +216,12 @@ pub fn printed(v: f32, places: u64) -> str {
     // Exact: the number has 24 bits and the scale at most 20.
     let all = std.f64.floor(size * scale + 0.5f64).to_i64()
     let by = scale.to_i64()
+    let sign = if v < 0.0f32 || (v == 0.0f32 && v.to_bits() != 0u32) { "-" } else { "" }
+    let whole = "${all / by}"
+    if places == 0u64 { return "$sign$whole" }
     let rest = "${all % by}"
     while rest.len() < places { rest = "0$rest" }
-    "${if v < 0.0f32 || (v == 0.0f32 && v.to_bits() != 0u32) { "-" } else { "" }}${all / by}.$rest"
+    "$sign$whole.$rest"
 }
 
 // --- C-prefix number parsers (`FCString::Atoi`, `Atoi64`, `Atod`) ---
@@ -249,11 +252,12 @@ pub fn parse_c_i32(s: str) -> i32 {
         i += 1
     }
     let start = i
+    let limit: i64 = if neg { 2_147_483_648i64 } else { 2_147_483_647i64 }
     let acc: i64 = 0
     while i < n && is_ascii_digit(s.byte(i)) {
         let d = (s.byte(i) - '0').to_i64()
-        if acc > 922_337_203_685_477_580i64 {
-            acc = 9_223_372_036_854_775_807i64
+        if acc > (limit - d) / 10i64 {
+            acc = limit
         } else {
             acc = acc * 10i64 + d
         }
@@ -262,13 +266,12 @@ pub fn parse_c_i32(s: str) -> i32 {
     if i == start {
         return 0i32
     }
-    let signed = if neg { -acc } else { acc }
-    if signed < -2_147_483_648i64 {
-        -2_147_483_648i32
-    } else if signed > 2_147_483_647i64 {
+    if neg {
+        if acc >= 2_147_483_648i64 { -2_147_483_648i32 } else { (-acc).to_i32() }
+    } else if acc >= 2_147_483_648i64 {
         2_147_483_647i32
     } else {
-        signed.to_i32()
+        acc.to_i32()
     }
 }
 
@@ -290,13 +293,14 @@ pub fn parse_c_i64(s: str) -> i64 {
         i += 1
     }
     let start = i
+    let limit: u64 = if neg { 9_223_372_036_854_775_808u64 } else { 9_223_372_036_854_775_807u64 }
     let acc: u64 = 0
     while i < n && is_ascii_digit(s.byte(i)) {
         let d = (s.byte(i) - '0').to_u64()
-        if acc > 1_844_674_407_370_955_161u64 {
-            acc = 18_446_744_073_709_551_615u64
+        if acc > (limit - d) / 10u64 {
+            acc = limit
         } else {
-            acc = acc * 10 + d
+            acc = acc * 10u64 + d
         }
         i += 1
     }
@@ -304,17 +308,15 @@ pub fn parse_c_i64(s: str) -> i64 {
         return 0i64
     }
     if neg {
-        if acc > 9_223_372_036_854_775_807u64 {
+        if acc >= 9_223_372_036_854_775_808u64 {
             -9_223_372_036_854_775_807i64 - 1i64
         } else {
-            -acc.to_i64()
+            (-(acc.to_i64()))
         }
+    } else if acc >= 9_223_372_036_854_775_808u64 {
+        9_223_372_036_854_775_807i64
     } else {
-        if acc > 9_223_372_036_854_775_807u64 {
-            9_223_372_036_854_775_807i64
-        } else {
-            acc.to_i64()
-        }
+        acc.to_i64()
     }
 }
 
@@ -540,9 +542,32 @@ pub fn Value.as_rotator(v: Value) -> Rotator {
 /// ARK leaves a zero below nothing as such, and a zero it is multiplied by shows it.
 fn Value.is_minus_zero(v: Value) -> bool {
     match v {
-        .Float(x) => below_zero(x)
-        .Rotator(r) => below_zero(r.pitch) || below_zero(r.yaw) || below_zero(r.roll)
-        .Vector(p) => below_zero(p.x) || below_zero(p.y) || below_zero(p.z)
+        .Float(x) => below_zero(x),
+        .Double(x) => x == 0.0 && x.to_bits() != 0u64,
+        .Rotator(r) => below_zero(r.pitch) || below_zero(r.yaw) || below_zero(r.roll),
+        .Vector(p) => below_zero(p.x) || below_zero(p.y) || below_zero(p.z),
+        .Quat(q) => below_zero(q.x) || below_zero(q.y) || below_zero(q.z) || below_zero(q.w),
+        .Transform(t) => Value.Quat(t.rotation).is_minus_zero()
+            || Value.Vector(t.translation).is_minus_zero()
+            || Value.Vector(t.scale3d).is_minus_zero(),
+        .Struct { fields, .. } => {
+            for i in 0..fields.len() {
+                if fields[i].val.clone().is_minus_zero() { return true }
+            }
+            false
+        }
+        .Array(items) | .Set(items) => {
+            for i in 0..items.len() {
+                if items[i].clone().is_minus_zero() { return true }
+            }
+            false
+        }
+        .Map(entries) => {
+            for i in 0..entries.len() {
+                if entries[i].key.clone().is_minus_zero() || entries[i].val.clone().is_minus_zero() { return true }
+            }
+            false
+        }
         _ => false
     }
 }

@@ -89,7 +89,8 @@ fn read_list_in_place(
     let .Some(to) = list_place(host, frames, depth, func, into)? else { return .None }
     let caller = frames[depth].object
     let i = eval_node(vm, mut host, mut frames, mut steps, depth, caller, func, index_id)?.as_i32()
-    let .Some(entry) = read_list(host, frames, at, .Some(i)) else { return .None }
+    let .Some(raw) = read_list(host, frames, at, .Some(i)) else { return .None }
+    let entry = host.memory.resolve_choice(raw)
     write_lvalue(mut frames, mut host, to, entry.clone())?
     .Some(entry)
 }
