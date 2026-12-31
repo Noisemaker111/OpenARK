@@ -1,0 +1,134 @@
+/// WGSL/Vulkan emulation for UE 4.5 point-light & slice-routing geometry shaders.
+/// WGSL has no Geometry Shader stage, so the 3 SM5 GS shaders (`FCopyShadowMapsCubeGS`,
+/// `FOnePassPointShadowProjectionGS`, `FWriteToSliceGS`) are emulated via per-slice /
+/// 6-face instanced vertex passes targeting individual array layer views.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FCopyShadowMapsCubeGS, FWriteToSliceGS
+/// @derived ShooterGame.exe FOnePassPointShadowProjectionGS::SetParameters
+namespace blood_ark_client
+
+/// WGSL vertex shader emulating `FWriteToSliceGS` (TEXCOORD0, SV_POSITION0, TEXCOORD1 -> slice layer view).
+/// Renders into a single 2D array layer view selected by the host render pass instead of `SV_RenderTargetArrayIndex`.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FWriteToSliceGS (OSG5: TEXCOORD0, SV_POSITION0, SV_RenderTargetArrayIndex0)
+pub const WGSL_WRITE_TO_SLICE_VS: str =
+    "struct SliceIn {\n  @location(0) pos: vec4<f32>,\n  @location(1) uv: vec2<f32>,\n};\nstruct SliceOut {\n  @builtin(position) pos: vec4<f32>,\n  @location(0) uv: vec2<f32>,\n};\n@vertex fn vs_write_to_slice(in: SliceIn) -> SliceOut {\n  var out: SliceOut;\n  out.pos = in.pos;\n  out.uv = in.uv;\n  return out;\n}\n"
+
+/// WGSL vertex shader emulating `FCopyShadowMapsCubeGS` (broadcasts fullscreen triangle across 6 cube faces).
+/// Caller binds a uniform `face_index` in `0..6` and renders into the matching cubemap face layer view.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FCopyShadowMapsCubeGS (OSG5: TEXCOORD0, SV_POSITION0, TEXCOORD1, SV_RenderTargetArrayIndex0)
+pub const WGSL_COPY_SHADOW_MAPS_CUBE_VS: str =
+    "struct CubeFaceParams {\n  face_index: u32,\n  _pad0: u32,\n  _pad1: u32,\n  _pad2: u32,\n};\n@group(0) @binding(0) var<uniform> cb_face: CubeFaceParams;\nstruct CubeCopyOut {\n  @builtin(position) pos: vec4<f32>,\n  @location(0) uv: vec2<f32>,\n  @location(1) @interpolate(flat) face: u32,\n};\n@vertex fn vs_copy_shadow_maps_cube(@builtin(vertex_index) vid: u32) -> CubeCopyOut {\n  var positions = array<vec2<f32>, 3>(\n    vec2<f32>(-1.0, -1.0),\n    vec2<f32>(3.0, -1.0),\n    vec2<f32>(-1.0, 3.0)\n  );\n  var uvs = array<vec2<f32>, 3>(\n    vec2<f32>(0.0, 1.0),\n    vec2<f32>(2.0, 1.0),\n    vec2<f32>(0.0, -1.0)\n  );\n  var out: CubeCopyOut;\n  out.pos = vec4<f32>(positions[vid], 0.0, 1.0);\n  out.uv = uvs[vid];\n  out.face = cb_face.face_index;\n  return out;\n}\n"
+
+/// WGSL fragment shader paired with `WGSL_COPY_SHADOW_MAPS_CUBE_VS` to copy one face of a cubemap shadow array.
+/// @derived Engine/GlobalShaderCache-PCD3D_SM5.bin FCopyShadowMapsCubePS
+pub const WGSL_COPY_SHADOW_MAPS_CUBE_FS: str =
+    "@group(0) @binding(1) var s_shadow: sampler;\n@group(0) @binding(2) var t_shadow_cube: texture_2d_array<f32>;\n@fragment fn fs_copy_shadow_maps_cube(@location(0) uv: vec2<f32>, @location(1) @interpolate(flat) face: u32) -> @location(0) vec4<f32> {\n  return textureSample(t_shadow_cube, s_shadow, uv, i32(face));\n}\n"
+
+/// WGSL vertex shader emulating `FOnePassPointShadowProjectionGS` (`MainOnePassPointLightGS`).
+/// Instead of duplicating each triangle in a geometry shader, the host issues 6 draws (one per cube face layer view)
+/// passing `face_index` and the 6 `shadow_vp[6]` matrices in a uniform buffer.
+/// @derived ShooterGame.exe FOnePassPointShadowProjectionGS::SetParameters
+pub const WGSL_ONE_PASS_POINT_SHADOW_VS: str =
+    "struct PointShadowParams {\n  shadow_vp: array<mat4x4<f32>, 6>,\n  face_index: u32,\n  _pad0: u32,\n  _pad1: u32,\n  _pad2: u32,\n};\n@group(0) @binding(0) var<uniform> cb_pt_shadow: PointShadowParams;\nstruct PtShadowOut {\n  @builtin(position) pos: vec4<f32>,\n  @location(0) world_pos: vec3<f32>,\n};\n@vertex fn vs_one_pass_point_shadow(@location(0) pos: vec3<f32>) -> PtShadowOut {\n  var out: PtShadowOut;\n  out.pos = cb_pt_shadow.shadow_vp[cb_pt_shadow.face_index] * vec4<f32>(pos, 1.0);\n  out.world_pos = pos;\n  return out;\n}\n"
+
+/// Descriptor describing the WGSL replacement for one of the 3 unsupported SM5 geometry shaders.
+pub struct PointLightGsEmulation {
+    pub name: str
+    pub slice_count: u32
+    pub vertex_entry: str
+    pub wgsl_vs: str
+}
+
+/// Returns the WGSL emulation descriptor for a UE4 point-light or slice-routing geometry shader name.
+pub fn point_light_gs_emulation(name: str) -> Option<PointLightGsEmulation> {
+    if name == "FCopyShadowMapsCubeGS" {
+        return .Some(PointLightGsEmulation {
+            name: "FCopyShadowMapsCubeGS",
+            slice_count: 6u32,
+            vertex_entry: "vs_copy_shadow_maps_cube",
+            wgsl_vs: WGSL_COPY_SHADOW_MAPS_CUBE_VS,
+        })
+    }
+    if name == "FOnePassPointShadowProjectionGS" {
+        return .Some(PointLightGsEmulation {
+            name: "FOnePassPointShadowProjectionGS",
+            slice_count: 6u32,
+            vertex_entry: "vs_one_pass_point_shadow",
+            wgsl_vs: WGSL_ONE_PASS_POINT_SHADOW_VS,
+        })
+    }
+    if name == "FWriteToSliceGS" {
+        return .Some(PointLightGsEmulation {
+            name: "FWriteToSliceGS",
+            slice_count: 1u32,
+            vertex_entry: "vs_write_to_slice",
+            wgsl_vs: WGSL_WRITE_TO_SLICE_VS,
+        })
+    }
+    .None
+}
+
+/// Returns true when `name` is one of the 3 point-light / slice-routing GS shaders emulated in WGSL.
+pub fn is_point_light_gs(name: str) -> bool {
+    point_light_gs_emulation(name).is_some()
+}
+
+/// Per-face render-pass slice descriptor for rendering a point-light shadow cubemap without a geometry shader.
+@derive(Copy)
+pub struct PointLightSliceDesc {
+    pub face_index: u32
+    pub base_array_layer: u32
+    pub layer_count: u32
+    pub vp: [f32; 16]
+}
+
+/// Builds a 4x4 left-handed 90-degree FOV cubemap face view-projection matrix (row-major, depth in `[0, 1]`)
+/// for cube face `face` (`0=+X, 1=-X, 2=+Y, 3=-Y, 4=+Z, 5=-Z`) matching UE4's `CalcCubeFaceTransform`.
+/// @derived ShooterGame.exe FOnePassPointShadowProjectionGS::SetParameters
+pub fn point_light_cube_vp(px: f32, py: f32, pz: f32, near_z: f32, far_z: f32, face: u32) -> [f32; 16] {
+    // Basis vectors (right, up, forward) for each of the 6 cubemap faces.
+    let (rx, ry, rz, ux, uy, uz, fx, fy, fz) = match face {
+        0u32 => (0.0f32, 0.0f32, -1.0f32, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32)
+        1u32 => (0.0f32, 0.0f32, 1.0f32, 0.0f32, 1.0f32, 0.0f32, -1.0f32, 0.0f32, 0.0f32)
+        2u32 => (1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, -1.0f32, 0.0f32, 1.0f32, 0.0f32)
+        3u32 => (1.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, -1.0f32, 0.0f32)
+        4u32 => (1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32)
+        _ => (-1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 0.0f32, -1.0f32)
+    }
+    let tx = -(rx * px + ry * py + rz * pz)
+    let ty = -(ux * px + uy * py + uz * pz)
+    let tz = -(fx * px + fy * py + fz * pz)
+    let n = if near_z > 0.0001f32 { near_z } else { 0.1f32 }
+    let f = if far_z > n + 0.001f32 { far_z } else { n + 10.0f32 }
+    let inv_range = f / (f - n)
+    let z_bias = -(f * n) / (f - n)
+    // 90-degree symmetric perspective projection: x_scale = y_scale = 1.0
+    [
+        rx, ry, rz, tx,
+        ux, uy, uz, ty,
+        fx * inv_range, fy * inv_range, fz * inv_range, tz * inv_range + z_bias,
+        fx, fy, fz, tz,
+    ]
+}
+
+/// Builds all 6 per-face render-pass slice descriptors for a point-light shadow cubemap.
+pub fn point_light_shadow_slices(px: f32, py: f32, pz: f32, near_z: f32, far_z: f32) -> Vec<PointLightSliceDesc> {
+    let out = Vec.with_capacity<PointLightSliceDesc>(6u64)
+    for face in 0u32..6u32 {
+        out.push(PointLightSliceDesc {
+            face_index: face,
+            base_array_layer: face,
+            layer_count: 1u32,
+            vp: point_light_cube_vp(px, py, pz, near_z, far_z, face),
+        })
+    }
+    out
+}
+
+/// Transforms a 3D world point by a row-major 4x4 matrix, returning `(ndc_x, ndc_y, ndc_z, clip_w)`.
+pub fn point_light_project(vp: [f32; 16], x: f32, y: f32, z: f32) -> [f32; 4] {
+    let cx = vp[0u64] * x + vp[1u64] * y + vp[2u64] * z + vp[3u64]
+    let cy = vp[4u64] * x + vp[5u64] * y + vp[6u64] * z + vp[7u64]
+    let cz = vp[8u64] * x + vp[9u64] * y + vp[10u64] * z + vp[11u64]
+    let cw = vp[12u64] * x + vp[13u64] * y + vp[14u64] * z + vp[15u64]
+    if cw != 0.0f32 { [cx / cw, cy / cw, cz / cw, cw] } else { [cx, cy, cz, cw] }
+}

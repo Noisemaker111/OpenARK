@@ -12,6 +12,7 @@ pub struct GpuPointLightState {
     pub cb0: u64
     pub cb1: Vec<u64>
     pub bg: Vec<u64>
+    pub shadow_vs: u64
 }
 
 /// Returns an empty `GpuPointLightState`.
@@ -19,7 +20,7 @@ pub struct GpuPointLightState {
 pub fn gpu_pt_empty() -> GpuPointLightState {
     GpuPointLightState {
         shader: 0u64, bgl: 0u64, pipe_layout: 0u64, pipeline: 0u64, cb0: 0u64,
-        cb1: Vec.filled(4u64, 0u64), bg: Vec.filled(4u64, 0u64),
+        cb1: Vec.filled(4u64, 0u64), bg: Vec.filled(4u64, 0u64), shadow_vs: 0u64,
     }
 }
 
@@ -83,6 +84,9 @@ pub fn gpu_pt_init() -> GpuPointLightState needs { std.sys.Env, std.sys.Fs, Wgpu
 
     st.shader = wgpu_create_shader_str(pwgsl)
     if st.shader == 0u64 { return st }
+    if point_light_gs_emulation("FOnePassPointShadowProjectionGS") is .Some(em) {
+        st.shadow_vs = wgpu_create_shader_str(em.wgsl_vs)
+    }
 
     let bgl_b = std.bytes.Bytes.with_capacity(20u64 * 24u64)
     wgpu_bgl_push_buf(mut bgl_b, 0u32, WGPU_STAGE_FRAGMENT)

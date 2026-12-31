@@ -1,0 +1,51 @@
+/// Unit tests for WGSL point-light & slice-routing geometry shader emulation (`gpu_point_light_shadow.blood`).
+namespace blood_ark_client
+
+test "point_light_gs_emulation covers all 3 SM5 GS shaders" {
+    let copy = point_light_gs_emulation("FCopyShadowMapsCubeGS")
+    assert(copy.is_some())
+    if copy is .Some(e) {
+        assert(e.slice_count == 6u32)
+        assert(e.vertex_entry == "vs_copy_shadow_maps_cube")
+        assert(e.wgsl_vs.contains("fn vs_copy_shadow_maps_cube"))
+    }
+    let pt = point_light_gs_emulation("FOnePassPointShadowProjectionGS")
+    assert(pt.is_some())
+    if pt is .Some(e) {
+        assert(e.slice_count == 6u32)
+        assert(e.vertex_entry == "vs_one_pass_point_shadow")
+        assert(e.wgsl_vs.contains("array<mat4x4<f32>, 6>"))
+    }
+    let slice = point_light_gs_emulation("FWriteToSliceGS")
+    assert(slice.is_some())
+    if slice is .Some(e) {
+        assert(e.slice_count == 1u32)
+        assert(e.vertex_entry == "vs_write_to_slice")
+    }
+    assert(!is_point_light_gs("FUnknownGS"))
+}
+
+test "point_light_shadow_slices projects near and far planes cleanly for all 6 faces" {
+    let slices = point_light_shadow_slices(10.0f32, -5.0f32, 3.0f32, 1.0f32, 20.0f32)
+    assert(slices.len() == 6u64)
+    let dirs: [[f32; 3]; 6] = [
+        [1.0f32, 0.0f32, 0.0f32],
+        [-1.0f32, 0.0f32, 0.0f32],
+        [0.0f32, 1.0f32, 0.0f32],
+        [0.0f32, -1.0f32, 0.0f32],
+        [0.0f32, 0.0f32, 1.0f32],
+        [0.0f32, 0.0f32, -1.0f32],
+    ]
+    for i in 0u64..6u64 {
+        let s = slices[i]
+        assert(s.face_index == i.to_u32())
+        assert(s.base_array_layer == i.to_u32())
+        assert(s.layer_count == 1u32)
+        let d = dirs[i]
+        let p_near = point_light_project(s.vp, 10.0f32 + d[0u64] * 1.0f32, -5.0f32 + d[1u64] * 1.0f32, 3.0f32 + d[2u64] * 1.0f32)
+        let p_far = point_light_project(s.vp, 10.0f32 + d[0u64] * 20.0f32, -5.0f32 + d[1u64] * 20.0f32, 3.0f32 + d[2u64] * 20.0f32)
+        assert(std.f32.abs(p_near[0u64]) < 0.0001f32 && std.f32.abs(p_near[1u64]) < 0.0001f32)
+        assert(std.f32.abs(p_near[2u64]) < 0.0001f32)
+        assert(std.f32.abs(p_far[2u64] - 1.0f32) < 0.0001f32)
+    }
+}
