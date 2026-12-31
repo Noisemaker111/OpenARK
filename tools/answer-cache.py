@@ -117,7 +117,7 @@ def affected_by_diff(side: str, diff_files: list[str] | None, all_tsvs: list[Pat
         return {name for name, kinds in inputs.items() if kind in kinds}
 
     for path in diff_files:
-        if path in ("workspace.blood", "package.lock", "tools/answer-cache.py", ".github/actions/setup-blood/action.yml") or path.startswith(("blood-ark-core/", "blood-ark-bpvm/")):
+        if path in ("workspace.blood", "package.lock", "tools/answer-cache.py", ".github/actions/setup-blood/action.yml", ".github/workflows/server-list.yml") or path.startswith(("blood-ark-core/", "blood-ark-bpvm/", "blood-ark-frame/", "blood-ark-client/mod-host/")):
             return set(names)
         if side == "client":
             if path in (
@@ -159,7 +159,7 @@ def affected_by_diff(side: str, diff_files: list[str] | None, all_tsvs: list[Pat
                 base = os.path.basename(path)
                 if base in names:
                     affected.add(base)
-            elif path.startswith(("blood-ark-server/", "stock-answers/")):
+            elif path in ("tools/stock-answers.sh",) or path.startswith(("blood-ark-server/", "stock-answers/")):
                 if path.startswith("stock-answers/") and path.endswith(".py"):
                     continue  # Python ask scripts don't change Blood comparison unless answers/*.tsv also changed
                 return set(names)
