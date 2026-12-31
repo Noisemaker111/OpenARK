@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import os from "node:os";
 import path from "node:path";
 import { indexRepoGraph, scanTsSource } from "./affected.ts";
-import { createCacheContext, readCachedResult, repoStateFingerprint, suiteCacheKey, writeCachedResult } from "./cache.ts";
+import { createCacheContext, readCachedResult, readStaticCache, repoStateFingerprint, staticCacheKey, suiteCacheKey, writeCachedResult, writeStaticCache } from "./cache.ts";
 import { changedBetween, cleanCheckoutAt } from "./plan.ts";
 import { relevantStaticSuites } from "../check.ts";
 import type { Suite, SuiteResult } from "./run.ts";
@@ -34,6 +34,20 @@ function initGit(root: string) {
   expect(git(root, ["init", "-q", "-b", "main"]).code).toBe(0);
   expect(git(root, ["config", "user.email", "test@example.com"]).code).toBe(0);
   expect(git(root, ["config", "user.name", "Test"]).code).toBe(0);
+}
+
+/** Explicit baseline for env-sensitivity tests so ambient CI/GitHub/agent variables cannot
+ *  already equal the variant a test expects to differ from it. */
+function testEnv(overrides: Record<string, string | undefined> = {}): Record<string, string | undefined> {
+  return {
+    ...process.env,
+    CI: "false",
+    GITHUB_ACTIONS: "false",
+    OPENARK_CHECK_NO_CACHE: "0",
+    OPENARK_CLI_RUNTIME: "native",
+    OPENARK_USE_BUN: "0",
+    ...overrides,
+  };
 }
 
 describe("affected TypeScript tests", () => {
@@ -142,7 +156,7 @@ describe("exact successful result cache", () => {
   test("reuses an exact pass across manual/land paths, and misses on input, env, or tool changes", () => {
     const root = fixture();
     try {
-      const env = { ...process.env, PATH: process.env.PATH ?? "", OPENARK_CHECK_CACHE_DIR: path.join(root, "cache") };
+      const env = testEnv({ PATH: process.env.PATH ?? "", OPENARK_CHECK_CACHE_DIR: path.join(root, "cache") });
       const g1 = indexRepoGraph(root);
       const c1 = createCacheContext(root, g1, { env });
       const s1 = suiteFor(root, "/tmp/run-one/out.xml");
@@ -206,7 +220,7 @@ describe("exact successful result cache", () => {
       expect(before).toBeString();
       const gBefore = indexRepoGraph(root);
       const s = suiteFor(root);
-      const env = { ...process.env, OPENARK_CHECK_CACHE_DIR: path.join(root, "cache") };
+      const env = testEnv({ OPENARK_CHECK_CACHE_DIR: path.join(root, "cache") });
       const kBefore = suiteCacheKey(createCacheContext(root, gBefore, { env }), s, { kind: "test", testFile: "tests/a.test.ts" });
       git(root, ["add", "-A"]);
       git(root, ["commit", "-qm", "commit"]);
@@ -221,7 +235,7 @@ describe("exact successful result cache", () => {
   test("static repo keys change on any tracked working-tree change", () => {
     const root = fixture();
     try {
-      const env = { ...process.env, OPENARK_CHECK_CACHE_DIR: path.join(root, "cache") };
+      const env = testEnv({ OPENARK_CHECK_CACHE_DIR: path.join(root, "cache") });
       const suite: Suite = { name: "lint tsc (root)", cmd: ["bunx", "tsc"], cwd: root, timeoutMs: 1000 };
       const k1 = suiteCacheKey(createCacheContext(root, indexRepoGraph(root), { env }), suite, { kind: "repo" })!;
       writeFileSync(path.join(root, "src/shared.ts"), "export const value = 9;\n");
@@ -254,6 +268,91 @@ describe("explicit base/head validation", () => {
       expect(cleanCheckoutAt(root, b)).toEqual({ ok: true });
       writeFileSync(path.join(root, "b.txt"), "dirty\n");
       expect(cleanCheckoutAt(root, b).ok).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("static job result cache (hygiene-check)", () => {
+  test("reuses exact pass, ignores harness-only env changes, invalidates env/tool/repo changes, and fails closed on bad entries", () => {
+    const root = tempRepo((r) => {
+      write(r, ".gitignore", "cache/\n");
+      write(r, "src/shared.ts", "export const value = 1;\n");
+      write(r, "tests/a.test.ts", 'import { value } from "../src/shared.ts";\n');
+    });
+    initGit(root);
+    git(root, ["add", "-A"]);
+    git(root, ["commit", "-qm", "initial"]);
+    try {
+      const env = testEnv({
+        PATH: process.env.PATH ?? "",
+        OPENARK_CHECK_CACHE_DIR: path.join(root, "cache"),
+        OPENCODE_SERVER_PASSWORD: "base-secret",
+        T3CODE_BOX_UNIT: "instabox:base:000",
+        INVOCATION_ID: "base-invocation",
+      });
+      const k1 = staticCacheKey(root, "hygiene-check", "text", env)!;
+      expect(k1).toBeString();
+      expect(writeStaticCache(root, "hygiene-check", k1, "HYGIENE-CHECK PASS\n", 12, env)).toBe(true);
+      expect(readStaticCache(root, "hygiene-check", k1, env)).toEqual({ output: "HYGIENE-CHECK PASS\n", ms: 12 });
+
+      // Harness session ids and a recreated box's random suffix do not change inputs.
+      const harnessA = { ...env, OPENCODE_SERVER_PASSWORD: "one", T3CODE_BOX_UNIT: "instabox:abc:111", INVOCATION_ID: "a" };
+      const harnessB = { ...env, OPENCODE_SERVER_PASSWORD: "two", T3CODE_BOX_UNIT: "instabox:abc:222", INVOCATION_ID: "b" };
+      expect(staticCacheKey(root, "hygiene-check", "text", harnessA)).toBe(staticCacheKey(root, "hygiene-check", "text", harnessB));
+      expect(staticCacheKey(root, "hygiene-check", "text", harnessA)).toBe(k1);
+      // A semantic worker-checkout change still invalidates.
+      expect(staticCacheKey(root, "hygiene-check", "text", { ...env, T3CODE_BOX_UNIT: "" })).not.toBe(k1);
+
+      // Relevant environment, tool content, and repo changes invalidate. Both CI states are
+      // explicit: ambient GitHub Actions sets CI=true before the fixture starts.
+      expect(staticCacheKey(root, "hygiene-check", "text", { ...env, CI: "false" })).toBe(k1);
+      expect(staticCacheKey(root, "hygiene-check", "text", { ...env, CI: "true" })).not.toBe(k1);
+      const bin = path.join(root, "bin");
+      mkdirSync(bin, { recursive: true });
+      const tool = path.join(bin, "blood");
+      writeFileSync(tool, "#!/bin/sh\necho one\n");
+      chmodSync(tool, 0o755);
+      const envTool = { ...env, PATH: `${bin}:${env.PATH}` };
+      const kTool1 = staticCacheKey(root, "hygiene-check", "text", envTool)!;
+      writeFileSync(tool, "#!/bin/sh\necho two\n");
+      expect(staticCacheKey(root, "hygiene-check", "text", envTool)).not.toBe(kTool1);
+      writeFileSync(path.join(root, "src/shared.ts"), "export const value = 7;\n");
+      expect(staticCacheKey(root, "hygiene-check", "text", env)).not.toBe(k1);
+
+      // Different mode is a different key; missing/corrupt/mismatched records miss.
+      expect(staticCacheKey(root, "hygiene-check", "json", env)).not.toBe(staticCacheKey(root, "hygiene-check", "text", env));
+      expect(readStaticCache(root, "wrong-name", k1, env)).toBeNull();
+      const file = path.join(root, "cache", `static-v1-${k1}.json`);
+      writeFileSync(file, "{not json");
+      expect(readStaticCache(root, "hygiene-check", k1, env)).toBeNull();
+      expect(staticCacheKey(root, "hygiene-check", "text", { ...env, OPENARK_CHECK_NO_CACHE: "1" })).toBeNull();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("content-filtered static key ignores unrelated content edits, but path additions and read-file edits invalidate", () => {
+    const root = tempRepo((r) => {
+      write(r, ".gitignore", "cache/\n");
+      write(r, "README.md", "# docs\n");
+      write(r, "truth/score.ts", "export const score = 1;\n");
+    });
+    initGit(root);
+    git(root, ["add", "-A"]);
+    git(root, ["commit", "-qm", "initial"]);
+    try {
+      const env = testEnv({ OPENARK_CHECK_CACHE_DIR: path.join(root, "cache") });
+      const opts = { content: (f: string) => f.endsWith(".md") };
+      const k1 = staticCacheKey(root, "hygiene-check", "text", env, opts)!;
+      writeFileSync(path.join(root, "truth/score.ts"), "export const score = 2;\n");
+      expect(staticCacheKey(root, "hygiene-check", "text", env, opts)).toBe(k1);
+      writeFileSync(path.join(root, "README.md"), "# changed\n");
+      const k2 = staticCacheKey(root, "hygiene-check", "text", env, opts)!;
+      expect(k2).not.toBe(k1);
+      write(root, "truth/extra.ts", "export const extra = 1;\n");
+      expect(staticCacheKey(root, "hygiene-check", "text", env, opts)).not.toBe(k2);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
