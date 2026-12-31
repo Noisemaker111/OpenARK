@@ -29,7 +29,7 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
     let loaded = if part == "-" { read_class_settings(roots, package) }
         else { read_part_of_kind(roots, package, part, native) }
     if loaded.native != native { return .None }
-    let before = if path.len() == 1u64 { loaded.values.lookup(field) ?? return .None }
+    let before = if path.len() == 1u64 { loaded.saved_value(field) ?? return .None }
         else { loaded.member_property(field) ?? return .None }
     let one = args[4] == "1"
     let replacement: Setting = match (kind, before) {
@@ -68,7 +68,10 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
     let guards: Set<str> = Set.new()
     for j in 8u64..args.len() {
         let control = args[j].split("=")
-        if control.len() != 2u64 || control[0] == path[0] || control[0].contains(".") || !guards.insert(control[0].clone()) { return .None }
+        if control.len() != 2u64 || control[0].is_empty() || control[0] == path[0] || !guards.insert(control[0].clone()) { return .None }
+        // A sibling field of the struct under test may be fixed, but not the
+        // field itself, an ancestor of it or a descendant of it.
+        if same_field_name(control[0], field) || field.starts_with("${control[0]}.") || control[0].starts_with("${field}.") { return .None }
         let ty = for i in 0..inputs.len() { if inputs[i].0 == control[0] { break inputs[i].1.clone() } } else { return .None }
         let value: Setting = match (ty, query_argument(control[1]) ?? return .None) {
             ("bool", .Bool { v }) => .Flag { v }
@@ -76,7 +79,11 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
             ("u8", .Int32 { v }) | ("i32", .Int32 { v }) | ("u32", .Int32 { v }) => .Whole { v }
             _ => return .None
         }
-        loaded.values.insert(control[0].clone(), move value)
+        if control[0].contains(".") {
+            let _ = loaded.query_write(control[0].split("."), value) ?? return .None
+        } else {
+            loaded.set_saved(control[0].clone(), move value)
+        }
     }
     let second = loaded.method_effect(name, cooked) ?? return .None
     // Require the member on the cooked receiver. An inherited constructor

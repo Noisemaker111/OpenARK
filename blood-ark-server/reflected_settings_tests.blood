@@ -95,3 +95,65 @@ test "saved settings update shared state, runtimes and mode readers without fore
         assert srv.day_clock.night_speed == 1.0f32
     }
 }
+
+test "INI array operators, hidden engram overrides and class sections reach live config" {
+    let srv = ArkServer.new("Rules", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    srv.script_settings.take_text("[/Script/ShooterGame.ShooterGameMode]\n+OverrideNamedEngramEntries=(EngramClassName=\"EngramEntry_TekTurret_C\",EngramHidden=True)\n+KillXPMultiplier=2\n[ServerSettings]\n+XPMultiplier=3", true)
+    assert srv.config_scalar("ShooterGameMode", "KillXPMultiplier") == .Some(.Number { v: 2.0f32 })
+    assert srv.script_settings.game_ini.lookup("serversettings\u{0000}xpmultiplier") == .Some("3")
+    assert srv.script_settings.hidden_engrams.contains("engramentry_tekturret_c")
+    srv.script_settings.take_text("[/Script/ShooterGame.ShooterGameMode]\nOverrideNamedEngramEntries=(EngramClassName=\"EngramEntry_TekTurret_C\",EngramHidden=False)\nOverrideNamedEngramEntries=(EngramClassName=\"EngramEntry_Hidden\",EngramHidden=True)", true)
+    assert !srv.script_settings.hidden_engrams.contains("engramentry_tekturret_c")
+    assert srv.script_settings.hidden_engrams.contains("engramentry_hidden")
+    srv.script_settings.take_text("!OverrideNamedEngramEntries", true)
+    assert !srv.script_settings.hidden_engrams.contains("engramentry_hidden")
+    let user = ArkServer.new("Rules", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    user.script_settings.take_text("[/Script/ShooterGame.ShooterGameUserSettings]\nAmbientSoundVolume=0.25\n[/Script/Engine.GameUserSettings]\nResolutionSizeX=1920", false)
+    assert user.config_scalar("ShooterGameUserSettings", "AmbientSoundVolume") == .Some(.Number { v: 0.25f32 })
+    assert user.config_scalar("GameUserSettings", "ResolutionSizeX") == .Some(.Whole { v: 1920i32 })
+    let mixed = ArkServer.new("Rules", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    mixed.script_settings.take_text("[/Script/ShooterGame.ShooterGameMode]\nWildDinoTorporDrainMultiplier=bogus\n[ServerSettings]\nWildDinoTorporDrainMultiplier=0.4", true)
+    assert mixed.mode_number("WildDinoTorporDrainMultiplier", 1.0f32) == 0.4f32
+    mixed.bp_runtime.host.runtime_ini_overrides.insert("/script/shootergame.shootergamemode\u{0000}pgmapname", "  Trim Me  ")
+    assert mixed.config_scalar("ShooterGameMode", "PGMapName") == .Some(.Text { v: "Trim Me" })
+}
+
+test "saved settings reload resets stale state and dynamic config uses Game.ini grammar" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Rules", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        let tmp = std.r#test.TempDir.with_prefix("blood_ark_reload_")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        std.sys.Fs.make_dir_all("${tmp.path()}/Config/LinuxServer")?
+        let game = "${tmp.path()}/Config/LinuxServer/Game.ini"
+        let user = "${tmp.path()}/Config/LinuxServer/GameUserSettings.ini"
+        std.sys.write_text(game, "[/script/shootergame.shootergamemode]\nKillXPMultiplier=0\nBabyMatureSpeedMultiplier=2.0\n+NPCReplacements=(FromClassName=\"MegaRex_Character_BP_C\",ToClassName=\"\")\n[ServerSettings]\nAlwaysAllowStructurePickup=Yes")?
+        std.sys.write_text(user, "[/Script/ShooterGame.ShooterGameUserSettings]\nAmbientSoundVolume=0.5\n[/Script/Engine.GameUserSettings]\nResolutionSizeX=1920\n[ServerSettings]\nServerPVE=On\nXPMultiplier=0")?
+        assert srv.use_saved_settings(tmp.path()) == 7u64
+        assert srv.a2s_state.is_pve && srv.script_settings.server_pve
+        assert srv.mode_number("KillXPMultiplier", 1.0f32) == 0.0f32
+        assert srv.mode_number("BabyMatureSpeedMultiplier", 1.0f32) == 2.0f32
+        assert srv.multipliers.xp_mult == 0.0f32
+        assert srv.rule_value("AlwaysAllowStructurePickup") == 1.0f32
+        assert srv.swaps.replaced.len() == 1u64 && srv.swaps.replaced[0].0 == "megarex_character_bp_c"
+        assert srv.config_scalar("ShooterGameUserSettings", "AmbientSoundVolume") == .Some(.Number { v: 0.5f32 })
+        assert srv.config_scalar("GameUserSettings", "ResolutionSizeX") == .Some(.Whole { v: 1920i32 })
+        std.sys.write_text(game, "[/script/shootergame.shootergamemode]\nBabyMatureSpeedMultiplier=4.0")?
+        std.sys.write_text(user, "[ServerSettings]\nServerPVE=False")?
+        assert srv.use_saved_settings(tmp.path()) == 2u64
+        assert !srv.a2s_state.is_pve && !srv.script_settings.server_pve
+        assert srv.mode_number("KillXPMultiplier", 1.0f32) == 1.0f32
+        assert srv.mode_number("BabyMatureSpeedMultiplier", 1.0f32) == 4.0f32
+        assert srv.multipliers.xp_mult == 1.0f32 && srv.rule_value("AlwaysAllowStructurePickup") == 0.0f32
+        assert srv.swaps.replaced.is_empty()
+        assert srv.config_scalar("ShooterGameUserSettings", "AmbientSoundVolume") == .Some(.Number { v: 1.0f32 })
+        assert srv.config_scalar("GameUserSettings", "ResolutionSizeX") == .Some(.Whole { v: 0i32 })
+        std.sys.write_text("${tmp.path()}/dynamic.ini", "[/script/shootergame.shootergamemode]\nBabyMatureSpeedMultiplier=3.0\n+NPCReplacements=(FromClassName=\"Gigant_Character_BP_C\",ToClassName=\"Dodo_Character_BP_C\")")?
+        assert srv.use_dynamic_config("${tmp.path()}/dynamic.ini") == 1u64
+        assert srv.mode_number("BabyMatureSpeedMultiplier", 1.0f32) == 3.0f32
+        assert srv.swaps.replaced.len() == 1u64 && srv.swaps.replaced[0].0 == "gigant_character_bp_c"
+        std.sys.Fs.remove(game)?
+        std.sys.Fs.remove(user)?
+        assert srv.use_saved_settings(tmp.path()) == 0u64
+        assert srv.mode_number("BabyMatureSpeedMultiplier", 1.0f32) == 1.0f32 && !srv.a2s_state.is_pve
+    }
+}

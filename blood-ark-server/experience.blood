@@ -115,7 +115,6 @@ fn ArkServer.mode_number(srv: ArkServer, name: str, native: f32) -> f32 {
         if raw is .None { raw = srv.script_settings.game_ini.lookup(at) }
         if raw is .Some(r) {
             if imported_scalar(kind, initial, r) is .Some(value) { return value.as_number() }
-            return initial.as_number()
         }
     }
     let ss_at = "serversettings\u{0000}$key"

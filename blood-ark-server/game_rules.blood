@@ -198,13 +198,17 @@ pub fn use_rule_line(mut rules: Vec<GameRule>, key: str, value: str) -> bool {
 /// the earlier list on the first occurrence, then retains order and duplicates.
 /// @derived ShooterGameServer.pdb UObject::LoadConfig, FConfigCacheIni::GetArray
 fn rule_line_in(mut rules: Vec<GameRule>, key: str, value: str, section: Option<str>, mut seen: Set<str>) -> bool {
+    rule_line_with_op(mut rules, key, value, section, mut seen, 0u8)
+}
+
+fn rule_line_with_op(mut rules: Vec<GameRule>, key: str, value: str, section: Option<str>, mut seen: Set<str>, op: u8) -> bool {
     for i in 0..rules.len() {
         if ascii_lower_str(rules[i].key) != key { continue }
         if !rules[i].section.is_empty() {
             if section is .Some(s) && s != rules[i].section { return false }
             if rules[i].kind is .Names {
-                if !seen.contains(key) {
-                    rules[i].names.clear()
+                if !seen.contains(key.clone()) {
+                    if op != '+' { rules[i].names.clear() }
                     let _ = seen.insert(key.clone())
                 }
                 let quoted = value.len() >= 2u64 && value.byte(0u64) == '"' && value.byte(value.len() - 1u64) == '"'
@@ -227,6 +231,45 @@ fn rule_line_in(mut rules: Vec<GameRule>, key: str, value: str, section: Option<
         }
         if !std.f32.is_finite(read) { return false }
         rules[i].held = read
+        return true
+    }
+    false
+}
+
+/// Applies a UE `-Key=Value` array removal to a class-list rule.
+pub fn rule_drop_line(mut rules: Vec<GameRule>, key: str, value: str) -> bool {
+    for i in 0..rules.len() {
+        if ascii_lower_str(rules[i].key) != key || !(rules[i].kind is .Names) { continue }
+        let quoted = value.len() >= 2u64 && value.byte(0u64) == '"' && value.byte(value.len() - 1u64) == '"'
+        let want = if quoted { value[1u64..value.len() - 1u64].clone() } else { value.clone() }
+        let kept = Vec.new<str>()
+        let before = rules[i].names.len()
+        for k in 0..before {
+            if ascii_lower_str(rules[i].names[k].clone()) != ascii_lower_str(want.clone()) {
+                kept.push(rules[i].names[k].clone())
+            }
+        }
+        if kept.len() == before { return false }
+        rules[i].names = move kept
+        return true
+    }
+    false
+}
+
+/// Applies a UE `!Key` array clear and restores the constructor value of a scalar rule.
+pub fn rule_clear_line(mut rules: Vec<GameRule>, key: str) -> bool {
+    let defaults = stock_game_rules()
+    for i in 0..rules.len() {
+        if ascii_lower_str(rules[i].key) != key { continue }
+        rules[i].names.clear()
+        rules[i].integer = .None
+        for k in 0..defaults.len() {
+            if ascii_lower_str(defaults[k].key) == key {
+                rules[i].held = defaults[k].held
+                rules[i].integer = defaults[k].integer
+                break
+            }
+        }
         return true
     }
     false

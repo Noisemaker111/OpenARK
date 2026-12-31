@@ -294,6 +294,15 @@ pub fn IniConfigState.new() -> IniConfigState {
     }
 }
 
+/// UE `FConfigFile` array operators: `+` adds, `-` removes and `!` clears.
+pub fn ini_key_operator(raw: str) -> (u8, str) {
+    let k = raw.trim()
+    if k.is_empty() { return (0u8, k.clone()) }
+    let c = k.byte(0u64)
+    if c == '+' || c == '-' || c == '!' { return (c, k[1u64..k.len()].clone().trim().clone()) }
+    (0u8, k.clone())
+}
+
 /// @derived FConfigFile::ProcessInputFileContents / AShooterGameMode::InitOptionBool
 priv fn parse_ini_into(text: str, mut dst: Map<str, str>, mut server_pve: bool, mut hidden_engrams: Set<str>) {
     let section = ""
@@ -308,27 +317,57 @@ priv fn parse_ini_into(text: str, mut dst: Map<str, str>, mut server_pve: bool, 
             section = ascii_lower(inner.trim())
             continue
         }
+        // `!Key` clears an array, and has no value.
+        if line.starts_with("!") && !line.contains("=") {
+            let key = ascii_lower(line[1..line.len()].trim())
+            let _ = dst.remove("${section}\u{0000}${key}")
+            if key == "overridenamedengramentries" { hidden_engrams.clear() }
+            continue
+        }
         let eq_pos = line.find("=") catch { std.NotFound { .. } => continue }
         let k_view: view str = line[0..eq_pos]
         let v_view: view str = line[eq_pos + 1..line.len()]
-        let key = ascii_lower(k_view.trim())
+        let (op, raw_key) = ini_key_operator(k_view)
+        let key = ascii_lower(raw_key)
         let val = v_view.trim()
-        dst.insert("${section}\u{0000}${key}", val.clone())
+        let at = "${section}\u{0000}${key}"
+        if op == '!' {
+            let _ = dst.remove(at)
+            if key == "overridenamedengramentries" { hidden_engrams.clear() }
+            continue
+        }
+        if op == '-' {
+            let same = if dst.lookup(at.clone()) is .Some(old) { old == val } else { false }
+            if same { let _ = dst.remove(at) }
+            if key == "overridenamedengramentries" {
+                let low = ascii_lower(val)
+                let pos_opt: Option<u64> = try { .Some(low.find("engramclassname=\"")?) } catch { std.NotFound { .. } => .None }
+                if pos_opt is .Some(pos) {
+                    let tail: view str = val[pos + 17..val.len()]
+                    let end_opt: Option<u64> = try { .Some(tail.find("\"")?) } catch { std.NotFound { .. } => .None }
+                    if end_opt is .Some(end_q) { let _ = hidden_engrams.remove(ascii_lower(tail[0..end_q].clone())) }
+                }
+            }
+            continue
+        }
+        dst.insert(at, val.clone())
         if section == "serversettings" && key == "serverpve" {
             server_pve = parse_ue_bool(val)
         }
         if key == "overridenamedengramentries" {
             let low = ascii_lower(val)
-            if low.contains("engramhidden=true") {
-                let pos_opt: Option<u64> = try { .Some(low.find("engramclassname=\"")?) } catch { std.NotFound { .. } => .None }
-                if pos_opt is .Some(pos) {
-                    let rest_start = pos + 17
-                    let tail: view str = val[rest_start..val.len()]
-                    let end_opt: Option<u64> = try { .Some(tail.find("\"")?) } catch { std.NotFound { .. } => .None }
-                    if end_opt is .Some(end_q) {
-                        let cname: view str = tail[0..end_q]
-                        let cname_low = ascii_lower(cname.to_owned())
+            let pos_opt: Option<u64> = try { .Some(low.find("engramclassname=\"")?) } catch { std.NotFound { .. } => .None }
+            if pos_opt is .Some(pos) {
+                let rest_start = pos + 17
+                let tail: view str = val[rest_start..val.len()]
+                let end_opt: Option<u64> = try { .Some(tail.find("\"")?) } catch { std.NotFound { .. } => .None }
+                if end_opt is .Some(end_q) {
+                    let cname: view str = tail[0..end_q]
+                    let cname_low = ascii_lower(cname.to_owned())
+                    if low.contains("engramhidden=true") {
                         let _ = hidden_engrams.insert(move cname_low)
+                    } else {
+                        let _ = hidden_engrams.remove(cname_low)
                     }
                 }
             }

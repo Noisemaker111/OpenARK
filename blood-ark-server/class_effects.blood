@@ -44,10 +44,11 @@ fn ClassSettings.member_property(s: ClassSettings, key: str) -> Option<Setting> 
         }
         return .None
     }
-    let index = match member {
-        "X" | "Pitch" => 0u64
-        "Y" | "Yaw" => 1u64
-        "Z" | "Roll" => 2u64
+    let index = match ascii_lower_str(member) {
+        "x" | "pitch" => 0u64
+        "y" | "yaw" => 1u64
+        "z" | "roll" => 2u64
+        "w" => 3u64
         _ => return .None
     }
     let n = root.vector_field(member, index) ?? return .None

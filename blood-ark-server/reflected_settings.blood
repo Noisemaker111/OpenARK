@@ -24,9 +24,9 @@ fn ClassSettings.native_slot(s: ClassSettings, name: str) -> Option<(str, u64)> 
 /// Struct defaults also supply fields that a child never wrote.
 /// @derived UE4.5 UObject::InitProperties and UStruct::SerializeTaggedProperties
 fn ClassSettings.property(s: ClassSettings, name: str) -> Option<Setting> {
-    if s.values.get_view(name) is .Some(v) && !(v is .Row { .. }) { return .Some(v.to_owned()) }
-    let .Some((key, index)) = s.native_slot(name) else { return s.values.lookup(name) }
-    if s.values.get_view(key) is .Some(v) {
+    if s.saved_view(name) is .Some(v) && !(v is .Row { .. }) { return .Some(v.to_owned()) }
+    let .Some((key, index)) = s.native_slot(name) else { return s.saved_value(name) }
+    if s.saved_view(key) is .Some(v) {
         if !(v is .Row { .. }) { return .Some(v.to_owned()) }
         let row = declared_default(index) ?? return .None
         return .Some(laid_over(row.3, v))
@@ -85,7 +85,7 @@ fn imported_scalar(kind: str, initial: Setting, raw: str) -> Option<Setting> {
         .Text { .. } => {
             let t = raw.trim()
             let quoted = t.len() >= 2u64 && ((t.byte(0u64) == '"' && t.byte(t.len() - 1u64) == '"') || (t.byte(0u64) == '\'' && t.byte(t.len() - 1u64) == '\''))
-            .Some(.Text { v: if quoted { t[1u64..t.len() - 1u64].clone() } else { raw.clone() } })
+            .Some(.Text { v: if quoted { t[1u64..t.len() - 1u64].clone() } else { t.clone() } })
         }
         _ => .None
     }

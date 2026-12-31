@@ -104,13 +104,41 @@ priv fn ClassSettings.write(mut s: ClassSettings, name: str, move v: Setting) {
 
 /// Constructor rows already use the symbol spelling and the native index.
 priv fn ClassSettings.write_native(mut s: ClassSettings, key: str, move v: Setting) {
-    let old = s.values.lookup(key)
-    s.values.insert(key.clone(), if old is .Some(o) { laid_over(o, v) } else { v })
+    let at = s.saved_key(key) ?? key.clone()
+    let old = s.values.lookup(at.clone())
+    s.values.insert(at, if old is .Some(o) { laid_over(o, v) } else { v })
 }
 
 /// FName spelling is case-insensitive, so a cooked field and a native field with
 /// different capitals name the same member.
 fn same_field_name(a: str, b: str) -> bool { a == b || ascii_lower_str(a) == ascii_lower_str(b) }
+
+/// The stored key for a setting, matching FName spelling rules.
+fn ClassSettings.saved_key(s: ClassSettings, name: str) -> Option<str> {
+    if s.values.get_view(name) is .Some(_) { return .Some(name.clone()) }
+    let want = ascii_lower_str(name)
+    let keys = s.values.keys_view()
+    for i in 0..keys.len() {
+        if ascii_lower_str(keys[i]) == want { return .Some(keys[i].clone()) }
+    }
+    .None
+}
+
+fn ClassSettings.saved_value(s: ClassSettings, name: str) -> Option<Setting> {
+    let .Some(key) = s.saved_key(name) else { return .None }
+    s.values.lookup(key)
+}
+
+fn ClassSettings.saved_view(s: ClassSettings, name: str) -> Option<view Setting> {
+    let .Some(key) = s.saved_key(name) else { return .None }
+    s.values.get_view(key)
+}
+
+/// Replaces a stored setting under the spelling it was first entered with.
+fn ClassSettings.set_saved(mut s: ClassSettings, name: str, move v: Setting) {
+    let at = s.saved_key(name) ?? name.clone()
+    s.values.insert(at, move v)
+}
 
 /// @derived UE4.5 UStructProperty::SerializeItem with the parent's struct as its defaults
 priv fn laid_over(old: Setting, new: Setting) -> Setting {
@@ -324,7 +352,7 @@ fn generated_class_package(reference: str) -> Option<str> {
 priv fn ClassSettings.link_references(mut s: ClassSettings, roots: ArkMapRoots) needs { std.sys.Fs } {
     let fields = blood_ark_server_functions.setting_references()
     for i in 0..fields.len() {
-        let .Some(.Text { v }) = s.values.get_view(fields[i]) else { continue }
+        let .Some(.Text { v }) = s.saved_view(fields[i]) else { continue }
         let .Some(package) = generated_class_package(v) else { continue }
         let key = blood_ark_bpvm.frame_quote(package)
         if s.class_bases.contains(key) { continue }
@@ -513,9 +541,9 @@ fn ClassBook.find_bag(mut b: ClassBook, roots: ArkMapRoots, owner: str) -> u64 n
 /// What the class has of a setting; nothing is what the game's cleared memory holds: off, zero or empty.
 /// @derived UE4.5 StaticAllocateObject clears an object before its constructor runs
 fn ClassSettings.value(s: ClassSettings, name: str) -> Option<view Setting> {
-    if s.values.get_view(name) is .Some(v) { return .Some(v) }
+    if s.saved_view(name) is .Some(v) { return .Some(v) }
     let (key, _) = s.native_slot(name) ?? return .None
-    s.values.get_view(key)
+    s.saved_view(key)
 }
 
 fn ClassSettings.on(s: ClassSettings, name: str) -> bool { if s.property(name) is .Some(v) { v.as_flag() } else { false } }
@@ -671,4 +699,23 @@ test "cooked struct fields overwrite native defaults regardless of FName case" {
     let config = weapon.property("WeaponConfig") ?? { assert false; return }
     assert config.field("AmmoPerClip").as_whole() == 7i32 && config.field("ammoperclip").as_whole() == 7i32
     assert config.field("bUsesAmmo").as_flag()
+}
+
+test "class settings match FName spelling regardless of case" {
+    let s = ClassSettings.known_by(["actor"])
+    s.write("CustomSetting", .Number { v: 2.0f32 })
+    assert s.property("customsetting") == .Some(.Number { v: 2.0f32 })
+    assert s.number("CUSTOMSETTING") == 2.0f32
+    s.write("CUSTOMMISSING", .Text { v: "keep" })
+    s.write("custommissing", .Text { v: "new" })
+    assert s.values.len() == 2u64
+    assert s.text("CustomMissing") == "new"
+    let box = native_settings("BoxComponent")
+    let lits: Vec<Setting> = [.Number { v: 2.0f32 }, .Number { v: 3.0f32 }, .Number { v: 4.0f32 }]
+    box.values.insert("BoxExtent", .List { items: lits })
+    assert box.member_property("boxextent.X") == .Some(.Number { v: 2.0f32 })
+    let previous = box.query_write("BOXEXTENT.y".split("."), .Number { v: 9.0f32 })
+    assert previous == .Some(.Number { v: 3.0f32 })
+    assert box.member_property("BoxExtent.Y") == .Some(.Number { v: 9.0f32 })
+    assert box.member_property("BoxExtent.W") == .None
 }

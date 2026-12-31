@@ -51,11 +51,11 @@ priv fn query_member(mut value: Setting, path: Vec<str>, at: u64, replacement: S
         .List { items: saved } => {
             let items = saved.clone()
             if at + 1u64 != path.len() { return .None }
-            let index = match path[at] {
-                "X" | "Pitch" => 0u64
-                "Y" | "Yaw" => 1u64
-                "Z" | "Roll" => 2u64
-                "W" => 3u64
+            let index = match ascii_lower_str(path[at]) {
+                "x" | "pitch" => 0u64
+                "y" | "yaw" => 1u64
+                "z" | "roll" => 2u64
+                "w" => 3u64
                 _ => return .None
             }
             if index >= items.len() { return .None }
@@ -70,9 +70,9 @@ priv fn query_member(mut value: Setting, path: Vec<str>, at: u64, replacement: S
 }
 
 fn ClassSettings.query_write(mut s: ClassSettings, path: Vec<str>, replacement: Setting) -> Option<Setting> {
-    let value = s.values.lookup(path[0]) ?? return .None
+    let value = s.saved_value(path[0]) ?? return .None
     let previous = query_member(mut value, path, 1u64, replacement) ?? return .None
-    s.values.insert(path[0].clone(), move value)
+    s.set_saved(path[0].clone(), move value)
     .Some(previous)
 }
 
@@ -110,8 +110,8 @@ priv fn query_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<st
         }
         let other = item[0].split(".")
         if other.len() == 1u64 {
-            if other[0] == path[0] { return .None }
-            own.values.insert(item[0].clone(), move state)
+            if same_field_name(other[0], path[0]) { return .None }
+            own.set_saved(item[0].clone(), move state)
         } else {
             let _ = own.query_write(other, state) ?? return .None
         }

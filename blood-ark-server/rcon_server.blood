@@ -447,8 +447,9 @@ fn ArkServer.use_settings_file(mut srv: ArkServer, path: str) -> u64 needs { std
     }
     let .Some(t) = text else { return 0u64 }
     let lower = ascii_lower_str(path)
-    let game = lower.ends_with("/game.ini") || lower.ends_with("\\game.ini") || lower == "game.ini"
     let user = lower.ends_with("/gameusersettings.ini") || lower.ends_with("\\gameusersettings.ini") || lower == "gameusersettings.ini"
+    // An arbitrary --dynamic-config file has Game.ini's class-section grammar.
+    let game = !user
     srv.script_settings.take_text(t, game)
     if !user { srv.take_replacements(t) }
     let applied = apply_dynamic_config_ini(mut srv, t, game, user)
@@ -459,10 +460,36 @@ fn ArkServer.use_settings_file(mut srv: ArkServer, path: str) -> u64 needs { std
     applied
 }
 
+/// Returns every setting read from the owner's files to its constructor value before a reload.
+fn ArkServer.reset_saved_settings(mut srv: ArkServer) needs { std.sys.Fs } {
+    srv.script_settings = blood_ark_bpvm.IniConfigState.new()
+    srv.game_rules = stock_game_rules()
+    srv.multipliers = GameplayMultipliers.stock()
+    srv.spoil_book.server = 1.0f32
+    srv.workshop_mods.stack_multiplier = 1.0f32
+    srv.day_clock.cycle_speed = 1.0f32
+    srv.day_clock.day_speed = 1.0f32
+    srv.day_clock.night_speed = 1.0f32
+    srv.a2s_state.is_pve = false
+    if srv.player_levels is .Some(rules) {
+        let r = rules
+        r.stat_mult = [1.0f32; 12]
+        srv.player_levels = .Some(move r)
+    }
+    srv.game_facts.level_rows.clear()
+    if srv.game_facts.cooked_ramps is .Some(original) {
+        srv.engrams.ramps = original.clone()
+        if !original.is_empty() { srv.engrams.level_xp = original[0].clone() }
+    }
+    srv.swaps.replaced.clear()
+    srv.load_replacements()
+}
+
 /// Applies the owner's `GameUserSettings.ini` and `Game.ini` from where ARK keeps them under its
 /// save folder. Returns how many settings took effect.
 /// @derived ShooterGameServer.pdb AShooterGameMode::InitGame server settings, FPaths::GeneratedConfigDir (Saved/Config/<platform>Server)
 pub fn ArkServer.use_saved_settings(mut srv: ArkServer, save_dir: str) -> u64 needs { std.sys.Fs } {
+    srv.reset_saved_settings()
     let platform = "LinuxServer"
     if !fs_path_exists("$save_dir/Config/LinuxServer/Game.ini") && !fs_path_exists("$save_dir/Config/LinuxServer/GameUserSettings.ini") {
         if fs_path_exists("$save_dir/Config/WindowsServer/Game.ini") || fs_path_exists("$save_dir/Config/WindowsServer/GameUserSettings.ini") {
@@ -471,6 +498,10 @@ pub fn ArkServer.use_saved_settings(mut srv: ArkServer, save_dir: str) -> u64 ne
     }
     let applied = 0u64
     for file in ["GameUserSettings.ini", "Game.ini"] { applied += srv.use_settings_file("$save_dir/Config/$platform/$file") }
+    // Keep the runtimes and INI readers on the same settings even when a reload removed both files.
+    srv.script_settings.server_pve = srv.a2s_state.is_pve
+    srv.bp_runtime.take_settings(srv.script_settings)
+    srv.creature_scripts.reload_settings(srv.script_settings)
     applied
 }
 
@@ -544,10 +575,17 @@ pub fn difficulty_value(offset: f32, override_official: f32) -> f32 {
     4.0f32 * std.f32.min(offset, 1.0f32) + 0.5f32 * std.f32.max(1.0f32 - offset, 0.0f32)
 }
 
-/// A line belongs to the owner's game settings when it is bare or in one of the
-/// two sections the game reads. A foreign [Section] must not leak into rules or
-/// multiplier state.
+/// A line belongs to the owner's game settings when it is bare, in ServerSettings,
+/// or in a reflected class section. A foreign [Section] must not leak into rules
+/// or multiplier state.
 fn config_section_selected(section: Option<str>) -> bool {
+    match section {
+        .None => true,
+        .Some(s) => s.is_empty() || s == "serversettings" || s.starts_with("/script/"),
+    }
+}
+
+fn config_section_is_mode(section: Option<str>) -> bool {
     match section {
         .None => true,
         .Some(s) => s.is_empty() || s == "serversettings" || s == "/script/shootergame.shootergamemode",
@@ -585,12 +623,41 @@ fn apply_dynamic_config_ini(mut srv: ArkServer, text: str, game: bool, user: boo
         if line.is_empty() || line.starts_with(";") || line.starts_with("#") || line.starts_with("[") {
             continue
         }
+        if line.starts_with("!") && !line.contains("=") {
+            let clear_key = ascii_lower_str(line[1u64..line.len()].clone().trim())
+            if !config_section_selected(section) { continue }
+            if !user && clear_key == "levelexperiencerampoverrides" {
+                srv.game_facts.level_rows.clear()
+                if srv.game_facts.cooked_ramps is .Some(original) {
+                    srv.engrams.ramps = original.clone()
+                    if !original.is_empty() { srv.engrams.level_xp = original[0].clone() }
+                }
+                applied += 1u64
+            } else if clear_key == "npcreplacements" {
+                srv.swaps.replaced.clear()
+                applied += 1u64
+            } else if rule_clear_line(mut srv.game_rules, clear_key) {
+                applied += 1u64
+            }
+            continue
+        }
         let eq = line.find("=") catch { std.NotFound { .. } => continue }
-        let key = ascii_lower_str(line[0u64..eq].clone().trim())
+        let (op, raw_key) = blood_ark_bpvm.ini_key_operator(line[0u64..eq].clone())
+        let key = ascii_lower_str(raw_key)
         let val_s = line[(eq + 1u64)..line.len()].clone().trim()
         if !config_section_selected(section) { continue }
+        let mode_section = config_section_is_mode(section)
         // GameUserSettings.ini can never replace a ShooterGameMode class-section rule.
         let rule_section: Option<str> = if user && !game { .Some("") } else { section }
+        if op == '!' { continue }
+        if mode_section && op == '-' {
+            if rule_drop_line(mut srv.game_rules, key, val_s) { applied += 1u64 }
+            continue
+        }
+        if !mode_section {
+            if config_declared_scalar_applied(user, section, key, val_s) { applied += 1u64 }
+            continue
+        }
         if key == "serverpve" {
             let on = blood_ark_bpvm.parse_ue_bool(val_s)
             srv.a2s_state.is_pve = on
@@ -608,7 +675,7 @@ fn apply_dynamic_config_ini(mut srv: ArkServer, text: str, game: bool, user: boo
             if srv.take_level_row(owner, key, val_s, mut seen) { applied += 1u64 }
             continue
         }
-        if rule_line_in(mut srv.game_rules, key, val_s, rule_section, mut seen) {
+        if rule_line_with_op(mut srv.game_rules, key, val_s, rule_section, mut seen, op) {
             applied += 1u64
             continue
         }

@@ -168,6 +168,7 @@ priv fn ini_struct_text(line: str, key: str) -> str {
 pub fn ArkServer.take_replacements(mut srv: ArkServer, text: str) needs { std.sys.Fs } {
     let found = Vec.new<(str, str, Option<u16>)>()
     let section = ""
+    let saw = false
     let lines = text.lines()
     for i in 0..lines.len() {
         let line: str = lines[i].trim().clone()
@@ -176,17 +177,43 @@ pub fn ArkServer.take_replacements(mut srv: ArkServer, text: str) needs { std.sy
             continue
         }
         if !section.is_empty() && section != "/script/shootergame.shootergamemode" && section != "serversettings" { continue }
-        if !ascii_lower_str(line.clone()).starts_with("npcreplacements=") { continue }
+        if line.starts_with("!") && !line.contains("=") {
+            if ascii_lower_str(line[1u64..line.len()].clone().trim()) == "npcreplacements" {
+                saw = true
+                found.clear()
+            }
+            continue
+        }
+        let eq = line.find("=") catch { std.NotFound { .. } => continue }
+        let (op, raw_key) = blood_ark_bpvm.ini_key_operator(line[0u64..eq].clone())
+        if ascii_lower_str(raw_key) != "npcreplacements" { continue }
         let from = ini_struct_text(line, "FromClassName")
-        if !from.is_empty() { found.push((ascii_lower_str(from), ini_struct_text(line, "ToClassName"), .None)) }
+        if from.is_empty() { continue }
+        if !saw {
+            saw = true
+            if op == '+' || op == '-' {
+                for k in 0..srv.swaps.replaced.len() { found.push(srv.swaps.replaced[k].clone()) }
+            }
+        }
+        let from_low = ascii_lower_str(from)
+        let to = ini_struct_text(line, "ToClassName")
+        if op == '-' {
+            let kept = Vec.new<(str, str, Option<u16>)>()
+            for k in 0..found.len() {
+                if found[k].0 != from_low { kept.push(found[k].clone()) }
+            }
+            found = move kept
+        } else {
+            found.push((from_low, to, .None))
+        }
     }
-    if found.is_empty() { return }
+    if !saw { return }
     srv.swaps.replaced = move found
     srv.load_replacements()
 }
 
 /// @derived ShooterGameServer.pdb APrimalWorldSettings::GetNPCRandomSpawnClass (0x00addd30) finds ToClassName's class
-priv fn ArkServer.load_replacements(mut srv: ArkServer) needs { std.sys.Fs } {
+fn ArkServer.load_replacements(mut srv: ArkServer) needs { std.sys.Fs } {
     if !srv.swaps.loaded { return }
     for i in 0..srv.swaps.replaced.len() {
         let (from, to, _) = srv.swaps.replaced[i].clone()
