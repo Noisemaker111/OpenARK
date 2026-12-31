@@ -1,6 +1,7 @@
 """Tests for hash-cached ARK script answers and reachable-only comparison (`kept_answers.py`)."""
 import gzip
 import io
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -58,7 +59,7 @@ class KeptAnswersTest(unittest.TestCase):
             self.assertEqual(only, {("/Game/Foo", "Draw")})
             self.assertIn(("/Game/Bar", "B"), ka.scripts_by_class())
 
-    def test_plan_caches_exact_and_reasks_changed_hash_or_non_exact(self):
+    def test_plan_reasks_all_on_asker_or_hash_change(self):
         files = ka.Files(self.manifest, self.mods)
         dodo_chain = "/Game/PrimalEarth/Dinos/Dodo_BP|/Game/PrimalEarth/Dinos/Dino_Base"
         dodo_key = files.key(dodo_chain.split("|"))
@@ -84,21 +85,28 @@ class KeptAnswersTest(unittest.TestCase):
             encoding="utf-8",
         )
 
-        # When asker() changed, exact scripts (and 0-script moving bodies) are kept; only non-exact LayEgg is asked!
+        # A changed asker can ask more or different inputs, so every cached script and moving body is asked again,
+        # including exact ones.
         with mock.patch.object(ka, "script_inventory", return_value=(self.fake_classes, set())), \
              mock.patch.object(ka, "asker", return_value="newasker"):
             ka.plan(self.dir, verdicts, index, self.manifest, self.mods, everything=False)
-        ask_rows = ka.rows(self.dir / "ask.tsv")
-        self.assertEqual(ask_rows, [["0", "/Game/PrimalEarth/Dinos/Dodo_BP", "LayEgg"]])
+        asked = {(r[1], r[2]) for r in ka.rows(self.dir / "ask.tsv")}
+        self.assertEqual(asked, {
+            ("/Game/PrimalEarth/Dinos/Dodo_BP", "ReceiveBeginPlay"),
+            ("/Game/PrimalEarth/Dinos/Dodo_BP", "LayEgg"),
+            ("/Game/PrimalEarth/Dinos/Dodo_AnimBP", "*"),
+            ("/Game/PrimalEarth/Dinos/Empty_AnimBP", "*"),
+            ("/Game/Mods/Custom/ModItem", "UseItem"),
+        })
 
-        # When asker() is unchanged, nothing is asked!
+        # When asker() is unchanged, nothing is asked.
         with mock.patch.object(ka, "script_inventory", return_value=(self.fake_classes, set())), \
              mock.patch.object(ka, "asker", return_value="oldasker"):
             ka.plan(self.dir, verdicts, index, self.manifest, self.mods, everything=False)
         self.assertEqual(ka.rows(self.dir / "ask.tsv"), [])
         self.assertEqual((self.dir / "parts").read_text(encoding="utf-8"), "[]")
 
-        # When Dino_Base's hash changes, BOTH Dodo_BP scripts are re-asked even though ReceiveBeginPlay was exact!
+        # When Dino_Base's hash changes, both Dodo_BP scripts are re-asked even though ReceiveBeginPlay was exact.
         make_manifest(self.manifest, {
             "PrimalEarth/Dinos/Dodo_BP": "1" * 40,
             "PrimalEarth/Dinos/Dino_Base": "9" * 40,
@@ -133,7 +141,7 @@ class KeptAnswersTest(unittest.TestCase):
             f"{dodo_pkg}\tLayEgg\t{dodo_chain}\t{dodo_key}\task1\n",
             encoding="utf-8",
         )
-        (self.dir / "reach.txt").write_text("natives\tModifyCurrentStatusValue\n", encoding="utf-8")
+        (self.dir / "reach.txt").write_text("ask\n", encoding="utf-8")
 
         old_shelf = self.dir / "old.txt"
         old_shelf.write_text(
@@ -200,19 +208,30 @@ class KeptAnswersTest(unittest.TestCase):
         v = self.dir / "last.tsv"
         v.write_text("/Game/A\tF\texact\t1\t1\t1\t\t\n", encoding="utf-8")
 
-        # No blood-ark-bpvm changes -> ask
+        # No interpreter, CLI, workspace or compiler-pin changes -> ask
         with mock.patch.object(ka, "changed_since", return_value=[]):
             ka.reach(self.dir, v, "abc123", everything=False)
         self.assertEqual((self.dir / "reach.txt").read_text(encoding="utf-8").strip(), "ask")
 
-        # Native-only file change -> natives
-        with mock.patch.object(ka, "changed_since", return_value=["blood-ark-bpvm/seldom_answers.blood"]), \
-             mock.patch.object(ka, "diff_natives", return_value={"GetFloatValue"}):
-            ka.reach(self.dir, v, "abc123", everything=False)
-        self.assertEqual((self.dir / "reach.txt").read_text(encoding="utf-8").strip(), "natives\tGetFloatValue")
+        # Any interpreter, CLI, workspace or compiler-pin change -> all; there is no unsafe native-only diff narrowing.
+        for path in (
+            "blood-ark-bpvm/vm.blood",
+            "blood-ark-bpvm/seldom_answers.blood",
+            "blood-ark-core/lib.blood",
+            "bin/blood-ark-bpvm/main.blood",
+            "workspace.blood",
+            "package.lock",
+            ".github/actions/setup-blood/action.yml",
+            ".github/workflows/scripts.yml",
+            "tools/blood-path.sh",
+            "tools/script-answers.sh",
+        ):
+            with self.subTest(path=path), mock.patch.object(ka, "changed_since", return_value=[path]):
+                ka.reach(self.dir, v, "abc123", everything=False)
+            self.assertEqual((self.dir / "reach.txt").read_text(encoding="utf-8").strip(), "all")
 
-        # Core VM file change -> all
-        with mock.patch.object(ka, "changed_since", return_value=["blood-ark-bpvm/vm.blood"]):
+        # Git cannot tell what changed -> all
+        with mock.patch.object(ka, "changed_since", return_value=None):
             ka.reach(self.dir, v, "abc123", everything=False)
         self.assertEqual((self.dir / "reach.txt").read_text(encoding="utf-8").strip(), "all")
 
@@ -220,6 +239,47 @@ class KeptAnswersTest(unittest.TestCase):
         with mock.patch.object(ka, "changed_since", return_value=[]):
             ka.reach(self.dir, v, "abc123", everything=True)
         self.assertEqual((self.dir / "reach.txt").read_text(encoding="utf-8").strip(), "all")
+
+    def test_changed_since_covers_interpreter_cli_workspace_and_compiler_paths(self):
+        repo = self.dir / "repo"
+        repo.mkdir()
+
+        def git(*args):
+            subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True, text=True)
+
+        paths = [
+            "blood-ark-bpvm/vm.blood",
+            "blood-ark-bpvm/seldom_answers.blood",
+            "blood-ark-core/lib.blood",
+            "bin/blood-ark-bpvm/main.blood",
+            "workspace.blood",
+            "package.lock",
+            ".github/actions/setup-blood/action.yml",
+            ".github/workflows/scripts.yml",
+            "tools/blood-path.sh",
+            "tools/script-answers.sh",
+            "blood-ark-bpvm/foo_tests.blood",
+        ]
+        git("init", "-q")
+        git("config", "user.email", "test@example.com")
+        git("config", "user.name", "Test")
+        for rel in paths:
+            target = repo / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("base\n", encoding="utf-8")
+        git("add", "-A")
+        git("commit", "-q", "-m", "base")
+
+        parent = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+        with mock.patch.object(ka, "ROOT", repo):
+            for rel in paths:
+                (repo / rel).write_text("changed\n", encoding="utf-8")
+                git("add", "-A")
+                git("commit", "-q", "-m", rel)
+                head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+                expected = [] if rel.endswith("_tests.blood") else [rel]
+                self.assertEqual(ka.changed_since(parent), expected, rel)
+                parent = head
 
 
     def test_client_only_scripts_split_and_cache(self):
@@ -242,21 +302,35 @@ class KeptAnswersTest(unittest.TestCase):
             f"{dodo_pkg}\tOnRep_HatColor\t{dodo_chain}\t{dodo_key}\toldasker\n",
             encoding="utf-8",
         )
+        # With the same asker, both server and client-only cached scripts are reused.
         with mock.patch.object(ka, "script_inventory", return_value=(classes, client_only)), \
-             mock.patch.object(ka, "asker", return_value="newasker"):
+             mock.patch.object(ka, "asker", return_value="oldasker"):
             ka.plan(self.dir, verdicts, index, self.manifest, self.mods, everything=False)
-        # Both server and client-only exact scripts are cached even when asker() changes.
         self.assertEqual(ka.rows(self.dir / "ask.tsv"), [])
         self.assertEqual(ka.rows(self.dir / "client-list.tsv"), [[dodo_pkg, "OnRep_HatColor"]])
 
-        # Merge splits server verdicts and client-only verdicts into separate files.
+        # A changed asker re-asks both server and client-only scripts.
+        with mock.patch.object(ka, "script_inventory", return_value=(classes, client_only)), \
+             mock.patch.object(ka, "asker", return_value="newasker"):
+            ka.plan(self.dir, verdicts, index, self.manifest, self.mods, everything=False)
+        self.assertEqual(
+            {(r[1], r[2]) for r in ka.rows(self.dir / "ask.tsv")},
+            {(dodo_pkg, "ReceiveBeginPlay"), (dodo_pkg, "OnRep_HatColor")},
+        )
+        self.assertEqual(ka.rows(self.dir / "client-list.tsv"), [[dodo_pkg, "OnRep_HatColor"]])
+
+        # Merge splits server verdicts and client-only verdicts into separate files, carrying an unasked server verdict.
+        (self.dir / "ask.tsv").write_text(f"0\t{dodo_pkg}\tOnRep_HatColor\n", encoding="utf-8")
+        (self.dir / "reach.txt").write_text("ask\n", encoding="utf-8")
         out_server = self.dir / "server-out.tsv"
         out_client = self.dir / "client-out.tsv"
         fresh = self.dir / "fresh.tsv"
-        fresh.write_text(f"{dodo_pkg}\tOnRep_HatColor\texact\t6\t6\t2\t\t\n", encoding="utf-8")
+        fresh.write_text(f"{dodo_pkg}\tOnRep_HatColor\tdiffers\t6\t6\t2\tFoo\tdetail\n", encoding="utf-8")
         ka.merge(self.dir, verdicts, out_server, [str(fresh)], client_last=client_verdicts, client_out=out_client)
-        self.assertEqual([(r[0], r[1]) for r in ka.rows(out_server)], [(dodo_pkg, "ReceiveBeginPlay")])
-        self.assertEqual([(r[0], r[1]) for r in ka.rows(out_client)], [(dodo_pkg, "OnRep_HatColor")])
+        server_rows = ka.rows(out_server)
+        client_rows = ka.rows(out_client)
+        self.assertEqual([(r[0], r[1], r[2]) for r in server_rows], [(dodo_pkg, "ReceiveBeginPlay", "exact")])
+        self.assertEqual([(r[0], r[1], r[2]) for r in client_rows], [(dodo_pkg, "OnRep_HatColor", "differs")])
 
     def test_failed_or_empty_ask_drops_stale_shelf_and_verdicts(self):
         files = ka.Files(self.manifest, self.mods)
@@ -319,12 +393,152 @@ class KeptAnswersTest(unittest.TestCase):
         idx_rows = ka.rows(self.dir / f"index-{shelf_num}.tsv")
         self.assertEqual([(r[0], r[1]) for r in idx_rows], [(dodo_pkg, "ReceiveBeginPlay")])
 
-        # Merge drops stale verdicts for re-asked LayEgg and whole Dodo_AnimBP when 0 fresh rows arrive.
+        # Merge fails without writing outputs or index when requested keys have no fresh rows.
         empty_fresh = self.dir / "empty.tsv"
         empty_fresh.write_text("", encoding="utf-8")
         out_v = self.dir / "out.tsv"
-        ka.merge(self.dir, self.dir / "last.tsv", out_v, [str(empty_fresh)])
-        self.assertEqual([(r[0], r[1]) for r in ka.rows(out_v)], [(dodo_pkg, "ReceiveBeginPlay")])
+        out_v.write_text("sentinel\n", encoding="utf-8")
+        with self.assertRaises(SystemExit) as raised:
+            ka.merge(self.dir, self.dir / "last.tsv", out_v, [str(empty_fresh)])
+        self.assertIn("LayEgg", str(raised.exception))
+        self.assertEqual(out_v.read_text(encoding="utf-8"), "sentinel\n")
+        self.assertTrue((self.dir / f"index-{shelf_num}.tsv").exists())
+        self.assertEqual(
+            sorted((r[0], r[1]) for r in ka.rows(self.dir / "index.tsv")),
+            sorted([(dodo_pkg, "ReceiveBeginPlay"), (dodo_pkg, "LayEgg"), (anim_pkg, "*")]),
+        )
+
+    def test_merge_requires_complete_fresh_moving_body_and_reuses_incremental_answers(self):
+        case = self.dir / "case"
+        case.mkdir()
+        (case / "list.tsv").write_text(
+            "/Game/A\tReceiveBeginPlay\n/Game/A\tLayEgg\n/Game/B\t*\n/Game/C\t*\n",
+            encoding="utf-8",
+        )
+        (case / "client-list.tsv").write_text("", encoding="utf-8")
+        (case / "ask.tsv").write_text("0\t/Game/A\tLayEgg\n1\t/Game/B\t*\n2\t/Game/C\t*\n", encoding="utf-8")
+        (case / "reach.txt").write_text("ask\n", encoding="utf-8")
+        last = case / "last.tsv"
+        last.write_text(
+            "/Game/A\tReceiveBeginPlay\texact\t10\t10\t2\t\t\n"
+            "/Game/A\tLayEgg\tdiffers\t10\t10\t2\tFoo\tdetail\n"
+            "/Game/B\t\tcarries\t1\t\t\t/Game/B|/Game/Base\tBone\n"
+            "/Game/B\tOldScript\texact\t3\t3\t1\t\t\n"
+            "/Game/C\t\tcarries\t1\t\t\t/Game/C|/Game/Base\tBone\n"
+            "/Game/C\tOldScript\texact\t3\t3\t1\t\t\n",
+            encoding="utf-8",
+        )
+        fresh = case / "fresh.tsv"
+        fresh.write_text(
+            "/Game/A\tLayEgg\texact\t10\t10\t3\t\t\n"
+            "/Game/B\t\tcarries\t1\t\t\t/Game/B|/Game/Base\tBone\n"
+            "/Game/B\tNewScript\texact\t4\t4\t1\t\t\n"
+            "/Game/C\t\tcarries\t0\t\t\t/Game/C|/Game/Base\ttouches nothing\n",
+            encoding="utf-8",
+        )
+        out = case / "out.tsv"
+        ka.merge(case, last, out, [str(fresh)])
+        merged = {(r[0], r[1]): r for r in ka.rows(out)}
+        self.assertEqual(set(merged), {
+            ("/Game/A", "ReceiveBeginPlay"),
+            ("/Game/A", "LayEgg"),
+            ("/Game/B", ""),
+            ("/Game/B", "NewScript"),
+            ("/Game/C", ""),
+        })
+        self.assertEqual(merged[("/Game/A", "ReceiveBeginPlay")][2], "exact")
+        self.assertEqual(merged[("/Game/A", "LayEgg")][2], "exact")
+        self.assertEqual(merged[("/Game/B", "NewScript")][2], "exact")
+
+        # An ask-mode run with nothing to ask preserves every previous verdict without fresh rows.
+        (case / "ask.tsv").write_text("", encoding="utf-8")
+        out2 = case / "out2.tsv"
+        ka.merge(case, out, out2, [])
+        self.assertEqual(ka.rows(out2), ka.rows(out))
+
+    def test_merge_fails_on_missing_malformed_or_incomplete_requested_results(self):
+        def make_case(name, reach="ask\n"):
+            case = self.dir / name
+            case.mkdir()
+            (case / "list.tsv").write_text("/Game/A\tA\n/Game/B\t*\n", encoding="utf-8")
+            (case / "client-list.tsv").write_text("", encoding="utf-8")
+            (case / "ask.tsv").write_text("0\t/Game/A\tA\n1\t/Game/B\t*\n", encoding="utf-8")
+            (case / "reach.txt").write_text(reach, encoding="utf-8")
+            (case / "last.tsv").write_text(
+                "/Game/A\tA\texact\t1\t1\t1\t\t\n"
+                "/Game/B\t\tcarries\t1\t\t\t/Game/B|/Game/Base\tBone\n"
+                "/Game/B\tOld\texact\t1\t1\t1\t\t\n",
+                encoding="utf-8",
+            )
+            out = case / "out.tsv"
+            out.write_text("sentinel\n", encoding="utf-8")
+            client_out = case / "client-out.tsv"
+            client_out.write_text("sentinel-client\n", encoding="utf-8")
+            return case, out, client_out
+
+        complete_b = "/Game/B\t\tcarries\t1\t\t\t/Game/B|/Game/Base\tBone\n/Game/B\tNew\texact\t1\t1\t1\t\t\n"
+        cases = {
+            "missing_normal": "/Game/B\t\tcarries\t0\t\t\t/Game/B|/Game/Base\ttouches nothing\n",
+            "malformed_normal": "/Game/A\tA\n" + complete_b,
+            "missing_carries": "/Game/A\tA\texact\t1\t1\t1\t\t\n/Game/B\tNew\texact\t1\t1\t1\t\t\n",
+            "incomplete_moving": "/Game/A\tA\texact\t1\t1\t1\t\t\n/Game/B\t\tcarries\t1\t\t\t/Game/B|/Game/Base\tBone\n",
+        }
+        for name, fresh_text in cases.items():
+            case, out, client_out = make_case(name)
+            fresh = case / "fresh.tsv"
+            fresh.write_text(fresh_text, encoding="utf-8")
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                ka.merge(case, case / "last.tsv", out, [str(fresh)],
+                         client_last=None, client_out=client_out)
+            self.assertEqual(out.read_text(encoding="utf-8"), "sentinel\n")
+            self.assertEqual(client_out.read_text(encoding="utf-8"), "sentinel-client\n")
+            self.assertFalse((case / "index.tsv").exists())
+
+    def test_merge_reach_all_requires_every_listed_key_fresh(self):
+        case = self.dir / "all_case"
+        case.mkdir()
+        (case / "list.tsv").write_text("/Game/A\tA\n/Game/A\tB\n/Game/C\t*\n", encoding="utf-8")
+        (case / "client-list.tsv").write_text("", encoding="utf-8")
+        (case / "ask.tsv").write_text("", encoding="utf-8")
+        (case / "reach.txt").write_text("all\n", encoding="utf-8")
+        (case / "last.tsv").write_text(
+            "/Game/A\tA\texact\t1\t1\t1\t\t\n"
+            "/Game/A\tB\texact\t2\t2\t1\t\t\n"
+            "/Game/C\t\tcarries\t1\t\t\t/Game/C|/Game/Base\tBone\n"
+            "/Game/C\tOld\texact\t1\t1\t1\t\t\n",
+            encoding="utf-8",
+        )
+        partial = case / "partial.tsv"
+        partial.write_text(
+            "/Game/A\tA\texact\t1\t1\t1\t\t\n"
+            "/Game/C\t\tcarries\t0\t\t\t/Game/C|/Game/Base\ttouches nothing\n",
+            encoding="utf-8",
+        )
+        out = case / "out.tsv"
+        with self.assertRaises(SystemExit) as raised:
+            ka.merge(case, case / "last.tsv", out, [str(partial)])
+        self.assertIn("/Game/A\tB", str(raised.exception))
+        self.assertFalse(out.exists())
+
+        # Missing reach.txt is conservative and also requires every listed key fresh.
+        (case / "reach.txt").unlink()
+        with self.assertRaises(SystemExit):
+            ka.merge(case, case / "last.tsv", out, [str(partial)])
+
+        complete = case / "complete.tsv"
+        complete.write_text(
+            "/Game/A\tA\tpartly\t1\t1\t1\tno input reaches the rest\t\n"
+            "/Game/A\tB\texact\t2\t2\t1\t\t\n"
+            "/Game/C\t\tcarries\t0\t\t\t/Game/C|/Game/Base\ttouches nothing\n",
+            encoding="utf-8",
+        )
+        ka.merge(case, case / "last.tsv", out, [str(complete)])
+        rows = ka.rows(out)
+        self.assertEqual([(r[0], r[1], r[2]) for r in rows], [
+            ("/Game/A", "A", "partly"),
+            ("/Game/A", "B", "exact"),
+            ("/Game/C", "", "carries"),
+        ])
 
 
 if __name__ == "__main__":

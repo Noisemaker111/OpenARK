@@ -103,11 +103,12 @@ its own and its parents' are all exact, and asks for ground and wheels only wher
 and when dispatched or retried by hand. It keeps the verdicts on the branch `script-verdicts` (`verdicts.tsv` for
 server scripts and moving bodies, and `client-verdicts.tsv` for client-only scripts from `ark-client-list/scripts.tsv`). `stock-answers/kept_answers.py`
 caches ARK's half of every script in sixteen shelves keyed by the hashes of the script's class chain, server binary,
-and Workshop mod versions, so ARK's own interpreter is asked again only for scripts that are new, changed, or not yet
-`exact` when the asker changed. Publishing is atomic: `keep` only runs when every `ask` part succeeds (or none were
-needed), and `kept_answers.py` drops stale shelf and verdict rows for re-asked scripts or packages unless fresh rows
-arrive. Our interpreter runs over the scripts a change since the last run can reach, and over
-all of them once a night. `ark-server-list` and `ark-client-list` mark scripts exact by them: by package and name,
+and Workshop mod versions and the asker, so ARK's own interpreter is asked again only for scripts that are new or
+changed, or for all scripts when the asker changed. Publishing is atomic: `keep` only runs when every `ask` part
+succeeds (or none were needed), and `kept_answers.py` requires fresh verdicts for every requested script or package,
+failing without publishing when any are missing. Our interpreter runs over all scripts when the interpreter, core,
+CLI, workspace, compiler or dependency pins changed since the last run, over only the packages re-asked otherwise,
+and over all of them once a night. `ark-server-list` and `ark-client-list` mark scripts exact by them: by package and name,
 and only when present (something of ours starts it and it lacks no native function). `server-list.yml` requires the fetched `script-verdicts` evidence and its `score.json` commit, stages exactly those files for the matcher, records that commit as `scriptCommit` in both list `score.json` files, and fails without publishing if the evidence is missing, invalid or empty.
 
 A script is asked for a minute at most, and a run is followed for 3,000 steps. One that was not asked with every input by then says so as its own reason, and every class that takes over 30 seconds is named as it ends.
