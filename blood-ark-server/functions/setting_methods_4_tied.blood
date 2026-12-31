@@ -94,40 +94,6 @@ priv fn setting_methods_4_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["arg0.Z"], f.heard.f32(arg0.z))
             f.give("${f.heard.name(given)}")
         }
-        "APrimalCharacter::IsAlliedWithOtherTeam" => {
-            let this = APrimalCharacter { targeting_team: f.number(["this.TargetingTeam"]).to_i32(), player_state: f.thing(["this.PlayerState"]) }
-            let arg0 = f.number(["arg0"]).to_i32()
-            let every_f_set_element_id: Map<u64, FSetElementId> = Map.new()
-            for who in f.holders() {
-                every_f_set_element_id.insert(f.holder(who), FSetElementId { index: f.number(["$who.Index"]).to_i32() })
-            }
-            let this_outer_owning_world = UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
-            let row1: Vec<TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator> = []
-            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data") {
-                let row2: Vec<TSetElement_int> = []
-                for i2 in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data") {
-                    row2.push(TSetElement_int { value: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.Value"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.HashNextId.Index"]).to_i32() })
-                }
-                row1.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data: row2, value_value_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row3: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data") {
-                row3.push(FSetElementId { index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this_outer_owning_world_authority_game_mode = AShooterGameMode { game_state: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState"]), tribe_allies_pairs_elements_data: row1, tribe_allies_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data_: row3, tribe_allies_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
-            let this_outer_owning_world_authority_game_mode_game_state = AShooterGameState { b_prevent_tribe_alliances: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
-            let row4: Vec<FTribeAlliance> = []
-            for i in 0..f.count("this.PlayerState.MyTribeData.TribeAlliances") {
-                let row5: Vec<u32> = []
-                for i2 in 0..f.count("this.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID") {
-                    row5.push(f.number(["this.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID.$i2"]).to_u32())
-                }
-                row4.push(FTribeAlliance { members_tribe_id: row5, members_tribe_id_data: f.thing(["this.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID#data"]), members_tribe_id_count: f.number(["this.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID#num"]).to_i32() })
-            }
-            let this_player_state = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.PlayerState.MyTribeData.TribeID"]).to_i32(), my_tribe_data_tribe_alliances: row4, my_tribe_data_tribe_alliances_data: f.thing(["this.PlayerState.MyTribeData.TribeAlliances#data"]), my_tribe_data_tribe_alliances_count: f.number(["this.PlayerState.MyTribeData.TribeAlliances#num"]).to_i32() }
-            let given = APrimalCharacter.is_allied_with_other_team(this, arg0, every_f_set_element_id, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_outer_owning_world_authority_game_mode_game_state, this_player_state, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
         "UPrimalItem::ClampStats" => {
             let this = UPrimalItem { b_use_item_stats: f.bool(["this.bUseItemStats"]), item_rating: f.f32(["this.ItemRating"]), item_stat_values_0: f.number(["this.ItemStatValues.0"]).to_u16(), item_stat_values_1: f.number(["this.ItemStatValues.1"]).to_u16(), item_stat_values_2: f.number(["this.ItemStatValues.2"]).to_u16(), item_stat_values_3: f.number(["this.ItemStatValues.3"]).to_u16(), item_stat_values_4: f.number(["this.ItemStatValues.4"]).to_u16(), item_stat_values_5: f.number(["this.ItemStatValues.5"]).to_u16(), item_stat_values_6: f.number(["this.ItemStatValues.6"]).to_u16(), item_stat_values_7: f.number(["this.ItemStatValues.7"]).to_u16(), item_stat_clamps_multiplier: f.f32(["this.ItemStatClampsMultiplier"]) }
             let arg0 = f.thing(["arg0"])
@@ -310,57 +276,6 @@ priv fn setting_methods_4_tied_1(function: str, mut f: Frame) -> bool {
             let given = APrimalCharacter.get_gravity_z_scale(this, program, this_buffs_each_at, this_buffs_each_at_outer_at, this_buffs_each_at_outer_at_owning_world_at, this_buffs_each_at_outer_at_owning_world_at_persistent_level_at, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(f.heard.f32(given))
         }
-        "APrimalCharacter::OnStopJump" => {
-            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_pressed_jump: f.bool(["this.bPressedJump"]), b_use_blueprint_jump_input_events: f.bool(["this.bUseBlueprintJumpInputEvents"]), b_jump_on_release: f.bool(["this.bJumpOnRelease"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            APrimalCharacter.on_stop_jump(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.put(["this.bPressedJump"], if this.b_pressed_jump { "T" } else { "F" })
-            f.give("-")
-        }
-        "APrimalCharacter::ShouldDealDamageTo" => {
-            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), player_state: f.thing(["this.PlayerState"]), b_is_dead: f.bool(["this.bIsDead"]) }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.bool(["arg1"])
-            let arg2 = f.bool(["arg2"])
-            let arg3 = f.bool(["arg3"])
-            let every_f_set_element_id: Map<u64, FSetElementId> = Map.new()
-            for who in f.holders() {
-                every_f_set_element_id.insert(f.holder(who), FSetElementId { index: f.number(["$who.Index"]).to_i32() })
-            }
-            let arg0_at = APrimalDinoCharacter { class: f.thing(["arg0*.Class"]), targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32(), b_is_dead: f.bool(["arg0*.bIsDead"]) }
-            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]), authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
-            let row1: Vec<TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator> = []
-            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data") {
-                let row2: Vec<TSetElement_int> = []
-                for i2 in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data") {
-                    row2.push(TSetElement_int { value: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.Value"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.HashNextId.Index"]).to_i32() })
-                }
-                row1.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data: row2, value_value_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row3: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data") {
-                row3.push(FSetElementId { index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this_outer_owning_world_authority_game_mode = AShooterGameMode { class: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.Class"]), game_state: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState"]), b_server_pve: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.bServerPVE"]), tribe_allies_pairs_elements_data: row1, tribe_allies_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data_: row3, tribe_allies_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
-            let this_outer_owning_world_authority_game_mode_game_state = AShooterGameState { b_prevent_tribe_alliances: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
-            let this_outer_owning_world_game_state = AShooterGameState { class: f.thing(["this.Outer.OwningWorld.GameState.Class"]), b_server_pve: f.bool(["this.Outer.OwningWorld.GameState.bServerPVE"]), b_pv_e_disable_friendly_fire: f.bool(["this.Outer.OwningWorld.GameState.bPvEDisableFriendlyFire"]) }
-            let row4: Vec<FTribeAlliance> = []
-            for i in 0..f.count("this.PlayerState.MyTribeData.TribeAlliances") {
-                let row5: Vec<u32> = []
-                for i2 in 0..f.count("this.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID") {
-                    row5.push(f.number(["this.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID.$i2"]).to_u32())
-                }
-                row4.push(FTribeAlliance { members_tribe_id: row5, members_tribe_id_data: f.thing(["this.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID#data"]), members_tribe_id_count: f.number(["this.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID#num"]).to_i32() })
-            }
-            let this_player_state = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.PlayerState.MyTribeData.TribeID"]).to_i32(), my_tribe_data_tribe_alliances: row4, my_tribe_data_tribe_alliances_data: f.thing(["this.PlayerState.MyTribeData.TribeAlliances#data"]), my_tribe_data_tribe_alliances_count: f.number(["this.PlayerState.MyTribeData.TribeAlliances#num"]).to_i32() }
-            let given = APrimalCharacter.should_deal_damage_to(this, arg0, arg1, arg2, arg3, every_f_set_element_id, arg0_at, program, this_outer, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_outer_owning_world_authority_game_mode_game_state, this_outer_owning_world_game_state, this_player_state, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
         "APrimalBotCharacter::GetDinoRidingMoveAnimation" => {
             let row1: Vec<TSetElement_TPair_UAnimSequence_UAnimSequence> = []
             for i in 0..f.count("this.AnimSequenceOverrides.Pairs.Elements.Data") {
@@ -382,40 +297,6 @@ priv fn setting_methods_4_tied_1(function: str, mut f: Frame) -> bool {
             let program = ArkProgram {}
             let given = APrimalBotCharacter.get_dino_riding_move_animation(this, every_a_primal_dino_character, every_fu_object_item, program, mut f.heard)
             f.give(f.heard.thing(given))
-        }
-        "APrimalStructure::PreventCharacterBasing" => {
-            let this = APrimalStructure { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), b_use_bp_prevent_character_basing: f.bool(["this.bUseBPPreventCharacterBasing"]) }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.thing(["arg1"])
-            let every_a_actor: Map<u64, AActor> = Map.new()
-            for who in f.holders() {
-                every_a_actor.insert(f.holder(who), AActor { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_character.insert(f.holder(who), APrimalCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), carried_character_object_index: f.number(["$who.CarriedCharacter.ObjectIndex"]).to_i32(), carried_character_object_serial_number: f.number(["$who.CarriedCharacter.ObjectSerialNumber"]).to_i32() })
-            }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
-            }
-            let arg0_at = AActor { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
-            let arg1_at = UPrimitiveComponent { b_prevent_character_basing: f.bool(["arg1*.bPreventCharacterBasing"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalStructure.prevent_character_basing(this, arg0, arg1, every_a_actor, every_a_primal_character, every_a_primal_dino_character, mut every_fu_object_item, arg0_at, arg1_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            for who in f.holders() {
-                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
-                    f.put(["$who.SerialNumber"], "${left.serial_number}")
-                }
-            }
-            f.give(if given { "T" } else { "F" })
         }
         "USkinnedMeshComponent::FindMorphTarget" => {
             let this = USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
@@ -441,15 +322,6 @@ priv fn setting_methods_4_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterWeapon.force_tpv_targeting_animation(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
-        "AShooterWeapon::IsValidUnStasisCaster" => {
-            let this = AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_is_valid_unstasis_actor: f.bool(["this.bUseBPIsValidUnstasisActor"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = AShooterWeapon.is_valid_un_stasis_caster(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
         "APrimalBuff::PreventInstigatorAttack" => {
             let this = APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_prevent_instigator_attack: f.bool(["this.bUseBPPreventInstigatorAttack"]) }
             let arg0 = f.number(["arg0"]).to_i32()
@@ -458,15 +330,6 @@ priv fn setting_methods_4_tied_1(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let given = APrimalBuff.prevent_instigator_attack(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
-        "APrimalDinoCharacter::CanWhistle" => {
-            let this = APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), controller: f.thing(["this.Controller"]), b_has_rider: f.bool(["this.bHasRider"]), b_use_bp_is_valid_un_stasis_caster: f.bool(["this.bUseBPIsValidUnStasisCaster"]), b_allow_whistle_through_remote_dino: f.bool(["this.bAllowWhistleThroughRemoteDino"]), b_force_valid_unstasis_caster: f.bool(["this.bForceValidUnstasisCaster"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalDinoCharacter.can_whistle(this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "APrimalStructureItemContainer::SetPlayerConstructor" => {
@@ -630,31 +493,6 @@ priv fn setting_methods_4_tied_1(function: str, mut f: Frame) -> bool {
                 arg0_at_pawn_buffs_each_at.push(APrimalBuff_MissionData { class: f.thing(["arg0*.Pawn.Buffs.$i*.Class"]), active_mission: f.thing(["arg0*.Pawn.Buffs.$i*.ActiveMission"]) })
             }
             let given = ADroppedItemMission.is_allowed_to_pickup_item_implementation(this, arg0, arg0_at, arg0_at_pawn, arg0_at_pawn_buffs_each_at, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
-        "APrimalBuff::AOEBuffCanAffect" => {
-            let this = APrimalBuff { targeting_team: f.number(["this.TargetingTeam"]).to_i32() }
-            let arg0 = f.thing(["arg0"])
-            let every_f_set_element_id: Map<u64, FSetElementId> = Map.new()
-            for who in f.holders() {
-                every_f_set_element_id.insert(f.holder(who), FSetElementId { index: f.number(["$who.Index"]).to_i32() })
-            }
-            let arg0_at = APrimalCharacter { targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32() }
-            let this_outer_owning_world = UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
-            let row1: Vec<TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator> = []
-            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data") {
-                let row2: Vec<TSetElement_int> = []
-                for i2 in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.Elements.Data") {
-                    row2.push(TSetElement_int { value: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.Value"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.HashNextId.Index"]).to_i32() })
-                }
-                row1.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data_: row2, value_value_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row3: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Hash.SecondaryData.Data") {
-                row3.push(FSetElementId { index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this_outer_owning_world_authority_game_mode = AShooterGameMode { b_server_pve: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.bServerPVE"]), b_pv_e_allow_tribe_war: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.bPvEAllowTribeWar"]), pv_e_active_tribe_wars_pairs_elements_data: row1, pv_e_active_tribe_wars_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Elements.Data#data"]), pv_e_active_tribe_wars_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Hash.InlineData.0"]).to_i32(), pv_e_active_tribe_wars_pairs_hash_secondary_data_data_: row3, pv_e_active_tribe_wars_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.Hash.SecondaryData.Data"]), pv_e_active_tribe_wars_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.PvEActiveTribeWars.Pairs.HashSize"]).to_i32() }
-            let given = APrimalBuff.aoe_buff_can_affect(this, arg0, every_f_set_element_id, arg0_at, this_outer_owning_world, this_outer_owning_world_authority_game_mode, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UStaticMeshComponent::QuerySupportedSockets" => {
@@ -851,92 +689,6 @@ priv fn setting_methods_4_tied_1(function: str, mut f: Frame) -> bool {
             let given = AShooterCharacter.get_overriden_montage(this, arg0, every_f_set_element_id, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_outer_owning_world_persistent_level_actors_items_data_each_at, mut f.heard)
             f.give(f.heard.thing(given))
         }
-        "APrimalStructureTurret::CanFire" => {
-            let row1: Vec<TSubclassOf_APrimalDinoCharacter> = []
-            for i in 0..f.count("this.PreventSaddleDinoClasses") {
-                row1.push(TSubclassOf_APrimalDinoCharacter { class: f.thing(["this.PreventSaddleDinoClasses.$i.Class"]) })
-            }
-            let row2: Vec<TSubclassOf_APrimalDinoCharacter> = []
-            for i in 0..f.count("this.AllowSaddleDinoClasses") {
-                row2.push(TSubclassOf_APrimalDinoCharacter { class: f.thing(["this.AllowSaddleDinoClasses.$i.Class"]) })
-            }
-            let this = APrimalStructureTurret { object_flags: f.number(["this.ObjectFlags"]).to_u32(), custom_tag: f.name(["this.CustomTag"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), prevent_saddle_dino_classes: row1, prevent_saddle_dino_classes_count: f.number(["this.PreventSaddleDinoClasses#num"]).to_i32(), allow_saddle_dino_classes: row2, allow_saddle_dino_classes_count: f.number(["this.AllowSaddleDinoClasses#num"]).to_i32(), b_powered_using_battery: f.bool(["this.bPoweredUsingBattery"]), last_activated_time: f.f64(["this.LastActivatedTime"]), battery_interval_from_activation_before_firing: f.f32(["this.BatteryIntervalFromActivationBeforeFiring"]) }
-            let every_a_game_state: Map<u64, AShooterGameState> = Map.new()
-            for who in f.holders() {
-                every_a_game_state.insert(f.holder(who), AShooterGameState { b_overide_structure_platform_prevention: f.bool(["$who.bOverideStructurePlatformPrevention"]) })
-            }
-            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
-            for who in f.holders() {
-                let row3: Vec<u64> = []
-                for i in 0..f.count("$who.SaddledStructures") {
-                    row3.push(f.thing(["$who.SaddledStructures.$i"]))
-                }
-                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]), outer: f.thing(["$who.Outer"]), saddled_structures: row3, saddled_structures_count: f.number(["$who.SaddledStructures#num"]).to_i32() })
-            }
-            let every_a_primal_structure: Map<u64, APrimalStructure> = Map.new()
-            for who in f.holders() {
-                every_a_primal_structure.insert(f.holder(who), APrimalStructure { custom_tag: f.name(["$who.CustomTag"]) })
-            }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
-            }
-            let every_u_class: Map<u64, UClass> = Map.new()
-            for who in f.holders() {
-                every_u_class.insert(f.holder(who), UClass { super_struct: f.thing(["$who.SuperStruct"]) })
-            }
-            let every_u_level: Map<u64, ULevel> = Map.new()
-            for who in f.holders() {
-                every_u_level.insert(f.holder(who), ULevel { owning_world: f.thing(["$who.OwningWorld"]) })
-            }
-            let every_u_world: Map<u64, UWorld> = Map.new()
-            for who in f.holders() {
-                every_u_world.insert(f.holder(who), UWorld { game_state: f.thing(["$who.GameState"]) })
-            }
-            let program = ArkProgram {}
-            if f.values.contains("this.global.static27144") { program.static27144 = f.number(["this.global.static27144"]).to_u32() }
-            if f.values.contains("this.global.static27145") { program.static27145 = f.name(["this.global.static27145"]) }
-            if f.values.contains("this.global.static27146") { program.static27146 = f.number(["this.global.static27146"]).to_u32() }
-            if f.values.contains("this.global.static27147") { program.static27147 = f.name(["this.global.static27147"]) }
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]), authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
-            let this_outer_owning_world_authority_game_mode = AShooterGameMode { class: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.Class"]), max_gate_frame_on_saddles: f.number(["this.Outer.OwningWorld.AuthorityGameMode.MaxGateFrameOnSaddles"]).to_i32() }
-            let row4: Vec<i32> = []
-            for i in 0..f.count("this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTeams") {
-                row4.push(f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTeams.$i"]).to_i32())
-            }
-            let row5: Vec<TSetElement_TPair_int_double> = []
-            for i in 0..f.count("this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Elements.Data") {
-                row5.push(TSetElement_TPair_int_double { value_key: f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row6: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Hash.SecondaryData.Data") {
-                row6.push(FSetElementId { index: f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this_outer_owning_world_game_state = AShooterGameState { role: f.number(["this.Outer.OwningWorld.GameState.Role"]).to_u8(), b_prevent_offline_pv_p: f.bool(["this.Outer.OwningWorld.GameState.bPreventOfflinePvP"]), prevent_offline_pv_p_live_teams_: row4, prevent_offline_pv_p_live_teams_data: f.thing(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTeams#data"]), prevent_offline_pv_p_live_teams_count: f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTeams#num"]).to_i32(), prevent_offline_pv_p_live_times_pairs_elements_data: row5, prevent_offline_pv_p_live_times_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Elements.Data#data"]), prevent_offline_pv_p_live_times_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Hash.InlineData.0"]).to_i32(), prevent_offline_pv_p_live_times_pairs_hash_secondary_data_data_: row6, prevent_offline_pv_p_live_times_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.Hash.SecondaryData.Data"]), prevent_offline_pv_p_live_times_pairs_hash_size: f.number(["this.Outer.OwningWorld.GameState.PreventOfflinePvPLiveTimes.Pairs.HashSize"]).to_i32() }
-            let given = APrimalStructureTurret.can_fire(this, every_a_game_state, every_a_primal_dino_character, every_a_primal_structure, every_fu_object_item, every_u_class, every_u_level, every_u_world, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_outer_owning_world_game_state, mut f.heard)
-            if f.values.contains("this.global.static27144") { f.put(["this.global.static27144"], "${program.static27144}") }
-            if f.values.contains("this.global.static27145") { f.put(["this.global.static27145"], f.heard.name(program.static27145)) }
-            if f.values.contains("this.global.static27146") { f.put(["this.global.static27146"], "${program.static27146}") }
-            if f.values.contains("this.global.static27147") { f.put(["this.global.static27147"], f.heard.name(program.static27147)) }
-            f.give(if given { "T" } else { "F" })
-        }
-        "UExponentialHeightFogComponent::AddFogIfNeeded" => {
-            let this = UExponentialHeightFogComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), detail_mode: f.number(["this.DetailMode"]).to_u8() }
-            let every_u_object: Map<u64, UObject> = Map.new()
-            for who in f.holders() {
-                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
-            }
-            let program = ArkProgram {}
-            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
-            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
-            let this_cached_owner_outer_owning_world = UWorld { world_type: f.number(["this.CachedOwner.Outer.OwningWorld.WorldType"]).to_u8() }
-            let this_outer = UWorld { class: f.thing(["this.Outer.Class"]), world_type: f.number(["this.Outer.WorldType"]).to_u8() }
-            let this_world = UWorld { world_type: f.number(["this.World.WorldType"]).to_u8() }
-            UExponentialHeightFogComponent.add_fog_if_needed(mut this, every_u_object, program, this_cached_owner, this_cached_owner_outer, this_cached_owner_outer_owning_world, this_outer, this_world, mut f.heard)
-            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
-            f.give("-")
-        }
         "APrimalCharacter::GetCharacterViewLocationAndDirection" => {
             let this = APrimalCharacter { root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), base_eye_height: f.f32(["this.BaseEyeHeight"]), remote_view_pitch: f.number(["this.RemoteViewPitch"]).to_u8(), controller: f.thing(["this.Controller"]), b_orbit_camera: f.bool(["this.bOrbitCamera"]) }
             let arg0 = FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
@@ -970,70 +722,6 @@ priv fn setting_methods_4_tied_1(function: str, mut f: Frame) -> bool {
 
 priv fn setting_methods_4_tied_2(function: str, mut f: Frame) -> bool {
     match function {
-        "APrimalCharacter::IsHostileOrAggressiveTo" => {
-            let this = APrimalCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), player_state: f.thing(["this.PlayerState"]), controller: f.thing(["this.Controller"]), b_is_dead: f.bool(["this.bIsDead"]) }
-            let arg0 = f.thing(["arg0"])
-            let every_f_set_element_id: Map<u64, FSetElementId> = Map.new()
-            for who in f.holders() {
-                every_f_set_element_id.insert(f.holder(who), FSetElementId { index: f.number(["$who.Index"]).to_i32() })
-            }
-            let arg0_at = APrimalDinoCharacter { class: f.thing(["arg0*.Class"]), targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32(), player_state: f.thing(["arg0*.PlayerState"]), b_is_dead: f.bool(["arg0*.bIsDead"]) }
-            let arg0_at_outer_owning_world = UWorld { authority_game_mode: f.thing(["arg0*.Outer.OwningWorld.AuthorityGameMode"]) }
-            let row1: Vec<TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator> = []
-            for i in 0..f.count("arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data") {
-                let row2: Vec<TSetElement_int> = []
-                for i2 in 0..f.count("arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data") {
-                    row2.push(TSetElement_int { value: f.number(["arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.Value"]).to_i32(), hash_next_id_index: f.number(["arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.HashNextId.Index"]).to_i32() })
-                }
-                row1.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data__: row2, value_value_hash_inline_data_0: f.number(["arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row3: Vec<FSetElementId> = []
-            for i in 0..f.count("arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data") {
-                row3.push(FSetElementId { index: f.number(["arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let arg0_at_outer_owning_world_authority_game_mode = AShooterGameMode { game_state: f.thing(["arg0*.Outer.OwningWorld.AuthorityGameMode.GameState"]), tribe_allies_pairs_elements_data_: row1, tribe_allies_pairs_elements_data_data: f.thing(["arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data__: row3, tribe_allies_pairs_hash_secondary_data_data: f.thing(["arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["arg0*.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
-            let arg0_at_outer_owning_world_authority_game_mode_game_state = AShooterGameState { b_prevent_tribe_alliances: f.bool(["arg0*.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
-            let row4: Vec<FTribeAlliance> = []
-            for i in 0..f.count("arg0*.PlayerState.MyTribeData.TribeAlliances") {
-                let row5: Vec<u32> = []
-                for i2 in 0..f.count("arg0*.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID") {
-                    row5.push(f.number(["arg0*.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID.$i2"]).to_u32())
-                }
-                row4.push(FTribeAlliance { members_tribe_id__: row5, members_tribe_id_data: f.thing(["arg0*.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID#data"]), members_tribe_id_count: f.number(["arg0*.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID#num"]).to_i32() })
-            }
-            let arg0_at_player_state = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["arg0*.PlayerState.MyTribeData.TribeID"]).to_i32(), my_tribe_data_tribe_alliances__: row4, my_tribe_data_tribe_alliances_data: f.thing(["arg0*.PlayerState.MyTribeData.TribeAlliances#data"]), my_tribe_data_tribe_alliances_count: f.number(["arg0*.PlayerState.MyTribeData.TribeAlliances#num"]).to_i32() }
-            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
-            let this_controller = APrimalDinoAIController { class: f.thing(["this.Controller.Class"]), target: f.thing(["this.Controller.Target"]) }
-            let this_controller_target = AActor { targeting_team: f.number(["this.Controller.Target.TargetingTeam"]).to_i32() }
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { game_state: f.thing(["this.Outer.OwningWorld.GameState"]), authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
-            let row6: Vec<TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator> = []
-            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data") {
-                let row7: Vec<TSetElement_int> = []
-                for i2 in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data") {
-                    row7.push(TSetElement_int { value: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.Value"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Elements.Data.$i2.HashNextId.Index"]).to_i32() })
-                }
-                row6.push(TSetElement_TPair_int_TSet_int_DefaultKeyFuncs_int_0_FDefaultSetAllocator { value_key: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Key"]).to_i32(), value_value_elements_data: row7, value_value_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.InlineData.0"]).to_i32(), value_value_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.Hash.SecondaryData.Data"]), value_value_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.Value.Value.HashSize"]).to_i32(), hash_next_id_index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data.$i.HashNextId.Index"]).to_i32() })
-            }
-            let row8: Vec<FSetElementId> = []
-            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data") {
-                row8.push(FSetElementId { index: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
-            }
-            let this_outer_owning_world_authority_game_mode = AShooterGameMode { class: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.Class"]), game_state: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.GameState"]), b_server_pve: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.bServerPVE"]), tribe_allies_pairs_elements_data: row6, tribe_allies_pairs_elements_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Elements.Data#data"]), tribe_allies_pairs_hash_inline_data_0: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.InlineData.0"]).to_i32(), tribe_allies_pairs_hash_secondary_data_data_: row8, tribe_allies_pairs_hash_secondary_data_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.Hash.SecondaryData.Data"]), tribe_allies_pairs_hash_size: f.number(["this.Outer.OwningWorld.AuthorityGameMode.TribeAllies.Pairs.HashSize"]).to_i32() }
-            let this_outer_owning_world_authority_game_mode_game_state = AShooterGameState { b_prevent_tribe_alliances: f.bool(["this.Outer.OwningWorld.AuthorityGameMode.GameState.bPreventTribeAlliances"]) }
-            let this_outer_owning_world_game_state = AShooterGameState { class: f.thing(["this.Outer.OwningWorld.GameState.Class"]), b_server_pve: f.bool(["this.Outer.OwningWorld.GameState.bServerPVE"]) }
-            let row9: Vec<FTribeAlliance> = []
-            for i in 0..f.count("this.PlayerState.MyTribeData.TribeAlliances") {
-                let row10: Vec<u32> = []
-                for i2 in 0..f.count("this.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID") {
-                    row10.push(f.number(["this.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID.$i2"]).to_u32())
-                }
-                row9.push(FTribeAlliance { members_tribe_id: row10, members_tribe_id_data: f.thing(["this.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID#data"]), members_tribe_id_count: f.number(["this.PlayerState.MyTribeData.TribeAlliances.$i.MembersTribeID#num"]).to_i32() })
-            }
-            let this_player_state = AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.PlayerState.MyTribeData.TribeID"]).to_i32(), my_tribe_data_tribe_alliances: row9, my_tribe_data_tribe_alliances_data: f.thing(["this.PlayerState.MyTribeData.TribeAlliances#data"]), my_tribe_data_tribe_alliances_count: f.number(["this.PlayerState.MyTribeData.TribeAlliances#num"]).to_i32() }
-            let given = APrimalCharacter.is_hostile_or_aggressive_to(this, arg0, every_f_set_element_id, arg0_at, arg0_at_outer_owning_world, arg0_at_outer_owning_world_authority_game_mode, arg0_at_outer_owning_world_authority_game_mode_game_state, arg0_at_player_state, program, this_controller, this_controller_target, this_outer, this_outer_owning_world, this_outer_owning_world_authority_game_mode, this_outer_owning_world_authority_game_mode_game_state, this_outer_owning_world_game_state, this_player_state, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
         "AActor::InventoryItemUsed@APrimalStructureItemContainer_CropPlot" => {
             let this = APrimalStructureItemContainer_CropPlot { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_use_bp_inventory_item_used: f.bool(["this.bUseBPInventoryItemUsed"]) }
             let arg0 = f.thing(["arg0"])
@@ -1513,186 +1201,6 @@ priv fn setting_methods_4_tied_2(function: str, mut f: Frame) -> bool {
             let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
             let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let given = APrimalStingerShip.can_be_base_for_character_self_0_(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
-        "APrimalDinoCharacter::CanDragCharacter@APrimalShip_self0" => {
-            let this = APrimalShip { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_is_carried: f.bool(["this.bIsCarried"]), b_is_immobilized: f.bool(["this.bIsImmobilized"]), b_is_dead: f.bool(["this.bIsDead"]), b_can_drag: f.bool(["this.bCanDrag"]), b_can_be_dragged: f.bool(["this.bCanBeDragged"]), b_is_mounted: f.bool(["this.bIsMounted"]), carrying_dino_object_index: f.number(["this.CarryingDino.ObjectIndex"]).to_i32(), carrying_dino_object_serial_number: f.number(["this.CarryingDino.ObjectSerialNumber"]).to_i32(), drag_weight: f.f32(["this.DragWeight"]), my_character_status_component: f.thing(["this.MyCharacterStatusComponent"]), carried_character_object_index: f.number(["this.CarriedCharacter.ObjectIndex"]).to_i32(), carried_character_object_serial_number: f.number(["this.CarriedCharacter.ObjectSerialNumber"]).to_i32(), b_is_baby: f.bool(["this.bIsBaby"]), baby_age: f.f32(["this.BabyAge"]), baby_scale: f.f32(["this.BabyScale"]), b_use_bp_can_drag_character: f.bool(["this.bUseBPCanDragCharacter"]) }
-            let arg0 = f.thing(["arg0"])
-            let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_character.insert(f.holder(who), APrimalCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
-            }
-            let program = ArkProgram {}
-            let this_my_character_status_component = UPrimalCharacterStatusComponent { max_status_values_7: f.f32(["this.MyCharacterStatusComponent.MaxStatusValues.7"]), current_status_values_7: f.f32(["this.MyCharacterStatusComponent.CurrentStatusValues.7"]), additional_status_values_7: f.f32(["this.MyCharacterStatusComponent.AdditionalStatusValues.7"]) }
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalShip.can_drag_character_self_0_(this, arg0, every_a_primal_character, every_a_primal_dino_character, every_fu_object_item, program, this_my_character_status_component, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            f.give(if given { "T" } else { "F" })
-        }
-        "APrimalDinoCharacter::PreventCharacterBasing@APrimalWheeledVehicleCharacter_self0" => {
-            let this = APrimalWheeledVehicleCharacter { internal_index: f.number(["this.InternalIndex"]).to_i32(), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_is_dead: f.bool(["this.bIsDead"]), carried_character_object_index: f.number(["this.CarriedCharacter.ObjectIndex"]).to_i32(), carried_character_object_serial_number: f.number(["this.CarriedCharacter.ObjectSerialNumber"]).to_i32(), b_target_everything: f.bool(["this.bTargetEverything"]), b_prevent_basing_when_untamed: f.bool(["this.bPreventBasingWhenUntamed"]), b_force_always_allow_basing: f.bool(["this.bForceAlwaysAllowBasing"]), b_is_baby: f.bool(["this.bIsBaby"]) }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.thing(["arg1"])
-            let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_character.insert(f.holder(who), APrimalCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_a_primal_wheeled_vehicle_character: Map<u64, APrimalWheeledVehicleCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_wheeled_vehicle_character.insert(f.holder(who), APrimalWheeledVehicleCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
-            }
-            let program = ArkProgram {}
-            let given = APrimalWheeledVehicleCharacter.prevent_character_basing_self_0(this, arg0, arg1, every_a_primal_character, every_a_primal_wheeled_vehicle_character, mut every_fu_object_item, mut program, mut f.heard)
-            for who in f.holders() {
-                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
-                    f.put(["$who.SerialNumber"], "${left.serial_number}")
-                }
-            }
-            f.give(if given { "T" } else { "F" })
-        }
-        "APrimalStructure::PreventCharacterBasing@APrimalStructureElevatorTrack_self0" => {
-            let this = APrimalStructureElevatorTrack { object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), b_use_bp_prevent_character_basing: f.bool(["this.bUseBPPreventCharacterBasing"]) }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.thing(["arg1"])
-            let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_character.insert(f.holder(who), APrimalCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), carried_character_object_index: f.number(["$who.CarriedCharacter.ObjectIndex"]).to_i32(), carried_character_object_serial_number: f.number(["$who.CarriedCharacter.ObjectSerialNumber"]).to_i32() })
-            }
-            let every_a_primal_structure_elevator_track: Map<u64, APrimalStructureElevatorTrack> = Map.new()
-            for who in f.holders() {
-                every_a_primal_structure_elevator_track.insert(f.holder(who), APrimalStructureElevatorTrack { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
-            }
-            let arg1_at = UPrimitiveComponent { b_prevent_character_basing: f.bool(["arg1*.bPreventCharacterBasing"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalStructureElevatorTrack.prevent_character_basing_self_0(this, arg0, arg1, every_a_primal_character, every_a_primal_dino_character, every_a_primal_structure_elevator_track, mut every_fu_object_item, arg1_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            for who in f.holders() {
-                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
-                    f.put(["$who.SerialNumber"], "${left.serial_number}")
-                }
-            }
-            f.give(if given { "T" } else { "F" })
-        }
-        "APrimalStructure::PreventCharacterBasing@APrimalStructureKeypad_self0" => {
-            let this = APrimalStructureKeypad { object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), b_use_bp_prevent_character_basing: f.bool(["this.bUseBPPreventCharacterBasing"]) }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.thing(["arg1"])
-            let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_character.insert(f.holder(who), APrimalCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), carried_character_object_index: f.number(["$who.CarriedCharacter.ObjectIndex"]).to_i32(), carried_character_object_serial_number: f.number(["$who.CarriedCharacter.ObjectSerialNumber"]).to_i32() })
-            }
-            let every_a_primal_structure_keypad: Map<u64, APrimalStructureKeypad> = Map.new()
-            for who in f.holders() {
-                every_a_primal_structure_keypad.insert(f.holder(who), APrimalStructureKeypad { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
-            }
-            let arg1_at = UPrimitiveComponent { b_prevent_character_basing: f.bool(["arg1*.bPreventCharacterBasing"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalStructureKeypad.prevent_character_basing_self_0(this, arg0, arg1, every_a_primal_character, every_a_primal_dino_character, every_a_primal_structure_keypad, mut every_fu_object_item, arg1_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            for who in f.holders() {
-                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
-                    f.put(["$who.SerialNumber"], "${left.serial_number}")
-                }
-            }
-            f.give(if given { "T" } else { "F" })
-        }
-        "APrimalStructure::PreventCharacterBasing@APrimalStructureSign_self0" => {
-            let this = APrimalStructureSign { object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), b_use_bp_prevent_character_basing: f.bool(["this.bUseBPPreventCharacterBasing"]) }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.thing(["arg1"])
-            let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_character.insert(f.holder(who), APrimalCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), carried_character_object_index: f.number(["$who.CarriedCharacter.ObjectIndex"]).to_i32(), carried_character_object_serial_number: f.number(["$who.CarriedCharacter.ObjectSerialNumber"]).to_i32() })
-            }
-            let every_a_primal_structure_sign: Map<u64, APrimalStructureSign> = Map.new()
-            for who in f.holders() {
-                every_a_primal_structure_sign.insert(f.holder(who), APrimalStructureSign { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
-            }
-            let arg1_at = UPrimitiveComponent { b_prevent_character_basing: f.bool(["arg1*.bPreventCharacterBasing"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalStructureSign.prevent_character_basing_self_0(this, arg0, arg1, every_a_primal_character, every_a_primal_dino_character, every_a_primal_structure_sign, mut every_fu_object_item, arg1_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            for who in f.holders() {
-                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
-                    f.put(["$who.SerialNumber"], "${left.serial_number}")
-                }
-            }
-            f.give(if given { "T" } else { "F" })
-        }
-        "APrimalStructure::PreventCharacterBasing@APrimalStructureUnderwaterBase_self0" => {
-            let this = APrimalStructureUnderwaterBase { object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), b_use_bp_prevent_character_basing: f.bool(["this.bUseBPPreventCharacterBasing"]) }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.thing(["arg1"])
-            let every_a_primal_character: Map<u64, APrimalCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_character.insert(f.holder(who), APrimalCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_a_primal_dino_character: Map<u64, APrimalDinoCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_primal_dino_character.insert(f.holder(who), APrimalDinoCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), carried_character_object_index: f.number(["$who.CarriedCharacter.ObjectIndex"]).to_i32(), carried_character_object_serial_number: f.number(["$who.CarriedCharacter.ObjectSerialNumber"]).to_i32() })
-            }
-            let every_a_primal_structure_underwater_base: Map<u64, APrimalStructureUnderwaterBase> = Map.new()
-            for who in f.holders() {
-                every_a_primal_structure_underwater_base.insert(f.holder(who), APrimalStructureUnderwaterBase { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
-            }
-            let arg1_at = UPrimitiveComponent { b_prevent_character_basing: f.bool(["arg1*.bPreventCharacterBasing"]) }
-            let program = ArkProgram {}
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let given = APrimalStructureUnderwaterBase.prevent_character_basing_self_0(this, arg0, arg1, every_a_primal_character, every_a_primal_dino_character, every_a_primal_structure_underwater_base, mut every_fu_object_item, arg1_at, mut program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
-            for who in f.holders() {
-                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
-                    f.put(["$who.SerialNumber"], "${left.serial_number}")
-                }
-            }
             f.give(if given { "T" } else { "F" })
         }
         "AShooterProjectile::IgnoreRadialDamageToActor@APrimalProjectileBoomerang_self0" => {

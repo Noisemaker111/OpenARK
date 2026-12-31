@@ -164,23 +164,6 @@ priv fn timed_tied_1(function: str, mut f: Frame) -> bool {
             f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
             f.give("-")
         }
-        "AShooterWeapon_PlacerTransGPS::HideTranspondersInfo" => {
-            let this = AShooterWeapon_PlacerTransGPS { object_flags: f.number(["this.ObjectFlags"]).to_u32(), owner: f.thing(["this.Owner"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), b_show_transponders_info: f.bool(["this.bShowTranspondersInfo"]) }
-            let every_a_actor: Map<u64, AActor> = Map.new()
-            for who in f.holders() {
-                every_a_actor.insert(f.holder(who), AActor { owner: f.thing(["$who.Owner"]), role: f.number(["$who.Role"]).to_u8() })
-            }
-            let program = ArkProgram {}
-            let this_my_pawn = AShooterCharacter { controller: f.thing(["this.MyPawn.Controller"]) }
-            let this_my_pawn_controller = AController { class: f.thing(["this.MyPawn.Controller.Class"]) }
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let this_owner = AActor { owner: f.thing(["this.Owner.Owner"]) }
-            AShooterWeapon_PlacerTransGPS.hide_transponders_info(mut this, every_a_actor, program, this_my_pawn, this_my_pawn_controller, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_owner, mut f.heard)
-            f.put(["this.bShowTranspondersInfo"], if this.b_show_transponders_info { "T" } else { "F" })
-            f.give("-")
-        }
         "UBTDecorator_BlueprintBase::ReceiveTick" => {
             let this = UBTDecorator_BlueprintBase {  }
             let arg0 = f.thing(["arg0"])

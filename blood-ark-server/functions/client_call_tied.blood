@@ -310,58 +310,6 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
             AShooterPlayerController.server_character_upload_with_items_finish_and_create_character_implementation(this, arg0, mut f.heard)
             f.give("-")
         }
-        "AShooterPlayerController::ServerCharacterUploadWithItems_Start_Implementation" => {
-            let this = AShooterPlayerController {  }
-            let arg0 = f.number(["arg0"])
-            let arg1 = FArkTributePlayerData { player_data_bytes_data: f.thing(["arg1.PlayerDataBytes#data"]), player_name_data: f.thing(["arg1.PlayerName#data"]), player_stats_0_data: f.thing(["arg1.PlayerStats.0#data"]), player_stats_1_data: f.thing(["arg1.PlayerStats.1#data"]), player_stats_2_data: f.thing(["arg1.PlayerStats.2#data"]), player_stats_3_data: f.thing(["arg1.PlayerStats.3#data"]), player_stats_4_data: f.thing(["arg1.PlayerStats.4#data"]), player_stats_5_data: f.thing(["arg1.PlayerStats.5#data"]), player_stats_6_data: f.thing(["arg1.PlayerStats.6#data"]), player_stats_7_data: f.thing(["arg1.PlayerStats.7#data"]), player_stats_8_data: f.thing(["arg1.PlayerStats.8#data"]), player_stats_9_data: f.thing(["arg1.PlayerStats.9#data"]), player_stats_10_data: f.thing(["arg1.PlayerStats.10#data"]), player_stats_11_data: f.thing(["arg1.PlayerStats.11#data"]), uploading_server_map_name_data: f.thing(["arg1.UploadingServerMapName#data"]), uploading_server_name_data: f.thing(["arg1.UploadingServerName#data"]) }
-            AShooterPlayerController.server_character_upload_with_items_start_implementation(this, arg0, arg1, mut f.heard)
-            f.give("-")
-        }
-        "AShooterPlayerController::ServerCharacterUploadWithItems_UploadItem_Implementation" => {
-            let this = AShooterPlayerController {  }
-            let arg0 = f.number(["arg0"])
-            let row1: Vec<FCustomItemData> = []
-            for i in 0..f.count("arg1.CustomItemDatas") {
-                let row2: Vec<FString> = []
-                for i2 in 0..f.count("arg1.CustomItemDatas.$i.CustomDataStrings") {
-                    row2.push(FString { data: f.thing(["arg1.CustomItemDatas.$i.CustomDataStrings.$i2#data"]) })
-                }
-                let row3: Vec<FCustomItemByteArray> = []
-                for i2 in 0..f.count("arg1.CustomItemDatas.$i.CustomDataBytes.ByteArrays") {
-                    row3.push(FCustomItemByteArray { bytes_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataBytes.ByteArrays.$i2.Bytes#data"]) })
-                }
-                row1.push(FCustomItemData { custom_data_strings: row2, custom_data_strings_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataStrings#data"]), custom_data_strings_count: f.number(["arg1.CustomItemDatas.$i.CustomDataStrings#num"]).to_i32(), custom_data_floats_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataFloats#data"]), custom_data_objects_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataObjects#data"]), custom_data_classes_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataClasses#data"]), custom_data_names_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataNames#data"]), custom_data_bytes_byte_arrays: row3, custom_data_bytes_byte_arrays_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataBytes.ByteArrays#data"]), custom_data_bytes_byte_arrays_count: f.number(["arg1.CustomItemDatas.$i.CustomDataBytes.ByteArrays#num"]).to_i32(), custom_data_doubles_doubles_data: f.thing(["arg1.CustomItemDatas.$i.CustomDataDoubles.Doubles#data"]) })
-            }
-            let row4: Vec<FDinoAncestorsEntry> = []
-            for i in 0..f.count("arg1.EggDinoAncestors") {
-                row4.push(FDinoAncestorsEntry { male_name_data: f.thing(["arg1.EggDinoAncestors.$i.MaleName#data"]), female_name_data: f.thing(["arg1.EggDinoAncestors.$i.FemaleName#data"]) })
-            }
-            let row5: Vec<FDinoAncestorsEntry> = []
-            for i in 0..f.count("arg1.EggDinoAncestorsMale") {
-                row5.push(FDinoAncestorsEntry { male_name_data: f.thing(["arg1.EggDinoAncestorsMale.$i.MaleName#data"]), female_name_data: f.thing(["arg1.EggDinoAncestorsMale.$i.FemaleName#data"]) })
-            }
-            let arg1 = FItemNetInfo { custom_item_name_data: f.thing(["arg1.CustomItemName#data"]), custom_item_description_data: f.thing(["arg1.CustomItemDescription#data"]), steam_user_item_id_data: f.thing(["arg1.SteamUserItemID#data"]), crafter_character_name_data: f.thing(["arg1.CrafterCharacterName#data"]), crafter_tribe_name_data: f.thing(["arg1.CrafterTribeName#data"]), custom_item_datas: row1, custom_item_datas_data: f.thing(["arg1.CustomItemDatas#data"]), custom_item_datas_count: f.number(["arg1.CustomItemDatas#num"]).to_i32(), custom_item_colors_data: f.thing(["arg1.CustomItemColors#data"]), custom_resource_requirements_data: f.thing(["arg1.CustomResourceRequirements#data"]), egg_dino_ancestors: row4, egg_dino_ancestors_data: f.thing(["arg1.EggDinoAncestors#data"]), egg_dino_ancestors_count: f.number(["arg1.EggDinoAncestors#num"]).to_i32(), egg_dino_ancestors_male: row5, egg_dino_ancestors_male_data: f.thing(["arg1.EggDinoAncestorsMale#data"]), egg_dino_ancestors_male_count: f.number(["arg1.EggDinoAncestorsMale#num"]).to_i32() }
-            AShooterPlayerController.server_character_upload_with_items_upload_item_implementation(this, arg0, arg1, mut f.heard)
-            f.give("-")
-        }
-        "AShooterPlayerController::ServerRecieveSpectatorLocationAndRotation_Implementation" => {
-            let this = AShooterPlayerController { cheat_manager: f.thing(["this.CheatManager"]) }
-            let arg0 = FVector {  }
-            let arg1 = FRotator {  }
-            let program = ArkProgram {}
-            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
-            let this_cheat_manager = UShooterCheatManager { class: f.thing(["this.CheatManager.Class"]), outer: f.thing(["this.CheatManager.Outer"]), my_pc: f.thing(["this.CheatManager.MyPC"]) }
-            let this_cheat_manager_my_pc = AShooterPlayerController { object_flags: f.number(["this.CheatManager.MyPC.ObjectFlags"]).to_u32(), remote_role: f.number(["this.CheatManager.MyPC.RemoteRole"]).to_u8(), role: f.number(["this.CheatManager.MyPC.Role"]).to_u8(), player: f.thing(["this.CheatManager.MyPC.Player"]), net_connection: f.thing(["this.CheatManager.MyPC.NetConnection"]) }
-            let this_cheat_manager_my_pc_net_connection = UNetConnection { driver: f.thing(["this.CheatManager.MyPC.NetConnection.Driver"]) }
-            let this_cheat_manager_my_pc_net_connection_driver = UNetDriver { world: f.thing(["this.CheatManager.MyPC.NetConnection.Driver.World"]) }
-            let this_cheat_manager_my_pc_outer = ULevel { object_flags: f.number(["this.CheatManager.MyPC.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CheatManager.MyPC.Outer.OwningWorld"]) }
-            let this_cheat_manager_my_pc_outer_owning_world = UWorld { persistent_level: f.thing(["this.CheatManager.MyPC.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.CheatManager.MyPC.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_cheat_manager_my_pc_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.CheatManager.MyPC.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let this_cheat_manager_my_pc_player = UPlayer { class: f.thing(["this.CheatManager.MyPC.Player.Class"]) }
-            AShooterPlayerController.server_recieve_spectator_location_and_rotation_implementation(this, arg0, arg1, mut program, this_cheat_manager, this_cheat_manager_my_pc, this_cheat_manager_my_pc_net_connection, this_cheat_manager_my_pc_net_connection_driver, this_cheat_manager_my_pc_outer, this_cheat_manager_my_pc_outer_owning_world, this_cheat_manager_my_pc_outer_owning_world_persistent_level, this_cheat_manager_my_pc_player, mut f.heard)
-            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
-            f.give("-")
-        }
         "AShooterPlayerController::ServerRemovePawnItem_Implementation" => {
             let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), pawn: f.thing(["this.Pawn"]), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_server_remove_pawn_item_time: f.f64(["this.LastServerRemovePawnItemTime"]) }
             let arg0 = FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
@@ -470,37 +418,6 @@ priv fn client_call_tied_1(function: str, mut f: Frame) -> bool {
                 f.put(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos.$i"], f.heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos[i]))
             }
             f.put(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#num"], "${this_outer_owning_world_authority_game_mode.actively_taming_dinos_count}")
-            f.give("-")
-        }
-        "AShooterPlayerController::ServerRequestSetPin_Implementation" => {
-            let this = AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), pawn: f.thing(["this.Pawn"]), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32() }
-            let arg0 = f.thing(["arg0"])
-            let arg1 = f.number(["arg1"]).to_i32()
-            let arg2 = f.bool(["arg2"])
-            let arg3 = f.number(["arg3"]).to_i32()
-            let every_a_shooter_character: Map<u64, AShooterCharacter> = Map.new()
-            for who in f.holders() {
-                every_a_shooter_character.insert(f.holder(who), AShooterCharacter { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), b_is_dead: f.bool(["$who.bIsDead"]) })
-            }
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
-            }
-            let program = ArkProgram { g_engine: f.thing(["program.GEngine"]) }
-            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
-            let program_g_engine_game_singleton = UPrimalGlobals { primal_game_data_override: f.thing(["program.GEngine.GameSingleton.PrimalGameDataOverride"]) }
-            let program_g_engine_game_singleton_primal_game_data = UPrimalGameData { sound_pin_rejected: f.thing(["program.GEngine.GameSingleton.PrimalGameData.Sound_PinRejected"]) }
-            let program_g_engine_game_singleton_primal_game_data_override = UPrimalGameData { sound_pin_rejected: f.thing(["program.GEngine.GameSingleton.PrimalGameDataOverride.Sound_PinRejected"]) }
-            let this_net_connection = UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
-            let this_net_connection_driver = UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
-            let this_outer = ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let this_outer_owning_world = UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), world_type: f.number(["this.Outer.OwningWorld.WorldType"]).to_u8(), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let this_outer_owning_world_persistent_level = ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let this_pawn = APawn { root_component: f.thing(["this.Pawn.RootComponent"]) }
-            let this_pawn_root_component = USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.bRequiresCustomLocation"]) }
-            let this_player = UPlayer { class: f.thing(["this.Player.Class"]) }
-            AShooterPlayerController.server_request_set_pin_implementation(this, arg0, arg1, arg2, arg3, every_a_shooter_character, every_fu_object_item, mut program, program_g_engine_game_singleton, program_g_engine_game_singleton_primal_game_data, program_g_engine_game_singleton_primal_game_data_override, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_pawn, this_pawn_root_component, this_player, mut f.heard)
-            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
             f.give("-")
         }
         "AShooterPlayerController::ServerSetSupressAdminIcon_Implementation" => {
@@ -736,54 +653,6 @@ priv fn client_call_tied_2(function: str, mut f: Frame) -> bool {
             let this = UCheatManager {  }
             let given = UCheatManager.server_toggle_ai_logging_validate(this)
             f.give(if given { "T" } else { "F" })
-        }
-        "UPaintingStreamingComponent::ServerRequestPaintingStream_Implementation" => {
-            let row1: Vec<TSharedRef_FPaintingStreamingJob_0> = []
-            for i in 0..f.count("this.ServerPendingJobs") {
-                row1.push(TSharedRef_FPaintingStreamingJob_0 { object: f.thing(["this.ServerPendingJobs.$i.Object"]) })
-            }
-            let this = UPaintingStreamingComponent { outer: f.thing(["this.Outer"]), server_pending_jobs: row1, server_pending_jobs_count: f.number(["this.ServerPendingJobs#num"]).to_i32() }
-            let arg0 = f.thing(["arg0"])
-            let every_fu_object_item: Map<u64, FUObjectItem> = Map.new()
-            for who in f.holders() {
-                every_fu_object_item.insert(f.holder(who), FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
-            }
-            let every_u_structure_painting_component: Map<u64, UStructurePaintingComponent> = Map.new()
-            for who in f.holders() {
-                every_u_structure_painting_component.insert(f.holder(who), UStructurePaintingComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
-            }
-            let arg0_at = UStructurePaintingComponent { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
-            let program = ArkProgram {}
-            if f.values.contains("this.global.bGetWorldOverriden") { program.b_get_world_overriden = f.bool(["this.global.bGetWorldOverriden"]) }
-            let this_server_pending_jobs_each_object_at: Vec<FPaintingStreamingJob> = []
-            for i in 0..f.count("this.ServerPendingJobs") {
-                this_server_pending_jobs_each_object_at.push(FPaintingStreamingJob { structure_object_index: f.number(["this.ServerPendingJobs.$i.Object*.Structure.ObjectIndex"]).to_i32(), structure_object_serial_number: f.number(["this.ServerPendingJobs.$i.Object*.Structure.ObjectSerialNumber"]).to_i32() })
-            }
-            UPaintingStreamingComponent.server_request_painting_stream_implementation(this, arg0, every_fu_object_item, every_u_structure_painting_component, arg0_at, mut program, this_server_pending_jobs_each_object_at, mut f.heard)
-            if f.values.contains("this.global.bGetWorldOverriden") { f.put(["this.global.bGetWorldOverriden"], if program.b_get_world_overriden { "T" } else { "F" }) }
-            f.give("-")
-        }
-        "UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState_Implementation" => {
-            let row1: Vec<FAbilityData> = []
-            for i in 0..f.count("this.CachedAbilityInfo") {
-                row1.push(FAbilityData { ability_state: f.number(["this.CachedAbilityInfo.$i.AbilityState"]).to_u8() })
-            }
-            let this = UPrimalShipAbilityComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), cached_ability_info: row1 }
-            let arg0 = f.number(["arg0"]).to_i32()
-            let arg1 = f.number(["arg1"]).to_u32()
-            let every_u_object: Map<u64, UObject> = Map.new()
-            for who in f.holders() {
-                every_u_object.insert(f.holder(who), UObject { outer: f.thing(["$who.Outer"]) })
-            }
-            let program = ArkProgram {}
-            let this_cached_owner = AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.CachedOwner.bForceAllowNetMulticast"]), remote_role: f.number(["this.CachedOwner.RemoteRole"]).to_u8(), role: f.number(["this.CachedOwner.Role"]).to_u8() }
-            let this_cached_owner_outer = ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
-            UPrimalShipAbilityComponent.server_request_update_ability_state_implementation(mut this, arg0, arg1, every_u_object, program, this_cached_owner, this_cached_owner_outer, mut f.heard)
-            for i in 0..this.cached_ability_info.len() {
-                f.put(["this.CachedAbilityInfo.$i.AbilityState"], "${this.cached_ability_info[i].ability_state}")
-            }
-            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
-            f.give("-")
         }
         "UWheeledVehicleMovementComponent::ServerUpdateState_Implementation" => {
             let this = UWheeledVehicleMovementComponent { p_vehicle_drive: f.thing(["this.PVehicleDrive"]), replicated_state_steering_input: f.f32(["this.ReplicatedState.SteeringInput"]), replicated_state_throttle_input: f.f32(["this.ReplicatedState.ThrottleInput"]), replicated_state_brake_input: f.f32(["this.ReplicatedState.BrakeInput"]), replicated_state_handbrake_input: f.f32(["this.ReplicatedState.HandbrakeInput"]), replicated_state_current_gear: f.number(["this.ReplicatedState.CurrentGear"]).to_i32(), steering_input: f.f32(["this.SteeringInput"]), throttle_input: f.f32(["this.ThrottleInput"]), brake_input: f.f32(["this.BrakeInput"]), handbrake_input: f.f32(["this.HandbrakeInput"]) }
