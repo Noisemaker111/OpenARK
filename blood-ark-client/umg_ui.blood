@@ -3091,13 +3091,11 @@ priv fn umg_decode_widget_recursive(
 pub fn UmgDocument.build(mut doc: UmgDocument) {
     for i in 0u64..doc.nodes.len() {
         if doc.nodes[i].class_name != "ScrollBox" { continue }
-        doc.nodes[i].visibility = .Visible
+        doc.set_visibility(i, .Visible)
         doc.nodes[i].render_opacity = 1.0f32
-        doc.nodes[i].render_tx = 0.0f32
-        doc.nodes[i].render_ty = 0.0f32
-        doc.nodes[i].render_sx = 1.0f32
-        doc.nodes[i].render_sy = 1.0f32
-        doc.nodes[i].render_angle = 0.0f32
+        doc.set_render_translation(i, 0.0f32, 0.0f32)
+        doc.set_render_scale(i, 1.0f32, 1.0f32)
+        doc.set_render_angle(i, 0.0f32)
     }
 }
 

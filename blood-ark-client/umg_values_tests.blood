@@ -1112,3 +1112,100 @@ test "a slider's bar and thumb follow its direction and whether its handle is in
     assert p3.drawn[0].at.x == 0.0f32 && p3.drawn[0].at.w == 100.0f32 && p3.drawn[0].at.y == 19.0f32
     assert p3.drawn[1].at.x == 20.0f32 && p3.drawn[1].at.y == 10.0f32
 }
+
+/// A decoded 40-byte window poll, the input boundary the live window loop reads each frame.
+priv fn uv_live_poll(mx: i32, my: i32, keys: u32, clicks: i32, wheel: i32) -> WindowPollState {
+    let raw = std.bytes.Bytes.with_capacity(40u64)
+    raw.push_u32_le(1u32)
+    raw.push_u32_le(1920u32)
+    raw.push_u32_le(1080u32)
+    raw.push_u32_le(keys)
+    raw.push_u32_le(0u32)
+    raw.push_u32_le(0u32)
+    raw.push_u32_le(mx.to_u32())
+    raw.push_u32_le(my.to_u32())
+    raw.push_u32_le(clicks.to_u32())
+    raw.push_u32_le(wheel.to_u32())
+    decode_window_poll(raw.view_of())
+}
+
+test "a mounted live screen takes decoded window clicks, typing, editing keys, rebinding and wheel" {
+    provide { std.sys.MemFs } {
+        let doc = uv_two_boxes()
+        doc.nodes[0].scope_path = "root".clone()
+        doc.nodes[1].scope_path = "first".clone()
+        doc.nodes[2].scope_path = "second".clone()
+        uv_add(mut doc, "Go", "Button", .Some(0u64))
+        doc.nodes[3].scope_path = "go".clone()
+        doc.nodes[3].slot.anchor_min_x = 0.0f32; doc.nodes[3].slot.anchor_max_x = 0.0f32
+        doc.nodes[3].slot.anchor_min_y = 0.0f32; doc.nodes[3].slot.anchor_max_y = 0.0f32
+        doc.nodes[3].slot.align_x = 0.0f32; doc.nodes[3].slot.align_y = 0.0f32
+        doc.nodes[3].slot.auto_size = false
+        doc.nodes[3].slot.off_left = 10.0f32; doc.nodes[3].slot.off_top = 40.0f32
+        doc.nodes[3].slot.off_right = 80.0f32; doc.nodes[3].slot.off_bottom = 24.0f32
+        doc.nodes[3].is_interactive = true
+        doc.nodes[3].action_tag = "go"
+        uv_add(mut doc, "List", "ScrollBox", .Some(0u64))
+        doc.nodes[4].scope_path = "list".clone()
+        doc.nodes[4].slot.anchor_min_x = 0.0f32; doc.nodes[4].slot.anchor_max_x = 0.0f32
+        doc.nodes[4].slot.anchor_min_y = 0.0f32; doc.nodes[4].slot.anchor_max_y = 0.0f32
+        doc.nodes[4].slot.align_x = 0.0f32; doc.nodes[4].slot.align_y = 0.0f32
+        doc.nodes[4].slot.auto_size = false
+        doc.nodes[4].slot.off_left = 120.0f32; doc.nodes[4].slot.off_top = 10.0f32
+        doc.nodes[4].slot.off_right = 60.0f32; doc.nodes[4].slot.off_bottom = 50.0f32
+        doc.nodes[4].scroll = .Some(umg_scroll_style(UmgProps.empty()))
+        uv_add(mut doc, "Tall", "Spacer", .Some(4u64))
+        doc.nodes[5].scope_path = "tall".clone()
+        doc.nodes[5].spacer_w = 40.0f32
+        doc.nodes[5].spacer_h = 300.0f32
+
+        let screen = UmgLiveScreen.mount(move doc, "", 1920u32, 1080u32, 0i32, mut UmgAssetBank.new())
+        let bank = UmgAssetBank.new()
+        let no_typed: [u8] = []
+        let no_keys: [u32] = []
+
+        // Press inside the first text box: it takes focus and capture.
+        let p1 = uv_live_poll(20i32, 15i32, WIN_KEY_LMB, 1i32, 0i32)
+        let s1 = screen.step_input(p1, no_typed, no_keys, 0.016f32, bank)
+        assert s1.changed && screen.pointer.typed_in == .Some(1u64)
+        assert screen.doc.nodes[1].live.typed_in
+
+        // WM_CHAR bytes reach the focused box and are reported as a change.
+        let a = std.bytes.of_str("A")
+        let s2 = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), a.view_of(), no_keys, 0.016f32, bank)
+        assert screen.doc.nodes[1].text == "A"
+        assert s2.events.len() == 1u64 && s2.events[0].heard == .Changed && s2.events[0].node == 1u64
+
+        // A data rebind keeps focus and the typed text on the mounted node.
+        let fresh = screen.doc.clone()
+        screen.rebind(move fresh, 1920u32, 1080u32, 0i32)
+        assert screen.pointer.typed_in == .Some(1u64) && screen.doc.nodes[1].text == "A"
+
+        // Left arrow moves the caret, the next letter inserts there.
+        let left: [u32] = [37u32]
+        let _ = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), no_typed, left, 0.016f32, bank)
+        assert screen.doc.nodes[1].live.typed_at == 0u64
+        let b = std.bytes.of_str("B")
+        let _ = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), b.view_of(), no_keys, 0.016f32, bank)
+        assert screen.doc.nodes[1].text == "BA"
+
+        // Enter commits a single-line box and releases focus.
+        let enter: [u32] = [13u32]
+        let s4 = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), no_typed, enter, 0.016f32, bank)
+        assert !s4.events.is_empty() && s4.events[0].heard == .Committed
+        assert screen.pointer.typed_in.is_none() && screen.doc.nodes[1].text == "BA"
+
+        // Press and release over the button lets it go with the tag its asset gave it.
+        let _ = screen.step_input(uv_live_poll(20i32, 50i32, WIN_KEY_LMB, 1i32, 0i32), no_typed, no_keys, 0.016f32, bank)
+        assert screen.doc.nodes[3].is_pressed
+        let s5 = screen.step_input(uv_live_poll(20i32, 50i32, 0u32, 0i32, 0i32), no_typed, no_keys, 0.016f32, bank)
+        assert s5.events.len() == 1u64 && s5.events[0].heard == .Clicked && s5.events[0].node == 3u64
+        assert s5.events[0].action_tag == "go" && s5.events[0].clicks == 1u32
+        assert !screen.doc.nodes[3].is_pressed
+
+        // A downward wheel over the mounted list moves its target.
+        let _ = screen.step_input(uv_live_poll(150i32, 30i32, 0u32, 0i32, -1i32), no_typed, no_keys, 0.016f32, bank)
+        assert screen.pointer.over.contains(4u64)
+        assert screen.doc.nodes[4].live.scrolled > 0.0f32
+    }
+}

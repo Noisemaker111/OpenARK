@@ -32,7 +32,7 @@ pub fn UmgDocument.visibility_of(doc: UmgDocument, id: u64) -> UmgVisibility { d
 
 /// One that takes no room counts as visible: ARK only asks whether it is hidden.
 /// @derived UWidget::IsVisible (ShooterGame.pdb)
-pub fn UmgDocument.is_visible(doc: UmgDocument, id: u64) -> bool { doc.nodes[id].visibility != .Hidden }
+pub fn UmgDocument.is_visible(doc: UmgDocument, id: u64) -> bool { doc.visibility_of(id) != .Hidden }
 
 /// @derived UWidget::IsVisibleRecursive (ShooterGame.pdb)
 pub fn UmgDocument.is_visible_with_all_around(doc: UmgDocument, id: u64) -> bool {

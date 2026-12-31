@@ -573,6 +573,10 @@ pub struct UmgInventoryUi {
     pub preview_style: Option<UmgPreviewStyle> = .None
     pub panel_bg_uploaded: bool
     pub minimap: Option<MinimapPose>
+    /// The mounted inventory/menu screen and the mounted HUD screen, kept live across frames.
+    pub live_menu: Option<UmgLiveScreen> = .None
+    pub live_hud: Option<UmgLiveScreen> = .None
+    pub last_menu_events: Vec<UmgWidgetEvent> = []
 }
 
 /// Formats a floating-point stat with one decimal place (`"100.0"`, `"42.5"`).
@@ -678,7 +682,7 @@ pub fn UmgInventoryUi.load(dirs: ArkGameDirs) -> UmgInventoryUi needs { std.sys.
 /// @derived UWidget::SetVisibility (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
 priv fn inv_set_vis(mut doc: UmgDocument, suffix: str, vis: UmgVisibility) {
     if doc.find_node_by_suffix(suffix) is .Some(id) {
-        doc.nodes[id].visibility = vis
+        doc.set_visibility(id, vis)
     }
 }
 
@@ -686,7 +690,7 @@ priv fn inv_set_vis(mut doc: UmgDocument, suffix: str, vis: UmgVisibility) {
 /// @derived UTextBlock::SetText (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
 priv fn inv_set_text(mut doc: UmgDocument, suffix: str, text: str) {
     if doc.find_node_by_suffix(suffix) is .Some(id) {
-        doc.nodes[id].text = text.clone()
+        doc.set_text(id, text)
     }
 }
 
@@ -841,17 +845,17 @@ priv fn inv_bind_stat_widget(
 ) {
     if doc.find_node_by_suffix("playerstatspanel/$widget_name") is .Some(sid) {
         if doc.find_in_subtree(sid, "StatBar") is .Some(bar_id) {
-            doc.nodes[bar_id].percent = std.f32.clamp(pct, 0.0f32, 1.0f32)
+            doc.set_percent(bar_id, std.f32.clamp(pct, 0.0f32, 1.0f32))
         }
         if doc.find_in_subtree(sid, "StatValueBlock") is .Some(val_id) {
-            doc.nodes[val_id].text = value_label.clone()
+            doc.set_text(val_id, value_label.clone())
         }
         if doc.find_in_subtree(sid, "UpgradeButton") is .Some(btn_id) {
             if !show_upgrade_btn {
-                doc.nodes[btn_id].visibility = .Hidden
+                doc.set_visibility(btn_id, .Hidden)
             } else {
-                doc.nodes[btn_id].visibility = .Visible
-                doc.nodes[btn_id].is_disabled = !points_avail
+                doc.set_visibility(btn_id, .Visible)
+                doc.set_enabled(btn_id, points_avail)
                 doc.nodes[btn_id].action_tag = "upgrade_stat:$stat_idx"
             }
         }
@@ -902,10 +906,10 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
     inv_set_vis(mut doc, "playerinventorypanel/craftingqueueslots", if is_craft { .Visible } else { .Collapsed })
 
     if doc.find_node_by_suffix("playerinventorypanel/tabbgswitcher") is .Some(id) {
-        doc.nodes[id].active_widget_index = if is_craft { 1i32 } else { 0i32 }
+        doc.set_active_child(id, if is_craft { 1i32 } else { 0i32 })
     }
     if doc.find_node_by_suffix("playerinventorypanel/datalistswitcher") is .Some(id) {
-        doc.nodes[id].active_widget_index = if is_craft { 1i32 } else { 0i32 }
+        doc.set_active_child(id, if is_craft { 1i32 } else { 0i32 })
     }
     inv_set_vis(mut doc, "playerinventorypanel/inventoryenabledeffect", if is_craft { .Hidden } else { .Visible })
     inv_set_vis(mut doc, "playerinventorypanel/craftingenabledeffect", if is_craft { .Visible } else { .Hidden })
@@ -913,14 +917,10 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
     let tab_active_col = UmgColor.rgba(0.533f32, 0.914f32, 1.0f32, 1.0f32)
     let tab_dim_col = UmgColor.rgba(0.165f32, 0.580f32, 0.675f32, 1.0f32)
     if doc.find_node_by_suffix("playerinventorypanel/inventorytablabel") is .Some(id) {
-        doc.nodes[id].use_foreground_color = false
-        doc.nodes[id].color_and_opacity = if is_craft { tab_dim_col } else { tab_active_col }
-        doc.nodes[id].has_color_and_opacity = true
+        doc.set_color(id, if is_craft { tab_dim_col } else { tab_active_col })
     }
     if doc.find_node_by_suffix("playerinventorypanel/craftingtablabel") is .Some(id) {
-        doc.nodes[id].use_foreground_color = false
-        doc.nodes[id].color_and_opacity = if is_craft { tab_active_col } else { tab_dim_col }
-        doc.nodes[id].has_color_and_opacity = true
+        doc.set_color(id, if is_craft { tab_active_col } else { tab_dim_col })
     }
     inv_tag_action(mut doc, "playerinventorypanel/inventorybutton", "tab_inventory")
     inv_tag_action(mut doc, "playerinventorypanel/craftingbutton", "tab_crafting")
@@ -978,8 +978,8 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
     if state.remote_open {
         inv_set_vis(mut doc, "statspanel/remotestatsbutton", .Visible)
         if doc.find_node_by_suffix("statspanel/statsswitcher") is .Some(sw_id) {
-            if doc.nodes[sw_id].children.len() > 1u64 {
-                doc.nodes[sw_id].active_widget_index = 1i32
+            if doc.children_count(sw_id) > 1i32 {
+                doc.set_active_child(sw_id, 1i32)
             }
         }
         // Bind Wildcard's real cooked StructureStatsPanel_C widgets (verified in Base_ExtraResourcesContainer_4)
@@ -998,34 +998,32 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
         let r_max_hp = if state.remote_max_health > 0.0f32 { state.remote_max_health } else { 100.0f32 }
         let r_hp_pct = std.f32.clamp(state.remote_health / r_max_hp, 0.0f32, 1.0f32)
         if doc.find_node_by_suffix("structurestatspanel/healthstatwidget") is .Some(hid) {
-            if doc.find_in_subtree(hid, "StatTextBlock") is .Some(tid) { doc.nodes[tid].text = "HEALTH" }
-            if doc.find_in_subtree(hid, "StatBar") is .Some(bid) { doc.nodes[bid].percent = r_hp_pct }
+            if doc.find_in_subtree(hid, "StatTextBlock") is .Some(tid) { doc.set_text(tid, "HEALTH") }
+            if doc.find_in_subtree(hid, "StatBar") is .Some(bid) { doc.set_percent(bid, r_hp_pct) }
             if doc.find_in_subtree(hid, "StatValueBlock") is .Some(vid) {
-                doc.nodes[vid].text = "${fmt_one_dec(state.remote_health)} / ${fmt_one_dec(r_max_hp)}"
+                doc.set_text(vid, "${fmt_one_dec(state.remote_health)} / ${fmt_one_dec(r_max_hp)}")
             }
         }
         let r_slot_pct = std.f32.clamp(state.remote_items.len().to_f32() / r_slots_max.to_f32(), 0.0f32, 1.0f32)
         if doc.find_node_by_suffix("structurestatspanel/storagestatwidget") is .Some(stid) {
-            if doc.find_in_subtree(stid, "StatTextBlock") is .Some(tid) { doc.nodes[tid].text = "ITEMS" }
-            if doc.find_in_subtree(stid, "StatBar") is .Some(bid) { doc.nodes[bid].percent = r_slot_pct }
+            if doc.find_in_subtree(stid, "StatTextBlock") is .Some(tid) { doc.set_text(tid, "ITEMS") }
+            if doc.find_in_subtree(stid, "StatBar") is .Some(bid) { doc.set_percent(bid, r_slot_pct) }
             if doc.find_in_subtree(stid, "StatValueBlock") is .Some(vid) {
-                doc.nodes[vid].text = "${state.remote_items.len()} / $r_slots_max"
+                doc.set_text(vid, "${state.remote_items.len()} / $r_slots_max")
             }
         }
         let r_wt = 0.0f32
         for ri in 0..state.remote_items.len() { r_wt += state.remote_items[ri].weight }
         if doc.find_node_by_suffix("structurestatspanel/weightstatwidget") is .Some(wtid) {
-            if doc.find_in_subtree(wtid, "StatTextBlock") is .Some(tid) { doc.nodes[tid].text = "WEIGHT" }
-            if doc.find_in_subtree(wtid, "StatBar") is .Some(bid) { doc.nodes[bid].percent = std.f32.clamp(r_wt / 100.0f32, 0.0f32, 1.0f32) }
-            if doc.find_in_subtree(wtid, "StatValueBlock") is .Some(vid) { doc.nodes[vid].text = fmt_one_dec(r_wt) }
+            if doc.find_in_subtree(wtid, "StatTextBlock") is .Some(tid) { doc.set_text(tid, "WEIGHT") }
+            if doc.find_in_subtree(wtid, "StatBar") is .Some(bid) { doc.set_percent(bid, std.f32.clamp(r_wt / 100.0f32, 0.0f32, 1.0f32)) }
+            if doc.find_in_subtree(wtid, "StatValueBlock") is .Some(vid) { doc.set_text(vid, fmt_one_dec(r_wt)) }
         }
         inv_set_vis(mut doc, "structurestatspanel/multiusebutton1", .Visible)
         inv_tag_action(mut doc, "structurestatspanel/multiusebutton1", "toggle_remote_container")
         if doc.find_node_by_suffix("structurestatspanel/multiuselabel1") is .Some(ml_id) {
-            doc.nodes[ml_id].text = if state.remote_is_active { "TURN OFF" } else { "LIGHT FIRE" }
-            doc.nodes[ml_id].use_foreground_color = false
-            doc.nodes[ml_id].color_and_opacity = UmgColor.rgba(0.82f32, 0.97f32, 1.0f32, 1.0f32)
-            doc.nodes[ml_id].has_color_and_opacity = true
+            doc.set_text(ml_id, if state.remote_is_active { "TURN OFF" } else { "LIGHT FIRE" })
+            doc.set_color(ml_id, UmgColor.rgba(0.82f32, 0.97f32, 1.0f32, 1.0f32))
         }
         inv_set_vis(mut doc, "structurestatspanel/multiusebutton2", .Collapsed)
         inv_set_vis(mut doc, "structurestatspanel/multiusebutton3", .Collapsed)
@@ -1035,7 +1033,7 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
     } else {
         inv_set_vis(mut doc, "statspanel/remotestatsbutton", .Collapsed)
         if doc.find_node_by_suffix("statspanel/statsswitcher") is .Some(sw_id) {
-            doc.nodes[sw_id].active_widget_index = 0i32
+            doc.set_active_child(sw_id, 0i32)
         }
     }
     inv_set_vis(mut doc, "playerstatspanel/horizontalbox_226", .Collapsed) // Aquatica Pressure
@@ -1056,7 +1054,7 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
             let lbl = umg_ascii_lower(doc.nodes[cid].display_string)
             let keep = lbl == "head" || lbl == "hands" || lbl == "torso" || lbl == "offhand" || lbl == "legs" || lbl == "feet"
             if !keep {
-                doc.nodes[cid].visibility = .Collapsed
+                doc.set_visibility(cid, .Collapsed)
             }
         }
     }
@@ -1086,13 +1084,15 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
     let xp_next = 10.0f32 * (lvl_display.to_f32() * lvl_display.to_f32())
     let xp_pct = if xp_next > 0.0f32 { std.f32.clamp(xp_cur / xp_next, 0.0f32, 1.0f32) } else { 0.0f32 }
     if doc.find_node_by_suffix("playerstatspanel/experiencebar") is .Some(id) {
-        doc.nodes[id].percent = xp_pct
+        doc.set_percent(id, xp_pct)
     }
     if doc.find_node_by_suffix("playerstatspanel/experiencelabel") is .Some(id) {
-        doc.nodes[id].text = "XP: ${fmt_one_dec(xp_cur)} / ${xp_next.to_u64()}"
+        doc.set_text(id, "XP: ${fmt_one_dec(xp_cur)} / ${xp_next.to_u64()}")
         doc.nodes[id].justify = .Left
         doc.nodes[id].center_vertically = true
-        doc.nodes[id].slot.padding.left = 6.0f32
+        let pad = doc.nodes[id].slot.padding.clone()
+        pad.left = 6.0f32
+        doc.set_slot_padding(id, pad)
     }
     let pts_avail = 0u32
     inv_set_text(mut doc, "playerstatspanel/numupgradesavailablelabel", "$pts_avail")
@@ -1124,7 +1124,7 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
 
     // 4. Right Panel (`WidgetSwitcherRight`: index 0 = `CharacterViewPanel_C`, index 1 = `RemoteInventoryPanel`)
     if doc.find_node_by_suffix("widgetswitcherright") is .Some(id) {
-        doc.nodes[id].active_widget_index = if state.remote_open { 1i32 } else { 0i32 }
+        doc.set_active_child(id, if state.remote_open { 1i32 } else { 0i32 })
     }
     if state.remote_open {
         inv_set_vis(mut doc, "remoteinventorypanel/creaturesbutton", .Collapsed)
@@ -1138,16 +1138,14 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
         inv_set_vis(mut doc, "remoteinventorypanel/craftingenabledeffect", .Hidden)
         inv_set_vis(mut doc, "remoteinventorypanel/inventoryenabledeffect", .Visible)
         if doc.find_node_by_suffix("remoteinventorypanel/tabbgswitcher") is .Some(id) {
-            doc.nodes[id].active_widget_index = 0i32
+            doc.set_active_child(id, 0i32)
         }
         if doc.find_node_by_suffix("remoteinventorypanel/datalistswitcher") is .Some(id) {
-            doc.nodes[id].active_widget_index = 0i32
+            doc.set_active_child(id, 0i32)
         }
         if doc.find_node_by_suffix("remoteinventorypanel/inventorytablabel") is .Some(id) {
-            doc.nodes[id].text = if !state.remote_title.is_empty() { state.remote_title.clone() } else { "INVENTORY" }
-            doc.nodes[id].use_foreground_color = false
-            doc.nodes[id].color_and_opacity = tab_active_col
-            doc.nodes[id].has_color_and_opacity = true
+            doc.set_text(id, if !state.remote_title.is_empty() { state.remote_title.clone() } else { "INVENTORY" })
+            doc.set_color(id, tab_active_col)
         }
         if doc.find_node_by_suffix("remoteinventorypanel/inventorydatalist") is .Some(rdl_id) {
             for si in 0..state.remote_items.len() {
@@ -1200,7 +1198,6 @@ pub fn UmgInventoryUi.build_quads_and_hits(
         return (move quads, move hits, .None, 0u64)
     }
     let doc = bind_real_ark_inventory_tree(base_doc, state)
-    let widget_count = doc.nodes.len()
     let ui_scale = umg_dpi_scale_for_viewport(width, height)
     // Exact UUI_Hub::RecenterHub @ 0x1414dc6b0: recenter Hub vertically on < 16:9 displays
     if doc.find_node_by_suffix("toprecenteringspacer") is .Some(sp_id) {
@@ -1209,32 +1206,29 @@ pub fn UmgInventoryUi.build_quads_and_hits(
             let dp_w = width.to_f32() / ui_scale
             let dp_h = height.to_f32() / ui_scale
             let pad_y = (dp_h - dp_w / 1.7777778f32) * 0.5f32
-            doc.nodes[sp_id].spacer_w = 1.0f32
-            doc.nodes[sp_id].spacer_h = if pad_y > 0.0f32 { pad_y } else { 0.0f32 }
-            doc.nodes[sp_id].visibility = .Visible
+            doc.set_spacer(sp_id, 1.0f32, if pad_y > 0.0f32 { pad_y } else { 0.0f32 })
+            doc.set_visibility(sp_id, .Visible)
         } else {
-            doc.nodes[sp_id].visibility = .Collapsed
+            doc.set_visibility(sp_id, .Collapsed)
         }
     }
-    let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
     let rects = Map.new<str, UmgRect>()
-
-    if doc.root_id is .Some(rid) {
-        umg_layout_and_emit_with_hits(
-            doc,
-            rid,
-            viewport,
-            UmgColor.white(),
-            0i32,
-            ui_scale,
-            ui.content_root,
-            mut ui.bank,
-            mut quads,
-            mut rects,
-            mut hits,
-        )
+    let existing = std.mem.replace(mut ui.live_menu, .None)
+    match existing {
+        .Some(old) => {
+            old.rebind(move doc, width, height, 0i32)
+            ui.live_menu = .Some(old)
+        }
+        .None => { ui.live_menu = .Some(UmgLiveScreen.mount(move doc, ui.content_root, width, height, 0i32, mut ui.bank)) }
     }
-
+    let widget_count = match std.mem.replace(mut ui.live_menu, .None) {
+        .Some(live) => {
+            let count = live.emit(ui.content_root, mut ui.bank, mut quads, mut rects, mut hits)
+            ui.live_menu = .Some(live)
+            count
+        }
+        .None => 0u64,
+    }
     let preview_rect = rects.lookup("ui_previewwidget")
     (move quads, move hits, preview_rect, widget_count)
 }
@@ -1242,6 +1236,89 @@ pub fn UmgInventoryUi.build_quads_and_hits(
 /// Translates a Win32 mouse position & click count (`0=hover`, `1=click`, `2=double-click`) against the
 /// last laid-out `UWidgetTree` hit-boxes (`ui.last_hits`) into `(hovered_scope, InventoryUiAction)`.
 /// @derived FHittestGrid::GetBubblePath / UButton::OnClicked (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
+pub fn UmgInventoryUi.action_for_tag(ui: UmgInventoryUi, tag: str, lmb_clicks: i32) -> InventoryUiAction {
+    if tag == "close_hub" {
+        return .CloseHub
+    }
+    if tag == "tab_inventory" || tag == "hub_inv" {
+        return .SwitchTab { tab: 0u32 }
+    }
+    if tag == "tab_crafting" {
+        return .SwitchTab { tab: 1u32 }
+    }
+    if tag == "hub_engrams" {
+        return .SwitchTab { tab: 2u32 }
+    }
+    if tag == "hub_tribe" {
+        return .SwitchTab { tab: 3u32 }
+    }
+    if tag.starts_with("inv_slot:") {
+        let idx = std.num.parse_u64(tag[9u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        if lmb_clicks >= 2i32 {
+            return .UseInventorySlot { slot_idx: idx }
+        }
+        return .SelectInventorySlot { slot_idx: idx }
+    }
+    if tag.starts_with("craft_slot:") {
+        let idx = std.num.parse_u64(tag[11u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        if lmb_clicks >= 2i32 && idx < ui.recipes.len() {
+            return .CraftItem { recipe_item_kind: ui.recipes[idx].recipe_item_kind }
+        }
+        return .SelectCraftingSlot { recipe_idx: idx }
+    }
+    if tag.starts_with("engram_slot:") {
+        let idx = std.num.parse_u64(tag[12u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        if lmb_clicks >= 2i32 && idx < ui.recipes.len() {
+            return .LearnEngram { recipe_item_kind: ui.recipes[idx].recipe_item_kind }
+        }
+        return .SelectCraftingSlot { recipe_idx: idx }
+    }
+    if tag.starts_with("hotbar_slot:") {
+        let sidx = (std.num.parse_u64(tag[12u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }).to_u32()
+        return .SelectHotbarSlot { slot_idx: sidx }
+    }
+    if tag == "toggle_remote_container" {
+        return .ToggleRemoteContainer
+    }
+    if tag == "transfer_all" {
+        return .TransferAllToRemote
+    }
+    if tag == "remote_transfer_all" {
+        return .TransferAllFromRemote
+    }
+    if tag.starts_with("remote_slot:") {
+        let idx = std.num.parse_u64(tag[12u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        if lmb_clicks >= 2i32 {
+            return .TransferFromRemote { slot_idx: idx }
+        }
+        return .SelectRemoteSlot { slot_idx: idx }
+    }
+    if tag.starts_with("upgrade_stat:") {
+        let sidx = (std.num.parse_u64(tag[13u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }).to_u32()
+        return .UpgradeStat { stat_idx: sidx }
+    }
+    .None
+}
+
+/// Translates a Win32 mouse position & click count against the last laid-out hit boxes.
 pub fn UmgInventoryUi.hit_test_pointer(
     ui: UmgInventoryUi,
     mouse_x: f32,
@@ -1255,86 +1332,72 @@ pub fn UmgInventoryUi.hit_test_pointer(
     if lmb_clicks <= 0i32 {
         return (move scope, .None)
     }
-    let tag = hit.action_tag
-    if tag == "close_hub" {
-        return (move scope, .CloseHub)
-    }
-    if tag == "tab_inventory" || tag == "hub_inv" {
-        return (move scope, .SwitchTab { tab: 0u32 })
-    }
-    if tag == "tab_crafting" {
-        return (move scope, .SwitchTab { tab: 1u32 })
-    }
-    if tag == "hub_engrams" {
-        return (move scope, .SwitchTab { tab: 2u32 })
-    }
-    if tag == "hub_tribe" {
-        return (move scope, .SwitchTab { tab: 3u32 })
-    }
-    if tag.starts_with("inv_slot:") {
-        let idx = std.num.parse_u64(tag[9u64..tag.len()]) catch {
-            std.Malformed { .. } => 0u64
-            std.Overflow { .. } => 0u64
+    (move scope, ui.action_for_tag(hit.action_tag, lmb_clicks))
+}
+
+/// Step the mounted inventory screen with this frame's window input.
+pub fn UmgInventoryUi.step_live_menu(
+    mut ui: UmgInventoryUi,
+    input: WindowPollState,
+    typed: [u8],
+    keys: [u32],
+    dt: f32,
+    active: bool,
+) -> UmgInputStep needs { std.sys.Fs } {
+    if !active {
+        ui.last_menu_events = []
+        let changed = false
+        match std.mem.replace(mut ui.live_menu, .None) {
+            .Some(old) => {
+                let _ = old.release()
+                ui.live_menu = .Some(old)
+                changed = true
+            }
+            .None => {}
         }
-        if lmb_clicks >= 2i32 {
-            return (move scope, .UseInventorySlot { slot_idx: idx })
+        return UmgInputStep { changed }
+    }
+    let existing = std.mem.replace(mut ui.live_menu, .None)
+    let .Some(live) = existing else { ui.last_menu_events = []; return UmgInputStep {} }
+    let step = live.step_input(input, typed, keys, dt, ui.bank)
+    ui.live_menu = .Some(live)
+    ui.last_menu_events = step.events.clone()
+    step
+}
+
+/// Step the mounted HUD screen with this frame's window input.
+pub fn UmgInventoryUi.step_live_hud(
+    mut ui: UmgInventoryUi,
+    input: WindowPollState,
+    typed: [u8],
+    keys: [u32],
+    dt: f32,
+    active: bool,
+) -> UmgInputStep needs { std.sys.Fs } {
+    if !active {
+        let changed = false
+        match std.mem.replace(mut ui.live_hud, .None) {
+            .Some(old) => {
+                let _ = old.release()
+                ui.live_hud = .Some(old)
+                changed = true
+            }
+            .None => {}
         }
-        return (move scope, .SelectInventorySlot { slot_idx: idx })
+        return UmgInputStep { changed }
     }
-    if tag.starts_with("craft_slot:") {
-        let idx = std.num.parse_u64(tag[11u64..tag.len()]) catch {
-            std.Malformed { .. } => 0u64
-            std.Overflow { .. } => 0u64
-        }
-        if lmb_clicks >= 2i32 && idx < ui.recipes.len() {
-            return (move scope, .CraftItem { recipe_item_kind: ui.recipes[idx].recipe_item_kind })
-        }
-        return (move scope, .SelectCraftingSlot { recipe_idx: idx })
-    }
-    if tag.starts_with("engram_slot:") {
-        let idx = std.num.parse_u64(tag[12u64..tag.len()]) catch {
-            std.Malformed { .. } => 0u64
-            std.Overflow { .. } => 0u64
-        }
-        if lmb_clicks >= 2i32 && idx < ui.recipes.len() {
-            return (move scope, .LearnEngram { recipe_item_kind: ui.recipes[idx].recipe_item_kind })
-        }
-        return (move scope, .SelectCraftingSlot { recipe_idx: idx })
-    }
-    if tag.starts_with("hotbar_slot:") {
-        let sidx = (std.num.parse_u64(tag[12u64..tag.len()]) catch {
-            std.Malformed { .. } => 0u64
-            std.Overflow { .. } => 0u64
-        }).to_u32()
-        return (move scope, .SelectHotbarSlot { slot_idx: sidx })
-    }
-    if tag == "toggle_remote_container" {
-        return (move scope, .ToggleRemoteContainer)
-    }
-    if tag == "transfer_all" {
-        return (move scope, .TransferAllToRemote)
-    }
-    if tag == "remote_transfer_all" {
-        return (move scope, .TransferAllFromRemote)
-    }
-    if tag.starts_with("remote_slot:") {
-        let idx = std.num.parse_u64(tag[12u64..tag.len()]) catch {
-            std.Malformed { .. } => 0u64
-            std.Overflow { .. } => 0u64
-        }
-        if lmb_clicks >= 2i32 {
-            return (move scope, .TransferFromRemote { slot_idx: idx })
-        }
-        return (move scope, .SelectRemoteSlot { slot_idx: idx })
-    }
-    if tag.starts_with("upgrade_stat:") {
-        let sidx = (std.num.parse_u64(tag[13u64..tag.len()]) catch {
-            std.Malformed { .. } => 0u64
-            std.Overflow { .. } => 0u64
-        }).to_u32()
-        return (move scope, .UpgradeStat { stat_idx: sidx })
-    }
-    (move scope, .None)
+    let existing = std.mem.replace(mut ui.live_hud, .None)
+    let .Some(live) = existing else { return UmgInputStep {} }
+    let step = live.step_input(input, typed, keys, dt, ui.bank)
+    ui.live_hud = .Some(live)
+    step
+}
+
+/// Whether either mounted screen currently has an editable box taking typed characters.
+pub fn UmgInventoryUi.live_text_editing(ui: UmgInventoryUi) -> bool {
+    if ui.live_menu is .Some(live) && live.is_editing() { return true }
+    if ui.live_hud is .Some(live) && live.is_editing() { return true }
+    false
 }
 
 /// Syncs BOTH Wildcard's real cooked `PlayerHUDNew_C` (HUD status bars + 10-slot hotbar) AND optional
@@ -1354,8 +1417,29 @@ pub fn UmgInventoryUi.sync_gpu_ui(
     let widget_count = 0u64
     let preview_rect: Option<UmgRect> = .None
 
-    if hud_enabled {
-        widget_count += hud.emit_quads_and_hits(width, height, 0i32, ui.content_root, mut ui.bank, mut quads, mut combined_hits)
+    if hud_enabled && hud.base_doc is .Some(hud_base) && width > 0u32 && height > 0u32 {
+        let bound = bind_real_ark_hud_tree(hud_base, hud.hud_state, hud.bars.view_of())
+        let existing = std.mem.replace(mut ui.live_hud, .None)
+        match existing {
+            .Some(old) => {
+                old.rebind(move bound, width, height, 0i32)
+                ui.live_hud = .Some(old)
+            }
+            .None => { ui.live_hud = .Some(UmgLiveScreen.mount(move bound, ui.content_root, width, height, 0i32, mut ui.bank)) }
+        }
+        match std.mem.replace(mut ui.live_hud, .None) {
+            .Some(live_hud) => {
+                let hud_rects = Map.new<str, UmgRect>()
+                widget_count += live_hud.emit(ui.content_root, mut ui.bank, mut quads, mut hud_rects, mut combined_hits)
+                ui.live_hud = .Some(live_hud)
+            }
+            .None => {}
+        }
+    } else {
+        match std.mem.replace(mut ui.live_hud, .None) {
+            .Some(old) => { let _ = old.release() }
+            .None => {}
+        }
     }
 
     if hud_enabled && ui.minimap is .Some(pose) {
@@ -1380,6 +1464,11 @@ pub fn UmgInventoryUi.sync_gpu_ui(
         preview_rect = prect
     } else {
         ui.last_preview_rect = .None
+        ui.last_menu_events = []
+        match std.mem.replace(mut ui.live_menu, .None) {
+            .Some(old) => { let _ = old.release() }
+            .None => {}
+        }
     }
     let hit_count = combined_hits.len()
     ui.last_hits = move combined_hits

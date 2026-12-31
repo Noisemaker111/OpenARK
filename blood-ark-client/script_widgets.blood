@@ -25,7 +25,6 @@ struct ScreenTree {
     opened: bool = false
     members: Vec<ScreenMember> = []
     slots: Vec<ScreenSlot> = []
-    pressed: Option<u64> = .None
     down: bool = false
     clicks: Map<u64, str> = Map.new()
     value_changes: Map<u64, str> = Map.new()
@@ -190,53 +189,50 @@ fn ScreenTree.tick(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, dt:
     }
 }
 
-/// Listen to the same painted hit boxes that the inventory uses. Dragging off the button cancels a click.
+/// Dispatch the live UMG pointer/edit events that the mounted document heard to the bound widgets.
 /// @derived ShooterGame.pdb SButton::OnMouseButtonUp, UButton::SlateHandleClicked, UUserWidget::OnMouseButtonDown
 /// @runs UUserWidget::BndEvt__*_OnButtonClickedEvent__DelegateSignature UUserWidget::OnMouseButtonDown
-fn ScreenTree.pointer(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, input: WindowPollState, hits: [UmgHitEntry]) {
+fn ScreenTree.input_frame(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, input: WindowPollState, events: [UmgWidgetEvent]) {
     let down = (input.key_mask & WIN_KEY_LMB) != 0u32
-    if tree.down == down { return }
-    tree.down = down
-    if down && tree.opened {
-        let geo = blood_ark_bpvm.Value.Struct { type_name: "Geometry", fields: [] }
-        let pe = blood_ark_bpvm.Value.Struct { type_name: "PointerEvent", fields: [] }
-        for member in tree.members {
-            if host.is_valid_object(member.id) { let _ = host.raise(member.id, "OnMouseButtonDown", [geo.clone(), pe.clone()]) }
-        }
-    }
-    let was = std.mem.replace(mut tree.pressed, .None)
-    let hit = umg_hit_test(hits, input.mouse_x.to_f32(), input.mouse_y.to_f32()) ?? return
-    if !hit.scope_path.starts_with("hub_c/") { return }
-    let has_control = tree.clicks.contains(hit.node_id) || tree.value_changes.contains(hit.node_id)
-        || tree.selections.contains(hit.node_id) || tree.check_changes.contains(hit.node_id)
-        || tree.text_changes.contains(hit.node_id) || tree.text_commits.contains(hit.node_id)
-    if !has_control { return }
-    if down { tree.pressed = .Some(hit.node_id); return }
-    if was != .Some(hit.node_id) { return }
-    if tree.clicks.lookup(hit.node_id) is .Some(method) {
-        for slot in tree.slots {
-            if slot.node == hit.node_id && host.held(slot.id, "bIsEnabled").as_bool() {
-                let _ = host.raise(slot.owner, method, [])
-                break
+    if tree.down != down {
+        tree.down = down
+        if down && tree.opened {
+            let geo = blood_ark_bpvm.Value.Struct { type_name: "Geometry", fields: [] }
+            let pe = blood_ark_bpvm.Value.Struct { type_name: "PointerEvent", fields: [] }
+            for member in tree.members {
+                if host.is_valid_object(member.id) { let _ = host.raise(member.id, "OnMouseButtonDown", [geo.clone(), pe.clone()]) }
             }
         }
     }
-    if tree.value_changes.contains(hit.node_id) {
-        let cur = 0.0f32
-        for slot in tree.slots { if slot.node == hit.node_id { cur = host.held_num(slot.id, "Value"); break } }
-        tree.slider_changed(mut host, hit.node_id, cur)
-    }
-    if tree.selections.contains(hit.node_id) { tree.selection_changed(mut host, hit.node_id, "", 0u8) }
-    if tree.check_changes.contains(hit.node_id) {
-        let checked = false
-        for slot in tree.slots { if slot.node == hit.node_id { checked = host.held(slot.id, "CheckedState").as_i32() == 0i32; break } }
-        tree.check_changed(mut host, hit.node_id, checked)
-    }
-    if tree.text_changes.contains(hit.node_id) || tree.text_commits.contains(hit.node_id) {
-        let cur = ""
-        for slot in tree.slots { if slot.node == hit.node_id { cur = host.held(slot.id, "Text").as_str_value(); break } }
-        if tree.text_changes.contains(hit.node_id) { tree.text_changed(mut host, hit.node_id, cur.clone()) }
-        if tree.text_commits.contains(hit.node_id) { tree.text_committed(mut host, hit.node_id, cur, 0u8) }
+    for i in 0u64..events.len() {
+        let ev = events[i]
+        let has_control = tree.clicks.contains(ev.node) || tree.value_changes.contains(ev.node)
+            || tree.selections.contains(ev.node) || tree.check_changes.contains(ev.node)
+            || tree.text_changes.contains(ev.node) || tree.text_commits.contains(ev.node)
+        if !has_control { continue }
+        if ev.heard == .Clicked {
+            if tree.clicks.lookup(ev.node) is .Some(method) {
+                for slot in tree.slots {
+                    if slot.node == ev.node && host.held(slot.id, "bIsEnabled").as_bool() {
+                        let _ = host.raise(slot.owner, method, [])
+                        break
+                    }
+                }
+            }
+            if tree.selections.contains(ev.node) { tree.selection_changed(mut host, ev.node, "", 0u8) }
+        }
+        if ev.class_name == "CheckBox" && tree.check_changes.contains(ev.node) {
+            tree.check_changed(mut host, ev.node, ev.checked)
+        } else if ev.class_name == "Slider" && tree.value_changes.contains(ev.node) {
+            tree.slider_changed(mut host, ev.node, ev.percent)
+        } else if ev.heard == .Changed || ev.heard == .Committed {
+            if tree.text_changes.contains(ev.node) && ev.heard == .Changed {
+                tree.text_changed(mut host, ev.node, ev.text.clone())
+            }
+            if tree.text_commits.contains(ev.node) && ev.heard == .Committed {
+                tree.text_committed(mut host, ev.node, ev.text.clone(), 0u8)
+            }
+        }
     }
 }
 
@@ -381,7 +377,7 @@ fn LiveUdpSession.screen_frame(mut sess: LiveUdpSession, ui: UmgInventoryUi, hud
     }
     if inventory && ui.base_doc is .Some(doc) {
         if !sess.menu_scripts.opened { sess.menu_scripts.open(mut s, files, pc, doc, false) }
-        sess.menu_scripts.pointer(mut s.host, input, ui.last_hits.view_of())
+        sess.menu_scripts.input_frame(mut s.host, input, ui.last_menu_events.view_of())
         if (input.key_mask & WIN_KEY_E) != 0u32 { sess.menu_scripts.key_down(mut s.host, "E") }
         else { sess.menu_scripts.key_up(mut s.host, "E") }
         sess.menu_scripts.tick(mut s.host, dt)

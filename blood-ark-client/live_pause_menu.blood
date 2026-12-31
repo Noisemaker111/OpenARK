@@ -92,6 +92,7 @@ pub fn tpv_survivor_camera(
 pub fn handle_pause_and_craft_progress(
     pst: WindowPollState,
     chat_open: bool,
+    typed: [u8],
     sim_t: f32,
     dt: f32,
     default_tod: f32,
@@ -105,11 +106,9 @@ pub fn handle_pause_and_craft_progress(
     mut inv_ui_dirty: bool,
 ) needs { std.sys.Net, std.sys.Stdio, ArkWin32Host, ArkAudioHost } {
     if !chat_open {
-        let tbuf = Vec.filled(32u64, 0u8)
-        let n = ArkWin32Host.poll_text(mut tbuf.items.slice_mut(0u64, 32u64))
         let saw_esc = false; let saw_k = false; let saw_x = false; let saw_h = false; let h_up = false; let saw_z = false; let saw_f3 = false; let saw_wheel = false; let saw_v = false; let saw_l = false; let saw_tab = false; let saw_enter = false
-        for i in 0..n {
-            let b = tbuf[i.to_u64()]
+        for i in 0u64..typed.len() {
+            let b = typed[i]
             if b == 27u8 { saw_esc = true }
             if b == 75u8 { saw_k = true }
             if b == 88u8 { saw_x = true }

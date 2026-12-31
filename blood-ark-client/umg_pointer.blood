@@ -76,7 +76,7 @@ pub fn UmgPointer.wheel(mut m: UmgPointer, mut doc: UmgDocument, painted: SlateP
         let (long, room) = doc.scroll_room(id, painted, g)
         let was = doc.nodes[id].live.scrolled
         let now = std.f32.clamp(was - turned * UMG_SCROLL_WHEEL, 0.0f32, std.f32.max(long - room, 0.0f32))
-        doc.nodes[id].live.scrolled = now
+        doc.scroll_to(id, now)
         if now != was { return }
     }
 }

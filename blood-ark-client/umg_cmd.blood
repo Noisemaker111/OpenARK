@@ -282,6 +282,9 @@ priv fn handle_island_ui_input(
     mut hovered_scope: str,
     mut inv_ui_dirty: bool,
     mut build: BuildMode,
+    typed: [u8],
+    keys: [u32],
+    dt: f32,
 ) needs { std.sys.Fs, std.sys.Net, std.sys.Stdio, ArkWgpuHost, ArkWin32Host } {
     let i_down = (pst.key_mask & WIN_KEY_I) != 0u32
     if i_down && !prev_i_down {
@@ -351,9 +354,21 @@ priv fn handle_island_ui_input(
     }
     prev_f_down = f_down
 
+    let live_step = umg_inv.step_live_menu(pst, typed, keys, dt, inv_ui_on)
+    if live_step.changed { inv_ui_dirty = true }
     if inv_ui_on {
-        let (new_hover, ui_act) = umg_inv.hit_test_pointer(pst.mouse_x.to_f32(), pst.mouse_y.to_f32(), pst.lmb_clicks)
-        if new_hover != hovered_scope { hovered_scope = move new_hover; inv_ui_dirty = true }
+        if live_step.hovered_scope != hovered_scope {
+            hovered_scope = live_step.hovered_scope.clone()
+            inv_ui_dirty = true
+        }
+        let ui_act = InventoryUiAction.None
+        for ei in 0u64..live_step.events.len() {
+            let ev = live_step.events[ei]
+            if ev.heard == .Clicked {
+                let act = umg_inv.action_for_tag(ev.action_tag, ev.clicks.to_i32())
+                if act != .None { ui_act = act }
+            }
+        }
         match ui_act {
             .CloseHub => {
                 inv_ui_on = false

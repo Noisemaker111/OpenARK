@@ -58,6 +58,7 @@ pub fn LiveChatState.feed_bytes(mut chat: LiveChatState, bytes: [u8]) -> Option<
 pub fn handle_live_chat(
     pst: WindowPollState,
     inv_ui_on: bool,
+    typed: [u8],
     mut chat: LiveChatState,
     mut live_sess_opt: Option<LiveUdpSession>,
     mut umg_hud: UmgHudUi,
@@ -72,11 +73,9 @@ pub fn handle_live_chat(
         write_line("chat_input: open (type message, Enter to send, Esc to cancel)")
         changed = true
     } else if chat.open {
-        let tbuf = Vec.filled(128u64, 0u8)
-        let n = ArkWin32Host.poll_text(mut tbuf.items.slice_mut(0u64, 128u64))
-        if n > 0i32 {
+        if !typed.is_empty() {
             changed = true
-            let commit_opt = chat.feed_bytes(tbuf.view_of()[0u64..n.to_u64()])
+            let commit_opt = chat.feed_bytes(typed)
             if !chat.open {
                 let _ = ArkWin32Host.set_chat_mode(0i32)
             }

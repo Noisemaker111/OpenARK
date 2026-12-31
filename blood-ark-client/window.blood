@@ -57,6 +57,7 @@ pub extern service ArkWin32Host {
     fn set_cursor_mode(ui_unlocked: i32) -> i32 = "ark_win32_set_cursor_mode"
     fn set_chat_mode(active: i32) -> i32 = "ark_win32_set_chat_mode"
     fn poll_text(mut out_chars: [u8]) -> i32 = "ark_win32_poll_text"
+    fn poll_keys(mut out_keys: [u32]) -> i32 = "ark_win32_poll_keys"
     fn poll(mut out_state: [u8]) -> i32 = "ark_win32_poll"
     fn destroy() -> i32 = "ark_win32_destroy"
 }

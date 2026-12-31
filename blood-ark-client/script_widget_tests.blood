@@ -30,17 +30,18 @@ test "widget scripts deliver a click to the bound screen only on release inside 
     let tree = ScreenTree {}
     tree.slots.push(ScreenSlot { id: button, node: 1u64, owner })
     tree.clicks.insert(1u64, "Clicked")
-    let hits = [UmgHitEntry { node_id: 1u64, name: "PlayButton", scope_path: "hub_c/dialog/playbutton", action_tag: "",
-        z_order: 0i32, seq: 0u64, rect: UmgRect.new(10.0f32, 20.0f32, 80.0f32, 40.0f32) }]
+    let clicked = [UmgWidgetEvent { heard: .Clicked, node: 1u64, clicks: 1u32, action_tag: "", scope_path: "hub_c/dialog/playbutton",
+        class_name: "Button", text: "", percent: 0.0f32, checked: false }]
+    let none: [UmgWidgetEvent] = []
     let input = input_frame(WIN_KEY_LMB)
     input.mouse_x = 40i32
     input.mouse_y = 30i32
-    tree.pointer(mut s.host, input, hits)
+    tree.input_frame(mut s.host, input, none)
     assert(!s.host.held(owner, "Clicked").as_bool())
-    tree.pointer(mut s.host, input_frame(0u32), hits)
+    tree.input_frame(mut s.host, input_frame(0u32), none)
     assert(!s.host.held(owner, "Clicked").as_bool())
-    tree.pointer(mut s.host, input, hits)
+    tree.input_frame(mut s.host, input, clicked)
     input.key_mask = 0u32
-    tree.pointer(mut s.host, input, hits)
+    tree.input_frame(mut s.host, input, none)
     assert(s.host.held(owner, "Clicked").as_bool())
 }

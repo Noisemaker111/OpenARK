@@ -33,14 +33,12 @@ fn SlateDrawn.canvas(d: SlateDrawn, clip: UmgRect) -> UmgCanvas {
 
 fn SlateClip.rect(c: SlateClip) -> UmgRect { UmgRect { x: c.left, y: c.top, w: std.f32.max(c.right - c.left, 0.0f32), h: std.f32.max(c.bottom - c.top, 0.0f32) } }
 
-/// Draws a screen in `rect_in`, from the layer `base_z` up, at `ui_scale` pixels to a unit. `out_rects` gets the place of every
-/// element by its name in small letters and by its path, `out_hits` what can be clicked.
-/// @derived SWidget::Paint, FSlateElementBatcher::AddElements, FHittestGrid::InsertGeometry (ShooterGame.pdb)
-pub fn umg_layout_and_emit_with_hits(
-    doc: UmgDocument, node_id: u64, rect_in: UmgRect, inherited_tint: UmgColor, base_z: i32, ui_scale: f32, content_root: str,
-    mut bank: UmgAssetBank, mut quads: Vec<UmgDrawQuad>, mut out_rects: Map<str, UmgRect>, mut out_hits: Vec<UmgHitEntry>,
-) needs { std.sys.Fs } {
-    if node_id >= doc.nodes.len() || !doc.nodes[node_id].visibility.is_drawn() { return }
+/// Loads the fonts a screen asks for and lays it out into the paint the pointer hit-tests against.
+/// @derived SWidget::SlatePrepass, SWidget::Paint (ShooterGame.pdb)
+pub fn umg_layout_paint(
+    doc: UmgDocument, node_id: u64, rect_in: UmgRect, inherited_tint: UmgColor, ui_scale: f32, content_root: str,
+    mut bank: UmgAssetBank,
+) -> SlatePaint needs { std.sys.Fs } {
     if bank.asked_text_size.is_none() {
         for i in 0u64..doc.nodes.len() {
             let n = doc.nodes[i]
@@ -51,7 +49,18 @@ pub fn umg_layout_and_emit_with_hits(
             if bank.get_or_load_font(content_root, n.font.font_path) is .Some(fi) { bank.font_index.insert(key, fi) }
         }
     }
-    let p = slate_paint(doc, node_id, rect_in, rect_in, ui_scale, inherited_tint, 0i32, bank)
+    slate_paint(doc, node_id, rect_in, rect_in, ui_scale, inherited_tint, 0i32, bank)
+}
+
+/// Draws a screen in `rect_in`, from the layer `base_z` up, at `ui_scale` pixels to a unit. `out_rects` gets the place of every
+/// element by its name in small letters and by its path, `out_hits` what can be clicked. The paint is what the pointer routes against.
+/// @derived SWidget::Paint, FSlateElementBatcher::AddElements, FHittestGrid::InsertGeometry (ShooterGame.pdb)
+pub fn umg_layout_and_emit_with_hits(
+    doc: UmgDocument, node_id: u64, rect_in: UmgRect, inherited_tint: UmgColor, base_z: i32, ui_scale: f32, content_root: str,
+    mut bank: UmgAssetBank, mut quads: Vec<UmgDrawQuad>, mut out_rects: Map<str, UmgRect>, mut out_hits: Vec<UmgHitEntry>,
+) -> SlatePaint needs { std.sys.Fs } {
+    let p = umg_layout_paint(doc, node_id, rect_in, inherited_tint, ui_scale, content_root, mut bank)
+    if node_id >= doc.nodes.len() || !doc.nodes[node_id].visibility.is_drawn() { return p }
     for i in 0u64..doc.nodes.len() {
         let .Some(g) = p.places[i] else { continue }
         let n = doc.nodes[i]
@@ -65,6 +74,7 @@ pub fn umg_layout_and_emit_with_hits(
         out_hits.push(UmgHitEntry { node_id: i, name: n.name.clone(), scope_path: n.scope_path.clone(), action_tag: n.action_tag.clone(), z_order: base_z + p.layers[i], seq: out_hits.len(), rect: hit })
     }
     for i in 0u64..p.drawn.len() { doc.show(p.drawn[i], base_z + p.drawn[i].layer, content_root, mut bank, mut quads) }
+    p
 }
 
 /// @derived FSlateElementBatcher::AddBoxElement, FSlateElementBatcher::AddTextElement, FSlateElementBatcher::AddCustomElement (ShooterGame.pdb)

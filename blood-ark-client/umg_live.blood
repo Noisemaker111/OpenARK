@@ -1,0 +1,346 @@
+/// The live UMG screens the player uses: one mounted document per screen, kept from frame to frame,
+/// painted and hit-tested by the same Slate pass that shows it, and driven by the window's own input.
+namespace blood_ark_client
+
+/// What a screen's script hears of a widget and the widget state at that moment.
+@derive(Eq)
+pub struct UmgWidgetEvent {
+    pub heard: UmgHeard
+    pub node: u64
+    pub clicks: u32
+    pub action_tag: str
+    pub scope_path: str
+    pub class_name: str
+    pub text: str
+    pub percent: f32
+    pub checked: bool
+}
+
+/// One input step of a mounted screen: what its widgets heard, whether it has to be painted again,
+/// and where the pointer is now.
+pub struct UmgInputStep {
+    pub events: Vec<UmgWidgetEvent> = []
+    pub changed: bool = false
+    pub hovered_scope: str = ""
+}
+
+/// A widget document mounted in the viewport. Its live flags, text, scroll, toggle and slider state
+/// survive the screen's data being bound again.
+pub struct UmgLiveScreen {
+    pub doc: UmgDocument
+    pub painted: SlatePaint
+    pub pointer: UmgPointer
+    pub width: u32
+    pub height: u32
+    pub base_z: i32
+    pub ui_scale: f32
+    pub prev_lmb_down: bool = false
+    pub held_clicks: u32 = 0u32
+}
+
+/// The identity of a live node across re-bindings and dynamic list refreshes.
+fn umg_live_key(n: UmgWidgetNode) -> str {
+    if n.scope_path.is_empty() { n.name.clone() } else { n.scope_path.clone() }
+}
+
+/// @derived UWidgetBlueprintGeneratedClass::InitializeWidget, UUserWidget::RebuildWidget (ShooterGame.pdb)
+pub fn UmgLiveScreen.mount(
+    move doc: UmgDocument,
+    content_root: str,
+    width: u32,
+    height: u32,
+    base_z: i32,
+    mut bank: UmgAssetBank,
+) -> UmgLiveScreen needs { std.sys.Fs } {
+    let root = doc.root_id ?? 0u64
+    let ui_scale = umg_dpi_scale_for_viewport(width, height)
+    let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
+    let painted = umg_layout_paint(doc, root, viewport, UmgColor.white(), ui_scale, content_root, mut bank)
+    UmgLiveScreen { doc, painted, pointer: UmgPointer.new(), width, height, base_z, ui_scale }
+}
+
+/// Keep what the player changed on the mounted elements while their live data is bound again.
+pub fn UmgLiveScreen.rebind(
+    mut m: UmgLiveScreen,
+    move fresh: UmgDocument,
+    width: u32,
+    height: u32,
+    base_z: i32,
+) {
+    let old = m.doc.clone()
+    let old_by_key = Map.new<str, u64>()
+    for i in 0u64..old.nodes.len() { old_by_key.insert(umg_live_key(old.nodes[i]), i) }
+    let new_by_key = Map.new<str, u64>()
+    for i in 0u64..fresh.nodes.len() { new_by_key.insert(umg_live_key(fresh.nodes[i]), i) }
+    let old_held = m.pointer.held
+    let next = fresh
+    for i in 0u64..next.nodes.len() {
+        let key = umg_live_key(next.nodes[i])
+        let .Some(oid) = old_by_key.lookup(key) else { continue }
+        let on = old.nodes[oid]
+        let cls = next.nodes[i].class_name.clone()
+        if on.is_hovered && next.is_visible_with_all_around(i) { next.nodes[i].is_hovered = true }
+        if on.is_pressed && old_held == .Some(oid) && next.is_enabled_with_all_around(i) { next.nodes[i].is_pressed = true }
+        if cls == "EditableTextBox" || cls == "EditableText" || cls == "MultiLineEditableTextBox" || cls == "MultiLineEditableText" {
+            next.nodes[i].text = on.text.clone()
+            next.set_hint(i, on.hint_text.clone())
+            next.nodes[i].live.typed_in = on.live.typed_in
+            next.nodes[i].live.typed_at = on.live.typed_at
+            next.nodes[i].live.caret = on.live.caret
+            next.nodes[i].live.caret_line = on.live.caret_line
+            next.set_password(i, on.live.is_password)
+            if on.live.told_error { next.clear_error(i) }
+        }
+        if next.nodes[i].scroll is .Some(_) {
+            next.scroll_to(i, on.live.scrolled)
+            next.nodes[i].live.scrolled_seen = on.live.scrolled_seen
+            next.nodes[i].live.bar = on.live.bar
+            next.nodes[i].live.bar_dragged = on.live.bar_dragged
+            next.nodes[i].live.bar_hovered = on.live.bar_hovered
+        }
+        if cls == "CheckBox" { next.set_checked(i, on.live.check.state) }
+        if cls == "Slider" { next.set_slider(i, on.percent) }
+        if next.nodes[i].live.toggles { next.set_toggled(i, on.live.toggled) }
+    }
+
+    // Carry who is under the mouse, held, typed in, or dragging a bar to the matching new node.
+    let mapped_over = Vec.new<u64>()
+    for k in 0u64..m.pointer.over.len() {
+        let old_id = m.pointer.over[k]
+        if old_id >= old.nodes.len() { continue }
+        if new_by_key.lookup(umg_live_key(old.nodes[old_id])) is .Some(nid) { mapped_over.push(nid) }
+    }
+    m.pointer.over = move mapped_over
+    if m.pointer.held is .Some(old_id) {
+        m.pointer.held = if old_id < old.nodes.len() { new_by_key.lookup(umg_live_key(old.nodes[old_id])) } else { .None }
+    }
+    if m.pointer.typed_in is .Some(old_id) {
+        m.pointer.typed_in = if old_id < old.nodes.len() { new_by_key.lookup(umg_live_key(old.nodes[old_id])) } else { .None }
+    }
+    if m.pointer.bar_drag is .Some(d) {
+        if d.node < old.nodes.len() && new_by_key.lookup(umg_live_key(old.nodes[d.node])) is .Some(nid) {
+            m.pointer.bar_drag = .Some(UmgBarDrag { node: nid, sideways: d.sideways, grab: d.grab, track: d.track, long: d.long, room: d.room })
+        } else {
+            m.pointer.bar_drag = .None
+        }
+    }
+    m.doc = move next
+    m.width = width
+    m.height = height
+    m.base_z = base_z
+    m.ui_scale = umg_dpi_scale_for_viewport(width, height)
+}
+
+/// Paint the live document and hand its quads and hit boxes to the caller's single Slate pass.
+pub fn UmgLiveScreen.emit(
+    mut m: UmgLiveScreen,
+    content_root: str,
+    mut bank: UmgAssetBank,
+    mut quads: Vec<UmgDrawQuad>,
+    mut out_rects: Map<str, UmgRect>,
+    mut hits: Vec<UmgHitEntry>,
+) -> u64 needs { std.sys.Fs } {
+    let widget_count = m.doc.nodes.len()
+    if m.width == 0u32 || m.height == 0u32 { return widget_count }
+    let .Some(rid) = m.doc.root_id else { return widget_count }
+    let viewport = UmgRect.new(0.0f32, 0.0f32, m.width.to_f32(), m.height.to_f32())
+    m.painted = umg_layout_and_emit_with_hits(
+        m.doc, rid, viewport, UmgColor.white(), m.base_z, m.ui_scale, content_root,
+        mut bank, mut quads, mut out_rects, mut hits,
+    )
+    widget_count
+}
+
+/// The topmost interactive element under the pointer, named as the inventory state names hovered elements.
+pub fn UmgLiveScreen.hovered_scope(s: UmgLiveScreen) -> str {
+    for k in 0u64..s.pointer.over.len() {
+        let id = s.pointer.over[s.pointer.over.len() - 1u64 - k]
+        if id < s.doc.nodes.len() && s.doc.nodes[id].is_interactive { return s.doc.nodes[id].scope_path.clone() }
+    }
+    ""
+}
+
+/// Whether an editable box on this screen holds keyboard focus.
+pub fn UmgLiveScreen.is_editing(s: UmgLiveScreen) -> bool { s.pointer.typed_in.is_some() }
+
+/// Drop capture and keyboard focus from the screen, returning the commit its focused box hears.
+pub fn UmgLiveScreen.release(mut m: UmgLiveScreen) -> Vec<UmgWidgetEvent> {
+    let heard = m.pointer.focus_lost(mut m.doc)
+    let events = umg_live_events(m.doc, heard, 0u32)
+    m.pointer.capture_lost(mut m.doc)
+    m.prev_lmb_down = false
+    m.held_clicks = 0u32
+    events
+}
+
+fn umg_live_same_ids(a: Vec<u64>, b: Vec<u64>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0u64..a.len() { if a[i] != b[i] { return false } }
+    true
+}
+
+fn umg_live_events(doc: UmgDocument, heard: Vec<(UmgHeard, u64)>, clicks: u32) -> Vec<UmgWidgetEvent> {
+    let out = Vec.new<UmgWidgetEvent>()
+    for i in 0u64..heard.len() {
+        let kind = heard[i].0.clone()
+        let id = heard[i].1
+        if id >= doc.nodes.len() { continue }
+        let n = doc.nodes[id]
+        let text = if n.class_name == "Button" || n.class_name == "CustomButtonWidget" { doc.button_text(id) } else { doc.text_of(id) }
+        out.push(UmgWidgetEvent {
+            heard: kind,
+            node: id,
+            clicks,
+            action_tag: n.action_tag.clone(),
+            scope_path: n.scope_path.clone(),
+            class_name: n.class_name.clone(),
+            text,
+            percent: doc.slider_value(id),
+            checked: n.live.check.state == 1u32,
+        })
+    }
+    out
+}
+
+fn umg_live_one(doc: UmgDocument, heard: UmgHeard, id: u64, clicks: u32, text: str, percent: f32, checked: bool) -> UmgWidgetEvent {
+    let n = doc.nodes[id]
+    UmgWidgetEvent {
+        heard: heard.clone(),
+        node: id,
+        clicks,
+        action_tag: n.action_tag.clone(),
+        scope_path: n.scope_path.clone(),
+        class_name: n.class_name.clone(),
+        text: text.clone(),
+        percent,
+        checked,
+    }
+}
+
+/// Route one frame of window input through the mounted document: movement, wheel, button press/release,
+/// typed characters and editing keys, then let the screen settle its springs.
+pub fn UmgLiveScreen.step_input(
+    mut m: UmgLiveScreen,
+    input: WindowPollState,
+    typed: [u8],
+    keys: [u32],
+    dt: f32,
+    bank: UmgAssetBank,
+) -> UmgInputStep {
+    let step = UmgInputStep {}
+    let x = input.mouse_x.to_f32()
+    let y = input.mouse_y.to_f32()
+    let was_x = m.pointer.at_x
+    let was_y = m.pointer.at_y
+    let was_over = m.pointer.over.clone()
+
+    // Before movement moves a held slider, remember where its value was.
+    let held_slider = false
+    let slider_id = 0u64
+    let slider_before = 0.0f32
+    if m.pointer.held is .Some(id) {
+        if id < m.doc.nodes.len() && m.doc.nodes[id].class_name == "Slider" {
+            held_slider = true
+            slider_id = id
+            slider_before = m.doc.slider_value(id)
+        }
+    }
+
+    m.pointer.move_to(mut m.doc, m.painted, x, y)
+    if was_x != x || was_y != y || !umg_live_same_ids(was_over, m.pointer.over) { step.changed = true }
+    m.doc.goes_on(m.painted, dt, bank)
+
+    if input.wheel_delta != 0i32 {
+        let turned = umg_pointer_wheel_delta(input.wheel_delta.to_f32())
+        if turned != 0.0f32 {
+            m.pointer.wheel(mut m.doc, m.painted, turned)
+            step.changed = true
+        }
+    }
+
+    // A check box or slider has no script event of its own from UmgPointer, so notice its value change here.
+    let click_control = 0u64
+    let click_control_checked = false
+    let click_control_percent = 0.0f32
+    if input.lmb_clicks > 0i32 {
+        for k in 0u64..m.pointer.over.len() {
+            let id = m.pointer.over[k]
+            if id >= m.doc.nodes.len() { continue }
+            let cls = m.doc.nodes[id].class_name
+            if cls == "CheckBox" || cls == "Slider" {
+                click_control = id
+                click_control_checked = m.doc.nodes[id].live.check.state == 1u32
+                click_control_percent = m.doc.slider_value(id)
+            }
+        }
+    }
+
+    let down = (input.key_mask & WIN_KEY_LMB) != 0u32
+    if input.lmb_clicks > 0i32 {
+        let clicks = if input.lmb_clicks >= 2i32 { 2u32 } else { 1u32 }
+        m.held_clicks = clicks
+        let heard = if clicks >= 2u32 {
+            m.pointer.press_again(mut m.doc, m.painted, x)
+        } else {
+            m.pointer.press(mut m.doc, m.painted, x)
+        }
+        let events = umg_live_events(m.doc, heard, clicks)
+        for i in 0u64..events.len() { step.events.push(events[i].clone()) }
+        m.prev_lmb_down = true
+        step.changed = true
+    } else if m.prev_lmb_down && !down {
+        let clicks = m.held_clicks
+        let heard = m.pointer.let_go(mut m.doc)
+        let events = umg_live_events(m.doc, heard, clicks)
+        for i in 0u64..events.len() { step.events.push(events[i].clone()) }
+        m.prev_lmb_down = false
+        m.held_clicks = 0u32
+        step.changed = true
+    }
+
+    // Typed bytes arrive from WM_CHAR (and backspace/enter/escape from the window's chat-mode key path).
+    for i in 0u64..typed.len() {
+        let code = typed[i].to_u32()
+        if code == 13u32 || code == 27u32 { continue }
+        let heard = m.pointer.letter(mut m.doc, code)
+        let events = umg_live_events(m.doc, heard, 0u32)
+        for j in 0u64..events.len() { step.events.push(events[j].clone()) }
+        if !events.is_empty() || code == 8u32 { step.changed = true }
+    }
+    // Editing and navigation keys by Windows virtual-key number.
+    for i in 0u64..keys.len() {
+        let heard = m.pointer.key(mut m.doc, keys[i])
+        let events = umg_live_events(m.doc, heard, 0u32)
+        for j in 0u64..events.len() { step.events.push(events[j].clone()) }
+        if !events.is_empty() { step.changed = true }
+    }
+
+    // A control whose value the pointer changed: notify scripts with the value that is now on the widget.
+    if held_slider && slider_id < m.doc.nodes.len() {
+        let now = m.doc.slider_value(slider_id)
+        if now != slider_before {
+            step.events.push(umg_live_one(m.doc, .Changed, slider_id, 0u32, "", now, false))
+            step.changed = true
+        }
+    }
+    if click_control != 0u64 && click_control < m.doc.nodes.len() {
+        let n = m.doc.nodes[click_control]
+        if n.class_name == "CheckBox" && (n.live.check.state == 1u32) != click_control_checked {
+            step.events.push(umg_live_one(m.doc, .Changed, click_control, 0u32, "", n.percent, n.live.check.state == 1u32))
+            step.changed = true
+        } else if n.class_name == "Slider" && m.doc.slider_value(click_control) != click_control_percent {
+            step.events.push(umg_live_one(m.doc, .Changed, click_control, 0u32, "", m.doc.slider_value(click_control), false))
+            step.changed = true
+        }
+    }
+
+    if m.pointer.typed_in is .Some(_) || m.pointer.bar_drag is .Some(_) { step.changed = true }
+    for i in 0u64..m.doc.nodes.len() {
+        if m.doc.nodes[i].scroll is .Some(_) && m.doc.nodes[i].live.scrolled_seen != m.doc.nodes[i].live.scrolled {
+            step.changed = true
+            break
+        }
+    }
+    step.hovered_scope = m.hovered_scope()
+    step
+}

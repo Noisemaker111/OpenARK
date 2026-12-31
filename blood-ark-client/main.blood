@@ -1882,6 +1882,10 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         let ground_mount_ctrl = MountedGroundDinoController.new(surv.x, surv.y, surv.z, surv.yaw_rad, 6.0f32, 12.0f32, 5.0f32)
         let ground_mount_active = false
         let poll_buf = Vec.filled(40u64, 0u8)
+        let text_buf = Vec.filled(128u64, 0u8)
+        let key_buf = Vec.filled(32u64, 0u32)
+        let no_typed: [u8] = []
+        let umg_text_mode = false
         let cur_w = cfg.width
         let cur_h = cfg.height
         let sim_t = cfg.anim_time
@@ -1911,6 +1915,13 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
             let alive = ArkWin32Host.poll(mut poll_buf.items.slice_mut(0u64, 40u64))
             let pst = decode_window_poll(poll_buf.view_of())
             if alive == 0i32 || !pst.running { break }
+            let text_n = ArkWin32Host.poll_text(mut text_buf.items.slice_mut(0u64, 128u64))
+            let key_n = ArkWin32Host.poll_keys(mut key_buf.items.slice_mut(0u64, 32u64))
+            let typed_len = if text_n > 0i32 { text_n.to_u64() } else { 0u64 }
+            let key_len = if key_n > 0i32 { key_n.to_u64() } else { 0u64 }
+            let typed: [u8] = text_buf.view_of()[0u64..typed_len]
+            let keys: [u32] = key_buf.view_of()[0u64..key_len]
+            let game_typed: [u8] = if umg_inv.live_text_editing() { no_typed } else { typed }
 
             if pst.width > 0u32 && pst.height > 0u32 && (pst.width != cur_w || pst.height != cur_h) {
                 cur_w = pst.width
@@ -1922,9 +1933,10 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 pst, surv, eye, cfg.underwater_cam, cfg.has_weapon_override, dirs, cfg.max_tex, inv_ui_on, live_chat.open || pause_menu.open || umg_hud.hud_state.radial.is_open() || umg_hud.hud_state.submenu.is_open(), mut sounds,
                 mut live_sess_opt, mut umg_inv, mut umg_hud, mut vm_bank_opt,
                 mut active_hb_slot, mut prev_hb_mask, mut inv_ui_dirty, mut prev_lmb_down, mut build,
+                game_typed, keys, last_dt,
             )
 
-            handle_live_chat(pst, inv_ui_on, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, last_dt, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, sim_t, last_dt, cfg.time_of_day, active_remote_struct_guid, build.is_placing_active(), mut surv, mut pause_menu, mut inv_ui_on, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
+            handle_live_chat(pst, inv_ui_on, game_typed, mut live_chat, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); sync_hud_combat_target(live_sess_opt, surv, eye, last_dt, mut umg_hud, mut inv_ui_dirty); handle_live_whistles_and_map(pst, inv_ui_on, live_chat.open, surv, eye, mut live_sess_opt, mut umg_hud, mut prev_wm_mask, mut inv_ui_dirty); handle_pause_and_craft_progress(pst, live_chat.open, game_typed, sim_t, last_dt, cfg.time_of_day, active_remote_struct_guid, build.is_placing_active(), mut surv, mut pause_menu, mut inv_ui_on, mut live_sess_opt, mut umg_hud, mut inv_ui_dirty); if pause_menu.want_disconnect { close_opt_session(std.mem.replace(mut live_sess_opt, .None)); break }
             handle_e_interact(
                 pst, eye, terrain, all_colliders.view_of(), mounted_argent_opt.is_some(),
                 mut surv, mut flyer_ctrl, mut live_sess_opt, mut umg_hud,
@@ -1938,7 +1950,18 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                 mut inv_ui_on, mut prev_i_down, mut prev_f_down, mut prev_c_down, mut prev_tab_down, mut prev_t_down, mut prev_o_down, mut prev_inv_e_down,
                 mut active_remote_struct_guid, mut inv_active_tab, mut sel_recipe, mut sel_inv_slot,
                 mut active_hb_slot, mut hovered_scope, mut inv_ui_dirty, mut build,
+                typed, keys, last_dt,
             )
+            let umg_editing = umg_inv.live_text_editing()
+            if !live_chat.open {
+                if umg_editing && !umg_text_mode {
+                    let _ = ArkWin32Host.set_chat_mode(1i32)
+                    umg_text_mode = true
+                } else if !umg_editing && umg_text_mode {
+                    let _ = ArkWin32Host.set_chat_mode(0i32)
+                    umg_text_mode = false
+                }
+            }
 
             let now_ns = std.sys.Clock.now()
             let dt_raw = (now_ns - last_ns).to_f64() / 1_000_000_000.0f64

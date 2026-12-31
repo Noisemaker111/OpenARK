@@ -394,7 +394,7 @@ pub fn UmgHudUi.load(dirs: ArkGameDirs, mut bank: UmgAssetBank) -> UmgHudUi need
 /// @derived UWidget::SetVisibility (ShooterGame.pdb)
 priv fn hud_set_vis(mut doc: UmgDocument, suffix: str, vis: UmgVisibility) {
     if doc.find_node_by_suffix(suffix) is .Some(id) {
-        doc.nodes[id].visibility = vis
+        doc.set_visibility(id, vis)
     }
 }
 
@@ -402,8 +402,8 @@ priv fn hud_set_vis(mut doc: UmgDocument, suffix: str, vis: UmgVisibility) {
 /// @derived UTextBlock::SetString, UWidget::SetVisible (ShooterGame.pdb)
 priv fn hud_set_label(mut doc: UmgDocument, suffix: str, text: str) {
     if doc.find_node_by_suffix(suffix) is .Some(id) {
-        doc.nodes[id].text = text.clone()
-        doc.nodes[id].visibility = if text.is_empty() { .Hidden } else { .Visible }
+        doc.set_text(id, text)
+        doc.set_visible(id, !text.is_empty())
     }
 }
 
@@ -411,7 +411,7 @@ priv fn hud_set_label(mut doc: UmgDocument, suffix: str, text: str) {
 /// @derived UPlayerHUDStatusBarsWidget::Tick_Implementation (ShooterGame.pdb)
 priv fn hud_bind_status_bar(mut doc: UmgDocument, feed: HudBarFeed, bars: [HudBar], more_info: bool) {
     let .Some(id) = doc.find_node_by_suffix(feed.suffix) else { return }
-    doc.nodes[id].visibility = if feed.shown { .Visible } else { .Collapsed }
+    doc.set_visibility(id, if feed.shown { .Visible } else { .Collapsed })
     doc.nodes[id].bar_shows_numbers = more_info
     for i in 0..bars.len() {
         if bars[i].suffix == feed.suffix {
@@ -584,12 +584,8 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState, bars: [HudB
     if doc.find_node_by_suffix("rightsidebottomanchormarker") is .Some(mk_id) {
         if doc.find_node_by_suffix("rightsidebottomanchor") is .Some(an_id) {
             let mk_slot = doc.nodes[mk_id].slot.clone()
-            doc.nodes[an_id].slot.anchor_min_x = mk_slot.anchor_min_x
-            doc.nodes[an_id].slot.anchor_min_y = mk_slot.anchor_min_y
-            doc.nodes[an_id].slot.anchor_max_x = mk_slot.anchor_max_x
-            doc.nodes[an_id].slot.anchor_max_y = mk_slot.anchor_max_y
-            doc.nodes[an_id].slot.off_left = mk_slot.off_left
-            doc.nodes[an_id].slot.off_top = mk_slot.off_top
+            doc.set_anchors(an_id, mk_slot.anchor_min_x, mk_slot.anchor_min_y, mk_slot.anchor_max_x, mk_slot.anchor_max_y)
+            doc.set_position(an_id, mk_slot.off_left, mk_slot.off_top)
         }
     }
 
@@ -598,12 +594,9 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState, bars: [HudB
     //   RenderScale = (fVar4, fVar4), RenderTranslation = (0, (1 - fVar4) * 52.163124) around center pivot (0.5, 0.5).
     if doc.find_node_by_suffix("itemslotpanelchild") is .Some(sp_id) {
         let qb_scale = 0.65f32
-        doc.nodes[sp_id].render_pivot_x = 0.5f32
-        doc.nodes[sp_id].render_pivot_y = 0.5f32
-        doc.nodes[sp_id].render_sx = qb_scale
-        doc.nodes[sp_id].render_sy = qb_scale
-        doc.nodes[sp_id].render_tx = 0.0f32
-        doc.nodes[sp_id].render_ty = (1.0f32 - qb_scale) * 52.163124f32
+        doc.set_render_pivot(sp_id, 0.5f32, 0.5f32)
+        doc.set_render_scale(sp_id, qb_scale, qb_scale)
+        doc.set_render_translation(sp_id, 0.0f32, (1.0f32 - qb_scale) * 52.163124f32)
     }
 
     // Bind PlayerHUDStatusBarsWidget_C real cooked UProgressBarWidget bars

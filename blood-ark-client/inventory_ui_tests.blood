@@ -678,3 +678,72 @@ test "PrimalInventoryRules, PrimalItemRules, and force-craft delegate to lifted 
     assert controller_force_craft_state(true)
     assert !controller_force_craft_state(false)
 }
+
+priv fn inv_poll(mx: i32, my: i32, keys: u32, clicks: i32) -> WindowPollState {
+    let raw = std.bytes.Bytes.with_capacity(40u64)
+    raw.push_u32_le(1u32)
+    raw.push_u32_le(1920u32)
+    raw.push_u32_le(1080u32)
+    raw.push_u32_le(keys)
+    raw.push_u32_le(0u32)
+    raw.push_u32_le(0u32)
+    raw.push_u32_le(mx.to_u32())
+    raw.push_u32_le(my.to_u32())
+    raw.push_u32_le(clicks.to_u32())
+    raw.push_u32_le(0u32)
+    decode_window_poll(raw.view_of())
+}
+
+test "a mounted inventory document binds its close button and dispatches decoded mouse input through UmgPointer" {
+    provide { std.sys.MemFs } {
+        let root = mk_test_node(0u64, "Root", "CanvasPanel", .None, UmgSlotData.default_panel(UMG_SLOT_NONE))
+        let sb = UmgSlotData.default_canvas()
+        sb.anchor_min_x = 0.0f32; sb.anchor_max_x = 0.0f32
+        sb.anchor_min_y = 0.0f32; sb.anchor_max_y = 0.0f32
+        sb.align_x = 0.0f32; sb.align_y = 0.0f32
+        sb.auto_size = false
+        sb.off_left = 10.0f32; sb.off_top = 20.0f32
+        sb.off_right = 80.0f32; sb.off_bottom = 40.0f32
+        let btn = mk_test_node(1u64, "CloseHubButton", "Button", .Some(0u64), sb)
+        btn.scope_path = "hub_c/closehubbutton"
+        btn.is_interactive = true
+        root.children = [1u64]
+        let doc = UmgDocument {
+            virtual_path: "/Game/Test/Hub"
+            widget_tree_name: "WidgetTree"
+            root_id: .Some(0u64)
+            nodes: [move root, move btn]
+            referenced_fonts: []
+            ue4_version: 384i32
+        }
+        let ui = UmgInventoryUi {
+            content_root: ""
+            base_doc: .Some(doc)
+            bank: UmgAssetBank.new()
+            recipes: []
+            last_hits: []
+            last_preview_rect: .None
+            preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 }
+            panel_bg_uploaded: false
+            minimap: .None
+        }
+        let st = build_inventory_ui_state(
+            "Survivor", "TheIsland", false,
+            ReplicatedPlayerStatus.default_empty(), LiveRpcEvents.empty(), [],
+            0u32, 0u64, .None, "", 12.0f32,
+        )
+        let (_, hits, _, widgets) = ui.build_quads_and_hits(st, 1920u32, 1080u32)
+        assert widgets == 2u64
+        assert hits.len() == 1u64 && hits[0].action_tag == "close_hub"
+        assert ui.live_menu is .Some(_)
+
+        let no_typed: [u8] = []
+        let no_keys: [u32] = []
+        let s1 = ui.step_live_menu(inv_poll(40i32, 35i32, WIN_KEY_LMB, 1i32), no_typed, no_keys, 0.016f32, true)
+        assert s1.hovered_scope == "hub_c/closehubbutton"
+        let s2 = ui.step_live_menu(inv_poll(40i32, 35i32, 0u32, 0i32), no_typed, no_keys, 0.016f32, true)
+        assert s2.events.len() == 1u64 && s2.events[0].heard == .Clicked
+        assert s2.events[0].action_tag == "close_hub"
+        assert ui.action_for_tag(s2.events[0].action_tag, s2.events[0].clicks.to_i32()) == .CloseHub
+    }
+}
