@@ -363,6 +363,17 @@ export async function followJob(client: Client, id: number, line: (l: string) =>
   }
 }
 
+export function usageText(): string {
+  return [
+    "Usage: openark server [--prod|--target <name>] <command> [args...]",
+    "  openark server help                     every command, read from the server",
+    "  openark server mcp                      MCP stdio server: every command as a tool",
+    "  openark server token-sync               copy the owner token from the box (SSH, once)",
+    "Targeting: --target <name> (from ~/.openark/servers.json) or --prod (required for mutating prod commands).",
+    "Add --json for raw output. Terminal-only commands (logs follow, testmap hold) need `openark vps sh`.",
+  ].join("\n");
+}
+
 export function helpText(table: Table): string {
   const lines = table.commands.map((c) => {
     const usage = c.usage.replace(/^ark /, "openark server ");
@@ -512,7 +523,8 @@ if (import.meta.main) {
   try {
     const flags = parseTargetFlags(rawArgv);
     const argv = flags.rest;
-    if (argv[0] === "token-sync") console.log(await tokenSync());
+    if (argv[0] === "--help" || argv[0] === "-h") console.log(usageText());
+    else if (argv[0] === "token-sync") console.log(await tokenSync());
     else {
       const target = resolveTarget(flags);
       const token = readToken(process.env, TOKEN_FILE, target);

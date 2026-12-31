@@ -17,6 +17,7 @@ import {
   readToken,
   resolveTarget,
   runCli,
+  usageText,
 } from "./server-mcp.ts";
 
 // A slice of `GET /api/v1` as the panel generates it (ark-render/crates/panel/src/api).
@@ -106,6 +107,7 @@ describe("openark server", () => {
   test("help and token", () => {
     expect(helpText(TABLE)).toContain("openark server settings set <name> <value> [--map <map>] [--dry-run]");
     expect(helpText(TABLE)).toContain("--target <name>");
+    expect(usageText()).toContain("Usage: openark server [--prod|--target <name>] <command> [args...]");
     expect(readToken({ OPENARK_SERVER_TOKEN: " abc " }, "/nonexistent/openark-token")).toBe("abc");
     expect(readToken({ STAGING_TOKEN: "stg-123" }, "/nonexistent/openark-token", { name: "staging", url: "https://staging.example", prod: false, tokenEnv: "STAGING_TOKEN" })).toBe("stg-123");
     expect(() => readToken({}, "/nonexistent/openark-token")).toThrow("token-sync");
