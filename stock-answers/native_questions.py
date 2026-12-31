@@ -103,8 +103,9 @@ def values(a, t, ints, floats):
         return [0]
     if t == "bool":
         return [0, 1]
-    if t.startswith("enum "):
-        return list(dict.fromkeys(a.layouts.enum(t[5:]).values())) or [0]
+    enum = a.layouts.enum(t[5:] if t.startswith("enum ") else t)
+    if t.startswith("enum ") or enum:
+        return list(dict.fromkeys([0, *enum.values()]))
     if t in ("float", "double"):
         n = width(t)
         fmt, exponent = ("<f", 0x7f800000) if n == 4 else ("<d", 0x7ff0000000000000)
@@ -1062,16 +1063,23 @@ class Ask:
             if old != new:
                 writes.append(f"arg{i}=(" + label + " " + ",".join(new) + ")")
         self.vary = []
+        self.pointer_fields = []
         self.payloads = set()
         try:
             for field in sorted(touched):
-                name, _, n, _, count, t = field
+                name, at, n, _, count, t = field
                 old, new = self.field_change(self.obj, field, changes)
                 before.append(f".{name}={old}")
                 if old != new:
                     writes.append(f".{name}={new}")
-                if width(t) and (count or width(t) == n) and not t.endswith(("*", "&")) and not name.startswith(("Num", "MaxElements", "ObjectFlags", "InternalIndex", "ComparisonIndex")):
+                if ((width(t) and (count or width(t) == n) or a.layouts.enum(t))
+                        and not t.endswith(("*", "&"))
+                        and not name.startswith(("Num", "MaxElements", "ObjectFlags", "InternalIndex", "ComparisonIndex"))):
                     self.vary.append((name, t))
+                elif (t.endswith("*") and not t.endswith("**") and n == 8 and count == 0
+                      and not name.startswith("__") and name not in ("Class", "Outer")
+                      and a.u64(self.obj + at) == 0 and (kind := self.pointer_kind(t))):
+                    self.pointer_fields.append((name, at, n, kind))
         finally:
             self.payloads = None
         if self.components:
@@ -1350,6 +1358,16 @@ class Ask:
                 if rows:
                     inputs, out, hit = self.run(given)
                     more, covered = {inputs: out}, hit & edges
+                    if edges - (reached | covered):
+                        try:
+                            extra, same_edges, extra_covered = self.questions(given, r, size)
+                        except FAULTS:
+                            pass
+                        else:
+                            if same_edges != edges:
+                                raise Unanswered("different edges for the same sampled frame")
+                            more.update(extra)
+                            covered |= extra_covered
                 else:
                     more, edges, covered = self.questions(given, r, size)
             except image.UnmadeDefault:
@@ -1382,6 +1400,61 @@ class Ask:
             raise Unanswered(" / sampled: ".join(dict.fromkeys(failed)))
         return rows, edges, reached
 
+    def pointer_kind(self, t):
+        kind = t[:-1].strip()
+        if kind.startswith("const "):
+            kind = kind[6:].strip()
+        if not kind or kind in ("void", "char", "wchar_t", "unsigned char", "signed char", "short",
+                                "unsigned short", "int", "unsigned int", "long", "unsigned long",
+                                "float", "double") or "(" in kind:
+            return None
+        if kind in self.a.class_flags or kind in self.a.class_pointers:
+            return kind
+        return None
+
+    def pointer_candidates(self, kind):
+        a = self.a
+        hits = []
+        for p, (label, owner) in self.level.objects.items():
+            if p == self.obj or not owner or not a.layouts.known(owner):
+                continue
+            if owner == kind or kind in self.p.above(owner):
+                hits.append((p, owner, label, False))
+        hits.sort(key=lambda x: (x[1] != kind, x[2]))
+        if hits:
+            return hits[:3]
+        # A value of the declared class itself, as its own constructor leaves it.
+        flags = a.class_flags.get(kind)
+        abstract = a.layouts.enum("EClassFlags").get("CLASS_Abstract")
+        if flags is not None and not (abstract and flags[0] & abstract):
+            try:
+                obj = self.make(kind)
+            except (FAULTS + (image.UnmadeDefault,)):
+                return []
+            used = {label for label, _ in self.level.objects.values()}
+            label = next(f"ptr{i}" for i in range(16) if f"ptr{i}" not in used)
+            return [(obj, kind, label, True)]
+        return hits
+
+    def vary_pointers(self, args, trial, pointer_fields):
+        a = self.a
+        for name, at, n, kind in pointer_fields:
+            for p, owner, label, temporary in self.pointer_candidates(kind):
+                original = a.read(self.obj + at, n)
+                added = False
+                if p not in self.level.objects:
+                    self.level.objects[p] = (label, owner)
+                    self.level.regions.append((p, self.size(owner), label, owner))
+                    added = True
+                try:
+                    a.write(self.obj + at, struct.pack("<Q", p))
+                    trial(args)
+                finally:
+                    a.write(self.obj + at, original)
+                    if added:
+                        self.level.regions.pop()
+                        del self.level.objects[p]
+
     def questions(self, args, r, size):
         a, sig = self.a, self.sig
         try:
@@ -1412,7 +1485,8 @@ class Ask:
         else:
             backed = self.pointers(args, optional=True)
         edges, ints, floats = self.p.explore(r, size)
-        choices = [values(a, t, ints, floats) if width(t) and not t.endswith(("*", "&")) else [] for t in sig.params]
+        pointer_fields = list(self.pointer_fields)
+        choices = [values(a, t, ints, floats) if (width(t) or a.layouts.enum(t)) and not t.endswith(("*", "&")) else [] for t in sig.params]
         rows = {first: answer}
         reached = edges & path
         def trial(given, required=False):
@@ -1455,7 +1529,8 @@ class Ask:
                 candidates = sorted(observed[i]) if i in observed else self.fields(kind, 0, n)
                 command = self.graphics and self.sig.params[i] == "FRHICommandBase *"
                 fields = [(at, size, t) for name, at, size, _, bits, t in candidates
-                          if not bits and width(t) == size and (t in ("float", "double", "bool")
+                          if not bits and (width(t) == size or a.layouts.enum(t))
+                          and (t in ("float", "double", "bool") or a.layouts.enum(t)
                           or command and t in ("int", "unsigned int") and not name.startswith("Num"))]
             else:
                 continue
@@ -1482,6 +1557,8 @@ class Ask:
                     trial(args)
             finally:
                 a.write(self.obj+at, original)
+        if self.level and reached != edges and pointer_fields:
+            self.vary_pointers(args, trial, pointer_fields)
         return rows, edges, reached
 
 
@@ -1653,7 +1730,20 @@ def main(args, destination=None, fill=0):
         a.native_registry = Functions(a)
         engine_calls.name_index(a, "None")
         warm_static_constants(a)
+        if image.PROGRAM.name == "ShooterGameServer.exe" and "IOnlineSubsystem::GetAsShared" in a.by_name:
+            # No plugin modules are loaded into this offline server image. Ask
+            # the module manager finds none, so the online subsystem shared
+            # pointer is empty, as the reader already models the same call.
+            def no_online_subsystem(ark):
+                out = ark.arg(0)
+                ark.write(out, bytes(16))
+                return out
+            a.answer("IOnlineSubsystem::GetAsShared", no_online_subsystem)
     p = Program(a)
+    if args.components:
+        # The offline level builds its actors during Ask; every component must
+        # run its own constructor before the level's actors are constructed.
+        a.built_parts = re.compile(a.built_parts.pattern + r"|U\w*Component")
     ask = Ask(p, args.skeleton)
     if args.linked:
         if not ask.level:
@@ -1662,7 +1752,16 @@ def main(args, destination=None, fill=0):
     if args.components:
         if not ask.level:
             raise SystemExit("--components needs a client or server level")
-        a.built_parts = re.compile(a.built_parts.pattern + r"|U\w*Component")
+        from native_level import actor_components
+        for at, (label, kind) in list(ask.level.objects.items()):
+            if kind not in a.class_flags:
+                continue
+            parts = actor_components(a, 0, at, kind, ask.level)
+            for part_at, part_size, part_label, part_kind in parts:
+                if part_at not in ask.level.objects:
+                    unique = f"{label}_{part_label}"
+                    ask.level.objects[part_at] = (unique, part_kind)
+                    ask.level.regions.append((part_at, part_size, unique, part_kind))
         ask.components = {}
     if args.materials:
         if not ask.level:
@@ -1697,10 +1796,10 @@ def main(args, destination=None, fill=0):
         with file.open() as rows:
             for line in rows:
                 if line.startswith("# "):
-                    known.add(space + line.split("\t")[0][2:])
+                    known.add(space + line.rstrip("\r\n").split("\t")[0][2:])
     if args.batch:
         with args.batch.open() as rows:
-            requested = {space + line.split("\t")[0][2:] for line in rows if line.startswith("# ")}
+            requested = {space + line.rstrip("\r\n").split("\t")[0][2:] for line in rows if line.startswith("# ")}
         if not requested or requested - names:
             raise SystemExit("empty batch or names outside this list: " + ", ".join(sorted(requested - names)))
         names = requested
@@ -1709,7 +1808,7 @@ def main(args, destination=None, fill=0):
                 and (not args.overloads or len(p.variants(n)) > 1)]
     wanted = list(ranked(p, eligible, {} if args.program else family))[:args.limit]
     reasons, count, complete, answered = Counter(), 0, 0, 0
-    with (destination or args.output).open("w") as out:
+    with (destination or args.output).open("w", newline="\n") as out:
         for symbol in wanted:
             name = symbol.removeprefix(space)
             places = p.variants(symbol)

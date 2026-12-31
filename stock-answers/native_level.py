@@ -152,25 +152,6 @@ class Level:
             self.objects[self.inventory] = "inventory", "UPrimalInventoryComponent"
             self.controller = construct(a, "APrimalDinoAIController", before=place)
             self.objects[self.controller] = "controller", "APrimalDinoAIController"
-            # Offline headless UWorld fields that client scene/physics/component queries check.
-            air = construct(a, "APhysicsVolume", before=place)
-            self.objects[air] = "default_physics_volume", "APhysicsVolume"
-            for field, value in (
-                ("Scene", 0),
-                ("PhysicsScene", 0),
-                ("DefaultPhysicsVolume", air),
-                ("InternalSpecializedPrimitiveOctree", 0),
-                ("WorldComposition", 0),
-                ("NavigationSystem", 0),
-                ("bIsWorldInitialized", 1),
-                ("FullPurgeTriggered", 0),
-                ("FeatureLevel", a.layouts.enum("ERHIFeatureLevel::Type")["SM5"]),
-            ):
-                if field in a.layouts.of("UWorld")[1]:
-                    a.set(world, "UWorld", field, value)
-            for container in ("NetworkActors", "PlayerControllerList"):
-                if container in a.layouts.of("UWorld")[1]:
-                    a.set(world, "UWorld", container, bytes(a.layouts.field("UWorld", container)[1]))
         else:
             # Server setting methods consult GEngine->GameSingleton->PrimalGameData and GEngine->GameViewport.
             game_data = construct(a, "UPrimalGameData")
@@ -210,6 +191,27 @@ class Level:
             item_cdo = construct(a, "UPrimalItem")
             a.set(class_of(a, "UPrimalItem"), "UClass", "ClassDefaultObject", item_cdo)
             self.objects[item_cdo] = "cdo_UPrimalItem", "UPrimalItem"
+        # Offline headless UWorld fields that scene, physics and component queries check.
+        air = construct(a, "APhysicsVolume", before=place)
+        self.objects[air] = "default_physics_volume", "APhysicsVolume"
+        for field, value in (
+            ("Scene", 0),
+            ("PhysicsScene", 0),
+            ("DefaultPhysicsVolume", air),
+            ("InternalSpecializedPrimitiveOctree", 0),
+            ("WorldComposition", 0),
+            ("NavigationSystem", 0),
+            ("bIsWorldInitialized", 1),
+            ("FullPurgeTriggered", 0),
+            ("FeatureLevel", a.layouts.enum("ERHIFeatureLevel::Type")["SM5"]),
+        ):
+            if field in a.layouts.of("UWorld")[1]:
+                a.set(world, "UWorld", field, value)
+        if "CurrentDayTime" in a.layouts.of("UWorld")[1]:
+            a.set(world, "UWorld", "CurrentDayTime", bytes(16))
+        for container in ("NetworkActors", "PlayerControllerList"):
+            if container in a.layouts.of("UWorld")[1]:
+                a.set(world, "UWorld", container, bytes(a.layouts.field("UWorld", container)[1]))
         self.regions = [(p, a.layouts.size(t), label, t) for p, (label, t) in self.objects.items()]
         self.by_type = {kind: p for p, (_, kind) in self.objects.items()}
 
@@ -248,7 +250,7 @@ def actor_components(a, first, actor, kind, level):
         return []
     parts = []
     for at, size, cls, _ in a.objects[first:]:
-        if not cls or not cls.endswith("Component") or not a.layouts.known(cls):
+        if not cls or not a.layouts.known(cls):
             continue
         if cls != "UActorComponent" and (0, "UActorComponent") not in a.layouts.of(cls)[2]:
             continue
