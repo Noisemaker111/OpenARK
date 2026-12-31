@@ -99,12 +99,16 @@ const listed = (tree: string): string => run(["git", "ls-tree", "-r", tree, "--"
 export const sourceKey = (tree: string): string => sha256(listed(tree) + run(["blood", "--version"])).slice(0, 20);
 
 let built: string | undefined;
+let scorerId: string | undefined;
+/** Names the scorer binary from its source and compiler without building it. */
+const scorerKey = (): string => (scorerId ??= sha256(run(["git", "ls-tree", "-r", treeOf(), "--", ...SCORER]) + run(["rustc", "--version"], join(import.meta.dir, "openark-server"))).slice(0, 20));
+const scorerPath = (key: string): string => join(STORE, "bin", `scorer-${key}${EXE}`);
 /** The scorer this checkout holds, built once from its source and kept by it. */
 export const scorer = (): string => (built ??= buildScorer());
 
 function buildScorer(): string {
-  const made = run(["git", "ls-tree", "-r", treeOf(), "--", ...SCORER]) + run(["rustc", "--version"], join(import.meta.dir, "openark-server"));
-  const kept = join(STORE, "bin", `scorer-${sha256(made).slice(0, 20)}${EXE}`);
+  const key = scorerKey();
+  const kept = scorerPath(key);
   if (existsSync(kept)) return kept;
   console.error("building the scorer (this source has not been built before)");
   const target = join(STORE, "scorer");
@@ -169,7 +173,7 @@ function newest(dir: string, count: number): void {
 }
 
 /** A score belongs to one build, one pack and one scorer, so it is the same every time and kept. */
-const keptScore = (key: string, pack: Pack): string => join(STORE, "scores", `${key}-${sha256(JSON.stringify([pack.files, pack.content, scorer()])).slice(0, 12)}.json`);
+export const keptScore = (key: string, pack: Pack): string => join(STORE, "scores", `${key}-${sha256(JSON.stringify([pack.files, pack.content, scorerPath(scorerKey())])).slice(0, 12)}.json`);
 
 function score(server: string, key: string, pack: Pack): Score {
   const kept = keptScore(key, pack);
@@ -207,7 +211,7 @@ function recordingsOf(family: string, pack: Pack): string[] {
 
 /** Plays only `names`. Stock stands in for the other recordings, so this is no score. Kept: asked twice, or by two at once, it is played once. */
 async function playOnly(names: string[], exe: string, pack: Pack): Promise<Score> {
-  const asked = sha256(JSON.stringify([sha256(readFileSync(exe)), scorer(), pack.files, pack.content, names])).slice(0, 24);
+  const asked = sha256(JSON.stringify([sha256(readFileSync(exe)), scorerPath(scorerKey()), pack.files, pack.content, names])).slice(0, 24);
   const dir = join(STORE, "looks");
   const kept = join(dir, `${asked}.json`);
   mkdirSync(dir, { recursive: true });
@@ -294,14 +298,15 @@ async function change(pack: Pack): Promise<number> {
     console.log(`ARK server: nothing it is built from has changed, so the score is trunk's (${count})`);
     return 0;
   }
-  const kept = keptScore(sourceKey(tree), pack);
+  const key = sourceKey(tree);
+  const kept = keptScore(key, pack);
   let names: string[] = [];
   let now: Score;
   if (existsSync(kept)) now = JSON.parse(readFileSync(kept, "utf8")) as Score;
   else {
     const scenes = [...new Set(Object.keys(pack.files).flatMap((f) => /^sessions\/([^/]+)-take1\/stock\.jsonl$/.exec(f)?.[1] ?? []))].sort();
     names = scenesOf(run(["git", "diff", "-U0", trunk.commit, tree, "--", ...SOURCES]), trunk.passed, scenes).map((s) => `${s}-take1`);
-    now = await playOnly(names, await serverHere(), pack);
+    now = await playOnly(names, await build(tree, key), pack);
   }
   const was = new Set(trunk.passed);
   const lost = Object.entries(now.features).filter(([f, bad]) => bad !== null && was.has(f));
@@ -326,17 +331,21 @@ async function main(args: string[]): Promise<number> {
   if (!["--base", "--json", "--why"].some((n) => args.includes(n))) return change(pack);
   // The commit that brings the pack in has nothing before it to compare with.
   const compared = base !== undefined && Bun.spawnSync(["git", "cat-file", "-e", `${base}:truth/score.ts`], { cwd: ROOT, windowsHide: true, stderr: "ignore" }).exitCode === 0;
+  const currentTree = treeOf();
+  const currentKey = sourceKey(currentTree);
+  const baseTree = compared ? base! : undefined;
+  const baseKey = baseTree === undefined ? undefined : sourceKey(baseTree);
   // Reading scores that are already kept builds and plays nothing, so it waits for no one. The pack is checked either way.
-  const allKept = [treeOf(), ...(compared ? [base] : [])].every((t) => existsSync(keptScore(sourceKey(t), pack)));
+  const allKept = [currentKey, ...(baseKey === undefined ? [] : [baseKey])].every((k) => existsSync(keptScore(k, pack)));
   const done = allKept ? () => {} : await turn();
   try {
-    const mine = keptScore(sourceKey(treeOf()), pack);
+    const mine = keptScore(currentKey, pack);
     const plays = !existsSync(mine);
-    if (plays) await serverHere();
+    if (plays) await build(currentTree, currentKey);
     // Neither waiting for another score nor building the server is what a score takes.
     const t0 = performance.now();
     checkPack(pack);
-    const now = await scoreTree(treeOf(), pack);
+    const now = await scoreTree(currentTree, pack, currentKey);
     const seconds = Math.round((performance.now() - t0) / 100) / 10;
     const why = flag("--why");
     if (why !== undefined) for (const [name, bad] of Object.entries(now.features)) if (name.includes(why)) console.log(bad === null ? `match  ${name}` : `DIFFER ${name}: ${bad}`);
@@ -349,7 +358,7 @@ async function main(args: string[]): Promise<number> {
     const said = `ARK server: ${now.matched} of ${now.total} recorded features match`;
     let lost: string[] = [];
     if (compared) {
-      const was = await scoreTree(treeOf(base), pack);
+      const was = await scoreTree(baseTree!, pack, baseKey!);
       lost = Object.keys(now.features).filter((f) => was.features[f] === null && now.features[f] !== null);
       console.log(`${said}${lost.length ? ` (REFUSED: ${lost.length} that matched no longer do)` : ` (trunk: ${was.matched})`}`);
       for (const f of lost) console.log(`  LOST ${f}: ${now.features[f]}`);
@@ -363,14 +372,16 @@ async function main(args: string[]): Promise<number> {
   }
 }
 
-async function scoreTree(tree: string, pack: Pack): Promise<Score> {
-  const key = sourceKey(tree);
+async function scoreTree(tree: string, pack: Pack, key = sourceKey(tree)): Promise<Score> {
   // A kept score needs no server (only the newest 40 builds stay).
   return score(existsSync(keptScore(key, pack)) ? "" : await build(tree, key), key, pack);
 }
 
 /** The server this checkout makes. */
-export const serverHere = (): Promise<string> => build(treeOf(), sourceKey(treeOf()));
+export const serverHere = (): Promise<string> => {
+  const tree = treeOf();
+  return build(tree, sourceKey(tree));
+};
 
 if (import.meta.main) {
   process.exit(await main(process.argv.slice(2)).catch((e: Error) => {

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { features } from "./score.ts";
 
@@ -42,4 +43,61 @@ test("a look the wrong way up is no match", () => {
   expect(look([0.8191520443, 0, -0.5735764364])).toEqual(["camera.look_footpaw_beach"]);
   expect(look([0.8191520443, 0, 0.5735764364])).toEqual([]);
   expect(look([0.8191520443, 0])).toEqual([]);
+});
+
+test("answer changes reuse the built client binary and do not require pkg fetch", () => {
+  const tmp = mkdtempSync(join(tmpdir(), "client-binary-cache-"));
+  try {
+    const bin = join(tmp, "bin");
+    const home = join(tmp, "home");
+    const log = join(tmp, "blood.log");
+    mkdirSync(bin, { recursive: true });
+    mkdirSync(home, { recursive: true });
+    const realGit = Bun.which("git")!;
+    writeFileSync(join(bin, "git"), `#!/bin/sh
+for a in "$@"; do case "$a" in --work-tree=*) wt=\${a#--work-tree=};; esac; done
+case "$*" in *read-tree*) mkdir -p "$wt/blood-ark-client"; exit 0;; esac
+exec "${realGit}" "$@"
+`, { mode: 0o755 });
+    writeFileSync(join(bin, "blood"), `#!/bin/sh
+echo "$1" >> "${log}"
+case "$1" in
+  build)
+    out=""
+    while [ $# -gt 0 ]; do if [ "$1" = "-o" ]; then out=$2; shift 2; else shift; fi; done
+    cat > "$out" <<'CLIENT'
+#!/bin/sh
+case "$1" in
+  truth-probe) printf '%s' '{"places":{},"biomes_poses":{},"screens":{},"placed":{},"functions":""}' > "$2";;
+  stock-answers) mkdir -p "$3"; : > "$3/ours.tsv";;
+esac
+exit 0
+CLIENT
+    chmod +x "$out"
+    ;;
+esac
+exit 0
+`, { mode: 0o755 });
+    const child = join(tmp, "child.ts");
+    writeFileSync(child, `import { ask } from ${JSON.stringify(join(import.meta.dir, "score.ts"))};
+const tree = Bun.spawnSync(["git", "rev-parse", "HEAD^{tree}"], { cwd: ${JSON.stringify(join(import.meta.dir, ".."))} }).stdout.toString().trim();
+const ark = "/tmp/fake-ark-0123456789abcdef";
+const one = ask(tree, ark, "places", "screens", { "a.tsv": "# A\\tx\\ty\\nA\\ts\\t0\\t1\\n" });
+const two = ask(tree, ark, "places", "screens", { "a.tsv": "# A\\tx\\ty\\nA\\ts\\t0\\t2\\n" });
+console.log(JSON.stringify({ one, two }));
+`);
+    const res = Bun.spawnSync([process.execPath, child], {
+      env: { ...process.env, HOME: home, PATH: `${bin}:${process.env.PATH}` },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(res.exitCode, res.stderr.toString()).toBe(0);
+    expect(JSON.parse(res.stdout.toString())).toEqual({
+      one: { places: {}, biomes_poses: {}, screens: {}, placed: {}, functions: "" },
+      two: { places: {}, biomes_poses: {}, screens: {}, placed: {}, functions: "" },
+    });
+    expect(readFileSync(log, "utf8").trim().split("\n")).toEqual(["build"]);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

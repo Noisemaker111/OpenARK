@@ -8,7 +8,7 @@
 //   bun truth-pack/score.ts --json             one line for a program
 //   bun truth-pack/score.ts --base <commit>    refuses (exit 1) a feature that matched on <commit> and no longer does
 import { spawnSync } from "node:child_process";
-import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { blanked, functionFeatures } from "./functions.ts";
@@ -164,8 +164,11 @@ export function treeHere(): string {
 }
 
 /** ARK's own answers, as they are in `tree`. */
-function answersIn(tree: string): Record<string, string> {
+export function answersIn(tree: string, workingTree = false): Record<string, string> {
   const names = git("ls-tree", "--name-only", tree, "client-answers/answers/").split("\n").filter((f) => f.endsWith(".tsv"));
+  if (workingTree && names.every((f) => existsSync(join(ROOT, f)))) {
+    return Object.fromEntries(names.map((f) => [f.replace(/^.*\//, ""), readFileSync(join(ROOT, f), "utf8")]));
+  }
   return Object.fromEntries(names.map((f) => [f.replace(/^.*\//, ""), git("show", `${tree}:${f}`)]));
 }
 
@@ -212,31 +215,56 @@ function withBuildLock<T>(lockPath: string, fn: () => T): T {
   }
 }
 
+/** The compiled client binary for a source key, kept apart from the answer-dependent run results. */
+export const clientBinaryPath = (sourceKey: string): string => join(STORE, "bin", `client-${sourceKey}`);
+
+/** Build one client binary per source key. Caller holds the build lock. */
+function ensureClientBinary(tree: string, sourceKey: string): string {
+  const kept = clientBinaryPath(sourceKey);
+  if (existsSync(kept)) return kept;
+  const source = join(STORE, "build");
+  mkdirSync(source, { recursive: true });
+  mkdirSync(dirname(kept), { recursive: true });
+  const fresh = `${kept}.new-${process.pid}`;
+  try {
+    rmSync(fresh, { force: true });
+    // Always the same folder: a Blood store builds only the folder it was made in, and there a change rebuilds only itself.
+    run(["git", `--work-tree=${source}`, "read-tree", "--reset", "-u", tree], ROOT, { GIT_INDEX_FILE: join(STORE, "build.index") });
+    const src = join(source, "blood-ark-client");
+    const build = () => run(["blood", "build", "--dev", "-o", fresh], src);
+    try {
+      build();
+    } catch {
+      // Packages are a prerequisite only when the compiler cannot build without fetching them.
+      run(["blood", "pkg", "fetch"], src);
+      build();
+    }
+    renameSync(fresh, kept);
+  } finally {
+    rmSync(fresh, { force: true });
+  }
+  return kept;
+}
+
 /** What the client of one tree says of these places, screens and functions. The same client and files always say the same, so it is kept. */
-function ask(tree: string, ark: string, places: string, screens: string, answers: Record<string, string>): Said {
-  const kept = join(STORE, "said", `${clientSourceKey(tree)}-${ark.slice(-16)}-${sha256(JSON.stringify([places, screens, answers])).slice(0, 8)}.json`);
+export function ask(tree: string, ark: string, places: string, screens: string, answers: Record<string, string>, answerTag = sha256(JSON.stringify([places, screens, answers])).slice(0, 8), sourceKey = clientSourceKey(tree)): Said {
+  const kept = join(STORE, "said", `${sourceKey}-${ark.slice(-16)}-${answerTag}.json`);
   if (!existsSync(kept)) {
     mkdirSync(dirname(kept), { recursive: true });
     // Serialize access to the shared build worktree/index so concurrent score runs cannot clobber each other.
     withBuildLock(join(STORE, "build.lock"), () => {
       if (existsSync(kept)) return;
-      // Always the same folder: a Blood store builds only the folder it was made in, and there a change rebuilds only itself.
-      const source = join(STORE, "build");
-      mkdirSync(source, { recursive: true });
+      const client = ensureClientBinary(tree, sourceKey);
       const work = mkdtempSync(join(STORE, "run-"));
       try {
-        run(["git", `--work-tree=${source}`, "read-tree", "--reset", "-u", tree], ROOT, { GIT_INDEX_FILE: join(STORE, "build.index") });
-        const src = join(source, "blood-ark-client");
-        run(["blood", "pkg", "fetch"], src);
-        run(["blood", "build", "--dev", "-o", join(work, "client")], src);
         writeFileSync(join(work, "places.txt"), places);
         writeFileSync(join(work, "screens.txt"), screens);
-        run([join(work, "client"), "truth-probe", join(work, "said.json"), join(work, "places.txt"), join(work, "screens.txt")], work, { ARK_DIR: ark });
+        run([client, "truth-probe", join(work, "said.json"), join(work, "places.txt"), join(work, "screens.txt")], work, { ARK_DIR: ark });
         const said = JSON.parse(readFileSync(join(work, "said.json"), "utf8")) as Said;
         mkdirSync(join(work, "asked", "answers"), { recursive: true });
         mkdirSync(join(work, "lists"));
         for (const [file, text] of Object.entries(answers)) writeFileSync(join(work, "asked", "answers", file), blanked(text));
-        run([join(work, "client"), "stock-answers", join(work, "asked", "answers"), join(work, "lists")], work);
+        run([client, "stock-answers", join(work, "asked", "answers"), join(work, "lists")], work);
         const ours = join(work, "lists", "ours.tsv");
         writeFileSync(join(work, "said.json"), JSON.stringify({ ...said, functions: existsSync(ours) ? readFileSync(ours, "utf8") : "" }));
         renameSync(join(work, "said.json"), kept);
@@ -255,14 +283,53 @@ async function main(args: string[]): Promise<number> {
   mkdirSync(STORE, { recursive: true });
   const files = listed(join(import.meta.dir, "screens.txt"));
   const ark = await gameFiles(files);
-  const screens = Object.fromEntries(files.map((f) => [f, elementsOf(readFileSync(join(ark, f)))]));
+  const currentTree = treeHere();
+  const currentSource = clientSourceKey(currentTree);
+  const base = flag("--base");
+  const baseTree = base === undefined ? undefined : git("rev-parse", `${base}^{tree}`);
   // A change is judged by the answers it found, so that dropping one hides no loss.
-  const answers = answersIn(flag("--base") === undefined ? treeHere() : git("rev-parse", `${flag("--base")}^{tree}`));
-  const judge = (tree: string): Feature[] => {
-    const said = ask(tree, ark, asked(scenes), files.join("\n"), answers);
-    return [...features(said, scenes), ...screenFeatures(said.screens ?? {}, screens), ...placeFeatures(said.placed ?? {}, placed, screens), ...functionFeatures(said.functions ?? "", answers)];
+  const answers = answersIn(base === undefined ? currentTree : baseTree!, base === undefined);
+  const places = asked(scenes);
+  const screensText = files.join("\n");
+  const answerTag = sha256(JSON.stringify([places, screensText, answers])).slice(0, 8);
+  // Features depend only on these locked inputs and the exact said/answer content above. The comparing client of this
+  // checkout is kept too: `functionFeatures` runs it even when judging another tree's said output.
+  const scoringKey = sha256([
+    ...[
+      join(import.meta.dir, "score.ts"),
+      join(import.meta.dir, "functions.ts"),
+      join(import.meta.dir, "screens.ts"),
+      join(import.meta.dir, "recordings", "stock_ark_client.json"),
+      join(import.meta.dir, "recordings", "placed.json"),
+      join(import.meta.dir, "screens.txt"),
+      join(ROOT, "tools", "client-score-files.txt"),
+    ].map((f) => sha256(readFileSync(f))),
+    currentSource,
+  ].join("\n"));
+  const screenStamp = files.map((f) => {
+    const s = statSync(join(ark, f));
+    return `${f}:${s.size}:${s.mtimeMs}`;
+  }).join("\n");
+  let screens: Record<string, Element[]> | undefined;
+  const judge = (tree: string, sourceKey = clientSourceKey(tree)): Feature[] => {
+    const saidKey = `${sourceKey}-${ark.slice(-16)}-${answerTag}`;
+    const featureKey = sha256(`${saidKey}\n${scoringKey}\n${screenStamp}`).slice(0, 24);
+    const keptFeatures = join(STORE, "features", `${featureKey}.json`);
+    if (existsSync(keptFeatures)) return JSON.parse(readFileSync(keptFeatures, "utf8")) as Feature[];
+    const said = ask(tree, ark, places, screensText, answers, answerTag, sourceKey);
+    screens ??= Object.fromEntries(files.map((f) => [f, elementsOf(readFileSync(join(ark, f)))]));
+    const all = [...features(said, scenes), ...screenFeatures(said.screens ?? {}, screens), ...placeFeatures(said.placed ?? {}, placed, screens), ...functionFeatures(said.functions ?? "", answers)];
+    mkdirSync(dirname(keptFeatures), { recursive: true });
+    const fresh = `${keptFeatures}.new-${process.pid}`;
+    try {
+      writeFileSync(fresh, JSON.stringify(all));
+      renameSync(fresh, keptFeatures);
+    } finally {
+      rmSync(fresh, { force: true });
+    }
+    return all;
   };
-  const now = judge(treeHere());
+  const now = judge(currentTree, currentSource);
   const matched = now.filter((f) => f.pass).length;
   if (args.includes("--json")) {
     console.log(JSON.stringify({ product: "OpenARK client", matched, total: now.length, features: now, not_judged: NOT_JUDGED }));
@@ -270,8 +337,7 @@ async function main(args: string[]): Promise<number> {
   }
   const why = flag("--why");
   if (why !== undefined) for (const f of now.filter((x) => x.id.includes(why))) console.log(`${f.pass ? "match " : "DIFFER"} ${f.id}: ours ${f.ours}, stock ${f.stock}`);
-  const base = flag("--base");
-  const was = base === undefined ? [] : judge(git("rev-parse", `${base}^{tree}`)).filter((f) => f.pass);
+  const was = base === undefined ? [] : judge(baseTree!).filter((f) => f.pass);
   const lost = now.filter((f) => !f.pass && was.some((w) => w.id === f.id));
   console.log(`OpenARK client: ${matched} of ${now.length} features match${lost.length ? ` (REFUSED: ${lost.length} that matched no longer do)` : base === undefined ? "" : ` (trunk: ${was.length})`}`);
   for (const [family, of] of Object.entries(Object.groupBy(now, (f) => f.family))) console.log(`  ${family.padEnd(18)} ${of!.filter((f) => f.pass).length}/${of!.length}`);
