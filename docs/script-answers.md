@@ -98,9 +98,10 @@ its own and its parents' are all exact, and asks for ground and wheels only wher
 
 ## Where the result goes
 
-`.github/workflows/scripts.yml` does it at most every forty minutes, when a merge touched either interpreter,
-and keeps the verdicts on the branch `script-verdicts` (`verdicts.tsv` for server scripts and moving bodies, and
-`client-verdicts.tsv` for client-only scripts from `ark-client-list/scripts.tsv`). `stock-answers/kept_answers.py`
+`.github/workflows/scripts.yml` runs when a merge changes any of its input paths since the last completed run
+(a failed attempt counts too, so an unrelated commit does not repeat the identical build), on its nightly schedule,
+and when dispatched or retried by hand. It keeps the verdicts on the branch `script-verdicts` (`verdicts.tsv` for
+server scripts and moving bodies, and `client-verdicts.tsv` for client-only scripts from `ark-client-list/scripts.tsv`). `stock-answers/kept_answers.py`
 caches ARK's half of every script in sixteen shelves keyed by the hashes of the script's class chain, server binary,
 and Workshop mod versions, so ARK's own interpreter is asked again only for scripts that are new, changed, or not yet
 `exact` when the asker changed. Publishing is atomic: `keep` only runs when every `ask` part succeeds (or none were

@@ -419,8 +419,12 @@ jobs:
             exit 1
           fi
 
-          scripts=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/scripts.yml/runs?branch=main&per_page=20" --jq '[.workflow_runs[] | select(.status != "completed") | .id][-1] // ""')
-          if [ -z "$scripts" ] && moved script-verdicts "${script_paths[@]}"; then
+          verdict_commit=$(git show origin/script-verdicts:score.json | jq -er '.commit') || {
+            echo "::error::could not read the published script verdict commit" >&2
+            exit 1
+          }
+          scripts=$(python3 tools/score-runs.py scripts "$verdict_commit" origin/main "${script_paths[@]}")
+          if [ "$scripts" = yes ]; then
             gh workflow run scripts.yml --ref main
           fi
 
