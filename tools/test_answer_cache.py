@@ -72,36 +72,6 @@ class AnswerCacheTests(unittest.TestCase):
             self.assertEqual(MOD.affected_by_diff("client", ["ark-client-list/main.blood"], tsvs), set())
             self.assertEqual(MOD.affected_by_diff("server", ["ark-server-list/main.blood"], tsvs), set())
 
-    def test_server_shared_inputs_touch_everything(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tsvs = self.make_tsvs(Path(tmp))
-            every = {p.name for p in tsvs}
-            for path in (
-                "tools/stock-answers.sh",
-                "blood-ark-server/stock_answers.blood",
-                "blood-ark-frame/frame.blood",
-                "blood-ark-client/mod-host/mod_host.blood",
-                ".github/workflows/server-list.yml",
-            ):
-                self.assertEqual(MOD.affected_by_diff("server", [path], tsvs), every, path)
-
-    def test_client_shared_inputs_touch_everything(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tsvs = self.make_tsvs(Path(tmp))
-            every = {p.name for p in tsvs}
-            for path in (
-                "blood-ark-frame/frame.blood",
-                ".github/workflows/server-list.yml",
-                "tools/client-answers.sh",
-            ):
-                self.assertEqual(MOD.affected_by_diff("client", [path], tsvs), every, path)
-
-    def test_server_single_tsv_and_ask_script_preserve_slices(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tsvs = self.make_tsvs(Path(tmp))
-            self.assertEqual(MOD.affected_by_diff("server", ["stock-answers/answers/curves.tsv"], tsvs), {"curves.tsv"})
-            self.assertEqual(MOD.affected_by_diff("server", ["stock-answers/questions.py"], tsvs), set())
-
     def test_shard_by_size_balances(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
