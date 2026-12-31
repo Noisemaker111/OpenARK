@@ -1,0 +1,47 @@
+/// Controls for the generated reflected native-struct layouts and the `gen-native-structs` source builder.
+namespace blood_ark_bpvm
+
+test "native_struct_fields exposes reflected field names, optional F prefix and array marks" {
+    let slate = native_struct_fields("SlateColor") ?? []
+    assert slate.len() == 2u64
+    assert slate[0].name == "SpecifiedColor" && !slate[0].is_array
+    assert slate[1].name == "ColorUseRule" && !slate[1].is_array
+    let prefixed = native_struct_fields("FSlateColor") ?? []
+    assert prefixed.len() == 2u64
+    assert prefixed[0].name == "SpecifiedColor"
+    assert prefixed[1].name == "ColorUseRule"
+
+    let mapping = native_struct_fields("FStatColorMapping") ?? []
+    assert mapping.len() == 3u64
+    assert mapping[0].name == "StatName" && !mapping[0].is_array
+    assert mapping[1].name == "ColorMap" && mapping[1].is_array
+    assert mapping[2].name == "DisableBlend" && !mapping[2].is_array
+
+    let hud = native_struct_fields("HUDElement") ?? []
+    assert hud.len() == 41u64
+    assert hud[0].name == "Type"
+    assert hud[40].name == "ProgressBarBackgroundImageMargin"
+
+    let empty = native_struct_fields("RuntimeMeshComponentPrePhysicsTickFunction")
+    match empty { .Some(defs) => assert defs.len() == 0u64, .None => assert false }
+    assert native_struct_fields("NoSuchNativeStructXYZ") is .None
+}
+
+test "gen-native-structs parses struct sections and emits stable field layouts" {
+    let sample = "struct SlateColor 28\n SpecifiedColor Struct=LinearColor @0\n ColorUseRule Byte @10\nSampleClass<Object 28\nstruct DemoLayout 18\n Name Str @0\n Entries *Array @8\n Enabled Bool @10\n"
+    let specs = native_struct_specs(sample)
+    assert specs.len() == 2u64
+    assert specs[0].name == "SlateColor"
+    assert specs[0].fields.len() == 2u64
+    assert specs[0].fields[0].name == "SpecifiedColor" && !specs[0].fields[0].is_array
+    assert specs[1].name == "DemoLayout"
+    assert specs[1].fields.len() == 3u64
+    assert specs[1].fields[1].name == "Entries" && specs[1].fields[1].is_array
+
+    let first = native_structs_source(native_struct_specs(sample))
+    let second = native_structs_source(native_struct_specs(sample))
+    assert first == second
+    assert first.contains("\"slatecolor\" => .Some(\"SpecifiedColor\\nColorUseRule\")")
+    assert first.contains("\"demolayout\" => .Some(\"Name\\n*Entries\\nEnabled\")")
+    assert first.contains("pub fn native_struct_fields(kind: str) -> Option<Vec<StructFieldDef>>")
+}

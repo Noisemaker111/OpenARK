@@ -1764,6 +1764,18 @@ priv fn build_struct_value(host: ArkNativeHost, struct_name: str, vals: Vec<Valu
             fields.push(StructFieldEntry { name: defs[i].name.clone(), val: vals[vi].clone() })
             vi += 1
         }
+    } else if native_struct_fields(struct_name) is .Some(defs) {
+        let vi: u64 = 0
+        for i in 0..defs.len() {
+            if defs[i].is_array {
+                continue
+            }
+            if vi >= vals.len() {
+                break
+            }
+            fields.push(StructFieldEntry { name: defs[i].name.clone(), val: vals[vi].clone() })
+            vi += 1
+        }
     } else {
         for i in 0..vals.len() {
             fields.push(StructFieldEntry { name: "Field$i", val: vals[i].clone() })

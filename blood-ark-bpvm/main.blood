@@ -1350,6 +1350,13 @@ pub fn cli_main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.
             }
             return cmd_gen_native_table(rest)
         }
+        if sub == "gen-native-structs" {
+            let rest: Vec<str> = []
+            for i in 1..args.len() {
+                rest.push(args[i].clone())
+            }
+            return cmd_gen_native_structs(rest)
+        }
         if sub == "disasm" && args.len() >= 2 {
             return cmd_disasm(args[1], if args.len() > 2 { args[2].clone() } else { "" })
         }

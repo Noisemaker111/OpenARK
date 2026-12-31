@@ -428,7 +428,21 @@ fn AskedClass.load_files(mut k: AskedClass, chain: Vec<str>) needs { std.sys.Fs 
         }
         let parts = made_parts(raw.view_of()) catch { LoaderError { .. } => [] }
         if !parts.is_empty() { k.host.memory.parts.insert(ascii_lower(class_text(chain[i])), move parts) }
-        let _ = load_classes_of(raw.view_of(), chain[i], mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
+        let loaded = load_classes_of(raw.view_of(), chain[i], mut k.host.memory) catch { LoaderError { detail } => { k.loaded = "reading ${chain[i]}: $detail"; return } }
+        let deps = loaded.script_packages.clone()
+        if !deps.is_empty() { k.load_dep_files(deps) }
+    }
+}
+
+/// Loads a package's imported script structs, enums and function libraries; a missing dependency is not fatal here.
+fn AskedClass.load_dep_files(mut k: AskedClass, chain: Vec<str>) needs { std.sys.Fs } {
+    for i in 0..chain.len() {
+        if chain[i].len() < 6u64 || !k.files.insert(chain[i].clone()) { continue }
+        let .Some(file) = k.shelf.file_of(chain[i].clone()) else { continue }
+        let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => continue }
+        let loaded = load_classes_of(raw.view_of(), chain[i].clone(), mut k.host.memory) catch { LoaderError { .. } => continue }
+        let deps = loaded.script_packages.clone()
+        if !deps.is_empty() { k.load_dep_files(deps) }
     }
 }
 

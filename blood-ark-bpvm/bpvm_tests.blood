@@ -160,6 +160,56 @@ test "literals and constants all variants" {
     assert st_val.get_struct_field("Label") == .Str("Rex")
 }
 
+test "StructConst falls back to reflected native struct layouts" {
+    let host = MemoryHost.new()
+    let obj = host.spawn_object("NativeStructCtl", "Actor")
+
+    let time_tbl = make_syms([(1i32, SymbolRef.named("FTimeRange"))], [])
+    let range = eval_one_expr(mut host, obj, time_tbl, ex(OP_STRUCT_CONST, [
+        .Obj(1i32),
+        .U32(8u32),
+        .Exprs([
+            ex(OP_FLOAT_CONST, [.U32(std.f32.to_bits(1.5f32))]),
+            ex(OP_FLOAT_CONST, [.U32(std.f32.to_bits(2.5f32))]),
+            ex(OP_END_STRUCT_CONST, []),
+        ]),
+    ]))?
+    assert range == .Struct {
+        type_name: "FTimeRange",
+        fields: [
+            StructFieldEntry { name: "Min", val: .Float(1.5f32) },
+            StructFieldEntry { name: "Max", val: .Float(2.5f32) },
+        ],
+    }
+
+    // ArrayProperty slots are skipped and do not consume a StructConst value.
+    let mapping_tbl = make_syms([(1i32, SymbolRef.named("StatColorMapping"))], [])
+    let mapping = eval_one_expr(mut host, obj, mapping_tbl, ex(OP_STRUCT_CONST, [
+        .Obj(1i32),
+        .U32(12u32),
+        .Exprs([
+            ex(OP_STRING_CONST, [cstr_arg("Health")]),
+            ex(OP_TRUE, []),
+            ex(OP_END_STRUCT_CONST, []),
+        ]),
+    ]))?
+    assert mapping.get_struct_field("StatName") == .Str("Health")
+    assert mapping.get_struct_field("ColorMap") == .None
+    assert mapping.get_struct_field("DisableBlend") == .Bool(true)
+
+    // Unknown structs still preserve positional placeholder fields.
+    let unknown_tbl = make_syms([(1i32, SymbolRef.named("NoSuchStructXYZ"))], [])
+    let unknown = eval_one_expr(mut host, obj, unknown_tbl, ex(OP_STRUCT_CONST, [
+        .Obj(1i32),
+        .U32(4u32),
+        .Exprs([
+            ex(OP_INT_CONST, [.U32(3u32)]),
+            ex(OP_END_STRUCT_CONST, []),
+        ]),
+    ]))?
+    assert unknown.get_struct_field("Field0") == .Int(3i32)
+}
+
 // --- Test 2: Control flow (jumps, loops, execution flow stack, Ubergraph computed jump) ---
 
 test "control flow jumps loops execution flow stack and computed jump" {
