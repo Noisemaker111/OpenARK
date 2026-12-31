@@ -34,7 +34,7 @@
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BPSentKilledNotification	exact	10	10	5		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BPTimerServer	exact	19	19	4		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BP_OnSetDeath	exact	30	30	4		
-/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BigReveal	partly	87	93	8	its own CallFunc_UpdateElementPoolTargetZ_success is never true	
+/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BigReveal	partly	78	93	7	Array_Length: still going when its time was up	
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BlueprintAnimNotifyCustomEvent	exact	28	28	8		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BlueprintCanAttack	exact	124	124	25		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	CanRockwellAttack	exact	15	15	3		
@@ -3022,7 +3022,7 @@
 /Game/Abyss/Dinos/Homarus/Homarus_Character_BP	PlayTracedVFX	exact	30	30	6		
 /Game/Abyss/Dinos/Homarus/Homarus_Character_BP	ProcessJump	exact	32	32	7		
 /Game/Abyss/Dinos/Homarus/Homarus_Character_BP	ProcessThrow	exact	25	25	7		
-/Game/Abyss/Dinos/Homarus/Homarus_Character_BP	Request Jump Response	exact	70	70	12		
+/Game/Abyss/Dinos/Homarus/Homarus_Character_BP	Request Jump Response	exact	70	70	13		
 /Game/Abyss/Dinos/Homarus/Homarus_Character_BP	Request Tertiary Pressed	exact	79	79	13		
 /Game/Abyss/Dinos/Homarus/Homarus_Character_BP	ResetArrestMovement	exact	15	15	4		
 /Game/Abyss/Dinos/Homarus/Homarus_Character_BP	Retrieve Any Grabbable Character	exact	74	74	9		
@@ -3807,7 +3807,7 @@
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Ascension	Scale Point Light	exact	9	9	4		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Ascension	Scale Spot Light	exact	9	9	4		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Ascension	UserConstructionScript	differs	72	72	5	GetTransform	UserConstructionScript:1614: Rotation.at X ours is Value.Float { 0: -0.87252694 }; ARK (Transform Rotation=(Quat X=f3f5f5dee,Y=fbe64de59,Z=fbed77a87,W=fbddcc935),Translation=(Vector X=f44960000,Y=fc5548000,Z=f440c0000),Scale3D=(Vector X=f3f800000,Y=f3f800000,Z=f3f800000)), ours Value.Transform { 0: Transform { rotation: Quat { x: -0.87252694, y: 0.22350441, z: 0.4208565, w: 0.1078055 }, translation: Vec3 { x: 1200.0, y: -3400.0, z: 560.0 }, scale3d: Vec3 { x: 1.0, y: 1.0, z: 1.0 } } }
-/Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	BndEvt__MyBounds_K2Node_ComponentBoundEvent_150_ComponentBeginOverlapSignature__DelegateSignature	partly	67	91	11	Subtract_IntInt: more steps than are followed	
+/Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	BndEvt__MyBounds_K2Node_ComponentBoundEvent_150_ComponentBeginOverlapSignature__DelegateSignature	exact	91	91	16		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	BndEvt__MyBounds_K2Node_ComponentBoundEvent_383_ComponentEndOverlapSignature__DelegateSignature	partly	18	30	4	Conv_IntToString: more steps than are followed	
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	CheckHelmet	exact	67	67	12		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	ConstructionProcess	unasked	0	71	0	Convert To Base: more steps than are followed	
@@ -4545,7 +4545,7 @@
 /Game/Extinction/CoreBlueprints/Tribute/BossArenaManager_Snow	SpawnedBoss	exact	12	12	6		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	BPClientHandleNetExecCommand	exact	36	36	7		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	BndEvt__TitanInfoVolume_K2Node_ComponentBoundEvent_349_ComponentBeginOverlapSignature__DelegateSignature	exact	32	32	6		
-/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	Call Event Kaiju Despawned	exact	54	54	8		
+/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	Call Event Kaiju Despawned	exact	54	54	7		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	CallEvent_PlayKaijuSecondPhaseMusic	exact	16	16	4		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	CheckForActivePlayers	exact	40	40	6		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	DidTeleport	exact	10	10	5		
@@ -5652,7 +5652,7 @@
 /Game/Extinction/Dinos/GasBag/GasBags_Character_BP	MultiUpdateFloatingDirection	exact	35	35	6		
 /Game/Extinction/Dinos/GasBag/GasBags_Character_BP	MultiUpdateVelocity	exact	13	13	4		
 /Game/Extinction/Dinos/GasBag/GasBags_Character_BP	NonDediTickFloatingVFX	exact	162	162	10		
-/Game/Extinction/Dinos/GasBag/GasBags_Character_BP	OnJumped	differs	22	22	1	ViewDirectionAngleOffset	OnJumped:418: at X ours is Value.Float { 0: 1.6206049e-7 }; ARK (Vector X=f342e02d7,Y=f3f6803c8,Z=f3ed8616b), ours Value.Vector { 0: Vec3 { x: 1.6206049e-7, y: 0.90630776, z: 0.4226183 } }
+/Game/Extinction/Dinos/GasBag/GasBags_Character_BP	OnJumped	exact	22	22	4	OnJumped: access of 0x0 by APrimalCharacter::OnJumped_Implementation+0x5f	
 /Game/Extinction/Dinos/GasBag/GasBags_Character_BP	OnRep_IsFloating	exact	79	79	14		
 /Game/Extinction/Dinos/GasBag/GasBags_Character_BP	OnRep_IsInflating	exact	18	18	7		
 /Game/Extinction/Dinos/GasBag/GasBags_Character_BP	RawDamageToInflationDamage	exact	51	51	7		
@@ -5902,7 +5902,7 @@
 /Game/Extinction/Dinos/IceKaiju/AI/AIKaiju_EvaluateTarget_SRV	MaybeAcquireClusterTarget	exact	65	65	11		
 /Game/Extinction/Dinos/IceKaiju/AI/AIKaiju_EvaluateTarget_SRV	MaybeShakePlayersOff	exact	13	13	2		
 /Game/Extinction/Dinos/IceKaiju/AI/AIKaiju_EvaluateTarget_SRV	ReceiveActivation	exact	27	27	5		
-/Game/Extinction/Dinos/IceKaiju/AI/AIKaiju_EvaluateTarget_SRV	ReceiveTick	partly	216	218	28	its own bIsDead is never true	
+/Game/Extinction/Dinos/IceKaiju/AI/AIKaiju_EvaluateTarget_SRV	ReceiveTick	partly	216	218	26	its own bIsDead is never true	
 /Game/Extinction/Dinos/IceKaiju/AI/AIKaiju_EvaluateTarget_SRV	TargetAcquire	exact	126	126	18		
 /Game/Extinction/Dinos/IceKaiju/AI/Deco_IsAttacking	ReceiveConditionCheck	exact	21	21	5		
 /Game/Extinction/Dinos/IceKaiju/AI/Deco_IsTooFarFromSpawnLoc	ReceiveConditionCheck	exact	46	46	6		
@@ -6077,7 +6077,7 @@
 /Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP	StunKaiju	exact	45	45	8		
 /Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP	TraceForLeapCollisionDamage	partly	35	96	6	its own bCanBeDamaged is never true	
 /Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP	UpdateAllJumpRotation	exact	11	11	1		
-/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP	UpdateFur	differs	99	99	5	TLerp	UpdateFur:1313: Rotation.at Z ours is Value.Float { 0: 0.7071068 }; ARK (Transform Rotation=(Quat X=f00000000,Y=f00000000,Z=f3f3504f3,W=f3f3504f2),Translation=(Vector X=f44960000,Y=fc5548000,Z=f440c0000),Scale3D=(Vector X=f3f800000,Y=f3f800000,Z=f3f800000)), ours Value.Transform { 0: Transform { rotation: Quat { x: 0.0, y: 0.0, z: 0.7071068, w: 0.70710677 }, translation: Vec3 { x: 1200.0, y: -3400.0, z: 560.0 }, scale3d: Vec3 { x: 1.0, y: 1.0, z: 1.0 } } }
+/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP	UpdateFur	exact	99	99	6		
 /Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP	UpdateJumpRotation	exact	27	27	5		
 /Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP	UpdateSaddlePhysics	exact	30	30	6	SetPhysicsAsset: read of asset PhysicsAsset'/Game/Extinction/Dinos/IceKaiju/Saddle/IceKaiju_PhysicTamed.IceKaiju_PhysicTamed'.0x30, which nothing filled, by USkeletalMeshComponent::UpdateHasValidBodies+0x3f	
 /Game/Extinction/Dinos/IceKaiju/ProjIceNeedle	ReceiveBeginPlay	exact	11	11	2		
@@ -6355,7 +6355,7 @@
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	GetBackpackSaveData	exact	18	18	4		
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	GetCurrentAmmo	exact	26	26	7		
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	GetFireAnim	exact	29	29	7		
-/Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	GetLaunchParams	differs	24	24	3	ViewDirectionAngleOffset	GetLaunchParams:126: at X ours is Value.Float { 0: 1.8959335e-7 }; ARK (Vector X=f344b9304,Y=f3f51b3f1,Z=f3f12d5e8), ours Value.Vector { 0: Vec3 { x: 1.8959335e-7, y: 0.819152, z: 0.5735765 } }
+/Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	GetLaunchParams	exact	24	24	4		
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	IsBackpackActive	exact	5	5	4		
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	MultiAttackComplete	exact	19	19	5		
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	MultiSiegeModeStateChanged	exact	19	19	4		
@@ -7008,7 +7008,7 @@
 /Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor_Fragment	UserConstructionScript	exact	3	3	1		
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_Shields/Meteor_Shield_Base	UserConstructionScript	exact	7	7	2		
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	ReceiveBeginPlay	exact	89	89	14		
-/Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	ReceiveTick	partly	172	179	15	its own Temp_bool_Whether_the_gate_is_currently_open_or_close_Variable is never true	
+/Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	ReceiveTick	partly	176	179	17	its own None is never false	
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	Shoot	exact	44	44	4		
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	UserConstructionScript	exact	46	46	4		
 /Game/Extinction/Environment/Greybox/TMP_BP/River/River_Spline	UserConstructionScript	differs	38	38	1	SetStaticMesh	UserConstructionScript:170: ARK T, ours Value.Bool { 0: false }
@@ -8510,7 +8510,7 @@
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	Kill All Occupants	exact	63	63	6		
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	ReceiveBeginPlay	exact	9	9	1		
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	Teleport Back to Home	exact	65	65	5		
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	AsyncAssetLoadedDelegate__ExplorerNoteAudio	partly	97	123	13	Array_Get: still going when its time was up	
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	AsyncAssetLoadedDelegate__ExplorerNoteAudio	partly	70	123	7	Array_Get: still going when its time was up	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPAnimNotifyCustomEvent	partly	14	18	4	AsyncLoadAssetFromPath: read of global LastLoadRequest, which nothing set, by TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation+0x14	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPClientDoMultiUse	partly	137	260	23	SaveSettings: read of an address, which nothing filled, by FConfigCacheIni::Flush+0x99	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPDeactivated	exact	20	20	7		
@@ -9018,7 +9018,7 @@
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	IsStuckToWall	exact	7	7	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	IsStuckToWall_Pure	exact	7	7	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	IsValidBioGrappleTarget	exact	195	195	21		
-/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	IsValidStickToWallHit	differs	214	214	6	RotateAngleAxis	IsValidStickToWallHit:6120: at X ours is Value.Float { 0: -0.23994336 }; ARK (Vector X=fbe75b3b5,Y=fbe735818,Z=fbf6dbc4e), ours Value.Vector { 0: Vec3 { x: -0.23994336, y: -0.23764075, z: -0.92865455 } }
+/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	IsValidStickToWallHit	exact	214	214	13		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	IsWalkingOnWaterSurface	exact	39	39	6		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	IsWeb Trace Hit Valid	partly	213	230	24	its own bIsFallingTree is never true	
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	IsWebSprinting	exact	6	6	3		
@@ -9975,7 +9975,7 @@
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerLeftRightInputDuringSequentialJump	exact	37	37	4		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerRequestJumpOffWallWithAnticipation	exact	38	38	7		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerRequestSequentialJump	exact	23	23	5		
-/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetIsHoldingCrouch	exact	46	46	7		
+/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetIsHoldingCrouch	exact	46	46	6		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetLastTimeReleaseJumpWhileFalling	exact	36	36	5		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetPounceAnticipationIdle	exact	22	22	4		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetPounceTarget	exact	22	22	4		
@@ -11726,7 +11726,7 @@
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnPrepPhaseStarted	exact	40	40	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnReadyToSpawn_Event	exact	16	16	5		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnRep_MainBossCharacter	exact	8	8	1		
-/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnTeleportAndLevelDestroyPhaseEnded	exact	32	32	6		
+/Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnTeleportAndLevelDestroyPhaseEnded	exact	32	32	7		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnTeleportAndLevelDestroyPhaseStarted	exact	33	33	6		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	OnThrottledServerTick	exact	91	91	16		
 /Game/Genesis/Missions/VRBattle/MissionType_VRBattle_Base	PlayCompanionReactionForAllPlayers	exact	8	8	3		
@@ -12164,7 +12164,7 @@
 /Game/Genesis/Weapons/FishingNet/FishingNetHelperFunction	Update Rope	exact	17	17	6		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	BPProjectileBounced	exact	25	25	8		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	BndEvt__StaticMesh2_K2Node_ComponentBoundEvent_313_ComponentBeginOverlapSignature__DelegateSignature	exact	22	22	5		
-/Game/Genesis/Weapons/FishingNet/ProjFishingNet	BndEvt__StaticMesh3_K2Node_ComponentBoundEvent_458_ComponentBeginOverlapSignature__DelegateSignature	exact	34	34	7		
+/Game/Genesis/Weapons/FishingNet/ProjFishingNet	BndEvt__StaticMesh3_K2Node_ComponentBoundEvent_458_ComponentBeginOverlapSignature__DelegateSignature	exact	34	34	8		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	Check For Fish Incrementally	exact	19	19	7		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	Launch a little faster initially	exact	11	11	2		
 /Game/Genesis/Weapons/FishingNet/ProjFishingNet	ReceiveActorBeginOverlap	exact	57	57	7		
@@ -13317,7 +13317,7 @@
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	InterceptInputEvent	exact	17	17	6		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	IsAllowedToAutoRepair	exact	33	33	4		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	IsModeAllowed	exact	16	16	4		
-/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	LocalClientUpdateChestBeamLocation	differs	153	153	5	BPRTransformInverse	LocalClientUpdateChestBeamLocation:1724: at Yaw ours is Value.Float { 0: -90.0 }; ARK (Rotator Pitch=f00000000,Yaw=fc2b3ffff,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: -90.0, roll: -0.0 } }
+/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	LocalClientUpdateChestBeamLocation	exact	153	153	13		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	Multicast_DoPlacment	differs	76	76	5	a step without a call	ExecuteUbergraph_Exosuit_Character_BP:6246: ARK T, ours Value.Bool { 0: false }
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	Multicast_HideAttachedStructure	exact	35	35	8		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	Multicast_KnockbackFX	exact	19	19	5		
@@ -17824,7 +17824,7 @@
 /Game/Genesis2/Structures/RemoteCamera/PrimalInventoryBP_TekSecurityConsole	OnConsoleUpdated	exact	26	26	3		
 /Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	BPGetItemIcon	exact	23	23	6		
 /Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	BPGetItemName	exact	17	17	5		
-/Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	BPServerVerifyStructurePlacementData	unasked	0	9	0	UpdatedItem: read of UPrimalItem.CustomColors+0x8, which nothing filled, by TArray<int,TSizedDefaultAllocator<32> >::CopyToEmpty<int,TSizedDefaultAllocator<32> >+0x1a	
+/Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	BPServerVerifyStructurePlacementData	exact	9	9	1		
 /Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	CanAddCamera	exact	5	5	3		
 /Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	GetCameraData	exact	7	7	4		
 /Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	GetCameraLocation	exact	6	6	4		
@@ -17832,10 +17832,10 @@
 /Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	GetConsoleFromID	exact	45	45	7		
 /Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	GetConsoleID	exact	5	5	4		
 /Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	RetrieveConsoleData	exact	36	36	5		
-/Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	Set Console Data	partly	67	72	6	UpdatedItem: read of UPrimalItem.CustomColors+0x8, which nothing filled, by TArray<int,TSizedDefaultAllocator<32> >::CopyToEmpty<int,TSizedDefaultAllocator<32> >+0x1a	
+/Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	Set Console Data	exact	72	72	5		
 /Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	SetCameraName	exact	11	11	2		
 /Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	SetConsoleDataByID	exact	7	7	4		
-/Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	VerifyConsoleData	unasked	0	24	0	UpdatedItem: read of UPrimalItem.CustomColors+0x8, which nothing filled, by TArray<int,TSizedDefaultAllocator<32> >::CopyToEmpty<int,TSizedDefaultAllocator<32> >+0x1a	
+/Game/Genesis2/Structures/RemoteCamera/PrimalItemStructure_SecurityCamera	VerifyConsoleData	exact	24	24	5		
 /Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP	ActivateCamera	exact	9	9	1		
 /Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP	AddCamera	exact	66	66	6		
 /Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP	AddNewCamera	exact	13	13	4		
@@ -25907,7 +25907,7 @@
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	EventTeleportToHome	exact	16	16	2		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	KillAllOccupants	exact	63	63	7		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveBeginPlay	exact	19	19	3		
-/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveTick	partly	132	135	13	ClientUnlockAchievement: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
+/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveTick	partly	132	135	12	ClientUnlockAchievement: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	StartBoss	exact	54	54	5		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossTeleporter	BackupCallArenaDidTeleportOnLevelLoaded	exact	24	24	4		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossTeleporter	Do TeleportSound	exact	56	56	4		
@@ -30252,7 +30252,7 @@
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	StopMovement	exact	25	25	4		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	TryInterruptLanding	exact	29	29	10		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	TryLatch	exact	113	113	14		
-/Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatch	exact	48	48	5		
+/Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatch	exact	48	48	6		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatchMoveAndRotate	exact	18	18	4		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatchStartAnimation	exact	26	26	6		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	Update Jet FX	exact	74	74	8		

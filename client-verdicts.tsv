@@ -606,7 +606,7 @@
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_Shield	ShieldExpandTimeline__UpdateFunc	exact	52	52	4		
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	AllowHurtAnim	exact	6	6	3		
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	BPGetHUDElements	exact	6	6	3		
-/Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	BuffTickClient	differs	146	146	9	ViewDirectionAngleOffset	GetLaunchParams:126: at X ours is Value.Float { 0: 1.8959335e-7 }; ARK (Vector X=f344b9304,Y=f3f51b3f1,Z=f3f12d5e8), ours Value.Vector { 0: Vec3 { x: 1.8959335e-7, y: 0.819152, z: 0.5735765 } }
+/Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	BuffTickClient	differs	146	146	9	MakeRotFromX	ExecuteUbergraph_Buff_MekBackpack_SiegeCannon:3862: at Pitch ours is Value.Float { 0: 11.197863 }; ARK (Rotator Pitch=f41332a70,Yaw=fc27dbd63,Roll=f34e52ee0), ours Value.Rotator { 0: Rotator { pitch: 11.197863, yaw: -63.434948, roll: 4.268868e-7 } }
 /Game/Extinction/Dinos/Mek/Buff_MekBackpack_SiegeCannon	OnRep_PreventSword	exact	3	3	1		
 /Game/Extinction/Dinos/Mek/Buff_MekDepleted	DepleteMek__FinishedFunc	exact	9	9	1		
 /Game/Extinction/Dinos/Mek/Buff_MekDepleted	DepleteMek__UpdateFunc	exact	42	42	5		
@@ -823,8 +823,8 @@
 /Game/Fjordur/Effect/VfxManager_FjordurMassTeleport	Timeline_0__UpdateFunc	exact	64	64	13		
 /Game/Fjordur/Effect/VfxManager_FjordurPostMassTeleport	Timeline_0__FinishedFunc	exact	9	9	1		
 /Game/Fjordur/Effect/VfxManager_FjordurPostMassTeleport	Timeline_0__UpdateFunc	exact	19	19	4		
-/Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Arctic	Timeline_0__FinishedFunc	differs	78	78	1	FClamp	ExecuteUbergraph_Gen_AreaBuff_Arctic:5429: ARK f00000000, ours Value.Float { 0: 1.0 }
-/Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Arctic	Timeline_0__UpdateFunc	differs	68	68	1	FClamp	ExecuteUbergraph_Gen_AreaBuff_Arctic:3763: ARK f00000000, ours Value.Float { 0: 1.0 }
+/Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Arctic	Timeline_0__FinishedFunc	exact	78	78	7		
+/Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Arctic	Timeline_0__UpdateFunc	exact	68	68	3		
 /Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Arctic	Timeline_1__FinishedFunc	exact	9	9	1		
 /Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Arctic	Timeline_1__UpdateFunc	exact	12	12	4		
 /Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Base	BPGetHUDElements	exact	20	20	5		
@@ -1522,7 +1522,7 @@
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	BPGetCrosshairColor	exact	10	10	1		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	BPGetOverrideCameraInterpSpeed	exact	7	7	4		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	BPHandleOnStopTargeting	exact	39	39	7		
-/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	BPLimitPlayerRotation	differs	98	98	5	BPRTransformInverse	BPLimitPlayerRotation:780: at Yaw ours is Value.Float { 0: -90.0 }; ARK (Rotator Pitch=f00000000,Yaw=fc2b3ffff,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: -90.0, roll: -0.0 } }
+/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	BPLimitPlayerRotation	differs	98	98	6	BPRTransform	BPLimitPlayerRotation:104: at Yaw ours is Value.Float { 0: 40.99999 }; ARK (Rotator Pitch=f00000000,Yaw=f4223fffe,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 40.99999, roll: 0.0 } }
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	BPNotifyToggleHUD	exact	12	12	6		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	BPOverrideHurtAnim	exact	84	84	12		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	BPTimerNonDedicated	exact	24	24	3		
@@ -1879,7 +1879,7 @@
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/RockwellNode_Character_BP_Boss	Timeline_AOEBuildUp__FinishedFunc	exact	18	18	5		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/Dinos/RockwellNode_Character_BP_Boss	Timeline_AOEBuildUp__UpdateFunc	exact	22	22	6		
 /Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	BPGetMissionTimerText	exact	13	13	3		
-/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	Client_PlayRockwellFaceAnim	exact	16	16	4		
+/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionType_FinalBattleImmersive	Client_PlayRockwellFaceAnim	exact	16	16	5		
 /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/LionfishLion_Character_BP_STA	BPDinoTooltipCustomTamingProgressBar	exact	8	8	4		
 /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/Shapeshifter_Large_Character_BP_STA	AnimNotify_ChargingMeleeStart	exact	9	9	1		
 /Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/TekStrider_Character_BP_STA	BPDinoTooltipCustomTamingProgressBar	exact	8	8	4		
@@ -2848,15 +2848,15 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Green_K2Node_ComponentBoundEvent_1612_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Red_K2Node_ComponentBoundEvent_1588_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Style_K2Node_ComponentBoundEvent_356_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Disable Crosshair In TPV Check_K2Node_ComponentBoundEvent_592_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Disable Crosshair In TPV Check_K2Node_ComponentBoundEvent_592_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Discord Button_K2Node_ComponentBoundEvent_832_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Donate Button_K2Node_ComponentBoundEvent_609_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Done Admin Settings Button_K2Node_ComponentBoundEvent_1501_OnButtonClickedEvent__DelegateSignature	exact	22	22	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Done Button_K2Node_ComponentBoundEvent_130_OnButtonClickedEvent__DelegateSignature	exact	11	11	1		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Aggression Outline Check_K2Node_ComponentBoundEvent_687_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Aggression Outline Check_K2Node_ComponentBoundEvent_687_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Buff List Check_K2Node_ComponentBoundEvent_6496_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crate Targeting Check_K2Node_ComponentBoundEvent_7037_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crosshair Check_K2Node_ComponentBoundEvent_55_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crate Targeting Check_K2Node_ComponentBoundEvent_7037_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crosshair Check_K2Node_ComponentBoundEvent_55_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Custom Info Check_K2Node_ComponentBoundEvent_61_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Egg Check_K2Node_ComponentBoundEvent_1323_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Food List Check_K2Node_ComponentBoundEvent_547_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
@@ -2865,7 +2865,7 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Loot Check_K2Node_ComponentBoundEvent_2111_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Player Targeting Check_K2Node_ComponentBoundEvent_7010_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Structure Check_K2Node_ComponentBoundEvent_4598_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Zoom Check_K2Node_ComponentBoundEvent_28_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Zoom Check_K2Node_ComponentBoundEvent_28_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Force Zoom Dropdown_K2Node_ComponentBoundEvent_1514_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Alpha_K2Node_ComponentBoundEvent_1488_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Blue_K2Node_ComponentBoundEvent_1450_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
