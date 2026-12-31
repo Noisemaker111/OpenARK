@@ -199,6 +199,47 @@ export function linuxCrates(root: string): { name: string; dir: string }[] {
   return out;
 }
 
+/** Files changed between two explicit commits (pre-push / land), using their merge base.
+ *  Throws when either commit is missing or they share no history; never returns an empty
+ *  change set for an invalid revision (fail closed). */
+export function changedBetween(root: string, base: string, head: string): string[] {
+  const git = (args: string[]): string | null => {
+    const r = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+    return r.exitCode === 0 ? r.stdout.toString() : null;
+  };
+  const verify = (rev: string, label: string): string => {
+    if (!rev || rev.startsWith("-")) throw new Error(`invalid ${label} revision: ${rev || "(empty)"}`);
+    const r = git(["rev-parse", "--verify", `${rev}^{commit}`]);
+    const sha = r?.trim();
+    if (!sha) throw new Error(`unknown ${label} commit: ${rev}`);
+    return sha;
+  };
+  const baseSha = verify(base, "base");
+  const headSha = verify(head, "head");
+  if (baseSha === headSha) return [];
+  const mb = git(["merge-base", baseSha, headSha])?.trim();
+  if (!mb) throw new Error(`no merge base between ${baseSha} and ${headSha}`);
+  const diff = git(["diff", "--name-only", "--no-renames", "-z", `${mb}`, headSha]);
+  if (diff === null) throw new Error(`git diff failed for ${baseSha}..${headSha}`);
+  return [...new Set(diff.split("\0").map((l) => l.trim()).filter(Boolean))].sort();
+}
+
+/** True when a checkout's HEAD is the expected commit and no tracked file is dirty. */
+export function cleanCheckoutAt(root: string, head: string): { ok: boolean; detail?: string } {
+  const git = (args: string[]): string | null => {
+    const r = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
+    return r.exitCode === 0 ? r.stdout.toString() : null;
+  };
+  const want = git(["rev-parse", "--verify", `${head}^{commit}`])?.trim();
+  if (!want) return { ok: false, detail: `unknown head commit: ${head}` };
+  const at = git(["rev-parse", "HEAD"])?.trim();
+  if (at !== want) return { ok: false, detail: `working tree HEAD ${at ?? "?"} is not head ${want}` };
+  const dirty = git(["status", "--porcelain", "--untracked-files=no"]);
+  if (dirty === null) return { ok: false, detail: "git status failed" };
+  if (dirty.trim()) return { ok: false, detail: "tracked working tree changes are present" };
+  return { ok: true };
+}
+
 /** Files this checkout changes against `base`: its commits since the merge base, plus anything
  *  uncommitted or new. Empty when there is no such commit (a fresh clone with no remote). */
 export function changedSince(root: string, base: string): string[] {

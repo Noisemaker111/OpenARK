@@ -21,7 +21,9 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cargoTestArgs, cargoWorkspaces, changedSince, onlyReached, gateOs, linuxCrates, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
+import { cargoTestArgs, cargoWorkspaces, changedBetween, changedSince, cleanCheckoutAt, onlyReached, gateOs, linuxCrates, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
+import { indexRepoGraph, type RepoGraph } from "./gate/affected.ts";
+import { createCacheContext, readCachedResult, suiteCacheKey, tsTestFileOf, writeCachedResult, type CacheContext, type CacheKeySpec } from "./gate/cache.ts";
 import { recordBuilds } from "./command-perf.ts";
 import { bunSuiteCounts, parseLibtest, Pool, sandboxEnv, slowest, type Suite, type SuiteResult } from "./gate/run.ts";
 
@@ -99,7 +101,7 @@ export function staticSuites(root: string, rust = true): Suite[] {
     // No perf change on by default without a recorded A/B showing the world behaves like stock (Stage 55).
   ];
   const repoCheck = Bun.which("repo-check");
-  if (repoCheck) {
+  if (repoCheck && repoCheckRunnable(repoCheck)) {
     suites.push({
       name: "lint repo-check",
       cmd: [repoCheck, "--json", "--no-lost-work", "."],
@@ -129,6 +131,17 @@ export function linuxBuildSuites(root: string, workspaces: CargoWorkspace[], cra
   const names = crates.map((c) => c.name).filter((n) => !render.only || render.only.includes(n));
   if (!names.length) return [];
   return [{ name: `lint linux build (${names.join(" ")})`, cmd: [cargo, "build", "--manifest-path", render.manifest, "--profile", "fast", ...names.flatMap((n) => ["-p", n])], cwd: root, timeoutMs: SUITE_TIMEOUT_MS }];
+}
+
+/** A stale host wrapper for an external tool (missing script target) cannot run the check; skip by name. */
+function repoCheckRunnable(bin: string): boolean {
+  try {
+    const r = Bun.spawnSync([bin, "--help"], { stdout: "pipe", stderr: "pipe", timeout: 5000 });
+    const out = `${r.stdout?.toString() ?? ""}${r.stderr?.toString() ?? ""}`;
+    return !/Cannot find module|MODULE_NOT_FOUND/.test(out);
+  } catch {
+    return false;
+  }
 }
 
 /** The Rust lints: clippy, and the Linux-only crates' non-test build. */
@@ -237,7 +250,8 @@ export function suiteLine(r: SuiteResult): string {
   const c = r.counts;
   // "fail" only where something did: the merge queue quotes the first lines that say it, and "0 fail" hid the real one.
   const counts = c ? `${c.pass} pass${r.ok ? "" : ` / ${c.fail} fail`}${c.skip ? ` / ${c.skip} skipped` : ""}` : r.ok ? "ok" : "failed";
-  const line = `${r.ok ? "ok  " : "FAIL"} ${(r.ms / 1000).toFixed(1).padStart(6)} s  ${r.name}  (${r.timedOut ? "TIMED OUT" : counts})`;
+  const shown = r.cached ? (c ? `${counts}, cached` : "cached ok") : counts;
+  const line = `${r.ok ? "ok  " : "FAIL"} ${(r.ms / 1000).toFixed(1).padStart(6)} s  ${r.name}  (${r.timedOut ? "TIMED OUT" : shown})`;
   if (r.ok) return line;
   // Name the first failure while other builds run. Keep the full tail
   // at the end too, for ready --json and other consumers of the last lines.
@@ -245,11 +259,178 @@ export function suiteLine(r: SuiteResult): string {
   return clue ? line + "  " + clue[0].slice(0, 240) : line;
 }
 
+/** Static suites relevant to the changed files (mirrors door.json lint/typecheck `when` rules). */
+export function relevantStaticSuites(suites: Suite[], changed: string[]): Suite[] {
+  const files = changed.map((f) => f.replaceAll("\\", "/").replace(/^\.\//, ""));
+  const any = (re: RegExp) => files.some((f) => re.test(f));
+  return suites.filter((s) => {
+    switch (s.name) {
+      case "lint hygiene-check":
+        // land/door runs the repository hygiene gate itself before fast checks; pre-push must
+        // not repeat it (and cache reuse should cover the tests/typecheck it owns).
+        return false;
+      case "lint tsc (root)":
+        return files.some((f) => !f.startsWith("ark-render/") && (/\.[tj]sx?$/.test(f) || f === "tsconfig.json" || f === "package.json" || f === "bun.lock"));
+      case "lint tsc (ark-render)":
+        return files.some((f) => f.startsWith("ark-render/") && (/\.[tj]sx?$/.test(f) || f === "ark-render/tsconfig.json" || f === "ark-render/package.json" || f === "ark-render/bun.lock"));
+      case "lint prologues":
+      case "lint symbols":
+        return any(/^ark-render\/.*\.rs$/) || any(/^ark-render\/tools\/(?:prologues|symbols)[^/]*\.ts$/);
+      case "lint repo-check":
+        return any(/\.(?:ts|tsx|mts|cts|js|mjs|cjs|rs|blood|md|json|toml|yml|yaml|sh)$/);
+      case "lint portmap (stock tags)":
+        return any(/\.rs$|Cargo\.(?:toml|lock)$/);
+      default:
+        return true;
+    }
+  });
+}
+
+function cacheSpecFor(suite: Suite): CacheKeySpec | null {
+  if (suite.name.startsWith("ts ")) {
+    const testFile = tsTestFileOf(suite);
+    return testFile ? { kind: "test", testFile } : null;
+  }
+  if (suite.name.startsWith("lint ")) return { kind: "repo" };
+  return null;
+}
+
+export interface PreparedSuiteCache {
+  ctx: CacheContext;
+  keys: Map<string, string>;
+  hits: SuiteResult[];
+  queued: Suite[];
+}
+
+export function prepareSuiteCache(
+  root: string,
+  graph: RepoGraph,
+  suites: Suite[],
+  opts: { enabled?: boolean; env?: Record<string, string | undefined>; cacheDir?: string } = {},
+): PreparedSuiteCache {
+  const ctx = createCacheContext(root, graph, opts);
+  const keys = new Map<string, string>();
+  const hits: SuiteResult[] = [];
+  const queued: Suite[] = [];
+  for (const suite of suites) {
+    const spec = cacheSpecFor(suite);
+    let key: string | null = null;
+    if (ctx.enabled && spec) {
+      try {
+        key = suiteCacheKey(ctx, suite, spec);
+      } catch {
+        key = null;
+      }
+    }
+    if (key) {
+      keys.set(suite.name, key);
+      const hit = readCachedResult(ctx, key, suite);
+      if (hit) {
+        hits.push(hit);
+        continue;
+      }
+    }
+    queued.push(suite);
+  }
+  return { ctx, keys, hits, queued };
+}
+
+export function saveSuiteCache(prepared: PreparedSuiteCache, suites: Suite[], results: SuiteResult[]): void {
+  if (!prepared.ctx.enabled) return;
+  const byName = new Map(results.map((r) => [r.name, r]));
+  for (const suite of suites) {
+    const key = prepared.keys.get(suite.name);
+    if (!key) continue;
+    const result = byName.get(suite.name);
+    if (!result || result.cached) continue;
+    writeCachedResult(prepared.ctx, key, suite, result);
+  }
+}
+
+async function runPrePush(root: string, rawArgv: string[]): Promise<number> {
+  const idx = rawArgv.indexOf("--pre-push");
+  const after = rawArgv.slice(idx + 1);
+  const extra: string[] = [...rawArgv.slice(0, idx)];
+  const [base, head, ...tail] = after;
+  if (!base || !head || base.startsWith("-") || head.startsWith("-")) {
+    console.error("check: --pre-push needs <base-sha> <head-sha>");
+    return 2;
+  }
+  const flags = [...extra, ...tail];
+  const allowed = new Set(["--list", "--no-cache"]);
+  const unknown = flags.filter((f) => !allowed.has(f));
+  if (unknown.length) {
+    console.error(`check: unknown option(s) for --pre-push: ${unknown.join(" ")}`);
+    return 2;
+  }
+  const listOnly = flags.includes("--list");
+  const noCache = flags.includes("--no-cache");
+  const checkout = cleanCheckoutAt(root, head);
+  if (!checkout.ok) {
+    console.error(`check: --pre-push requires the checked-out clean head: ${checkout.detail}`);
+    return 2;
+  }
+  let changed: string[];
+  try {
+    changed = changedBetween(root, base, head);
+  } catch (e) {
+    console.error(`check: --pre-push: ${(e as Error).message}`);
+    return 2;
+  }
+  const graph = indexRepoGraph(root);
+  const affectedTests = graph.affected(changed);
+  const run = new Date().toISOString().replace(/[:.]/g, "-");
+  const { env, dir: sandbox } = sandboxEnv(run);
+  const junitDir = path.join(sandbox, "junit");
+  mkdirSync(junitDir, { recursive: true });
+  const tsSuitesAll = tsSuites(root, env, junitDir);
+  const affectedSet = new Set(affectedTests);
+  const tsSelected = tsSuitesAll.filter((s) => {
+    const f = tsTestFileOf(s);
+    return Boolean(f && affectedSet.has(f));
+  });
+  const staticSelected = relevantStaticSuites(staticSuites(root, false), changed);
+  const suites = [...staticSelected, ...tsSelected];
+  const os = gateOs();
+  console.log(`check: pre-push ${changed.length} changed file(s) -> ${affectedTests.length} affected TS test file(s), ${staticSelected.length} lint(s) on ${os}`);
+  for (const f of changed) console.log(`  changed ${f}`);
+  if (listOnly) {
+    for (const s of suites) console.log(`${s.name}: ${s.cmd.join(" ")}  (cwd ${path.relative(root, s.cwd) || "."})`);
+    return 0;
+  }
+  if (!suites.length) {
+    console.log("[pre-push] nothing affected; ok");
+    rmSync(sandbox, { recursive: true, force: true });
+    return 0;
+  }
+  const t0 = performance.now();
+  const print = (r: SuiteResult) => console.log(suiteLine(r));
+  const cache = prepareSuiteCache(root, graph, suites, { enabled: !noCache });
+  for (const hit of cache.hits) print(hit);
+  const pool = new Pool(Math.max(4, Math.min(12, Math.floor(availableParallelism() / 2))), print);
+  pool.results.push(...cache.hits);
+  pool.push(...cache.queued);
+  await pool.drained();
+  saveSuiteCache(cache, suites, pool.results);
+  const wall = (performance.now() - t0) / 1000;
+  const results = pool.results;
+  const failed = results.filter((r) => !r.ok);
+  for (const f of failed) console.log(`\n---- ${f.name} ----\n${f.output.trim().split("\n").slice(-80).join("\n")}`);
+  const pass = results.reduce((a, r) => a + (r.counts?.pass ?? 0), 0);
+  const hits = results.filter((r) => r.cached).length;
+  console.log(`[pre-push] ${failed.length ? `FAILED ${failed.length}/${results.length}` : `all ${results.length} suites ok`} (${hits} cached) in ${wall.toFixed(1)} s wall; ${pass} tests passed`);
+  if (!failed.length) rmSync(sandbox, { recursive: true, force: true });
+  return failed.length ? 1 : 0;
+}
+
 if (import.meta.main) {
   for (const dir of missingDeps(cwd)) {
     console.log(`check: ${dir}/node_modules missing (new worktree); bun install --frozen-lockfile`);
     const code = await Bun.spawn([process.execPath, "install", "--frozen-lockfile"], { cwd: path.join(cwd, dir), stdout: "inherit", stderr: "inherit" }).exited;
     if (code !== 0) process.exit(code);
+  }
+  if (process.argv.includes("--pre-push")) {
+    process.exit(await runPrePush(cwd, process.argv.slice(2)));
   }
   const os = gateOs();
   const rustOnly = process.argv.includes("--rust-only");
@@ -279,10 +460,16 @@ if (import.meta.main) {
   // worker threads, so spawning `availableParallelism()` binaries at once oversubscribes by ~10-20x
   // and starves real-time latency tests like `full_parity_20_clients` and loopback WinHTTP benches).
   const pool = new Pool(Math.max(4, Math.min(12, Math.floor(availableParallelism() / 2))), print);
+  // Reuse exact successful results for unchanged inputs (manual runs and land pre-push).
+  const cacheable = [...lints, ...ts];
+  const cache = prepareSuiteCache(cwd, indexRepoGraph(cwd), cacheable, { enabled: !process.argv.includes("--no-cache") });
+  for (const hit of cache.hits) print(hit);
+  pool.results.push(...cache.hits);
   // Slowest first so they never start last: lints (tsc, repo-check) and the largest TS files.
-  pool.push(...lints, ...ts);
+  pool.push(...cache.queued);
   await cargoLane(cwd, workspaces, pool, env, print);
   await pool.drained();
+  saveSuiteCache(cache, cacheable, pool.results);
   const wall = (performance.now() - t0) / 1000;
   const results = pool.results;
   try { recordBuilds(cwd, os, results); }

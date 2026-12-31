@@ -129,7 +129,8 @@
     }
   ],
   "land": {
-    "skipTags": ["game-files"]
+    "skipTags": ["game-files"],
+    "prePush": ["bun", "tools/check.ts", "--pre-push"]
   },
   "live": "~/Projects/OpenARK"
 }

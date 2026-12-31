@@ -37,6 +37,8 @@ export interface SuiteResult {
   counts?: Counts;
   output: string;
   timedOut: boolean;
+  /** Exact cache hit for unchanged inputs; no process was started. */
+  cached?: boolean;
 }
 
 /** libtest output (`--report-time`): "test a::b ... ok <0.123s>" lines and the "test result:" totals. */
