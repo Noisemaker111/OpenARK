@@ -12,6 +12,7 @@ exact	HUD	APrimalCharacter::BPGetHUDOverrideBuffProgressBarPercent
 exact	HUD	APrimalCharacter::BPNewDoorInteractionDrawHUD
 exact	HUD	APrimalCharacter::BPNotifyToggleHUD
 exact	HUD	APrimalCharacter::BPOverrideHeldItemSlot
+exact	HUD	APrimalCharacter::GetWaterPressureMeterColorIndex
 exact	HUD	APrimalDinoCharacter::BPDrawToRiderHUD
 exact	HUD	APrimalDinoCharacter::BPGetCrosshairAlpha
 exact	HUD	APrimalDinoCharacter::BPGetCrosshairColor
@@ -127,6 +128,7 @@ there	HUD	UCanvas::MeasureStringInternal
 exact	HUD	UCanvas::PopSafeZoneTransform
 exact	HUD	UCanvas::Reset
 exact	HUD	UCanvas::SetDrawColor
+exact	HUD	UCanvas::SetLinearDrawColor
 exact	HUD	UCanvas::StrLen
 exact	HUD	UCanvas::TextSize
 exact	HUD	UCanvas::Update
@@ -379,6 +381,7 @@ exact	animation	UAnimInstance::BlendRotationOffset
 exact	animation	UAnimInstance::BlueprintInitializeAnimation
 exact	animation	UAnimInstance::BlueprintTriggerAnimationEvent
 exact	animation	UAnimInstance::BlueprintUpdateAnimation
+exact	animation	UAnimInstance::CalculateDirection
 there	animation	UAnimInstance::ClearSlotNodeWeights
 exact	animation	UAnimInstance::ConsumeExtractedRootMotion
 there	animation	UAnimInstance::CreateUninitializedTickRecord
@@ -795,6 +798,7 @@ there	answering	AShooterCharacter::TryMultiUse
 exact	answering	AShooterGameMode::CheckForRepopulation
 exact	answering	AShooterGameState::NetUpdateOfflinePvPExpiringTeams_Implementation
 exact	answering	AShooterGameState::NetUpdateOfflinePvPLiveTeams_Implementation
+exact	answering	AShooterGameState::OnRep_SupportedSpawnRegions
 exact	answering	AShooterGameState::UpdateDynamicMusic
 exact	answering	AShooterGameState::UpdateFunctionExpense
 exact	answering	AShooterPlayerController::AddDinoToMap
@@ -873,6 +877,7 @@ exact	answering	AShooterWeapon::OnRep_CurrentAmmoInClip
 exact	answering	AShooterWeapon_Activated::ClientActivateWeapon_Implementation
 exact	answering	AShooterWeapon_Activated::ClientHandleActivation_Implementation
 exact	answering	AShooterWeapon_FlameThrower::ClientSpawnHarvestFX_Implementation
+exact	answering	AShooterWeapon_MeleeLock::BeginPlay
 exact	answering	AShooterWeapon_MeleeLock::OnRep_LockValue
 exact	answering	AShooterWeapon_PlacerTransGPS::ClientShowTransponders_Implementation
 exact	answering	ASkeletalMeshActor::OnRep_ReplicatedMesh
@@ -891,6 +896,8 @@ exact	answering	FBoid::Align
 exact	answering	FBoid::Cohesion
 exact	answering	FBoid::GetMaxForce
 exact	answering	FBoid::GetMaxSpeed
+exact	answering	FBoid::Seek
+exact	answering	FBoid::Separate
 exact	answering	FCableSceneProxy::BuildCableMesh
 exact	answering	FCollisionObjectQueryParams::IsValid
 exact	answering	FComponentReference::GetComponent
@@ -964,6 +971,7 @@ exact	answering	UInstancedStaticMeshComponent::MulticastHideInstance_Implementat
 exact	answering	UInstancedStaticMeshComponent::MulticastShowInstance_Implementation
 exact	answering	UKismetSystemLibrary::GetActorListFromComponentList
 exact	answering	ULevel::IsPersistentLevel
+exact	answering	ULightComponent::SetLightColor
 exact	answering	ULineBatchComponent::TickComponent
 exact	answering	UNavMovementComponent::UpdateNavAgent
 exact	answering	UNavigationSystem::OnActorRegistered
@@ -1015,8 +1023,10 @@ exact	answering	UScriptStruct::TCppStructOps<FSlideData>::Destruct
 exact	answering	UShooterGameInstance::GetCharacterFromVivoxUsername
 exact	answering	UStructurePaintingComponent::InitForDinos
 exact	answering	UTickingHelperComponent::SetComponentTickGroup
+exact	answering	UVictoryCore::AreRotatorsNearlyEqual
 exact	answering	UVictoryCore::CalculateInterceptPosition
 exact	answering	UVictoryCore::EvalProjectileArc
+exact	answering	UVictoryCore::GetProjectileArcPeakTime
 exact	answering	UVictoryCore::IsConsoleBuild
 exact	answering	UVictoryCore::IsConsoleServerBuild
 exact	answering	UVictoryCore::RemovePitchAndRollFromRotator
@@ -1814,6 +1824,7 @@ exact	camera	APrimalCharacter::GetBuffForPostEffect
 exact	camera	AShooterCharacter::GetRecoilMultiplier
 exact	camera	AShooterPlayerCameraManager::HandleWheeledVehicle
 there	camera	AShooterPlayerController::GetPlayerViewPoint
+exact	camera	FFinalPostProcessSettings::FindIndex
 there	camera	FFinalPostProcessSettings::LerpTo
 exact	camera	FFinalPostProcessSettings::UpdateEntry
 exact	camera	FMinimalViewInfo::Equals
@@ -1855,6 +1866,7 @@ exact	change it shows	APrimalStructureSeating::OnRep_CharacterPerSeat
 exact	change it shows	APrimalStructureSeating::OnRep_SeatedCharacter
 exact	change it shows	APrimalTargetableActor::OnRep_ReplicatedHealth
 exact	change it shows	AShooterCharacter::OnRep_VivoxUsername
+exact	change it shows	AShooterGameState::OnRep_SupportedSpawnRegions
 exact	change it shows	AShooterPlayerState::OnRep_UpdatedEngrams
 exact	change it shows	AShooterWeapon::OnRep_AccessoryToggle
 exact	change it shows	AShooterWeapon::OnRep_CurrentAmmoInClip
@@ -2893,6 +2905,7 @@ exact	clouds	float4::dot
 exact	drawing	ABiomeZoneVolume::EggGetOverrideIntervalBetweenUnstasisChances
 exact	drawing	ABiomeZoneVolume::EggOverrideChanceToSpawn
 exact	drawing	ABiomeZoneVolume::GetBiomeTemperature
+exact	drawing	ABiomeZoneVolume::GetBiomeWind
 exact	drawing	ABiomeZoneVolume::OnBeginOverlap
 exact	drawing	ABiomeZoneVolume::OnEndOverlap
 exact	drawing	ADynamicCaptureManager::GetOverrideMasterSkylightManager
@@ -2915,6 +2928,7 @@ exact	drawing	APrimalStingerShip::ClearCachedFuelInfo
 exact	drawing	APrimalStingerShip::GetCurShipFuelInfo
 exact	drawing	APrimalStingerShip::GetCurrentFuelInterval
 exact	drawing	APrimalStingerShip::HandleInventoryItemAdded_Implementation
+exact	drawing	APrimalStingerShip::IsWithinYawClampedRange
 exact	drawing	APrimalStingerShip::UpdateCachedFuelInfo
 exact	drawing	FAnimationRuntime::EnsureParentsPresent
 exact	drawing	FAnimationRuntime::LerpBoneTransforms
@@ -2945,6 +2959,7 @@ exact	drawing	FDirectionalLightSceneProxy::GetLightPositionForLightShafts
 exact	drawing	FDirectionalLightSceneProxy::GetLightShaftOcclusionParameters
 exact	drawing	FDirectionalLightSceneProxy::GetLightSourceAngle
 exact	drawing	FDirectionalLightSceneProxy::GetParameters
+exact	drawing	FDirectionalLightSceneProxy::GetPerObjectProjectedShadowInitializer
 there	drawing	FDirectionalLightSceneProxy::GetShadowSplitBounds
 exact	drawing	FDirectionalLightSceneProxy::GetShadowSplitBoundsDepthRange
 there	drawing	FDirectionalLightSceneProxy::GetSplitDistance
@@ -2974,6 +2989,7 @@ exact	drawing	FHierarchicalStaticMeshSceneProxy::AllowThreadedDynamicGet
 exact	drawing	FHierarchicalStaticMeshSceneProxy::CreateRenderThreadResources
 there	drawing	FHierarchicalStaticMeshSceneProxy::GetDynamicMeshElements
 exact	drawing	FHierarchicalStaticMeshSceneProxy::HasSubprimitiveOcclusionQueries
+exact	drawing	FIndirectLightingCache::CalculateBlockPositionAndSize
 exact	drawing	FIndirectLightingCache::CalculateBlockScaleAndAdd
 exact	drawing	FIndirectLightingCache::EncodeBlock
 exact	drawing	FIndirectLightingCache::FindPrimitiveAllocation
@@ -3093,6 +3109,7 @@ exact	drawing	FRCPassPostProcessBloomSetup::Process
 exact	drawing	FRCPassPostProcessBokehDOF::Process
 exact	drawing	FRCPassPostProcessBokehDOFSetup::Process
 exact	drawing	FRCPassPostProcessCombineLUTs::ComputeOutputDesc
+exact	drawing	FRCPassPostProcessCombineLUTs::FindIndex
 exact	drawing	FRCPassPostProcessDOFRecombine::Process
 exact	drawing	FRCPassPostProcessDOFSetup::Process
 exact	drawing	FRCPassPostProcessDOFTemporalAA::Process
@@ -3194,6 +3211,7 @@ exact	drawing	FSplineMeshVertexFactory::GetType
 exact	drawing	FSpotLightSceneProxy::AffectsBounds
 exact	drawing	FSpotLightSceneProxy::GetBoundingSphere
 exact	drawing	FSpotLightSceneProxy::GetDirectionalLightDistanceFadeParameters
+exact	drawing	FSpotLightSceneProxy::GetLightInfluence
 exact	drawing	FSpotLightSceneProxy::GetLightShaftConeParams
 exact	drawing	FSpotLightSceneProxy::GetOuterConeAngle
 exact	drawing	FSpotLightSceneProxy::GetParameters
@@ -4018,6 +4036,7 @@ exact	drawing	USkeletalMeshComponent::GetMass
 exact	drawing	USkeletalMeshComponent::GetMeshScaleMultiplier
 exact	drawing	USkeletalMeshComponent::GetWeldedBodies
 exact	drawing	USkeletalMeshComponent::HandleExistingParallelEvaluationTask
+exact	drawing	USkeletalMeshComponent::HasIKFinishedInterpolation
 exact	drawing	USkeletalMeshComponent::HideBone
 exact	drawing	USkeletalMeshComponent::IgnoreStaggeredUpdatesOnNextTick
 exact	drawing	USkeletalMeshComponent::IncrementIKLegMute
@@ -4131,6 +4150,7 @@ exact	movement	AGameNetworkManager::WithinUpdateDelayBounds
 there	movement	ASpherePhysicsVolume::EncompassesPoint
 exact	movement	FBodyInstance::IsInstanceSimulatingPhysics
 exact	movement	FFindFloorResult::SetFromSweep
+exact	movement	FMath::FixedTurn
 exact	movement	FNetworkPredictionData_Client_Character::FreeMove
 exact	movement	FNetworkPredictionData_Client_Character::GetSavedMoveIndex
 exact	movement	FSavedMove_Character::Clear
@@ -4238,6 +4258,7 @@ exact	movement	UCharacterMovementComponent::ServerMoveOnlyRotation_Implementatio
 exact	movement	UCharacterMovementComponent::ServerMove_Implementation
 exact	movement	UCharacterMovementComponent::SetBase
 exact	movement	UCharacterMovementComponent::SetPostLandedPhysics
+exact	movement	UCharacterMovementComponent::SetWalkableFloorZ
 exact	movement	UCharacterMovementComponent::ShouldComputePerchResult
 exact	movement	UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame
 exact	movement	UCharacterMovementComponent::SimulateMovement
@@ -4301,8 +4322,10 @@ exact	network	FRepLayout::UpdateUnmappedObjects_r
 exact	network	FRepMovement::CopyTo
 there	network	FRepMovement::NetSerialize
 exact	network	FRotator::SerializeCompressedShort
-there	network	FRotator_NetQuantize::NetSerialize
-there	network	FRotator_NetQuantizeSmartPitch::NetSerialize
+exact	network	FRotator_NetQuantize::NetSerialize
+exact	network	FRotator_NetQuantizeNoRoll::NetSerialize
+exact	network	FRotator_NetQuantizeSmartPitch::NetSerialize
+exact	network	FRotator_NetQuantizeYawOnly::NetSerialize
 exact	network	FVector2D::NetSerialize
 exact	network	FVector::NetSerialize
 there	network	UActorChannel::BeginContentBlock
@@ -4361,6 +4384,10 @@ exact	network	UScriptStruct::TCppStructOps<FItemNetInfo>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FNetworkGUID>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FQuat>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FRotator>::NetSerialize
+exact	network	UScriptStruct::TCppStructOps<FRotator_NetQuantize>::NetSerialize
+exact	network	UScriptStruct::TCppStructOps<FRotator_NetQuantizeNoRoll>::NetSerialize
+exact	network	UScriptStruct::TCppStructOps<FRotator_NetQuantizeSmartPitch>::NetSerialize
+exact	network	UScriptStruct::TCppStructOps<FRotator_NetQuantizeYawOnly>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FVector2D>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FVector>::NetSerialize
 exact	network	UScriptStruct::TCppStructOps<FVector_NetQuantizeNormal>::NetSerialize
@@ -5058,6 +5085,7 @@ exact	player	AShooterWeapon_Activated::CanPlayFireEffects
 exact	player	AShooterWeapon_Activated::GetBeamTarget
 exact	player	AShooterWeapon_Activated::HandleActivation
 exact	player	AShooterWeapon_Activated::MuzzlePSCSpawned
+exact	player	AShooterWeapon_Activated::SelectFireAnim
 exact	player	AShooterWeapon_Activated::ShouldDealDamage
 exact	player	AShooterWeapon_Activated::StopSecondaryAction
 exact	player	AShooterWeapon_ChainSaw::ServerStopFireAnim_Implementation
@@ -5084,6 +5112,7 @@ exact	player	AShooterWeapon_FlameThrower::StopShootFX_Implementation
 exact	player	AShooterWeapon_Instant::BPGetCurrentSpread
 exact	player	AShooterWeapon_Instant::BPKillImpactEffects
 exact	player	AShooterWeapon_Instant::BPPostSpawnTrailEffect
+exact	player	AShooterWeapon_Instant::ClampTrailEndLocation
 exact	player	AShooterWeapon_Instant::ComputeAmountOfHitsToProcess
 exact	player	AShooterWeapon_Instant::FireWeapon
 exact	player	AShooterWeapon_Instant::GetCurrentSpread
@@ -5125,6 +5154,7 @@ exact	player	FInventoryItemAdded::Broadcast
 exact	player	FItemNetID::CombinedNumber
 exact	player	FItemStatInfo::GetRandomValue
 exact	player	FKey::SerializeFromMismatchedTag
+exact	player	FMath::VInterpNormalRotationTo
 exact	player	FRotationMatrix::Make
 exact	player	FRotationMatrix::MakeFromZ
 exact	player	FSlateColor::SerializeFromMismatchedTag
@@ -5392,6 +5422,7 @@ exact	player	UPrimalItem::BlueprintUnequipped
 exact	player	UPrimalItem::BlueprintUsed
 exact	player	UPrimalItem::CacheFolderPath
 exact	player	UPrimalItem::CalcRecipeStats
+exact	player	UPrimalItem::CalculateItemPreviewBaseTransform
 exact	player	UPrimalItem::CanBeArkTributeItem
 exact	player	UPrimalItem::CanCraft
 exact	player	UPrimalItem::CanCraftInInventory
@@ -5529,6 +5560,7 @@ exact	player	UScriptStruct::TCppStructOps<FURL>::Construct
 exact	player	UScriptStruct::TCppStructOps<FURL>::Copy
 exact	player	UScriptStruct::TCppStructOps<FURL>::Destruct
 exact	player	UVictoryCore::BPFLerpFast
+exact	player	UVictoryCore::ClampRotAxis
 exact	player	UVictoryCore::ComponentBoundsEncompassesPoint
 exact	player	UVictoryCore::ConsumeBonusItemCode
 exact	player	UVictoryCore::HasCraftingRequirementsGreaterThanOne
@@ -5865,9 +5897,13 @@ exact	reading	FStaticMeshLODResources::Serialize
 exact	reading	FStaticShadowDepthMap::InitRHI
 there	reading	FStreamedAudioChunk::Serialize
 there	reading	FStreamedAudioPlatformData::Serialize
+exact	reading	FStreamingManagerCollection::AddStreamingManager
 exact	reading	FStreamingManagerCollection::BlockTillAllRequestsFinished
 exact	reading	FStreamingManagerCollection::GetNumWantingResources
+exact	reading	FStreamingManagerCollection::GetNumWantingResourcesID
 exact	reading	FStreamingManagerCollection::IsTextureStreamingEnabled
+exact	reading	FStreamingManagerCollection::NotifyActorDestroyed
+exact	reading	FStreamingManagerCollection::NotifyActorSpawned
 exact	reading	FStreamingManagerCollection::NotifyPrimitiveAttached
 exact	reading	FStreamingManagerCollection::NotifyPrimitiveDetached
 exact	reading	FStreamingManagerCollection::NotifyPrimitiveUpdated
@@ -6678,6 +6714,7 @@ exact	screen	UUI_TribeManager::RefreshGroupRankList
 exact	screen	UUI_TribeManager::TribeAllianceEntryButtonSelected
 exact	screen	UUI_TribeManager::TribeAllianceMemberButtonSelected
 exact	screen	UUI_TribeManager::TribeWarEntryButtonSelected
+exact	screen	UVictoryCore::ChangeSaturation
 exact	screen	UVictoryCore::GetClassFName
 exact	screen	UVictoryCore::GetMissionActorOfType
 exact	screen	UWorldComposition::CaclulateTilesAbsolutePositions
@@ -7676,6 +7713,7 @@ exact	shared	AShooterPlayerController::IsRemoteControlling
 exact	shared	AShooterPlayerController::IsRidingDino
 exact	shared	AShooterPlayerController::IsSpectator
 exact	shared	AShooterPlayerController::IsTribeAdmin
+exact	shared	AShooterPlayerController::IsViewingInventoryUI
 exact	shared	AShooterPlayerController::LoadProfile
 exact	shared	AShooterPlayerController::OpenMapMarkers
 exact	shared	AShooterPlayerController::RespondToPing
@@ -7907,6 +7945,7 @@ exact	shared	FLockFreeVoidPointerListBase::IsClosed
 exact	shared	FLockFreeVoidPointerListBase::Pop
 exact	shared	FLockedViewState::GetViewPoint
 exact	shared	FMaterialTileVertex::Initialize
+exact	shared	FMath::ClampAngle
 exact	shared	FMath::ClosestPointOnSegment
 exact	shared	FMath::FInterpConstantTo
 exact	shared	FMath::FInterpTo
@@ -7923,6 +7962,7 @@ there	shared	FMatrix::GetUnitAxis
 exact	shared	FMatrix::Inverse
 exact	shared	FMatrix::InverseFast
 there	shared	FMatrix::RemoveScaling
+exact	shared	FMatrix::Rotator
 exact	shared	FMemStackBase::FreeChunks
 exact	shared	FMemory::QuantizeSize
 exact	shared	FMemoryArchive::GetArchiveName
@@ -8115,6 +8155,8 @@ exact	shared	FUniqueNetIdUInt64::IsValid
 exact	shared	FUntypedBulkData::CanLoadFromDisk
 exact	shared	FUntypedBulkData::RemoveBulkData
 exact	shared	FVector::FindBestAxisVectors
+exact	shared	FVector::RotateAngleAxis
+exact	shared	FVector::Rotation
 exact	shared	FVector::VectorPlaneProject
 exact	shared	FVectorFieldVisualizationVertexFactory::GetType
 exact	shared	FVertexBuffer::GetFriendlyName
@@ -8279,13 +8321,16 @@ exact	shared	UCustomCanvasWidget::OnPaint
 exact	shared	UDelegateProperty::SameType
 exact	shared	UDestructibleComponent::ApplyDamage
 exact	shared	UE4Function_Private::FFunctionStorage::GetBoundObject
+exact	shared	UEngine::GetAllLocalPlayerControllers
 exact	shared	UEngine::GetFirstGamePlayer
+exact	shared	UEngine::GetFirstLocalPlayerController
 exact	shared	UEngine::GetLocalPlayerFromControllerId
 exact	shared	UEngine::GetNetMode
 exact	shared	UEngine::GetWorldContextFromWorld
 exact	shared	UEngine::GetWorldContexts
 exact	shared	UEngine::GetWorldFromContextObject
 exact	shared	UEngine::IsSplitScreen
+exact	shared	UEngine::LastURLFromWorld
 exact	shared	UEnum::AddNamesToMasterList
 exact	shared	UField::GetOwnerClass
 exact	shared	UFunction::InitializeDerivedMembers
@@ -8390,6 +8435,8 @@ exact	shared	UPrimalGameData::GetNamedTargetingTeamIndex
 exact	shared	UPrimalGameData::GetPlayerLevelEngramPoints
 exact	shared	UPrimalGameData::GetPlayerSpawnRegions
 exact	shared	UPrimalGameData::LoadedWorld
+exact	shared	UPrimalGameData::LocalIsGlobalExplorerNoteUnlocked
+exact	shared	UPrimalGameData::LocalIsPerMapExplorerNoteUnlocked
 exact	shared	UPrimalGlobals::GetDayCycleManager
 exact	shared	UPrimalGlobals::GetSOTFNotificationManager
 exact	shared	UPrimalItem_Radio::IsRadioActive
@@ -8460,6 +8507,7 @@ exact	shared	UShooterGameInstance::GetInitialState
 exact	shared	UShooterGameInstance::GetIsOnline
 exact	shared	UShooterGameInstance::GotoInitialState
 exact	shared	UShooterGameInstance::GotoState
+exact	shared	UShooterGameViewportClient::GetFirstLocalPlayer
 exact	shared	UShooterGameViewportClient::GetGameWorld
 exact	shared	UShooterGameViewportClient::GetUISceneFromClass
 exact	shared	UShooterGameViewportClient::GetViewportClient
@@ -8532,6 +8580,7 @@ exact	shared	UWorld::GetDeltaSeconds
 exact	shared	UWorld::GetFirstLocalPlayerFromController
 exact	shared	UWorld::GetFirstPlayerController
 exact	shared	UWorld::GetGameInstance
+exact	shared	UWorld::GetGameViewport
 exact	shared	UWorld::GetGravityZ
 there	shared	UWorld::GetMapName
 exact	shared	UWorld::GetNetDriver
@@ -9749,6 +9798,7 @@ exact	widget	SViewport::ComputeDesiredSize
 exact	widget	SViewport::OnKeyboardFocusLost
 exact	widget	SViewport::OnMouseEnter
 exact	widget	SViewport::OnMouseLeave
+exact	widget	SVirtualJoystick::OnPaint
 exact	widget	SWidget::ArrangeChildren
 exact	widget	SWidget::OnMouseEnter
 exact	widget	SWidget::OnMouseLeave
