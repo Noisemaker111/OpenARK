@@ -37,6 +37,7 @@ describe("Blood build and check cache entrypoints", () => {
     expect(scripts).not.toContain("build blood-ark-bpvm bpvm");
     expect(scripts).toContain("'bin/blood-ark-bpvm/**'");
     expect(read("tools/script-answers.sh")).toContain("bin/blood-ark-bpvm/*.blood");
+    expect(read(".github/workflows/trunk.yml")).toContain("tools/score-runs.py scripts");
   });
 
   test("warm's rebuild-from-nothing keeps the verified package cache", () => {
