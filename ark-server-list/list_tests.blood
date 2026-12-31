@@ -348,7 +348,7 @@ test "putting the kept list under the rules keeps a tree node, which has no valu
         KeptEntry { kind: "tree node", key: "/Game/A", native: "", from: "ARK", left_out: "", names: [], is_event: false },
         KeptEntry { kind: "buff", key: "/Game/B", native: "", from: "ARK", left_out: "", names: [], is_event: false },
     ] }
-    let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), Set.new(), Map.new(), Set.new())
+    let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), Set.new(), Map.new(), Set.new(), [], Map.new(), Map.new())
     assert(out[0].left_out.is_empty() && !out[1].left_out.is_empty())
 }
 
@@ -380,7 +380,7 @@ test "a volume's change of the picture starts nothing on a server, and a script 
     let _ = run.insert("ClientOnly")
     let calls: Map<str, Set<str>> = Map.new()
     calls.insert("/Game/A::Runs", move run)
-    let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), natives, calls, Set.new())
+    let out = k.under_rules(Map.new(), Map.new(), [], Map.new(), natives, calls, Set.new(), [], Map.new(), Map.new())
     assert(out[0].names == ["Native"].to_vec())
 }
 
@@ -431,4 +431,51 @@ test "a listed call needs every separate validator, implementation and sender ef
     note_exact_calls(parts, all, mut exact)
     assert state_of(incoming, ours, exact) == .Exact
     assert state_of(outgoing, ours, exact) == .Exact
+}
+
+test "only scripts reached from a client-only event are left out; server, network, bound and ambiguous roots stay" {
+    let classes = [
+        ClassFacts { package: "/Game/C", name: "C_C", parent: "Buff", sets: [], scripts: [
+            ScriptFacts { name: "BuffTickClient", flags: 0u32, does_something: true, names: [] },
+            ScriptFacts { name: "Help", flags: 0u32, does_something: true, names: [], calls: ["Later"] },
+            ScriptFacts { name: "Later", flags: 0u32, does_something: true, names: [] },
+            ScriptFacts { name: "Server_Ask", flags: FUNC_NET | FUNC_NET_SERVER, does_something: true, names: [], calls: ["ServerHelp"] },
+            ScriptFacts { name: "ServerHelp", flags: 0u32, does_something: true, names: [] },
+            ScriptFacts { name: "Shared", flags: 0u32, does_something: true, names: [] },
+            ScriptFacts { name: "Alone", flags: 0u32, does_something: true, names: [] },
+            ScriptFacts { name: "BndEvt__Box_Event", flags: 0u32, does_something: true, names: [] },
+        ] },
+        ClassFacts { package: "/Game/K", name: "K_C", parent: "Actor", sets: [], scripts: [
+            ScriptFacts { name: "Root", flags: 0u32, does_something: true, names: [], calls: ["Shared"] },
+        ] },
+    ].to_vec()
+    let natives: Map<str, str> = Map.new()
+    natives.insert(class_key(classes[0]), "APrimalBuff")
+    natives.insert(class_key(classes[1]), "AActor")
+    let parents: Map<str, str> = Map.new()
+    parents.insert("/Game/C", "")
+    parents.insert("/Game/K", "")
+    let edges: Map<str, Vec<str>> = Map.new()
+    edges.insert("/Game/C::BuffTickClient", ["/Game/C::Help", "/Game/C::Server_Ask", "/Game/C::BndEvt__Box_Event"].to_vec())
+    edges.insert("/Game/C::Help", ["/Game/C::Later"].to_vec())
+    edges.insert("/Game/C::Server_Ask", ["/Game/C::ServerHelp"].to_vec())
+    let native_names: Set<str> = Set.new()
+    let excluded = client_only_scripts(classes, natives, Map.new(), [], native_names, parents, edges)
+    assert(excluded.contains("/Game/C::BuffTickClient") && excluded.contains("/Game/C::Help") && excluded.contains("/Game/C::Later"))
+    assert(!excluded.contains("/Game/C::Server_Ask") && !excluded.contains("/Game/C::ServerHelp"))
+    assert(!excluded.contains("/Game/C::Shared") && !excluded.contains("/Game/C::Alone") && !excluded.contains("/Game/C::BndEvt__Box_Event"))
+    assert(!excluded.contains("/Game/K::Root"))
+}
+
+test "a left-out client script no longer holds back the call names of the scripts that stay" {
+    let entries = [
+        ContentEntry { kind: "script", key: "/Game/C::Client", native: "APrimalBuff", from: "ARK", left_out: "", names: ["Client", "Keep"], is_event: false },
+        ContentEntry { kind: "script", key: "/Game/C::Keep", native: "APrimalBuff", from: "ARK", left_out: "", names: ["Client", "Keep"], is_event: false },
+    ].to_vec()
+    let excluded: Set<str> = Set.new()
+    let _ = excluded.insert("/Game/C::Client")
+    let native: Set<str> = Set.new()
+    leave_out_client_only(mut entries, excluded, native)
+    assert(entries[0].left_out == CLIENT_REACHED_WHY)
+    assert(entries[1].names == ["Keep"].to_vec())
 }
