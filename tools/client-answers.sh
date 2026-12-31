@@ -65,7 +65,7 @@ if [ "${1:-}" = --cached ]; then
     done
   fi
   if [ "$shard_count" -gt 0 ]; then
-    (cd blood-ark-client && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --dev -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
+    (cd blood-ark-client && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --dev blood_ark_client_stock.main -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
   fi
   fetch_fail=0
   for pid in "${fetch_pids[@]}"; do wait "$pid" || fetch_fail=1; done
@@ -160,7 +160,7 @@ fi
      [ "$current" != "$(<"$build/inputs")" ]; then
     (cd blood-ark-client && blood pkg fetch) >"$build/build.log" 2>&1 || { cat "$build/build.log" >&2; exit 1; }
     before=$(client_inputs)
-    (cd blood-ark-client && blood build --dev -o "$build/client.next") >>"$build/build.log" 2>&1 || { cat "$build/build.log" >&2; exit 1; }
+    (cd blood-ark-client && blood build --dev blood_ark_client_stock.main -o "$build/client.next") >>"$build/build.log" 2>&1 || { cat "$build/build.log" >&2; exit 1; }
     after=$(client_inputs)
     if [ "$before" != "$after" ]; then echo "Client inputs changed during the build" >&2; exit 1; fi
     rm -f "$build/inputs"

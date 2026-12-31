@@ -232,7 +232,10 @@ function ensureClientBinary(tree: string, sourceKey: string): string {
     // Always the same folder: a Blood store builds only the folder it was made in, and there a change rebuilds only itself.
     run(["git", `--work-tree=${source}`, "read-tree", "--reset", "-u", tree], ROOT, { GIT_INDEX_FILE: join(STORE, "build.index") });
     const src = join(source, "blood-ark-client");
-    const build = () => run(["blood", "build", "--dev", "-o", fresh], src);
+    // The comparison CLI is its own entry so the game client does not compile all lifted functions.
+    // Trees older than that entry still build their default client program.
+    const entry = existsSync(join(src, "stock_cli.blood")) ? ["blood_ark_client_stock.main"] : [];
+    const build = () => run(["blood", "build", "--dev", ...entry, "-o", fresh], src);
     try {
       build();
     } catch {

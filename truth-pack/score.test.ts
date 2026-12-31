@@ -56,7 +56,7 @@ test("answer changes reuse the built client binary and do not require pkg fetch"
     const realGit = Bun.which("git")!;
     writeFileSync(join(bin, "git"), `#!/bin/sh
 for a in "$@"; do case "$a" in --work-tree=*) wt=\${a#--work-tree=};; esac; done
-case "$*" in *read-tree*) mkdir -p "$wt/blood-ark-client"; exit 0;; esac
+case "$*" in *read-tree*) mkdir -p "$wt/blood-ark-client"; : > "$wt/blood-ark-client/stock_cli.blood"; exit 0;; esac
 exec "${realGit}" "$@"
 `, { mode: 0o755 });
     writeFileSync(join(bin, "blood"), `#!/bin/sh
