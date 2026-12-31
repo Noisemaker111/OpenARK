@@ -91,7 +91,7 @@
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	SpawnTentacle	unasked	0	72	0	GetAnimInstance: read of /Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_AnimBP.RockwellTentacle_AnimBP_C (no file of /Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_AnimBP in the cooked content here).0xa0, which nothing 	
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	StartVulnerableStateAfterDelay	exact	22	22	5		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	StopTentaShock	exact	44	44	6		
-/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	SummonElementProjectiles	differs	51	51	9	handed to EqualEqual_ByteByte	SpawnElementBubble:1394 argument 1: ARK 2, ours Value.Name { 0: E_ElementBubbleTargetTypes::NewEnumerator1 }
+/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	SummonElementProjectiles	differs	51	51	9	Multiply_FloatFloat	SpawnElementBubble:2006: ARK f453b8000, ours Value.Float { 0: 1800.0 }
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	TentaShock	exact	142	142	15		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	TestBoss	partly	126	131	9	GetAnimInstance: read of /Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_AnimBP.RockwellTentacle_AnimBP_C (no file of /Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_AnimBP in the cooked content here).0xa0, which nothing 	
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	TimedPlayRoarAnim	exact	9	9	5		
@@ -1852,7 +1852,7 @@
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	PlacementInitialization	differs	31	31	3	BPRTransform	PlacementInitialization:369: at Yaw ours is Value.Float { 0: -90.00001 }; ARK (Rotator Pitch=f00000000,Yaw=fc2b40000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: -90.00001, roll: 0.0 } }
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ReceiveBeginPlay	exact	42	42	7		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ReceiveDestroyed	exact	7	7	1		
-/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Charge Variable Interface	exact	121	121	17		
+/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Charge Variable Interface	exact	121	121	18		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Light Mode	exact	42	42	8		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ShouldLanternDeactivate	exact	16	16	4		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	StartPlacement_Multicast	exact	27	27	5		
@@ -4514,7 +4514,7 @@
 /Game/Extinction/CoreBlueprints/ItemLootSets/DinoDropInventoryComponent_Corrupted_Huge	BPAllowUseInInventory	exact	5	5	4		
 /Game/Extinction/CoreBlueprints/ItemLootSets/DinoDropInventoryComponent_Corrupted_Huge	BPRemoteInventoryAllowRemoveItems	exact	5	5	4		
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	BPCanUse	exact	102	102	8		
-/Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	BlueprintUsed	partly	58	72	4	BooleanAND: still going when its time was up	
+/Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	BlueprintUsed	exact	72	72	7		
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	CopyDinoStatsFromDino	unasked	0	108	0	IsRunningOnServer: access of 0x0 by UKismetSystemLibrary::execIsRunningOnServer+0x12d	
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	DoesClientHaveStatData	exact	17	17	5		
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	GetDinoColorizationData	exact	36	36	6		
@@ -4849,7 +4849,7 @@
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	IsTamedAndPassive	exact	17	17	6		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	MaybeSummonFlocks	exact	28	28	8		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveActivation	exact	37	37	6		
-/Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveTick	exact	173	173	20		
+/Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveTick	exact	173	173	21		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	SetFlockTargets	exact	147	147	10		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	SummonLightningGroundTargets	exact	68	68	7		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuFlock_CheckIfTargetStillValid	ReceiveActivation	exact	23	23	5		
@@ -5881,7 +5881,7 @@
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	SetVelocity	exact	13	13	4		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	Spawn Ice Breath	exact	9	9	2		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartBoredom	exact	25	25	6		
-/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartForwardDash	exact	197	197	14		
+/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartForwardDash	exact	197	197	15		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartMovementFreeze	exact	20	20	5		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartSideDash	exact	175	175	14		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartThrusterVFX	exact	37	37	8		
@@ -6226,7 +6226,7 @@
 /Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP_Alpha	BPDinoPostBeginPlay	exact	29	29	4		
 /Game/Extinction/Dinos/KingKaiju/KingKaiju_Character_BP_Alpha	ReceiveBeginPlay	exact	11	11	1		
 /Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	BPAdjustDamage	exact	44	44	7		
-/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	BuffCorruptDinos	differs	40	40	4	GetExperienceRequiredForNextLevelUp	BuffCorruptDinos:566: ARK f41200000, ours Value.None
+/Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	BuffCorruptDinos	exact	40	40	4		
 /Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	CheatEndHordeMode	exact	29	29	7		
 /Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	DelayedDestroyNode	exact	13	13	3		
 /Game/Extinction/Dinos/KingKaiju/KingKaiju_ElementNode	FindSpawnLocation	exact	52	52	6		
@@ -7652,7 +7652,7 @@
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_ScaledJump	exact	16	16	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetDesiredTurnIndex	exact	16	16	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetRepAimRot	exact	15	15	4		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetShouldUnderwaterSink	exact	33	33	6		
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetShouldUnderwaterSink	exact	33	33	5		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_ToggleTurret	exact	64	64	11		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_UpdateSliding	differs	43	43	5	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	SetCameraTurretVisibility	exact	6	6	3		
@@ -8150,7 +8150,7 @@
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	GetSpawnLocsForMinions	exact	55	55	4		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	LaunchBlizzardProjs	exact	145	145	12		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	LimitIK	exact	16	16	5		
-/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	MakeIceRockBear	exact	70	70	6		
+/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	MakeIceRockBear	partly	62	70	4	Array_Get: still going when its time was up	
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	Multi_ShrinkAttachedMeshComps	exact	21	21	6		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	Multi_SpawnEmitters	exact	50	50	9		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	OnRep_bBlizzardActive	exact	25	25	7		
@@ -8705,7 +8705,7 @@
 /Game/Genesis/CoreBlueprints/HLNA/HomingHexagons	constantly rotate	exact	5	5	1		
 /Game/Genesis/CoreBlueprints/HLNA/TeleportDestinationActor	UserConstructionScript	exact	7	7	2		
 /Game/Genesis/CoreBlueprints/HLNA/Trade_Options/TradeOption_EngramPoints	BPAllowedToBePurchased	exact	5	5	3		
-/Game/Genesis/CoreBlueprints/HLNA/Trade_Options/TradeOption_EngramPoints	BPGetItemCost	differs	15	15	5	GetHexCostToPurchaseNextEngramPoint	BPGetItemCost:127: ARK 1000, ours Value.Int { 0: 0 }
+/Game/Genesis/CoreBlueprints/HLNA/Trade_Options/TradeOption_EngramPoints	BPGetItemCost	exact	15	15	5		
 /Game/Genesis/CoreBlueprints/HLNA/Trade_Options/TradeOption_EngramPoints	BPOverrideTradeAction	exact	7	7	3		
 /Game/Genesis/CoreBlueprints/HLNA/Trade_Options/TradeOption_LootCrate_Base	BPAllowedToBePurchased	exact	20	20	6		
 /Game/Genesis/CoreBlueprints/HLNA/Trade_Options/TradeOption_LootCrate_Base	BPOverrideTradeAction	exact	34	34	7		
@@ -9975,7 +9975,7 @@
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerLeftRightInputDuringSequentialJump	exact	37	37	4		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerRequestJumpOffWallWithAnticipation	exact	38	38	7		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerRequestSequentialJump	exact	23	23	5		
-/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetIsHoldingCrouch	exact	46	46	6		
+/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetIsHoldingCrouch	exact	46	46	7		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetLastTimeReleaseJumpWhileFalling	exact	36	36	5		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetPounceAnticipationIdle	exact	22	22	4		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP	ServerSetPounceTarget	exact	22	22	4		
@@ -10924,7 +10924,7 @@
 /Game/Genesis/Missions/Escort/MissionType_Escort_Arctic_Procop	TryIncrementCheckpoint	exact	12	12	5		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPGetExtraLocalMissionIndicators	exact	136	136	8		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPIsPhaseComplete	exact	23	23	4		
-/Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionComplete	exact	68	68	10		
+/Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionComplete	exact	68	68	9		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionDeactivated	exact	15	15	1		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionPlayerRespawned	exact	5	5	4		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionServerSetup	exact	61	61	5		
@@ -11399,7 +11399,7 @@
 /Game/Genesis/Missions/Race/MissionType_Race	BPOnMissionServerSetup	exact	149	149	17		
 /Game/Genesis/Missions/Race/MissionType_Race	BPOnMissionTriggerBeginOverlap	exact	130	130	17		
 /Game/Genesis/Missions/Race/MissionType_Race	BPOnPlayerRemovedFromMission	exact	26	26	6		
-/Game/Genesis/Missions/Race/MissionType_Race	CalcRaceXPRatio	differs	21	21	1	CalcXPRatio	CalcRaceXPRatio:324: ARK f43049999, ours Value.None
+/Game/Genesis/Missions/Race/MissionType_Race	CalcRaceXPRatio	exact	21	21	6		
 /Game/Genesis/Missions/Race/MissionType_Race	CheckOverlappedCheckpointFX	exact	55	55	7		
 /Game/Genesis/Missions/Race/MissionType_Race	GeneratePerPlayerPhaseRequirements	exact	38	38	6		
 /Game/Genesis/Missions/Race/MissionType_Race	GeneratePhaseRequirements	exact	26	26	5		
@@ -18170,7 +18170,7 @@
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	ReceiveDestroyed	exact	38	38	5		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	ReceiveTick	exact	50	50	8	GetCameraStyle: access of 0x4b8 by AController::IsInState	
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	SecondaryAction	exact	15	15	1		
-/Game/Genesis2/Weapons/MiniGun/WeapMinigun	Server_SetIsAttemptingToFire	exact	48	48	6		
+/Game/Genesis2/Weapons/MiniGun/WeapMinigun	Server_SetIsAttemptingToFire	exact	48	48	7		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	SetAnimIsFiring	exact	24	24	4		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	SetTPVFireAnim	exact	24	24	4		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	StartReload	exact	25	25	4		
@@ -19112,7 +19112,7 @@
 /Game/Maps/Abyss/Aquatica	LoadRiftWeather	exact	19	19	4		
 /Game/Maps/Abyss/Aquatica	OnRep_bIsRaining	exact	5	5	3		
 /Game/Maps/Abyss/Aquatica	ReceiveBeginPlay	exact	57	57	8		
-/Game/Maps/Abyss/Aquatica	ReceiveTick	exact	189	189	21		
+/Game/Maps/Abyss/Aquatica	ReceiveTick	exact	189	189	20		
 /Game/Maps/Abyss/Aquatica	TrueskyVis	exact	44	44	4		
 /Game/Maps/Abyss/Aquatica	UnloadRiftWeather	exact	404	404	6		
 /Game/Maps/Abyss/BossArena_Angler	Ascend1	exact	9	9	1		
@@ -25887,7 +25887,7 @@
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	GetBossSpawnPointAboveGround	exact	41	41	6		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	KillAllOccupants	exact	10	10	3		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	OnDeathEffects	exact	12	12	4		
-/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	ReceiveTick	exact	74	74	10		
+/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	ReceiveTick	exact	74	74	9		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	RemoveBossImmunityHidden	exact	21	21	5		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	RemoveElementFromCharacter	exact	42	42	7		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	RevealEndBoss	exact	37	37	6		
@@ -25907,7 +25907,7 @@
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	EventTeleportToHome	exact	16	16	2		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	KillAllOccupants	exact	63	63	7		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveBeginPlay	exact	19	19	3		
-/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveTick	partly	132	135	12	ClientUnlockAchievement: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
+/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveTick	partly	132	135	13	ClientUnlockAchievement: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	StartBoss	exact	54	54	5		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossTeleporter	BackupCallArenaDidTeleportOnLevelLoaded	exact	24	24	4		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossTeleporter	Do TeleportSound	exact	56	56	4		
@@ -27965,7 +27965,7 @@
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BPOnTamedProcessOrder	exact	34	34	15		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BPOverrideMoveToOrder	exact	9	9	4		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BPTimerServer	exact	18	18	3		
-/Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BlueprintAnimNotifyCustomEvent	exact	126	126	12		
+/Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BlueprintAnimNotifyCustomEvent	exact	126	126	13		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	BlueprintOverrideWantsToRun	exact	17	17	6		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	CreateZiplineBuffAndStartRiding	exact	20	20	5		
 /Game/PrimalEarth/Dinos/Bigfoot/DinoCharacter_BP_Zipline	DoZiplineTurn	exact	88	88	8		
@@ -28015,12 +28015,12 @@
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BPDoAttack	exact	25	25	6		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BPGetRiderSocket	exact	15	15	5		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BPGetTargetingDesirability	exact	31	31	6		
-/Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BPNotifyClearRider	differs	20	20	5	GetUntamedTargetingTeam	BPNotifyClearRider:88: ARK 7, ours Value.None
+/Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BPNotifyClearRider	exact	20	20	6		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BPNotifySetRider	exact	20	20	6		
-/Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BPOnDinoCheat	differs	87	87	3	GetUntamedTargetingTeam	EndFriendMode:514: ARK 7, ours Value.None
+/Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BPOnDinoCheat	exact	87	87	8	IsRunningOnServer: more steps than are followed	
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BPOverrideGetAttackAnimationIndex	exact	64	64	8		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BPPreventRiding	exact	36	36	9		
-/Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BloodRageAdded	differs	115	115	14	GetUntamedTargetingTeam	EndFriendMode:514: ARK 7, ours Value.None
+/Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BloodRageAdded	exact	115	115	14		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BloodRageDecayed	exact	6	6	4		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BlueprintAdjustOutputDamage	exact	64	64	9		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	BlueprintAnimNotifyCustomEvent	exact	8	8	4		
@@ -28033,7 +28033,7 @@
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	ClientEndFriendMode	exact	5	5	3		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	DecayFriendship	exact	33	33	5		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	DoRoar	exact	37	37	4		
-/Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	EndFriendMode	differs	94	94	1	GetUntamedTargetingTeam	EndFriendMode:514: ARK 7, ours Value.None
+/Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	EndFriendMode	exact	94	94	9		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	FindTeamRecord	exact	30	30	6		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	GetBloodrageStacks	exact	17	17	5		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	GetMaxBloodrageStacks	exact	15	15	4		
@@ -28047,7 +28047,7 @@
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	NetSyncStatusValues	exact	20	20	6		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	OnTargetSet	exact	38	38	5		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	OverrideRandomWanderLocation	exact	56	56	6		
-/Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	PerformanceThrottledTick	differs	99	99	13	GetUntamedTargetingTeam	EndFriendMode:514: ARK 7, ours Value.None
+/Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	PerformanceThrottledTick	exact	99	99	13		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	PlayEndFriendModeAnim	exact	16	16	6		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	PostFriendMode	exact	28	28	4		
 /Game/PrimalEarth/Dinos/Carcharodontosaurus/Carcha_Character_BP	PreventPVEDamage	exact	11	11	4		
@@ -29041,7 +29041,7 @@
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	OnJumped	exact	26	26	6		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayCombinedHolding	partly	53	58	9	its own CallFunc_BPIsTamed_ReturnValue2 is never true	
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayHoldingForTime	exact	30	30	6		
-/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayHoldingImmediate	differs	47	47	7	a step without a call	ExecuteUbergraph_Pegomastax_Character_BP:691: at Pitch ours is Value.Float { 0: 1000.0 }; ARK (Rotator Pitch=f00000000,Yaw=f00000000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 1000.0, yaw: -500.0, roll: 250.5 } }
+/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayHoldingImmediate	differs	47	47	7	a step without a call	ExecuteUbergraph_Pegomastax_Character_BP:691: at Pitch ours is Value.Float { 0: 1.0 }; ARK (Rotator Pitch=f00000000,Yaw=f00000000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 1.0, yaw: 2.0, roll: 3.0 } }
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PostAttackActions	exact	54	54	10		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	ProcessUsedItem	exact	57	57	10		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	ReceiveAnyDamage	exact	54	54	12		
@@ -29249,7 +29249,7 @@
 /Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	InterpSantaSpeed	exact	23	23	4		
 /Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	ReceiveBeginPlay	differs	207	207	6	FindLookAtRotation	ExecuteUbergraph_SantaRaptor_Blueprint:3363: at Yaw ours is Value.Float { 0: -100.97408 }; ARK (Rotator Pitch=f00000000,Yaw=fc2c9f2ba,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: -100.97408, roll: 0.0 } }
 /Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	ReceiveDestroyed	exact	31	31	6		
-/Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	ReceiveTick	exact	79	79	9		
+/Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	ReceiveTick	exact	79	79	10		
 /Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	UserConstructionScript	exact	3	3	1		
 /Game/PrimalEarth/Dinos/Raptor/Uberraptor/Buff_Uberraptor_Bleed	BPAdjustStatusValueModification	exact	65	65	18		
 /Game/PrimalEarth/Dinos/Raptor/Uberraptor/Buff_Uberraptor_Bleed	BPCustomAllowAddBuff	exact	35	35	7		
@@ -30036,7 +30036,7 @@
 /Game/PrimalEarth/Dinos/Troodon/Troodon_AnimBlueprint		carries	0			/Game/PrimalEarth/CoreBlueprints/BaseAnimBlueprints/DinoBlueprintBase_RootBoneName	GroundBones
 /Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP	BPClientDoMultiUse	exact	22	22	7		
 /Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP	BPGetAddForwardVelocityOnJump	exact	17	17	3		
-/Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP	BPGetMultiUseEntries	differs	479	479	1	HasExperienceForLevelUp	BPGetMultiUseEntries: ARK goes to 1665, ours is done
+/Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP	BPGetMultiUseEntries	exact	479	479	4		
 /Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP	BPKilledSomethingEvent	exact	170	170	17	TameDino: access of 0x0 by UPrimalInventoryComponent::InitializeInventory+0x83e	
 /Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP	BPOnMovementModeChangedNotify	exact	24	24	8		
 /Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP	BPShouldForceFlee	exact	27	27	4		
@@ -30252,7 +30252,7 @@
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	StopMovement	exact	25	25	4		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	TryInterruptLanding	exact	29	29	10		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	TryLatch	exact	113	113	14		
-/Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatch	exact	48	48	6		
+/Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatch	exact	48	48	5		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatchMoveAndRotate	exact	18	18	4		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatchStartAnimation	exact	26	26	6		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	Update Jet FX	exact	74	74	8		
