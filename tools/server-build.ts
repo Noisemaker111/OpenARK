@@ -117,7 +117,7 @@ export function plan(target = "full"): Record<string, string> {
 
 /** What each compiled file is called, and its folder in the archive. */
 export const COMPILED: Record<string, string> = {
-  "openark-panel": "bin", ark: "bin", arkswarm: "bin", "ark-restore": "bin", "libarkfix.so": "lib", "liblivemods.so": "lib", "d3d11.dll": "client", "ark-payload.dll": "client",
+  "openark-server": "bin", "openark-panel": "bin", ark: "bin", arkswarm: "bin", "ark-restore": "bin", "libarkfix.so": "lib", "liblivemods.so": "lib", "d3d11.dll": "client", "ark-payload.dll": "client",
 };
 
 /** Lays the archive out in `out`: this run's files, and the build before's for the rest. */
