@@ -2,15 +2,16 @@
 
 ARK's half of a comparison takes most of the time and changes only when a script does. So it is asked once and kept, in
 sixteen shelves of classes, with the hash of the files the class is made of. It is asked again when one of those files
-changes, and, for a script that is not exact yet, when the program that asks changes. Our half runs over what a change
-can reach, and over all of it once a night.
+changes or the program that asks changes. Our half runs over all scripts when the interpreter, CLI, workspace or compiler
+pins change, over only the packages asked when none did, and over all of it once a night.
 
   plan <folder> <verdicts> <index> <manifest> <mods> [all]        which scripts to ask, in parts: `list.tsv`, `ask.tsv`, `parts`
   reach <folder> <verdicts> <since> [all]                         which classes our interpreter must run on: `reach.txt`
   touch <shelf> <folder>                                          `skip`, `read` or `write` for one shelf
   shelve <shelf> <folder> <kept> <run_out> <need_out> <new…>      updated shelf on stdout (when writing), reachable classes in `run_out`,
                                                                   needed Steam paths in `need_out`, and `index-<shelf>.tsv` beside it
-  merge <folder> <last_verdicts> <out_verdicts> <fresh…>          merges fresh verdicts over last run's, dropping unlisted scripts
+  merge <folder> <last_verdicts> <out_verdicts> <fresh…>          merges fresh verdicts over last run's, requiring fresh results for
+                                                                  requested keys and dropping unlisted scripts
 """
 import collections
 import gzip
@@ -31,11 +32,6 @@ SHELVES, WORKSHOP = 16, 2  # the last two hold what comes from the Steam Worksho
 A_PART, MOST_PARTS = 400, 20
 WHOLE = "*"  # a moving body's blueprint is asked by what it carries, all of it at once
 OF_A_SCRIPT = {"script", "run", "did", "gave", "asked", "closed", "stop", "blocked"}
-
-# Files in `blood-ark-bpvm/` that only implement named native functions (not the VM loop, opcodes, loader or comparer).
-NATIVE_ONLY_FILE = re.compile(r"^blood-ark-bpvm/(?:plain_natives|seldom_answers|stat_answers|thunks_[a-z0-9_]+|[a-z0-9_]+_(?:answers|natives))\.blood$")
-QUOTED_NAME = re.compile(r'"([A-Za-z_][A-Za-z0-9_]{2,})"')
-
 
 def _read_list(path, part=""):
     out = {}
@@ -151,10 +147,10 @@ def rows(path):
 def plan(folder, verdicts, index, manifest, mods, everything):
     files, now, folder = Files(manifest, mods), asker(), Path(folder)
     classes, client_only = script_inventory()
-    exact = {(r[0], r[1]) for r in rows(verdicts) + rows(folder / "client-last.tsv") if len(r) >= 3 and r[2] == "exact"}
     kept = collections.defaultdict(dict)
     for package, script, chain, key, by in rows(index):
-        kept[package][script] = key == files.key(chain.split("|")) and (by == now or (package, script) in exact or script == WHOLE)
+        # A cached ARK shelf is only reusable when the same asker made it: a changed asker can ask more or different inputs.
+        kept[package][script] = key == files.key(chain.split("|")) and by == now
     listed, ask = [], []
     for (package, _), scripts in sorted(classes.items(), key=lambda x: (files.shelf(x[0][0]), x[0][0])):
         listed += [(package, s) for s in ([WHOLE] if scripts is None else scripts)]
@@ -179,54 +175,53 @@ def plan(folder, verdicts, index, manifest, mods, everything):
     print(f"{asked} of {len(listed)} to ask of ARK's own interpreter, in {parts} parts")
 
 
+# Everything that changes what our interpreter answers: the VM and core it is built from, its production CLI,
+# the workspace and compiler pins. Any change re-runs every script; safe incremental reuse is only skipping that
+# run when none of these changed.
+INTERPRETER_PATHS = (
+    "blood-ark-bpvm",
+    "blood-ark-core",
+    "bin/blood-ark-bpvm",
+    "workspace.blood",
+    "package.lock",
+    ".github/actions/setup-blood/action.yml",
+    ".github/workflows/scripts.yml",
+    "tools/blood-path.sh",
+    "tools/script-answers.sh",
+)
+
+
 def changed_since(since):
-    """Non-test `.blood` files changed in `blood-ark-bpvm/` or `blood-ark-core/` since `since`, or None if `git` cannot tell."""
+    """Interpreter, CLI, workspace or compiler-pin files changed since `since`, or None if `git` cannot tell."""
     if not since:
         return None
     r = subprocess.run(
-        ["git", "diff", "--name-only", since, "HEAD", "--", "blood-ark-bpvm", "blood-ark-core"],
+        ["git", "diff", "--name-only", since, "HEAD", "--", *INTERPRETER_PATHS],
         cwd=ROOT, capture_output=True, text=True,
     )
     if r.returncode != 0:
         return None
-    return [p for p in r.stdout.splitlines() if p.endswith(".blood") and not p.endswith("_tests.blood")]
-
-
-def diff_natives(since, paths):
-    """Quoted native function names appearing near hunks of `paths` since `since`."""
-    r = subprocess.run(
-        ["git", "diff", "-U20", since, "HEAD", "--", *paths],
-        cwd=ROOT, capture_output=True, text=True,
-    )
-    if r.returncode != 0:
-        return set()
-    names = set()
-    for line in r.stdout.splitlines():
-        if line.startswith(("+++", "---", "@@")):
-            continue
-        for name in QUOTED_NAME.findall(line):
-            names.add(name)
-    return names
+    return [p for p in r.stdout.splitlines() if not p.endswith("_tests.blood")]
 
 
 def reach(folder, verdicts, since, everything):
-    """Writes `reach.txt` saying which classes our interpreter must run on: `all`, `ask`, or `natives\\t...`."""
+    """Writes `reach.txt` saying which classes our interpreter must run on: `all` or `ask`."""
     folder = Path(folder)
     if everything or not since or not verdicts or not Path(verdicts).exists() or Path(verdicts).stat().st_size == 0:
         mode = "all"
     else:
         changed = changed_since(since)
-        if changed is None:
-            mode = "all"
-        elif not changed:
-            mode = "ask"
-        elif all(NATIVE_ONLY_FILE.match(p) for p in changed):
-            names = sorted(diff_natives(since, changed))
-            mode = "natives\t" + "\t".join(names) if names else "all"
-        else:
-            mode = "all"
+        mode = "ask" if changed == [] else "all"
     (folder / "reach.txt").write_text(mode + "\n", encoding="utf-8")
-    print(f"our half: {mode.split(chr(9))[0]}" + (f" ({len(mode.split(chr(9))) - 1} names)" if mode.startswith("natives\t") else ""))
+    print(f"our half: {mode}")
+
+
+def reach_mode(folder):
+    """The mode written to `reach.txt`: only an explicit `ask` may reuse other scripts' last answers."""
+    path = Path(folder) / "reach.txt"
+    if not path.exists():
+        return "all"
+    return "ask" if path.read_text(encoding="utf-8").strip().split("\t", 1)[0] == "ask" else "all"
 
 
 def classes(path):
@@ -259,8 +254,7 @@ def touch(shelf, folder):
     if parts or any(Path(p).name.split("-")[1] in parts for p in folder.glob("part-*.gz")):
         print("write")
         return
-    mode = (folder / "reach.txt").read_text(encoding="utf-8").strip() if (folder / "reach.txt").exists() else "all"
-    print("skip" if mode == "ask" else "read")
+    print("skip" if reach_mode(folder) == "ask" else "read")
 
 
 def packages_in(lines):
@@ -299,11 +293,8 @@ def shelve(shelf, folder, kept, run_out, need_out, new):
     new = [path for path in new if Path(path).name.split("-")[1] in parts]  # part-<part>-<core>.gz
     writing = bool(new) or bool(asked_for_shelf) or not (Path(kept).exists() and Path(kept).stat().st_size > 0)
 
-    mode_raw = (folder / "reach.txt").read_text(encoding="utf-8").strip() if (folder / "reach.txt").exists() else "all"
-    mode_parts = mode_raw.split("\t")
-    mode, native_names = mode_parts[0], set(mode_parts[1:])
+    mode = reach_mode(folder)
     asked_pkgs = {package for _, package, _ in asked_rows}
-    exact = {(r[0], r[1]) for r in rows(folder / "last.tsv") + rows(folder / "client-last.tsv") if len(r) >= 3 and r[2] == "exact"}
 
     def fresh():
         return ((head, lines) for path in new for head, lines in classes(path) if files.shelf(head[1]) == shelf)
@@ -311,18 +302,8 @@ def shelve(shelf, folder, kept, run_out, need_out, new):
     def name(package, script):
         return package, WHOLE if (package, WHOLE) in listed else script
 
-    def is_reachable(package, lines):
-        if mode == "all" or package in asked_pkgs:
-            return True
-        if mode == "ask":
-            return False
-        scripts = told_of(lines)
-        if any((package, s) not in exact for s in scripts):
-            return True
-        if not scripts and (package, WHOLE) in listed:
-            return False
-        blob = "".join(lines)
-        return any(n in blob for n in native_names)
+    def is_reachable(package):
+        return mode != "ask" or package in asked_pkgs
 
     # Never carry forward old shelf rows for scripts that were re-asked (even if their ask part failed or returned 0 rows).
     reasked = {name(package, s) for package, s in asked_for_shelf}
@@ -352,14 +333,14 @@ def shelve(shelf, folder, kept, run_out, need_out, new):
                 index.writelines("\t".join(was[package, s]) + "\n" for s in told if s in stays)
             if writing:
                 sys.stdout.writelines(kept_lines)
-            if is_reachable(package, kept_lines):
+            if is_reachable(package):
                 run_f.writelines(kept_lines)
                 needed_pkgs.update(packages_in(kept_lines))
         for head, lines in fresh():
             package, key = head[1], files.key(head[3].split("|"))
             if writing:
                 sys.stdout.writelines(lines)
-            if is_reachable(package, lines):
+            if is_reachable(package):
                 run_f.writelines(lines)
                 needed_pkgs.update(packages_in(lines))
             told = told_of(lines)
@@ -403,39 +384,72 @@ def write_index(folder):
         (folder / "index.tsv").write_text("".join(kept_lines), encoding="utf-8")
 
 
+def _verdict_lines(path):
+    if not path or not Path(path).exists():
+        return []
+    with open(path, encoding="utf-8") as f:
+        return [line if line.endswith("\n") else line + "\n" for line in f if line.strip()]
+
+
 def merge(folder, last_verdicts, out_verdicts, fresh_paths, client_last=None, client_out=None):
     """Merges fresh verdicts over `last_verdicts` (and `client_last`), keeping only entries still in `list.tsv`,
-    dropping stale verdicts for re-asked scripts/packages unless fresh rows arrive,
-    splitting client-only scripts into `client_out` when requested, and updates `index.tsv`."""
+    requiring complete fresh results for every requested key, dropping stale verdicts for re-asked scripts/packages,
+    splitting client-only scripts into `client_out` when requested, and updating `index.tsv`."""
     folder = Path(folder)
     listed = {(p, s) for p, s in rows(folder / "list.tsv")}
     client_listed = {(p, s) for p, s in rows(folder / "client-list.tsv")}
     moving = {p for p, s in listed if s == WHOLE}
+    normal_listed = {(p, s) for p, s in listed if s != WHOLE}
     asked_rows = rows(folder / "ask.tsv")
-    reasked_scripts = {(p, s) for _, p, s in asked_rows if s != WHOLE}
-    reasked_whole_pkgs = {p for _, p, s in asked_rows if s == WHOLE}
+    if reach_mode(folder) == "all":
+        requested_normal, requested_moving = set(normal_listed), set(moving)
+    else:
+        requested_normal = set()
+        requested_moving = set()
+        for _, package, script in asked_rows:
+            if script == WHOLE or package in moving:
+                requested_moving.add(package)
+            else:
+                requested_normal.add((package, script))
+
     by_key = {}
     for prev in (last_verdicts, client_last):
-        if prev and Path(prev).exists():
-            with open(prev, encoding="utf-8") as f:
-                for line in f:
-                    if not line.strip():
-                        continue
-                    c = line.rstrip("\n").split("\t")
-                    if len(c) >= 3 and ((c[0], c[1]) in listed or c[0] in moving):
-                        if (c[0], c[1]) in reasked_scripts or c[0] in reasked_whole_pkgs:
-                            continue
-                        by_key[(c[0], c[1])] = line if line.endswith("\n") else line + "\n"
+        for line in _verdict_lines(prev):
+            c = line.rstrip("\n").split("\t")
+            if len(c) < 3 or not ((c[0], c[1]) in listed or c[0] in moving):
+                continue
+            if (c[0], c[1]) in requested_normal or c[0] in requested_moving:
+                continue
+            by_key[(c[0], c[1])] = line
+
+    fresh = {}
+    fresh_cols = {}
     for path in fresh_paths:
-        if not Path(path).exists():
+        for line in _verdict_lines(path):
+            c = line.rstrip("\n").split("\t")
+            if len(c) >= 3:
+                fresh[(c[0], c[1])] = line
+                fresh_cols[(c[0], c[1])] = c
+
+    problems = [f"{p}\t{s}" for p, s in sorted(requested_normal - fresh.keys())]
+    for package in sorted(requested_moving):
+        carry = fresh_cols.get((package, ""))
+        if not carry or len(carry) < 3 or carry[2] != "carries":
+            problems.append(f"{package}\t{WHOLE}")
             continue
-        with open(path, encoding="utf-8") as f:
-            for line in f:
-                if not line.strip():
-                    continue
-                c = line.rstrip("\n").split("\t")
-                if len(c) >= 3:
-                    by_key[(c[0], c[1])] = line if line.endswith("\n") else line + "\n"
+        try:
+            expected = int(carry[3])
+        except (IndexError, ValueError):
+            problems.append(f"{package}\t{WHOLE}")
+            continue
+        got = sum(1 for (p, s) in fresh if p == package and s != "")
+        if got != expected:
+            problems.append(f"{package}\t{WHOLE} (expected {expected} script verdicts, got {got})")
+    if problems:
+        shown = ", ".join(problems[:20]) + (f" (+{len(problems) - 20} more)" if len(problems) > 20 else "")
+        raise SystemExit(f"stock-answers: fresh verdicts are missing requested key(s): {shown}")
+
+    by_key.update(fresh)
     server_keys = sorted(k for k in by_key if k not in client_listed)
     Path(out_verdicts).write_text("".join(by_key[k] for k in server_keys), encoding="utf-8")
     if client_out:

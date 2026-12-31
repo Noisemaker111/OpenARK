@@ -1,8 +1,9 @@
 name: scripts
 # Runs every script of ARK's server and client lists in ARK's own interpreter and in ours (tools/script-answers.sh,
 # docs/script-answers.md), caching ARK's half in sixteen shelves keyed by file hashes so ARK's emulator is asked again
-# only for new, changed, or non-exact scripts. Our half runs over what changed since the last run, and over all of it
-# once a night. Verdicts go to `script-verdicts` (`verdicts.tsv` and `client-verdicts.tsv`), which `server-list.yml` reads.
+# only for new or changed scripts, or for all scripts when the asker changes. Our half runs over all scripts when the
+# interpreter, CLI, workspace or compiler pins changed since the last run, over only asked packages otherwise, and over
+# all of it once a night. Verdicts go to `script-verdicts` (`verdicts.tsv` and `client-verdicts.tsv`), which `server-list.yml` reads.
 on:
   workflow_dispatch: # trunk.yml starts it at most every five minutes, when a push to main touched either interpreter or what is asked
     inputs:
@@ -286,6 +287,7 @@ jobs:
             [ ! -e "$KEPT/$shelf.xz" ] || cp "$KEPT/$shelf.xz" "$RUNNER_TEMP/shelf-out/"
             [ ! -e "$KEPT/index-$shelf.tsv" ] || cp "$KEPT/index-$shelf.tsv" "$RUNNER_TEMP/shelf-out/"
           done
+          [ ! -e "$KEPT/reach.txt" ] || cp "$KEPT/reach.txt" "$RUNNER_TEMP/shelf-out/"
       - uses: actions/upload-artifact@v4
         with:
           name: shelves-${{ matrix.shard }}
@@ -386,6 +388,7 @@ jobs:
         run: |
           for f in "$RUNNER_TEMP"/shelves/*.xz; do [ ! -e "$f" ] || cp "$f" "$KEPT/"; done
           for f in "$RUNNER_TEMP"/shelves/index-*.tsv; do [ ! -e "$f" ] || cp "$f" "$KEPT/"; done
+          [ ! -e "$RUNNER_TEMP/shelves/reach.txt" ] || cp "$RUNNER_TEMP/shelves/reach.txt" "$KEPT/reach.txt"
           python3 stock-answers/kept_answers.py index "$KEPT"
       # Persist the stock-answer cache BEFORE merging verdicts so a Blood crash or timeout never discards emulator work.
       - if: github.ref == 'refs/heads/main' && needs.plan.outputs.parts != '[]'
