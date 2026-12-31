@@ -57,7 +57,7 @@ Only the answers of ARK's own functions make an entry exact (`verdicts.tsv` for 
 Present is never done.
 `match --families` says which kinds the missing entries are of; it is not a way to share out work, since one cause (a start, a native call, a step the reader cannot read) holds up entries in many kinds at once;
 `functions.tsv` orders ARK's functions by how many entries each decides.
-After every merge `server-list.yml` adds the totals to the `whole-list` branch, which HQ shows on a line of its own.
+After every merge `server-list.yml` adds the totals to the `whole-list` branch, which HQ shows on a line of its own. Before marking either list it fetches the `script-verdicts` branch, requires its `score.json`, `verdicts.tsv` and (for the client) `client-verdicts.tsv` evidence to be present, valid and non-empty, stages exactly that fetched evidence at the paths the matcher reads, and records the exact script source commit as `scriptCommit` in both list `score.json` files beside the list `commit`. A failed fetch or missing, invalid or empty required evidence fails the run without publishing.
 
 ## The client against the real one
 
@@ -87,7 +87,7 @@ The `script` family includes both shared events and scripts specific to a player
 An entry is present when a comment of shipped client code cites the stock function (`@derived Class::Function`) or shader, or the code names the call or value: cite what you port. A piece of content is present when the client's code names every kind of part in it.
 Present is never proven: an entry is exact only when every answer ARK's own function gave equals ours (`bash tools/client-answers.sh`, then `match`).
 `bash tools/client-list.sh` does both and names only the entries your change moved against trunk: newly there, newly exact or lost.
-The newest trunk is marked at most every ten minutes (`server-list.yml`): the totals and the marks are on the `client-list` branch.
+The newest trunk is marked at most every ten minutes (`server-list.yml`): the totals and the marks are on the `client-list` branch. That publication also carries `coverage.json`, a separate summary of exact non-script client-list keys joined to `client-answers/verdicts.tsv` on the inputs that were asked. It counts functions whose reached count is below total separately for `basicBlocks` and for native frame `entryPlusEdges`, never sums unlike units, excludes conflicting or missing figures, and reports those as unknown. Partial coverage means not every path was reached, not that the function is wrong.
 `build` names every function our code cites that the list lacks: then the list is too short.
 
 ## Recording the real game
