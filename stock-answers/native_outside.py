@@ -187,7 +187,8 @@ class Outside:
                     raise Unanswered("external write outside objects or stack for " + name)
             a.write(at, data)
             supplied.append(f"{i}+{offset}={raw}")
-        self.inputs.append("!" + label + "=" + ",".join(supplied))
+        # The frame parser reconstructs the deterministic reply on the Blood
+        # side; the input only names the call when it is an observed service.
         frame.trace.heard.append(">" + label)
         if reply.get("xmm"):
             a.uc.reg_write(XMM[0], value)

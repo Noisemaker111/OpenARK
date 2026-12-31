@@ -64,6 +64,8 @@ from script_questions import WHOLE, quoted
 SIZES = {k: struct.calcsize("<" + v) for k, v in WHOLE.items()} | {
     "long": 4, "unsigned long": 4, "float": 4, "double": 8, "bool": 1, "wchar_t": 2}
 FAULTS = (KeyError, Unanswered, U.UcError, struct.error, ValueError)
+# Values a missing frame field has on both sides (blood_ark_frame.put_frame_value).
+NOTHING_FRAME_VALUES = frozenset(("F", "0", "f00000000", "d0000000000000000", "@;", "nNone;"))
 
 
 def width(t):
@@ -74,6 +76,16 @@ def width(t):
     if t.startswith("enum "):
         return 4
     return SIZES.get(t)
+
+
+def enum_members(a, t):
+    """PDB enum values for a declared enum or its TEnumAsByte wrapper."""
+    name = t
+    if name.startswith("TEnumAsByte<") and name.endswith(">"):
+        name = name[len("TEnumAsByte<"):-1].strip()
+    if name.startswith("enum "):
+        name = name[len("enum "):]
+    return a.layouts.enum(name)
 
 
 def words(text):
@@ -103,8 +115,8 @@ def values(a, t, ints, floats):
         return [0]
     if t == "bool":
         return [0, 1]
-    enum = a.layouts.enum(t[5:] if t.startswith("enum ") else t)
-    if t.startswith("enum ") or enum:
+    enum = enum_members(a, t)
+    if enum:
         return list(dict.fromkeys([0, *enum.values()]))
     if t in ("float", "double"):
         n = width(t)
@@ -1069,10 +1081,11 @@ class Ask:
             for field in sorted(touched):
                 name, at, n, _, count, t = field
                 old, new = self.field_change(self.obj, field, changes)
-                before.append(f".{name}={old}")
+                if old != new or old not in NOTHING_FRAME_VALUES:
+                    before.append(f".{name}={old}")
                 if old != new:
                     writes.append(f".{name}={new}")
-                if ((width(t) and (count or width(t) == n) or a.layouts.enum(t))
+                if ((width(t) and (count or width(t) == n) or enum_members(a, t))
                         and not t.endswith(("*", "&"))
                         and not name.startswith(("Num", "MaxElements", "ObjectFlags", "InternalIndex", "ComparisonIndex"))):
                     self.vary.append((name, t))
@@ -1105,7 +1118,8 @@ class Ask:
                 if not all(a.filled[start:start+field[2]]):
                     raise Unanswered(f"partial input field {label}.{field[0]}")
             old, new = self.field_change(p, field, changes)
-            before.append(f".{label}.{field[0]}={old}")
+            if old != new or old not in NOTHING_FRAME_VALUES:
+                before.append(f".{label}.{field[0]}={old}")
             if old != new:
                 writes.append(f".{label}.{field[0]}={new}")
         before.extend(self.outside.inputs)
@@ -1486,7 +1500,7 @@ class Ask:
             backed = self.pointers(args, optional=True)
         edges, ints, floats = self.p.explore(r, size)
         pointer_fields = list(self.pointer_fields)
-        choices = [values(a, t, ints, floats) if (width(t) or a.layouts.enum(t)) and not t.endswith(("*", "&")) else [] for t in sig.params]
+        choices = [values(a, t, ints, floats) if (width(t) or enum_members(a, t)) and not t.endswith(("*", "&")) else [] for t in sig.params]
         rows = {first: answer}
         reached = edges & path
         def trial(given, required=False):
@@ -1529,8 +1543,8 @@ class Ask:
                 candidates = sorted(observed[i]) if i in observed else self.fields(kind, 0, n)
                 command = self.graphics and self.sig.params[i] == "FRHICommandBase *"
                 fields = [(at, size, t) for name, at, size, _, bits, t in candidates
-                          if not bits and (width(t) == size or a.layouts.enum(t))
-                          and (t in ("float", "double", "bool") or a.layouts.enum(t)
+                          if not bits and (width(t) == size or enum_members(a, t))
+                          and (t in ("float", "double", "bool") or enum_members(a, t)
                           or command and t in ("int", "unsigned int") and not name.startswith("Num"))]
             else:
                 continue
