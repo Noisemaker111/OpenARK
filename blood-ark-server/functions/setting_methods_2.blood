@@ -2049,6 +2049,250 @@ pub fn ASupplyCrateSpawningSettings.apply_to_volume(this: ASupplyCrateSpawningSe
     }
 }
 
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::ShouldShowDinoTooltip
+/// Holds where a `APrimalDinoCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn APrimalDinoCharacter.should_show_dino_tooltip(this: APrimalDinoCharacter, arg0: AShooterHUD, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+    let v1 = this.hud_overlay_tool_tip_widget_class == 0u64
+    let v2 = v1 || !heard.is_a(this.hud_overlay_tool_tip_widget_class, "UPrimalDinoToolTipWidget")
+    let v3 = arg0.my_overlay_hud == 0u64
+    let v4 = this.targeting_team < 50000i32
+    let v5 = !this.b_can_be_tamed || (!this.b_is_sleeping && (!this.b_always_set_taming_team_on_item_add && !this.b_is_waking_tame))
+    let v6 = this.taming_team_id == 1i32
+    let v7 = if v6 { 0u8 } else { 1u8 }
+    let v8 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v9 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
+    let v10 = if v8 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v9 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v9 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v9 }) }) }) }
+    let v11 = 0u64
+    let v12 = v6 && this.b_use_bp_dino_tooltip_custom_progress_bar
+    heard.call(">APrimalDinoCharacter::PreventShowingDinoTooltip(${heard.thing(ark_place(1, 0))})")
+    heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65688;"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000d4u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 15))},${heard.name(0x800000d4u64)},${"~"})")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65752;,nPreventShowingDinoTooltip;)")
+    heard.call(">folded-low32(nPreventShowingDinoTooltip;)")
+    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APrimalDinoCharacter;,75)")
+    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::PreventShowingDinoTooltip;"},${"@stack65688;{}"})")
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    if !v8 {
+        setting_trace_3(mut heard)
+    }
+    if v10 {
+        setting_trace_69(mut heard)
+        if !((this.object_flags & 0x4000u32) != 0u32) {
+            heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::PreventShowingDinoTooltip;"},${"@stack65688;{}"},${heard.thing(0u64)})")
+            if !program.g_allow_actor_script_execution_in_editor {
+                setting_trace_3(mut heard)
+                if !v8 {
+                    setting_trace_4(mut heard)
+                }
+            }
+            heard.call(">__chkstk(16)")
+            heard.call(">FFrame::FFrame(${"@stack65976;"},${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::PreventShowingDinoTooltip;"},${"@stack66000;"},${heard.thing(0u64)},${"@property APrimalDinoCharacter::PreventShowingDinoTooltip.ReturnValue;"})")
+            setting_trace_70(mut heard)
+        }
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    setting_trace_71(mut heard)
+    if this.b_is_dead {
+        if this.b_use_bp_dino_tooltip_custom_progress_bar {
+            setting_trace_72(mut heard)
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+            heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+            setting_trace_184(mut heard)
+            heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+            setting_trace_3(mut heard)
+            if !v8 {
+                setting_trace_3(mut heard)
+            }
+            if v10 {
+                heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            }
+            setting_trace_74(mut heard)
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+            heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+            setting_trace_75(mut heard)
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+            heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+            setting_trace_185(mut heard)
+            heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+            setting_trace_3(mut heard)
+            if !v8 {
+                setting_trace_3(mut heard)
+            }
+            if v10 {
+                heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            }
+            setting_trace_74(mut heard)
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+            heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+            setting_trace_77(mut heard)
+        }
+    } else {
+        if this.hud_overlay_tool_tip_widget_class != 0u64 {
+            setting_trace_78(mut heard)
+            heard.call(">UStruct::IsChildOf(${heard.thing(this.hud_overlay_tool_tip_widget_class)},${heard.thing(ark_place(5, 55))})")
+        }
+        if v2 {
+            if this.b_use_bp_dino_tooltip_custom_progress_bar {
+                setting_trace_72(mut heard)
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                setting_trace_184(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                setting_trace_3(mut heard)
+                if !v8 {
+                    setting_trace_3(mut heard)
+                }
+                if v10 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+                setting_trace_74(mut heard)
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                setting_trace_75(mut heard)
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                setting_trace_185(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                setting_trace_3(mut heard)
+                if !v8 {
+                    setting_trace_3(mut heard)
+                }
+                if v10 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+                setting_trace_74(mut heard)
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                setting_trace_77(mut heard)
+            }
+        } else {
+            if v3 {
+                if this.b_use_bp_dino_tooltip_custom_progress_bar {
+                    setting_trace_72(mut heard)
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                    setting_trace_184(mut heard)
+                    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                    setting_trace_3(mut heard)
+                    if !v8 {
+                        setting_trace_3(mut heard)
+                    }
+                    if v10 {
+                        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                    }
+                    setting_trace_74(mut heard)
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                    setting_trace_75(mut heard)
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                    setting_trace_185(mut heard)
+                    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                    setting_trace_3(mut heard)
+                    if !v8 {
+                        setting_trace_3(mut heard)
+                    }
+                    if v10 {
+                        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                    }
+                    setting_trace_74(mut heard)
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                    setting_trace_77(mut heard)
+                }
+            } else {
+                if !v4 {
+                    if v12 {
+                        setting_trace_72(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_184(mut heard)
+                        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                        setting_trace_3(mut heard)
+                        if !v8 {
+                            setting_trace_3(mut heard)
+                        }
+                        if v10 {
+                            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                        }
+                        setting_trace_74(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_75(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_185(mut heard)
+                        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                        setting_trace_3(mut heard)
+                        if !v8 {
+                            setting_trace_3(mut heard)
+                        }
+                        if v10 {
+                            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                        }
+                        setting_trace_74(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_77(mut heard)
+                    }
+                } else {
+                    setting_trace_79(mut heard)
+                    if this.b_can_be_tamed {
+                        setting_trace_12(mut heard)
+                    }
+                    if if v5 { this.b_use_bp_dino_tooltip_custom_progress_bar } else { v12 } {
+                        setting_trace_72(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_184(mut heard)
+                        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                        setting_trace_3(mut heard)
+                        if !v8 {
+                            setting_trace_3(mut heard)
+                        }
+                        if v10 {
+                            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                        }
+                        setting_trace_74(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_75(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_185(mut heard)
+                        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                        setting_trace_3(mut heard)
+                        if !v8 {
+                            setting_trace_3(mut heard)
+                        }
+                        if v10 {
+                            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                        }
+                        setting_trace_74(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_77(mut heard)
+                    }
+                }
+            }
+        }
+    }
+    !(this.b_is_dead || (v2 || (v3 || (if v4 { (v5 || v6) } else { v6 }))))
+}
+
 /// @derived ShooterGameServer.exe AShooterCharacter::GetAdditiveStandingAnim
 /// Holds where a `APrimalDinoCharacter` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `AShooterCharacter` is taken to be of that class itself: one of a class made from it may do something else.
@@ -7428,6 +7672,47 @@ pub fn APrimalStructureUnderwaterBubble.try_multi_use(this: APrimalStructureUnde
     !(this.b_blueprint_multi_use_entries && (!v3 || ((this.object_flags & 0x4000u32) != 0u32)))
 }
 
+/// @derived ShooterGameServer.exe APrimalBuff::GetBuffType_Implementation
+/// Holds where a `APrimalBuff_Companion` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn APrimalBuff_Companion.get_buff_type_implementation(this: APrimalBuff_Companion, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> i32 {
+    let v1 = 0u64
+    let v2 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v3 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
+    if this.b_override_buff_type {
+        heard.call(">APrimalBuff::GetBuffDescription(${heard.thing(ark_place(1, 0))},${"@stack65624;"})")
+        heard.call(">FStatusValueModifierDescription::FStatusValueModifierDescription(${"@stack65784;"})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000f8u64)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 12))},${heard.name(0x800000f8u64)},${"~"})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff_Companion;,@stack65880;,nGetBuffDescription;)")
+        heard.call(">folded-low32(nGetBuffDescription;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff_Companion+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalBuff;,@stack65880;,nGetBuffDescription;)")
+        heard.call(">folded-low32(nGetBuffDescription;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalBuff+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APrimalBuff;,51)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalBuff::GetBuffDescription;"},${"@stack65784;{}"})")
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+        if !v2 {
+            setting_trace_3(mut heard)
+        }
+        if if v2 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) } {
+            setting_trace_197(mut heard)
+        }
+        setting_trace_198(mut heard)
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65616;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65600;"},${"@stack65760;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${"@stack65576;"},${"@stack65736;"})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65576;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+        setting_trace_199(mut heard)
+    }
+    (if this.b_override_buff_type { 0i32 } else { this.buff_description_buff_type })
+}
+
 /// @derived ShooterGameServer.exe APrimalCharacter::AnimNotifyCustomState_End
 /// Holds where a `APrimalDinoCharacter` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
@@ -8281,6 +8566,256 @@ pub fn APrimalRaft.remove_based_pawn(this: APrimalRaft, arg0: u64, program: ArkP
             this_my_character_status_component.b_force_refresh_weight = ((this.my_character_status_component != 0u64) || this_my_character_status_component.b_force_refresh_weight)
         }
     }
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::ShouldShowDinoTooltip
+/// Holds where a `APrimalShip` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn APrimalShip.should_show_dino_tooltip(this: APrimalShip, arg0: AShooterHUD, program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+    let v1 = this.hud_overlay_tool_tip_widget_class == 0u64
+    let v2 = v1 || !heard.is_a(this.hud_overlay_tool_tip_widget_class, "UPrimalDinoToolTipWidget")
+    let v3 = arg0.my_overlay_hud == 0u64
+    let v4 = this.targeting_team < 50000i32
+    let v5 = !this.b_can_be_tamed || (!this.b_is_sleeping && (!this.b_always_set_taming_team_on_item_add && !this.b_is_waking_tame))
+    let v6 = this.taming_team_id == 1i32
+    let v7 = if v6 { 0u8 } else { 1u8 }
+    let v8 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v9 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
+    let v10 = if v8 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v9 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v9 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v9 }) }) }) }
+    let v11 = 0u64
+    let v12 = v6 && this.b_use_bp_dino_tooltip_custom_progress_bar
+    heard.call(">APrimalDinoCharacter::PreventShowingDinoTooltip(${heard.thing(ark_place(1, 0))})")
+    heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${"@stack65688;"})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(0x800000d4u64)})")
+    heard.call(">UClass::FindFunctionByName(${heard.thing(ark_place(5, 16))},${heard.name(0x800000d4u64)},${"~"})")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalShip;,@stack65752;,nPreventShowingDinoTooltip;)")
+    heard.call(">folded-low32(nPreventShowingDinoTooltip;)")
+    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalShip+56;)")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalRaft;,@stack65752;,nPreventShowingDinoTooltip;)")
+    heard.call(">folded-low32(nPreventShowingDinoTooltip;)")
+    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalRaft+56;)")
+    heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65752;,nPreventShowingDinoTooltip;)")
+    heard.call(">folded-low32(nPreventShowingDinoTooltip;)")
+    heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APrimalDinoCharacter;,75)")
+    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::PreventShowingDinoTooltip;"},${"@stack65688;{}"})")
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    if !v8 {
+        setting_trace_3(mut heard)
+    }
+    if v10 {
+        setting_trace_69(mut heard)
+        if !((this.object_flags & 0x4000u32) != 0u32) {
+            heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::PreventShowingDinoTooltip;"},${"@stack65688;{}"},${heard.thing(0u64)})")
+            if !program.g_allow_actor_script_execution_in_editor {
+                setting_trace_3(mut heard)
+                if !v8 {
+                    setting_trace_4(mut heard)
+                }
+            }
+            heard.call(">__chkstk(16)")
+            heard.call(">FFrame::FFrame(${"@stack65976;"},${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::PreventShowingDinoTooltip;"},${"@stack66000;"},${heard.thing(0u64)},${"@property APrimalDinoCharacter::PreventShowingDinoTooltip.ReturnValue;"})")
+            setting_trace_70(mut heard)
+        }
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    setting_trace_71(mut heard)
+    if this.b_is_dead {
+        if this.b_use_bp_dino_tooltip_custom_progress_bar {
+            setting_trace_72(mut heard)
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+            heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+            setting_trace_202(mut heard)
+            heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+            setting_trace_3(mut heard)
+            if !v8 {
+                setting_trace_3(mut heard)
+            }
+            if v10 {
+                heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            }
+            setting_trace_74(mut heard)
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+            heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+            setting_trace_75(mut heard)
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+            heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+            setting_trace_203(mut heard)
+            heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+            setting_trace_3(mut heard)
+            if !v8 {
+                setting_trace_3(mut heard)
+            }
+            if v10 {
+                heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+            }
+            setting_trace_74(mut heard)
+            heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+            heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+            setting_trace_77(mut heard)
+        }
+    } else {
+        if this.hud_overlay_tool_tip_widget_class != 0u64 {
+            setting_trace_78(mut heard)
+            heard.call(">UStruct::IsChildOf(${heard.thing(this.hud_overlay_tool_tip_widget_class)},${heard.thing(ark_place(5, 55))})")
+        }
+        if v2 {
+            if this.b_use_bp_dino_tooltip_custom_progress_bar {
+                setting_trace_72(mut heard)
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                setting_trace_202(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                setting_trace_3(mut heard)
+                if !v8 {
+                    setting_trace_3(mut heard)
+                }
+                if v10 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+                setting_trace_74(mut heard)
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                setting_trace_75(mut heard)
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                setting_trace_203(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                setting_trace_3(mut heard)
+                if !v8 {
+                    setting_trace_3(mut heard)
+                }
+                if v10 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+                setting_trace_74(mut heard)
+                heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                setting_trace_77(mut heard)
+            }
+        } else {
+            if v3 {
+                if this.b_use_bp_dino_tooltip_custom_progress_bar {
+                    setting_trace_72(mut heard)
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                    setting_trace_202(mut heard)
+                    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                    setting_trace_3(mut heard)
+                    if !v8 {
+                        setting_trace_3(mut heard)
+                    }
+                    if v10 {
+                        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                    }
+                    setting_trace_74(mut heard)
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                    setting_trace_75(mut heard)
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                    setting_trace_203(mut heard)
+                    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                    setting_trace_3(mut heard)
+                    if !v8 {
+                        setting_trace_3(mut heard)
+                    }
+                    if v10 {
+                        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                    }
+                    setting_trace_74(mut heard)
+                    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                    heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                    setting_trace_77(mut heard)
+                }
+            } else {
+                if !v4 {
+                    if v12 {
+                        setting_trace_72(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_202(mut heard)
+                        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                        setting_trace_3(mut heard)
+                        if !v8 {
+                            setting_trace_3(mut heard)
+                        }
+                        if v10 {
+                            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                        }
+                        setting_trace_74(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_75(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_203(mut heard)
+                        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                        setting_trace_3(mut heard)
+                        if !v8 {
+                            setting_trace_3(mut heard)
+                        }
+                        if v10 {
+                            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                        }
+                        setting_trace_74(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_77(mut heard)
+                    }
+                } else {
+                    setting_trace_79(mut heard)
+                    if this.b_can_be_tamed {
+                        setting_trace_12(mut heard)
+                    }
+                    if if v5 { this.b_use_bp_dino_tooltip_custom_progress_bar } else { v12 } {
+                        setting_trace_72(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_202(mut heard)
+                        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                        setting_trace_3(mut heard)
+                        if !v8 {
+                            setting_trace_3(mut heard)
+                        }
+                        if v10 {
+                            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTorpidityProgressBar;"},${"@stack65712;{overrideTorpidityProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                        }
+                        setting_trace_74(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_75(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65704;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_203(mut heard)
+                        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                        setting_trace_3(mut heard)
+                        if !v8 {
+                            setting_trace_3(mut heard)
+                        }
+                        if v10 {
+                            heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalDinoCharacter::BPDinoTooltipCustomTamingProgressBar;"},${"@stack65712;{overrideTamingProgressBarIfActive=${if false { "T" } else { "F" }},progressPercent=${heard.f32(0.0f32)},Label=s;}"})")
+                            heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                        }
+                        setting_trace_74(mut heard)
+                        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${"@stack65600;"},${"${0i32}"},${"${0i32}"},${"${2u64}"})")
+                        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${"${0u64}"})")
+                        setting_trace_77(mut heard)
+                    }
+                }
+            }
+        }
+    }
+    !(this.b_is_dead || (v2 || (v3 || (if v4 { (v5 || v6) } else { v6 }))))
 }
 
 /// @derived ShooterGameServer.exe APrimalStructure::AnimNotifyCustomEvent
@@ -10493,6 +11028,603 @@ pub fn APrimalBotCharacter.can_drag_character_self_0_(this: APrimalBotCharacter,
         }
     }
     false
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::PreventCharacterBasing#self_0
+/// Holds where a `APrimalBotCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where argument 0 is the receiver itself.
+pub fn APrimalBotCharacter.prevent_character_basing_self_0(this: APrimalBotCharacter, arg0: u64, arg1: u64, every_a_primal_bot_character: Map<u64, APrimalBotCharacter>, every_a_primal_character: Map<u64, APrimalCharacter>, mut every_fu_object_item: Map<u64, FUObjectItem>, mut program: ArkProgram, mut heard: Heard) -> bool {
+    let v1 = this.targeting_team < 50000i32
+    let v2 = this.internal_index.to_u32().wrapping_add((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add((((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v5 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number
+    let v6 = v5.to_u32() == 0u32
+    let v7 = program.gu_object_array_master_serial_number_counter.to_u32().wrapping_add(1u32)
+    let v8 = if v6 { v7 } else { program.gu_object_array_master_serial_number_counter.to_u32() }
+    let v9 = if v6 { v7 } else { v5.to_u32() }
+    let v10 = this.carried_character_object_index == this.internal_index
+    let v11 = this.carried_character_object_index.to_u32().wrapping_add((if (this.carried_character_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v12 = program.gu_object_array_obj_objects_objects.get_cloned((v11 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v13 = v12.wrapping_add((((v11 & 0xffffu32).to_i32().wrapping_sub((if (this.carried_character_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v14 = (every_fu_object_item.lookup(v13) ?? FUObjectItem {}).object
+    let v15 = (every_a_primal_character.lookup(v14) ?? APrimalCharacter {}).object_flags
+    let v16 = (this.carried_character_object_serial_number == 0i32) || ((this.carried_character_object_index < 0i32) || (!(this.carried_character_object_index < program.gu_object_array_obj_objects_num_elements) || (((((v11 & 0xffffu32).to_i32().wrapping_sub((if (this.carried_character_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v12) == 0u64) || (((if ((v13 == v4) && v6) { v7.to_i32() } else { (every_fu_object_item.lookup(v13) ?? FUObjectItem {}).serial_number }) != this.carried_character_object_serial_number) || ((v14 != 0u64) && (((v15 & 0x100u32) != 0u32) || ((v15 & 0x4000u32) != 0u32)))))))
+    let v17 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v18 = (every_a_primal_bot_character.lookup(v17) ?? APrimalBotCharacter {}).object_flags
+    let v19 = !v16 || !((v9 == 0u32) || ((this.internal_index < 0i32) || (!(this.internal_index < program.gu_object_array_obj_objects_num_elements) || (((((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v3) == 0u64) || ((v17 != 0u64) && (((v18 & 0x100u32) != 0u32) || ((v18 & 0x4000u32) != 0u32)))))))
+    let v20 = (this.carried_character_object_serial_number != v9.to_i32()) && v19
+    let v21 = if v10 { v20 } else { v19 }
+    if !this.b_force_always_allow_basing && (!this.b_is_baby && (!this.b_target_everything && (!this.b_is_dead && (!this.b_prevent_character_basing && (!this.b_prevent_basing_when_untamed || !v1))))) {
+        setting_trace_106(mut heard)
+        heard.call(">FUObjectArray::AllocateSerialNumber(${"@stack65620;"},${"${this.internal_index}"})")
+        if (this.carried_character_object_index != this.internal_index) || (this.carried_character_object_serial_number != v9.to_i32()) {
+            setting_trace_107(mut heard)
+            if v16 {
+                heard.call(">one of several functions with the same code()")
+            }
+        }
+        if v21 {
+            setting_trace_108(mut heard)
+        }
+    }
+    let which1 = v4
+    let left1 = if this.b_force_always_allow_basing { v5 } else { (if this.b_is_baby { v5 } else { (if this.b_target_everything { v5 } else { (if this.b_is_dead { v5 } else { (if this.b_prevent_character_basing { v5 } else { (if this.b_prevent_basing_when_untamed { (if v1 { v5 } else { v9.to_i32() }) } else { v9.to_i32() }) }) }) }) }) }
+    if !this.b_force_always_allow_basing {
+        if !this.b_is_baby {
+            if !this.b_target_everything {
+                if !this.b_is_dead {
+                    if !this.b_prevent_character_basing {
+                        if this.b_prevent_basing_when_untamed {
+                            if !v1 {
+                                if v6 {
+                                    program.gu_object_array_master_serial_number_counter = v7.to_i32()
+                                }
+                            }
+                        } else {
+                            if v6 {
+                                program.gu_object_array_master_serial_number_counter = v7.to_i32()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let given = (!this.b_force_always_allow_basing && (this.b_is_baby || (this.b_target_everything || !this.b_is_dead)))
+    if every_fu_object_item.lookup(which1) is .Some(found) {
+        let thing = found.clone()
+        thing.serial_number = left1
+        every_fu_object_item.insert(which1, move thing)
+    }
+    given
+}
+
+/// @derived ShooterGameServer.exe APrimalStructure::PreventCharacterBasing#self_0
+/// Holds where a `AMissionDispatcher` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where argument 0 is the receiver itself.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn AMissionDispatcher.prevent_character_basing_self_0(this: AMissionDispatcher, arg0: u64, arg1: u64, every_a_mission_dispatcher: Map<u64, AMissionDispatcher>, every_a_primal_character: Map<u64, APrimalCharacter>, every_a_primal_dino_character: Map<u64, APrimalDinoCharacter>, mut every_fu_object_item: Map<u64, FUObjectItem>, arg1_at: UPrimitiveComponent, mut program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+    let was_gu_object_array_master_serial_number_counter = program.gu_object_array_master_serial_number_counter
+    let v1 = this.b_prevent_character_basing || arg1_at.b_prevent_character_basing
+    let v2 = this.saddle_dino_object_index.to_u32().wrapping_add((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add((((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v5 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v6 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).object_flags
+    let v7 = ((this.saddle_dino_object_serial_number == 0i32) || ((this.saddle_dino_object_index < 0i32) || (!(this.saddle_dino_object_index < program.gu_object_array_obj_objects_num_elements) || (((((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v3) == 0u64) || ((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.saddle_dino_object_serial_number))))) || ((v5 != 0u64) && (((v6 & 0x100u32) != 0u32) || ((v6 & 0x4000u32) != 0u32)))
+    let v8 = this.internal_index.to_u32().wrapping_add((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v9 = program.gu_object_array_obj_objects_objects.get_cloned((v8 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v10 = v9.wrapping_add((((v8 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v11 = (every_fu_object_item.lookup(v10) ?? FUObjectItem {}).serial_number
+    let v12 = v11.to_u32() == 0u32
+    let v13 = was_gu_object_array_master_serial_number_counter.to_u32().wrapping_add(1u32)
+    let v14 = if v12 { v13 } else { v11.to_u32() }
+    let v15 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).carried_character_object_index
+    let v16 = v15 == this.internal_index
+    let v17 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).carried_character_object_serial_number
+    let v18 = v15.to_u32().wrapping_add((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v19 = program.gu_object_array_obj_objects_objects.get_cloned((v18 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v20 = v19.wrapping_add((((v18 & 0xffffu32).to_i32().wrapping_sub((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v21 = (v20 == v10) && v12
+    let v22 = (every_fu_object_item.lookup(v20) ?? FUObjectItem {}).object
+    let v23 = (every_a_primal_character.lookup(v22) ?? APrimalCharacter {}).object_flags
+    let v24 = ((v23 & 0x100u32) != 0u32) || ((v23 & 0x4000u32) != 0u32)
+    let v25 = (v22 != 0u64) && v24
+    let v26 = ((if v21 { v13 } else { (every_fu_object_item.lookup(v20) ?? FUObjectItem {}).serial_number.to_u32() }) != v17.to_u32()) || v25
+    let v27 = ((((v18 & 0xffffu32).to_i32().wrapping_sub((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v19) == 0u64) || v26
+    let v28 = (v17.to_u32() == 0u32) || (((v15.to_u32() & 0x80000000u32) != 0u32) || (!(v15 < program.gu_object_array_obj_objects_num_elements) || v27))
+    let v29 = (every_fu_object_item.lookup(v10) ?? FUObjectItem {}).object
+    let v30 = (every_a_mission_dispatcher.lookup(v29) ?? AMissionDispatcher {}).object_flags
+    let v31 = !v28 || !((v14 == 0u32) || ((this.internal_index < 0i32) || (!(this.internal_index < program.gu_object_array_obj_objects_num_elements) || (((((v8 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v9) == 0u64) || ((v29 != 0u64) && (((v30 & 0x100u32) != 0u32) || ((v30 & 0x4000u32) != 0u32)))))))
+    let v32 = if v16 { ((v17.to_u32() != v14) && v31) } else { v31 }
+    let v33 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v34 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
+    let v35 = if v33 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v34 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v34 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v34 }) }) }) }
+    let v36 = v32 && this.b_use_bp_prevent_character_basing
+    heard.call(">AActor::PreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+    if !v1 {
+        heard.call(">folded%5boperator%21%3d<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+32%5d(${heard.thing(ark_place(1, 2020))},${heard.thing(0u64)})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if v7 {
+            if this.b_use_bp_prevent_character_basing {
+                heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+                setting_trace_214(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                setting_trace_3(mut heard)
+                if !v33 {
+                    setting_trace_3(mut heard)
+                }
+                if v35 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+            }
+        } else {
+            setting_trace_110(mut heard)
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">folded%5boperator%3d%3d<AActor%2cAPawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+39%5d(${heard.thing((if ((v5 != 0u64) && ((v6 & 0x100u32) != 0u32)) { 0u64 } else { (if (v4 == 0u64) { 0u64 } else { v5 }) }).wrapping_add(5072u64))},${heard.thing(ark_place(1, 0))})")
+            setting_trace_111(mut heard)
+            heard.call(">FUObjectArray::AllocateSerialNumber(${"@stack65860;"},${"${this.internal_index}"})")
+            if (v15 != this.internal_index) || (v17.to_u32() != v14) {
+                heard.call(">one of several functions with the same code()")
+                if v28 {
+                    heard.call(">one of several functions with the same code()")
+                }
+            }
+            if v36 {
+                heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+                setting_trace_214(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                setting_trace_3(mut heard)
+                if !v33 {
+                    setting_trace_3(mut heard)
+                }
+                if v35 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+            }
+        }
+    }
+    let which1 = v10
+    let left1 = if v1 { v11 } else { (if v7 { v11 } else { v14.to_i32() }) }
+    if !v1 {
+        if !v7 {
+            if v12 {
+                program.gu_object_array_master_serial_number_counter = v13.to_i32()
+            }
+        }
+    }
+    let given = (v1 || !(v7 || v32))
+    if every_fu_object_item.lookup(which1) is .Some(found) {
+        let thing = found.clone()
+        thing.serial_number = left1
+        every_fu_object_item.insert(which1, move thing)
+    }
+    given
+}
+
+/// @derived ShooterGameServer.exe APrimalStructure::PreventCharacterBasing#self_0
+/// Holds where a `APrimalStructureItemContainer` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where argument 0 is the receiver itself.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn APrimalStructureItemContainer.prevent_character_basing_self_0(this: APrimalStructureItemContainer, arg0: u64, arg1: u64, every_a_primal_character: Map<u64, APrimalCharacter>, every_a_primal_dino_character: Map<u64, APrimalDinoCharacter>, every_a_primal_structure_item_container: Map<u64, APrimalStructureItemContainer>, mut every_fu_object_item: Map<u64, FUObjectItem>, arg1_at: UPrimitiveComponent, mut program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+    let was_gu_object_array_master_serial_number_counter = program.gu_object_array_master_serial_number_counter
+    let v1 = this.b_prevent_character_basing || arg1_at.b_prevent_character_basing
+    let v2 = this.saddle_dino_object_index.to_u32().wrapping_add((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add((((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v5 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v6 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).object_flags
+    let v7 = ((this.saddle_dino_object_serial_number == 0i32) || ((this.saddle_dino_object_index < 0i32) || (!(this.saddle_dino_object_index < program.gu_object_array_obj_objects_num_elements) || (((((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v3) == 0u64) || ((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.saddle_dino_object_serial_number))))) || ((v5 != 0u64) && (((v6 & 0x100u32) != 0u32) || ((v6 & 0x4000u32) != 0u32)))
+    let v8 = this.internal_index.to_u32().wrapping_add((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v9 = program.gu_object_array_obj_objects_objects.get_cloned((v8 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v10 = v9.wrapping_add((((v8 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v11 = (every_fu_object_item.lookup(v10) ?? FUObjectItem {}).serial_number
+    let v12 = v11.to_u32() == 0u32
+    let v13 = was_gu_object_array_master_serial_number_counter.to_u32().wrapping_add(1u32)
+    let v14 = if v12 { v13 } else { v11.to_u32() }
+    let v15 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).carried_character_object_index
+    let v16 = v15 == this.internal_index
+    let v17 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).carried_character_object_serial_number
+    let v18 = v15.to_u32().wrapping_add((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v19 = program.gu_object_array_obj_objects_objects.get_cloned((v18 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v20 = v19.wrapping_add((((v18 & 0xffffu32).to_i32().wrapping_sub((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v21 = (v20 == v10) && v12
+    let v22 = (every_fu_object_item.lookup(v20) ?? FUObjectItem {}).object
+    let v23 = (every_a_primal_character.lookup(v22) ?? APrimalCharacter {}).object_flags
+    let v24 = ((v23 & 0x100u32) != 0u32) || ((v23 & 0x4000u32) != 0u32)
+    let v25 = (v22 != 0u64) && v24
+    let v26 = ((if v21 { v13 } else { (every_fu_object_item.lookup(v20) ?? FUObjectItem {}).serial_number.to_u32() }) != v17.to_u32()) || v25
+    let v27 = ((((v18 & 0xffffu32).to_i32().wrapping_sub((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v19) == 0u64) || v26
+    let v28 = (v17.to_u32() == 0u32) || (((v15.to_u32() & 0x80000000u32) != 0u32) || (!(v15 < program.gu_object_array_obj_objects_num_elements) || v27))
+    let v29 = (every_fu_object_item.lookup(v10) ?? FUObjectItem {}).object
+    let v30 = (every_a_primal_structure_item_container.lookup(v29) ?? APrimalStructureItemContainer {}).object_flags
+    let v31 = !v28 || !((v14 == 0u32) || ((this.internal_index < 0i32) || (!(this.internal_index < program.gu_object_array_obj_objects_num_elements) || (((((v8 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v9) == 0u64) || ((v29 != 0u64) && (((v30 & 0x100u32) != 0u32) || ((v30 & 0x4000u32) != 0u32)))))))
+    let v32 = if v16 { ((v17.to_u32() != v14) && v31) } else { v31 }
+    let v33 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v34 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
+    let v35 = if v33 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v34 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v34 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v34 }) }) }) }
+    let v36 = v32 && this.b_use_bp_prevent_character_basing
+    heard.call(">AActor::PreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+    if !v1 {
+        heard.call(">folded%5boperator%21%3d<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+32%5d(${heard.thing(ark_place(1, 2020))},${heard.thing(0u64)})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if v7 {
+            if this.b_use_bp_prevent_character_basing {
+                heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+                setting_trace_80(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                setting_trace_3(mut heard)
+                if !v33 {
+                    setting_trace_3(mut heard)
+                }
+                if v35 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+            }
+        } else {
+            setting_trace_110(mut heard)
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">folded%5boperator%3d%3d<AActor%2cAPawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+39%5d(${heard.thing((if ((v5 != 0u64) && ((v6 & 0x100u32) != 0u32)) { 0u64 } else { (if (v4 == 0u64) { 0u64 } else { v5 }) }).wrapping_add(5072u64))},${heard.thing(ark_place(1, 0))})")
+            setting_trace_111(mut heard)
+            heard.call(">FUObjectArray::AllocateSerialNumber(${"@stack65860;"},${"${this.internal_index}"})")
+            if (v15 != this.internal_index) || (v17.to_u32() != v14) {
+                heard.call(">one of several functions with the same code()")
+                if v28 {
+                    heard.call(">one of several functions with the same code()")
+                }
+            }
+            if v36 {
+                heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+                setting_trace_80(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                setting_trace_3(mut heard)
+                if !v33 {
+                    setting_trace_3(mut heard)
+                }
+                if v35 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+            }
+        }
+    }
+    let which1 = v10
+    let left1 = if v1 { v11 } else { (if v7 { v11 } else { v14.to_i32() }) }
+    if !v1 {
+        if !v7 {
+            if v12 {
+                program.gu_object_array_master_serial_number_counter = v13.to_i32()
+            }
+        }
+    }
+    let given = (v1 || !(v7 || v32))
+    if every_fu_object_item.lookup(which1) is .Some(found) {
+        let thing = found.clone()
+        thing.serial_number = left1
+        every_fu_object_item.insert(which1, move thing)
+    }
+    given
+}
+
+/// @derived ShooterGameServer.exe APrimalStructure::PreventCharacterBasing#self_0
+/// Holds where a `APrimalStructureMovingContainer` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where argument 0 is the receiver itself.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn APrimalStructureMovingContainer.prevent_character_basing_self_0(this: APrimalStructureMovingContainer, arg0: u64, arg1: u64, every_a_primal_character: Map<u64, APrimalCharacter>, every_a_primal_dino_character: Map<u64, APrimalDinoCharacter>, every_a_primal_structure_moving_container: Map<u64, APrimalStructureMovingContainer>, mut every_fu_object_item: Map<u64, FUObjectItem>, arg1_at: UPrimitiveComponent, mut program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+    let was_gu_object_array_master_serial_number_counter = program.gu_object_array_master_serial_number_counter
+    let v1 = this.b_prevent_character_basing || arg1_at.b_prevent_character_basing
+    let v2 = this.saddle_dino_object_index.to_u32().wrapping_add((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add((((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v5 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v6 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).object_flags
+    let v7 = ((this.saddle_dino_object_serial_number == 0i32) || ((this.saddle_dino_object_index < 0i32) || (!(this.saddle_dino_object_index < program.gu_object_array_obj_objects_num_elements) || (((((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v3) == 0u64) || ((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.saddle_dino_object_serial_number))))) || ((v5 != 0u64) && (((v6 & 0x100u32) != 0u32) || ((v6 & 0x4000u32) != 0u32)))
+    let v8 = this.internal_index.to_u32().wrapping_add((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v9 = program.gu_object_array_obj_objects_objects.get_cloned((v8 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v10 = v9.wrapping_add((((v8 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v11 = (every_fu_object_item.lookup(v10) ?? FUObjectItem {}).serial_number
+    let v12 = v11.to_u32() == 0u32
+    let v13 = was_gu_object_array_master_serial_number_counter.to_u32().wrapping_add(1u32)
+    let v14 = if v12 { v13 } else { v11.to_u32() }
+    let v15 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).carried_character_object_index
+    let v16 = v15 == this.internal_index
+    let v17 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).carried_character_object_serial_number
+    let v18 = v15.to_u32().wrapping_add((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v19 = program.gu_object_array_obj_objects_objects.get_cloned((v18 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v20 = v19.wrapping_add((((v18 & 0xffffu32).to_i32().wrapping_sub((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v21 = (v20 == v10) && v12
+    let v22 = (every_fu_object_item.lookup(v20) ?? FUObjectItem {}).object
+    let v23 = (every_a_primal_character.lookup(v22) ?? APrimalCharacter {}).object_flags
+    let v24 = ((v23 & 0x100u32) != 0u32) || ((v23 & 0x4000u32) != 0u32)
+    let v25 = (v22 != 0u64) && v24
+    let v26 = ((if v21 { v13 } else { (every_fu_object_item.lookup(v20) ?? FUObjectItem {}).serial_number.to_u32() }) != v17.to_u32()) || v25
+    let v27 = ((((v18 & 0xffffu32).to_i32().wrapping_sub((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v19) == 0u64) || v26
+    let v28 = (v17.to_u32() == 0u32) || (((v15.to_u32() & 0x80000000u32) != 0u32) || (!(v15 < program.gu_object_array_obj_objects_num_elements) || v27))
+    let v29 = (every_fu_object_item.lookup(v10) ?? FUObjectItem {}).object
+    let v30 = (every_a_primal_structure_moving_container.lookup(v29) ?? APrimalStructureMovingContainer {}).object_flags
+    let v31 = !v28 || !((v14 == 0u32) || ((this.internal_index < 0i32) || (!(this.internal_index < program.gu_object_array_obj_objects_num_elements) || (((((v8 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v9) == 0u64) || ((v29 != 0u64) && (((v30 & 0x100u32) != 0u32) || ((v30 & 0x4000u32) != 0u32)))))))
+    let v32 = if v16 { ((v17.to_u32() != v14) && v31) } else { v31 }
+    let v33 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v34 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
+    let v35 = if v33 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v34 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v34 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v34 }) }) }) }
+    let v36 = v32 && this.b_use_bp_prevent_character_basing
+    heard.call(">AActor::PreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+    if !v1 {
+        heard.call(">folded%5boperator%21%3d<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+32%5d(${heard.thing(ark_place(1, 2020))},${heard.thing(0u64)})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if v7 {
+            if this.b_use_bp_prevent_character_basing {
+                heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+                setting_trace_215(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                setting_trace_3(mut heard)
+                if !v33 {
+                    setting_trace_3(mut heard)
+                }
+                if v35 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+            }
+        } else {
+            setting_trace_110(mut heard)
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">folded%5boperator%3d%3d<AActor%2cAPawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+39%5d(${heard.thing((if ((v5 != 0u64) && ((v6 & 0x100u32) != 0u32)) { 0u64 } else { (if (v4 == 0u64) { 0u64 } else { v5 }) }).wrapping_add(5072u64))},${heard.thing(ark_place(1, 0))})")
+            setting_trace_111(mut heard)
+            heard.call(">FUObjectArray::AllocateSerialNumber(${"@stack65860;"},${"${this.internal_index}"})")
+            if (v15 != this.internal_index) || (v17.to_u32() != v14) {
+                heard.call(">one of several functions with the same code()")
+                if v28 {
+                    heard.call(">one of several functions with the same code()")
+                }
+            }
+            if v36 {
+                heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+                setting_trace_215(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                setting_trace_3(mut heard)
+                if !v33 {
+                    setting_trace_3(mut heard)
+                }
+                if v35 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+            }
+        }
+    }
+    let which1 = v10
+    let left1 = if v1 { v11 } else { (if v7 { v11 } else { v14.to_i32() }) }
+    if !v1 {
+        if !v7 {
+            if v12 {
+                program.gu_object_array_master_serial_number_counter = v13.to_i32()
+            }
+        }
+    }
+    let given = (v1 || !(v7 || v32))
+    if every_fu_object_item.lookup(which1) is .Some(found) {
+        let thing = found.clone()
+        thing.serial_number = left1
+        every_fu_object_item.insert(which1, move thing)
+    }
+    given
+}
+
+/// @derived ShooterGameServer.exe APrimalStructure::PreventCharacterBasing#self_0
+/// Holds where a `APrimalStructureTripwire` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where argument 0 is the receiver itself.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn APrimalStructureTripwire.prevent_character_basing_self_0(this: APrimalStructureTripwire, arg0: u64, arg1: u64, every_a_primal_character: Map<u64, APrimalCharacter>, every_a_primal_dino_character: Map<u64, APrimalDinoCharacter>, every_a_primal_structure_tripwire: Map<u64, APrimalStructureTripwire>, mut every_fu_object_item: Map<u64, FUObjectItem>, arg1_at: UPrimitiveComponent, mut program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+    let was_gu_object_array_master_serial_number_counter = program.gu_object_array_master_serial_number_counter
+    let v1 = this.b_prevent_character_basing || arg1_at.b_prevent_character_basing
+    let v2 = this.saddle_dino_object_index.to_u32().wrapping_add((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add((((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v5 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v6 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).object_flags
+    let v7 = ((this.saddle_dino_object_serial_number == 0i32) || ((this.saddle_dino_object_index < 0i32) || (!(this.saddle_dino_object_index < program.gu_object_array_obj_objects_num_elements) || (((((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v3) == 0u64) || ((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.saddle_dino_object_serial_number))))) || ((v5 != 0u64) && (((v6 & 0x100u32) != 0u32) || ((v6 & 0x4000u32) != 0u32)))
+    let v8 = this.internal_index.to_u32().wrapping_add((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v9 = program.gu_object_array_obj_objects_objects.get_cloned((v8 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v10 = v9.wrapping_add((((v8 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v11 = (every_fu_object_item.lookup(v10) ?? FUObjectItem {}).serial_number
+    let v12 = v11.to_u32() == 0u32
+    let v13 = was_gu_object_array_master_serial_number_counter.to_u32().wrapping_add(1u32)
+    let v14 = if v12 { v13 } else { v11.to_u32() }
+    let v15 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).carried_character_object_index
+    let v16 = v15 == this.internal_index
+    let v17 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).carried_character_object_serial_number
+    let v18 = v15.to_u32().wrapping_add((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v19 = program.gu_object_array_obj_objects_objects.get_cloned((v18 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v20 = v19.wrapping_add((((v18 & 0xffffu32).to_i32().wrapping_sub((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v21 = (v20 == v10) && v12
+    let v22 = (every_fu_object_item.lookup(v20) ?? FUObjectItem {}).object
+    let v23 = (every_a_primal_character.lookup(v22) ?? APrimalCharacter {}).object_flags
+    let v24 = ((v23 & 0x100u32) != 0u32) || ((v23 & 0x4000u32) != 0u32)
+    let v25 = (v22 != 0u64) && v24
+    let v26 = ((if v21 { v13 } else { (every_fu_object_item.lookup(v20) ?? FUObjectItem {}).serial_number.to_u32() }) != v17.to_u32()) || v25
+    let v27 = ((((v18 & 0xffffu32).to_i32().wrapping_sub((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v19) == 0u64) || v26
+    let v28 = (v17.to_u32() == 0u32) || (((v15.to_u32() & 0x80000000u32) != 0u32) || (!(v15 < program.gu_object_array_obj_objects_num_elements) || v27))
+    let v29 = (every_fu_object_item.lookup(v10) ?? FUObjectItem {}).object
+    let v30 = (every_a_primal_structure_tripwire.lookup(v29) ?? APrimalStructureTripwire {}).object_flags
+    let v31 = !v28 || !((v14 == 0u32) || ((this.internal_index < 0i32) || (!(this.internal_index < program.gu_object_array_obj_objects_num_elements) || (((((v8 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v9) == 0u64) || ((v29 != 0u64) && (((v30 & 0x100u32) != 0u32) || ((v30 & 0x4000u32) != 0u32)))))))
+    let v32 = if v16 { ((v17.to_u32() != v14) && v31) } else { v31 }
+    let v33 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v34 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
+    let v35 = if v33 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v34 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v34 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v34 }) }) }) }
+    let v36 = v32 && this.b_use_bp_prevent_character_basing
+    heard.call(">AActor::PreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+    if !v1 {
+        heard.call(">folded%5boperator%21%3d<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+32%5d(${heard.thing(ark_place(1, 2020))},${heard.thing(0u64)})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if v7 {
+            if this.b_use_bp_prevent_character_basing {
+                heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+                setting_trace_216(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                setting_trace_3(mut heard)
+                if !v33 {
+                    setting_trace_3(mut heard)
+                }
+                if v35 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+            }
+        } else {
+            setting_trace_110(mut heard)
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">folded%5boperator%3d%3d<AActor%2cAPawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+39%5d(${heard.thing((if ((v5 != 0u64) && ((v6 & 0x100u32) != 0u32)) { 0u64 } else { (if (v4 == 0u64) { 0u64 } else { v5 }) }).wrapping_add(5072u64))},${heard.thing(ark_place(1, 0))})")
+            setting_trace_111(mut heard)
+            heard.call(">FUObjectArray::AllocateSerialNumber(${"@stack65860;"},${"${this.internal_index}"})")
+            if (v15 != this.internal_index) || (v17.to_u32() != v14) {
+                heard.call(">one of several functions with the same code()")
+                if v28 {
+                    heard.call(">one of several functions with the same code()")
+                }
+            }
+            if v36 {
+                heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+                setting_trace_216(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                setting_trace_3(mut heard)
+                if !v33 {
+                    setting_trace_3(mut heard)
+                }
+                if v35 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65880;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+            }
+        }
+    }
+    let which1 = v10
+    let left1 = if v1 { v11 } else { (if v7 { v11 } else { v14.to_i32() }) }
+    if !v1 {
+        if !v7 {
+            if v12 {
+                program.gu_object_array_master_serial_number_counter = v13.to_i32()
+            }
+        }
+    }
+    let given = (v1 || !(v7 || v32))
+    if every_fu_object_item.lookup(which1) is .Some(found) {
+        let thing = found.clone()
+        thing.serial_number = left1
+        every_fu_object_item.insert(which1, move thing)
+    }
+    given
+}
+
+/// @derived ShooterGameServer.exe APrimalStructureDoor::PreventCharacterBasing#self_0
+/// Holds where a `APrimalStructureSkeletalDoor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where argument 0 is the receiver itself.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn APrimalStructureSkeletalDoor.prevent_character_basing_self_0_(this: APrimalStructureSkeletalDoor, arg0: u64, arg1: u64, every_a_primal_character: Map<u64, APrimalCharacter>, every_a_primal_dino_character: Map<u64, APrimalDinoCharacter>, every_a_primal_structure_skeletal_door: Map<u64, APrimalStructureSkeletalDoor>, mut every_fu_object_item: Map<u64, FUObjectItem>, arg1_at: UPrimitiveComponent, mut program: ArkProgram, this_outer: ULevel, this_outer_owning_world: UWorld, this_outer_owning_world_persistent_level: ULevel, mut heard: Heard) -> bool {
+    let was_gu_object_array_master_serial_number_counter = program.gu_object_array_master_serial_number_counter
+    let v1 = this.b_prevent_character_basing || arg1_at.b_prevent_character_basing
+    let v2 = this.saddle_dino_object_index.to_u32().wrapping_add((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v4 = v3.wrapping_add((((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v5 = (every_fu_object_item.lookup(v4) ?? FUObjectItem {}).object
+    let v6 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).object_flags
+    let v7 = ((this.saddle_dino_object_serial_number == 0i32) || ((this.saddle_dino_object_index < 0i32) || (!(this.saddle_dino_object_index < program.gu_object_array_obj_objects_num_elements) || (((((v2 & 0xffffu32).to_i32().wrapping_sub((if (this.saddle_dino_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v3) == 0u64) || ((every_fu_object_item.lookup(v4) ?? FUObjectItem {}).serial_number != this.saddle_dino_object_serial_number))))) || ((v5 != 0u64) && (((v6 & 0x100u32) != 0u32) || ((v6 & 0x4000u32) != 0u32)))
+    let v8 = this.internal_index.to_u32().wrapping_add((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v9 = program.gu_object_array_obj_objects_objects.get_cloned((v8 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v10 = v9.wrapping_add((((v8 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v11 = (every_fu_object_item.lookup(v10) ?? FUObjectItem {}).serial_number
+    let v12 = v11.to_u32() == 0u32
+    let v13 = was_gu_object_array_master_serial_number_counter.to_u32().wrapping_add(1u32)
+    let v14 = if v12 { v13 } else { v11.to_u32() }
+    let v15 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).carried_character_object_index
+    let v16 = v15 == this.internal_index
+    let v17 = (every_a_primal_dino_character.lookup(v5) ?? APrimalDinoCharacter {}).carried_character_object_serial_number
+    let v18 = v15.to_u32().wrapping_add((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32())
+    let v19 = program.gu_object_array_obj_objects_objects.get_cloned((v18 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
+    let v20 = v19.wrapping_add((((v18 & 0xffffu32).to_i32().wrapping_sub((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64))
+    let v21 = (v20 == v10) && v12
+    let v22 = (every_fu_object_item.lookup(v20) ?? FUObjectItem {}).object
+    let v23 = (every_a_primal_character.lookup(v22) ?? APrimalCharacter {}).object_flags
+    let v24 = ((v23 & 0x100u32) != 0u32) || ((v23 & 0x4000u32) != 0u32)
+    let v25 = (v22 != 0u64) && v24
+    let v26 = ((if v21 { v13 } else { (every_fu_object_item.lookup(v20) ?? FUObjectItem {}).serial_number.to_u32() }) != v17.to_u32()) || v25
+    let v27 = ((((v18 & 0xffffu32).to_i32().wrapping_sub((if ((v15.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v19) == 0u64) || v26
+    let v28 = (v17.to_u32() == 0u32) || (((v15.to_u32() & 0x80000000u32) != 0u32) || (!(v15 < program.gu_object_array_obj_objects_num_elements) || v27))
+    let v29 = (every_fu_object_item.lookup(v10) ?? FUObjectItem {}).object
+    let v30 = (every_a_primal_structure_skeletal_door.lookup(v29) ?? APrimalStructureSkeletalDoor {}).object_flags
+    let v31 = !v28 || !((v14 == 0u32) || ((this.internal_index < 0i32) || (!(this.internal_index < program.gu_object_array_obj_objects_num_elements) || (((((v8 & 0xffffu32).to_i32().wrapping_sub((if (this.internal_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32().to_i32()).to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64).wrapping_add(v9) == 0u64) || ((v29 != 0u64) && (((v30 & 0x100u32) != 0u32) || ((v30 & 0x4000u32) != 0u32)))))))
+    let v32 = if v16 { ((v17.to_u32() != v14) && v31) } else { v31 }
+    let v33 = v7 || v32
+    let v34 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v35 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
+    let v36 = if v34 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v35 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v35 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v35 }) }) }) }
+    let v37 = v32 && this.b_use_bp_prevent_character_basing
+    heard.call(">APrimalStructure::PreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+    heard.call(">AActor::PreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+    if !v1 {
+        heard.call(">folded%5boperator%21%3d<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+32%5d(${heard.thing(ark_place(1, 2020))},${heard.thing(0u64)})")
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if false { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+        if v7 {
+            if this.b_use_bp_prevent_character_basing {
+                heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+                setting_trace_217(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65944;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                setting_trace_3(mut heard)
+                if !v34 {
+                    setting_trace_3(mut heard)
+                }
+                if v36 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65944;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+            }
+        } else {
+            setting_trace_110(mut heard)
+            heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 2020))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
+            heard.call(">folded%5boperator%3d%3d<AActor%2cAPawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+39%5d(${heard.thing((if ((v5 != 0u64) && ((v6 & 0x100u32) != 0u32)) { 0u64 } else { (if (v4 == 0u64) { 0u64 } else { v5 }) }).wrapping_add(5072u64))},${heard.thing(ark_place(1, 0))})")
+            heard.call(">FWeakObjectPtr::operator%3d(${"@stack65924;"},${heard.thing(ark_place(1, 0))})")
+            heard.call(">FUObjectArray::AllocateSerialNumber(${"@stack65924;"},${"${this.internal_index}"})")
+            if (v15 != this.internal_index) || (v17.to_u32() != v14) {
+                heard.call(">one of several functions with the same code()")
+                if v28 {
+                    heard.call(">one of several functions with the same code()")
+                }
+            }
+            if v37 {
+                heard.call(">APrimalStructure::BPPreventCharacterBasing(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+                setting_trace_217(mut heard)
+                heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65944;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                setting_trace_3(mut heard)
+                if !v34 {
+                    setting_trace_3(mut heard)
+                }
+                if v36 {
+                    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},${"@function APrimalStructure::BPPreventCharacterBasing;"},${"@stack65944;{OtherActor=${heard.thing(ark_place(1, 0))},BasedOnComponent=${heard.thing(arg1)}}"})")
+                    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+                }
+            }
+        }
+    }
+    let which1 = v10
+    let left1 = if v1 { v11 } else { (if v7 { v11 } else { v14.to_i32() }) }
+    if !v1 {
+        if !v7 {
+            if v12 {
+                program.gu_object_array_master_serial_number_counter = v13.to_i32()
+            }
+        }
+    }
+    let given = !((!v1 && v33) && (!this.b_prevent_basing_while_moving || !this.b_is_door_moving))
+    if every_fu_object_item.lookup(which1) is .Some(found) {
+        let thing = found.clone()
+        thing.serial_number = left1
+        every_fu_object_item.insert(which1, move thing)
+    }
+    given
 }
 
 /// @derived ShooterGameServer.exe AShooterWeapon::ShouldDealDamage#self_0
