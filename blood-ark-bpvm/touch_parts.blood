@@ -151,13 +151,15 @@ struct MadePart { name: str, class: str, set: Vec<PropertyEntry> }
 
 /// The parts one class's own file makes (both `SCS_Node` Blueprint components and CDO default subobjects).
 /// @derived UE4.5 USCS_Node VariableName, ComponentTemplate; USCS_Node::ExecuteNodeOnActor; UObject::CreateDefaultSubobject
-fn made_parts(data: [u8]) -> Vec<MadePart> fails { LoaderError } {
+fn made_parts(pkg: ParsedPkg, data: [u8], class: u64) -> Vec<MadePart> fails { LoaderError } {
     let out = Vec.new<MadePart>()
     let seen = Set.new<str>()
-    let pkg = parse_pkg_header(data)?
-    pkg.keeps_places = true
     for i in 0..pkg.exports.len() {
         if pkg_class_of(pkg, pkg.exports[i]) != "SCS_Node" { continue }
+        // A construction node belongs to the generated class through its construction script.
+        let outer = pkg.exports[i].outer
+        if outer <= 0i32 || outer.to_u64() > pkg.exports.len() { continue }
+        if pkg.exports[(outer - 1i32).to_u64()].outer != (class + 1u64).to_i32() { continue }
         let node = placed_props(pkg, data, i)?
         let .Some(made) = object_at(value_of(node, "ComponentTemplate")) else { continue }
         let var_name = value_of(node, "VariableName").as_str_value()
@@ -167,6 +169,7 @@ fn made_parts(data: [u8]) -> Vec<MadePart> fails { LoaderError } {
     }
     for i in 0..pkg.exports.len() {
         if !pkg_name(pkg, pkg.exports[i].object_name).starts_with("Default__") { continue }
+        if pkg.exports[i].class_idx != (class + 1u64).to_i32() { continue }
         let cdo_outer = (i + 1u64).to_i32()
         let props = placed_props(pkg, data, i) catch { LoaderError { .. } => continue }
         for j in 0..props.len() {
@@ -193,10 +196,8 @@ priv fn said_of_part(pkg: ParsedPkg, data: [u8], at: u64) -> Vec<PropertyEntry> 
 
 /// What the scripts of the class at export `class` make parts of.
 /// @derived ShooterGameServer.pdb UBlueprintGeneratedClass ComponentTemplates
-fn added_parts(data: [u8], class: u64) -> Vec<MadePart> fails { LoaderError } {
+fn added_parts(pkg: ParsedPkg, data: [u8], class: u64) -> Vec<MadePart> fails { LoaderError } {
     let out = Vec.new<MadePart>()
-    let pkg = parse_pkg_header(data)?
-    pkg.keeps_places = true
     let .Array(listed) = value_of(placed_props(pkg, data, class)?, "ComponentTemplates") else { return out }
     for i in 0..listed.len() {
         let .Some(at) = object_at(listed[i]) else { continue }

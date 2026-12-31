@@ -160,3 +160,22 @@ test "a buff's clock for players' games starts with it, takes the slower range o
     let step = host.call_native(.Some(buff), .None, "GetBuffTickClientDeltaTime", mut nothing) catch { e => { assert false; return } }
     assert step == .Some(.Float(0.125f32))
 }
+
+@tag("game-files")
+test "a cooked buff loaded through the shared class reader constructs its own components" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let path = "Aberration/CoreBlueprints/Buffs/Buff_ChargeEmitter"
+        let raw = std.sys.Fs.read("$root/$path.uasset") catch { std.sys.IoError { .. } => { assert false; return } }
+        let host = ArkNativeHost.new()
+        let _ = load_classes_of(raw.view_of(), "/Game/$path", mut host.memory) catch { LoaderError { .. } => { assert false; return } }
+        let class = "Buff_ChargeEmitter_C"
+        let buff = host.memory.spawn_object("emitter", class)
+        host.give_parts(buff, class)
+        let .Some(sphere) = host.held(buff, "ChargeSphere").as_object() else { assert false; return }
+        assert(host.memory.get_class_name(sphere) == .Some("SphereComponent"))
+        assert(host.owners.lookup(sphere.id) == .Some(buff))
+        host.give_parts(buff, class)
+        assert(host.held(buff, "ChargeSphere").as_object() == .Some(sphere))
+    }
+}

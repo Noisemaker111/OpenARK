@@ -1602,13 +1602,21 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
         fail lerr("UE4 version ${pkg.file_version_ue4}/${pkg.file_version_licensee} too old for bytecode")
     }
 
-    if pkg.names.contains("ComponentTemplates") {
-        for i in 0..pkg.exports.len() {
-            if !is_made_class(pkg_class_of(pkg, pkg.exports[i])) { continue }
-            let listed = added_parts(data, i) catch { LoaderError { detail } => fail lerr("what ${pkg_name(pkg, pkg.exports[i].object_name)} makes parts of: $detail") }
-            if !listed.is_empty() { host.templates.insert(ascii_lower(pkg_name(pkg, pkg.exports[i].object_name)), move listed) }
+    // Dependencies can be the first and only load of a class. Keep export references
+    // while resolving its components, then decode ordinary defaults as runtime values.
+    let has_templates = pkg.names.contains("ComponentTemplates")
+    pkg.keeps_places = true
+    for i in 0..pkg.exports.len() {
+        if !is_made_class(pkg_class_of(pkg, pkg.exports[i])) { continue }
+        let name = pkg_name(pkg, pkg.exports[i].object_name)
+        let parts = made_parts(pkg, data, i) catch { LoaderError { detail } => fail lerr("components of $name: $detail") }
+        if !parts.is_empty() { host.parts.insert(ascii_lower(name), move parts) }
+        if has_templates {
+            let listed = added_parts(pkg, data, i) catch { LoaderError { detail } => fail lerr("what $name makes parts of: $detail") }
+            if !listed.is_empty() { host.templates.insert(ascii_lower(name), move listed) }
         }
     }
+    pkg.keeps_places = false
 
     let fields: Map<i32, DecodedField> = Map.new()
     for i in 0..pkg.exports.len() {
