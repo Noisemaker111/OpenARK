@@ -2,12 +2,6 @@
 // check.ts - every test in the repo. Pull requests run it in parts (.github/workflows/checks.yml).
 //
 //   bun tools/check.ts [--list] [--rust | --rust-only [--changed=<commit>] | --no-rust]
-//   bun tools/check.ts --pre-push <base-sha> <head-sha> [--list] [--no-cache]
-//
-// `--pre-push` (run by `land`, or by hand before push) derives affected TS tests from the real
-// module/cross-process graph and runs only relevant TS lints; `land` owns repository hygiene.
-// Successful suite results (and `openark hygiene-check` itself) are reused from
-// target/openark-check-cache only for exact input/environment/tool matches; failures never cache.
 //
 // Runs, all in one pool of parallel processes (one per suite, per-suite time printed as each ends):
 //   - every `*.test.ts` in the repo (gate/plan.ts finds them; no hand list), one `bun test` each;

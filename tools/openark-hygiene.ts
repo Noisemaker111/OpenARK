@@ -23,7 +23,6 @@ import { addedLinesVsMain, findOffsetArithmetic, OFFSET_FIX, type AddedLine } fr
 import { checkPanelDistFreshness, PANEL_REBUILD_CMD } from "../ark-render/tools/lib/panel-dist.ts";
 import { checkModInfra } from "./mod-infra";
 import { checkThunks } from "./thunk-hygiene";
-import { readStaticCache, staticCacheKey, writeStaticCache } from "./gate/cache";
 
 export const HYGIENE_DOC_FILES = [
   "README.md",
@@ -1394,17 +1393,6 @@ export function formatHygieneActionPlan(report: HygieneReport, maxItems = 5): st
   return lines.join("\n");
 }
 
-/** Content hygiene-check actually reads; unrelated files only participate through the path list. */
-function hygieneInputFile(rel: string): boolean {
-  if (/\.(?:rs|blood|md|toml|json)$/.test(rel)) return true;
-  if (/^(?:tools|ark-render\/tools)\/.*\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/.test(rel)) return true;
-  return (
-    rel.startsWith("ark-render/crates/panel/web/") ||
-    rel.startsWith("ark-render/crates/panel/static/dist/") ||
-    rel.startsWith("openark-mod-check/")
-  );
-}
-
 export async function cmdHygieneCheck(args: string[]): Promise<number> {
   const json = wantsJson(args);
   const tighten = args.includes("--tighten");
@@ -1422,33 +1410,18 @@ export async function cmdHygieneCheck(args: string[]): Promise<number> {
     const ht = tightenHeuristicsBaseline(root);
     console.log(`tightened heuristics baseline: ${ht.before} -> ${ht.after} files${ht.removed.length ? ` (dropped ${ht.removed.join(", ")})` : ""}`);
   }
-  const cacheKey = tighten
-    ? null
-    : staticCacheKey(root, "hygiene-check", json ? "json" : "text", process.env, { content: hygieneInputFile });
-  if (cacheKey) {
-    const hit = readStaticCache(root, "hygiene-check", cacheKey);
-    if (hit) {
-      if (hit.output) process.stdout.write(hit.output);
-      return 0;
-    }
-  }
-  const t0 = performance.now();
   const report = checkHygiene(root);
-  const lines: string[] = [];
   if (json) {
-    lines.push(JSON.stringify(report, null, 1));
+    console.log(JSON.stringify(report, null, 1));
   } else if (report.ok) {
-    lines.push("HYGIENE-CHECK PASS");
-    for (const c of report.checks) lines.push(`  ok ${c.id}: ${c.detail}`);
+    console.log("HYGIENE-CHECK PASS");
+    for (const c of report.checks) console.log(`  ok ${c.id}: ${c.detail}`);
   } else {
-    lines.push(formatHygieneActionPlan(report));
-    lines.push("");
-    for (const c of report.checks) lines.push(`  ${c.ok ? "ok" : "VIOLATION"} ${c.id}: ${c.detail}`);
-    lines.push("HYGIENE-CHECK FAIL");
+    console.log(formatHygieneActionPlan(report));
+    console.log("");
+    for (const c of report.checks) console.log(`  ${c.ok ? "ok" : "VIOLATION"} ${c.id}: ${c.detail}`);
+    console.log("HYGIENE-CHECK FAIL");
   }
-  const output = lines.join("\n") + "\n";
-  process.stdout.write(output);
-  if (report.ok && cacheKey) writeStaticCache(root, "hygiene-check", cacheKey, output, performance.now() - t0);
   return report.ok ? 0 : 1;
 }
 
