@@ -50,12 +50,39 @@ export function validateScriptVerdictsText(name: string, text: string): number {
   const rows = linesOf(text);
   if (rows.length === 0) throw new Error(`script-verdicts ${name} is empty`);
   let scripts = 0;
+  const seen = new Map<string, string>();
   for (let i = 0; i < rows.length; i++) {
-    const fields = rows[i].split("\t");
+    const line = rows[i];
+    const fields = line.split("\t");
     if (fields.length !== 8) throw new Error(`script-verdicts ${name} line ${i + 1} has ${fields.length} columns, expected 8`);
     if (fields[0].length === 0) throw new Error(`script-verdicts ${name} line ${i + 1} has no package`);
     if (!SCRIPT_STATES.has(fields[2])) throw new Error(`script-verdicts ${name} line ${i + 1} has invalid state ${JSON.stringify(fields[2])}`);
-    if (fields[1].length > 0) scripts++;
+    if (fields[2] === "carries") {
+      if (fields[1].length > 0) throw new Error(`script-verdicts ${name} line ${i + 1} has a carries row with a script name`);
+      if (!/^\d+$/.test(fields[3])) throw new Error(`script-verdicts ${name} line ${i + 1} has an invalid count ${JSON.stringify(fields[3])}`);
+      if (fields[4].length > 0 || fields[5].length > 0) throw new Error(`script-verdicts ${name} line ${i + 1} has carries step or run counts`);
+    } else {
+      if (fields[1].length === 0) throw new Error(`script-verdicts ${name} line ${i + 1} has no script name`);
+      for (const [index, label] of [[3, "asked"], [4, "need"], [5, "runs"]] as const) {
+        if (!/^\d+$/.test(fields[index])) throw new Error(`script-verdicts ${name} line ${i + 1} has an invalid ${label} count ${JSON.stringify(fields[index])}`);
+      }
+      const asked = Number(fields[3]);
+      const need = Number(fields[4]);
+      const runs = Number(fields[5]);
+      if (asked > need) throw new Error(`script-verdicts ${name} line ${i + 1} has mismatched steps ${asked} > ${need}`);
+      if (fields[2] === "exact") {
+        if (asked !== need) throw new Error(`script-verdicts ${name} line ${i + 1} is exact with mismatched steps ${asked} != ${need}`);
+        if (asked === 0 || runs === 0) throw new Error(`script-verdicts ${name} line ${i + 1} is exact with no probes`);
+      }
+    }
+    const key = `${fields[0]}\t${fields[1]}`;
+    const earlier = seen.get(key);
+    if (earlier !== undefined) {
+      if (earlier !== line) throw new Error(`script-verdicts ${name} line ${i + 1} has a conflicting duplicate key ${key}`);
+      continue;
+    }
+    seen.set(key, line);
+    if (fields[2] !== "carries") scripts++;
   }
   if (scripts === 0) throw new Error(`script-verdicts ${name} has no script verdicts`);
   return rows.length;

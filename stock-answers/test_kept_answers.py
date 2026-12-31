@@ -494,6 +494,81 @@ class KeptAnswersTest(unittest.TestCase):
             self.assertEqual(client_out.read_text(encoding="utf-8"), "sentinel-client\n")
             self.assertFalse((case / "index.tsv").exists())
 
+    def test_merge_rejects_invalid_counts_and_conflicting_duplicates(self):
+        def make_case(name):
+            case = self.dir / name
+            case.mkdir()
+            (case / "list.tsv").write_text("/Game/A\tA\n/Game/B\t*\n", encoding="utf-8")
+            (case / "client-list.tsv").write_text("", encoding="utf-8")
+            (case / "ask.tsv").write_text("0\t/Game/A\tA\n1\t/Game/B\t*\n", encoding="utf-8")
+            (case / "reach.txt").write_text("ask\n", encoding="utf-8")
+            last = case / "last.tsv"
+            last.write_text(
+                "/Game/A\tA\texact\t1\t1\t1\t\t\n"
+                "/Game/B\t\tcarries\t1\t\t\t/Game/B|/Game/Base\tBone\n"
+                "/Game/B\tNew\texact\t1\t1\t1\t\t\n",
+                encoding="utf-8",
+            )
+            out = case / "out.tsv"
+            out.write_text("sentinel\n", encoding="utf-8")
+            return case, out
+
+        carries = "/Game/B\t\tcarries\t1\t\t\t/Game/B|/Game/Base\tBone\n/Game/B\tNew\texact\t1\t1\t1\t\t\n"
+        cases = {
+            "invalid_exact_steps": "/Game/A\tA\texact\t2\t1\t1\t\t\n" + carries,
+            "invalid_exact_no_probes": "/Game/A\tA\texact\t1\t1\t0\t\t\n" + carries,
+            "invalid_count": "/Game/A\tA\tpartly\tx\t2\t1\t\t\n" + carries,
+            "invalid_carries_count": "/Game/A\tA\texact\t1\t1\t1\t\t\n/Game/B\t\tcarries\tx\t\t\t/Game/B|/Game/Base\tBone\n",
+            "duplicate_conflict": "/Game/A\tA\texact\t1\t1\t1\t\t\n/Game/A\tA\tpartly\t1\t1\t1\t\t\n" + carries,
+            "duplicate_conflict_and_invalid": (
+                "/Game/A\tA\texact\t1\t1\t1\t\t\n"
+                "/Game/A\tA\texact\t1\t1\t0\t\t\n"
+                + carries
+            ),
+        }
+        for name, fresh_text in cases.items():
+            case, out = make_case(name)
+            fresh = case / "fresh.tsv"
+            fresh.write_text(fresh_text, encoding="utf-8")
+            with self.subTest(name=name), self.assertRaises(SystemExit):
+                ka.merge(case, case / "last.tsv", out, [str(fresh)])
+            self.assertEqual(out.read_text(encoding="utf-8"), "sentinel\n")
+
+    def test_merge_allows_carries_and_per_side_overrides(self):
+        case = self.dir / "overrides"
+        case.mkdir()
+        (case / "list.tsv").write_text("/Game/A\tA\n/Game/B\t*\n", encoding="utf-8")
+        (case / "client-list.tsv").write_text("", encoding="utf-8")
+        (case / "ask.tsv").write_text("", encoding="utf-8")
+        (case / "reach.txt").write_text("ask\n", encoding="utf-8")
+        (case / "last.tsv").write_text(
+            "/Game/A\tA\texact\t1\t1\t1\t\t\n"
+            "/Game/B\t\tcarries\t1\t\t\t/Game/B|/Game/Base\tBone\n"
+            "/Game/B\tNew\texact\t1\t1\t1\t\t\n",
+            encoding="utf-8",
+        )
+        # The client side overrides the shared side for the same key.
+        (case / "client-last.tsv").write_text("/Game/A\tA\tdiffers\t1\t1\t1\tFoo\tdetail\n", encoding="utf-8")
+        out = case / "out.tsv"
+        ka.merge(case, case / "last.tsv", out, [], client_last=case / "client-last.tsv")
+        rows = {(r[0], r[1]): r for r in ka.rows(out)}
+        self.assertEqual(rows[("/Game/A", "A")][2], "differs")
+        self.assertEqual(rows[("/Game/B", "")][2], "carries")
+
+        # A later fresh side likewise overrides an earlier side's same key without being a conflicting duplicate.
+        first = case / "first.tsv"
+        second = case / "second.tsv"
+        first.write_text(
+            "/Game/A\tA\texact\t1\t1\t1\t\t\n/Game/B\t\tcarries\t0\t\t\t/Game/B|/Game/Base\ttouches nothing\n",
+            encoding="utf-8",
+        )
+        second.write_text("/Game/A\tA\tpartly\t1\t1\t1\tno input reaches the rest\t\n", encoding="utf-8")
+        out2 = case / "out2.tsv"
+        ka.merge(case, case / "last.tsv", out2, [str(first), str(second)])
+        rows2 = {(r[0], r[1]): r for r in ka.rows(out2)}
+        self.assertEqual(rows2[("/Game/A", "A")][2], "partly")
+        self.assertEqual(rows2[("/Game/B", "")][2], "carries")
+
     def test_merge_reach_all_requires_every_listed_key_fresh(self):
         case = self.dir / "all_case"
         case.mkdir()

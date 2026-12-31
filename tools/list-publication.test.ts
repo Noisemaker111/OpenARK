@@ -142,6 +142,26 @@ describe("script verdict evidence", () => {
     expect(() => stageScriptEvidence("client", missingClient.dir, missingClient.root)).toThrow(/client-verdicts.tsv is empty/);
   });
 
+  test("rejects impossible script counts and conflicting duplicate keys while allowing carries", () => {
+    const row = (pkg: string, script: string, state: string, asked: string, need: string, runs: string, why = "", more = ""): string =>
+      `${pkg}\t${script}\t${state}\t${asked}\t${need}\t${runs}\t${why}\t${more}\n`;
+    const carries = row("/Game/P", "", "carries", "2", "", "", "/Game/P|/Game/Base", "Bone");
+    expect(validateScriptVerdictsText("verdicts.tsv", row("/Game/P", "Foo", "exact", "3", "3", "1"))).toBe(1);
+    expect(validateScriptVerdictsText("verdicts.tsv", row("/Game/P", "Foo", "exact", "3", "3", "1") + carries)).toBe(2);
+    expect(() => validateScriptVerdictsText("verdicts.tsv", row("/Game/P", "Foo", "exact", "3", "4", "1"))).toThrow(/exact with mismatched steps/);
+    expect(() => validateScriptVerdictsText("verdicts.tsv", row("/Game/P", "Foo", "exact", "3", "3", "0"))).toThrow(/no probes/);
+    expect(() => validateScriptVerdictsText("verdicts.tsv", row("/Game/P", "Foo", "exact", "0", "0", "1"))).toThrow(/no probes/);
+    expect(() => validateScriptVerdictsText("verdicts.tsv", row("/Game/P", "Foo", "partly", "4", "3", "1"))).toThrow(/mismatched steps/);
+    expect(() => validateScriptVerdictsText("verdicts.tsv", row("/Game/P", "Foo", "partly", "2", "2", "x"))).toThrow(/invalid runs count/);
+    expect(() => validateScriptVerdictsText("verdicts.tsv", row("/Game/P", "Foo", "partly", "x", "2", "1"))).toThrow(/invalid asked count/);
+    expect(() => validateScriptVerdictsText("verdicts.tsv", row("/Game/P", "", "carries", "x", "", "", "A", "B"))).toThrow(/invalid count/);
+    expect(() => validateScriptVerdictsText("verdicts.tsv", row("/Game/P", "Foo", "carries", "0", "", "", "A", "B"))).toThrow(/carries row with a script/);
+    expect(() => validateScriptVerdictsText(
+      "verdicts.tsv",
+      row("/Game/P", "Foo", "exact", "3", "3", "1") + row("/Game/P", "Foo", "partly", "3", "3", "1"),
+    )).toThrow(/conflicting duplicate key/);
+  });
+
   test("is stricter about answer verdict evidence", () => {
     const header = "function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total";
     expect(validateAnswerVerdictsText(`${header}\nA\tx\t1\t0\t0\t\t2\t2\n`)).toBe(1);

@@ -391,6 +391,64 @@ def _verdict_lines(path):
         return [line if line.endswith("\n") else line + "\n" for line in f if line.strip()]
 
 
+SCRIPT_STATES = {"exact", "partly", "differs", "missing", "unasked", "carries"}
+
+
+def _is_count(text):
+    return re.fullmatch(r"[0-9]+", text) is not None
+
+
+def _verdict_problem(fields):
+    if len(fields) != 8:
+        return f"has {len(fields)} columns, expected 8"
+    package, script, state = fields[0], fields[1], fields[2]
+    if not package:
+        return "has no package"
+    if state not in SCRIPT_STATES:
+        return f"has invalid state {state!r}"
+    if state == "carries":
+        if script:
+            return "has a carries row with a script name"
+        if not _is_count(fields[3]):
+            return f"has an invalid count {fields[3]!r}"
+        if fields[4] or fields[5]:
+            return "has carries step or run counts"
+        return None
+    if not script:
+        return "has no script name"
+    for index, label in ((3, "asked"), (4, "need"), (5, "runs")):
+        if not _is_count(fields[index]):
+            return f"has an invalid {label} count {fields[index]!r}"
+    asked, need, runs = int(fields[3]), int(fields[4]), int(fields[5])
+    if asked > need:
+        return f"has mismatched steps {asked} > {need}"
+    if state == "exact":
+        if asked != need:
+            return f"is exact with mismatched steps {asked} != {need}"
+        if asked == 0 or runs == 0:
+            return "is exact with no probes"
+    return None
+
+
+def _validated_verdicts(path, what):
+    rows = []
+    seen = {}
+    for line in _verdict_lines(path):
+        fields = line.rstrip("\n").split("\t")
+        problem = _verdict_problem(fields)
+        if problem:
+            raise SystemExit(f"stock-answers: {what} {path} has an invalid verdict row {line.strip()!r}: {problem}")
+        key = (fields[0], fields[1])
+        earlier = seen.get(key)
+        if earlier is not None:
+            if earlier != line:
+                raise SystemExit(f"stock-answers: {what} {path} has a conflicting duplicate key {key[0]}\t{key[1]}")
+            continue
+        seen[key] = line
+        rows.append((key, line, fields))
+    return rows
+
+
 def merge(folder, last_verdicts, out_verdicts, fresh_paths, client_last=None, client_out=None):
     """Merges fresh verdicts over `last_verdicts` (and `client_last`), keeping only entries still in `list.tsv`,
     requiring complete fresh results for every requested key, dropping stale verdicts for re-asked scripts/packages,
@@ -413,23 +471,22 @@ def merge(folder, last_verdicts, out_verdicts, fresh_paths, client_last=None, cl
                 requested_normal.add((package, script))
 
     by_key = {}
-    for prev in (last_verdicts, client_last):
-        for line in _verdict_lines(prev):
-            c = line.rstrip("\n").split("\t")
-            if len(c) < 3 or not ((c[0], c[1]) in listed or c[0] in moving):
+    for prev, what in ((last_verdicts, "previous verdicts"), (client_last, "client verdicts")):
+        for (package, script), line, _ in _validated_verdicts(prev, what):
+            key = (package, script)
+            if not (key in listed or package in moving):
                 continue
-            if (c[0], c[1]) in requested_normal or c[0] in requested_moving:
+            if key in requested_normal or package in requested_moving:
                 continue
-            by_key[(c[0], c[1])] = line
+            by_key[key] = line
 
     fresh = {}
     fresh_cols = {}
     for path in fresh_paths:
-        for line in _verdict_lines(path):
-            c = line.rstrip("\n").split("\t")
-            if len(c) >= 3:
-                fresh[(c[0], c[1])] = line
-                fresh_cols[(c[0], c[1])] = c
+        for (package, script), line, fields in _validated_verdicts(path, "fresh verdicts"):
+            key = (package, script)
+            fresh[key] = line
+            fresh_cols[key] = fields
 
     problems = [f"{p}\t{s}" for p, s in sorted(requested_normal - fresh.keys())]
     for package in sorted(requested_moving):
