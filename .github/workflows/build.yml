@@ -102,8 +102,8 @@ jobs:
             ~/.cache/blood
             blood/.blood
             .blood
-          key: linux-panel-v1-${{ hashFiles('blood/package.lock', 'package.lock') }}-${{ hashFiles('blood/**/*.blood', 'blood-ark-restore/**', 'blood-ark-server/*.blood') }}
-          restore-keys: linux-panel-v1-${{ hashFiles('blood/package.lock', 'package.lock') }}-
+          key: linux-panel-v1-${{ hashFiles('blood/panel/package.lock', 'package.lock') }}-${{ hashFiles('blood/**/*.blood', 'blood-ark-restore/**', 'blood-ark-server/*.blood') }}
+          restore-keys: linux-panel-v1-${{ hashFiles('blood/panel/package.lock', 'package.lock') }}-
       - name: Compile
         env:
           RUSTC_WRAPPER: sccache
@@ -123,7 +123,7 @@ jobs:
             curl -fsSL --retry 6 --retry-all-errors https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh -o "$RUNNER_TEMP/blood.sh"
             sh "$RUNNER_TEMP/blood.sh" --version 0.0.28
             export PATH="$HOME/.blood/bin:$PATH"
-            (cd blood && blood pkg fetch && blood build openark_panel.main --release --target x86_64-unknown-linux-gnu -o "$GITHUB_WORKSPACE/out/openark-panel")
+            (cd blood/panel && blood pkg fetch && blood build openark_panel.main --release --target x86_64-unknown-linux-gnu -o "$GITHUB_WORKSPACE/out/openark-panel")
             blood pkg fetch && blood build blood_ark_restore.main --release --target x86_64-unknown-linux-gnu -o "$GITHUB_WORKSPACE/out/ark-restore"
             out/openark-panel | head -3
             out/ark-restore 2>&1 | grep "usage: ark restore creature" # it starts on this system

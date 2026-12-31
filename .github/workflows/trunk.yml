@@ -239,7 +239,7 @@ jobs:
             if $all_pkgs || grep -qE '^(blood-ark-(server|bpvm|core)/|blood-ark-client/mod-host/)' <<<"$diff_files"; then
               echo "=== blood build: blood-ark-server ==="
               took=0
-              (cd blood-ark-server && timeout 360 blood build --dev -o "$RUNNER_TEMP/server") >"$RUNNER_TEMP/served" 2>&1 || took=$?
+              (cd bin/blood-ark-server && timeout 360 blood build --dev -o "$RUNNER_TEMP/server") >"$RUNNER_TEMP/served" 2>&1 || took=$?
               if [ "$took" = 124 ]; then
                 echo "::error::blood build: blood-ark-server timed out after 360 s on a cold cache; this is not a compile error"
                 tail -30 "$RUNNER_TEMP/served"

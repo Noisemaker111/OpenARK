@@ -48,13 +48,14 @@ jobs:
           export PATH="$HOME/.blood/bin:$PATH"
           blood pkg fetch
           # In each package's own folder, as checks.yml does: from the root Blood keeps no incremental checking state.
-          (cd blood-ark-server && blood build --dev -o "$RUNNER_TEMP/server")
+          (cd bin/blood-ark-server && blood build --dev -o "$RUNNER_TEMP/server")
           echo "The first build with what is kept: $SECONDS s" | tee -a "$GITHUB_STEP_SUMMARY"
           [ $SECONDS -gt 25 ] || exit 0
           # Made from nothing each time: in a state carried on through many merges Blood stops keeping what it checked.
           rm -rf blood-ark-server/.blood blood-ark-bpvm/.blood ~/.cache/blood
           blood pkg fetch
-          (cd blood-ark-server && blood test --skip-tag game-files . && blood build --dev -o "$RUNNER_TEMP/server")
+          (cd blood-ark-server && blood test --skip-tag game-files .)
+          (cd bin/blood-ark-server && blood build --dev -o "$RUNNER_TEMP/server")
           (cd blood-ark-bpvm && blood test --skip-tag game-files .)
           rm -rf ~/.cache/blood/objs # a second copy of what .blood holds
           echo made=true >>"$GITHUB_OUTPUT"
