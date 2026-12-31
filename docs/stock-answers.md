@@ -14,7 +14,7 @@ It prints the inputs where ours differs from ARK, with both answers, and names t
 needs no game files. The first run builds it (about 20 s); after that only what you changed is built. The full default
 run overlaps fetching cooked content with building, builds with `--release`, shards answer files by size across
 `$(nproc)` cores in parallel with `replication`, and merges the three verdict tables in sorted filename order.
-`--cached` likewise overlaps `replication` with answer shards and parses shard plans in one Python call.
+`--cached` likewise overlaps `replication` with answer shards and parses shard plans in one Python call. Its per-file verdict cache records reproducible source/worktree provenance and SHA-256 digests of every result file, so dirty evidence is not reused as clean HEAD, aborted or truncated outputs rerun, and unchanged dependencies stay cached.
 
 Without a name it also writes these tables for other programs, next to `answers/` and not in git:
 

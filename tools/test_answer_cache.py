@@ -3,8 +3,10 @@
 import importlib.util
 import json
 import os
+import subprocess
 import tempfile
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 
 SPEC = importlib.util.spec_from_file_location("answer_cache", Path(__file__).with_name("answer-cache.py"))
@@ -180,6 +182,190 @@ class AnswerCacheTests(unittest.TestCase):
             self.assertTrue(verdicts[0].startswith("function\tcolumn\t"))
             idx = json.loads((cache / "index.json").read_text(encoding="utf-8"))
             self.assertEqual(sorted(idx["files"].keys()), ["a.tsv", "b.tsv"])
+
+
+def _write_results(cache: Path, side: str, name: str, verdicts: str, subjects: str | None = None, values: str | None = None) -> None:
+    files = cache / "files"
+    files.mkdir(parents=True, exist_ok=True)
+    (files / f"{name}.verdicts.tsv").write_text(verdicts, encoding="utf-8")
+    if side == "server":
+        (files / f"{name}.subjects.tsv").write_text(subjects or "", encoding="utf-8")
+        (files / f"{name}.values.tsv").write_text(values or "", encoding="utf-8")
+
+
+def _read_plan(cache: Path) -> dict:
+    return json.loads((cache / "plan.json").read_text(encoding="utf-8"))
+
+
+@contextmanager
+def _fixture(side: str, sheets: dict[str, str], extra_files: dict[str, str] | None = None):
+    old = os.getcwd()
+    with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as cache_tmp:
+        root = Path(tmp)
+        cache = Path(cache_tmp)
+        def git(*args: str) -> None:
+            subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, text=True)
+        git("init", "-q")
+        git("config", "user.name", "test")
+        git("config", "user.email", "test@example.com")
+        source = "blood-ark-server/ui.blood" if side == "server" else "blood-ark-client/ui.blood"
+        files = {source: "base\n"}
+        if extra_files:
+            files.update(extra_files)
+        for path, text in files.items():
+            p = root / path
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        answers = Path("stock-answers/answers" if side == "server" else "client-answers/answers")
+        (root / answers).mkdir(parents=True, exist_ok=True)
+        for name, text in sheets.items():
+            (root / answers / name).write_text(text, encoding="utf-8")
+        git("add", ".")
+        git("commit", "-q", "-m", "fixture")
+        os.chdir(root)
+        try:
+            yield root, answers, cache
+        finally:
+            os.chdir(old)
+
+
+class AnswerCacheIntegrityTests(unittest.TestCase):
+    def test_stock_cli_blood_affects_frame_and_ordinary_client_sheets(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tsvs = AnswerCacheTests().make_tsvs(Path(tmp))
+            mixed = Path(tmp) / "mixed.tsv"
+            mixed.write_text("# A\tx\ty\n# TShaderMap<FGlobalShaderType>::GetShader<F>\tframe...\teffect\n", encoding="utf-8")
+            sheets = sorted(tsvs + [mixed])
+            every = {p.name for p in sheets}
+            self.assertEqual(MOD.affected_by_diff("client", ["blood-ark-client/stock_cli.blood"], sheets), every)
+
+    def test_dirty_source_evidence_is_not_reused_as_clean_after_restore_both_sides(self):
+        for side, sheet, source in (
+            ("client", "ui.tsv", "blood-ark-client/ui.blood"),
+            ("server", "ui.tsv", "blood-ark-server/ui.blood"),
+        ):
+            with self.subTest(side=side):
+                with _fixture(side, {sheet: "# A\tx\ty\nA\ts\t1\t2\n"}) as (root, answers, cache):
+                    clean = "A\tx\t1\t0\t0\t\t\t\n"
+                    dirty = "A\tx\t0\t1\t0\t\t\t\n"
+                    _write_results(cache, side, sheet, clean)
+                    self.assertEqual(MOD.cmd_merge(side, cache, answers), 0)
+                    self.assertEqual(MOD.cmd_plan(side, cache, "", 1, False), 0)
+                    self.assertEqual(_read_plan(cache)["run"], [])
+                    # Dirty source is planned and merged; its content hash is recorded as provenance.
+                    (root / source).write_text("dirty\n", encoding="utf-8")
+                    self.assertEqual(MOD.cmd_plan(side, cache, "", 1, False), 0)
+                    self.assertEqual(_read_plan(cache)["run"], [sheet])
+                    _write_results(cache, side, sheet, dirty)
+                    self.assertEqual(MOD.cmd_merge(side, cache, answers), 0)
+                    self.assertEqual(MOD.cmd_plan(side, cache, "", 1, False), 0)
+                    self.assertEqual(_read_plan(cache)["run"], [])
+                    # Restoring the clean working tree invalidates evidence produced by the dirty tree.
+                    (root / source).write_text("base\n", encoding="utf-8")
+                    self.assertEqual(MOD.cmd_plan(side, cache, "", 1, False), 0)
+                    self.assertEqual(_read_plan(cache)["run"], [sheet])
+                    _write_results(cache, side, sheet, clean)
+                    self.assertEqual(MOD.cmd_merge(side, cache, answers), 0)
+                    self.assertEqual(MOD.cmd_plan(side, cache, "", 1, False), 0)
+                    self.assertEqual(_read_plan(cache)["run"], [])
+
+    def test_cached_result_is_digest_checked_and_legitimate_empty_aux_is_valid(self):
+        for side, sheet in (("client", "ui.tsv"), ("server", "ui.tsv")):
+            with self.subTest(side=side):
+                with _fixture(side, {sheet: "# A\tx\ty\nA\ts\t1\t2\n"}) as (root, answers, cache):
+                    files = cache / "files"
+                    verdict = "A\tx\t1\t0\t0\t\t\t\n"
+                    _write_results(cache, side, sheet, verdict, subjects="", values="")
+                    self.assertEqual(MOD.cmd_merge(side, cache, answers), 0)
+                    self.assertEqual(MOD.cmd_plan(side, cache, "", 1, False), 0)
+                    self.assertEqual(_read_plan(cache)["run"], [])
+                    # A truncated primary verdict must not count as a valid cached result.
+                    (files / f"{sheet}.verdicts.tsv").write_text("", encoding="utf-8")
+                    self.assertEqual(MOD.cmd_plan(side, cache, "", 1, False), 0)
+                    self.assertIn(sheet, _read_plan(cache)["run"])
+                    # Restoring the exact bytes makes the recorded digest valid again.
+                    (files / f"{sheet}.verdicts.tsv").write_text(verdict, encoding="utf-8")
+                    self.assertEqual(MOD.cmd_plan(side, cache, "", 1, False), 0)
+                    self.assertEqual(_read_plan(cache)["run"], [])
+                    # Deleted cached result files invalidate the sheet too.
+                    (files / f"{sheet}.verdicts.tsv").unlink()
+                    self.assertEqual(MOD.cmd_plan(side, cache, "", 1, False), 0)
+                    self.assertEqual(_read_plan(cache)["run"], [sheet])
+
+    def test_partial_overwrite_with_old_index_invalidates_only_that_result(self):
+        with _fixture("server", {
+            "a.tsv": "# A\tx\ty\nA\ts\t1\t2\n",
+            "b.tsv": "# B\tx\ty\nB\ts\t1\t2\n",
+        }) as (root, answers, cache):
+            files = cache / "files"
+            _write_results(cache, "server", "a.tsv", "A\tx\t1\t0\t0\t\t\t\n", subjects="s\tA\t1\t0\t0\n")
+            _write_results(cache, "server", "b.tsv", "B\tx\t1\t0\t0\t\t\t\n", subjects="s\tB\t1\t0\t0\n")
+            self.assertEqual(MOD.cmd_merge("server", cache, answers), 0)
+            # Simulate an aborted shard overwriting a cached file while index.json still has the old digest.
+            (files / "a.tsv.subjects.tsv").write_text("partial", encoding="utf-8")
+            self.assertEqual(MOD.cmd_plan("server", cache, "", 1, False), 0)
+            self.assertEqual(_read_plan(cache)["run"], ["a.tsv"])
+            # A merge that fails before writing leaves the previous merged tables untouched.
+            before = (root / "stock-answers" / "verdicts.tsv").read_text(encoding="utf-8")
+            (files / "b.tsv.values.tsv").unlink()
+            self.assertEqual(MOD.cmd_merge("server", cache, answers), 1)
+            self.assertEqual((root / "stock-answers" / "verdicts.tsv").read_text(encoding="utf-8"), before)
+            _write_results(cache, "server", "b.tsv", "B\tx\t1\t0\t0\t\t\t\n", subjects="s\tB\t1\t0\t0\n")
+            (files / "a.tsv.verdicts.tsv").write_text("", encoding="utf-8")
+            self.assertEqual(MOD.cmd_merge("server", cache, answers), 1)
+            self.assertEqual((root / "stock-answers" / "verdicts.tsv").read_text(encoding="utf-8"), before)
+
+    def test_unrelated_changes_reuse_cache_and_stock_cli_reruns_both_client_sheet_types(self):
+        with _fixture(
+            "client",
+            {
+                "ordinary.tsv": "# A\tx\ty\nA\ts\t1\t2\n",
+                "native.tsv": "# Foo\tframe...\teffect\nFoo\ts\t1\t2\n",
+            },
+            extra_files={
+                "blood-ark-client/stock_cli.blood": "base\n",
+                "blood-ark-client/compare/effects.blood": "base\n",
+                "docs/notes.md": "base\n",
+            },
+        ) as (root, answers, cache):
+            _write_results(cache, "client", "ordinary.tsv", "A\tx\t1\t0\t0\t\t\t\n")
+            _write_results(cache, "client", "native.tsv", "Foo\teffect\t1\t0\t0\t\t\t\n")
+            self.assertEqual(MOD.cmd_merge("client", cache, answers), 0)
+            (root / "docs" / "notes.md").write_text("unrelated\n", encoding="utf-8")
+            self.assertEqual(MOD.cmd_plan("client", cache, "", 1, False), 0)
+            self.assertEqual(_read_plan(cache)["run"], [])
+            (root / "blood-ark-client" / "compare" / "effects.blood").write_text("frame\n", encoding="utf-8")
+            self.assertEqual(MOD.cmd_plan("client", cache, "", 1, False), 0)
+            self.assertEqual(_read_plan(cache)["run"], ["native.tsv"])
+            (root / "blood-ark-client" / "stock_cli.blood").write_text("entry\n", encoding="utf-8")
+            self.assertEqual(MOD.cmd_plan("client", cache, "", 1, False), 0)
+            self.assertEqual(_read_plan(cache)["run"], ["native.tsv", "ordinary.tsv"])
+
+    def test_deleted_source_and_answer_sheet_invalidate_and_prune(self):
+        with _fixture("client", {
+            "a.tsv": "# A\tx\ty\nA\ts\t1\t2\n",
+            "b.tsv": "# B\tx\ty\nB\ts\t1\t2\n",
+        }) as (root, answers, cache):
+            files = cache / "files"
+            _write_results(cache, "client", "a.tsv", "A\tx\t1\t0\t0\t\t\t\n")
+            _write_results(cache, "client", "b.tsv", "B\tx\t1\t0\t0\t\t\t\n")
+            self.assertEqual(MOD.cmd_merge("client", cache, answers), 0)
+            # Deleting a tracked source file invalidates its sheets until it is restored with the same content.
+            source = root / "blood-ark-client" / "ui.blood"
+            source.unlink()
+            self.assertEqual(MOD.cmd_plan("client", cache, "", 1, False), 0)
+            self.assertEqual(_read_plan(cache)["run"], ["a.tsv", "b.tsv"])
+            source.write_text("base\n", encoding="utf-8")
+            self.assertEqual(MOD.cmd_plan("client", cache, "", 1, False), 0)
+            self.assertEqual(_read_plan(cache)["run"], [])
+            # Deleting an answer sheet removes it from the plan and prunes its cached outputs at merge.
+            (root / answers / "a.tsv").unlink()
+            self.assertEqual(MOD.cmd_plan("client", cache, "", 1, False), 0)
+            self.assertEqual(_read_plan(cache)["run"], [])
+            self.assertEqual(MOD.cmd_merge("client", cache, answers), 0)
+            self.assertFalse((files / "a.tsv.verdicts.tsv").exists())
+            self.assertEqual(MOD.cmd_plan("client", cache, "", 1, False), 0)
+            self.assertEqual(_read_plan(cache)["run"], [])
 
 
 if __name__ == "__main__":
