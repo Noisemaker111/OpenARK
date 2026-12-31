@@ -201,6 +201,7 @@ jobs:
           if $all_pkgs || grep -qE '^blood-ark-client/mod-host/' <<<"$diff_files"; then run_pkg blood-ark-client/mod-host; fi
           if $all_pkgs || grep -qE '^blood-ark-client/functions/' <<<"$diff_files"; then run_pkg blood-ark-client/functions; fi
           if $all_pkgs || grep -qE '^blood-ark-client/compare/' <<<"$diff_files"; then run_pkg blood-ark-client/compare; fi
+          if $all_pkgs || grep -qE '^blood-ark-client/compare-cli/' <<<"$diff_files"; then run_pkg blood-ark-client/compare-cli; fi
           # The mods are a workspace of their own.
           if $all_pkgs || grep -qE '^blood-mods/' <<<"$diff_files"; then
             (cd blood-mods && { timeout 90 blood test || { timeout 60 blood check; false; }; }) || fail=1

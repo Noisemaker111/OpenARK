@@ -50,7 +50,7 @@ function compareTraces(pairs: string[]): string {
   try {
     const input = join(dir, "pairs"), output = join(dir, "verdicts");
     writeFileSync(input, pairs.join("\n"));
-    const run = Bun.spawnSync(["blood", "run", "blood-ark-client/compare", "--", input, output], { cwd: join(import.meta.dir, "..") });
+    const run = Bun.spawnSync(["blood", "run", "blood-ark-client/compare-cli", "--", input, output], { cwd: join(import.meta.dir, "..") });
     if (run.exitCode !== 0) throw new Error(`native judge failed: ${run.stderr.toString()}`);
     const verdicts = readFileSync(output, "utf8");
     if (verdicts.length !== pairs.length || /[^01]/.test(verdicts)) throw new Error("invalid native verdicts");

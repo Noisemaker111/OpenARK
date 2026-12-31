@@ -265,6 +265,7 @@ jobs:
             if $all_pkgs || grep -qE '^blood-ark-client/mod-host/' <<<"$diff_files"; then run_pkg blood-ark-client/mod-host; fi
             if $all_pkgs || grep -qE '^blood-ark-client/functions/' <<<"$diff_files"; then run_pkg blood-ark-client/functions; fi
             if $all_pkgs || grep -qE '^blood-ark-client/compare/' <<<"$diff_files"; then run_pkg blood-ark-client/compare; fi
+            if $all_pkgs || grep -qE '^blood-ark-client/compare-cli/' <<<"$diff_files"; then run_pkg blood-ark-client/compare-cli; fi
             if $all_pkgs || grep -qE '^blood-ark-client/' <<<"$diff_files"; then
               echo "=== blood build: blood-ark-client ==="
               took=0
