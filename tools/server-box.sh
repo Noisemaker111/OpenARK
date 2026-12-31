@@ -1,12 +1,19 @@
 #!/usr/bin/env bash
 # Scores the Blood server in a T3 box, which comes without the recordings and without the game's files:
 #   bash tools/server-box.sh [score.ts arguments]    such as --family storage, --why Sarco or --json
+#   bash tools/server-box.sh --help | -h             score.ts usage, before any setup or fetch
 # The first run fetches both (the recordings from our private store, 2.8 GB of server files from Steam); later ones only score, and
 # when the recordings change, fetch what the new ones need besides.
 # Without arguments it plays what your change touches and says what that lost against trunk's kept score.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.blood/bin:$HOME/.cargo/bin:$PATH"
+# The scorer's own parser answers help and rejects bad arguments before any box setup.
+set +e
+bun -e 'import { cliPreflight } from "./truth/score.ts"; process.exit(cliPreflight(process.argv.slice(1)))' -- "$@"
+parsed=$?
+set -e
+[ "$parsed" -eq 3 ] || exit "$parsed"
 # The scorer is built from its source, and a new box has no Rust. The first build takes the compiler the repo names.
 command -v rustc >/dev/null || curl -fsSL https://sh.rustup.rs | sh -s -- -y -q --no-modify-path --profile minimal --default-toolchain none
 ref=$(bun tools/pack-store.ts ref)
