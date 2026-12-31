@@ -56,6 +56,7 @@ jobs:
             stock-answers/.blood
             blood-ark-client/.blood
             ark-server-list/.blood
+            bin/ark-server-list/.blood
             ark-client-list/.blood
           key: list-blood-${{ matrix.side }}-${{ github.sha }}
           restore-keys: list-blood-${{ matrix.side }}-
@@ -96,7 +97,8 @@ jobs:
           fi
           [ -s $ANSWERS/verdicts.tsv ] || echo "No verdicts from ARK's own functions in this checkout: nothing can be exact." | tee -a "$GITHUB_STEP_SUMMARY"
           # Build the list matcher inside its own package folder so Blood keeps its incremental k2 cache.
-          (cd ark-${{ matrix.side }}-list && blood build --dev -o "$RUNNER_TEMP/list")
+          list_pkg="${{ matrix.side == 'server' && 'bin/ark-server-list' || 'ark-client-list' }}"
+          (cd "$list_pkg" && blood build --dev -o "$RUNNER_TEMP/list")
           "$RUNNER_TEMP/list" match --json "$RUNNER_TEMP/totals.json" ${{ matrix.side == 'client' && '--marks "$RUNNER_TEMP/marks.tsv"' || '' }} | tee -a "$GITHUB_STEP_SUMMARY"
           elapsed=$((SECONDS - t0))
           echo "Total mark step: ${elapsed}s" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -122,6 +124,7 @@ jobs:
             stock-answers/.blood
             blood-ark-client/.blood
             ark-server-list/.blood
+            bin/ark-server-list/.blood
             ark-client-list/.blood
           key: list-blood-${{ matrix.side }}-${{ github.sha }}
       - id: publish
@@ -158,7 +161,10 @@ jobs:
             exit "$rc"
           fi
           if [ "$rc" -eq 1 ]; then
-            gh workflow run server-list.yml --ref main -f sides='["${{ matrix.side }}"]'
+            existing=$(python3 tools/score-runs.py active ${{ matrix.side }} "$GITHUB_RUN_ID")
+            if [ "$existing" = no ]; then
+              gh workflow run server-list.yml --ref main -f sides='["${{ matrix.side }}"]'
+            fi
           fi
       - name: Say the list was not published
         if: ${{ failure() && (steps.mark.outcome != 'success' || steps.publish.outcome != 'success') }}

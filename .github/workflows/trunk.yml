@@ -363,6 +363,7 @@ jobs:
           sparse-checkout: |
             /docs/
             /tools/score-paths.py
+            /tools/score-runs.py
           persist-credentials: false
       - name: Dispatch list, script, and warm runs
         env:
@@ -418,13 +419,20 @@ jobs:
             exit 1
           fi
 
-          if moved script-verdicts "${script_paths[@]}"; then
+          scripts=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/scripts.yml/runs?branch=main&per_page=20" --jq '[.workflow_runs[] | select(.status != "completed") | .id][-1] // ""')
+          if [ -z "$scripts" ] && moved script-verdicts "${script_paths[@]}"; then
             gh workflow run scripts.yml --ref main
           fi
 
           sides=()
-          if moved whole-list "${server_paths[@]}"; then sides+=('"server"'); fi
-          if moved client-list "${client_paths[@]}"; then sides+=('"client"'); fi
+          if moved whole-list "${server_paths[@]}"; then
+            server_active=$(python3 tools/score-runs.py active server)
+            if [ "$server_active" = no ]; then sides+=('"server"'); fi
+          fi
+          if moved client-list "${client_paths[@]}"; then
+            client_active=$(python3 tools/score-runs.py active client)
+            if [ "$client_active" = no ]; then sides+=('"client"'); fi
+          fi
           if [ ${#sides[@]} -gt 0 ]; then
             side_json=$(IFS=,; printf '[%s]' "${sides[*]}")
             gh workflow run server-list.yml --ref main -f sides="$side_json"
