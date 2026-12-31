@@ -143,14 +143,26 @@ describe("script verdict evidence", () => {
   });
 
   test("is stricter about answer verdict evidence", () => {
-    expect(validateAnswerVerdictsText("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\nA\tx\t1\t0\t0\t\t2\t2\n")).toBe(1);
+    const header = "function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total";
+    expect(validateAnswerVerdictsText(`${header}\nA\tx\t1\t0\t0\t\t2\t2\n`)).toBe(1);
+    expect(validateAnswerVerdictsText(`${header}\n# f2cfb1ee92da94c4\nA\tx\t1\t0\t0\t\t2\t2\n`)).toBe(1);
     expect(() => validateAnswerVerdictsText("")).toThrow(/empty/);
     expect(() => validateAnswerVerdictsText("function\tcolumn\n")).toThrow(/invalid header/);
-    expect(() => validateAnswerVerdictsText("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n")).toThrow(/no rows/);
-    expect(() => validateAnswerVerdictsText("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\nA\tx\t1\t0\n")).toThrow(/expected 8/);
-    expect(() => validateAnswerVerdictsText("function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\nA\tx\t1\tnope\t0\t\t2\t2\n")).toThrow(/invalid count/);
+    expect(() => validateAnswerVerdictsText(`${header}\n`)).toThrow(/no rows/);
+    expect(() => validateAnswerVerdictsText(`${header}\n# f2cfb1ee92da94c4\n`)).toThrow(/no rows/);
+    expect(() => validateAnswerVerdictsText(`${header}\n# not-a-code\nA\tx\t1\t0\t0\t\t2\t2\n`)).toThrow(/expected 8/);
+    expect(() => validateAnswerVerdictsText(`${header}\n#\nA\tx\t1\t0\t0\t\t2\t2\n`)).toThrow(/expected 8/);
+    expect(() => validateAnswerVerdictsText(`${header}\nA\tx\t1\t0\n`)).toThrow(/expected 8/);
+    expect(() => validateAnswerVerdictsText(`${header}\nA\tx\t1\tnope\t0\t\t2\t2\n`)).toThrow(/invalid count/);
     const root = tempRoot("answers");
     expect(() => checkAnswerVerdicts(join(root, "missing.tsv"))).toThrow(/missing answer verdicts/);
+  });
+
+  test("accepts real shader verdict metadata and rows after the standard answer header", () => {
+    const header = "function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total\n";
+    const shaders = readFileSync(resolve(import.meta.dir, "../client-answers/shader-verdicts.tsv"), "utf8");
+    expect(validateAnswerVerdictsText(`${header}${shaders}`)).toBeGreaterThan(0);
+    expect(() => validateAnswerVerdictsText(`${header}${shaders.replace("# ", "# malformed ")}`)).toThrow();
   });
 });
 
@@ -176,14 +188,15 @@ describe("client function coverage summary", () => {
   ].join("\n") + "\n";
   const verdicts = [
     "function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total",
+    "# f2cfb1ee92da94c4",
     "Class::GoodBlock\tfirst\t1\t0\t0\t\t3\t5",
     "Class::GoodBlock\tsecond\t1\t0\t0\t\t3\t5",
     "Class::FullBlock\tvalue\t1\t0\t0\t\t5\t5",
-    "Class::FullFrame\teffect\t1\t0\t0\t\t2\t2",
-    "Class::PartialFrame\teffect\t1\t0\t0\t\t1\t3",
+    "Class::FullFrame\teffect...\t1\t0\t0\t\t2\t2",
+    "Class::PartialFrame\teffect...\t1\t0\t0\t\t1\t3",
     "Class::Conflict\tfirst\t1\t0\t0\t\t2\t4",
     "Class::Conflict\tsecond\t1\t0\t0\t\t3\t4",
-    "Class::UnitConflict\teffect\t1\t0\t0\t\t1\t2",
+    "Class::UnitConflict\teffect...\t1\t0\t0\t\t1\t2",
     "Class::UnitConflict\tother\t1\t0\t0\t\t1\t2",
     "Class::Blank\tvalue\t1\t0\t0\t\t\t",
     "/Game/SomePackage\tClass::GoodBlock\t0\t1\t0\t\t\t",

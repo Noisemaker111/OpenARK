@@ -14,6 +14,8 @@ import { join } from "node:path";
 export type Side = "server" | "client";
 
 const VERDICTS_HEADER = "function\tcolumn\tsame\tdiffer\tnot_asked\treason\tblocks_reached\tblocks_total";
+const ANSWER_METADATA = /^# [0-9a-f]{16}$/;
+const NATIVE_FRAME_COLUMN = "effect...";
 const SCRIPT_STATES = new Set(["exact", "partly", "differs", "missing", "unasked", "carries"]);
 const STOCK_SCRIPTS = "stock-answers/script-verdicts.tsv";
 const CLIENT_SCRIPTS = "client-answers/script-verdicts.tsv";
@@ -137,12 +139,17 @@ export function fetchScripts(side: Side, root: string, evidenceDir: string): str
   return commit;
 }
 
+function isAnswerMetadata(line: string): boolean {
+  return ANSWER_METADATA.test(line);
+}
+
 export function validateAnswerVerdictsText(text: string): number {
   const rows = linesOf(text);
   if (rows.length === 0) throw new Error("answer verdicts file is empty");
   if (rows[0] !== VERDICTS_HEADER) throw new Error("answer verdicts file has an invalid header");
   let data = 0;
   for (let i = 1; i < rows.length; i++) {
+    if (isAnswerMetadata(rows[i])) continue;
     const fields = rows[i].split("\t");
     if (fields.length !== 8) throw new Error(`answer verdicts line ${i + 1} has ${fields.length} columns, expected 8`);
     if (fields[0].length === 0 || fields[1].length === 0) throw new Error(`answer verdicts line ${i + 1} has an empty function or column`);
@@ -204,6 +211,7 @@ export function blockCoverage(marksText: string, verdictsText: string, meta: { c
 
   const figures = new Map<string, FunctionFigures>();
   for (const line of linesOf(verdictsText).slice(1)) {
+    if (isAnswerMetadata(line)) continue;
     const fields = line.split("\t");
     if (fields[0].startsWith("/")) continue; // package proof rows, not function rows
     const functionName = fields[0];
@@ -225,7 +233,7 @@ export function blockCoverage(marksText: string, verdictsText: string, meta: { c
       continue;
     }
     entry.pairs.add(`${r}/${t}`);
-    entry.units.add(fields[1] === "effect" ? "entryPlusEdges" : "basicBlocks");
+    entry.units.add(fields[1] === NATIVE_FRAME_COLUMN ? "entryPlusEdges" : "basicBlocks");
   }
 
   const units: Record<"basicBlocks" | "entryPlusEdges", CoverageUnit> = {
