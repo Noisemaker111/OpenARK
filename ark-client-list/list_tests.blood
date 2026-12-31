@@ -110,7 +110,12 @@ test "a file is exact only when every part of it was compared, and a part that d
         let dir = if std.sys.Fs.exists("stock.tsv") catch { std.sys.IoError { .. } => false } { "parts" } else { "ark-client-list/parts" }
         read_parts(dir) catch { ark_server_list.ReadFault { .. } => [] }
     }
-    assert(compared(content_parts(rules, "/Game/E (WidgetBlueprintGeneratedClass SoundCue MovieScene)"), ["SWidget::Paint"]) == [true, false])
+    assert(compared(content_parts(rules, "/Game/E (WidgetBlueprintGeneratedClass SoundCue MovieScene)"), ["SWidget::Paint"]) == [true, false, false])
+    // Every declared kind contributes its parts, and a path or asset name never matches a rule.
+    assert(content_parts(rules, "/Game/FX/BlendSpace_Decoy (AnimBlueprintGeneratedClass BlendSpace_Decoy_C AnimBlueprint)").len() == 4u64)
+    assert(content_parts(rules, "/Game/Abyss/Dinos/Takifugu/Sk_Takifugu (MorphTarget SkeletalMesh)").len() == 1u64)
+    assert(content_parts(rules, "/Game/Female/Hat (SkeletalMesh StaticMesh)").len() == 3u64)
+    assert(content_parts(rules, "/Game/SoundWave_Folder/Thing (WidgetBlueprintGeneratedClass)").len() == 1u64)
     assert(compared(content_parts(rules, "/Game/A (AnimSequence)"), proofs.lookup("/Game/A") ?? []) == [true, false])
     assert(compared(content_parts(rules, "/Game/B (AnimSequence)"), proofs.lookup("/Game/B") ?? []) == [false, false])
     assert(compared(content_parts(rules, "/Game/D (ParticleSystem)"), proofs.lookup("/Game/D") ?? []) == [false, true])
@@ -151,4 +156,34 @@ test "what nothing in the client calls is left out, but not the message of that 
     assert(entries[0u64].left_out == NO_CALLER)
     assert(entries[1u64].left_out.is_empty() && entries[2u64].left_out.is_empty())
     assert(entries[3u64].left_out == "only the editor uses it")
+}
+
+test "a renewed exclusion follows the rules and walk instead of keeping an old reason" {
+    let unreached = Set.new<str>()
+    let _ = unreached.insert("AShooterHUD::DrawHUD")
+    assert(renewed_reason("drawing", "AShooterHUD::DrawHUD", "only the editor uses it", unreached) == NO_CALLER)
+    assert(renewed_reason("drawing", "AShooterHUD::DrawHUD", "only the editor uses it", Set.new<str>()) == "")
+    assert(renewed_reason("drawing", "UMaterialExpressionAdd::GetCaption", NO_CALLER, Set.new<str>()) == "only the editor uses it")
+    assert(renewed_reason("call it sends", "UMaterialExpressionAdd::ServerX", "", unreached) == "")
+    assert(renewed_reason("change it shows", "UMaterialExpressionAdd::GetCaption", "only the editor uses it", unreached) == "")
+    assert(renewed_reason("shader", "FClearBufferReplacementCS (ClearReplacementShaders ClearBufferCS)", NOTHING_DRAWS, unreached) == NOTHING_DRAWS)
+    assert(renewed_reason("shader", "FForwardShadingThing (Shaders Main)", NOTHING_DRAWS, unreached) == "only phones draw it")
+}
+
+test "the real stock list gives every active package its declared-type parts" {
+    provide { std.sys.Host } {
+        let entries = read_list("stock.tsv") catch { ark_server_list.ReadFault { .. } => read_list("ark-client-list/stock.tsv") catch { ark_server_list.ReadFault { .. } => [] } }
+        let dir = if std.sys.Fs.exists("stock.tsv") catch { std.sys.IoError { .. } => false } { "parts" } else { "ark-client-list/parts" }
+        let rules = read_parts(dir) catch { ark_server_list.ReadFault { .. } => [] }
+        let missing = 0u64
+        for i in 0..entries.len() {
+            let e = entries[i]
+            if !e.key.starts_with("/") || !e.left_out.is_empty() { continue }
+            if content_parts(rules, e.key).is_empty() { missing += 1u64 }
+        }
+        assert(missing == 0u64)
+        assert(content_parts(rules, "/Game/Abyss/Dinos/Takifugu/Sk_Takifugu (MorphTarget SkeletalMesh)").len() == 1u64)
+        assert(content_parts(rules, "/Game/PrimalEarth/Human/Female/Outfits/Burlap/femaleBurlap_Hat (SkeletalMesh StaticMesh)").len() == 3u64)
+        assert(content_parts(rules, "/Game/PrimalEarth/CoreBlueprints/BaseAnimBlueprints/DinoBlueprintBase_MovementBlendSpace (AnimBlueprintGeneratedClass DinoBlueprintBase_MovementBlendSpace_C AnimBlueprint)").len() == 4u64)
+    }
 }

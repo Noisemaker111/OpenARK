@@ -90,7 +90,7 @@ pub fn list_functions(functions: Vec<ark_server_list.StockFunction>, g: Graph, t
         let s = shaders[i]
         let asked = for k in 0..all.len() { if reached[k].shaders.contains(i) { break true } } else { false }
         let why = left_out_reason(s.name, s.name)
-        if why.is_empty() && !asked { why = "nothing that draws for a player asks for it" }
+        if why.is_empty() && !asked { why = NOTHING_DRAWS.clone() }
         out.push(Entry { family: "shader", key: "${s.name} (${s.file} ${s.entry})", left_out: why, leads: 1u64 })
     }
     out

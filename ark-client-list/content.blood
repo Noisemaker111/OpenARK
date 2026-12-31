@@ -69,11 +69,40 @@ fn read_parts(dir: str) -> Vec<PartRule> needs { std.sys.Fs } fails { ark_server
     rules
 }
 
+/// The declared types in a content entry key, `... (WidgetBlueprintGeneratedClass Image)`.
+fn declared_types(key: str) -> Vec<str> {
+    if !key.ends_with(")") { return [] }
+    let at = key.rfind(" (") catch { NotFound => return [] }
+    let list = key[at + 2u64..key.len() - 1u64].clone()
+    if list.is_empty() { return [] }
+    list.split(" ")
+}
+
+/// Generated Blueprint class names end in `_C` and can carry an asset's name (`...MovementBlendSpace_C`);
+/// they are not a declared type a rule should match by an accidental substring.
+fn type_matches(declared: str, kind: str) -> bool {
+    if declared.ends_with("_C") { return false }
+    if kind.starts_with("(") {
+        let base = kind[1u64..kind.len()].clone()
+        return declared.starts_with(base)
+    }
+    declared.contains(kind)
+}
+
+/// Every declared kind of a package contributes its required parts: a mixed package must satisfy each one,
+/// and a rule looks only at the declared types, never at an asset or folder name.
 fn content_parts(rules: Vec<PartRule>, key: str) -> Vec<ContentPart> {
-    let kind = for i in 0..rules.len() { if key.contains(rules[i].kind) { break rules[i].kind.clone() } } else { return [] }
+    let types = declared_types(key)
+    if types.is_empty() { return [] }
     let parts = Vec.new<ContentPart>()
     for i in 0..rules.len() {
-        if rules[i].kind == kind && (rules[i].also == "-" || key.contains(rules[i].also)) { parts.push(rules[i].part.clone()) }
+        let kind_hit = for k in 0..types.len() { if type_matches(types[k], rules[i].kind) { break true } } else { false }
+        if !kind_hit { continue }
+        if rules[i].also != "-" {
+            let also_hit = for k in 0..types.len() { if type_matches(types[k], rules[i].also) { break true } } else { false }
+            if !also_hit { continue }
+        }
+        parts.push(rules[i].part.clone())
     }
     parts
 }

@@ -70,19 +70,52 @@ fn renew_wire() needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.Read
     write_list(LIST, move kept)?
 }
 
-/// Says anew why nobody meets a function or a shader, for those the list has no reason of yet: `left_out_reason` or the walk
-/// of ARK's client learned more. What the walk said before and no longer says comes back on the list.
+/// The owner of `Class::Function` as `StockFunction.owner` reads it: the last pair of colons outside template brackets.
+fn entry_owner(key: str) -> str {
+    let depth = 0i64
+    let found = 0u64
+    let has = false
+    for i in 0..key.len() {
+        let c = key.byte(i)
+        if c == '<' { depth += 1i64 }
+        if c == '>' { depth -= 1i64 }
+        if depth == 0i64 && c == ':' && i + 1u64 < key.len() && key.byte(i + 1u64) == ':' { found = i; has = true }
+    }
+    if has { key[0u64..found].clone() } else { key.clone() }
+}
+
+/// The reason a full build would give this entry now: rules first, then the current client walk for functions;
+/// wire entries and `change it shows` never take a walk reason; a shader whose reach the walk does not record keeps
+/// its existing "nothing asks" reason.
+pub fn renewed_reason(family: str, key: str, old: str, unreached: Set<str>) -> str {
+    if family == "shader" {
+        let name = key.split(" (")[0u64].clone()
+        let why = left_out_reason(name, name)
+        if !why.is_empty() { return why }
+        if old == NOTHING_DRAWS { return NOTHING_DRAWS.clone() }
+        return ""
+    }
+    if family == "change it shows" { return "" }
+    let wire = family == "call it sends" || family == "call it answers" || family == "value it takes in"
+    let owner = if family == "clouds" { key.clone() } else if wire { key.split("::")[0u64].clone() } else { entry_owner(key) }
+    let why = left_out_reason(key, owner)
+    if !why.is_empty() { return why }
+    if wire { return "" }
+    if unreached.contains(key) { return NO_CALLER.clone() }
+    ""
+}
+
+/// Says anew why nobody meets a function or a shader, reconciling every such exclusion with the current rules and walk.
 fn renew_reasons() needs { std.sys.Fs, std.sys.Stdio } fails { ark_server_list.ReadFault } {
     let kept = read_list(LIST)?
+    let unreached = Set.new<str>()
+    for line in script_text(UNREACHED)?.lines() { if !line.is_empty() { let _ = unreached.insert(line.clone()) } }
     let before = 0u64
     for e in kept { if !e.left_out.is_empty() { before += 1u64 } }
     for e in mut kept {
-        if e.left_out == NO_CALLER { e.left_out = "" }
-        if !e.left_out.is_empty() || e.key.starts_with("/") || e.family != "shader" && !e.key.contains("::") { continue }
-        let name = e.key.split(" (")[0u64].clone()
-        e.left_out = if e.family == "shader" { left_out_reason(name, name) } else { left_out_reason(e.key, e.key.split("::")[0u64]) }
+        if e.key.starts_with("/") { continue }
+        e.left_out = renewed_reason(e.family.clone(), e.key.clone(), e.left_out.clone(), unreached)
     }
-    name_unreached(mut kept, script_text(UNREACHED)?)
     let after = 0u64
     for e in kept { if !e.left_out.is_empty() { after += 1u64 } }
     ark_server_list.say("$after are named with a reason, $before were")
