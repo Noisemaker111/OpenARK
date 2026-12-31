@@ -41,8 +41,10 @@ export const ACCEPT = join(WINDOWS ? process.env.LOCALAPPDATA ?? tmpdir() : join
 export const STORE = join(ACCEPT, "truth");
 /** The game files of one pack, in a folder of their own: a new set never changes what an older checkout scores with. */
 export const contentDir = (content: string): string => join(ACCEPT, "game-files", content.slice(0, 16));
+/** The dedicated server's production CLI package (entry `blood_ark_server_bin.main`). */
+export const SERVER_PACKAGE = "bin/blood-ark-server";
 /** What a server build is made of: its package dependencies, including the shared frame and mod host. */
-export const SOURCES = ["blood-ark-server", "blood-ark-core", "blood-ark-bpvm", "blood-ark-frame", "blood-ark-client/mod-host", "workspace.blood", "package.lock"];
+export const SOURCES = [SERVER_PACKAGE, "blood-ark-server", "blood-ark-core", "blood-ark-bpvm", "blood-ark-frame", "blood-ark-client/mod-host", "workspace.blood", "package.lock"];
 /** What the scorer is built from. door.json locks all of it, so no change to the product can move what measures it. */
 const SCORER = [
   "truth/openark-server", "games/evolved/ark-server-net", "games/evolved/ark-save", "games/evolved/ark-package", "games/evolved/ue-archive",
@@ -160,7 +162,7 @@ function buildAlone(tree: string, kept: string): string {
   run(["git", `--work-tree=${source}`, "read-tree", "--reset", "-u", tree], ROOT, { GIT_INDEX_FILE: join(STORE, "build.index") });
   const fresh = join(STORE, "servers", `new-${process.pid}${EXE}`);
   // Blood's linker takes forward slashes only.
-  run(["compute", "--here", "--", "blood", "build", "-o", fresh.replaceAll("\\", "/")], join(source, "blood-ark-server"));
+  run(["compute", "--here", "--", "blood", "build", "-o", fresh.replaceAll("\\", "/")], join(source, SERVER_PACKAGE));
   renameSync(fresh, kept);
   // The newest builds are the ones trunk and its open branches score with.
   newest(join(STORE, "servers"), 40);

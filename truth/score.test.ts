@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { scenesOf } from "./score.ts";
+import { SERVER_PACKAGE, SOURCES, scenesOf } from "./score.ts";
 
 const features = ["answers ServerCraftItem (station)", "answers ServerStartFire (crossbow)", "answers ServerStartFire (boss)", "answers ServerStartFire (walk)"];
 const scenes = ["boss", "crafting", "crossbow", "station", "tame", "walk"];
@@ -16,6 +16,12 @@ test("a change is played in the scenes its functions and changed lines name", ()
 
 test("a request many scenes send, or no name at all, is played in the plain walk", () => {
   expect(picks('@@ -4 +4 @@ fn f(\n+    "ServerStartFire" => g()')).toEqual(["walk"]);
+});
+
+test("the server score builds the moved server CLI package", () => {
+  expect(SOURCES).toContain(SERVER_PACKAGE);
+  const manifest = readFileSync(join(import.meta.dir, "..", SERVER_PACKAGE, "package.blood"), "utf8");
+  expect(manifest).toMatch(/entry:\s*"[^"]+"/);
 });
 
 test("looking up a kept score key never builds the Rust scorer", () => {
