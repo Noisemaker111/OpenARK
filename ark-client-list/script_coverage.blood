@@ -54,7 +54,7 @@ fn save_scripts(move entries: Vec<ark_server_list.ContentEntry>) needs { std.sys
     same_totals(totals_of(server), totals)?
     for i in 0..server.entries.len() {
         let e = server.entries[i]
-        if raw.lookup(e.key) != .Some(e.from) { fail ark_server_list.ReadFault { what: "missing cooked script ${e.key}" } }
+        if raw.lookup(e.key) != .Some(e.from.clone()) { fail ark_server_list.ReadFault { what: "missing cooked script ${e.key}" } }
     }
     let omitted = Vec.new<str>()
     for e in mut entries {
@@ -112,7 +112,7 @@ pub fn check_scripts(server: ark_server_list.Kept, client: ark_server_list.Kept,
     same_totals(expected, reasons)?
     for i in 0..server.entries.len() {
         let e = server.entries[i]
-        if keys.lookup(e.key) != .Some(e.from) { fail ark_server_list.ReadFault { what: "unaccounted server script ${e.key}" } }
+        if keys.lookup(e.key) != .Some(e.from.clone()) { fail ark_server_list.ReadFault { what: "unaccounted server script ${e.key}" } }
     }
     "${keys.len()} cooked scripts, ${client.entries.len() - both} client only, ${server.entries.len() - both} server only, $both both, $neither excluded on both with reasons"
 }
