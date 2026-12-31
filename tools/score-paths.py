@@ -36,6 +36,7 @@ SCORE_PATHS = {
     ),
     "scripts": (
         "blood-ark-bpvm",
+        "bin/blood-ark-bpvm",
         "blood-ark-core",
         "stock-answers",
         "ark-server-list/scripts.tsv",

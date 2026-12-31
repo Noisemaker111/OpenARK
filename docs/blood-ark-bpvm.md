@@ -47,6 +47,8 @@ Measured across **68,818 real unmodified cooked ARK: Survival Evolved, Official 
 
 ## CLI Commands
 
+The command-line program is the `bin/blood-ark-bpvm` package (entry `blood_ark_bpvm_bin.main`); build it from that folder with `blood build --release -o <path>`. The `blood-ark-bpvm` package is the library.
+
 ```sh
 blood-ark-bpvm self-check
 blood-ark-bpvm census [--limit N] <file-or-dir>...

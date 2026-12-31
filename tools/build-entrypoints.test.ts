@@ -31,6 +31,14 @@ describe("Blood build and check cache entrypoints", () => {
     expect(read("truth-pack/score.ts")).toContain('"blood_ark_client_stock.main"');
   });
 
+  test("scripts build the BP-VM CLI from its moved production package and key its cache on it", () => {
+    const scripts = read(".github/workflows/scripts.yml");
+    expect(scripts).toContain("build bin/blood-ark-bpvm bpvm");
+    expect(scripts).not.toContain("build blood-ark-bpvm bpvm");
+    expect(scripts).toContain("'bin/blood-ark-bpvm/**'");
+    expect(read("tools/script-answers.sh")).toContain("bin/blood-ark-bpvm/*.blood");
+  });
+
   test("warm's rebuild-from-nothing keeps the verified package cache", () => {
     const warm = read(".github/workflows/warm.yml");
     expect(warm).not.toContain("blood-ark-bpvm/.blood ~/.cache/blood\n");
