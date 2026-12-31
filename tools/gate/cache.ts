@@ -9,10 +9,13 @@ import { closureFor, type RepoGraph, type Closure } from "./affected.ts";
 
 const posix = path.posix;
 const SCHEMA = 1;
-// Environment keys that change per shell/systemd invocation without changing test inputs.
+// Environment keys that change per shell/systemd/agent invocation without changing test inputs.
 const VOLATILE_ENV = new Set([
   "_", "SHLVL", "OLDPWD", "PWD", "RANDOM", "SECONDS", "LINENO", "PPID",
   "INVOCATION_ID", "JOURNAL_STREAM", "SYSTEMD_EXEC_PID", "WINDOWID",
+  "OPENCODE_SERVER_PASSWORD",
+  // check.ts's process runner forces plain output; that formatting flag is not a check input.
+  "FORCE_COLOR", "NO_COLOR", "CLICOLOR", "CLICOLOR_FORCE",
 ]);
 const FIXED_TOOLS = [
   "bun", "bunx", "blood", "node", "git", "bash", "sh", "cargo", "rustc", "rustup",
@@ -135,9 +138,15 @@ export interface CacheContext {
 function envFingerprint(root: string, env: Record<string, string | undefined>): string {
   const entries = Object.entries(env)
     .filter(([k, v]) => v !== undefined && !VOLATILE_ENV.has(k))
+    .map(([k, v]) => {
+      // A worker box id's suffix changes when a box is recreated; isWorkerCheckout only reads
+      // whether it starts with "instabox:". Keep semantic changes, ignore the random suffix.
+      if (k === "T3CODE_BOX_UNIT" && v?.trim().startsWith("instabox:")) return [k, "instabox"] as const;
+      return [k, v] as const;
+    })
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([k, v]) => `${k}=${v}`);
-  return sha256(`env-v1\n${entries.join("\0")}\nroot=${root}`);
+  return sha256(`env-v3\n${entries.join("\0")}\nroot=${path.resolve(root)}`);
 }
 
 function fileHash(ctx: Pick<CacheContext, "root" | "fileHashes" | "repoIds">, rel: string): string {
@@ -200,6 +209,10 @@ function discoveredTools(files: string[], root: string, env: Record<string, stri
   return [...names].sort();
 }
 
+function cacheDirFor(root: string, env: Record<string, string | undefined>, override?: string): string {
+  return override ?? (env.OPENARK_CHECK_CACHE_DIR?.trim() || path.join(path.resolve(root), "target", "openark-check-cache"));
+}
+
 export function createCacheContext(
   root: string,
   graph: RepoGraph,
@@ -207,7 +220,7 @@ export function createCacheContext(
 ): CacheContext {
   const env = opts.env ?? process.env;
   const enabled = opts.enabled ?? !/^(1|true|yes)$/i.test((env.OPENARK_CHECK_NO_CACHE ?? "").trim());
-  const dir = opts.cacheDir ?? (env.OPENARK_CHECK_CACHE_DIR?.trim() || path.join(root, "target", "openark-check-cache"));
+  const dir = cacheDirFor(root, env, opts.cacheDir);
   const state = readRepoState(root);
   const ctx: CacheContext = {
     root,
@@ -398,6 +411,121 @@ export function writeCachedResult(ctx: CacheContext, key: string, suite: Suite, 
     try {
       // Best-effort cleanup of a partial temp file; cache write failure never fails a passed suite.
     } catch {}
+    return false;
+  }
+}
+
+/**
+ * Content-addressed key for a whole-worktree static command (e.g. openark hygiene-check)
+ * that has no test-module closure. Covers every working-tree file, environment, platform and
+ * host tool dependency; returns null (uncacheable) when git/repo state cannot be read.
+ */
+export interface StaticCacheKeyOptions {
+  /** Which repo paths' content the command reads. When omitted, all working-tree content keys it.
+   *  The full path list is always included so added/deleted files invalidate. */
+  content?: (relPath: string) => boolean;
+}
+
+export function staticCacheKey(
+  root: string,
+  name: string,
+  extra = "",
+  env: Record<string, string | undefined> = process.env,
+  opts: StaticCacheKeyOptions = {},
+): string | null {
+  if (/^(1|true|yes)$/i.test((env.OPENARK_CHECK_NO_CACHE ?? "").trim())) return null;
+  const abs = path.resolve(root);
+  const state = readRepoState(abs);
+  if (!state) return null;
+  let repoInput = state.fingerprint;
+  if (opts.content) {
+    const entries = [...state.ids.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const paths = entries.map(([f]) => f).join("\0");
+    const contents = entries.filter(([f]) => opts.content!(f)).map(([f, oid]) => `${f}\0${oid}`).join("\n");
+    repoInput = `${sha256(paths)}\n${sha256(contents)}`;
+  }
+  // Branch-independent base identity: a check may diff the working tree against origin/main
+  // (offset-lint), so a moved origin/main or different merge base is a different input even
+  // when working-tree content and the final commit's own id are unchanged.
+  const refs = [
+    gitOut(abs, ["rev-parse", "--verify", "origin/main^{commit}"])?.trim() ?? "no-origin-main",
+    gitOut(abs, ["merge-base", "HEAD", "origin/main"])?.trim() ?? "no-merge-base",
+  ].join(":");
+  const toolCtx: Pick<CacheContext, "toolHashes" | "env"> = { toolHashes: new Map(), env };
+  const tools = [...new Set(FIXED_TOOLS)].sort().map((t) => toolFingerprint(toolCtx, t));
+  let exeFp = process.execPath;
+  try {
+    const real = realpathSync(process.execPath);
+    const st = statSync(real);
+    exeFp = `${real}:${st.size}:${hashFileExact(real, st.size, st.mtimeMs)}`;
+  } catch {
+    // keep path
+  }
+  return sha256(
+    [
+      "static-v1",
+      `name=${name}`,
+      `extra=${extra}`,
+      `repo=${repoInput}`,
+      `refs=${refs}`,
+      `env=${envFingerprint(abs, env)}`,
+      `platform=${process.platform}/${process.arch}`,
+      `bun=${process.versions.bun ?? ""}`,
+      `exec=${exeFp}`,
+      `tools=${tools.join("|")}`,
+    ].join("\n"),
+  );
+}
+
+interface NamedCacheRecord {
+  schema: number;
+  name: string;
+  key: string;
+  ok: true;
+  output: string;
+  ms: number;
+  savedAt: string;
+}
+
+function namedCacheFile(root: string, env: Record<string, string | undefined>, key: string): string {
+  return path.join(cacheDirFor(root, env), `static-v1-${key}.json`);
+}
+
+export function readStaticCache(
+  root: string,
+  name: string,
+  key: string,
+  env: Record<string, string | undefined> = process.env,
+): { output: string; ms: number } | null {
+  try {
+    const file = namedCacheFile(root, env, key);
+    if (!existsSync(file)) return null;
+    const rec = JSON.parse(readFileSync(file, "utf8")) as NamedCacheRecord;
+    if (!rec || rec.schema !== SCHEMA || rec.key !== key || rec.name !== name || rec.ok !== true) return null;
+    if (typeof rec.output !== "string" || typeof rec.ms !== "number" || !Number.isFinite(rec.ms) || rec.ms < 0) return null;
+    return { output: rec.output, ms: rec.ms };
+  } catch {
+    return null;
+  }
+}
+
+export function writeStaticCache(
+  root: string,
+  name: string,
+  key: string,
+  output: string,
+  ms: number,
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  try {
+    mkdirSync(cacheDirFor(root, env), { recursive: true });
+    const file = namedCacheFile(root, env, key);
+    const tmp = `${file}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.tmp`;
+    const rec: NamedCacheRecord = { schema: SCHEMA, name, key, ok: true, output, ms, savedAt: new Date().toISOString() };
+    writeFileSync(tmp, JSON.stringify(rec));
+    renameSync(tmp, file);
+    return true;
+  } catch {
     return false;
   }
 }
