@@ -36,7 +36,7 @@ jobs:
             ~/.cache/blood
             blood-ark-server/.blood
             blood-ark-bpvm/.blood
-          key: server-blood-for-${{ hashFiles('.github/workflows/warm.yml', 'workspace.blood', 'package.lock', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'blood-ark-server/**', 'blood-ark-client/mod-host/**') }}
+          key: server-blood-for-${{ hashFiles('.github/workflows/warm.yml', 'workspace.blood', 'package.lock', 'bin/blood-ark-server/**', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'blood-ark-server/**', 'blood-ark-frame/**', 'blood-ark-client/mod-host/**') }}
           restore-keys: server-blood-for-
       - if: steps.kept.outputs.cache-hit != 'true'
         id: blood
@@ -75,7 +75,7 @@ jobs:
             ~/.local/share/OpenARK-accept/truth/build
             ~/.local/share/OpenARK-accept/truth/build.index
             ~/.local/share/OpenARK-accept/truth/bin
-          key: server-for-${{ hashFiles('blood-ark-server/**', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'truth/openark-server/**', 'games/evolved/**') }}
+          key: server-for-${{ hashFiles('bin/blood-ark-server/**', 'blood-ark-server/**', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'blood-ark-frame/**', 'truth/openark-server/**', 'games/evolved/**') }}
           restore-keys: server-for-
       - if: steps.server.outputs.cache-hit != 'true'
         uses: oven-sh/setup-bun@v2
@@ -180,14 +180,14 @@ jobs:
             /*
             !/stock-answers/answers/
       - name: Date each file by its content
-        run: git ls-files -sz blood-ark-client blood-ark-bpvm | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+        run: git ls-files -sz blood-ark-client blood-ark-bpvm blood-ark-core blood-ark-frame | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
       - id: kept
         uses: actions/cache@v4
         with:
           path: |
             ~/.cache/blood
             blood-ark-client/.blood
-          key: client-linux-for-${{ hashFiles('blood-ark-client/**', 'blood-ark-bpvm/**', '.github/workflows/warm.yml', 'package.lock', 'workspace.blood') }}
+          key: client-linux-for-${{ hashFiles('blood-ark-client/**', 'blood-ark-bpvm/**', 'blood-ark-core/**', 'blood-ark-frame/**', '.github/workflows/warm.yml', 'package.lock', 'workspace.blood') }}
       - if: steps.kept.outputs.cache-hit != 'true'
         name: Compile the client and its tests
         run: |
@@ -209,6 +209,8 @@ jobs:
           sparse-checkout: |
             blood-ark-client
             blood-ark-bpvm
+            blood-ark-core
+            blood-ark-frame
             openark-blood-ui
             .github/actions/app-blood
       - name: Date each file by its content
@@ -221,7 +223,7 @@ jobs:
             ~/.cache/blood
             ~/AppData/Local/blood
             D:/client-build/blood-ark-client/.blood
-          key: client-windows-for-${{ hashFiles('blood-ark-client/**', 'blood-ark-bpvm/**', '.github/workflows/warm.yml', 'openark-blood-ui/package-client.ps1', '.github/actions/app-blood/**') }}
+          key: client-windows-for-${{ hashFiles('blood-ark-client/**', 'blood-ark-bpvm/**', 'blood-ark-core/**', 'blood-ark-frame/**', '.github/workflows/warm.yml', 'openark-blood-ui/package-client.ps1', '.github/actions/app-blood/**') }}
       - if: steps.kept.outputs.cache-hit != 'true'
         uses: ./.github/actions/app-blood
       - if: steps.kept.outputs.cache-hit != 'true'

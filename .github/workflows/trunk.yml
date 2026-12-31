@@ -174,7 +174,7 @@ jobs:
             ~/.cache/blood
             blood-ark-server/.blood
             blood-ark-bpvm/.blood
-          key: server-blood-for-${{ hashFiles('.github/workflows/warm.yml', 'workspace.blood', 'package.lock', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'blood-ark-server/**', 'blood-ark-client/mod-host/**') }}
+          key: server-blood-for-${{ hashFiles('.github/workflows/warm.yml', 'workspace.blood', 'package.lock', 'bin/blood-ark-server/**', 'blood-ark-core/**', 'blood-ark-bpvm/**', 'blood-ark-server/**', 'blood-ark-frame/**', 'blood-ark-client/mod-host/**') }}
           restore-keys: server-blood-for-
       - if: steps.changed.outputs.blood == 'true'
         uses: actions/cache@v4 # warm.yml saves the same key on trunk; save it here too if a cache miss builds it
@@ -182,7 +182,7 @@ jobs:
           path: |
             ~/.cache/blood
             blood-ark-client/.blood
-          key: client-linux-for-${{ hashFiles('blood-ark-client/**', 'blood-ark-bpvm/**', '.github/workflows/warm.yml', 'package.lock', 'workspace.blood') }}
+          key: client-linux-for-${{ hashFiles('blood-ark-client/**', 'blood-ark-bpvm/**', 'blood-ark-core/**', 'blood-ark-frame/**', '.github/workflows/warm.yml', 'package.lock', 'workspace.blood') }}
           restore-keys: client-linux-for-
       - if: steps.changed.outputs.native_cli == 'true'
         id: native_cli

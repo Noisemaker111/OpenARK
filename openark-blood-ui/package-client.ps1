@@ -22,8 +22,8 @@ $wgpuUrl = "https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wg
 $wgpuZipSha256 = "7e67d7445c42aeb85e30f88930fd8d7d83ee769e3390aeb1ada75ebf3cf78132"
 
 $repo = (Resolve-Path (Split-Path $PSScriptRoot -Parent)).Path
-# The client, and what runs ARK's own scripts in it.
-$packages = @("blood-ark-client", "blood-ark-bpvm")
+# The client, what runs ARK's own scripts in it, and their path dependencies.
+$packages = @("blood-ark-client", "blood-ark-bpvm", "blood-ark-core", "blood-ark-frame")
 
 $llvmBin = Join-Path $env:LOCALAPPDATA "Programs\LLVM\bin"
 if (Test-Path $llvmBin) { $env:PATH = "$llvmBin;$env:PATH" }
@@ -44,7 +44,7 @@ foreach ($package in $packages) {
     & robocopy (Join-Path $repo $package) (Join-Path $BuildDir $package) /MIR /XD .blood /XF *.exe *.pdb *.png *.zip *.dll /NFL /NDL /NJH /NJS | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "robocopy of $package failed with exit code $LASTEXITCODE" }
 }
-[System.IO.File]::WriteAllText((Join-Path $BuildDir "workspace.blood"), "Workspace {`n    members: [""blood-ark-client"", ""blood-ark-client/mod-host"", ""blood-ark-client/functions"", ""blood-ark-client/compare"", ""blood-ark-bpvm""]`n}`n", [System.Text.UTF8Encoding]::new($false))
+[System.IO.File]::WriteAllText((Join-Path $BuildDir "workspace.blood"), "Workspace {`n    members: [""blood-ark-client"", ""blood-ark-client/mod-host"", ""blood-ark-client/functions"", ""blood-ark-client/compare"", ""blood-ark-bpvm"", ""blood-ark-core"", ""blood-ark-frame""]`n}`n", [System.Text.UTF8Encoding]::new($false))
 
 $origLoc = Get-Location
 try {

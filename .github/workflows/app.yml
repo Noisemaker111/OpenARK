@@ -59,6 +59,8 @@ jobs:
           sparse-checkout: |
             blood-ark-client
             blood-ark-bpvm
+            blood-ark-core
+            blood-ark-frame
             openark-blood-ui
             .github/actions/app-blood
             .github/actions/with-main
@@ -66,7 +68,7 @@ jobs:
       - uses: ./.github/actions/app-blood
       - name: Date each file by its content
         shell: bash
-        run: git ls-files -sz blood-ark-client blood-ark-bpvm | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+        run: git ls-files -sz blood-ark-client blood-ark-bpvm blood-ark-core blood-ark-frame | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
       - uses: actions/cache/restore@v4 # warm.yml saves it on trunk
         with:
           path: |

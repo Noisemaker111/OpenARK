@@ -43,6 +43,7 @@ jobs:
             games
             helpers
             blood
+            blood-ark-core
             blood-mods
             openark-blood-ui
           persist-credentials: false
@@ -78,6 +79,7 @@ jobs:
             blood
             blood-ark-restore
             blood-ark-core
+            blood-ark-frame
             blood-ark-client
             blood-ark-bpvm
             blood-ark-server
@@ -85,6 +87,7 @@ jobs:
             openark-blood-studio
             ark-server-list
             ark-client-list
+            bin
             stock-answers/files
           persist-credentials: false
       - uses: actions/cache@v4
@@ -102,7 +105,7 @@ jobs:
             ~/.cache/blood
             blood/.blood
             .blood
-          key: linux-panel-v1-${{ hashFiles('blood/panel/package.lock', 'package.lock') }}-${{ hashFiles('blood/**/*.blood', 'blood-ark-restore/**', 'blood-ark-server/*.blood') }}
+          key: linux-panel-v1-${{ hashFiles('blood/panel/package.lock', 'package.lock') }}-${{ hashFiles('blood/**/*.blood', 'bin/blood-ark-server/**', 'blood-ark-restore/**', 'blood-ark-server/**', 'blood-ark-client/mod-host/**', 'blood-ark-bpvm/**', 'blood-ark-core/**', 'blood-ark-frame/**') }}
           restore-keys: linux-panel-v1-${{ hashFiles('blood/panel/package.lock', 'package.lock') }}-
       - name: Compile
         env:
@@ -195,6 +198,7 @@ jobs:
             helpers
             games
             blood
+            blood-ark-core
             blood-mods
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
@@ -244,13 +248,15 @@ jobs:
             openark-blood-ui
             blood-ark-client
             blood-ark-bpvm
+            blood-ark-core
+            blood-ark-frame
           persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.5
       - name: Give unchanged Blood sources the same dates as the restored index
         shell: bash
-        run: git ls-files -sz openark-blood-ui blood-ark-client blood-ark-bpvm | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
+        run: git ls-files -sz openark-blood-ui blood-ark-client blood-ark-bpvm blood-ark-core blood-ark-frame | perl -0ne 'chomp; utime hex $1, hex $1, $2 if /^\d+ (\w{7})\w* 0\t(.*)/s'
       # The packager mirrors into RUNNER_TEMP. The checkout itself has no store.
       - uses: actions/cache@v4
         with:
@@ -261,7 +267,7 @@ jobs:
             ${{ runner.temp }}/openark-build-client/.blood
             ${{ runner.temp }}/openark-build-client/blood-ark-client/.blood
             ${{ runner.temp }}/openark-build-client/wgpu-native.zip
-          key: app-release-v1-${{ hashFiles('.github/actions/app-blood/**', 'openark-blood-ui/package.lock') }}-${{ hashFiles('openark-blood-ui/**', 'blood-ark-client/**', 'blood-ark-bpvm/**') }}
+          key: app-release-v1-${{ hashFiles('.github/actions/app-blood/**', 'openark-blood-ui/package.lock') }}-${{ hashFiles('openark-blood-ui/**', 'blood-ark-client/**', 'blood-ark-bpvm/**', 'blood-ark-core/**', 'blood-ark-frame/**') }}
           restore-keys: app-release-v1-${{ hashFiles('.github/actions/app-blood/**', 'openark-blood-ui/package.lock') }}-
       - uses: ./.github/actions/app-blood
       - name: Compile, test and audit OpenARK.exe
