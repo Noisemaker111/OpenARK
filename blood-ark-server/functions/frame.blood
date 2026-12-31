@@ -8,6 +8,7 @@ pub struct Heard {
     pub said: Vec<str> = []
     names: Vec<str> = []
     things: Vec<str> = []
+    classes: Map<str, str> = Map.new<str, str>()
     parents: Map<str, str> = Map.new()
     texts: Map<str, str> = Map.new()
 }
@@ -25,7 +26,9 @@ pub fn Heard.thing(h: Heard, v: u64) -> str {
 
 /// Whether a class is another or made from it, however far up. Nothing is of no class.
 pub fn Heard.is_a(h: Heard, class: u64, kind: str) -> bool {
-    blood_ark_frame.is_class_a(h.thing(class), kind, h.parents, { cls => ark_parent(cls) })
+    let label = h.thing(class)
+    let known = h.classes.lookup(label.clone()) ?? label
+    blood_ark_frame.is_class_a(known, kind, h.parents, { cls => ark_parent(cls) })
 }
 
 pub fn Heard.name(h: Heard, v: u64) -> str {
@@ -73,7 +76,17 @@ fn Frame.holder(mut f: Frame, who: str) -> u64 {
 }
 
 fn Frame.thing(mut f: Frame, paths: Vec<str>) -> u64 {
-    blood_ark_frame.resolve_thing(f.values, f.named, f.parts, mut f.heard.things, mut f.odd, paths, ark_classes())
+    let v = blood_ark_frame.resolve_thing(f.values, f.named, f.parts, mut f.heard.things, mut f.odd, paths, ark_classes())
+    let raw = blood_ark_frame.find_value(f.values, f.named, paths) ?? ""
+    if raw.starts_with("@") && raw.ends_with(";") && raw.len() > 2u64 {
+        let label = raw[1u64..raw.len() - 1u64].clone()
+        if !label.starts_with("class ") && !label.starts_with("arg") && !label.starts_with("stack") {
+            if blood_ark_frame.class_of_label(f.values, label) is .Some(cl) {
+                f.heard.classes.insert(blood_ark_frame.format_thing(f.heard.things, v, ark_symbols(), ark_classes()), cl)
+            }
+        }
+    }
+    v
 }
 
 fn Frame.name(mut f: Frame, paths: Vec<str>) -> u64 {

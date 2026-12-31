@@ -308,7 +308,7 @@ pub fn SymState.load_bytes(s: SymState, mut arena: ExprArena, allocs: Map<u32, A
         let key = MemKey { base_sym: base_sym, off: at }
         let b = match s.mem.lookup(key) {
             .Some(v) => v
-            .None => arena.leaf(8u32, base_sym, at.to_u32(), false)
+            .None => arena.leaf(8u32, base_sym, 0x80000000u32 | at.to_u32(), false)
         }
         parts.push(b)
         i += 1u32
@@ -388,7 +388,7 @@ pub fn join_states(mut arena: ExprArena, cond: u32, a: SymState, b: SymState) ->
     let mki = 0u64
     while mki < all_m.len() {
         let key = all_m[mki]
-        let def_v = arena.leaf(8u32, key.base_sym, key.off.to_u32(), false)
+        let def_v = arena.leaf(8u32, key.base_sym, 0x80000000u32 | key.off.to_u32(), false)
         let va = a.mem.lookup(key) ?? def_v
         let vb = b.mem.lookup(key) ?? def_v
         out.mem.insert(key, if va == vb { va } else { arena.ite(cond, va, vb) })

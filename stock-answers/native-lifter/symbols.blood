@@ -15,6 +15,7 @@ pub struct SymbolTable {
     pub slot_methods: Map<str, str>
     pub by_name: Map<str, Vec<SymEntry>>
     pub vtables: Map<str, u64>
+    pub derived_of: Map<str, Vec<str>>
     pub vtable_ranks: Map<str, u8>
     pub secondary_vtables: Map<str, u64>
     pub own_class: Map<u64, str>
@@ -33,6 +34,7 @@ pub fn SymbolTable.empty() -> SymbolTable {
         slot_methods: Map.new<str, str>()
         by_name: Map.new<str, Vec<SymEntry>>()
         vtables: Map.new<str, u64>()
+        derived_of: Map.new<str, Vec<str>>()
         vtable_ranks: Map.new<str, u8>()
         secondary_vtables: Map.new<str, u64>()
         own_class: Map.new<u64, str>()
@@ -226,6 +228,37 @@ pub fn SymbolTable.vtable_of(st: SymbolTable, cls: str) -> Option<u64> {
 
 pub fn SymbolTable.vtable_of_base(st: SymbolTable, cls: str, base: str) -> Option<u64> {
     st.secondary_vtables.lookup("${cls}::${base}")
+}
+
+/// Builds a map from a class to every concrete class (with a vtable) derived from it
+/// along the primary base chain. Used to resolve virtual calls by the runtime class.
+pub fn SymbolTable.populate_derived(mut st: SymbolTable, mut pl: Places) {
+    if st.vtables.is_empty() { return }
+    let classes = Vec.new<str>()
+    let ks = st.vtables.keys_view()
+    let ki = 0u64
+    while ki < ks.len() {
+        let c = ks[ki].clone()
+        ki += 1u64
+        classes.push(c)
+    }
+    let ci = 0u64
+    while ci < classes.len() {
+        let cls = classes[ci].clone()
+        ci += 1u64
+        let bases = pl.all_bases(cls.clone())
+        let bi = 0u64
+        while bi < bases.len() {
+            let (boff, bname) = bases[bi].clone()
+            bi += 1u64
+            if boff != 0u32 || bname == cls { continue }
+            let lst = st.derived_of.lookup(bname.clone()) ?? Vec.new<str>()
+            if !lst.contains(cls.clone()) {
+                lst.push(cls.clone())
+                st.derived_of.insert(bname, lst)
+            }
+        }
+    }
 }
 
 /// Loads a TSV symbol table (`name\trva_hex\tsize_hex[\tmangled]`).

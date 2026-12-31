@@ -421,6 +421,7 @@ pub struct Places {
     pub made: Map<str, Vec<LeafDef>>
     pub faces: Map<str, Vec<LeafDef>>
     pub in_progress: Set<str>
+    pub dyn_cache: Map<str, Vec<(str, u64)>>
 }
 
 pub fn Places.new(move layouts: PdbTypeIndex) -> Places {
@@ -429,6 +430,7 @@ pub fn Places.new(move layouts: PdbTypeIndex) -> Places {
         made: Map.new<str, Vec<LeafDef>>()
         faces: Map.new<str, Vec<LeafDef>>()
         in_progress: Set.new<str>()
+        dyn_cache: Map.new<str, Vec<(str, u64)>>()
     }
 }
 

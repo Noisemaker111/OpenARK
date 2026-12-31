@@ -46,7 +46,7 @@ test "emit_call_stmts gates heard.call behind heard.on" {
     calls.push(CallRecord { name: ">Foo::Bar", args: [], arg_kinds: [], cond: NODE_ONE })
     let cond = arena.no(arena.same(arena.named(64u32, "arg1"), NODE_ZERO))
     calls.push(CallRecord { name: ">Foo::Baz", args: [arena.named(64u32, "arg0")], arg_kinds: ["thing"], cond: cond })
-    let stmts = emit_call_stmts(mut w, arena, calls)
+    let stmts = emit_call_stmts(mut w, arena, calls)?
     assert(stmts.len() == 2u64)
     assert(stmts[0u64].contains("if heard.on { heard.call(\">Foo::Bar()\") }"))
     assert(stmts[1u64].contains("if heard.on && ("))
@@ -61,7 +61,7 @@ test "emit_call_stmts wraps pointer, Registered, and arg0 nodes in heard.thing" 
     let p_func = arena.registered(REG_FUNCTION, "UFunction")
     let p_heap = arena.registered(REG_GMALLOC, "GMalloc")
     calls.push(CallRecord.simple(">AActor::ProcessEvent", [p_this, p_func, p_heap]))
-    let stmts = emit_call_stmts(mut w, arena, calls)
+    let stmts = emit_call_stmts(mut w, arena, calls)?
     assert(stmts.len() == 1u64)
     assert(stmts[0u64].contains("heard.thing(arg0)"))
     assert(stmts[0u64].contains("heard.thing(ark_place(3, 0))"))
@@ -82,7 +82,7 @@ test "emit_call_stmts formats tilde arg and escapes call names idempotently" {
         cond: NODE_ONE
     })
     calls.push(CallRecord.simple(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation", []))
-    let stmts = emit_call_stmts(mut w, arena, calls)
+    let stmts = emit_call_stmts(mut w, arena, calls)?
     assert(stmts.len() == 2u64)
     assert(stmts[0u64].contains(">UClass::FindFunctionByName($${heard.thing(arg0)},$${heard.name(arg1)},~)"))
     assert(stmts[1u64].contains(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()"))
@@ -95,7 +95,18 @@ test "emit_call_stmts formats numeric argument kinds as numbers" {
     let p = arena.named(64u32, "arg0")
     let n = arena.ext(p, 0u32, 32u32)
     calls.push(CallRecord { name: ">Foo::Bar", args: [p, n], arg_kinds: ["thing", "u32"], cond: NODE_ONE })
-    let stmts = emit_call_stmts(mut w, arena, calls)
+    let stmts = emit_call_stmts(mut w, arena, calls)?
     assert(stmts.len() == 1u64)
     assert(stmts[0u64].contains("heard.call(\">Foo::Bar($${heard.thing(arg0)},$${arg0.to_u32()})\")"))
+}
+
+test "emit_call_stmts formats signed arguments as signed numbers" {
+    let arena = ExprArena.new()
+    let w = ExprWriter.new()
+    let calls = Vec.new<CallRecord>()
+    let a = arena.named(64u32, "arg1")
+    calls.push(CallRecord { name: ">Foo::Bar", args: [a], arg_kinds: ["i32"], cond: NODE_ONE })
+    let stmts = emit_call_stmts(mut w, arena, calls)?
+    assert(stmts.len() == 1u64)
+    assert(stmts[0u64].contains("heard.call(\">Foo::Bar($${(arg1).to_i32()})\")"))
 }

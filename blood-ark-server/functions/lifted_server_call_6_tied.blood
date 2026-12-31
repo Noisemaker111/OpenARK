@@ -30,28 +30,43 @@ priv fn lifted_server_call_6_tied_1(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "AShooterPlayerController::ClientUnlockExplorerNote_Implementation" => {
-            let this = AShooterPlayerController { player: f.thing(["this.Player"]), net_driver_name: f.number(["this.NetDriverName"]), b_is_admin: f.bool(["this.bIsAdmin"]), primal_local_profile: f.thing(["this.PrimalLocalProfile"]), my_hud: f.thing(["this.MyHUD"]), custom_time_dilation: f.f32(["this.CustomTimeDilation"]), attachment_replication_relative_scale3_d_y: f.f32(["this.AttachmentReplication.RelativeScale3D.Y"]), attachment_replication_relative_scale3_d_z: f.f32(["this.AttachmentReplication.RelativeScale3D.Z"]) }
+            let this = AShooterPlayerController { player: f.thing(["this.Player"]), b_is_admin: f.bool(["this.bIsAdmin"]), primal_local_profile: f.thing(["this.PrimalLocalProfile"]), my_hud: f.thing(["this.MyHUD"]) }
             let arg1 = f.number(["arg0"])
             let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
-            let n78_47 = USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.Pawn.RootComponent.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.Pawn.RootComponent.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.Pawn.RootComponent.bAbsoluteTranslation_DEPRECATED"]), b_absolute_rotation: f.bool(["this.Pawn.RootComponent.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.Pawn.RootComponent.bAbsoluteScale"]), b_visible: f.bool(["this.Pawn.RootComponent.bVisible"]), b_hidden_in_game: f.bool(["this.Pawn.RootComponent.bHiddenInGame"]), component_to_world_translation_x: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.Z"]), component_to_world_translation_w: f.f32(["this.Pawn.RootComponent.ComponentToWorld.Translation.W"]) }
-            let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), game_singleton: f.thing(["engine.GameSingleton"]), world_list_array_data: f.thing(["engine.WorldList.Array#data"]), game_viewport: f.thing(["engine.GameViewport"]) }
-            let e_25_4294967295 = FWorldContext {}
-            let e_26_4294967295 = FWorldContext {}
+            let n14_0 = UObject {}
+            let engine = UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]), next_world_context_handle: f.number(["engine.NextWorldContextHandle"]).to_i32(), game_viewport: f.thing(["engine.GameViewport"]) }
             let n1_75 = UPrimalLocalProfile { global_explorer_note_unlocks_count: f.number(["this.PrimalLocalProfile.GlobalExplorerNoteUnlocks#num"]).to_i32(), global_explorer_note_unlocks_room: f.number(["this.PrimalLocalProfile.GlobalExplorerNoteUnlocks#max"]).to_i32(), global_explorer_note_unlocks_data: f.thing(["this.PrimalLocalProfile.GlobalExplorerNoteUnlocks#data"]) }
             let world = UWorld { game_state: f.thing(["world.GameState"]) }
-            let n93_82 = AActor { object_flags: f.number(["world.GameState.PrimaryActorTick.Target.ObjectFlags"]).to_u32(), owned_components_count: f.number(["world.GameState.PrimaryActorTick.Target.OwnedComponents#num"]).to_i32(), internal_index: f.number(["world.GameState.PrimaryActorTick.Target.InternalIndex"]).to_i32() }
+            let n94_82 = AActor { object_flags: f.number(["world.GameState.PrimaryActorTick.Target.ObjectFlags"]).to_u32(), name: f.name(["world.GameState.PrimaryActorTick.Target.Name"]), internal_index: f.number(["world.GameState.PrimaryActorTick.Target.InternalIndex"]).to_i32(), owned_components_count: f.number(["world.GameState.PrimaryActorTick.Target.OwnedComponents#num"]).to_i32() }
             let u_game_maps_settings = UClass {}
+            let n30_10 = UObject {}
             let n1_46 = APawn { root_component: f.thing(["this.Pawn.RootComponent"]) }
+            let n79_47 = USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.bRequiresCustomLocation"]) }
             let n19_81 = AGameState { primary_actor_tick_target: f.thing(["world.GameState.PrimaryActorTick.Target"]) }
+            let n42_2147483648 = ULocalPlayer {}
+            let n68_2147483648 = ULocalPlayer {}
+            let n44_2147483648 = ULocalPlayer {}
+            let n45_2147483648 = ULocalPlayer {}
             let arr_511_u64: Vec<u64> = []
-            let arr_649_u64: Vec<u64> = []
-            let arr_16395_u8: Vec<u8> = []
-            let arr_16404_u8: Vec<u8> = []
-            let arr_22399_u32: Vec<u32> = []
-            let arr_16395_u64: Vec<u64> = []
-            let arr_16404_u64: Vec<u64> = []
-            let arr_25968_u64: Vec<u64> = []
-            a_shooter_player_controller_client_unlock_explorer_note_implementation(this, arg1, arg2, n78_47, engine, e_25_4294967295, e_26_4294967295, n1_75, world, n93_82, u_game_maps_settings, n1_46, n19_81, arr_511_u64, arr_649_u64, arr_16395_u8, arr_16404_u8, arr_22399_u32, arr_16395_u64, arr_16404_u64, arr_25968_u64, mut f.heard)
+            let arr_677_u64: Vec<u64> = []
+            let arr_16535_u8: Vec<u8> = []
+            let arr_16544_u8: Vec<u8> = []
+            let arr_22539_u32: Vec<u32> = []
+            let arr_16535_u64: Vec<u64> = []
+            let arr_16544_u64: Vec<u64> = []
+            let arr_26159_u64: Vec<u64> = []
+            let arr_5927_u64: Vec<u64> = []
+            let engine_ptr = f.thing(["program.GEngine"])
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_player_controller_client_unlock_explorer_note_implementation(this, arg1, arg2, n14_0, mut engine, mut n1_75, world, mut n94_82, u_game_maps_settings, n30_10, n1_46, n79_47, n19_81, n42_2147483648, n68_2147483648, n44_2147483648, n45_2147483648, arr_511_u64, arr_677_u64, arr_16535_u8, arr_16544_u8, arr_22539_u32, arr_16535_u64, arr_16544_u64, arr_26159_u64, arr_5927_u64, engine_ptr, world_ptr, mut f.heard)
+            f.put(["engine.WorldList.Array#data"], f.heard.thing(engine.world_list_array_data))
+            f.put(["engine.WorldList.Array#num"], "${engine.world_list_array_count}")
+            f.put(["engine.WorldList.Array#max"], "${engine.world_list_array_room}")
+            f.put(["engine.NextWorldContextHandle"], "${engine.next_world_context_handle}")
+            f.put(["this.PrimalLocalProfile.GlobalExplorerNoteUnlocks#data"], f.heard.thing(n1_75.global_explorer_note_unlocks_data))
+            f.put(["this.PrimalLocalProfile.GlobalExplorerNoteUnlocks#num"], "${n1_75.global_explorer_note_unlocks_count}")
+            f.put(["this.PrimalLocalProfile.GlobalExplorerNoteUnlocks#max"], "${n1_75.global_explorer_note_unlocks_room}")
+            f.put(["world.GameState.PrimaryActorTick.Target.Name"], f.heard.name(n94_82.name))
             f.give("-")
         }
         "AShooterPlayerController::ClientUpdateItemCustomData" => {

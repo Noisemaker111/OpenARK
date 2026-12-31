@@ -243,6 +243,7 @@ pub struct ExprWriter {
     pub named_f: Map<u32, str>
     pub named_b: Map<u32, str>
     pub leaf_names: Map<u32, str>
+    pub raw_leaf_names: Map<u32, str>
     pub leaf_kinds: Map<u32, str>
     pub reg_class_idx: Map<u32, u32>
     pub reg_sym_idx: Map<u32, u32>
@@ -257,6 +258,7 @@ pub fn ExprWriter.new() -> ExprWriter {
         named_f: Map.new<u32, str>()
         named_b: Map.new<u32, str>()
         leaf_names: Map.new<u32, str>()
+        raw_leaf_names: Map.new<u32, str>()
         leaf_kinds: Map.new<u32, str>()
         reg_class_idx: Map.new<u32, u32>()
         reg_sym_idx: Map.new<u32, u32>()
@@ -295,6 +297,9 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
     match arena.nodes[n.to_u64()].op.clone() {
         .Const { lo, .. } => format_u_const(lo, nw)
         .Leaf { leaf_id, .. } => {
+            if ew.raw_leaf_names.lookup(n) is .Some(raw_s) {
+                return raw_s
+            }
             let place = ew.leaf_names.lookup(leaf_id) ?? "leaf_${leaf_id}"
             let k = ew.leaf_kinds.lookup(leaf_id) ?? t.clone()
             turned(place, k, t)
@@ -450,7 +455,12 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
                 let sym = if bop == BOP_SHL { "<<" } else { ">>" }
                 let ua = turned(ew.u(arena, a)?, "u${wide(arena.width(a))}", t.clone())
                 let ub = turned(ew.u(arena, b)?, "u${wide(arena.width(b))}", t.clone())
-                "(${ua} ${sym} ${ub})"
+                if arena.is_const_any(b) {
+                    let bv = arena.const_val(b)
+                    if bv >= w.to_u64() { "0${t}" } else if bv == 0u64 { ua } else { "(${ua} ${sym} ${ub})" }
+                } else {
+                    "(${ua} ${sym} ${ub})"
+                }
             } else if bop == BOP_UDIV || bop == BOP_UREM {
                 let fn_name = if bop == BOP_UDIV { "ark_divide" } else { "ark_remainder" }
                 let ua = turned(ew.u(arena, a)?, t.clone(), "u64")

@@ -95,6 +95,15 @@ pub fn is_class_a(class_label: str, kind: str, parents: Map<str, str>, parent_of
     false
 }
 
+pub fn class_of_label(values: Map<str, str>, label: str) -> Option<str> {
+    let key = if label == "this" { "this.Class" } else { "this.${label}.Class" }
+    let cl = values.lookup(key) ?? {
+        let bare = "${label}.Class"
+        values.lookup(bare) ?? ""
+    }
+    if cl.starts_with("@class ") { .Some(cl) } else { .None }
+}
+
 pub fn format_name(names: [str], v: u64, own_names: [str]) -> str {
     let number = v >> 32u64
     let at = v & 0xffffffffu64

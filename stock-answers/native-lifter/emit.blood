@@ -82,7 +82,15 @@ fn count_refs(arena: ExprArena, root: u32, mut counts: Map<u32, u32>, mut order:
     }
 }
 
+fn is_raw_leaf(arena: ExprArena, id: u32) -> bool {
+    match arena.nodes[id.to_u64()].op {
+        .Leaf { leaf_id, .. } => leaf_id >= 0x80000000u32
+        _ => false
+    }
+}
+
 fn is_trivial_node(arena: ExprArena, id: u32) -> bool {
+    if is_raw_leaf(arena, id) { return false }
     match arena.nodes[id.to_u64()].op {
         .Const { .. } | .Leaf { .. } | .Named { .. } | .Ptr { .. } | .Unk { .. } => true
         .Ext { src, .. } => is_trivial_node(arena, src)
@@ -171,8 +179,9 @@ fn is_thing_node(arena: ExprArena, id: u32, depth: u32) -> bool {
     }
 }
 
-fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) -> Vec<str> {
+fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) -> Vec<str> fails { EmitError } {
     let stmts = Vec.new<str>()
+    let cond_var_n = 0u32
     let ci = 0u64
     while ci < calls.len() {
         let rec = calls[ci].clone()
@@ -221,7 +230,14 @@ fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) 
                 } else if ak == "bare_const" {
                     if !arena.is_const_any(aid) { args_ok = false; break }
                     "${arena.const_val(aid)}"
-                } else if ak == "u64" || ak == "i64" || ak == "u32" || ak == "i32" || ak == "u16" || ak == "i16" || ak == "u8" || ak == "i8" {
+                } else if ak == "i64" || ak == "i32" || ak == "i16" || ak == "i8" {
+                    let u = w.u(arena, aid)?
+                    if u.ends_with(".to_${ak}()") {
+                        "$${${u}}"
+                    } else {
+                        "$${(${u}).to_${ak}()}"
+                    }
+                } else if ak == "u64" || ak == "u32" || ak == "u16" || ak == "u8" {
                     let u = w.u(arena, aid)?
                     "$${${u}}"
                 } else {
@@ -259,11 +275,7 @@ fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) 
             if w.size - saved_sz > 8192u64 { w.size = saved_sz + 8192u64 }
             match c_opt {
                 .Some(cs) => {
-                    if cs.len() <= 2048u64 {
-                        stmts.push("    if heard.on && (${cs}) {\n        ${call_line}\n    }\n")
-                    } else {
-                        stmts.push("    if heard.on { ${call_line} }\n")
-                    }
+                    stmts.push("    if heard.on && (${cs}) {\n        ${call_line}\n    }\n")
                 }
                 .None => {
                     stmts.push("    if heard.on { ${call_line} }\n")
@@ -349,6 +361,10 @@ pub fn emit_typed_fn(
     let named_ptr_seen = Set.new<str>()
     let loop_vars = Vec.new<str>()
     let loop_var_seen = Set.new<str>()
+    let extra_syms = Map.new<str, str>() // obj symbol name -> extra param prefix
+    let extra_classes = Map.new<str, str>() // extra param prefix -> cpp class
+    let extra_roots = Map.new<str, str>() // extra param prefix -> frame root path
+    let extra_muts = Set.new<str>()
 
     // Compute reachable ExprIds from return value, `this` writes, and calls BEFORE
     // registering fields or parameters so dead arena nodes never bloat `classes.blood` or `*_tied.blood`.
@@ -374,7 +390,7 @@ pub fn emit_typed_fn(
         while pwi < pwks.len() {
             let pmk = pwks[pwi]
             pwi += 1u64
-            if pmk.base_sym == arg0_sym && pmk.off >= 0i64 {
+            if pmk.off >= 0i64 {
                 if lifted.writes.lookup(pmk) is .Some(wv) {
                     count_refs(arena, wv, mut pre_counts, mut pre_order)
                 }
@@ -452,7 +468,132 @@ pub fn emit_typed_fn(
             _ => .None
         }
         if lid_opt is .Some(leaf_id) {
-            if !w.leaf_names.contains(leaf_id) {
+            if leaf_id >= 0x80000000u32 {
+                let raw_off = (leaf_id & 0x7fffffffu32).to_i64()
+                let nop = arena.nodes[i].op.clone()
+                let obj_id = match nop {
+                    .Leaf { obj, .. } => obj
+                    _ => 0u32
+                }
+                let symname = arena.sym_str(obj_id)
+                let rprefix = if symname == "arg0" { "this" } else if symname == "arg1" || symname == "arg2" || symname == "arg3" || symname == "arg4" || symname == "arg5" || symname == "arg6" || symname == "arg7" { "${symname}_obj" } else { snake(symname) }
+                let rclass = if symname == "arg0" {
+                    this_kind.clone()
+                } else {
+                    let known = extra_classes.lookup(rprefix.clone()) ?? ""
+                    if !known.is_empty() { known } else {
+                        let last = 0u64
+                        let sli = 0u64
+                        while sli < symname.len() {
+                            if symname.byte(sli) == 95u8 { last = sli }
+                            sli += 1u64
+                        }
+                        let lid_str = if last > 0u64 && last + 1u64 < symname.len() { symname[last + 1u64..symname.len()].clone() } else { "" }
+                        let lid = std.num.parse_u64(lid_str) catch { _ => 0xffffffffffffffffu64 }
+                        if symname.starts_with("*") && lid < leaf_meta.len() {
+                            strip_cv(leaf_meta[lid].def.to.clone())
+                        } else { "" }
+                    }
+                }
+                if !rclass.is_empty() {
+                    let rroot = if rprefix == "this" { "this" } else {
+                        let known = extra_roots.lookup(rprefix.clone()) ?? ""
+                        if !known.is_empty() { known } else {
+                            let r = resolve_cpp_root(arena, leaf_meta, sig, obj_id, 0u32)
+                            if !r.is_empty() { r } else { symname.clone() }
+                        }
+                    }
+                    let sub_bclass = if rprefix == "this" { bclass.clone() } else { mp.register_type(rclass.clone()) }
+                    if rprefix != "this" && !extra_seen.contains(rprefix.clone()) {
+                        let _ = extra_seen.insert(rprefix.clone())
+                        extra_types.insert(rprefix.clone(), sub_bclass.clone())
+                        extra_params.push((rprefix.clone(), sub_bclass.clone()))
+                        extra_classes.insert(rprefix.clone(), rclass.clone())
+                        extra_roots.insert(rprefix.clone(), rroot.clone())
+                    }
+                    let bit_lo = (raw_off * 8i64).to_u32()
+                    let pieces = pl.pieces(rclass.clone(), bit_lo, 8u32) catch { _ => Vec.new<LeafDef>() }
+                    let expr_terms = Vec.new<str>()
+                    if true {
+                        let rpi = 0u64
+                        while rpi < pieces.len() {
+                            let lf = pieces[rpi].clone()
+                            rpi += 1u64
+                            let raw_p = if !lf.paths.is_empty() { lf.paths[0u64].clone() } else { "f_${format_hex_u64(raw_off.to_u64())}" }
+                            let fname = snake(raw_p.replace("#num", " count").replace("#max", " room").replace("#data", " data"))
+                            let fkind = blood_kind_of(lf.clone())
+                            let frkind = frame_kind_of(lf.clone())
+                            let field_ref = if rprefix == "this" { "this.${fname}" } else { "${rprefix}.${fname}" }
+                            // make sure the field exists in its struct and frame binding
+                            if rprefix == "this" {
+                                let canon_k = existing_kinds.lookup(fname.clone()) ?? fkind.clone()
+                                if !existing_kinds.contains(fname.clone()) {
+                                    existing_kinds.insert(fname.clone(), canon_k.clone())
+                                    if !seen_names.contains(fname.clone()) {
+                                        let _ = seen_names.insert(fname.clone())
+                                        existing.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: canon_k.clone() })
+                                    }
+                                }
+                                if !read_seen.contains(fname.clone()) {
+                                    let _ = read_seen.insert(fname.clone())
+                                    read_fields.push((fname.clone(), if frkind == "thing" && canon_k == "u64" { "thing" } else { canon_k.clone() }, "this${raw_p}"))
+                                }
+                            } else if !sub_bclass.is_empty() {
+                                let sub_fields = mp.fields.lookup(sub_bclass.clone()) ?? Vec.new<FieldSpec>()
+                                let has_sf = false
+                                let sfi = 0u64
+                                while sfi < sub_fields.len() {
+                                    if sub_fields[sfi].name == fname { has_sf = true; break }
+                                    sfi += 1u64
+                                }
+                                if !has_sf {
+                                    sub_fields.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                                    mp.fields.insert(sub_bclass.clone(), sub_fields)
+                                }
+                                let er = extra_reads.lookup(rprefix.clone()) ?? Vec.new<(str, str, str)>()
+                                let has_er = false
+                                let eri = 0u64
+                                while eri < er.len() {
+                                    if er[eri].0 == fname { has_er = true; break }
+                                    eri += 1u64
+                                }
+                                if !has_er {
+                                    er.push((fname.clone(), frkind.clone(), "${rroot}${raw_p}"))
+                                    extra_reads.insert(rprefix.clone(), er)
+                                }
+                            }
+                            let lo = if bit_lo > lf.at { bit_lo } else { lf.at }
+                            let hi = if bit_lo + 8u32 < lf.at + lf.width { bit_lo + 8u32 } else { lf.at + lf.width }
+                            let nbits = if hi > lo { hi - lo } else { 0u32 }
+                            if nbits == 0u32 { continue }
+                            let out_shift = lo - bit_lo
+                            let in_shift = if bit_lo > lf.at { bit_lo - lf.at } else { 0u32 }
+                            let field_kind = existing_kinds.lookup(fname.clone()) ?? fkind.clone()
+                            let wbits = wide(lf.width)
+                            let bits_s = if field_kind == "bool" {
+                                "(if ${field_ref} { 1u8 } else { 0u8 })"
+                            } else if field_kind == "f32" {
+                                "std.f32.to_bits(${field_ref})"
+                            } else if field_kind == "f64" {
+                                "std.f64.to_bits(${field_ref})"
+                            } else if field_kind.starts_with("i") {
+                                if wbits == 8u32 { "${field_ref}.to_u8()" } else { "${field_ref}.to_u${wbits}()" }
+                            } else {
+                                field_ref.clone()
+                            };
+                            let mut_bits = if field_kind == "bool" { bits_s } else { "((${bits_s} >> ${in_shift}u${wbits}) & ${if nbits >= 8u32 { 0xffu64 } else { (1u64 << nbits.to_u64()) - 1u64 }}u${wbits})" };
+                            let as_u8 = if field_kind == "bool" { mut_bits } else if wbits == 8u32 { mut_bits } else { "${mut_bits}.to_u8()" };
+                            let masked = if field_kind == "bool" || nbits == 8u32 || wbits == 8u32 { as_u8 } else { "(${as_u8} & ${if nbits >= 8u32 { 255u64 } else { (1u64 << nbits.to_u64()) - 1u64 }}u8)" };
+                            let placed = if out_shift > 0u32 { "(${masked} << ${out_shift}u8)" } else { masked };
+                            expr_terms.push(placed)
+                        }
+                    }
+                    let raw_expr = if expr_terms.is_empty() { "0u8" } else if expr_terms.len() == 1u64 { expr_terms[0u64].clone() } else { "(${std.text.join(expr_terms, " | ")})" }
+                    w.raw_leaf_names.insert(i.to_u32(), raw_expr)
+                } else {
+                    w.raw_leaf_names.insert(i.to_u32(), "0u8")
+                }
+            } else if !w.leaf_names.contains(leaf_id) {
                 let resolved = false
                 if leaf_id.to_u64() < leaf_meta.len() {
                     let lm = leaf_meta[leaf_id.to_u64()].clone()
@@ -518,6 +659,14 @@ pub fn emit_typed_fn(
                         }
                         // Record Frame path for sub-object parameter initialization (including nested `*<base>_<leaf>` derefs)
                         let sub_cpp_root = resolve_cpp_root(arena, leaf_meta, sig, lm.obj_sym, 0u32)
+                        let objsym_name = arena.sym_str(lm.obj_sym)
+                        if !objsym_name.is_empty() {
+                            extra_syms.insert(objsym_name, prefix.clone())
+                            extra_classes.insert(prefix.clone(), lm.obj_class.clone())
+                            if !sub_cpp_root.is_empty() && !extra_roots.contains(prefix.clone()) {
+                                extra_roots.insert(prefix.clone(), sub_cpp_root.clone())
+                            }
+                        }
                         if !sub_cpp_root.is_empty() {
                             let er = extra_reads.lookup(prefix.clone()) ?? Vec.new<(str, str, str)>()
                             let has_er = false
@@ -703,6 +852,105 @@ pub fn emit_typed_fn(
             }
         }
     }
+    let extra_write_specs = Vec.new<(str, str, str, u32)>() // (prefix, fname, fkind, fval)
+    let extra_written_fields = Vec.new<(str, str, str)>() // (frame_kind, frame_path, expr)
+    if !lifted.writes.is_empty() && !extra_syms.is_empty() {
+        let seen_prefix = Set.new<str>()
+        let ewks = lifted.writes.keys_view()
+        let ewi = 0u64
+        while ewi < ewks.len() {
+            let mk = ewks[ewi]
+            ewi += 1u64
+            if mk.off < 0i64 { continue }
+            let bname = arena.sym_str(mk.base_sym)
+            let .Some(prefix) = extra_syms.lookup(bname) else { continue }
+            if seen_prefix.contains(prefix.clone()) { continue }
+            let _ = seen_prefix.insert(prefix.clone())
+            let eclass = extra_classes.lookup(prefix.clone()) ?? ""
+            if eclass.is_empty() { continue }
+            let root = extra_roots.lookup(prefix.clone()) ?? ""
+            let written_offs = Set.new<i64>()
+            let w2i = 0u64
+            while w2i < ewks.len() {
+                let m2 = ewks[w2i]
+                w2i += 1u64
+                if m2.base_sym == mk.base_sym && m2.off >= 0i64 {
+                    let _ = written_offs.insert(m2.off)
+                }
+            }
+            if written_offs.is_empty() { continue }
+            let all_leaves = pl.of(eclass.clone()) catch { _ => Vec.new<LeafDef>() }
+            let li = 0u64
+            while li < all_leaves.len() {
+                let lf = all_leaves[li].clone()
+                li += 1u64
+                let b0 = (lf.at / 8u32).to_i64()
+                let b1 = ((lf.at + lf.width + 7u32) / 8u32).to_i64()
+                let all_hit = b1 > b0
+                let bi = b0
+                while bi < b1 {
+                    if !written_offs.contains(bi) { all_hit = false; break }
+                    bi += 1i64
+                }
+                if !all_hit { continue }
+                let parts = Vec.new<u32>()
+                let bj = b0
+                while bj < b1 {
+                    let bv = lifted.writes.lookup(MemKey { base_sym: mk.base_sym, off: bj }) ?? arena.const_u64(0u64, 8u32)
+                    parts.push(bv)
+                    bj += 1i64
+                }
+                let raw_v = arena.cat(parts)
+                let bit_shift = lf.at % 8u32
+                let fval = if bit_shift > 0u32 || lf.width < arena.width(raw_v) {
+                    arena.ext(raw_v, bit_shift, lf.width)
+                } else {
+                    raw_v
+                }
+                let raw_p = if !lf.paths.is_empty() { lf.paths[0u64].clone() } else { "f_${format_hex_u64(b0.to_u64())}" }
+                let fname = snake(raw_p.replace("#num", " count").replace("#max", " room").replace("#data", " data"))
+                let fkind = blood_kind_of(lf.clone())
+                let rhs_opt: Option<str> = try {
+                    let rs = if fkind == "f32" || fkind == "f64" {
+                        w.f(arena, fval)?
+                    } else if fkind == "bool" {
+                        let b1n = if arena.width(fval) == 1u32 { fval } else { arena.ext(fval, 0u32, 1u32) }
+                        w.b(arena, b1n)?
+                    } else if fkind.starts_with("i") {
+                        w.s(arena, fval)?
+                    } else {
+                        w.u(arena, fval)?
+                    }
+                    .Some(rs)
+                } catch { _ => .None }
+                let rhs_check = rhs_opt ?? ""
+                if rhs_check == "${prefix}.${fname}" { continue }
+                let sub_bclass = extra_types.lookup(prefix.clone()) ?? ""
+                if !sub_bclass.is_empty() {
+                    let sub_fields = mp.fields.lookup(sub_bclass.clone()) ?? Vec.new<FieldSpec>()
+                    let has_sf = false
+                    let sfi = 0u64
+                    while sfi < sub_fields.len() {
+                        if sub_fields[sfi].name == fname { has_sf = true; break }
+                        sfi += 1u64
+                    }
+                    if !has_sf {
+                        sub_fields.push(FieldSpec { off: b0, width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                        mp.fields.insert(sub_bclass.clone(), sub_fields)
+                    }
+                }
+                if !seen_names.contains(fname.clone()) && bclass == (extra_types.lookup(prefix.clone()) ?? "") {
+                    let _ = seen_names.insert(fname.clone());
+                }
+                extra_write_specs.push((prefix.clone(), fname.clone(), fkind.clone(), fval))
+                write_fvals.push(fval)
+                if !root.is_empty() {
+                    extra_written_fields.push((frame_kind_of(lf.clone()), "${root}${raw_p}", "${prefix}.${fname}"))
+                }
+                let _ = extra_muts.insert(prefix.clone())
+            }
+        }
+    }
     if !bclass.is_empty() {
         mp.fields.insert(bclass.clone(), existing)
     }
@@ -792,7 +1040,11 @@ pub fn emit_typed_fn(
     let epi = 0u64
     while epi < extra_params.len() {
         let (epn, ept) = extra_params[epi].clone()
-        param_decls.push("${epn}: ${ept}")
+        if extra_muts.contains(epn.clone()) {
+            param_decls.push("mut ${epn}: ${ept}")
+        } else {
+            param_decls.push("${epn}: ${ept}")
+        }
         epi += 1u64
     }
     let npi = 0u64
@@ -822,40 +1074,43 @@ pub fn emit_typed_fn(
     }
     w.size = 0u64
     let next_tmp = 1u32
-    let ast_depth = Map.new<u32, u32>()
+    let depths = Map.new<u32, u32>()
+    let out_lvl = Map.new<u32, u32>()
+    let by_level = Map.new<u32, Vec<u32>>()
+    let max_lvl = 0u32
     let oi = 0u64
     while oi < order.len() {
         let nid = order[oi]
         oi += 1u64
-        if !is_void && nid == ret_node { continue }
+        let nw = arena.width(nid)
         let d: u32 = match arena.nodes[nid.to_u64()].op.clone() {
-            .Unary { a, .. } => (ast_depth.lookup(a) ?? 0u32) + 1u32
-            .Isa { obj, .. } => (ast_depth.lookup(obj) ?? 0u32) + 1u32
-            .Math { a, b, .. } => {
-                let da = ast_depth.lookup(a) ?? 0u32
-                let db = if b != 0u32 { ast_depth.lookup(b) ?? 0u32 } else { 0u32 }
+            .Unary { a, .. } => (depths.lookup(a) ?? 0u32) + 1u32,
+            .Isa { obj, .. } => (depths.lookup(obj) ?? 0u32) + 1u32,
+            .Math { a, b, has_b, .. } => {
+                let da = depths.lookup(a) ?? 0u32
+                let db = if has_b { depths.lookup(b) ?? 0u32 } else { 0u32 }
                 (if da > db { da } else { db }) + 1u32
             }
             .Binary { a, b, .. } => {
-                let da = ast_depth.lookup(a) ?? 0u32
-                let db = ast_depth.lookup(b) ?? 0u32
+                let da = depths.lookup(a) ?? 0u32
+                let db = depths.lookup(b) ?? 0u32
                 (if da > db { da } else { db }) + 1u32
             }
             .Ite { cond, t, f } => {
-                let dc = ast_depth.lookup(cond) ?? 0u32
-                let dt = ast_depth.lookup(t) ?? 0u32
-                let df = ast_depth.lookup(f) ?? 0u32
+                let dc = depths.lookup(cond) ?? 0u32
+                let dt = depths.lookup(t) ?? 0u32
+                let df = depths.lookup(f) ?? 0u32
                 let m = if dc > dt { dc } else { dt }
                 (if m > df { m } else { df }) + 1u32
             }
-            .Ext { src, .. } => (ast_depth.lookup(src) ?? 0u32) + 1u32
-            .Elem { idx, .. } => (ast_depth.lookup(idx) ?? 0u32) + 1u32
-            .Table { idx, .. } => (ast_depth.lookup(idx) ?? 0u32) + 1u32
+            .Ext { src, .. } => (depths.lookup(src) ?? 0u32) + 1u32
+            .Elem { idx, .. } => (depths.lookup(idx) ?? 0u32) + 1u32
+            .Table { idx, .. } => (depths.lookup(idx) ?? 0u32) + 1u32
             .Cat { parts } => {
                 let mx = 0u32
                 let pi = 0u64
                 while pi < parts.len() {
-                    let dp = ast_depth.lookup(parts[pi]) ?? 0u32
+                    let dp = depths.lookup(parts[pi]) ?? 0u32
                     if dp > mx { mx = dp }
                     pi += 1u64
                 }
@@ -863,35 +1118,105 @@ pub fn emit_typed_fn(
             }
             _ => 0u32
         }
-        let c = counts.lookup(nid) ?? 0u32
-        if next_tmp <= 420u32 && (c >= 2u32 || d >= 6u32) && !is_trivial_node(arena, nid) {
-            let nw = arena.width(nid)
-            if nw == 1u32 {
-                let expr_opt: Option<str> = try { .Some(w.b(arena, nid)?) } catch { _ => .None }
-                if expr_opt is .Some(expr_s) {
-                    let vname = "b${next_tmp}"
-                    next_tmp += 1u32
-                    out.push_str("    let ${vname} = ${expr_s}\n")
-                    w.named_b.insert(nid, vname)
-                    ast_depth.insert(nid, 0u32)
-                    continue
+        let child_lvl: u32 = match arena.nodes[nid.to_u64()].op.clone() {
+            .Unary { a, .. } => out_lvl.lookup(a) ?? 0u32,
+            .Isa { obj, .. } => out_lvl.lookup(obj) ?? 0u32,
+            .Math { a, b, has_b, .. } => {
+                let la = out_lvl.lookup(a) ?? 0u32
+                let lb = if has_b { out_lvl.lookup(b) ?? 0u32 } else { 0u32 }
+                if la > lb { la } else { lb }
+            }
+            .Binary { a, b, .. } => {
+                let la = out_lvl.lookup(a) ?? 0u32
+                let lb = out_lvl.lookup(b) ?? 0u32
+                if la > lb { la } else { lb }
+            }
+            .Ite { cond, t, f } => {
+                let lc = out_lvl.lookup(cond) ?? 0u32
+                let lt = out_lvl.lookup(t) ?? 0u32
+                let lf = out_lvl.lookup(f) ?? 0u32
+                let m = if lc > lt { lc } else { lt }
+                if m > lf { m } else { lf }
+            }
+            .Ext { src, .. } => out_lvl.lookup(src) ?? 0u32,
+            .Elem { idx, .. } => out_lvl.lookup(idx) ?? 0u32,
+            .Table { idx, .. } => out_lvl.lookup(idx) ?? 0u32,
+            .Cat { parts } => {
+                let mx = 0u32
+                let pi = 0u64
+                while pi < parts.len() {
+                    let lp = out_lvl.lookup(parts[pi]) ?? 0u32
+                    if lp > mx { mx = lp }
+                    pi += 1u64
                 }
-            } else if nw <= 64u32 {
-                let expr_opt: Option<str> = try { .Some(w.u(arena, nid)?) } catch { _ => .None }
-                if expr_opt is .Some(expr_s) {
-                    let vname = "v${next_tmp}"
-                    next_tmp += 1u32
-                    out.push_str("    let ${vname} = ${expr_s}\n")
-                    w.named_u.insert(nid, vname)
-                    ast_depth.insert(nid, 0u32)
-                    continue
+                mx
+            }
+            _ => 0u32
+        }
+        let c = counts.lookup(nid) ?? 0u32
+        let sel = (!is_void && nid == ret_node) == false
+            && (nw == 1u32 || nw <= 64u32)
+            && (c >= 2u32 || d >= 6u32)
+            && !is_trivial_node(arena, nid)
+        if sel {
+            let lv = child_lvl + 1u32
+            out_lvl.insert(nid, lv)
+            if lv > max_lvl { max_lvl = lv }
+            let lst = by_level.lookup(lv) ?? Vec.new<u32>()
+            lst.push(nid)
+            by_level.insert(lv, lst)
+        } else {
+            out_lvl.insert(nid, child_lvl)
+        }
+        depths.insert(nid, d)
+    }
+    let lvl_i = 1u32
+    while lvl_i <= max_lvl {
+        let lst = by_level.lookup(lvl_i) ?? Vec.new<u32>()
+        let off = 0u64
+        while off < lst.len() {
+            let end = if off + 40u64 < lst.len() { off + 40u64 } else { lst.len() }
+            let names = Vec.new<str>()
+            let exprs = Vec.new<str>()
+            let k = off
+            while k < end {
+                let nid = lst[k]
+                k += 1u64
+                let nw = arena.width(nid)
+                w.size = 0u64
+                let expr_opt: Option<str> = if nw == 1u32 {
+                    try { .Some(w.b(arena, nid)?) } catch { _ => .None }
+                } else {
+                    try { .Some(w.u(arena, nid)?) } catch { _ => .None }
+                }
+                match expr_opt {
+                    .Some(expr_s) => {
+                        let vname = if nw == 1u32 { "b${next_tmp}" } else { "v${next_tmp}" }
+                        next_tmp += 1u32
+                        names.push(vname.clone())
+                        exprs.push(expr_s)
+                        if nw == 1u32 {
+                            w.named_b.insert(nid, vname)
+                        } else {
+                            w.named_u.insert(nid, vname)
+                        }
+                    }
+                    .None => {}
                 }
             }
+            if names.len() == 1u64 {
+                out.push_str("    let ${names[0u64]} = ${exprs[0u64]}\n")
+            } else if names.len() > 1u64 {
+                let njoin = std.text.join(names, ", ")
+                let ejoin = std.text.join(exprs, ", ")
+                out.push_str("    let (${njoin}) = (${ejoin})\n")
+            }
+            off = end
         }
-        ast_depth.insert(nid, d)
+        lvl_i += 1u32
     }
     w.size = 0u64
-    let cstmts = emit_call_stmts(mut w, arena, lifted.calls.clone())
+    let cstmts = emit_call_stmts(mut w, arena, lifted.calls.clone())?
     let ci = 0u64
     while ci < cstmts.len() {
         out.push_str(cstmts[ci])
@@ -922,6 +1247,28 @@ pub fn emit_typed_fn(
             out.push_str("    this.${wfname} = ${rhs}\n")
         }
     }
+    let ewi2 = 0u64
+    while ewi2 < extra_write_specs.len() {
+        let (prefix, wfname, wfkind, wfval) = extra_write_specs[ewi2].clone()
+        ewi2 += 1u64
+        w.size = 0u64
+        let rhs_opt: Option<str> = try {
+            let rs = if wfkind == "f32" || wfkind == "f64" {
+                w.f(arena, wfval)?
+            } else if wfkind == "bool" {
+                let b1n = if arena.width(wfval) == 1u32 { wfval } else { arena.ext(wfval, 0u32, 1u32) }
+                w.b(arena, b1n)?
+            } else if wfkind.starts_with("i") {
+                w.s(arena, wfval)?
+            } else {
+                w.u(arena, wfval)?
+            }
+            .Some(rs)
+        } catch { _ => .None }
+        if rhs_opt is .Some(rhs) {
+            out.push_str("    ${prefix}.${wfname} = ${rhs}\n")
+        }
+    }
     let param_sizes = Vec.new<u32>()
     let psi = 0u64
     while psi < sig.param_kinds.len() {
@@ -932,7 +1279,7 @@ pub fn emit_typed_fn(
     }
     if is_void {
         out.push_str("}\n")
-        let bind = emit_frame_binding_full(lifted.name, if use_this_struct { this_kind } else { "" }, true, "void", read_fields, written_fields, used_reg_args, extra_params, extra_reads, sig, this_mut, has_calls, param_sizes, named_ptrs)
+        let bind = emit_frame_binding_full(lifted.name, if use_this_struct { this_kind } else { "" }, true, "void", read_fields, written_fields, used_reg_args, extra_params, extra_reads, extra_muts, extra_written_fields, sig, this_mut, has_calls, param_sizes, named_ptrs)
         return (out.to_str() catch { _ => "" }, bind)
     }
     w.size = 0u64
@@ -948,7 +1295,7 @@ pub fn emit_typed_fn(
     }
     out.push_str("    ${ret_s}\n")
     out.push_str("}\n")
-    let bind = emit_frame_binding_full(lifted.name, if use_this_struct { this_kind } else { "" }, false, ret_kind, read_fields, written_fields, used_reg_args, extra_params, extra_reads, sig, this_mut, has_calls, param_sizes, named_ptrs)
+    let bind = emit_frame_binding_full(lifted.name, if use_this_struct { this_kind } else { "" }, false, ret_kind, read_fields, written_fields, used_reg_args, extra_params, extra_reads, extra_muts, extra_written_fields, sig, this_mut, has_calls, param_sizes, named_ptrs)
     (out.to_str() catch { _ => "" }, bind)
 }
 
@@ -1003,6 +1350,8 @@ pub fn emit_frame_binding_full(
     used_reg_args: Set<str>,
     extra_params: Vec<(str, str)>,
     extra_reads: Map<str, Vec<(str, str, str)>>,
+    extra_muts: Set<str>,
+    extra_written_fields: Vec<(str, str, str)>,
     sig: FnSig,
     this_mut: bool,
     has_calls: bool,
@@ -1093,7 +1442,11 @@ pub fn emit_frame_binding_full(
                 .None => lines.push("let ${epn} = ${ept} {}")
             }
         }
-        call_args.push(epn)
+        if extra_muts.contains(epn.clone()) {
+            call_args.push("mut ${epn}")
+        } else {
+            call_args.push(epn)
+        }
         ei += 1u64
     }
     let npi = 0u64
@@ -1120,6 +1473,12 @@ pub fn emit_frame_binding_full(
         lines.push(frame_write_stmt(wkind, wpath, "this.${wname}"))
         wi += 1u64
     }
+    let xwi = 0u64
+    while xwi < extra_written_fields.len() {
+        let (xkind, xpath, xexpr) = extra_written_fields[xwi].clone()
+        lines.push(frame_write_stmt(xkind, xpath, xexpr))
+        xwi += 1u64
+    }
     if is_void {
         lines.push("f.give(\"-\")")
     } else if ret_kind == "f32" {
@@ -1138,7 +1497,7 @@ pub fn emit_frame_binding_full(
 
 /// Convenience wrapper for `Frame` binding lines without explicit field list.
 pub fn emit_frame_binding(name: str, this_kind: str, is_void: bool, ret_kind: str) -> Vec<str> {
-    emit_frame_binding_full(name, this_kind, is_void, ret_kind, Vec.new<(str, str, str)>(), Vec.new<(str, str, str)>(), Set.new<str>(), Vec.new<(str, str)>(), Map.new<str, Vec<(str, str, str)>>(), FnSig.unknown(true), false, false, Vec.new<u32>(), Vec.new<(str, str)>())
+    emit_frame_binding_full(name, this_kind, is_void, ret_kind, Vec.new<(str, str, str)>(), Vec.new<(str, str, str)>(), Set.new<str>(), Vec.new<(str, str)>(), Map.new<str, Vec<(str, str, str)>>(), Set.new<str>(), Vec.new<(str, str, str)>(), FnSig.unknown(true), false, false, Vec.new<u32>(), Vec.new<(str, str)>())
 }
 
 /// Emits a complete Blood function from a lifted symbolic function (`LiftedFunction`),

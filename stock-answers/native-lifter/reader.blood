@@ -41,6 +41,9 @@ pub struct SymReader {
     pub temp_facts: Vec<u32>
     pub this_class: str
     pub forced_call_name: str
+    pub dynamic_level: u32
+    pub no_dynamic: bool
+    pub dyn_used: bool
     pub gmalloc_rva: u64
     pub gengine_rva: u64
     pub gworld_rva: u64
@@ -67,6 +70,9 @@ pub fn SymReader.new() -> SymReader {
         temp_facts: Vec.new<u32>()
         this_class: ""
         forced_call_name: ""
+        dynamic_level: 0u32
+        no_dynamic: false
+        dyn_used: false
         gmalloc_rva: 0u64
         gengine_rva: 0u64
         gworld_rva: 0u64
@@ -1484,8 +1490,13 @@ pub fn SymReader.step(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
         let mask_bits: u32 = if w == 64u32 { 6u32 } else if w == 32u32 { 5u32 } else if w == 16u32 { 4u32 } else { 3u32 }
         let k = r.arena.zext(r.arena.ext(by, 0u32, mask_bits), w)
         let wc = r.arena.const_u64(w.to_u64(), w)
-        let inv = r.arena.sub(wc, k)
-        let rot = if eff_name == "rol" {
+        let z = r.arena.const_u64(0u64, w)
+        let is_z = r.arena.same(k, z)
+        // For a zero rotate count the hardware leaves the value unchanged; mask the
+        // complementary shift to 0 as well so no shift by the full width is emitted.
+        let inv_raw = r.arena.sub(wc, k)
+        let inv = r.arena.ite(is_z, z, inv_raw)
+        let v = if eff_name == "rol" {
             let l = r.arena.raw_node(w, ExprOp.Binary { op: BOP_SHL, a: a, b: k })
             let rt = r.arena.raw_node(w, ExprOp.Binary { op: BOP_SHR, a: a, b: inv })
             r.arena.raw_node(w, ExprOp.Binary { op: BOP_OR, a: l, b: rt })
@@ -1494,9 +1505,6 @@ pub fn SymReader.step(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
             let l = r.arena.raw_node(w, ExprOp.Binary { op: BOP_SHL, a: a, b: inv })
             r.arena.raw_node(w, ExprOp.Binary { op: BOP_OR, a: rt, b: l })
         }
-        let z = r.arena.const_u64(0u64, w)
-        let is_z = r.arena.same(k, z)
-        let v = r.arena.ite(is_z, a, rot)
         s.flags = flags_none()
         r.put_op(mut pl, insn, op0, mut s, v)?
         return
@@ -2087,20 +2095,12 @@ pub fn SymReader.handle_allocator(mut r: SymReader, op: str, full_name: str, mut
 
 /// Resolves a virtual slot call's public method name from the static receiver class's
 /// primary vtable slot and the PDB virtual-slot table (`@slot` rows in the symbols TSV).
-fn SymReader.resolve_virtual_slot_name(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, rcx: u32, slot: i64, fn_ptr: u32) -> str {
-    if slot < 0i64 || pe.image_size == 0u64 || !r.arena.is_const_any(fn_ptr) { return "" }
-    let target_va = r.arena.const_val(fn_ptr)
-    if target_va < pe.image_base || target_va >= pe.image_base + pe.image_size { return "" }
-    let target_rva = target_va - pe.image_base
-    let .Some(tp) = r.resolve_ptr(rcx) else { return "" }
-    let (bsym, boff) = tp
-    if boff != 0i64 { return "" }
-    let bk = r.base_kinds.lookup(bsym) ?? ""
-    if bk.is_empty() { return "" }
-    let .Some(vt_rva) = syms.vtable_of(bk.clone()) else { return "" }
-    let .Some(raw_ptr) = pe.read_rva(vt_rva + slot.to_u64(), 8u64) else { return "" }
-    if raw_ptr.len() < 8u64 { return "" }
-    let entry_va = raw_ptr[0u64].to_u64()
+fn vtable_slot_va(pe: PeImage, syms: SymbolTable, cls: str, slot: i64) -> Option<u64> {
+    if slot < 0i64 || pe.image_size == 0u64 { return .None }
+    let .Some(vt_rva) = syms.vtable_of(cls) else { return .None }
+    let .Some(raw_ptr) = pe.read_rva(vt_rva + slot.to_u64(), 8u64) else { return .None }
+    if raw_ptr.len() < 8u64 { return .None }
+    let va = raw_ptr[0u64].to_u64()
         | (raw_ptr[1u64].to_u64() << 8u64)
         | (raw_ptr[2u64].to_u64() << 16u64)
         | (raw_ptr[3u64].to_u64() << 24u64)
@@ -2108,20 +2108,24 @@ fn SymReader.resolve_virtual_slot_name(mut r: SymReader, pe: PeImage, syms: Symb
         | (raw_ptr[5u64].to_u64() << 40u64)
         | (raw_ptr[6u64].to_u64() << 48u64)
         | (raw_ptr[7u64].to_u64() << 56u64)
-    if entry_va != target_va { return "" }
+    .Some(va)
+}
+
+fn resolve_virtual_name_for_class(syms: SymbolTable, mut pl: Places, rk: str, slot: i64, target_rva: u64, strict: bool) -> str {
+    if rk.is_empty() { return "" }
     let method = ""
     let decl_owner = ""
-    let m0 = syms.slot_methods.lookup("${bk}#${slot}")
+    let m0 = syms.slot_methods.lookup("${rk}#${slot}")
     if m0 is .Some(m) && !m.is_empty() {
         method = m.clone()
-        decl_owner = bk.clone()
+        decl_owner = rk.clone()
     }
-    let bases = pl.all_bases(bk.clone())
+    let bases = pl.all_bases(rk.clone())
     let bi = 0u64
     while bi < bases.len() {
         let (boff2, bname) = bases[bi].clone()
         bi += 1u64
-        if boff2 != 0u32 || bname == bk { continue }
+        if boff2 != 0u32 || bname == rk { continue }
         let m_opt = syms.slot_methods.lookup("${bname}#${slot}")
         if m_opt is .Some(m) && !m.is_empty() {
             if method.is_empty() {
@@ -2133,19 +2137,164 @@ fn SymReader.resolve_virtual_slot_name(mut r: SymReader, pe: PeImage, syms: Symb
         }
     }
     if method.is_empty() { return "" }
-    // Prefer the most derived class along the primary chain that names this method at the target.
-    let d0 = "${bk}::${method}"
+    let d0 = "${rk}::${method}"
     if syms.has_name_at(target_rva, d0.clone()) { return d0 }
-    let b2 = pl.all_bases(bk.clone())
+    let b2 = pl.all_bases(rk.clone())
     let bj = 0u64
     while bj < b2.len() {
         let (boff2, bname) = b2[bj].clone()
         bj += 1u64
-        if boff2 != 0u32 || bname == bk { continue }
+        if boff2 != 0u32 || bname == rk { continue }
         let full = "${bname}::${method}"
         if syms.has_name_at(target_rva, full.clone()) { return full }
     }
-    if !decl_owner.is_empty() { "${decl_owner}::${method}" } else { "" }
+    if !strict && !decl_owner.is_empty() { "${decl_owner}::${method}" } else { "" }
+}
+
+fn SymReader.resolve_virtual_slot_name(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, rcx: u32, slot: i64, fn_ptr: u32) -> str {
+    if slot < 0i64 || pe.image_size == 0u64 || !r.arena.is_const_any(fn_ptr) { return "" }
+    let target_va = r.arena.const_val(fn_ptr)
+    if target_va < pe.image_base || target_va >= pe.image_base + pe.image_size { return "" }
+    let target_rva = target_va - pe.image_base
+    let .Some(tp) = r.resolve_ptr(rcx) else { return "" }
+    let (bsym, boff) = tp
+    if boff != 0i64 { return "" }
+    let bk = r.base_kinds.lookup(bsym) ?? ""
+    if bk.is_empty() { return "" }
+    let .Some(entry_va) = vtable_slot_va(pe, syms, bk.clone(), slot) else { return "" }
+    if entry_va != target_va { return "" }
+    resolve_virtual_name_for_class(syms, mut pl, bk, slot, target_rva, true)
+}
+
+/// Simulates a virtual call whose runtime class may override `slot` below `bk`.
+/// Returns `.Some(state)` after joining every distinct override on the receiver's class.
+fn SymReader.try_dynamic_virtual(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, rcx: u32, slot: i64, fn_ptr: u32, mut s: SymState, depth: u32) -> Option<SymState> fails { LiftError } {
+    if r.dynamic_level > 0u32 || r.call_depth > 1u32 || r.no_dynamic { return .None }
+    if slot < 0i64 || pe.image_size == 0u64 || !r.arena.is_const_any(fn_ptr) { return .None }
+    let base_va = r.arena.const_val(fn_ptr)
+    if base_va < pe.image_base || base_va >= pe.image_base + pe.image_size { return .None }
+    let .Some(tp) = r.resolve_ptr(rcx) else { return .None }
+    let (bsym, boff) = tp
+    if boff != 0i64 { return .None }
+    let bk = r.base_kinds.lookup(bsym) ?? ""
+    if bk.is_empty() { return .None }
+    // Runtime `.Class` is attached to frame things by name; only resolve dispatch for
+    // receivers that are direct fields of `this` or direct pointer arguments.
+    let symname = r.arena.sym_str(bsym)
+    let direct = false
+    if symname.starts_with("*") {
+        let last = 0u64
+        let si = 0u64
+        while si < symname.len() {
+            if symname.byte(si) == 95u8 { last = si }
+            si += 1u64
+        }
+        if last > 0u64 && last + 1u64 < symname.len() {
+            let lid = std.num.parse_u64(symname[last + 1u64..symname.len()].clone()) catch { _ => 0xffffffffffffffffu64 }
+            if lid < r.leaf_meta.len() {
+                let ps = r.arena.sym_str(r.leaf_meta[lid].obj_sym)
+                if ps == "arg0" || ps == "arg1" || ps == "arg2" || ps == "arg3" || ps == "arg4" || ps == "arg5" || ps == "arg6" || ps == "arg7" {
+                    direct = true
+                }
+            }
+        }
+    } else if symname == "arg1" || symname == "arg2" || symname == "arg3" || symname == "arg4" || symname == "arg5" || symname == "arg6" || symname == "arg7" {
+        direct = true
+    }
+    if !direct { return .None }
+    let cache_key = "${bk}#${slot}"
+    let cands = Vec.new<str>()
+    let ctas = Vec.new<u64>()
+    let cached = pl.dyn_cache.lookup(cache_key.clone())
+    if cached is .Some(clist) {
+        let ci0 = 0u64
+        while ci0 < clist.len() {
+            let (cn, cv) = clist[ci0].clone()
+            ci0 += 1u64
+            cands.push(cn)
+            ctas.push(cv)
+        }
+    } else {
+        let .Some(derived) = syms.derived_of.lookup(bk.clone()) else { return .None }
+        let di = 0u64
+        while di < derived.len() {
+            let cand = derived[di].clone()
+            di += 1u64
+            let .Some(cva) = vtable_slot_va(pe, syms, cand.clone(), slot) else { continue }
+            if cva == base_va { continue }
+            if cva < pe.image_base || cva >= pe.image_base + pe.image_size { continue }
+            // Only a class that introduces an override is a branch; descendants inheriting it use `is_a`.
+            let parent = pl.primary_parent(cand.clone())
+            if !parent.is_empty() {
+                if vtable_slot_va(pe, syms, parent, slot) is .Some(pva) {
+                    if pva == cva { continue }
+                }
+            }
+            cands.push(cand)
+            ctas.push(cva)
+        }
+        // Shallow overrides first so the most-derived class wins the outer condition.
+        let ci = 0u64
+        while ci < cands.len() {
+            let cj = ci + 1u64
+            while cj < cands.len() {
+                let da = pl.all_bases(cands[ci].clone()).len()
+                let db = pl.all_bases(cands[cj].clone()).len()
+                if da > db {
+                    let tc = cands[ci].clone()
+                    cands[ci] = cands[cj].clone()
+                    cands[cj] = tc
+                    let tt = ctas[ci]
+                    ctas[ci] = ctas[cj]
+                    ctas[cj] = tt
+                }
+                cj += 1u64
+            }
+            ci += 1u64
+        }
+        let cached_vec = Vec.new<(str, u64)>()
+        let wi = 0u64
+        while wi < cands.len() {
+            cached_vec.push((cands[wi].clone(), ctas[wi]))
+            wi += 1u64
+        }
+        pl.dyn_cache.insert(cache_key, cached_vec)
+    }
+    if cands.is_empty() { return .None }
+    r.dyn_used = true
+    r.dynamic_level += 1u32
+    // Simulate the base implementation; each candidate override joins on `heard.is_a(receiver, class)`.
+    let base_name = r.resolve_virtual_slot_name(pe, syms, mut pl, rcx, slot, fn_ptr)
+    let base_s = s.clone()
+    if !base_name.is_empty() { r.forced_call_name = base_name }
+    let ok_base = r.try_call_fn_ptr(pe, syms, mut pl, fn_ptr, mut base_s, depth, 0u32)?
+    r.forced_call_name = ""
+    if !ok_base { r.dynamic_level -= 1u32; return .None }
+    let acc = base_s
+    let ci2 = 0u64
+    while ci2 < cands.len() {
+        let cand = cands[ci2].clone()
+        let cva = ctas[ci2]
+        ci2 += 1u64
+        let crva = cva - pe.image_base
+        let cname = resolve_virtual_name_for_class(syms, mut pl, cand.clone(), slot, crva, true)
+        if cname.is_empty() { continue }
+        let cs = s.clone()
+        if !cname.is_empty() { r.forced_call_name = cname }
+        let attempt: Result<(), LiftError> = try {
+            r.call_rva(pe, syms, mut pl, crva, mut cs, depth)?
+            .Ok(())
+        } catch {
+            e => .Err(e)
+        }
+        r.forced_call_name = ""
+        if attempt is .Ok(_) {
+            let cond = r.arena.isa(rcx, cand)
+            acc = join_states(mut r.arena, cond, cs, acc)
+        }
+    }
+    r.dynamic_level -= 1u32
+    .Some(acc)
 }
 
 /// Handles a direct or indirect `call` instruction:
@@ -2201,6 +2350,13 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
             let raw_fn = r.eval_op(pe, syms, mut pl, insn, insn.op0, s, 64u32) catch { _ => r.arena.unk(64u32) }
             let budget = 256i64
             let fn_ptr = r.arena.given_facts(raw_fn, s.facts.clone(), 0u32, false, mut budget)
+            if slot >= 0i64 && slot != 0x1e0i64 {
+                let dyn_s = s.clone()
+                if r.try_dynamic_virtual(pe, syms, mut pl, rcx, slot, fn_ptr, mut dyn_s, depth)? is .Some(ds) {
+                    s = ds
+                    return
+                }
+            }
             if slot >= 0i64 {
                 let slot_name = r.resolve_virtual_slot_name(pe, syms, mut pl, rcx, slot, fn_ptr)
                 if !slot_name.is_empty() { r.forced_call_name = slot_name }
@@ -2676,6 +2832,71 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.calls.push(CallRecord { cond: NODE_ONE, name: ">${cname}", args: args, arg_kinds: kinds })
         return true
     }
+    if cname == "USceneComponent::SetVisibility" || cname == "USceneComponent::SetHiddenInGame" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let is_vis = cname == "USceneComponent::SetVisibility"
+        let new_reg = if is_vis { s.get_reg(mut r.arena, REG_RDX) } else { s.get_reg(mut r.arena, REG_RDX) }
+        let prop_reg = s.get_reg(mut r.arena, REG_R8)
+        let new_bit = r.arena.ext(new_reg, 0u32, 1u32)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        args.push(new_bit)
+        args.push(r.arena.ext(prop_reg, 0u32, 1u32))
+        let kinds = Vec.new<str>()
+        kinds.push("thing")
+        kinds.push("bool")
+        kinds.push("bool")
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${cname}", args: args, arg_kinds: kinds })
+        let bit: u32 = if is_vis { 6u32 } else { 7u32 }
+        let zero64 = r.arena.const_u64(0u64, 64u32)
+        if !r.arena.is_const_val(rcx, 0u64) {
+            let c110 = r.arena.const_u64(0x110u64, 64u32)
+            let addr = r.arena.add(rcx, c110)
+            let word_opt: Option<u32> = try { .Some(r.fetch_mem(pe, syms, mut pl, addr, 4u32, s)?) } catch { _ => .None }
+            if word_opt is .Some(word) {
+                let mut_replaced = false
+                let new_word_opt: Option<u32> = match r.arena.nodes[word.to_u64()].op.clone() {
+                    .Cat { parts } => {
+                        let nparts = Vec.new<u32>()
+                        let at = 0u32
+                        let hit = false
+                        let pi = 0u64
+                        while pi < parts.len() {
+                            let part = parts[pi]
+                            pi += 1u64
+                            let pw = r.arena.width(part)
+                            if !hit && at <= bit && bit < at + pw {
+                                if pw == 1u32 && at == bit {
+                                    nparts.push(new_bit)
+                                    hit = true
+                                } else {
+                                    break
+                                }
+                            } else {
+                                nparts.push(part)
+                            }
+                            at += pw
+                        }
+                        if hit { .Some(r.arena.cat(nparts)) } else { .None }
+                    }
+                    _ => .None
+                }
+                let new_word = if new_word_opt is .Some(nw) {
+                    nw
+                } else {
+                    let mask = r.arena.const_u64((1u64 << bit.to_u64()), 32u32);
+                    let keep = r.arena.bitwise(BOP_AND, word, r.arena.const_u64(0xffffffffffffffffu64 ^ (1u64 << bit.to_u64()), 32u32))
+                    let z = r.arena.const_u64(0u64, bit);
+                    let hi = r.arena.const_u64(0u64, 31u32 - bit);
+                    let placed = r.arena.cat([z, new_bit, hi].to_vec())
+                    r.arena.bitwise(BOP_OR, keep, placed)
+                }
+                r.store_mem(mut pl, addr, new_word, mut s)?
+            }
+        }
+        s.set_reg(mut r.arena, REG_RAX, zero64)
+        return true
+    }
     if cname.ends_with("::ProcessEvent") {
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
@@ -3006,7 +3227,6 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || (cname.starts_with("TTransArray<") && cname.ends_with("::AddUninitialized"))
         || (cname.starts_with("TSet<TPair<TWeakObjectPtr<UObject") && cname.contains("::Emplace<"))
         || cname == "USkeletalMeshComponent::PutAllRigidBodiesToSleep"
-        || cname == "USceneComponent::SetVisibility"
         || cname == "USceneComponent::SetPhysicsVolume"
         || cname == "FPostConstructInitializeProperties::~FPostConstructInitializeProperties"
         || cname == "FTimerUnifiedDelegate::operator=="
@@ -3379,6 +3599,11 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     }
     if cname == "UActorComponent::GetOwner" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let g_args = Vec.new<u32>()
+        g_args.push(rcx)
+        let g_kinds = Vec.new<str>()
+        g_kinds.push("thing")
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${cname}", args: g_args, arg_kinds: g_kinds })
         let z64 = r.arena.const_u64(0u64, 64u32)
         if r.arena.is_const_val(rcx, 0u64) {
             s.set_reg(mut r.arena, REG_RAX, z64)

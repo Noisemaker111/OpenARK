@@ -34,6 +34,47 @@ fn write_line(s: str) needs { std.sys.Stdio } {
 /// Subcommands:
 ///   lift <exe> <rva> <size> <name>
 ///   batch <exe> <manifest.tsv> [cache_dir]
+/// Lifts a function with dynamic receiver dispatch, falling back to static dispatch
+/// when the dynamic state joins would exceed the arena guard or budget.
+fn lift_function_with_fallback(pe: PeImage, syms: SymbolTable, mut pl: Places, sig: FnSig, emit_name: str, code: [u8], start: u64) -> Result<(SymReader, LiftedFunction), LiftError> {
+    let r = SymReader.new()
+    r.max_insns = 40000u64
+    let first: Result<LiftedFunction, LiftError> = try {
+        let lifted = r.lift_function_full(pe, syms, mut pl, true, sig.clone(), emit_name.clone(), code, start)?
+        if r.arena.nodes.len() > 65536u64 {
+            fail LiftError.NotPlain { reason: "arena node guard exceeded" }
+        }
+        .Ok(lifted)
+    } catch {
+        e => .Err(e)
+    }
+    match first {
+        .Ok(lifted) => .Ok((r, lifted))
+        .Err(e1) => {
+            if r.dyn_used {
+                let r2 = SymReader.new()
+                r2.max_insns = 40000u64
+                r2.no_dynamic = true
+                let second: Result<LiftedFunction, LiftError> = try {
+                    let lifted2 = r2.lift_function_full(pe, syms, mut pl, true, sig.clone(), emit_name.clone(), code, start)?
+                    if r2.arena.nodes.len() > 65536u64 {
+                        fail LiftError.NotPlain { reason: "arena node guard exceeded" }
+                    }
+                    .Ok(lifted2)
+                } catch {
+                    e2 => .Err(e2)
+                }
+                match second {
+                    .Ok(lifted2) => .Ok((r2, lifted2))
+                    .Err(_) => .Err(e1)
+                }
+            } else {
+                .Err(e1)
+            }
+        }
+    }
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
@@ -122,7 +163,7 @@ pub fn main() -> u8 {
             let out_dir = pos[4u64].clone()
             let use_cache = pos.len() >= 6u64
             let cache_dir = if use_cache { pos[5u64].clone() } else { "" }
-            let fc = FunctionCache.new(cache_dir, "native-lifter-translate-${side}-v1")
+            let fc = FunctionCache.new(cache_dir, "native-lifter-translate-${side}-v5")
 
             let raw_exe = std.sys.Fs.read(exe_path) catch {
                 _ => { write_line("error: cannot read executable"); return 2u8 }
@@ -139,6 +180,7 @@ pub fn main() -> u8 {
             }
             let syms = SymbolTable.from_tsv(syms_txt)
             syms.populate_static_classes(pe)
+            syms.populate_derived(mut pl)
             let targets_txt = std.sys.Fs.read_text(targets_path) catch {
                 _ => { write_line("error: cannot read targets tsv"); return 2u8 }
             }
@@ -189,29 +231,47 @@ pub fn main() -> u8 {
                     continue
                 }
                 if use_cache {
+                    let marker = "\n//__NL_BINDINGS__\n"
                     if fc.get(name, code.view_of()) is .Some(cached) {
-                        hit_cnt += 1u64
-                        if !cached.starts_with("STOP\t") {
+                        if cached.starts_with("STOP\t") {
+                            hit_cnt += 1u64
+                            stop_cnt += 1u64
+                            if processed % 250u64 == 0u64 || processed == total_targets {
+                                let elapsed_s = (std.sys.Clock.now() - t0) / 1_000_000_000u64
+                                std.sys.Stdio.eprintln("[translate] ${processed}/${total_targets} lifted=${ok_cnt} stopped=${stop_cnt} elapsed=${elapsed_s}s")
+                            }
+                            continue
+                        }
+                        let marker_at = cached.find(marker) catch { _ => 0xffffffffffffffffu64 }
+                        if marker_at != 0xffffffffffffffffu64 {
+                            hit_cnt += 1u64
                             ok_cnt += 1u64
+                            let fn_text = cached[0u64..marker_at].clone()
+                            let rest = cached[marker_at + marker.len()..cached.len()].clone()
+                            let binds = Vec.new<str>()
+                            if !rest.is_empty() {
+                                let blines = rest.lines()
+                                let bi = 0u64
+                                while bi < blines.len() {
+                                    binds.push(blines[bi].clone())
+                                    bi += 1u64
+                                }
+                            }
                             mp.functions.push(EmittedFunction {
                                 name: name
                                 family: family
-                                text: cached
-                                binding: Vec.new<str>()
+                                text: fn_text
+                                binding: binds
                                 row_types: Map.new<str, str>()
                             })
-                        } else {
-                            stop_cnt += 1u64
+                            if processed % 250u64 == 0u64 || processed == total_targets {
+                                let elapsed_s = (std.sys.Clock.now() - t0) / 1_000_000_000u64
+                                std.sys.Stdio.eprintln("[translate] ${processed}/${total_targets} lifted=${ok_cnt} stopped=${stop_cnt} elapsed=${elapsed_s}s")
+                            }
+                            continue
                         }
-                        if processed % 250u64 == 0u64 || processed == total_targets {
-                            let elapsed_s = (std.sys.Clock.now() - t0) / 1_000_000_000u64
-                            std.sys.Stdio.eprintln("[translate] ${processed}/${total_targets} lifted=${ok_cnt} stopped=${stop_cnt} elapsed=${elapsed_s}s")
-                        }
-                        continue
                     }
                 }
-                let r = SymReader.new()
-                r.max_insns = 40000u64
                 let start = pe.image_base + rva
                 let (lift_name, owner, tied_key) = if name.contains("@") {
                     let parts = name.split("@")
@@ -236,10 +296,7 @@ pub fn main() -> u8 {
                 }
                 let sig = parse_msvc_sig(mangled, !owner.is_empty())
                 let res: Result<(str, Vec<str>), str> = try {
-                    let lifted = r.lift_function_full(pe, syms, mut pl, true, sig.clone(), emit_name.clone(), code.view_of(), start)?
-                    if r.arena.nodes.len() > 65536u64 {
-                        fail LiftError.NotPlain { reason: "arena node guard exceeded" }
-                    }
+                    let (r, lifted) = lift_function_with_fallback(pe, syms, mut pl, sig.clone(), emit_name.clone(), code.view_of(), start)?
                     let (fn_src, bind_lines) = emit_typed_fn(mut r.arena, r.leaf_meta, lifted, owner, mut pl, mut mp, sig) catch {
                         EmitError.NotPlain { reason } => fail LiftError.NotPlain { reason: reason }
                     }
@@ -251,7 +308,10 @@ pub fn main() -> u8 {
                 match res {
                     .Ok((fn_src, bind_lines)) => {
                         ok_cnt += 1u64
-                        if use_cache { fc.put(emit_name.clone(), code.view_of(), fn_src.clone()) }
+                        if use_cache {
+                            let binds_txt = std.text.join(bind_lines, "\n")
+                            fc.put(emit_name.clone(), code.view_of(), "${fn_src}\n//__NL_BINDINGS__\n${binds_txt}")
+                        }
                         mp.functions.push(EmittedFunction {
                             name: tied_key
                             family: family
@@ -305,6 +365,7 @@ pub fn main() -> u8 {
             }
             let syms = SymbolTable.from_tsv(syms_txt)
             syms.populate_static_classes(pe)
+            syms.populate_derived(mut pl)
             let targets_txt = std.sys.Fs.read_text(targets_path) catch {
                 _ => { write_line("error: cannot read targets tsv"); return 2u8 }
             }
@@ -371,7 +432,7 @@ pub fn main() -> u8 {
             let manifest_path = args[2u64].clone()
             let use_cache = args.len() >= 4u64
             let cache_dir = if use_cache { args[3u64].clone() } else { "" }
-            let fc = FunctionCache.new(cache_dir, "native-lifter-v1")
+            let fc = FunctionCache.new(cache_dir, "native-lifter-v2")
 
             let raw = std.sys.Fs.read(exe_path) catch {
                 _ => { write_line("error: cannot read executable"); return 2u8 }
