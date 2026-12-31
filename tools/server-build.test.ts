@@ -30,10 +30,9 @@ describe("a build for the server", () => {
 
   test("compiles only what changed", () => {
     const of = (f: string[], file = false) => changesOf(f, ROOT, file);
-    expect(of(["README.md", "tools/check.ts"])).toEqual({ any: false, server: false, panel: false, client: false });
-    expect(of(["bin/blood-ark-server/main.blood"])).toEqual({ any: true, server: true, panel: false, client: false });
+    expect(of(["README.md", "blood-ark-server/src/main.blood", "tools/check.ts"])).toEqual({ any: false, server: false, panel: false, client: false });
     expect(of(["blood/panel/follow.blood"])).toEqual({ any: true, server: false, panel: true, client: false });
-    expect(of(["blood-ark-server/restore_main.blood"])).toEqual({ any: true, server: true, panel: true, client: false });
+    expect(of(["blood-ark-server/restore_main.blood"])).toEqual({ any: true, server: false, panel: true, client: false });
     expect(of(["ark-render/crates/arkfix/src/lib.rs"]).server).toBe(true);
     expect(of(["ark-render/crates/ark-render/generated/rhi.rs"]).client).toBe(true);
     expect(of(["ark-render/tools/mod/spell-book/dist/999000095.mod"])).toEqual({ any: true, server: false, panel: false, client: false });

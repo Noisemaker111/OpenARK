@@ -13,14 +13,6 @@ export const MAP_PICTURES = "ark-render/maps-art";
 /** The desktop app, and the native client it downloads and knows by hash. */
 const APP_INPUTS = ["openark-blood-ui", "blood-ark-client", "blood-ark-bpvm"];
 
-/** The pure-Blood dedicated server (`openark-server` built from `bin/blood-ark-server`). */
-export const SERVER_BLOOD_INPUTS = [
-  "bin/blood-ark-server",
-  "blood-ark-server",
-  "blood-ark-core",
-  "blood-ark-bpvm",
-  "blood-ark-client/mod-host",
-];
 /** The server libraries `vps live` hot-swaps (live.ts SERVER_LIBS) and the binaries of the website. */
 const SERVER_CRATES = ["ark-render/crates/arkfix", "ark-render/crates/livemods"];
 const PANEL_CRATES = ["ark-render/crates/panel", "ark-render/crates/arkswarm"];
@@ -114,7 +106,7 @@ export const LANES: Lane[] = ["mods", "server", "panel", "client", "app"];
 export function lanePaths(root: string): Record<Lane, string[]> {
   return {
     mods: modInputs(root),
-    server: [...SERVER_BLOOD_INPUTS, ...crateInputs(root, SERVER_CRATES)],
+    server: crateInputs(root, SERVER_CRATES),
     panel: [...PANEL_BLOOD_INPUTS, ...RESTORE_BLOOD_INPUTS, ...panelRustInputs(root)],
     client: [...payloadInputs(root), MAP_PICTURES],
     app: APP_INPUTS,

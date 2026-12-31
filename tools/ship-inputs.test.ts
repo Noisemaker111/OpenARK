@@ -15,8 +15,7 @@ describe("lanes", () => {
     expect(lanesOf("helpers/ark-contracts/src/lib.rs")).toEqual(["server", "panel", "client"]);
     expect(lanesOf("ark-render/crates/ark-ui/src/reload_card.rs")).toEqual(["client"]);
     expect(lanesOf("openark-blood-ui/main.blood", "blood-ark-client/main.blood")).toEqual(["app"]);
-    expect(lanesOf("tools/ship.ts", "README.md", "AGENTS.md", "games/evolved/ark-server/src/lib.rs")).toEqual([]);
-    expect(lanesOf("bin/blood-ark-server/main.blood", "blood-ark-server/server.blood")).toEqual(["server"]);
+    expect(lanesOf("tools/ship.ts", "README.md", "AGENTS.md", "games/evolved/ark-server/src/lib.rs", "blood-ark-server/server.blood")).toEqual([]);
   });
   test("what the hand-kept lists missed: the Blood panel, a mod's texture (#246), and files a crate embeds", () => {
     expect(lanesOf("blood/panel/work.blood")).toEqual(["panel"]);

@@ -14,7 +14,7 @@ version=3.4.0
 server=${ARK_SERVER_DIR:-/srv/ark/server}
 part=$server.part
 steam=${ARK_DOWNLOADER:-/opt/depotdownloader}
-mods=${ARK_MODS:-1404697612 1967741708 1428596566 569786012 761535755 562231559 731604991 2016338122 3416351002}
+mods=${ARK_MODS:-1404697612 1967741708 1428596566 569786012 761535755 562231559 731604991 2016338122}
 [ ! -e "$server" ] || [ -n "${ARK_REFRESH:-}" ] || exit 0
 [ -w "$steam" ] || mkdir -p "$steam" 2>/dev/null || { sudo mkdir -p "$steam" && sudo chown "$(id -un)" "$steam"; }
 if [ ! -x "$steam/DepotDownloader" ]; then
