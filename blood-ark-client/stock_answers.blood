@@ -16,6 +16,7 @@ struct AnswerSheet {
 }
 
 /// A number as `answers/` has it: its 32 bits.
+/// @derived docs/client-answers.md — answer-sheet number encoding.
 fn answer_cell(x: f32) -> str {
     let digits = "0123456789abcdef"
     let out = ""
@@ -26,6 +27,7 @@ fn answer_cell(x: f32) -> str {
     out
 }
 
+/// @derived docs/client-answers.md — answer-sheet number parsing.
 priv fn is_decimal_float(cell: str) -> bool {
     for i in 0u64..cell.len() {
         let c = cell.byte(i)
@@ -34,6 +36,7 @@ priv fn is_decimal_float(cell: str) -> bool {
     false
 }
 
+/// @derived docs/client-answers.md — answer-sheet number parsing.
 priv fn is_hex_float_raw(cell: str) -> bool {
     if cell.len() != 8u64 { return false }
     for i in 0u64..8u64 {
@@ -46,6 +49,7 @@ priv fn is_hex_float_raw(cell: str) -> bool {
 
 /// Unambiguously an 8-hex-digit IEEE-754 float (has `a`..`f`, a leading `'0'`, or `-0.0` `80000000`),
 /// so 8-digit whole integers like `12345678` or `10678309` are not misparsed as hex floats.
+/// @derived docs/client-answers.md — answer-sheet number parsing.
 priv fn is_hex_float(cell: str) -> bool {
     if !is_hex_float_raw(cell) { return false }
     if cell.byte(0u64) == 48u8 || cell == "80000000" { return true }
@@ -56,6 +60,7 @@ priv fn is_hex_float(cell: str) -> bool {
     false
 }
 
+/// @derived docs/client-answers.md — answer-sheet number parsing.
 priv fn parse_hex_bits(cell: str) -> f32 {
     let bits = 0u32
     for i in 0..8u64 {
@@ -65,6 +70,7 @@ priv fn parse_hex_bits(cell: str) -> f32 {
     std.f32.from_bits(bits)
 }
 
+/// @derived docs/client-answers.md — answer-sheet number parsing.
 priv fn parse_answer_int(cell: str) -> Option<f32> {
     if cell.is_empty() { return .None }
     let v = std.num.parse_i64(cell) catch { std.Malformed { .. } => return .None, std.Overflow { .. } => return .None }
@@ -73,6 +79,7 @@ priv fn parse_answer_int(cell: str) -> Option<f32> {
 
 /// Strict parser for a cell: returns `.None` on malformed numbers instead of silently returning `0.0`/`0`.
 /// `in_hex_col` allows all-digit 8-char IEEE-754 floats (such as `40000000` for `2.0`) when the column is known to carry hex floats.
+/// @derived docs/client-answers.md — answer-sheet number parsing.
 fn parse_answer_number(cell: str, in_hex_col: bool) -> Option<f32> {
     if cell.is_empty() { return .None }
     if is_hex_float(cell) || (in_hex_col && is_hex_float_raw(cell)) {
@@ -92,6 +99,7 @@ fn parse_answer_number(cell: str, in_hex_col: bool) -> Option<f32> {
 /// while keeping integer columns that contain shorter values (like `left` byte counts) as integers.
 /// When `variadic_from` is less than the column count (for `...` inputs or `#N` outputs), all columns
 /// from `variadic_from` onward share one logical stream so interleaved float/int streams stay consistent.
+/// @derived docs/client-answers.md — answer-sheet column classification.
 fn detect_hex_cols(rows: Vec<Vec<str>>, variadic_from: u64) -> Vec<bool> {
     let has_hex = Vec.new<bool>()
     let all_raw = Vec.new<bool>()
@@ -134,14 +142,17 @@ fn detect_hex_cols(rows: Vec<Vec<str>>, variadic_from: u64) -> Vec<bool> {
 }
 
 /// A number of the file: a float's 32 bits, a decimal float, or a whole number. Returns `NaN` on malformed text.
+/// @derived docs/client-answers.md — answer-sheet number decoding.
 fn answer_number(cell: str) -> f32 {
     parse_answer_number(cell, true) ?? std.f32.NAN
 }
 
+/// @derived docs/client-answers.md — answer-sheet boolean cells.
 fn yes(b: bool) -> f32 { if b { 1.0f32 } else { 0.0f32 } }
 
 /// What this client answers to a question ARK's `function` was asked: its outputs in the same order. `.None` when nothing
 /// of ours does the function's job.
+/// @derived docs/client-answers.md — per-family answer dispatch.
 priv fn answer_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Option<Vec<f32>> {
     if animations_like_ark(function, n) is .Some(x) { return .Some(x) }
     if answer_biomes(function, n) is .Some(x) { return .Some(x) }
@@ -162,6 +173,7 @@ priv fn answer_like_ark(function: str, tables: TsLightTables, n: Vec<f32>) -> Op
     .None
 }
 
+/// @derived docs/client-answers.md — answer-sheet comparison and tolerance rules.
 priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, asked: Vec<f32>, answers: Vec<str>, ours: Vec<f32>, private_calls: Set<str>, out_hex_cols: Vec<bool>) {
     if names[0] == "frame..." {
         let want = Vec.with_capacity<f32>(answers.len())
@@ -232,6 +244,7 @@ priv fn AnswerSheet.compare(mut s: AnswerSheet, subject: str, names: Vec<str>, a
 }
 
 /// `stock-answers <answers folder> <folder for the full lists> [part of an ARK function's name]`
+/// @derived docs/client-answers.md — client answer-sheet runner.
 pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, WgpuFfi } {
     if args.len() < 3u64 { std.sys.Stdio.eprintln("stock-answers <answers folder> <folder for the full lists> [ARK function]"); return 2u8 }
     let wanted = if args.len() > 3u64 { args[3].clone() } else { "" }
@@ -243,8 +256,22 @@ pub fn cmd_stock_answers(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio
     0u8
 }
 
+/// One list file per function, named so Windows can create it: `::` becomes `.` and characters Windows forbids become `_`.
+/// @derived docs/client-answers.md — client answer-sheet runner.
+fn list_file_name(function: str) -> str {
+    let out = ""
+    let name = function.replace("::", ".")
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        let invalid = c < 32u8 || c == 34u8 || c == 42u8 || c == 47u8 || c == 58u8 || c == 60u8 || c == 62u8 || c == 63u8 || c == 92u8 || c == 124u8
+        out.push(if invalid { "_" } else { name[i..i + 1u64] })
+    }
+    "$out.tsv"
+}
+
 /// The full comparison still runs. A typical pass has ten thousand difference files,
 /// most empty. Replacing identical bytes would sync both file and directory every time.
+/// @derived docs/client-answers.md — client answer-sheet runner.
 fn write_answer_list(path: str, text: str) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
     let same = try {
         let st = std.sys.Fs.lstat(path)?
@@ -261,6 +288,7 @@ fn write_answer_list(path: str, text: str) -> bool needs { std.sys.Fs } fails { 
 /// Compares every answers file and prints each function's differences. Gives how many functions there were. Asked about
 /// all of them it also writes `verdicts.tsv` beside the answers, in the columns of `stock-answers/verdicts.tsv`, and our own
 /// numbers as `ours.tsv` with the full lists: a line a question, in the order of the files, for the score to compare itself.
+/// @derived docs/client-answers.md — client answer-sheet runner.
 priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env, WgpuFfi } fails { std.sys.IoError, std.Malformed } {
     let done = 0u64
     let only_env = std.sys.Env.var("CLIENT_ANSWERS_FILES") ?? ""
@@ -497,7 +525,8 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
                     }
                 }
             }
-            let list = std.path.join(lists, "${function.replace("::", ".")}.tsv")
+            let list_name = list_file_name(function)
+            let list = std.path.join(lists, list_name)
             if !skip_ours || !s.lines.is_empty() { let _ = write_answer_list(list, std.text.join(s.lines, "\n"))? }
             std.sys.Stdio.write_out(std.bytes.of_str(s.report(asked, list)).view_of())?
             let not_asked = (if incomplete { 1u64 } else { 0u64 }) + fn_missed
@@ -534,6 +563,7 @@ priv fn compare_every(answers: str, lists: str, wanted: str) -> u64 needs { std.
     done
 }
 
+/// @derived docs/client-answers.md — answer-sheet reporting.
 priv fn AnswerSheet.report(s: AnswerSheet, asked: u64, list: str) -> str {
     let out = std.bytes.Bytes.new()
     if asked == 0u64 { return "${s.function}: nothing of ours answers this yet\n" }
