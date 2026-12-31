@@ -388,9 +388,16 @@ def _struct(a, kind, value):
     """A struct starts as its own C++ constructor leaves it, when it has one, and takes the values the tags name."""
     size, fields, _ = a.layouts.of(kind)
     if "raw_len" in value:
+        if value["raw_len"] != size:
+            raise Unanswered(f"{value['raw_len']} plain bytes for a {kind} of {size}")
+        if "hex" in value:
+            raw = bytes.fromhex(value["hex"])
+            if len(raw) != size:
+                raise Unanswered(f"{len(raw)} hex bytes for a {kind} of {size}")
+            return raw
         # One the engine writes as its plain bytes, such as a vector in a list: the dump gives them as floats.
         numbers = [float(x) for x in value.get("f32", "").split(",") if x.strip()]
-        if value["raw_len"] != size or 4 * len(numbers) != size:
+        if 4 * len(numbers) != size:
             raise Unanswered(f"{value['raw_len']} plain bytes for a {kind} of {size}")
         return struct.pack(f"<{len(numbers)}f", *numbers)
     at = a.alloc(size, kind)
@@ -403,10 +410,18 @@ def _struct(a, kind, value):
     return a.read(at, size)
 
 
+SCALAR_SIZES = {
+    "char": 1, "signed char": 1, "unsigned char": 1, "bool": 1,
+    "short": 2, "unsigned short": 2, "wchar_t": 2,
+    "int": 4, "unsigned int": 4, "long": 4, "unsigned long": 4, "float": 4,
+    "double": 8, "__int64": 8, "unsigned __int64": 8, "FName": 8, "FString": 16,
+}
+
+
 def _array(a, kind, items):
     if not items:
         return bytes(16)
-    size = {"float": 4, "double": 8, "int": 4, "unsigned char": 1, "bool": 1, "FName": 8, "FString": 16}.get(kind) or (1 if kind.startswith("TEnumAsByte") else 8 if "*" in kind or "<" in kind and "TSubclassOf" in kind else a.layouts.size(kind))
+    size = SCALAR_SIZES.get(kind) or (1 if kind.startswith("TEnumAsByte") else 8 if "*" in kind or "<" in kind and "TSubclassOf" in kind else a.layouts.size(kind))
     data = b"".join(_bytes(a, kind, v, size) for v in items)
     at = a.alloc(len(data), note=f"array of {kind}")
     a.write(at, data)

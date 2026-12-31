@@ -4,6 +4,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 import ark_image as image
+import cooked
 import server_class_methods
 from lifter_cli import InspectRow
 from setting_effect_sheet import fixed_arguments, prod_fields
@@ -77,3 +78,30 @@ class FixedArguments(TestCase):
             fixed_arguments(["member|(ItemNetInfo%20SlotIndex=0)", "member|(ItemNetInfo%20SlotIndex=1)"], 1)
         with self.assertRaises(image.Unanswered):
             fixed_arguments(["member|(ItemNetInfo%20SlotIndex=0)", "member|(FOther%20SlotIndex=0)"], 1)
+
+
+class CookedArrays(TestCase):
+    class Alloc:
+        class layouts:
+            @staticmethod
+            def of(kind):
+                return (4, {}, None)
+
+        def __init__(self):
+            self.bytes = b""
+
+        def alloc(self, size, note):
+            return 0x1000
+
+        def write(self, at, data):
+            self.bytes = data
+
+    def test_nested_unsigned_int_matches_scalar_size(self):
+        a = self.Alloc()
+        header = cooked._array(a, "unsigned int", [1, 0xFFFFFFFF])
+        self.assertEqual(header, (0x1000).to_bytes(8, "little") + (2).to_bytes(4, "little") * 2)
+        self.assertEqual(a.bytes, b"\x01\x00\x00\x00\xff\xff\xff\xff")
+
+    def test_plain_hex_struct_bytes_are_not_reinterpreted_as_floats(self):
+        a = self.Alloc()
+        self.assertEqual(cooked._struct(a, "FColor", {"raw_len": 4, "hex": "01020304"}), b"\x01\x02\x03\x04")
