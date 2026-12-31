@@ -639,7 +639,7 @@ fn read_lvalue(frames: Vec<Frame>, host: ArkNativeHost, lval: LValue) -> Value f
         .StructField { base, field, of } => {
             let parent = read_lvalue(frames, host, base.view())?
             // One nobody ever set holds what the struct's own constructor put there.
-            if parent is .None { struct_start(ascii_lower(of), ascii_lower(field)) ?? .None } else { parent.get_struct_field(field) }
+            if parent is .None { struct_default_field(of, field) } else { parent.get_struct_field(field) }
         }
         .ArrayElem { base, index } => {
             let arr = read_lvalue(frames, host, base.view())?
@@ -2030,7 +2030,7 @@ fn eval_node(
                         if was_nobody {
                             Value.None
                         } else {
-                            struct_start(ascii_lower(member.owner ?? ""), ascii_lower(member.name)) ?? .None
+                            struct_default_field(member.owner ?? "", member.name)
                         }
                     } else {
                         struct_val.get_struct_field(member.name)
@@ -2118,7 +2118,7 @@ fn eval_node(
             let val = Value.Array(move items)
             if target_opt is .Some(lv) {
                 write_lvalue(mut frames, mut host, lv, val.clone())?
-            }
+            } else if host.watched.on { host.left_nowhere(frames[depth].step, val) }
             val
         }
 

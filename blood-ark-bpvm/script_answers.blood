@@ -261,9 +261,9 @@ priv fn field_of(v: Value, kind: str, name: str, at: u64) -> Value {
         .Transform(x) => if at == 0u64 { .Quat(x.rotation) } else if at == 1u64 { .Vector(x.translation) } else { .Vector(x.scale3d) }
         .Struct { fields, .. } => {
             for i in 0..fields.len() { if eq_ignore_ascii_case(fields[i].name, name) { return fields[i].val.clone() } }
-            struct_start(ascii_lower(kind), ascii_lower(name)) ?? .None
+            struct_default_field(kind, name)
         }
-        .None => struct_start(ascii_lower(kind), ascii_lower(name)) ?? .None
+        .None => struct_default_field(kind, name)
         _ => .None
     }
 }
@@ -758,6 +758,8 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                         || (is_item && item_lines <= 64u64)
                         || eq_ignore_ascii_case(root, "UPrimalBuff")
                         || eq_ignore_ascii_case(root, "APrimalBuff")
+                        || eq_ignore_ascii_case(root, "UNewMissionModuleBase")
+                        || eq_ignore_ascii_case(root, "ANewMissionModuleBase")
                         || eq_ignore_ascii_case(root, "UShooterDamageType")
                         || eq_ignore_ascii_case(root, "UDamageType")
                         || root.starts_with("UShooterWeapon")

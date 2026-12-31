@@ -1,0 +1,90 @@
+namespace blood_ark_bpvm
+
+test "phase1b struct_default_field returns zero for unset primitive structs" {
+    assert struct_default_field("Guid", "A") == .Int(0i32)
+    assert struct_default_field("Guid", "B") == .Int(0i32)
+    assert struct_default_field("Guid", "C") == .Int(0i32)
+    assert struct_default_field("Guid", "D") == .Int(0i32)
+    assert struct_default_field("LinearColor", "R") == .Float(0.0f32)
+    assert struct_default_field("LinearColor", "A") == .Float(0.0f32)
+    assert struct_default_field("Vector2D", "X") == .Float(0.0f32)
+    assert struct_default_field("Vector2D", "Y") == .Float(0.0f32)
+    assert struct_default_field("Color", "R") == .Byte(0u8)
+    assert struct_default_field("Margin", "Left") == .Float(0.0f32)
+    assert struct_default_field("IntPoint", "X") == .Int(0i32)
+    // Native constructor defaults still take precedence
+    assert struct_default_field("HUDRichTextOverlayData", "Scale") == .Float(1.0f32)
+    assert struct_default_field("HUDRichTextOverlayData", "HorizontalScreenAnchor") == .Byte(2u8)
+    assert struct_default_field("CompanionReactionData", "ChanceToOccur") == .Float(1.0f32)
+    assert struct_default_field("CompanionReactionData", "ExplorerNoteIndexToUnlock") == .Int(-1i32)
+}
+
+test "phase1b laid_over merges partial child CompanionReactionData over parent and clears StringAssetReference" {
+    let parent = Value.Struct {
+        type_name: "CompanionReactionData",
+        fields: [
+            StructFieldEntry { name: "ReactionPriority", val: .Int(10i32) },
+            StructFieldEntry { name: "ReactionType", val: .Byte(2u8) },
+            StructFieldEntry {
+                name: "FallbackSharedAnimTexture",
+                val: .Struct {
+                    type_name: "StringAssetReference",
+                    fields: [StructFieldEntry { name: "AssetLongPathname", val: .Str("/Game/Parent/AT_Parent") }],
+                },
+            },
+        ],
+    }
+    let child = Value.Struct {
+        type_name: "CompanionReactionData",
+        fields: [
+            StructFieldEntry {
+                name: "FallbackSharedAnimTexture",
+                val: .Struct {
+                    type_name: "StringAssetReference",
+                    fields: [StructFieldEntry { name: "AssetLongPathname", val: .Str("") }],
+                },
+            },
+        ],
+    }
+    let merged = laid_over(parent, child)
+    assert merged.get_struct_field("ReactionPriority") == .Int(10i32)
+    assert merged.get_struct_field("ReactionType") == .Byte(2u8)
+    let tex = merged.get_struct_field("FallbackSharedAnimTexture")
+    assert tex.get_struct_field("AssetLongPathname") == .Str("")
+}
+
+test "phase1b mpc_instance_get_vector_parameter_delegates_to_collection" {
+    let host = ArkNativeHost.new()
+    let col = host.memory.spawn_object("MPC_Test", "MaterialParameterCollection")
+    host.keep(col, "VectorParameters", .Array([
+        .Struct {
+            type_name: "CollectionVectorParameter",
+            fields: [
+                StructFieldEntry { name: "ParameterName", val: .Name("EndBossColor") },
+                StructFieldEntry { name: "DefaultValue", val: make_linear_color(0.25f32, 0.5f32, 0.75f32, 1.0f32) },
+            ],
+        },
+    ]))
+    let inst = host.memory.spawn_object("MPC_Test_Inst", "MaterialParameterCollectionInstance")
+    host.keep(inst, "Collection", .Object(.Some(col)))
+    let args: Vec<Value> = [.Object(.None), .Object(.Some(inst)), .Name("EndBossColor")]
+    let res = host.call_native(.None, .Some("KismetMaterialLibrary"), "GetVectorParameterValue", mut args) catch { _ => .None }
+    let v = res ?? .None
+    assert v.get_struct_field("R") == .Float(0.25f32)
+    assert v.get_struct_field("G") == .Float(0.5f32)
+    assert v.get_struct_field("B") == .Float(0.75f32)
+    assert v.get_struct_field("A") == .Float(1.0f32)
+}
+
+test "phase1b read_lvalue_struct_field_returns_zero_for_unset_guid" {
+    let host = ArkNativeHost.new()
+    let actor = host.memory.spawn_object("HUD_Test", "Actor")
+    let frames: Vec<Frame> = []
+    let lv = LValue.StructField {
+        base: Box.new(LValue.Instance { object: actor, prop: "UnsetGuid" }),
+        field: "A",
+        of: "Guid",
+    }
+    let v = read_lvalue(frames, host, lv) catch { _ => .None }
+    assert v == .Int(0i32)
+}

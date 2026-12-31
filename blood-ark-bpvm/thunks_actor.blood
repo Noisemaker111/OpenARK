@@ -38,6 +38,15 @@ priv fn material_param_value(host: ArkNativeHost, target: Option<ObjectId>, args
                 return .Some(items[i].get_struct_field("DefaultValue"))
             }
         }
+        // @derived ShooterGameServer.pdb UMaterialParameterCollectionInstance::GetVectorParameterValue: delegates defaults to Collection
+        if host.held(of, "Collection").as_object() is .Some(col) && col != of {
+            if host.held(col, list) is .Array(items) {
+                for i in 0..items.len() {
+                    if !eq_ignore_ascii_case(items[i].get_struct_field("ParameterName").as_str_value(), name) { continue }
+                    return .Some(items[i].get_struct_field("DefaultValue"))
+                }
+            }
+        }
         return .None
     }
     let cur = target?

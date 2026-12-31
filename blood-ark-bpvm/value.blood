@@ -637,16 +637,20 @@ pub fn Value.get_struct_field(v: Value, field: str) -> Value {
         // One nobody set still holds what the struct's own constructor put there.
         .Struct { type_name, fields } => match find_struct_field(fields, field) {
             .Some(own) => own
-            .None => {
-                let low_t = ascii_lower(type_name)
-                let low_f = ascii_lower(field)
-                match struct_start(low_t, low_f) {
-                    .Some(def) => def
-                    .None => primitive_struct_zero_field(low_t, low_f)
-                }
-            }
+            .None => struct_default_field(type_name, field)
         }
         _ => .None
+    }
+}
+
+/// Default value for an unset field on a struct, checking native constructor defaults (`struct_start`)
+/// before falling back to UE4 zero-initialized primitive structs (`LinearColor`, `Vector2D`, `Color`, `Margin`, `Guid`, `IntPoint`).
+pub fn struct_default_field(type_name: str, field: str) -> Value {
+    let low_t = ascii_lower(type_name)
+    let low_f = ascii_lower(field)
+    match struct_start(low_t, low_f) {
+        .Some(def) => def
+        .None => primitive_struct_zero_field(low_t, low_f)
     }
 }
 
