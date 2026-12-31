@@ -133,7 +133,7 @@ fn ArkServer.raise_maximum(mut srv: ArkServer, i: u64, k: u64, add: f32) {
 /// A tame on its feet shows it is pleased.
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::ServerApplyLevelUp (0x0057be10) bUseDinoLevelUpAnimations, bRiderJumpTogglesFlight; APrimalDinoCharacter::GetDinoLevelUpAnimation_Implementation (0x006d9270)
 fn ArkServer.cheer_level(mut srv: ArkServer, i: u64) {
-    if srv.bp_runtime.host.lookup_ini_str("/script/shootergame.shootergamemode", "bUseDinoLevelUpAnimations") is .Some(on) && ascii_lower_str(on.trim()) == "false" { return }
+    if !srv.mode_flag("/script/shootergame.shootergamemode", "bUseDinoLevelUpAnimations", true) { return }
     let species = srv.gameplay.species_id[i].to_u64()
     if species >= srv.dino_anims.facts.len() { return }
     let montage = ""

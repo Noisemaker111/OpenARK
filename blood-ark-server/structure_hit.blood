@@ -131,8 +131,7 @@ fn ArkServer.known_as(srv: ArkServer, i: u64) -> NetworkGuid {
 /// @derived ShooterGameServer.pdb AShooterGameMode::InitOptions (0x00c98a00) GetBool
 fn ArkServer.mode_flag(srv: ArkServer, section: str, key: str, unset: bool) -> bool {
     let .Some(said) = srv.bp_runtime.host.lookup_ini_str(section, key) else { return unset }
-    let word = ascii_lower_str(said.trim())
-    word == "true" || word == "1"
+    blood_ark_bpvm.parse_ue_bool(said)
 }
 
 priv fn any_is(s: ClassSettings, list: Vec<Setting>) -> bool {

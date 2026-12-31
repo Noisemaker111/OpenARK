@@ -341,9 +341,7 @@ fn ServerBpRuntime.has_script(rt: ServerBpRuntime, class: str, function: str) ->
 /// Lets the scripts look options up in the owner's settings files.
 /// @derived ShooterGameServer.pdb AShooterGameMode::GetIntOptionIni, GetFloatOptionIni, GetBoolOptionIni
 fn ServerBpRuntime.take_settings(mut rt: ServerBpRuntime, settings: blood_ark_bpvm.IniConfigState) {
-    let pve = rt.host.ini.server_pve
     rt.host.ini = settings.clone()
-    rt.host.ini.server_pve = pve
     rt.set_up_game_mode()
 }
 
@@ -388,6 +386,7 @@ priv fn ServerBpRuntime.set_up_game_mode(mut rt: ServerBpRuntime) {
             let flag = entry.val is .Bool(_)
             let set = rt.host.lookup_ini_str("ServerSettings", entry.name)
             if set.is_none() && flag && entry.name.starts_with("b") { set = rt.host.lookup_ini_str("ServerSettings", entry.name[1u64..entry.name.len()]) }
+            if set.is_none() { set = rt.host.lookup_ini_str("/script/shootergame.shootergamemode", entry.name) }
             let val: blood_ark_bpvm.Value = match (set, entry.val) {
                 (.Some(t), .Bool(_)) => .Bool(blood_ark_bpvm.parse_ue_bool(t))
                 (.Some(t), .Float(_)) => .Float(blood_ark_bpvm.parse_c_f32(t))

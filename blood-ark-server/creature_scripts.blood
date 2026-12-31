@@ -92,6 +92,15 @@ pub fn CreatureScripts.none() -> CreatureScripts {
     }
 }
 
+/// Gives an already-made script runtime the owner's current settings after a live reload.
+fn CreatureScripts.reload_settings(mut cs: CreatureScripts, settings: blood_ark_bpvm.IniConfigState) {
+    if std.mem.take(mut cs.rt) is .Some(rt) {
+        let held = rt
+        held.take_settings(settings)
+        cs.rt = .Some(move held)
+    }
+}
+
 /// @derived ShooterGameServer.pdb UObject::GetPathName
 fn CreatureScripts.package_named(s: CreatureScripts, class: str) -> Option<str> { s.packages.lookup(class) }
 

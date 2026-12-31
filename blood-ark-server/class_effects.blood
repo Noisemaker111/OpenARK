@@ -40,7 +40,7 @@ fn ClassSettings.member_property(s: ClassSettings, key: str) -> Option<Setting> 
     let member = key[dot + 1u64..key.len()].clone()
     if root is .Row { fields } {
         for i in 0..fields.len() {
-            if fields[i].0 == member { return .Some(fields[i].1.clone()) }
+            if same_field_name(fields[i].0, member) { return .Some(fields[i].1.clone()) }
         }
         return .None
     }

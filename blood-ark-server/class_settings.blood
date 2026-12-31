@@ -46,42 +46,48 @@ fn setting_key(name: str, index: i32) -> str { if index == 0i32 { name.clone() }
 
 /// Reads one value of the constructor table from `at` on.
 fn native_value(text: str, mut at: u64) -> Setting {
+    while at < text.len() && text.byte(at) == ' ' { at += 1u64 }
     if at >= text.len() { return .Text { v: "" } }
     let c = text.byte(at)
     if c == '{' {
         at += 1u64
         let fields = Vec.new<(str, Setting)>()
-        while at < text.len() && text.byte(at) != '}' {
+        while at < text.len() {
+            while at < text.len() && text.byte(at) == ' ' { at += 1u64 }
+            if at >= text.len() || text.byte(at) == '}' { break }
             let eq = text.find_from("=", at) catch { NotFound => { at = text.len(); break } }
-            let name = text[at..eq].clone()
+            let name = text[at..eq].trim().clone()
             at = eq + 1u64
             fields.push((name, native_value(text, mut at)))
             if at < text.len() && text.byte(at) == ',' { at += 1u64 }
         }
-        at += 1u64
+        if at < text.len() { at += 1u64 }
         return .Row { fields: move fields }
     }
     if c == '[' {
         at += 1u64
         let items = Vec.new<Setting>()
-        while at < text.len() && text.byte(at) != ']' {
+        while at < text.len() {
+            while at < text.len() && text.byte(at) == ' ' { at += 1u64 }
+            if at >= text.len() || text.byte(at) == ']' { break }
             items.push(native_value(text, mut at))
             if at < text.len() && text.byte(at) == ',' { at += 1u64 }
         }
-        at += 1u64
+        if at < text.len() { at += 1u64 }
         return .List { items: move items }
     }
-    if c == '"' {
-        let end = text.find_from("\"", at + 1u64) catch { NotFound => text.len() }
+    if c == '"' || c == '\'' {
+        let token = if c == '\'' { "'" } else { "\"" }
+        let end = text.find_from(token, at + 1u64) catch { NotFound => text.len() }
         let word = text[at + 1u64..end].clone()
-        at = end + 1u64
+        at = if end < text.len() { end + 1u64 } else { end }
         return .Text { v: word }
     }
     let from = at
     while at < text.len() && text.byte(at) != ',' && text.byte(at) != '}' && text.byte(at) != ']' { at += 1u64 }
-    let word = text[from..at].clone()
+    let word = text[from..at].trim().clone()
     if word == "true" || word == "false" { return .Flag { v: word == "true" } }
-    if !word.contains(".") && !word.contains("e") {
+    if !word.contains(".") && !word.contains("e") && !word.contains("E") {
         let whole: Option<i64> = try { .Some(std.num.parse_i64(word)?) } catch { std.Malformed { .. } => .None, std.Overflow { .. } => .None }
         if whole is .Some(n) { return .Whole { v: n.to_i32() } }
     }
@@ -102,14 +108,18 @@ priv fn ClassSettings.write_native(mut s: ClassSettings, key: str, move v: Setti
     s.values.insert(key.clone(), if old is .Some(o) { laid_over(o, v) } else { v })
 }
 
+/// FName spelling is case-insensitive, so a cooked field and a native field with
+/// different capitals name the same member.
+fn same_field_name(a: str, b: str) -> bool { a == b || ascii_lower_str(a) == ascii_lower_str(b) }
+
 /// @derived UE4.5 UStructProperty::SerializeItem with the parent's struct as its defaults
 priv fn laid_over(old: Setting, new: Setting) -> Setting {
     let .Row { fields: under } = old else { return new.clone() }
     let .Row { fields: over } = new else { return new.clone() }
     let out = under.clone()
     for i in 0..over.len() {
-        let at: Option<u64> = for k in 0..out.len() { if out[k].0 == over[i].0 { break .Some(k) } } else { .None }
-        if at is .Some(k) { out[k] = (over[i].0.clone(), laid_over(under[k].1, over[i].1)) } else { out.push(over[i].clone()) }
+        let at: Option<u64> = for k in 0..out.len() { if same_field_name(out[k].0, over[i].0) { break .Some(k) } } else { .None }
+        if at is .Some(k) { out[k] = (out[k].0.clone(), laid_over(under[k].1, over[i].1)) } else { out.push(over[i].clone()) }
     }
     .Row { fields: move out }
 }
@@ -162,6 +172,78 @@ priv fn cooked_reference(pkg: blood_ark_core.UassetPackage, package: str, index:
     if owner.starts_with("/Script/") || owner.is_empty() { name } else { "$owner.$name" }
 }
 
+/// FColor/FVector/FRotator/FGuid bytes have fixed native layouts (see `blood-ark-core/dump.blood`).
+priv fn binary_number(bytes: [u8], at: u64) -> Setting {
+    .Number { v: std.f32.from_bits(std.bytes.load_u32_le(bytes, at)) }
+}
+
+priv fn binary_whole(bytes: [u8], at: u64) -> Setting {
+    .Whole { v: std.bytes.load_u32_le(bytes, at).to_i32() }
+}
+
+priv fn binary_vector_row(bytes: [u8], at: u64) -> Setting {
+    Setting.Row { fields: [("X", binary_number(bytes, at)), ("Y", binary_number(bytes, at + 4u64)), ("Z", binary_number(bytes, at + 8u64))].to_vec() }
+}
+
+priv fn binary_struct_setting(pkg: blood_ark_core.UassetPackage, tag: blood_ark_core.PropertyTagExtra, bytes: Vec<u8>) -> Setting {
+    let name = match tag { .Struct { struct_name } => ascii_lower_str(pkg.name(struct_name)), _ => "" }
+    let b = bytes.view_of()
+    let n = bytes.len()
+    // Vectors and rotations keep the three-number list the generated readers bind by position.
+    if (name == "vector" || name == "rotator") && n == 12u64 && n % 4u64 == 0u64 {
+        return .List { items: [binary_number(b, 0u64), binary_number(b, 4u64), binary_number(b, 8u64)].to_vec() }
+    }
+    if name == "vector2d" && n == 8u64 {
+        return Setting.Row { fields: [("X", binary_number(b, 0u64)), ("Y", binary_number(b, 4u64))].to_vec() }
+    }
+    if name == "linearcolor" && n == 16u64 {
+        return Setting.Row { fields: [("R", binary_number(b, 0u64)), ("G", binary_number(b, 4u64)), ("B", binary_number(b, 8u64)), ("A", binary_number(b, 12u64))].to_vec() }
+    }
+    if (name == "vector4" || name == "quat" || name == "plane") && n == 16u64 {
+        return Setting.Row { fields: [("X", binary_number(b, 0u64)), ("Y", binary_number(b, 4u64)), ("Z", binary_number(b, 8u64)), ("W", binary_number(b, 12u64))].to_vec() }
+    }
+    if name == "color" && n == 4u64 {
+        return Setting.Row { fields: [
+            ("R", Setting.Whole { v: bytes[2u64].to_i32() }), ("G", Setting.Whole { v: bytes[1u64].to_i32() }),
+            ("B", Setting.Whole { v: bytes[0u64].to_i32() }), ("A", Setting.Whole { v: bytes[3u64].to_i32() }),
+        ].to_vec() }
+    }
+    if name == "intpoint" && n == 8u64 {
+        return Setting.Row { fields: [("X", binary_whole(b, 0u64)), ("Y", binary_whole(b, 4u64))].to_vec() }
+    }
+    if name == "intvector" && n == 12u64 {
+        return Setting.Row { fields: [("X", binary_whole(b, 0u64)), ("Y", binary_whole(b, 4u64)), ("Z", binary_whole(b, 8u64))].to_vec() }
+    }
+    if name == "guid" && n == 16u64 {
+        return Setting.Row { fields: [
+            ("A", binary_whole(b, 0u64)), ("B", binary_whole(b, 4u64)), ("C", binary_whole(b, 8u64)), ("D", binary_whole(b, 12u64)),
+        ].to_vec() }
+    }
+    if name == "box" && n == 25u64 {
+        return Setting.Row { fields: [
+            ("Min", binary_vector_row(b, 0u64)), ("Max", binary_vector_row(b, 12u64)),
+            ("IsValid", Setting.Flag { v: bytes[24u64] != 0u8 }),
+        ].to_vec() }
+    }
+    if name == "box2d" && n == 17u64 {
+        let lo = Setting.Row { fields: [("X", binary_number(b, 0u64)), ("Y", binary_number(b, 4u64))].to_vec() }
+        let hi = Setting.Row { fields: [("X", binary_number(b, 8u64)), ("Y", binary_number(b, 12u64))].to_vec() }
+        return Setting.Row { fields: [("Min", lo), ("Max", hi), ("bIsValid", Setting.Flag { v: bytes[16u64] != 0u8 })].to_vec() }
+    }
+    if name == "boxspherebounds" && n == 28u64 {
+        return Setting.Row { fields: [
+            ("Origin", binary_vector_row(b, 0u64)), ("BoxExtent", binary_vector_row(b, 12u64)),
+            ("SphereRadius", binary_number(b, 24u64)),
+        ].to_vec() }
+    }
+    // Other binary structs keep their floats in order.
+    let out = Vec.new<Setting>()
+    if n % 4u64 == 0u64 {
+        for i in 0..n / 4u64 { out.push(.Number { v: std.f32.from_bits(std.bytes.load_u32_le(b, i * 4u64)) }) }
+    }
+    .List { items: move out }
+}
+
 /// @derived UE4.5 FPropertyTag and each UProperty::SerializeItem
 priv fn cooked_setting(pkg: blood_ark_core.UassetPackage, package: str, tag: blood_ark_core.PropertyTagExtra, value: blood_ark_core.PropertyValue) -> Setting {
     match value {
@@ -202,14 +284,7 @@ priv fn cooked_setting(pkg: blood_ark_core.UassetPackage, package: str, tag: blo
             for i in 0..items.len() { out.push(cooked_setting(pkg, package, .None, items[i])) }
             .List { items: move out }
         }
-        .Binary { bytes } => {
-            // A struct written whole, such as a vector: its numbers in order.
-            let out = Vec.new<Setting>()
-            if bytes.len() % 4u64 == 0u64 {
-                for i in 0..bytes.len() / 4u64 { out.push(.Number { v: std.f32.from_bits(std.bytes.load_u32_le(bytes.view_of(), i * 4u64)) }) }
-            }
-            .List { items: move out }
-        }
+        .Binary { bytes } => binary_struct_setting(pkg, tag, bytes),
         _ => .Text { v: "" }
     }
 }
@@ -487,7 +562,7 @@ fn Setting.as_list(v: Setting) -> Vec<Setting> { if v is .List { items } { items
 /// One field of a struct; an empty text when it was never written.
 fn Setting.field(v: Setting, name: str) -> Setting {
     if v is .Row { fields } {
-        for i in 0..fields.len() { if fields[i].0 == name { return fields[i].1.clone() } }
+        for i in 0..fields.len() { if same_field_name(fields[i].0, name) { return fields[i].1.clone() } }
     }
     .Text { v: "" }
 }
@@ -580,4 +655,20 @@ test "fixed array zero has one native and cooked slot and keeps explicit zero" {
     dino.write("GenderSpeedMultipliers[0]", .Number { v: 0.75f32 })
     assert dino.number("GenderSpeedMultipliers") == 0.75f32
     assert dino.values.len() == 1u64
+}
+
+test "constructor defaults decode quoted class references and binary struct fields" {
+    assert declared_value("'/Script/ShooterGame.ShooterHUD'") == .Text { v: "/Script/ShooterGame.ShooterHUD" }
+    assert native_settings("MissionType").text("MissionInventoryTemplate") == "/Script/ShooterGame.PrimalInventoryComponent"
+    assert native_settings("ShooterGameMode").text("HUDClass") == "ShooterHUD"
+    let v: Setting = Setting.List { items: [Setting.Number { v: 2.0f32 }, Setting.Number { v: 3.0f32 }].to_vec() }
+    assert v.vector_field("X", 0u64) == .Some(2.0f32) && v.vector_field("Y", 1u64) == .Some(3.0f32) && v.vector_field("Z", 2u64) == .None
+}
+
+test "cooked struct fields overwrite native defaults regardless of FName case" {
+    let weapon = ClassSettings.known_by(["shooterweapon"])
+    weapon.write("WeaponConfig", .Row { fields: [("ammoperclip", Setting.Whole { v: 7i32 })].to_vec() })
+    let config = weapon.property("WeaponConfig") ?? { assert false; return }
+    assert config.field("AmmoPerClip").as_whole() == 7i32 && config.field("ammoperclip").as_whole() == 7i32
+    assert config.field("bUsesAmmo").as_flag()
 }

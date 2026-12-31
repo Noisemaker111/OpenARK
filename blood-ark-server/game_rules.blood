@@ -218,7 +218,10 @@ fn rule_line_in(mut rules: Vec<GameRule>, key: str, value: str, section: Option<
             return true
         }
         let word = ascii_lower_str(value)
-        let read = if word == "true" { 1.0f32 } else if word == "false" { 0.0f32 } else {
+        let is_flag = match rules[i].kind { .Flag | .NotFlag => true, _ => false }
+        let read = if is_flag {
+            if blood_ark_bpvm.parse_ue_bool(value) { 1.0f32 } else { 0.0f32 }
+        } else if word == "true" { 1.0f32 } else if word == "false" { 0.0f32 } else {
             let .Some(v) = rcon_parse_f64(value) else { return false }
             v.to_f32()
         }

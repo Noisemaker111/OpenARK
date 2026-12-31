@@ -51,3 +51,47 @@ test "reflected settings keep string and unsigned INI properties in their regist
     assert srv.config_scalar("ShooterGameMode", "NextExtinctionEventUTC") == .Some(.Whole { v: 4000000000u32.to_i32() })
     assert srv.config_scalar("GameSession", "MaxSplitscreensPerConnection") == .Some(.Whole { v: 3i32 })
 }
+
+test "reflected settings parse booleans, quoted text, zeros and foreign sections consistently" {
+    let srv = ArkServer.new("Rules", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    srv.script_settings.take_text("[/Script/ShooterGame.ShooterGameMode]\nKillXPMultiplier=0\nPGMapName=\"Test World\"\nMutagenLevelBoost[0]=7\n[ServerSettings]\nKillXPMultiplier=7\n[Other]\nKillXPMultiplier=9", true)
+    assert srv.config_scalar("ShooterGameMode", "KillXPMultiplier") == .Some(.Number { v: 0.0f32 })
+    assert srv.config_scalar("ShooterGameMode", "PGMapName") == .Some(.Text { v: "Test World" })
+    assert srv.config_scalar("ShooterGameMode", "MutagenLevelBoost[0]") == .Some(.Whole { v: 7i32 })
+    srv.script_settings.take_text("[/Script/ShooterGame.ShooterGameMode]\nMutagenLevelBoost[0]=256\nPGMapName=Next", true)
+    assert srv.config_scalar("ShooterGameMode", "MutagenLevelBoost[0]") == .Some(.Whole { v: 256i32 })
+    srv.script_settings.take_text("[/Script/ShooterGame.ShooterGameMode]\nMutagenLevelBoost[0]=99999999999", true)
+    assert srv.config_scalar("ShooterGameMode", "MutagenLevelBoost[0]") == .Some(.Whole { v: 5i32 })
+    assert srv.config_scalar("ShooterGameMode", "PGMapName") == .Some(.Text { v: "Next" })
+    let user = ArkServer.new("Rules", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    user.script_settings.take_text("[ServerSettings]\nServerPVE=On\nNightTimeSpeedScale=0\nXPMultiplier=0\nPlayerCharacterFoodDrainMultiplier=0.5\nPlayerCharacterWaterDrainMultiplier=0.25\nDinoCharacterFoodDrainMultiplier=4.0\nAlwaysAllowStructurePickup=Yes\n[Other]\nNightTimeSpeedScale=9\nXPMultiplier=9", false)
+    assert user.script_settings.server_pve
+    assert user.mode_number("PlayerCharacterFoodDrainMultiplier", 1.0f32) == 0.5f32
+    assert user.mode_number("PlayerCharacterWaterDrainMultiplier", 1.0f32) == 0.25f32
+    assert user.multipliers.food_drain_mult == 1.0f32
+}
+
+test "saved settings update shared state, runtimes and mode readers without foreign sections" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Rules", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+        let tmp = std.r#test.TempDir.with_prefix("blood_ark_reflected_")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        std.sys.Fs.make_dir_all("${tmp.path()}/Config/LinuxServer")?
+        std.sys.write_text("${tmp.path()}/Config/LinuxServer/Game.ini", "[/script/shootergame.shootergamemode]\nKillXPMultiplier=0\nWildDinoTorporDrainMultiplier=0.8\nTamingSpeedMultiplier=4.0\n[ServerSettings]\nAlwaysAllowStructurePickup=Yes\n[Other]\nTamingSpeedMultiplier=99")?
+        std.sys.write_text("${tmp.path()}/Config/LinuxServer/GameUserSettings.ini", "[ServerSettings]\nServerPVE=On\nPlayerCharacterFoodDrainMultiplier=0.5\nPlayerCharacterWaterDrainMultiplier=0.25\nDinoCharacterFoodDrainMultiplier=4.0\nXPMultiplier=0\n[Other]\nXPMultiplier=9\nNightTimeSpeedScale=9")?
+        std.sys.Fs.make_dir_all("${tmp.path()}/Config/WindowsServer")?
+        std.sys.write_text("${tmp.path()}/Config/WindowsServer/GameUserSettings.ini", "[ServerSettings]\nServerPVE=False\nXPMultiplier=9\nNightTimeSpeedScale=9")?
+        assert srv.use_saved_settings(tmp.path()) > 0u64
+        assert srv.a2s_state.is_pve && srv.script_settings.server_pve && srv.bp_runtime.host.ini.server_pve
+        assert srv.mode_number("KillXPMultiplier", 1.0f32) == 0.0f32
+        assert srv.mode_number("PlayerCharacterFoodDrainMultiplier", 1.0f32) == 0.5f32
+        assert srv.mode_number("PlayerCharacterWaterDrainMultiplier", 1.0f32) == 0.25f32
+        assert srv.mode_number("WildDinoTorporDrainMultiplier", 1.0f32) == 0.8f32
+        assert srv.multipliers.food_drain_mult == 4.0f32 && srv.multipliers.xp_mult == 0.0f32
+        assert srv.multipliers.torpor_drain_mult == 0.8f32 && srv.multipliers.taming_speed_mult == 4.0f32
+        assert srv.rule_value("AlwaysAllowStructurePickup") == 1.0f32
+        let eff = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
+        assert eff.xp_mult == 0.0f32 && eff.taming_speed_mult == 4.0f32 && eff.food_drain_mult == 4.0f32
+        assert srv.day_clock.night_speed == 1.0f32
+    }
+}

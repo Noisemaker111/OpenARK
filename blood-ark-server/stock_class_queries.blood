@@ -41,7 +41,7 @@ priv fn query_member(mut value: Setting, path: Vec<str>, at: u64, replacement: S
         .Row { fields: saved } => {
             let fields = saved.clone()
             for i in 0..fields.len() {
-                if fields[i].0 != path[at] { continue }
+                if !same_field_name(fields[i].0, path[at]) { continue }
                 let old = query_member(mut fields[i].1, path, at + 1u64, replacement) ?? return .None
                 value = .Row { fields: move fields }
                 return .Some(old)
@@ -50,13 +50,15 @@ priv fn query_member(mut value: Setting, path: Vec<str>, at: u64, replacement: S
         }
         .List { items: saved } => {
             let items = saved.clone()
-            if items.len() != 3u64 || at + 1u64 != path.len() { return .None }
+            if at + 1u64 != path.len() { return .None }
             let index = match path[at] {
                 "X" | "Pitch" => 0u64
                 "Y" | "Yaw" => 1u64
                 "Z" | "Roll" => 2u64
+                "W" => 3u64
                 _ => return .None
             }
+            if index >= items.len() { return .None }
             let old = items[index].clone()
             if !(old is .Number { .. }) || !(replacement is .Number { .. }) { return .None }
             items[index] = replacement.clone()

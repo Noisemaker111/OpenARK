@@ -361,7 +361,7 @@ fn ArkServer.ranged_hit(mut srv: ArkServer, ai: u64, victim: u64, p: u64, damage
 /// Shows whoever dealt a hit the marker for it: red, or yellow on their own side.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::NotifyDealDamageSuccess, FHitMarkerSettings::FHitMarkerSettings (0x00ef26a0), AShooterGameMode bAllowHitMarkers
 fn ArkServer.show_hit_marker(mut srv: ArkServer, ai: u64, victim: u64) {
-    if srv.bp_runtime.host.lookup_ini_str("ServerSettings", "AllowHitMarkers") is .Some(allowed) && ascii_lower_str(allowed.trim()) == "false" { return }
+    if !srv.mode_flag("ServerSettings", "AllowHitMarkers", true) { return }
     let friendly = srv.gameplay.targeting_team[victim] == srv.gameplay.targeting_team[ai]
     let green = if friendly { 1.0f32 } else { 0.0f32 }
     let color: RepPropValue = .Struct { fields: [RepPropValue.Float { v: 1.0f32 }, .Float { v: green }, .Float { v: 0.0f32 }, .Float { v: 0.75f32 }].to_vec() }

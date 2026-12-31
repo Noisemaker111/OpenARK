@@ -369,7 +369,7 @@ priv fn ArkServer.rcon_give_exp(mut srv: ArkServer, rest: str) -> str {
         if srv.player_id(pi).to_u64() != id && srv.peers[pi].handshake.steam_id != id { continue }
         let .Some(ai) = srv.peers[pi].player_actor_idx else { break }
         if ai >= srv.gameplay.is_dead.len() { break }
-        let shared = for k in 2u64..std.num.min(tokens.len(), 4u64) { let w = ascii_lower_str(tokens[k]); if w == "1" || w == "true" { break false } } else { true }
+        let shared = for k in 2u64..std.num.min(tokens.len(), 4u64) { if blood_ark_bpvm.parse_ue_bool(tokens[k]) { break false } } else { true }
         let _ = srv.add_experience(ai, amount.to_f32(), shared, .Generic)
         let _ = srv.direct_message_peer(pi, "Server admin gave you $amount exp")
         return "Admin gave $amount exp to $id"
@@ -446,19 +446,31 @@ fn ArkServer.use_settings_file(mut srv: ArkServer, path: str) -> u64 needs { std
         std.Malformed { .. } => .None
     }
     let .Some(t) = text else { return 0u64 }
-    srv.script_settings.take_text(t, path.ends_with("/Game.ini"))
-    srv.take_replacements(t)
-    apply_dynamic_config_ini(mut srv, t, path.ends_with("/Game.ini"), path.ends_with("/GameUserSettings.ini"))
+    let lower = ascii_lower_str(path)
+    let game = lower.ends_with("/game.ini") || lower.ends_with("\\game.ini") || lower == "game.ini"
+    let user = lower.ends_with("/gameusersettings.ini") || lower.ends_with("\\gameusersettings.ini") || lower == "gameusersettings.ini"
+    srv.script_settings.take_text(t, game)
+    if !user { srv.take_replacements(t) }
+    let applied = apply_dynamic_config_ini(mut srv, t, game, user)
+    // Keep the runtimes and INI readers on the same settings after a load or live refresh.
+    srv.script_settings.server_pve = srv.a2s_state.is_pve
+    srv.bp_runtime.take_settings(srv.script_settings)
+    srv.creature_scripts.reload_settings(srv.script_settings)
+    applied
 }
 
 /// Applies the owner's `GameUserSettings.ini` and `Game.ini` from where ARK keeps them under its
 /// save folder. Returns how many settings took effect.
 /// @derived ShooterGameServer.pdb AShooterGameMode::InitGame server settings, FPaths::GeneratedConfigDir (Saved/Config/<platform>Server)
 pub fn ArkServer.use_saved_settings(mut srv: ArkServer, save_dir: str) -> u64 needs { std.sys.Fs } {
-    let applied = 0u64
-    for platform in ["LinuxServer", "WindowsServer"] {
-        for file in ["GameUserSettings.ini", "Game.ini"] { applied += srv.use_settings_file("$save_dir/Config/$platform/$file") }
+    let platform = "LinuxServer"
+    if !fs_path_exists("$save_dir/Config/LinuxServer/Game.ini") && !fs_path_exists("$save_dir/Config/LinuxServer/GameUserSettings.ini") {
+        if fs_path_exists("$save_dir/Config/WindowsServer/Game.ini") || fs_path_exists("$save_dir/Config/WindowsServer/GameUserSettings.ini") {
+            platform = "WindowsServer"
+        }
     }
+    let applied = 0u64
+    for file in ["GameUserSettings.ini", "Game.ini"] { applied += srv.use_settings_file("$save_dir/Config/$platform/$file") }
     applied
 }
 
@@ -509,8 +521,10 @@ fn ArkServer.gfi_kind(mut srv: ArkServer, query: str) -> u16 needs { std.sys.Fs 
 priv fn use_dino_stat_line(mut mults: GameplayMultipliers, key: str, value: f32) -> bool {
     let open = key.find("[") catch { std.NotFound { .. } => return false }
     if !key.ends_with("]") { return false }
-    let .Some(index) = rcon_parse_f64(key[(open + 1u64)..(key.len() - 1u64)].clone()) else { return false }
-    let stat = index.to_i64()
+    let stat = std.num.parse_i64(key[(open + 1u64)..(key.len() - 1u64)].clone().trim().clone()) catch {
+        std.Malformed { .. } => return false
+        std.Overflow { .. } => return false
+    }
     if stat < 0i64 || stat >= 12i64 { return false }
     let which = key[0u64..open].clone()
     if which == "perlevelstatsmultiplier_dinowild" { mults.wild_level[stat.to_u64()] = value }
@@ -530,17 +544,41 @@ pub fn difficulty_value(offset: f32, override_official: f32) -> f32 {
     4.0f32 * std.f32.min(offset, 1.0f32) + 0.5f32 * std.f32.max(1.0f32 - offset, 0.0f32)
 }
 
+/// A line belongs to the owner's game settings when it is bare or in one of the
+/// two sections the game reads. A foreign [Section] must not leak into rules or
+/// multiplier state.
+fn config_section_selected(section: Option<str>) -> bool {
+    match section {
+        .None => true,
+        .Some(s) => s.is_empty() || s == "serversettings" || s == "/script/shootergame.shootergamemode",
+    }
+}
+
+/// A scalar under the declaring class's own section is read on demand by
+/// config_scalar; count a valid line as applied without duplicating its state.
+fn config_declared_scalar_applied(user: bool, section: Option<str>, key: str, raw: str) -> bool {
+    let .Some(owner) = section else { return false }
+    let parts = owner.split(".")
+    let owner_name = parts[parts.len() - 1u64].clone()
+    let wanted = if user { "GameUserSettings" } else { "Game" }
+    let .Some((file, prop_section, kind, initial)) = declared_property(owner_name, key) else { return false }
+    if file != wanted || ascii_lower_str(prop_section) != owner { return false }
+    if initial is .List { .. } || initial is .Row { .. } { return false }
+    imported_scalar(kind, initial, raw) is .Some(_)
+}
+
 fn apply_dynamic_config_ini(mut srv: ArkServer, text: str, game: bool, user: bool) -> u64 {
-    // Bare Game.ini lines before any [Section] match (None); GameUserSettings.ini lines must never clobber ShooterGameMode rules (Some("")).
-    let section: Option<str> = if user && !game { .Some("") } else { .None }
+    let section: Option<str> = .None
     let seen = Set.new<str>()
     let applied = 0u64
     let offset = 0.0f32
     let official = 0.0f32
+    let offset_set = false
+    let official_set = false
     let lines = text.lines()
     for i in 0..lines.len() {
         let line = lines[i].trim()
-        if game && line.starts_with("[") && line.ends_with("]") {
+        if line.len() >= 2u64 && line.starts_with("[") && line.ends_with("]") {
             section = .Some(ascii_lower_str(line[1u64..line.len() - 1u64].clone().trim()))
             continue
         }
@@ -550,9 +588,13 @@ fn apply_dynamic_config_ini(mut srv: ArkServer, text: str, game: bool, user: boo
         let eq = line.find("=") catch { std.NotFound { .. } => continue }
         let key = ascii_lower_str(line[0u64..eq].clone().trim())
         let val_s = line[(eq + 1u64)..line.len()].clone().trim()
+        if !config_section_selected(section) { continue }
+        // GameUserSettings.ini can never replace a ShooterGameMode class-section rule.
+        let rule_section: Option<str> = if user && !game { .Some("") } else { section }
         if key == "serverpve" {
-            let on = ascii_lower_str(val_s)
-            srv.a2s_state.is_pve = on == "true" || on == "1"
+            let on = blood_ark_bpvm.parse_ue_bool(val_s)
+            srv.a2s_state.is_pve = on
+            srv.script_settings.server_pve = on
             applied += 1u64
             continue
         }
@@ -562,17 +604,20 @@ fn apply_dynamic_config_ini(mut srv: ArkServer, text: str, game: bool, user: boo
             applied += 1u64
             continue
         }
-        if game && key == "levelexperiencerampoverrides" && section is .Some(owner) {
+        if !user && key == "levelexperiencerampoverrides" && section is .Some(owner) {
             if srv.take_level_row(owner, key, val_s, mut seen) { applied += 1u64 }
             continue
         }
-        if rule_line_in(mut srv.game_rules, key, val_s, section, mut seen) {
+        if rule_line_in(mut srv.game_rules, key, val_s, rule_section, mut seen) {
             applied += 1u64
             continue
         }
-        let .Some(fv_d) = rcon_parse_f64(val_s) else { continue }
+        let .Some(fv_d) = rcon_parse_f64(val_s) else {
+            if config_declared_scalar_applied(user, section, key, val_s) { applied += 1u64 }
+            continue
+        }
         let fv = fv_d.to_f32()
-        if !std.f32.is_finite(fv) || fv <= 0.0f32 {
+        if !std.f32.is_finite(fv) {
             continue
         }
         if key == "xpmultiplier" {
@@ -589,6 +634,12 @@ fn apply_dynamic_config_ini(mut srv: ArkServer, text: str, game: bool, user: boo
             applied += 1u64
         } else if key == "playerdamagemultiplier" {
             srv.multipliers.player_damage_mult = fv
+            applied += 1u64
+        } else if key == "dinocharacterfooddrainmultiplier" {
+            srv.multipliers.food_drain_mult = fv
+            applied += 1u64
+        } else if key == "wilddinotorpordrainmultiplier" || key == "tameddinotorpordrainmultiplier" {
+            srv.multipliers.torpor_drain_mult = fv
             applied += 1u64
         } else if key == "globalspoilingtimemultiplier" {
             srv.spoil_book.server = fv
@@ -607,28 +658,33 @@ fn apply_dynamic_config_ini(mut srv: ArkServer, text: str, game: bool, user: boo
             applied += 1u64
         } else if key == "difficultyoffset" {
             offset = fv
+            offset_set = true
             applied += 1u64
         } else if key == "overrideofficialdifficulty" {
             official = fv
+            official_set = true
             applied += 1u64
         } else if key.starts_with("perlevelstatsmultiplier_dino") {
             if use_dino_stat_line(mut srv.multipliers, key, fv) { applied += 1u64 }
         } else if key.starts_with("perlevelstatsmultiplier_player[") && key.ends_with("]") {
             let idx_s = key[31u64..(key.len() - 1u64)].clone()
-            if rcon_parse_f64(idx_s) is .Some(idx_d) {
-                let k = idx_d.to_i64()
-                if k >= 0i64 && k < 12i64 {
-                    if srv.player_levels is .Some(rules) {
-                        let r = rules
-                        r.stat_mult[k.to_u64()] = fv
-                        srv.player_levels = .Some(move r)
-                        applied += 1u64
-                    }
+            let k = std.num.parse_i64(idx_s.trim().clone()) catch {
+                std.Malformed { .. } => -1i64
+                std.Overflow { .. } => -1i64
+            }
+            if k >= 0i64 && k < 12i64 {
+                if srv.player_levels is .Some(rules) {
+                    let r = rules
+                    r.stat_mult[k.to_u64()] = fv
+                    srv.player_levels = .Some(move r)
+                    applied += 1u64
                 }
             }
+        } else if config_declared_scalar_applied(user, section, key, val_s) {
+            applied += 1u64
         }
     }
-    if offset > 0.0f32 || official > 0.0f32 { srv.multipliers.difficulty = difficulty_value(offset, official) }
+    if offset_set || official_set { srv.multipliers.difficulty = difficulty_value(offset, official) }
     applied
 }
 

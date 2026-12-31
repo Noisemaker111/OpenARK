@@ -38,14 +38,11 @@ fn ClassSettings.property(s: ClassSettings, name: str) -> Option<Setting> {
 /// A component is stored by name in a native vector and by position in a cooked binary vector.
 /// @derived UE4.5 FVector::Serialize
 fn Setting.vector_field(v: Setting, name: str, index: u64) -> Option<f32> {
-    if index >= 3u64 { return .None }
     if v is .List { items } {
-        if items.len() != 3u64 { return .None }
-        if items[index] is .Number { v: n } { return .Some(n) }
-        return .None
+        if index >= items.len() { return .None }
+        return match items[index] { .Number { v: n } => .Some(n), .Whole { v: n } => .Some(n.to_f32()), _ => .None }
     }
-    if v.field(name) is .Number { v: n } { return .Some(n) }
-    .None
+    match v.field(name) { .Number { v: n } => .Some(n), .Whole { v: n } => .Some(n.to_f32()), _ => .None }
 }
 
 /// One scalar from the declaring class's own config section. Indexed names keep their
@@ -85,7 +82,11 @@ fn imported_scalar(kind: str, initial: Setting, raw: str) -> Option<Setting> {
             if !fits { return .None }
             .Some(.Whole { v: n.to_i32() })
         }
-        .Text { .. } => .Some(.Text { v: raw.clone() })
+        .Text { .. } => {
+            let t = raw.trim()
+            let quoted = t.len() >= 2u64 && ((t.byte(0u64) == '"' && t.byte(t.len() - 1u64) == '"') || (t.byte(0u64) == '\'' && t.byte(t.len() - 1u64) == '\''))
+            .Some(.Text { v: if quoted { t[1u64..t.len() - 1u64].clone() } else { raw.clone() } })
+        }
         _ => .None
     }
 }

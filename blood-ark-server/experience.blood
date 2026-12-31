@@ -102,12 +102,46 @@ fn ArkServer.growth_rules(srv: ArkServer, i: u64) -> GrowthRules {
 }
 
 /// A game mode number from the owner's settings, zero included.
-/// @derived ShooterGameServer.pdb AShooterGameMode::GetFloatOptionIni
+/// @derived ShooterGameServer.pdb AShooterGameMode::GetFloatOptionIni, InitOptions
 fn ArkServer.mode_number(srv: ArkServer, name: str, native: f32) -> f32 {
-    if srv.config_scalar("ShooterGameMode", name) is .Some(value) { return value.as_number() }
-    let .Some(raw) = srv.bp_runtime.host.lookup_ini_str("/script/shootergame.shootergamemode", name) else { return native }
-    let .Some(v) = rcon_parse_f64(raw.trim()) else { return native }
-    if std.f64.is_finite(v) { v.to_f32() } else { native }
+    let key = ascii_lower_str(name)
+    let host = srv.bp_runtime.host
+    let declared = declared_property("shootergamemode", key)
+    // A value under the class section is more specific than the ServerSettings option.
+    if declared is .Some((file, section, kind, initial)) && file == "Game" {
+        let at = "${ascii_lower_str(section)}\u{0000}$key"
+        let raw = host.runtime_ini_overrides.lookup(at)
+        if raw is .None { raw = host.ini.game_ini.lookup(at) }
+        if raw is .None { raw = srv.script_settings.game_ini.lookup(at) }
+        if raw is .Some(r) {
+            if imported_scalar(kind, initial, r) is .Some(value) { return value.as_number() }
+            return initial.as_number()
+        }
+    }
+    let ss_at = "serversettings\u{0000}$key"
+    let ss_raw = host.runtime_ini_overrides.lookup(ss_at)
+    if ss_raw is .None { ss_raw = host.ini.user_settings.lookup(ss_at) }
+    if ss_raw is .None { ss_raw = srv.script_settings.user_settings.lookup(ss_at) }
+    if ss_raw is .None { ss_raw = host.ini.game_ini.lookup(ss_at) }
+    if ss_raw is .None { ss_raw = srv.script_settings.game_ini.lookup(ss_at) }
+    if ss_raw is .Some(r) {
+        if declared is .Some((file, _, kind, initial)) && file == "Game" {
+            if imported_scalar(kind, initial, r) is .Some(value) { return value.as_number() }
+        } else if rcon_parse_f64(r.trim()) is .Some(v) {
+            if std.f64.is_finite(v) { return v.to_f32() }
+        }
+    }
+    if declared is .Some((file, _, _, initial)) && file == "Game" { return initial.as_number() }
+    let class_at = "/script/shootergame.shootergamemode\u{0000}$key"
+    let class_raw = host.runtime_ini_overrides.lookup(class_at)
+    if class_raw is .None { class_raw = host.ini.game_ini.lookup(class_at) }
+    if class_raw is .None { class_raw = srv.script_settings.game_ini.lookup(class_at) }
+    if class_raw is .Some(r) {
+        if rcon_parse_f64(r.trim()) is .Some(v) {
+            if std.f64.is_finite(v) { return v.to_f32() }
+        }
+    }
+    native
 }
 
 /// What one point of a deed is worth to `ai`. A baby earns nothing.

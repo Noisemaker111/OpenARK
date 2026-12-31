@@ -45,10 +45,12 @@ fn indexed_floats(text: str, field: str) -> Option<Vec<f32>> {
 /// later file replaces the previous file's overrides without losing cooked rows.
 /// @derived ShooterGameServer.pdb UPrimalGameData::GetLevelExperienceRamp (0x00733f40), AShooterGameMode::InitGameState (0x00d071e0)
 fn ArkServer.take_level_row(mut srv: ArkServer, section: str, key: str, value: str, mut seen: Set<str>) -> bool {
-    let .Some((file, owner, kind, _)) = declared_property("shootergamemode", key) else { return false }
-    if file != "Game" || ascii_lower_str(owner) != section || kind != "ArrayProperty" { return false }
+    let lower_key = ascii_lower_str(key)
+    let lower_section = ascii_lower_str(section)
+    let .Some((file, owner, kind, _)) = declared_property("shootergamemode", lower_key.clone()) else { return false }
+    if file != "Game" || ascii_lower_str(owner) != lower_section || kind != "ArrayProperty" { return false }
     let .Some(points) = indexed_floats(value, "experiencepointsforlevel") else { return false }
-    if seen.insert(key.clone()) {
+    if seen.insert(lower_key.clone()) {
         if srv.game_facts.cooked_ramps is .Some(original) {
             srv.engrams.ramps = original.clone()
         } else {
