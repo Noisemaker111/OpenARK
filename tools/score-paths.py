@@ -10,6 +10,7 @@ SCORE_PATHS = {
         "blood-ark-frame",
         "blood-ark-client/mod-host",
         "ark-server-list",
+        "bin/ark-server-list",
         "stock-answers",
         "tools/stock-answers.sh",
         "tools/answer-cache.py",
