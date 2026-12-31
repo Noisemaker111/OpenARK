@@ -333,7 +333,7 @@ const USAGE = `usage: bun truth/score.ts [options]
 type Options = { json: boolean; why?: string; base?: string; family?: string; server?: string };
 
 /** Reads the whole command line before any file, cache or tool is touched. */
-function parseArgs(args: string[]): Options | "help" {
+export function parseArgs(args: string[]): Options | "help" {
   if (args.includes("--help") || args.includes("-h")) return "help";
   const options: Options = { json: false };
   for (let i = 0; i < args.length; i++) {
@@ -359,6 +359,21 @@ function parseArgs(args: string[]): Options | "help" {
     throw new Error("--family cannot be combined with --json, --base or --why");
   }
   return options;
+}
+
+/** For wrappers: prints help (0) or the usage error (2); 3 means the arguments are valid and scoring should run. */
+export function cliPreflight(args: string[]): number {
+  try {
+    const parsed = parseArgs(args);
+    if (parsed === "help") {
+      console.log(USAGE);
+      return 0;
+    }
+    return 3;
+  } catch (e) {
+    console.error(`truth: ${(e as Error).message}`);
+    return 2;
+  }
 }
 
 async function main(args: string[]): Promise<number> {
