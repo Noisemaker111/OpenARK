@@ -268,3 +268,11 @@ test "parse_msvc_sig handles nested template operator= and constructors" {
     assert(s2.ret_kind == "void")
     assert(s2.param_kinds.is_empty())
 }
+
+test "symbol_table reads @slot rows and finds mangled aliases with zero size" {
+    let txt = "TEnumAsByte<enum ENetDormancy>::operator enum ENetDormancy\t0x4000\t0xe\t\nTEnumAsByte<ENetDormancy>::operator cast\t0x4000\t0x0\t??B?$$TEnumAsByte@W4ENetDormancy@@@@QEBA?AW4ENetDormancy@@XZ\n@slot\tUObject\t192\tNeedsLoadForClient\n"
+    let st = SymbolTable.from_tsv(txt)
+    assert((st.slot_methods.lookup("UObject#192") ?? "") == "NeedsLoadForClient")
+    assert(st.mangled_at(0x4000u64, "TEnumAsByte<enum ENetDormancy>::operator enum ENetDormancy") == "??B?$$TEnumAsByte@W4ENetDormancy@@@@QEBA?AW4ENetDormancy@@XZ")
+    assert(st.has_name_at(0x4000u64, "TEnumAsByte<enum ENetDormancy>::operator enum ENetDormancy"))
+}

@@ -13905,6 +13905,9 @@ pub struct APrimalShip {
     pub f_0x4935940: u64 = 0u64
     pub f_0x4935948: u64 = 0u64
     pub f_0x49359f0: u64 = 0u64
+
+    pub primary_actor_tick_b_saved_actor_tick_state: bool = false
+    pub primary_actor_tick_b_saved_actor_tick_state_value: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStingerShip
@@ -16018,6 +16021,8 @@ pub struct APrimalStingerShip {
     pub f_0x4935958: u64 = 0u64
     pub f_0x49359a0: u64 = 0u64
     pub f_0x49359b0: u64 = 0u64
+
+    pub net_update_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructure
@@ -23440,6 +23445,8 @@ pub struct APrimalStructureItemContainer {
     pub f_0x4934020: u64 = 0u64
     pub f_0x4935090: u64 = 0u64
     pub f_0x4935840: u64 = 0u64
+
+    pub f_0x4934898: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot
@@ -35474,6 +35481,19 @@ pub struct APrimalWeaponGPS {
     pub f_0x49331d0: u64 = 0u64
     pub f_0x491bea8: u64 = 0u64
     pub f_0x497c100: u64 = 0u64
+
+    pub targeting_tooltip_check_range: f32 = 0.0f32
+    pub b_use_dino_range_for_tooltip: bool = false
+    pub f_0x535: u8 = 0u8
+    pub f_0x536: u8 = 0u8
+    pub f_0x537: u8 = 0u8
+    pub secondary_clip_icon_offset: i32 = 0i32
+    pub primary_clip_icon_offset: i32 = 0i32
+    pub b_only_passive_durability_when_accessory_active: bool = false
+    pub b_disable_shooter_on_electric_storm: bool = false
+    pub f_0x55a: u8 = 0u8
+    pub f_0x55b: u8 = 0u8
+    pub targeting_info_tooltip_padding_x: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb APrimalWeaponGrapplingHook
@@ -48015,6 +48035,8 @@ pub struct AShooterProjectile {
     pub f_0x49342f0: u64 = 0u64
     pub f_0x4934e58: u64 = 0u64
     pub f_0x4935548: u64 = 0u64
+
+    pub net_update_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGameServer.pdb AShooterProjectile_Swarm
@@ -57695,12 +57717,16 @@ pub struct UNetConnection {
     pub children_data: u64 = 0u64
     pub send_buffer_num: i64 = 0i64
     pub queued_bytes: i32 = 0i32
+
+    pub value: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UNetDriver
 pub struct UNetDriver {
     pub world: u64 = 0
     pub server_connection: u64 = 0u64
+
+    pub client_connections_count: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb UNewMissionModuleBase
@@ -65147,6 +65173,11 @@ pub struct USkeletalMeshComponent {
     pub f_0x495d4a8: u64 = 0u64
     pub f_0x4956958: u64 = 0u64
     pub b_generate_overlap_events: bool = false
+
+    pub b_bounds_change_triggers_streaming_data_rebuild: bool = false
+    pub b_use_attach_parent_bound: bool = false
+    pub b_client_sync_always_update_physics_collision: bool = false
+    pub b_ignore_parent_transform_update: bool = false
 }
 
 /// @derived ShooterGameServer.pdb USkeletalMeshSocket

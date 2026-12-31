@@ -57,3 +57,14 @@ test "parse_msvc_sig keeps parameters after TSubclassOf template types" {
     assert(s.param_kinds[4u64] == "f32")
     assert(s.param_kinds[5u64] == "bool")
 }
+
+test "parse_msvc_sig decodes nullptr_t and reference params on free template operators" {
+    let s = parse_msvc_sig("??$$?9VAPawn@@UFWeakObjectPtr@@UFIndexToObject@@@@YA_NAEBU?$$TWeakObjectPtr@VAPawn@@UFWeakObjectPtr@@UFIndexToObject@@@@$$$$T@Z", false)
+    assert(!s.is_member)
+    assert(s.ret_kind == "bool")
+    assert(s.param_kinds.len() == 2u64)
+    assert(s.param_is_ptr[0u64])
+    assert(s.param_kinds[0u64] == "u64")
+    assert(s.param_is_ptr[1u64])
+    assert(s.param_kinds[1u64] == "u64")
+}

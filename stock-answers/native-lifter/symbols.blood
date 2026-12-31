@@ -11,6 +11,8 @@ pub struct SymEntry {
 pub struct SymbolTable {
     pub by_rva: Map<u64, SymEntry>
     pub rva_names: Map<u64, Vec<(str, bool)>>
+    pub mangled_by_rva: Map<u64, str>
+    pub slot_methods: Map<str, str>
     pub by_name: Map<str, Vec<SymEntry>>
     pub vtables: Map<str, u64>
     pub vtable_ranks: Map<str, u8>
@@ -27,6 +29,8 @@ pub fn SymbolTable.empty() -> SymbolTable {
     SymbolTable {
         by_rva: Map.new<u64, SymEntry>()
         rva_names: Map.new<u64, Vec<(str, bool)>>()
+        mangled_by_rva: Map.new<u64, str>()
+        slot_methods: Map.new<str, str>()
         by_name: Map.new<str, Vec<SymEntry>>()
         vtables: Map.new<str, u64>()
         vtable_ranks: Map.new<str, u8>()
@@ -180,12 +184,18 @@ pub fn SymbolTable.insert(mut st: SymbolTable, rva: u64, size: u64, name: str, m
         st.by_rva.insert(rva, entry.clone())
     }
     if size == 0u64 {
+        if !mangled.is_empty() && !st.mangled_by_rva.contains(rva) {
+            st.mangled_by_rva.insert(rva, mangled.clone())
+        }
         let lst0 = st.by_name.lookup(name.clone()) ?? Vec.new<SymEntry>()
         lst0.push(entry)
         st.by_name.insert(name.clone(), lst0)
         return
     }
     let has_mangled = !mangled.is_empty()
+    if has_mangled && !st.mangled_by_rva.contains(rva) {
+        st.mangled_by_rva.insert(rva, mangled.clone())
+    }
     let rn = st.rva_names.lookup(rva) ?? Vec.new<(str, bool)>()
     let found_idx = rn.len()
     let rni = 0u64
@@ -228,6 +238,20 @@ pub fn SymbolTable.from_tsv(text: str) -> SymbolTable {
         i += 1u64
         if line.is_empty() || line.starts_with("#") { continue }
         let cols = line.split("\t")
+        if cols.len() >= 4u64 && cols[0u64] == "@slot" {
+            let owner = cols[1u64].clone()
+            let slot = parse_hex_or_dec(cols[2u64])
+            let method = cols[3u64].clone()
+            let key = "${owner}#${slot}"
+            let prev_opt = st.slot_methods.lookup(key.clone())
+            match prev_opt {
+                .None => { st.slot_methods.insert(key, method.clone()) }
+                .Some(prev) => {
+                    if prev != method { st.slot_methods.insert(key, "") }
+                }
+            }
+            continue
+        }
         if cols.len() < 3u64 { continue }
         let name = cols[0u64].clone()
         let rva = parse_hex_or_dec(cols[1u64])
@@ -251,6 +275,8 @@ pub fn SymbolTable.lookup_rva(st: SymbolTable, rva: u64) -> Option<SymEntry> {
 
 fn escape_call_name(s: str) -> str {
     s.replace("=", "%3d").replace(",", "%2c").replace(">", "%3e").replace("!", "%21")
+        .replace("(", "%28").replace(")", "%29").replace("[", "%5b").replace("]", "%5d")
+        .replace(";", "%3b").replace("|", "%7c").replace("@", "%40")
 }
 
 /// Owner class of a qualified function alias name, respecting template angle brackets.
@@ -276,6 +302,17 @@ fn alias_owner(name: str) -> str {
     ""
 }
 
+/// Whether `name` has a symbol at `rva`.
+pub fn SymbolTable.has_name_at(st: SymbolTable, rva: u64, name: str) -> bool {
+    let .Some(entries) = st.by_name.lookup(name) else { return false }
+    let i = 0u64
+    while i < entries.len() {
+        if entries[i].rva == rva { return true }
+        i += 1u64
+    }
+    false
+}
+
 /// Returns the first mangled symbol spelling for `rva`, preferring one matching `want`.
 pub fn SymbolTable.mangled_at(st: SymbolTable, rva: u64, want: str) -> str {
     let .Some(rn) = st.rva_names.lookup(rva) else { return "" }
@@ -287,7 +324,8 @@ pub fn SymbolTable.mangled_at(st: SymbolTable, rva: u64, want: str) -> str {
         }
         i += 1u64
     }
-    let any = ""
+    let any = st.mangled_by_rva.lookup(rva) ?? ""
+    if !any.is_empty() { return any }
     let j = 0u64
     while j < rn.len() {
         let nm = rn[j].0.clone()

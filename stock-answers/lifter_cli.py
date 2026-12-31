@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 
 import ark_image as image
+import native_codeview
 
 ROOT = Path(__file__).resolve().parents[1]
 LIFTER_DIR = ROOT / "stock-answers" / "native-lifter"
@@ -70,11 +71,24 @@ def ensure_inputs(program) -> tuple[Path, Path, Path]:
                 raise FileNotFoundError(f"missing PDB type dump in {image.KEEP}")
             types_path.write_bytes(raw if isinstance(raw, (bytes, bytearray)) else raw.encode("utf-8"))
     syms_path = image.KEEP / "lifter-syms.tsv"
-    if not syms_path.is_file():
+    have_slots = False
+    if syms_path.is_file():
+        with syms_path.open("rb") as f:
+            f.seek(max(0, syms_path.stat().st_size - 2_000_000))
+            have_slots = b"@slot\t" in f.read()
+    if not syms_path.is_file() or not have_slots:
         lines = []
         for name, places in program.a.by_name.items():
             for rva, sz, _kind, mangled in places:
                 lines.append(f"{name}\t0x{rva:x}\t0x{sz:x}\t{mangled or ''}\n")
+        try:
+            slots = native_codeview.virtual_slots()
+        except Exception:
+            slots = {}
+        for (owner, slot), entries in slots.items():
+            if len(entries) == 1:
+                method, _sig = next(iter(entries))
+                lines.append(f"@slot\t{owner}\t{slot}\t{method}\n")
         tmp_syms = syms_path.with_suffix(".tmp")
         tmp_syms.write_text("".join(lines), encoding="utf-8")
         tmp_syms.replace(syms_path)

@@ -3396,7 +3396,7 @@ pub fn a_shooter_player_controller_client_set_control_rotation_implementation(mu
         heard.call(">Cast<APrimalCharacter%3e(${heard.thing(this.pawn)})")
     }
     if heard.on && (b11) {
-        heard.call(">folded%5bAPrimalCharacter::IsBaby/+4564%5d()")
+        heard.call(">APrimalCharacter::IsFirstPerson(${heard.thing(this.pawn)})")
     }
     if heard.on { heard.call(">Cast<APrimalDinoCharacter%3e(${heard.thing(this.pawn)})") }
     if heard.on && (b13) {
@@ -3413,19 +3413,19 @@ pub fn a_shooter_player_controller_client_set_control_rotation_implementation(mu
     }
     if heard.on { heard.call(">AController::SetControlRotation(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -920))})") }
     if heard.on && (b15) {
-        heard.call(">AController::GetControlRotation(${heard.thing(ark_place(1, 0))})")
+        heard.call(">AController::GetControlRotation(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -1000))})")
     }
     if heard.on && (b15) {
-        heard.call(">FRotator::Quaternion(${heard.thing(ark_place(4, -1016))})")
+        heard.call(">FRotator::Quaternion(${heard.thing(ark_place(4, -1016))},${heard.thing(ark_place(4, -984))})")
     }
     if heard.on && (b15) {
         heard.call(">USceneComponent::SetWorldRotation(${heard.thing(this.root_component)},${heard.thing(ark_place(4, -984))})")
     }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
     this.control_rotation_pitch = std.f32.from_bits((v3 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v3)) { (v3 ^ std.f32.to_bits((std.f32.from_bits(v3) - std.f32.from_bits(0x0u32)))) } else { 0u32 })))
     this.control_rotation_yaw = std.f32.from_bits((v6 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v6)) { (v6 ^ std.f32.to_bits((std.f32.from_bits(v6) - std.f32.from_bits(0x0u32)))) } else { 0u32 })))
     this.control_rotation_roll = std.f32.from_bits((v9 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v9)) { (v9 ^ std.f32.to_bits((std.f32.from_bits(v9) - std.f32.from_bits(0x0u32)))) } else { 0u32 })))
 }
-
 /// @derived pure-blood AShooterPlayerController::ClientSetHUDAndInitUIScenes
 pub fn a_shooter_player_controller_client_set_hud_and_init_ui_scenes(this: AShooterPlayerController, mut heard: Heard) {
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(this.f_0x49349f0)})") }

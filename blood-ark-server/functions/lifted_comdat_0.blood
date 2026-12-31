@@ -3313,10 +3313,16 @@ pub fn a_primal_dino_character_notify_clients_embryo_terminated_implementation(m
     let b3 = (this.next_baby_dino_ancestors_male_room == 0i32)
     if heard.on { heard.call(">APrimalCharacter::GetRole(${heard.thing(ark_place(1, 0))})") }
     if heard.on && (b1) {
-        heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::Empty%5d(${heard.thing(ark_place(1, 8312))},${0u64})")
+        heard.call(">TArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 8312))},${0u64})")
+    }
+    if heard.on && ((b1 && (this.next_baby_dino_ancestors_room != 0i32))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 8312))},${0u32},${0u32},${48u64})")
     }
     if heard.on && (b1) {
-        heard.call(">folded%5bTArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty/TArray<FDinoAncestorsEntryBlueprint%2cTSizedDefaultAllocator<32%3e %3e::Empty%5d(${heard.thing(ark_place(1, 8328))},${0u64})")
+        heard.call(">TArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 8328))},${0u64})")
+    }
+    if heard.on && ((b1 && (this.next_baby_dino_ancestors_male_room != 0i32))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 8328))},${0u32},${0u32},${48u64})")
     }
     this.next_baby_dino_ancestors_data = ((if b1 { (if b2 { this.next_baby_dino_ancestors_data.to_u8() } else { 0u8 }) } else { this.next_baby_dino_ancestors_data.to_u8() }).to_u64() | ((if b1 { (if b2 { (this.next_baby_dino_ancestors_data >> 8u64).to_u8() } else { 0u8 }) } else { (this.next_baby_dino_ancestors_data >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b1 { (if b2 { (this.next_baby_dino_ancestors_data >> 16u64).to_u8() } else { 0u8 }) } else { (this.next_baby_dino_ancestors_data >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b1 { (if b2 { (this.next_baby_dino_ancestors_data >> 24u64).to_u8() } else { 0u8 }) } else { (this.next_baby_dino_ancestors_data >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b1 { (if b2 { (this.next_baby_dino_ancestors_data >> 32u64).to_u8() } else { 0u8 }) } else { (this.next_baby_dino_ancestors_data >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b1 { (if b2 { (this.next_baby_dino_ancestors_data >> 40u64).to_u8() } else { 0u8 }) } else { (this.next_baby_dino_ancestors_data >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b1 { (if b2 { (this.next_baby_dino_ancestors_data >> 48u64).to_u8() } else { 0u8 }) } else { (this.next_baby_dino_ancestors_data >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b1 { (if b2 { (this.next_baby_dino_ancestors_data >> 56u64).to_u8() } else { 0u8 }) } else { (this.next_baby_dino_ancestors_data >> 56u64).to_u8() }).to_u64() << 56u64))
     this.next_baby_dino_ancestors_count = ((if b1 { 0u8 } else { this.next_baby_dino_ancestors_count.to_u8() }).to_u32() | ((if b1 { 0u8 } else { (this.next_baby_dino_ancestors_count.to_u32() >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b1 { 0u8 } else { (this.next_baby_dino_ancestors_count.to_u32() >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b1 { 0u8 } else { (this.next_baby_dino_ancestors_count.to_u32() >> 24u32).to_u8() }).to_u32() << 24u32)).to_i32()
@@ -3327,7 +3333,6 @@ pub fn a_primal_dino_character_notify_clients_embryo_terminated_implementation(m
     // APrimalDinoCharacter::NotifyClientsEmbryoTerminated_Implementation
     this.gestation_gender_override = (if b1 { 0u8 } else { this.gestation_gender_override })
 }
-
 /// @derived pure-blood APrimalDinoCharacter::OnStopJump
 pub fn a_primal_dino_character_on_stop_jump(mut this: APrimalDinoCharacter, mut heard: Heard) {
     let v1 = ark_place(3, 0)
@@ -6389,7 +6394,7 @@ pub fn a_shooter_weapon_placer_trans_gps_hide_transponders_info(mut this: AShoot
         heard.call(">folded%5bAPawn::GetCharacterController/APawn::GetController%5d(${heard.thing(this.my_pawn)})")
     }
     if heard.on && (b1) {
-        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d()")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_1.controller)})")
     }
     if heard.on && (b2) {
         heard.call(">AShooterWeapon_PlacerTransGPS::ClientShowTransponders(${heard.thing(ark_place(1, 0))},${if false { "T" } else { "F" }})")
@@ -6398,11 +6403,10 @@ pub fn a_shooter_weapon_placer_trans_gps_hide_transponders_info(mut this: AShoot
         heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(this.f_0x4934a58)})")
     }
     if heard.on && (b2) {
-        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(3, 0))},${heard.thing(ark_place(4, -151))})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(3, 27))},${heard.thing(ark_place(4, -151))})")
     }
     this.b_show_transponders_info = ((this.role != 3u8) && (((if this.b_show_transponders_info { 1u8 } else { 0u8 }) & 0x1u8) != 0u8))
 }
-
 /// @derived pure-blood ATestBeaconClient::ClientPing
 pub fn a_test_beacon_client_client_ping(this: ATestBeaconClient, mut heard: Heard) {
     if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x4950ca8)})") }

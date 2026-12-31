@@ -3095,12 +3095,150 @@ pub fn a_shooter_player_controller_un_freeze(this: AShooterPlayerController, n1_
 }
 
 /// @derived pure-blood AShooterProjectile::NetUpdateTimer
-pub fn a_shooter_projectile_net_update_timer(this: AShooterProjectile, mut heard: Heard) {
-    if heard.on && ((this.role == 3u8)) {
-        heard.call(">AActor::ForceNetUpdate(${heard.thing(ark_place(1, 0))},${0u64})")
+pub fn a_shooter_projectile_net_update_timer(mut this: AShooterProjectile, world: UWorld, n14_86: UNetDriver, n15_88: UNetConnection, mut heard: Heard) {
+    let b1 = (this.role == 3u8)
+    let b2 = !((this.object_flags & 0x4000u32) != 0u32)
+    let b3 = ((b2 && !this.b_prevent_regular_force_net_update) && !(1i32 < this.net_dormancy.to_u32().to_i32()))
+    let b4 = (this.last_frame_force_net_update == world.frame_counter)
+    let b5 = (b3 && b4)
+    let b6 = (this.last_frame_force_net_update == 0i32)
+    let b7 = (b5 && (this.last_frame_force_net_update != 0i32))
+    let b8 = ((b3 && (this.last_frame_force_net_update != world.frame_counter)) || (b5 && b6))
+    let b9 = (b8 && !this.b_net_use_client_relevancy)
+    let b10 = (b9 && !this.b_use_network_spatialization)
+    let b11 = (b10 && !this.b_only_relevant_to_owner)
+    let b12 = (((b8 && this.b_net_use_client_relevancy) || (b9 && this.b_use_network_spatialization)) || (b10 && this.b_only_relevant_to_owner))
+    let b13 = (world.net_driver == 0u64)
+    let b14 = (b12 && b13)
+    let b15 = (b12 && (world.net_driver != 0u64))
+    let b16 = (0i32 < n14_86.client_connections_count)
+    let b17 = (b15 && !b16)
+    let b18 = (((((((this.object_flags & 0x4000u32) != 0u32) || this.b_prevent_regular_force_net_update) || b7) || b11) || b14) || b17)
+    let b19 = (b15 && b16)
+    let b20 = (b18 || b19)
+    let v21 = (if b20 { (if b19 { world.frame_counter.to_u32().to_u8() } else { (if b17 { world.frame_counter.to_u32().to_u8() } else { (if b14 { world.frame_counter.to_u32().to_u8() } else { (if b11 { world.frame_counter.to_u32().to_u8() } else { this.last_frame_force_net_update.to_u8() }) }) }) }) } else { this.last_frame_force_net_update.to_u8() })
+    let v22 = (if b20 { (if b19 { (world.frame_counter.to_u32() >> 8u32).to_u8() } else { (if b17 { (world.frame_counter.to_u32() >> 8u32).to_u8() } else { (if b14 { (world.frame_counter.to_u32() >> 8u32).to_u8() } else { (if b11 { (world.frame_counter.to_u32() >> 8u32).to_u8() } else { (this.last_frame_force_net_update.to_u32() >> 8u32).to_u8() }) }) }) }) } else { (this.last_frame_force_net_update.to_u32() >> 8u32).to_u8() })
+    let v23 = (if b20 { (if b19 { (world.frame_counter.to_u32() >> 16u32).to_u8() } else { (if b17 { (world.frame_counter.to_u32() >> 16u32).to_u8() } else { (if b14 { (world.frame_counter.to_u32() >> 16u32).to_u8() } else { (if b11 { (world.frame_counter.to_u32() >> 16u32).to_u8() } else { (this.last_frame_force_net_update.to_u32() >> 16u32).to_u8() }) }) }) }) } else { (this.last_frame_force_net_update.to_u32() >> 16u32).to_u8() })
+    let v24 = (if b20 { (if b19 { (world.frame_counter.to_u32() >> 24u32).to_u8() } else { (if b17 { (world.frame_counter.to_u32() >> 24u32).to_u8() } else { (if b14 { (world.frame_counter.to_u32() >> 24u32).to_u8() } else { (if b11 { (world.frame_counter.to_u32() >> 24u32).to_u8() } else { (this.last_frame_force_net_update.to_u32() >> 24u32).to_u8() }) }) }) }) } else { (this.last_frame_force_net_update.to_u32() >> 24u32).to_u8() })
+    let v25 = std.f64.to_bits((world.time_seconds - std.f64.from_bits(0x3f847ae147ae147bu64)))
+    let b26 = ((std.f64.is_nan(this.net_update_time) || std.f64.is_nan(std.f64.from_bits(v25))) || (this.net_update_time <= std.f64.from_bits(v25)))
+    let v27 = (if b26 { std.f64.to_bits(this.net_update_time).to_u8() } else { v25.to_u8() })
+    let v28 = (if b1 { (if b20 { (if b19 { v27 } else { (if b17 { v27 } else { (if b14 { v27 } else { (if b11 { v27 } else { std.f64.to_bits(this.net_update_time).to_u8() }) }) }) }) } else { std.f64.to_bits(this.net_update_time).to_u8() }) } else { std.f64.to_bits(this.net_update_time).to_u8() })
+    let v29 = (if b26 { (std.f64.to_bits(this.net_update_time) >> 8u64).to_u8() } else { (v25 >> 8u64).to_u8() })
+    let v30 = (if b1 { (if b20 { (if b19 { v29 } else { (if b17 { v29 } else { (if b14 { v29 } else { (if b11 { v29 } else { (std.f64.to_bits(this.net_update_time) >> 8u64).to_u8() }) }) }) }) } else { (std.f64.to_bits(this.net_update_time) >> 8u64).to_u8() }) } else { (std.f64.to_bits(this.net_update_time) >> 8u64).to_u8() })
+    let v31 = (if b26 { (std.f64.to_bits(this.net_update_time) >> 16u64).to_u8() } else { (v25 >> 16u64).to_u8() })
+    let v32 = (if b1 { (if b20 { (if b19 { v31 } else { (if b17 { v31 } else { (if b14 { v31 } else { (if b11 { v31 } else { (std.f64.to_bits(this.net_update_time) >> 16u64).to_u8() }) }) }) }) } else { (std.f64.to_bits(this.net_update_time) >> 16u64).to_u8() }) } else { (std.f64.to_bits(this.net_update_time) >> 16u64).to_u8() })
+    let v33 = (if b26 { (std.f64.to_bits(this.net_update_time) >> 24u64).to_u8() } else { (v25 >> 24u64).to_u8() })
+    let v34 = (if b1 { (if b20 { (if b19 { v33 } else { (if b17 { v33 } else { (if b14 { v33 } else { (if b11 { v33 } else { (std.f64.to_bits(this.net_update_time) >> 24u64).to_u8() }) }) }) }) } else { (std.f64.to_bits(this.net_update_time) >> 24u64).to_u8() }) } else { (std.f64.to_bits(this.net_update_time) >> 24u64).to_u8() })
+    let v35 = (if b26 { (std.f64.to_bits(this.net_update_time) >> 32u64).to_u8() } else { (v25 >> 32u64).to_u8() })
+    let v36 = (if b1 { (if b20 { (if b19 { v35 } else { (if b17 { v35 } else { (if b14 { v35 } else { (if b11 { v35 } else { (std.f64.to_bits(this.net_update_time) >> 32u64).to_u8() }) }) }) }) } else { (std.f64.to_bits(this.net_update_time) >> 32u64).to_u8() }) } else { (std.f64.to_bits(this.net_update_time) >> 32u64).to_u8() })
+    let v37 = (if b26 { (std.f64.to_bits(this.net_update_time) >> 40u64).to_u8() } else { (v25 >> 40u64).to_u8() })
+    let v38 = (if b1 { (if b20 { (if b19 { v37 } else { (if b17 { v37 } else { (if b14 { v37 } else { (if b11 { v37 } else { (std.f64.to_bits(this.net_update_time) >> 40u64).to_u8() }) }) }) }) } else { (std.f64.to_bits(this.net_update_time) >> 40u64).to_u8() }) } else { (std.f64.to_bits(this.net_update_time) >> 40u64).to_u8() })
+    let v39 = (if b26 { (std.f64.to_bits(this.net_update_time) >> 48u64).to_u8() } else { (v25 >> 48u64).to_u8() })
+    let v40 = (if b1 { (if b20 { (if b19 { v39 } else { (if b17 { v39 } else { (if b14 { v39 } else { (if b11 { v39 } else { (std.f64.to_bits(this.net_update_time) >> 48u64).to_u8() }) }) }) }) } else { (std.f64.to_bits(this.net_update_time) >> 48u64).to_u8() }) } else { (std.f64.to_bits(this.net_update_time) >> 48u64).to_u8() })
+    let v41 = (if b26 { (std.f64.to_bits(this.net_update_time) >> 56u64).to_u8() } else { (v25 >> 56u64).to_u8() })
+    let v42 = (if b1 { (if b20 { (if b19 { v41 } else { (if b17 { v41 } else { (if b14 { v41 } else { (if b11 { v41 } else { (std.f64.to_bits(this.net_update_time) >> 56u64).to_u8() }) }) }) }) } else { (std.f64.to_bits(this.net_update_time) >> 56u64).to_u8() }) } else { (std.f64.to_bits(this.net_update_time) >> 56u64).to_u8() })
+    let b43 = (b1 && (b20 && b19))
+    let b44 = !b19
+    let b45 = (b1 && (b20 && (b44 && b17)))
+    let b46 = ((!b12 || b13) || b16)
+    let b47 = (b1 && (b20 && (b44 && (b46 && b14))))
+    let b48 = !b14
+    let b49 = (b1 && (b20 && (b44 && (b46 && (b48 && b11)))))
+    let b50 = (((!b8 || this.b_net_use_client_relevancy) || this.b_use_network_spatialization) || this.b_only_relevant_to_owner)
+    let b51 = (b1 && (b20 && (b44 && (b46 && (b48 && (b50 && b7))))))
+    let b52 = (b46 && (b48 && (b50 && ((!b5 || b6) && (b2 && this.b_prevent_regular_force_net_update)))))
+    let b53 = (b1 && !b20)
+    if heard.on && (b1) {
+        heard.call(">AActor::ForceNetUpdate(${heard.thing(ark_place(1, 0))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
+    if heard.on && (b43) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b43) {
+        heard.call(">TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy(${heard.thing(ark_place(1, 305))})")
+    }
+    if heard.on && (b43) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b43) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b43) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && ((b1 && (b20 && (b19 && (n15_88.value != 0u64))))) {
+        heard.call(">UNetConnection::GetUChildConnection(${heard.thing(n15_88.value)})")
+    }
+    if heard.on && (b45) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b45) {
+        heard.call(">TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy(${heard.thing(ark_place(1, 305))})")
+    }
+    if heard.on && (b45) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b45) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b45) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b47) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b47) {
+        heard.call(">TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy(${heard.thing(ark_place(1, 305))})")
+    }
+    if heard.on && (b47) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b47) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b47) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b49) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b49) {
+        heard.call(">TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy(${heard.thing(ark_place(1, 305))})")
+    }
+    if heard.on && (b49) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b49) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b51) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b51) {
+        heard.call(">TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy(${heard.thing(ark_place(1, 305))})")
+    }
+    if heard.on && (b51) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && ((b1 && (b20 && (b44 && b52)))) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b53) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (b53) {
+        heard.call(">TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy(${heard.thing(ark_place(1, 305))})")
+    }
+    if heard.on && (b53) {
+        heard.call(">AActor::ForceReplicateNow(${heard.thing(ark_place(1, 0))},${if this.b_net_multicasting { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b53) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    this.last_frame_force_net_update = ((if b1 { v21 } else { this.last_frame_force_net_update.to_u8() }).to_u32() | ((if b1 { v22 } else { (this.last_frame_force_net_update.to_u32() >> 8u32).to_u8() }).to_u32() << 8u32) | ((if b1 { v23 } else { (this.last_frame_force_net_update.to_u32() >> 16u32).to_u8() }).to_u32() << 16u32) | ((if b1 { v24 } else { (this.last_frame_force_net_update.to_u32() >> 24u32).to_u8() }).to_u32() << 24u32)).to_i32()
+    this.net_update_time = std.f64.from_bits((v28.to_u64() | (v30.to_u64() << 8u64) | (v32.to_u64() << 16u64) | (v34.to_u64() << 24u64) | (v36.to_u64() << 32u64) | (v38.to_u64() << 40u64) | (v40.to_u64() << 48u64) | (v42.to_u64() << 56u64)))
 }
-
 /// @derived pure-blood AShooterProjectile::UpdateTargetPhysics
 pub fn a_shooter_projectile_update_target_physics(mut this: AShooterProjectile, n1_0: UProjectileMovementComponent, e_16_4294967295: USceneComponent, n1_12: USceneComponent, world: UWorld, n53_144: AShooterGameState, n17_10: AActor, engine: UEngine, n23_62: FAudioDevice, n13_98: FTickTaskLevel, arr_205_u64: Vec<u64>, arr_215_u32: Vec<u32>, arr_215_u64: Vec<u64>, arr_6114_u32: Vec<u32>, arr_6168_u32: Vec<u32>, arr_6169_u32: Vec<u32>, arr_6171_u32: Vec<u32>, arr_7563_u32: Vec<u32>, arr_10074_u32: Vec<u32>, mut heard: Heard) {
     let round4_6: u64 = 0u64
@@ -3751,6 +3889,9 @@ pub fn a_shooter_projectile_update_target_physics(mut this: AShooterProjectile, 
 /// @derived pure-blood AShooterProjectile_Swarm::DoSwarmSync
 pub fn a_shooter_projectile_swarm_do_swarm_sync(this: AShooterProjectile_Swarm, mut heard: Heard) {
     let b1 = (this.role == 3u8)
+    let b2 = (this.swarm_data_count.to_u32().to_u64().wrapping_mul(84u64) == 0u64)
+    let b3 = (b1 && (this.swarm_data_count.to_u32().to_u64().wrapping_mul(84u64) != 0u64))
+    let v4 = (if b2 { 0u64 } else { ark_place(6, 0) })
     if heard.on && (b1) {
         heard.call(">AShooterProjectile_Swarm::MultiSyncSwarm(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(1, 1896))})")
     }
@@ -3758,13 +3899,13 @@ pub fn a_shooter_projectile_swarm_do_swarm_sync(this: AShooterProjectile_Swarm, 
         heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+483%5d()")
     }
     if heard.on && (b1) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::GetInitialCapacity(${heard.thing(ark_place(4, -88))},${heard.thing(ark_place(1, 1896))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(ark_place(4, -88))},${heard.thing(ark_place(1, 1896))})")
     }
     if heard.on && (b1) {
         heard.call(">TArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FBoid%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -88))},${heard.thing(ark_place(1, 1896))},${0u64})")
     }
     if heard.on && (b1) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(1u64)},${this.swarm_data_count.to_u32().to_u64().wrapping_mul(84u64)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(4, -88))},${0u32},${this.swarm_data_count.to_u32()},${84u64})")
     }
     if heard.on && (b1) {
         heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(this.f_0x49351f8)})")
@@ -3778,14 +3919,13 @@ pub fn a_shooter_projectile_swarm_do_swarm_sync(this: AShooterProjectile_Swarm, 
     if heard.on && (b1) {
         heard.call(">folded%5bTArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/TArray<FDebugTraceInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet%5d(${heard.thing(ark_place(4, -88))},${0u64})")
     }
-    if heard.on && (b1) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
+    if heard.on && (b3) {
+        heard.call(">folded%5bEOSFree/+8%5d(${heard.thing(v4)})")
     }
-    if heard.on && (b1) {
-        heard.call(">FMalloc::Free(${heard.thing(ark_place(6, 0))})")
+    if heard.on && (b3) {
+        heard.call(">FMalloc::Free(${heard.thing(v4)})")
     }
 }
-
 /// @derived pure-blood AShooterProjectile_Swarm::SpawnSwarm
 pub fn a_shooter_projectile_swarm_spawn_swarm(this: AShooterProjectile_Swarm, n1_1: USceneComponent, world: UWorld, mut heard: Heard) {
     let b1 = !(0i32 < this.swarm_comps_count)

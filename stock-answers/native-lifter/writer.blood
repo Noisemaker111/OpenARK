@@ -246,6 +246,7 @@ pub struct ExprWriter {
     pub leaf_kinds: Map<u32, str>
     pub reg_class_idx: Map<u32, u32>
     pub reg_sym_idx: Map<u32, u32>
+    pub ptr_names: Map<u32, str>
     pub size: u64
 }
 
@@ -259,13 +260,14 @@ pub fn ExprWriter.new() -> ExprWriter {
         leaf_kinds: Map.new<u32, str>()
         reg_class_idx: Map.new<u32, u32>()
         reg_sym_idx: Map.new<u32, u32>()
+        ptr_names: Map.new<u32, str>()
         size: 0u64
     }
 }
 
 fn ExprWriter.bump_size(mut ew: ExprWriter) -> () fails { EmitError } {
     ew.size += 1u64
-    if ew.size > 96000u64 {
+    if ew.size > 10000000u64 {
         fail .NotPlain { reason: "too long" }
     }
 }
@@ -333,8 +335,17 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
         .Ptr { base_sym, off } => {
             let bname = arena.sym_str(base_sym)
             if bname == "arg0" { "ark_place(1, ${off})" }
+            else if bname == "result" { "ark_place(2, ${off})" }
             else if bname == "stack" { "ark_place(4, ${off})" }
             else if bname.starts_with("heap") { "ark_place(6, ${off})" }
+            else if bname.starts_with("arg") && bname.len() > 3u64 {
+                let idx = std.num.parse_u64(bname[3u64..bname.len()].clone()) catch { _ => 0u64 }
+                let who = if idx >= 1u64 { 15u64 + idx } else { 1u64 }
+                "ark_place(${who}, ${off})"
+            }
+            else if ew.ptr_names.lookup(base_sym) is .Some(pv) {
+                if off == 0i64 { pv.clone() } else { "${pv}.wrapping_add(${off}u64)" }
+            }
             else { "ark_place(16, ${off})" }
         }
         .Math { .. } => {

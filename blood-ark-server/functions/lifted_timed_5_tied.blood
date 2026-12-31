@@ -172,8 +172,13 @@ priv fn lifted_timed_5_tied_1(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "AShooterProjectile::NetUpdateTimer" => {
-            let this = AShooterProjectile { role: f.number(["this.Role"]).to_u8() }
-            a_shooter_projectile_net_update_timer(this, mut f.heard)
+            let this = AShooterProjectile { role: f.number(["this.Role"]).to_u8(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), net_dormancy: f.number(["this.NetDormancy"]).to_u8(), last_frame_force_net_update: f.number(["this.LastFrameForceNetUpdate"]).to_i32(), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), net_update_time: f.f64(["this.NetUpdateTime"]), b_net_multicasting: f.bool(["this.bNetMulticasting"]) }
+            let world = UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n14_86 = UNetDriver { client_connections_count: f.number(["world.NetDriver.ClientConnections#num"]).to_i32() }
+            let n15_88 = UNetConnection { value: f.thing(["world.NetDriver.ClientConnections#data"]) }
+            a_shooter_projectile_net_update_timer(mut this, world, n14_86, n15_88, mut f.heard)
+            f.put(["this.LastFrameForceNetUpdate"], "${this.last_frame_force_net_update}")
+            f.put(["this.NetUpdateTime"], f.heard.f64(this.net_update_time))
             f.give("-")
         }
         "AShooterProjectile::UpdateTargetPhysics" => {

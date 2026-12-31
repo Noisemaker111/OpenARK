@@ -454,23 +454,23 @@ pub fn join_states(mut arena: ExprArena, cond: u32, a: SymState, b: SymState) ->
     }
 
     // Side-effecting call traces: preserve common prefix unconditionally, guard diverging calls with `cond` / `!cond`
-    // Cap total call traces at 128 to prevent exponential blowup on deeply nested CFG branches.
+    // Cap total call traces to prevent unbounded growth on deeply nested CFG branches.
     let pref = 0u64
-    while pref < a.calls.len() && pref < b.calls.len() && out.calls.len() < 128u64 && call_records_equal(a.calls[pref].clone(), b.calls[pref].clone()) {
+    while pref < a.calls.len() && pref < b.calls.len() && out.calls.len() < 1024u64 && call_records_equal(a.calls[pref].clone(), b.calls[pref].clone()) {
         out.calls.push(a.calls[pref].clone())
         pref += 1u64
     }
     let ci_a = pref
-    while ci_a < a.calls.len() && out.calls.len() < 128u64 {
+    while ci_a < a.calls.len() && out.calls.len() < 1024u64 {
         let rec = a.calls[ci_a].clone()
         rec.cond = arena.both(cond, rec.cond)
         out.calls.push(rec)
         ci_a += 1u64
     }
-    if pref < b.calls.len() && out.calls.len() < 128u64 {
+    if pref < b.calls.len() && out.calls.len() < 1024u64 {
         let ncond = arena.no(cond)
         let ci_b = pref
-        while ci_b < b.calls.len() && out.calls.len() < 128u64 {
+        while ci_b < b.calls.len() && out.calls.len() < 1024u64 {
             let rec = b.calls[ci_b].clone()
             rec.cond = arena.both(ncond, rec.cond)
             out.calls.push(rec)

@@ -145,6 +145,20 @@ fn MsvcCursor.read_qual_name(mut c: MsvcCursor) -> str {
 /// Parses one MSVC mangled type code -> `(blood_kind, is_ptr, pointee_class)`.
 fn MsvcCursor.read_type(mut c: MsvcCursor) -> (str, bool, str) {
     let b = c.next()
+    if b == 36u8 { // '$' special extended type: $$T nullptr_t, $$Q rvalue ref, ...
+        let b2 = c.next()
+        if b2 == 36u8 { b2 = c.next() }
+        if b2 == 84u8 { return ("u64", true, "") } // $$T std::nullptr_t (pointer-sized null)
+        if b2 == 81u8 || b2 == 67u8 || b2 == 66u8 { // $$Q rvalue ref / $$C const / $$B array
+            if c.peek() == 69u8 { let _ = c.next() }
+            let cv = c.peek()
+            if cv == 65u8 || cv == 66u8 || cv == 67u8 || cv == 68u8 { let _ = c.next() }
+            let (inner_k, _, inner_cls) = c.read_type()
+            let cls = if !inner_cls.is_empty() { inner_cls } else if inner_k != "void" && inner_k != "u64" { inner_k } else { "" }
+            return ("u64", true, cls)
+        }
+        return ("u64", false, "")
+    }
     if b == 88u8 { return ("void", false, "") }       // X
     if b == 67u8 || b == 68u8 { return ("i8", false, "") }  // C, D (signed char, char)
     if b == 69u8 { return ("u8", false, "") }         // E (unsigned char)
