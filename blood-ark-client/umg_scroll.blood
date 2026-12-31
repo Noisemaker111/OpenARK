@@ -1,15 +1,44 @@
 /// A scroll box: what is inside it, its bar and the shadows over its ends, and the room each takes.
 namespace blood_ark_client
 
-/// Of a scroll box's asset: the pictures of its bar and of the shadows, and which way it goes.
+/// Of a scroll box's asset: the cooked shadows on all four sides, both bar backgrounds and the bar's thumb
+/// in its three states, and which way it goes.
 /// @derived UScrollBox, FScrollBoxStyle, FScrollBarStyle (ShooterGame.pdb)
 pub struct UmgScrollStyle {
     pub sideways: bool
-    /// Over the start and the end of what is inside: top and bottom, or left and right.
-    pub start_shadow: UmgBrush
-    pub end_shadow: UmgBrush
-    pub track: UmgBrush
-    pub thumb: UmgBrush
+    pub top_shadow: UmgBrush
+    pub bottom_shadow: UmgBrush
+    pub left_shadow: UmgBrush
+    pub right_shadow: UmgBrush
+    pub vertical_track: UmgBrush
+    pub horizontal_track: UmgBrush
+    pub thumb_normal: UmgBrush
+    pub thumb_hovered: UmgBrush
+    pub thumb_dragged: UmgBrush
+}
+
+/// The shadow over the start of what is inside: top when it goes down, left when it goes across.
+/// @derived SScrollBox::OnPaint (ShooterGame.pdb)
+pub fn UmgScrollStyle.start_shadow(st: UmgScrollStyle) -> UmgBrush {
+    if st.sideways { st.left_shadow.clone() } else { st.top_shadow.clone() }
+}
+
+/// The shadow over the end of what is inside.
+/// @derived SScrollBox::OnPaint (ShooterGame.pdb)
+pub fn UmgScrollStyle.end_shadow(st: UmgScrollStyle) -> UmgBrush {
+    if st.sideways { st.right_shadow.clone() } else { st.bottom_shadow.clone() }
+}
+
+/// The track behind the thumb for the way the box goes.
+/// @derived SScrollBarTrack::OnPaint (ShooterGame.pdb)
+pub fn UmgScrollStyle.bar_track(st: UmgScrollStyle) -> UmgBrush {
+    if st.sideways { st.horizontal_track.clone() } else { st.vertical_track.clone() }
+}
+
+/// The thumb of the bar in the state it is in.
+/// @derived SScrollBar::OnPaint, SScrollBar::GetThumbOpacity (ShooterGame.pdb)
+pub fn UmgScrollStyle.bar_thumb(st: UmgScrollStyle, hovered: bool, dragged: bool) -> UmgBrush {
+    if dragged { st.thumb_dragged.clone() } else if hovered { st.thumb_hovered.clone() } else { st.thumb_normal.clone() }
 }
 
 /// The room between the bar's edge and what is drawn in it, on each side.
@@ -32,20 +61,128 @@ fn umg_scroll_picture(picture: str, draw_as: UmgBrushDrawType, margin: f32, w: f
     b
 }
 
+/// The pictures of a scroll box and its bar before the asset writes any.
 /// @derived UScrollBox::UScrollBox, FCoreStyle::Create (ShooterGame.pdb)
 pub fn umg_scroll_style(props: UmgProps) -> UmgScrollStyle {
     let sideways = umg_ascii_lower(props.text_opt("Orientation") ?? "").contains("horizontal")
     let box = umg_struct_of(props, "WidgetStyle")
     let bar = umg_struct_of(props, "WidgetBarStyle")
-    let (sw, sh) = if sideways { (8.0f32, 64.0f32) } else { (64.0f32, 8.0f32) }
-    let (start, end, track) = if sideways { ("Left", "Right", "Horizontal") } else { ("Top", "Bottom", "Vertical") }
     UmgScrollStyle {
         sideways
-        start_shadow: umg_brush_of(box, "${start}ShadowBrush", umg_scroll_picture("ScrollBoxShadow$start", .Image, 0.0f32, sw, sh))
-        end_shadow: umg_brush_of(box, "${end}ShadowBrush", umg_scroll_picture("ScrollBoxShadow$end", .Image, 0.0f32, sw, sh))
-        track: umg_brush_of(bar, "${track}BackgroundImage", umg_scroll_picture("Scrollbar_Background_$track", .Image, 0.0f32, 8.0f32, 8.0f32))
-        thumb: umg_brush_of(bar, "NormalThumbImage", umg_scroll_picture("Scrollbar_Thumb", .Box, 0.25f32, 0.0f32, 0.0f32))
+        top_shadow: umg_brush_of(box, "TopShadowBrush", umg_scroll_picture("ScrollBoxShadowTop", .Image, 0.0f32, 64.0f32, 8.0f32))
+        bottom_shadow: umg_brush_of(box, "BottomShadowBrush", umg_scroll_picture("ScrollBoxShadowBottom", .Image, 0.0f32, 64.0f32, 8.0f32))
+        left_shadow: umg_brush_of(box, "LeftShadowBrush", umg_scroll_picture("ScrollBoxShadowLeft", .Image, 0.0f32, 8.0f32, 64.0f32))
+        right_shadow: umg_brush_of(box, "RightShadowBrush", umg_scroll_picture("ScrollBoxShadowRight", .Image, 0.0f32, 8.0f32, 64.0f32))
+        vertical_track: umg_brush_of(bar, "VerticalBackgroundImage", umg_scroll_picture("Scrollbar_Background_Vertical", .Image, 0.0f32, 8.0f32, 8.0f32))
+        horizontal_track: umg_brush_of(bar, "HorizontalBackgroundImage", umg_scroll_picture("Scrollbar_Background_Horizontal", .Image, 0.0f32, 8.0f32, 8.0f32))
+        thumb_normal: umg_brush_of(bar, "NormalThumbImage", umg_scroll_picture("Scrollbar_Thumb", .Box, 0.25f32, 0.0f32, 0.0f32))
+        thumb_hovered: umg_brush_of(bar, "HoveredThumbImage", umg_scroll_picture("Scrollbar_Thumb", .Box, 0.25f32, 0.0f32, 0.0f32))
+        thumb_dragged: umg_brush_of(bar, "DraggedThumbImage", umg_scroll_picture("Scrollbar_Thumb", .Box, 0.25f32, 0.0f32, 0.0f32))
     }
+}
+
+/// Of a data list's panel: its templates, folder icons and colours, counts and the flags its
+/// `UDataListPanel` refresh and creation code reads.
+/// @derived UDataListPanel, UDataListPanel::CreateDataListEntryWidget, UDataListPanel::RefreshDataList (ShooterGame.pdb)
+pub struct UmgDataListStyle {
+    pub entry_widget_template: UmgObjRef
+    pub entry_list_template: UmgObjRef
+    pub null_entry_widget_template: UmgObjRef
+    pub padding_entry_widget_template: UmgObjRef
+    pub folder_widget_template: UmgObjRef
+    pub generic_widget_template: UmgObjRef
+    pub folder_icon: UmgObjRef
+    pub back_folder_icon: UmgObjRef
+    pub custom_folder_icon: UmgObjRef
+    pub folder_color: UmgColor
+    pub back_folder_color: UmgColor
+    pub custom_folder_color: UmgColor
+    pub minimal_item_count: i32
+    pub filled_rows_before_enabling_scrolling: i32
+    pub allow_multi_level_custom_folders: bool
+    pub supports_custom_folders: bool
+    pub can_be_selected_when_empty: bool
+    pub disable_axis_oriented_sweep_test_on_me: bool
+    pub force_entry_click_when_no_data: bool
+    pub force_entry_display_string: bool
+    pub force_refresh_data_list_widget_adjacents: bool
+    pub use_existing_buttons: bool
+    pub use_existing_button_explicit_entry_index_type_mapping: bool
+    pub use_for_engram_list: bool
+    pub use_padding_template: bool
+}
+
+/// @derived FPackageIndex::ToObjectRef (ShooterGame.pdb)
+priv fn umg_list_no_obj() -> UmgObjRef {
+    UmgObjRef { name: "", package: "", class_name: "", export_idx: 0u64 }
+}
+
+/// @derived UDataListPanel::UDataListPanel (ShooterGame.pdb)
+pub fn UmgDataListStyle.plain() -> UmgDataListStyle {
+    let white = UmgColor.white()
+    let none = umg_list_no_obj()
+    UmgDataListStyle {
+        entry_widget_template: none.clone(), entry_list_template: none.clone(), null_entry_widget_template: none.clone(),
+        padding_entry_widget_template: none.clone(), folder_widget_template: none.clone(), generic_widget_template: none.clone(),
+        folder_icon: none.clone(), back_folder_icon: none.clone(), custom_folder_icon: none,
+        folder_color: white, back_folder_color: white, custom_folder_color: white,
+        minimal_item_count: 0i32, filled_rows_before_enabling_scrolling: 0i32,
+        allow_multi_level_custom_folders: false, supports_custom_folders: false, can_be_selected_when_empty: false,
+        disable_axis_oriented_sweep_test_on_me: false, force_entry_click_when_no_data: false, force_entry_display_string: false,
+        force_refresh_data_list_widget_adjacents: false, use_existing_buttons: false,
+        use_existing_button_explicit_entry_index_type_mapping: false, use_for_engram_list: false, use_padding_template: false,
+    }
+}
+
+/// @derived UObjectProperty::SerializeItem, UStruct::SerializeTaggedProperties (ShooterGame.pdb)
+priv fn umg_list_obj(props: UmgProps, name: str) -> UmgObjRef {
+    props.obj_opt(name) ?? umg_list_no_obj()
+}
+
+/// Reads a slot's panel properties from its cooked asset.
+/// @derived UDataListPanel (ShooterGame.pdb)
+pub fn umg_data_list_style(props: UmgProps) -> UmgDataListStyle {
+    let s = UmgDataListStyle.plain()
+    s.entry_widget_template = umg_list_obj(props, "EntryWidgetTemplate")
+    s.entry_list_template = umg_list_obj(props, "EntryListTemplate")
+    s.null_entry_widget_template = umg_list_obj(props, "NullEntryWidgetTemplate")
+    s.padding_entry_widget_template = umg_list_obj(props, "PaddingEntryWidgetTemplate")
+    s.folder_widget_template = umg_list_obj(props, "FolderWidgetTemplate")
+    s.generic_widget_template = umg_list_obj(props, "GenericWidgetTemplate")
+    s.folder_icon = umg_list_obj(props, "FolderIcon")
+    s.back_folder_icon = umg_list_obj(props, "BackFolderIcon")
+    s.custom_folder_icon = umg_list_obj(props, "CustomFolderIcon")
+    if umg_prop_linear_color(props, "FolderColor") is .Some(c) { s.folder_color = c }
+    if umg_prop_linear_color(props, "BackFolderColor") is .Some(c) { s.back_folder_color = c }
+    if umg_prop_linear_color(props, "CustomFolderColor") is .Some(c) { s.custom_folder_color = c }
+    s.minimal_item_count = (props.int_opt("MinimalItemCount") ?? 0i64).to_i32()
+    s.filled_rows_before_enabling_scrolling = (props.int_opt("FilledRowsBeforeEnablingScrolling") ?? 0i64).to_i32()
+    s.allow_multi_level_custom_folders = props.bool_opt("bAllowMultiLevelCustomFolders") ?? false
+    s.supports_custom_folders = props.bool_opt("bSupportsCustomFolders") ?? false
+    s.can_be_selected_when_empty = props.bool_opt("bCanBeSelectedWhenEmpty") ?? false
+    s.disable_axis_oriented_sweep_test_on_me = props.bool_opt("bDisableAxisOrientedSweepTestOnMe") ?? false
+    s.force_entry_click_when_no_data = props.bool_opt("bForceEntryClickWhenNoData") ?? false
+    s.force_entry_display_string = props.bool_opt("bForceEntryDisplayString") ?? false
+    s.force_refresh_data_list_widget_adjacents = props.bool_opt("bForceRefreshDataListWidgetAdjacents") ?? false
+    s.use_existing_buttons = props.bool_opt("bUseExistingButtons") ?? false
+    s.use_existing_button_explicit_entry_index_type_mapping = props.bool_opt("bUseExistingButtonExplicitEntryIndexTypeMapping") ?? false
+    s.use_for_engram_list = props.bool_opt("bUseForEngramList") ?? false
+    s.use_padding_template = props.bool_opt("bUsePaddingTemplate") ?? false
+    s
+}
+
+/// The widget an entry of the list is made from: its empty template when there is no entry, else its entry template.
+/// @derived UDataListPanel::CreateDataListEntryWidget (ShooterGame.pdb)
+pub fn UmgDataListStyle.entry_template(s: UmgDataListStyle, has_entry: bool) -> UmgObjRef {
+    if has_entry { s.entry_widget_template.clone() } else { s.null_entry_widget_template.clone() }
+}
+
+/// The icon and colour the list gives a folder of that kind.
+/// @derived UDataListPanel, UDataListPanel::RefreshDataList (ShooterGame.pdb)
+pub fn UmgDataListStyle.folder_look(s: UmgDataListStyle, folder_kind: u32) -> (UmgObjRef, UmgColor) {
+    if folder_kind == UMG_FOLDER_BACK { (s.back_folder_icon.clone(), s.back_folder_color) }
+    else if folder_kind == UMG_FOLDER_CUSTOM { (s.custom_folder_icon.clone(), s.custom_folder_color) }
+    else { (s.folder_icon.clone(), s.folder_color) }
 }
 
 /// What all that is inside asks for: one after the other, or in lines of so many of one size.
@@ -83,7 +220,7 @@ pub fn umg_scroll_inside(doc: UmgDocument, n: UmgWidgetNode, sizes: [(f32, f32)]
 /// How wide the bar is beside what scrolls (how high, under a box that goes sideways).
 /// @derived SScrollBar::Construct, SScrollBarTrack::ComputeDesiredSize (ShooterGame.pdb)
 pub fn umg_scroll_bar_width(st: UmgScrollStyle) -> f32 {
-    let track = if st.sideways { st.track.image_h } else { st.track.image_w }
+    let track = if st.sideways { st.bar_track().image_h } else { st.bar_track().image_w }
     // The thumb is a border around an empty space, with a border's own padding on both sides.
     2.0f32 * UMG_SCROLL_BAR_EDGE + std.f32.max(track, UMG_SCROLL_THUMB + 2.0f32 * UMG_EMPTY_BORDER_EDGE)
 }
@@ -94,8 +231,8 @@ pub fn umg_scroll_bar_width(st: UmgScrollStyle) -> f32 {
 pub fn umg_scroll_size(st: UmgScrollStyle, inside: (f32, f32), scale: f32) -> (f32, f32) {
     let (w, h) = inside
     if st.sideways { w += UMG_SCROLL_UNDER * scale } else { h += UMG_SCROLL_UNDER * scale }
-    let a = st.start_shadow
-    let b = st.end_shadow
+    let a = st.start_shadow()
+    let b = st.end_shadow()
     (std.f32.max(w, std.f32.max(a.image_w, b.image_w) * scale), std.f32.max(h, std.f32.max(a.image_h, b.image_h) * scale))
 }
 

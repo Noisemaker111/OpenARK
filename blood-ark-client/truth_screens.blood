@@ -264,6 +264,20 @@ priv fn sv_primal_item(mut v: ScreenValues, n: UmgWidgetNode, p: UmgPrimalItemSt
     sv_text(mut v, "ClickMethod", p.click_method)
 }
 
+/// The cooked pictures of a scroll box's shadows, bar track and thumb states.
+/// @derived FScrollBoxStyle, FScrollBarStyle (ShooterGame.pdb)
+priv fn sv_scroll_style(mut v: ScreenValues, st: UmgScrollStyle) {
+    sv_brush(mut v, "WidgetStyle.TopShadowBrush", st.top_shadow.clone())
+    sv_brush(mut v, "WidgetStyle.BottomShadowBrush", st.bottom_shadow.clone())
+    sv_brush(mut v, "WidgetStyle.LeftShadowBrush", st.left_shadow.clone())
+    sv_brush(mut v, "WidgetStyle.RightShadowBrush", st.right_shadow.clone())
+    sv_brush(mut v, "WidgetBarStyle.VerticalBackgroundImage", st.vertical_track.clone())
+    sv_brush(mut v, "WidgetBarStyle.HorizontalBackgroundImage", st.horizontal_track.clone())
+    sv_brush(mut v, "WidgetBarStyle.NormalThumbImage", st.thumb_normal.clone())
+    sv_brush(mut v, "WidgetBarStyle.HoveredThumbImage", st.thumb_hovered.clone())
+    sv_brush(mut v, "WidgetBarStyle.DraggedThumbImage", st.thumb_dragged.clone())
+}
+
 /// @derived UWidget and its kinds (PrimalEarth/UI/CookingUI.uasset)
 priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
     let k = n.class_name
@@ -311,11 +325,55 @@ priv fn sv_element(mut v: ScreenValues, n: UmgWidgetNode) {
         sv_text(mut v, "VerticalAlignment", sv_down(n.content_v_align))
         if k == "DataListPanel" {
             sv_int(mut v, "NumWidgetsBeforeWrapping", n.data_list_cols.to_i64())
+            sv_int(mut v, "NumPreviewWidgets", n.num_preview_widgets.to_i64())
             sv_pair(mut v, "WidgetSize", n.data_list_item_w, n.data_list_item_h)
             sv_pair(mut v, "WidgetPadding", n.data_list_pad_x, n.data_list_pad_y)
             sv_yes(mut v, "UseWidgetPaddingAsMargin", n.data_list_use_pad_as_margin)
             sv_margin(mut v, "WidgetMargin", n.data_list_margin)
+            sv_text(mut v, "WidgetHorizontalAlignment", sv_across(n.data_list_h_align))
+            sv_text(mut v, "WidgetVerticalAlignment", sv_down(n.data_list_v_align))
+            if n.scroll is .Some(st) { sv_scroll_style(mut v, st) }
+            if n.data_list is .Some(d) {
+                sv_object(mut v, "EntryWidgetTemplate", d.entry_widget_template.package, d.entry_widget_template.name)
+                sv_object(mut v, "EntryListTemplate", d.entry_list_template.package, d.entry_list_template.name)
+                sv_object(mut v, "NullEntryWidgetTemplate", d.null_entry_widget_template.package, d.null_entry_widget_template.name)
+                sv_object(mut v, "PaddingEntryWidgetTemplate", d.padding_entry_widget_template.package, d.padding_entry_widget_template.name)
+                sv_object(mut v, "FolderWidgetTemplate", d.folder_widget_template.package, d.folder_widget_template.name)
+                sv_object(mut v, "GenericWidgetTemplate", d.generic_widget_template.package, d.generic_widget_template.name)
+                sv_object(mut v, "FolderIcon", d.folder_icon.package, d.folder_icon.name)
+                sv_object(mut v, "BackFolderIcon", d.back_folder_icon.package, d.back_folder_icon.name)
+                sv_object(mut v, "CustomFolderIcon", d.custom_folder_icon.package, d.custom_folder_icon.name)
+                sv_byte_colour(mut v, "FolderColor", d.folder_color)
+                sv_byte_colour(mut v, "BackFolderColor", d.back_folder_color)
+                sv_byte_colour(mut v, "CustomFolderColor", d.custom_folder_color)
+                sv_int(mut v, "MinimalItemCount", d.minimal_item_count.to_i64())
+                sv_int(mut v, "FilledRowsBeforeEnablingScrolling", d.filled_rows_before_enabling_scrolling.to_i64())
+                sv_yes(mut v, "bAllowMultiLevelCustomFolders", d.allow_multi_level_custom_folders)
+                sv_yes(mut v, "bSupportsCustomFolders", d.supports_custom_folders)
+                sv_yes(mut v, "bCanBeSelectedWhenEmpty", d.can_be_selected_when_empty)
+                sv_yes(mut v, "bDisableAxisOrientedSweepTestOnMe", d.disable_axis_oriented_sweep_test_on_me)
+                sv_yes(mut v, "bForceEntryClickWhenNoData", d.force_entry_click_when_no_data)
+                sv_yes(mut v, "bForceEntryDisplayString", d.force_entry_display_string)
+                sv_yes(mut v, "bForceRefreshDataListWidgetAdjacents", d.force_refresh_data_list_widget_adjacents)
+                sv_yes(mut v, "bUseExistingButtons", d.use_existing_buttons)
+                sv_yes(mut v, "bUseExistingButtonExplicitEntryIndexTypeMapping", d.use_existing_button_explicit_entry_index_type_mapping)
+                sv_yes(mut v, "bUseForEngramList", d.use_for_engram_list)
+                sv_yes(mut v, "bUsePaddingTemplate", d.use_padding_template)
+            }
         }
+    } else if k == "ScrollBox" {
+        sv_int(mut v, "NumPreviewWidgets", n.num_preview_widgets.to_i64())
+        sv_int(mut v, "NumWidgetsBeforeWrapping", n.data_list_cols.to_i64())
+        sv_pair(mut v, "WidgetSize", n.data_list_item_w, n.data_list_item_h)
+        sv_pair(mut v, "WidgetPadding", n.data_list_pad_x, n.data_list_pad_y)
+        sv_yes(mut v, "UseWidgetPaddingAsMargin", n.data_list_use_pad_as_margin)
+        sv_margin(mut v, "WidgetMargin", n.data_list_margin)
+        sv_text(mut v, "WidgetHorizontalAlignment", sv_across(n.data_list_h_align))
+        sv_text(mut v, "WidgetVerticalAlignment", sv_down(n.data_list_v_align))
+        sv_text(mut v, "Orientation", if n.data_list_horizontal { "Orient_Horizontal" } else { "Orient_Vertical" })
+        sv_yes(mut v, "bGamepadMovementMovesScrollBox", n.scroll_gamepad_moves)
+        sv_yes(mut v, "bPrimalAllowRightSpecialStickScroll", n.scroll_primal_right_stick)
+        if n.scroll is .Some(st) { sv_scroll_style(mut v, st) }
     } else if k == "Button" || k == "CustomButtonWidget" || k == "DataListEntryButton_PrimalItem" || umg_is_entry(k) {
         if n.entry is .Some(e) { sv_entry(mut v, k, e) }
         if n.primal is .Some(p) { sv_primal_item(mut v, n, p) }

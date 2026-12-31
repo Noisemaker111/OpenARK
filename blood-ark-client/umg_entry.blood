@@ -368,6 +368,33 @@ pub fn umg_entry_tint(s: UmgEntryStyle, live: Option<UmgEntryLive>, enabled: boo
 /// @derived UDataListEntryButton::CanBeClicked (ShooterGame.pdb)
 pub fn umg_entry_can_click(s: UmgEntryStyle, has_entry: bool) -> bool { s.clickable && (s.click_when_empty || has_entry) }
 
+/// Its panel's `bForceEntryClickWhenNoData` lets a press land on an entry button that stands for nothing.
+/// @derived UDataListPanel, UDataListEntryButton::CanBeClicked (ShooterGame.pdb)
+pub fn UmgDocument.entry_can_click_at(doc: UmgDocument, id: u64, s: UmgEntryStyle, has_entry: bool) -> bool {
+    if !s.clickable { return false }
+    if umg_entry_can_click(s, has_entry) { return true }
+    if has_entry { return false }
+    let at = doc.nodes[id].parent_id
+    while at is .Some(p) {
+        if doc.nodes[p].data_list is .Some(d) {
+            if d.force_entry_click_when_no_data { return true }
+        }
+        at = doc.nodes[p].parent_id
+    }
+    false
+}
+
+/// Names the entries of a list to the ones either side of them, as its refresh code does when asked to.
+/// @derived UDataListPanel::UpdateEntryWidgetAdjacents (ShooterGame.pdb)
+pub fn UmgDocument.update_entry_adjacents(mut doc: UmgDocument, list_id: u64) {
+    let ids = doc.nodes[list_id].children.clone()
+    for i in 0u64..ids.len() {
+        let id = ids[i]
+        doc.nodes[id].live.adjacent_left_name = if i > 0u64 { doc.nodes[ids[i - 1u64]].name.clone() } else { "" }
+        doc.nodes[id].live.adjacent_right_name = if i + 1u64 < ids.len() { doc.nodes[ids[i + 1u64]].name.clone() } else { "" }
+    }
+}
+
 /// Puts a thing in an entry button of `doc`, and a folder's name in the text beside it that shows it.
 /// @derived UDataListEntryWidget::SetDataListEntry, UDataListEntryButton_PrimalFolder::DrawWidget_NewPath (ShooterGame.pdb)
 pub fn umg_set_entry(mut doc: UmgDocument, root: u64, id: u64, live: UmgEntryLive) {
@@ -377,6 +404,15 @@ pub fn umg_set_entry(mut doc: UmgDocument, root: u64, id: u64, live: UmgEntryLiv
         doc.nodes[label].text = if s.folder_kind == UMG_FOLDER_BACK { "" } else { live.name.clone() }
     }
     doc.nodes[id].entry_live = .Some(live.clone())
+    // Its panel may ask its entries' neighbours be named again after a refresh.
+    let at = doc.nodes[id].parent_id
+    while at is .Some(p) {
+        if doc.nodes[p].data_list is .Some(d) {
+            if d.force_refresh_data_list_widget_adjacents { doc.update_entry_adjacents(p) }
+            break
+        }
+        at = doc.nodes[p].parent_id
+    }
 }
 
 /// Everything an entry button is drawn with.

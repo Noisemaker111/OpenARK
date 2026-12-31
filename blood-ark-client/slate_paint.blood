@@ -599,7 +599,7 @@ fn SlatePaint.scroll(mut p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode, all:
         top = std.num.max(top, p.element(doc, id, at, cut.both(at.clip(whole)), at.seen(whole), layer + 2i32, style, on, bank))
     }
     for end in [false, true] {
-        let b = if end { st.end_shadow } else { st.start_shadow }
+        let b = if end { st.end_shadow() } else { st.start_shadow() }
         let at = if st.sideways { g.part(if end { g.w - b.image_w } else { 0.0f32 }, 0.0f32, b.image_w, g.h) } else { g.part(0.0f32, if end { g.h - b.image_h } else { 0.0f32 }, g.w, b.image_h) }
         top += 1i32
         let long = n.live.bar
@@ -623,16 +623,20 @@ fn SlatePaint.scroll_bar(mut p: SlatePaint, n: UmgWidgetNode, bar: SlateGeo, cli
     let track = bar.part(e, e, bar.w - 2.0f32 * e, bar.h - 2.0f32 * e)
     let long = if st.sideways { track.w } else { track.h }
     let (from, thumb) = n.live.bar.thumb(long)
+    let track_brush = st.bar_track()
+    let thumb_brush = st.bar_thumb(n.is_hovered, n.live.bar_dragged)
     // A border colours what is inside it once itself and once more as every element with one child does.
     let faint = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, UMG_SCROLL_THUMB_FAINT * UMG_SCROLL_THUMB_FAINT)
+    let held = if n.is_hovered || n.live.bar_dragged { 1.0f32 } else { UMG_SCROLL_THUMB_FAINT * UMG_SCROLL_THUMB_FAINT }
+    let clear_thumb = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, held)
     for behind in [false, true] {
         let at = if behind { track.along(st.sideways, from + thumb, long - from - thumb) } else { track.along(st.sideways, 0.0f32, from) }
-        let size = if st.sideways { (at.w, std.f32.min(st.track.image_h, at.h)) } else { (std.f32.min(st.track.image_w, at.w), at.h) }
+        let size = if st.sideways { (at.w, std.f32.min(track_brush.image_h, at.h)) } else { (std.f32.min(track_brush.image_w, at.w), at.h) }
         let picture = at.part((at.w - size.0) * 0.5f32, (at.h - size.1) * 0.5f32, size.0, size.1)
-        p.add(n.id, layer + 2i32, picture, clip.both(at.clip(UmgMargin.zero())), st.track, slate_pixel_color(UmgColor.mul(UmgColor.mul(slate_brush_color(st.track, style), style.tint), faint)), on)
+        p.add(n.id, layer + 2i32, picture, clip.both(at.clip(UmgMargin.zero())), track_brush.clone(), slate_pixel_color(UmgColor.mul(UmgColor.mul(slate_brush_color(track_brush.clone(), style), style.tint), faint)), on)
     }
     let at = track.along(st.sideways, from, thumb)
-    p.add(n.id, layer + 2i32, at, clip.both(at.clip(UmgMargin.zero())), st.thumb, UmgColor.mul(UmgColor.mul(slate_brush_color(st.thumb, style), style.tint), faint), on)
+    p.add(n.id, layer + 2i32, at, clip.both(at.clip(UmgMargin.zero())), thumb_brush, UmgColor.mul(UmgColor.mul(slate_brush_color(thumb_brush.clone(), style), style.tint), clear_thumb), on)
     layer + 2i32
 }
 

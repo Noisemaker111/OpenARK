@@ -58,7 +58,7 @@ pub fn umg_layout_and_emit_with_hits(
         let place = g.around()
         out_rects.insert(umg_ascii_lower(n.name), place)
         if !n.scope_path.is_empty() { out_rects.insert(n.scope_path.clone(), place) }
-        let answers = if n.entry is .Some(e) { umg_entry_can_click(e, n.entry_live.is_some()) } else { true }
+        let answers = if n.entry is .Some(e) { doc.entry_can_click_at(i, e, n.entry_live.is_some()) } else { true }
         if !n.is_interactive || !answers || !p.takes_the_mouse(doc, i) { continue }
         let hit = place.intersect(p.clips[i].rect())
         if hit.w <= 0.5f32 || hit.h <= 0.5f32 { continue }

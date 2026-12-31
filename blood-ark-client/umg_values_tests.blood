@@ -278,3 +278,182 @@ test "asked where elements go, a screen says each one laid out, seen or not, wit
         assert said == "\"Row\": [0.0, 0.0, 1920.0, 1080.0], \"Faint\": [0.0, 0.0, 100.0, 20.0], \"Hidden\": [100.0, 0.0, 100.0, 20.0], \"Last\": [200.0, 0.0, 100.0, 20.0]"
     }
 }
+
+test "a data list panel keeps its templates, folder looks and refresh flags" {
+    let obj = UmgPropVal.Obj { v: .Some(UmgObjRef { name: "Template", package: "/Game/UI/Template", class_name: "WidgetBlueprintGeneratedClass", export_idx: 0u64 }) }
+    let values: [(str, UmgPropVal)] = [
+        ("EntryWidgetTemplate", obj.clone()),
+        ("EntryListTemplate", obj.clone()),
+        ("NullEntryWidgetTemplate", obj.clone()),
+        ("PaddingEntryWidgetTemplate", obj.clone()),
+        ("FolderWidgetTemplate", obj.clone()),
+        ("GenericWidgetTemplate", obj.clone()),
+        ("FolderIcon", UmgPropVal.Obj { v: .Some(UmgObjRef { name: "Folder", package: "/Game/UI/Folder", class_name: "Texture2D", export_idx: 0u64 }) }),
+        ("BackFolderIcon", UmgPropVal.Obj { v: .Some(UmgObjRef { name: "Up", package: "/Game/UI/Up", class_name: "Texture2D", export_idx: 0u64 }) }),
+        ("CustomFolderIcon", UmgPropVal.Obj { v: .Some(UmgObjRef { name: "Custom", package: "/Game/UI/Custom", class_name: "Texture2D", export_idx: 0u64 }) }),
+        ("FolderColor", UmgPropVal.Color { r: 1.0f32, g: 0.5f32, b: 0.25f32, a: 1.0f32 }),
+        ("BackFolderColor", UmgPropVal.Color { r: 1.0f32, g: 1.0f32, b: 1.0f32, a: 1.0f32 }),
+        ("CustomFolderColor", UmgPropVal.Color { r: 1.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 }),
+        ("NumPreviewWidgets", UmgPropVal.Int { v: 18i64 }),
+        ("MinimalItemCount", UmgPropVal.Int { v: 48i64 }),
+        ("FilledRowsBeforeEnablingScrolling", UmgPropVal.Int { v: 1i64 }),
+        ("bAllowMultiLevelCustomFolders", UmgPropVal.Bool { v: true }),
+        ("bSupportsCustomFolders", UmgPropVal.Bool { v: true }),
+        ("bCanBeSelectedWhenEmpty", UmgPropVal.Bool { v: true }),
+        ("bDisableAxisOrientedSweepTestOnMe", UmgPropVal.Bool { v: true }),
+        ("bForceEntryClickWhenNoData", UmgPropVal.Bool { v: true }),
+        ("bForceEntryDisplayString", UmgPropVal.Bool { v: true }),
+        ("bForceRefreshDataListWidgetAdjacents", UmgPropVal.Bool { v: true }),
+        ("bUseExistingButtons", UmgPropVal.Bool { v: true }),
+        ("bUseExistingButtonExplicitEntryIndexTypeMapping", UmgPropVal.Bool { v: true }),
+        ("bUseForEngramList", UmgPropVal.Bool { v: true }),
+        ("bUsePaddingTemplate", UmgPropVal.Bool { v: true }),
+    ]
+    let n = uv_node("DataListPanel", values)
+    assert n.num_preview_widgets == 18i32
+    let .Some(d) = n.data_list else { assert false; return }
+    assert d.entry_widget_template.name == "Template"
+    assert d.entry_template(true).name == "Template" && d.entry_template(false).name == "Template"
+    assert d.folder_icon.package == "/Game/UI/Folder" && d.back_folder_icon.name == "Up" && d.custom_folder_icon.name == "Custom"
+    assert d.folder_color.g == 0.5f32 && d.custom_folder_color.g == 0.0f32
+    assert d.minimal_item_count == 48i32 && d.filled_rows_before_enabling_scrolling == 1i32
+    assert d.allow_multi_level_custom_folders && d.supports_custom_folders && d.can_be_selected_when_empty
+    assert d.disable_axis_oriented_sweep_test_on_me && d.force_entry_click_when_no_data && d.force_entry_display_string
+    assert d.force_refresh_data_list_widget_adjacents && d.use_existing_buttons
+    assert d.use_existing_button_explicit_entry_index_type_mapping && d.use_for_engram_list && d.use_padding_template
+    let (custom_icon, custom_colour) = d.folder_look(UMG_FOLDER_CUSTOM)
+    assert custom_icon.name == "Custom" && custom_colour.r == 1.0f32 && custom_colour.g == 0.0f32
+    let (back_icon, _) = d.folder_look(UMG_FOLDER_BACK)
+    assert back_icon.name == "Up"
+    let (normal_icon, normal_colour) = d.folder_look(UMG_FOLDER_NORMAL)
+    assert normal_icon.name == "Folder" && normal_colour.g == 0.5f32
+}
+
+test "a scroll box keeps its four shadows, both track images, three thumb states and stick flags" {
+    let brush = UmgProps { entries: [
+        UmgPropEntry { name: "ResourceObject", slot: 0u32, value: UmgPropVal.Obj { v: .Some(UmgObjRef { name: "Pic", package: "/Game/Test/Pic", class_name: "Texture2D", export_idx: 0u64 }) } },
+        UmgPropEntry { name: "DrawAs", slot: 0u32, value: UmgPropVal.Name { v: "ESlateBrushDrawType::Image" } },
+    ] }
+    let box = UmgProps { entries: [
+        UmgPropEntry { name: "TopShadowBrush", slot: 0u32, value: UmgPropVal.Struct { props: brush.clone() } },
+        UmgPropEntry { name: "BottomShadowBrush", slot: 0u32, value: UmgPropVal.Struct { props: brush.clone() } },
+        UmgPropEntry { name: "LeftShadowBrush", slot: 0u32, value: UmgPropVal.Struct { props: brush.clone() } },
+        UmgPropEntry { name: "RightShadowBrush", slot: 0u32, value: UmgPropVal.Struct { props: brush.clone() } },
+    ] }
+    let bar = UmgProps { entries: [
+        UmgPropEntry { name: "VerticalBackgroundImage", slot: 0u32, value: UmgPropVal.Struct { props: brush.clone() } },
+        UmgPropEntry { name: "HorizontalBackgroundImage", slot: 0u32, value: UmgPropVal.Struct { props: brush.clone() } },
+        UmgPropEntry { name: "NormalThumbImage", slot: 0u32, value: UmgPropVal.Struct { props: brush.clone() } },
+        UmgPropEntry { name: "HoveredThumbImage", slot: 0u32, value: UmgPropVal.Struct { props: brush.clone() } },
+        UmgPropEntry { name: "DraggedThumbImage", slot: 0u32, value: UmgPropVal.Struct { props: brush.clone() } },
+    ] }
+    let margin = UmgProps { entries: [
+        UmgPropEntry { name: "Left", slot: 0u32, value: UmgPropVal.Float { v: 4.0f32 } },
+        UmgPropEntry { name: "Top", slot: 0u32, value: UmgPropVal.Float { v: 5.0f32 } },
+        UmgPropEntry { name: "Right", slot: 0u32, value: UmgPropVal.Float { v: 6.0f32 } },
+        UmgPropEntry { name: "Bottom", slot: 0u32, value: UmgPropVal.Float { v: 7.0f32 } },
+    ] }
+    let values: [(str, UmgPropVal)] = [
+        ("Orientation", UmgPropVal.Name { v: "EOrientation::Orient_Horizontal" }),
+        ("WidgetSize", UmgPropVal.Vec { x: 540.0f32, y: 60.0f32, z: 0.0f32 }),
+        ("WidgetPadding", UmgPropVal.Vec { x: 10.0f32, y: 11.0f32, z: 0.0f32 }),
+        ("UseWidgetPaddingAsMargin", UmgPropVal.Bool { v: false }),
+        ("WidgetMargin", UmgPropVal.Struct { props: margin.clone() }),
+        ("WidgetHorizontalAlignment", UmgPropVal.Name { v: "EHorizontalAlignment::HAlign_Right" }),
+        ("WidgetVerticalAlignment", UmgPropVal.Name { v: "EVerticalAlignment::VAlign_Center" }),
+        ("NumWidgetsBeforeWrapping", UmgPropVal.Int { v: 4i64 }),
+        ("NumPreviewWidgets", UmgPropVal.Int { v: 8i64 }),
+        ("bGamepadMovementMovesScrollBox", UmgPropVal.Bool { v: true }),
+        ("bPrimalAllowRightSpecialStickScroll", UmgPropVal.Bool { v: true }),
+        ("WidgetStyle", UmgPropVal.Struct { props: box }),
+        ("WidgetBarStyle", UmgPropVal.Struct { props: bar }),
+    ]
+    let n = uv_node("ScrollBox", values)
+    assert n.data_list_horizontal && n.data_list_cols == 4u32 && n.num_preview_widgets == 8i32
+    assert n.data_list_item_w == 540.0f32 && n.data_list_item_h == 60.0f32
+    assert n.data_list_pad_x == 10.0f32 && n.data_list_pad_y == 11.0f32 && !n.data_list_use_pad_as_margin
+    assert n.data_list_margin.left == 4.0f32 && n.data_list_margin.bottom == 7.0f32
+    assert n.data_list_h_align == .Right && n.data_list_v_align == .Center
+    assert n.scroll_gamepad_moves && n.scroll_primal_right_stick
+    let .Some(st) = n.scroll else { assert false; return }
+    assert st.sideways && st.top_shadow.resource_path == "/Game/Test/Pic" && st.bottom_shadow.resource_path == "/Game/Test/Pic"
+    assert st.left_shadow.resource_path == "/Game/Test/Pic" && st.right_shadow.resource_path == "/Game/Test/Pic"
+    assert st.vertical_track.resource_path == "/Game/Test/Pic" && st.horizontal_track.resource_path == "/Game/Test/Pic"
+    assert st.thumb_normal.resource_path == "/Game/Test/Pic" && st.thumb_hovered.resource_path == "/Game/Test/Pic" && st.thumb_dragged.resource_path == "/Game/Test/Pic"
+    assert st.start_shadow().resource_path == st.left_shadow.resource_path && st.end_shadow().resource_path == st.right_shadow.resource_path
+    assert st.bar_track().resource_path == st.horizontal_track.resource_path
+}
+
+test "a scroll box paints the decoded shadows, track and thumb of its state" {
+    let box = UmgProps { entries: [
+        UmgPropEntry { name: "TopShadowBrush", slot: 0u32, value: uv_test_brush("TopShadow") },
+        UmgPropEntry { name: "BottomShadowBrush", slot: 0u32, value: uv_test_brush("BottomShadow") },
+    ] }
+    let bar = UmgProps { entries: [
+        UmgPropEntry { name: "VerticalBackgroundImage", slot: 0u32, value: uv_test_brush("Track") },
+        UmgPropEntry { name: "NormalThumbImage", slot: 0u32, value: uv_test_brush("NormalThumb") },
+        UmgPropEntry { name: "HoveredThumbImage", slot: 0u32, value: uv_test_brush("HoveredThumb") },
+        UmgPropEntry { name: "DraggedThumbImage", slot: 0u32, value: uv_test_brush("DraggedThumb") },
+    ] }
+    let values: [(str, UmgPropVal)] = [
+        ("WidgetStyle", UmgPropVal.Struct { props: box }),
+        ("WidgetBarStyle", UmgPropVal.Struct { props: bar }),
+    ]
+    let root = uv_node("ScrollBox", values)
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    doc.nodes.push(root)
+    doc.nodes[0].id = 0u64; doc.nodes[0].name = "List"; doc.nodes[0].parent_id = .None
+    doc.nodes[0].live.bar = UmgScrollBar { from: 0.0f32, part: 0.5f32 }
+    let child = uv_node("Spacer", [("Size", UmgPropVal.Vec { x: 50.0f32, y: 300.0f32, z: 0.0f32 })])
+    doc.nodes.push(child)
+    doc.nodes[1].id = 1u64; doc.nodes[1].name = "Tall"; doc.nodes[1].parent_id = .Some(0u64)
+    doc.nodes[0].children.push(1u64)
+    let rect = UmgRect.new(0.0f32, 0.0f32, 120.0f32, 80.0f32)
+    let bank = UmgAssetBank.new()
+    let p = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    assert uv_test_has_brush(p, 0u64, "/Game/Test/TopShadow")
+    assert uv_test_has_brush(p, 0u64, "/Game/Test/Track")
+    assert uv_test_has_brush(p, 0u64, "/Game/Test/NormalThumb")
+    doc.nodes[0].is_hovered = true
+    let hover = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
+    assert uv_test_has_brush(hover, 0u64, "/Game/Test/HoveredThumb")
+    doc.nodes[0].is_hovered = false
+    doc.nodes[0].live.bar_dragged = true
+    let drag = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, UmgAssetBank.new())
+    assert uv_test_has_brush(drag, 0u64, "/Game/Test/DraggedThumb")
+}
+
+test "a list's flags let empty entries be clicked and name their neighbours" {
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "List", "DataListPanel", .None)
+    uv_add(mut doc, "A", "DataListEntryButton", .Some(0u64))
+    uv_add(mut doc, "B", "DataListEntryButton", .Some(0u64))
+    let props = UmgProps { entries: [
+        UmgPropEntry { name: "bForceEntryClickWhenNoData", slot: 0u32, value: UmgPropVal.Bool { v: true } },
+        UmgPropEntry { name: "bForceRefreshDataListWidgetAdjacents", slot: 0u32, value: UmgPropVal.Bool { v: true } },
+    ] }
+    doc.nodes[0].data_list = .Some(umg_data_list_style(props))
+    let .Some(s) = doc.nodes[1].entry else { assert false; return }
+    assert !umg_entry_can_click(s, false)
+    assert doc.entry_can_click_at(1u64, s, false)
+    assert doc.entry_can_click_at(1u64, s, true)
+    doc.update_entry_adjacents(0u64)
+    assert doc.nodes[1].live.adjacent_right_name == "B" && doc.nodes[1].live.adjacent_left_name.is_empty()
+    assert doc.nodes[2].live.adjacent_left_name == "A" && doc.nodes[2].live.adjacent_right_name.is_empty()
+}
+
+/// @derived FSlateBrush (ShooterGame.pdb)
+priv fn uv_test_brush(name: str) -> UmgPropVal {
+    UmgPropVal.Struct { props: UmgProps { entries: [
+        UmgPropEntry { name: "ResourceObject", slot: 0u32, value: UmgPropVal.Obj { v: .Some(UmgObjRef { name: name.clone(), package: "/Game/Test/$name", class_name: "Texture2D", export_idx: 0u64 }) } },
+        UmgPropEntry { name: "DrawAs", slot: 0u32, value: UmgPropVal.Name { v: "ESlateBrushDrawType::Image" } },
+    ] } }
+}
+
+/// @derived FSlateDrawElement (ShooterGame.pdb)
+priv fn uv_test_has_brush(p: SlatePaint, node: u64, path: str) -> bool {
+    for i in 0u64..p.drawn.len() {
+        if p.drawn[i].node == node && p.drawn[i].brush.resource_path == path { return true }
+    }
+    false
+}

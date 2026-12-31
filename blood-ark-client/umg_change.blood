@@ -284,6 +284,8 @@ pub struct UmgLive {
     /// How far it has come there, and what is known of its bar once time has passed.
     pub scrolled_seen: f32
     pub bar: UmgScrollBar
+    /// Whether its bar's thumb is held and pulled.
+    pub bar_dragged: bool
     /// A button that is clicked as soon as it is pressed, not when it is let go.
     pub clicks_when_pressed: bool
     /// The box that is typed in now.
@@ -333,7 +335,7 @@ priv fn umg_enum_tail(s: str) -> str {
 pub fn UmgLive.plain() -> UmgLive {
     UmgLive {
         check: UmgCheck { state: 0u32, pictures: [] }, toggles: false, toggled: false, highlightable: true, leads_out: true,
-        is_password: false, told_error: false, scrolled: 0.0f32, scrolled_seen: 0.0f32, bar: UmgScrollBar.whole(),
+        is_password: false, told_error: false, scrolled: 0.0f32, scrolled_seen: 0.0f32, bar: UmgScrollBar.whole(), bar_dragged: false,
         clicks_when_pressed: false, typed_in: false, typed_at: 0u64, caret: UmgSpring { at: 0.0f32, last_target: 0.0f32 }, caret_line: 0u64,
         can_navigate_out: true, use_custom_tooltip: false, custom_tooltip_string: "", custom_tooltip_blueprint: umg_no_object(),
         custom_tooltip_h_align: "", custom_tooltip_v_align: "", custom_tooltip_pad_x: 0.0f32, custom_tooltip_pad_y: 0.0f32,
@@ -367,6 +369,7 @@ fn UmgLive.read(cls: str, props: UmgProps, move check: UmgCheck) -> UmgLive {
         scrolled: 0.0f32
         scrolled_seen: 0.0f32
         bar: UmgScrollBar.whole()
+        bar_dragged: false
         clicks_when_pressed: umg_clicks_when_pressed(cls, props)
         typed_in: false
         typed_at: 0u64

@@ -1427,6 +1427,12 @@ pub struct UmgWidgetNode {
     pub data_list_h_align: UmgHAlign
     pub data_list_v_align: UmgVAlign
     pub data_list_horizontal: bool
+    /// Of both a data list and a scroll box: how many widgets its asset previews and the flags of its sticks.
+    pub num_preview_widgets: i32 = 0i32
+    pub scroll_gamepad_moves: bool = false
+    pub scroll_primal_right_stick: bool = false
+    /// Of a data list's own panel: its templates, folder looks, counts and refresh flags.
+    pub data_list: Option<UmgDataListStyle> = .None
     pub use_foreground_color: bool
     /// @derived UPanelWidget::ClipChildren (ShooterGame.pdb)
     pub clip_children: bool
@@ -2091,6 +2097,10 @@ priv fn umg_build_widget_node_from_props(
     let data_list_h_align: UmgHAlign = .Left
     let data_list_v_align: UmgVAlign = .Top
     let data_list_horizontal = false
+    let num_preview_widgets = 0i32
+    let scroll_gamepad_moves = false
+    let scroll_primal_right_stick = false
+    let data_list: Option<UmgDataListStyle> = .None
     let use_foreground_color = false
     // `UPanelWidget`'s constructor turns it on, and so does `SWidget`'s for everything else.
     let clip_children = props.bool_opt("ClipChildren") ?? true
@@ -2129,6 +2139,7 @@ priv fn umg_build_widget_node_from_props(
         if lines {
             let nw = props.int_opt("NumWidgetsBeforeWrapping") ?? 0i64
             if nw > 0i64 { data_list_cols = nw.to_u32() }
+            num_preview_widgets = (props.int_opt("NumPreviewWidgets") ?? 0i64).to_i32()
             if props.vec_opt("WidgetSize") is .Some((wsx, wsy, _)) {
                 if wsx > 1.0f32 { data_list_item_w = wsx }
                 if wsy > 1.0f32 { data_list_item_h = wsy }
@@ -2153,6 +2164,11 @@ priv fn umg_build_widget_node_from_props(
                 if umg_ascii_lower(ori).contains("horizontal") {
                     data_list_horizontal = true
                 }
+            }
+            scroll_gamepad_moves = props.bool_opt("bGamepadMovementMovesScrollBox") ?? false
+            scroll_primal_right_stick = props.bool_opt("bPrimalAllowRightSpecialStickScroll") ?? false
+            if cls == "DataListPanel" {
+                data_list = .Some(umg_data_list_style(props))
             }
         }
     } else if cls == "Button" || cls == "CustomButtonWidget" || cls == "DataListEntryButton_PrimalItem" || umg_is_entry(cls) {
@@ -2586,6 +2602,10 @@ priv fn umg_build_widget_node_from_props(
         data_list_h_align
         data_list_v_align
         data_list_horizontal
+        num_preview_widgets
+        scroll_gamepad_moves
+        scroll_primal_right_stick
+        data_list: move data_list
         use_foreground_color
         clip_children
         text_unclipped
