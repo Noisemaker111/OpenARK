@@ -11,7 +11,7 @@ import { PAYLOAD_MODS } from "./payload-mods.ts";
 export const MAP_PICTURES = "ark-render/maps-art";
 
 /** The desktop app, and the native client it downloads and knows by hash. */
-const APP_INPUTS = ["openark-blood-ui", "blood-ark-client", "blood-ark-bpvm"];
+const APP_INPUTS = ["openark-blood-ui", "blood-ark-client", "blood-ark-bpvm", "blood-ark-core", "blood-ark-frame"];
 
 /** The pure-Blood dedicated server (`openark-server` built from `bin/blood-ark-server`). */
 export const SERVER_BLOOD_INPUTS = [
@@ -19,6 +19,7 @@ export const SERVER_BLOOD_INPUTS = [
   "blood-ark-server",
   "blood-ark-core",
   "blood-ark-bpvm",
+  "blood-ark-frame",
   "blood-ark-client/mod-host",
 ];
 /** The server libraries `vps live` hot-swaps (live.ts SERVER_LIBS) and the binaries of the website. */
