@@ -732,6 +732,11 @@ class Asker:
         made, name = self.w.new(cls), a.class_names[cls]
         blueprint = name if name[0] == "/" else ""
         if blueprint:
+            # A spawned actor inherits its construction components. Their classes
+            # must be present on both sides even when no script names them.
+            for package in component_packages(self.w.cooked, blueprint):
+                self.w.cooked.all_here(package)
+                self.met(package)
             self.met(blueprint)
         self.furnish("new", made, self.b.native_class(self.w.cooked.native(name)) if blueprint else name, blueprint)
         self.parts.pop(made, None)
@@ -1355,6 +1360,11 @@ def animations_named(b, cooked, package):
     return out
 
 
+def component_packages(cooked, package):
+    """Blueprint classes of the components constructed by a class and its parents."""
+    return sorted({part["from"] for part in cooked.parts(package).values() if part.get("from")})
+
+
 def missing(classes):
     """The cooked files these classes need and this machine lacks: their own, their parents' and those of the classes
     their scripts name."""
@@ -1398,6 +1408,12 @@ def missing(classes):
     near.discard("")
     cooked.read(sorted(near))
     for package in sorted(near):
+        here(package)
+    # Reading the script's own references only reaches the class it spawns.
+    # The component template can belong to any ancestor of that class.
+    components = {part for package in near for part in component_packages(cooked, package)}
+    cooked.read(sorted(components))
+    for package in sorted(components):
         here(package)
     return sorted(f"ShooterGame/Content/{p[6:]}{'.umap' if p in levels else '.uasset'}" for p in lacks) + ([] if text_library.here() else [text_library.FILES])
 

@@ -196,3 +196,24 @@ test "exact bits for view offset, rotate axis, tlerp normalization and clamp NaN
     let nan_args: Vec<Value> = [.Float(std.f32.from_bits(0x7fc00000u32)), .Float(0.0f32), .Float(1.0f32)]
     assert ask(mut host, nobody, "FClamp", mut nan_args) == .Float(0.0f32)
 }
+
+test "late script inputs extend the saved start without keeping the preceding probe" {
+    provide { std.sys.Host } {
+        let k = AskedClass.new("")
+        let id = k.host.memory.spawn_object("self", "Actor")
+        k.cast.known("self", id)
+        k.host.keep(id, "bHidden", .Bool(false))
+        k.keep()
+        for kind in ["set", "animation", "object"] {
+            k.host.keep(id, "bHidden", .Bool(true))
+            assert !k.extend_start("script")
+            assert k.extend_start(kind)
+            assert !k.host.held_flag(id, "bHidden")
+            k.host.keep(id, "bReplicates", .Bool(true))
+            k.keep()
+            k.fresh()
+            assert k.host.held_flag(id, "bReplicates")
+            assert !k.host.held_flag(id, "bHidden")
+        }
+    }
+}

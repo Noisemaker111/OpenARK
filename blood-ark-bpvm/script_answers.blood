@@ -703,6 +703,20 @@ priv fn step_text(o: WatchedStep) -> str {
     match o.kind { .Enter => "runs ${o.function}", .Leave => "is done", .Statement => "goes to ${o.at}" }
 }
 
+fn AskedClass.new(content: str) -> AskedClass needs { std.sys.Fs } {
+    let shelf = ScriptShelf.new(content)
+    let gd_defaults = load_game_data_defaults(mut shelf)
+    AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), owners: Map.new(), loaded: "", files: Set.new(), shelf: move shelf, schema: SchemaRegistry.new(), game_data_defaults: move gd_defaults, hidden: "" }
+}
+
+/// A newly discovered default or animation can arrive between runs without an
+/// object row. Extend the saved start, never the last run's mutations.
+fn AskedClass.extend_start(mut k: AskedClass, kind: str) -> bool {
+    if kind != "object" && kind != "set" && kind != "animation" { return false }
+    k.fresh()
+    true
+}
+
 /// Reads one file of questions and writes a verdict a script: package, script, state, statements asked, statements there
 /// are, runs, why, and the first difference.
 /// States: `exact`, `partly` (nothing differs in what was asked, but not all of it was), `differs`, `missing` (a native
@@ -710,9 +724,7 @@ priv fn step_text(o: WatchedStep) -> str {
 pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let out = Vec.new<str>()
     let lines = std.sys.Fs.read_text(questions)?.split("\n")
-    let shelf = ScriptShelf.new(content)
-    let gd_defaults = load_game_data_defaults(mut shelf)
-    let k = AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), owners: Map.new(), loaded: "", files: Set.new(), shelf: move shelf, schema: SchemaRegistry.new(), game_data_defaults: move gd_defaults, hidden: "" }
+    let k = AskedClass.new(content)
     let script = ""
     let v = Verdict { state: "", asked: 0u64, need: 0u64, runs: 0u64, why: "", more: "", closed: "" }
     let unseen = 0u64
@@ -722,6 +734,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
     let item_lines = 0u64
     for i in 0..lines.len() {
         let c = cells(lines[i])
+        if !dirty { dirty = k.extend_start(c[0]) }
         match c[0] {
             "package" => {
                 item_lines = 0u64
@@ -750,8 +763,6 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                 k.hidden = ""
             }
             "object" => {
-                // What the last run changed is no start for the next.
-                if !dirty { k.fresh(); dirty = true }
                 k.load_files(c[3].split("|"))
                 k.object(c[1], c[2])
                 if c[1].starts_with("asset /Game/") {
@@ -763,7 +774,7 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
             // An animation it speaks of: how long it lasts is read from its own file.
             "animation" => {
                 let of = k.cast.value(mut k.host, .Thing("asset ${c[1]}"))
-                if of is .Object(.Some(id)) { k.load_animation(content, c[1], id); dirty = true }
+                if of is .Object(.Some(id)) { k.load_animation(content, c[1], id) }
             }
             // A class somebody speaks of, with its parents: enough to tell what kind of thing it is.
             // Dye and buff classes carry CDO defaults (`DyeColor`, `bRequireController`, etc.) read by native thunks.
@@ -815,7 +826,6 @@ pub fn compare_scripts(content: str, questions: str) -> Vec<str> needs { std.sys
                     }
                     if c[2] == "ComponentToWorld" { k.places.insert(id.id, value.as_transform()) }
                     let _ = k.host.memory.try_set_property(id, c[2], move value)
-                    dirty = true
                 }
             }
             // A moving body's blueprint: how many scripts it has of its own, whose it inherits, and what around it its bones meet.

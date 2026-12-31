@@ -12,6 +12,17 @@ import script_questions as q
 
 
 class ScriptShards(unittest.TestCase):
+    def test_spawned_class_inherits_cooked_component_packages(self):
+        from cooked import Cooked, package_file
+        package = "/Game/Mods/Shiny/Items/Loot/SupplyCrate_Shiny"
+        if not package_file(package).is_file():
+            self.skipTest("Shiny cooked content unavailable")
+        cooked = Cooked()
+        cooked.read([package])
+        self.assertIn("/Game/Mods/Shiny/Items/Loot/SupplyCrateBaseBP_Shiny", cooked.chain(package))
+        self.assertIn("/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_SupplyCrate",
+                      q.component_packages(cooked, package))
+
     def test_sparse_shares(self):
         # Use the real union and the same sorted slicing as a four-core box.
         listed = q.scripts_by_class()
