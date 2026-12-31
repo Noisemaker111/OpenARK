@@ -690,10 +690,11 @@ exact	answering	APrimalDinoCharacter::BP_OnPostNetReplication
 exact	answering	APrimalDinoCharacter::BlueprintOverrideWantsToRun
 exact	answering	APrimalDinoCharacter::BlueprintPlayDying
 exact	answering	APrimalDinoCharacter::ClientInterruptLanding_Implementation
-there	answering	APrimalDinoCharacter::ClientShouldNotifyLanded_Implementation
+exact	answering	APrimalDinoCharacter::ClientShouldNotifyLanded_Implementation
 exact	answering	APrimalDinoCharacter::FedWakingTameDino
 exact	answering	APrimalDinoCharacter::GetRandomBaseLevel
 exact	answering	APrimalDinoCharacter::HasSelfBuried
+exact	answering	APrimalDinoCharacter::MulticastSetMovementSpeedVariables_Implementation
 exact	answering	APrimalDinoCharacter::MulticastUpdateAllColorSets_Implementation
 there	answering	APrimalDinoCharacter::OnRep_CarriedCharacter
 there	answering	APrimalDinoCharacter::OnRep_PassengerPerSeat
@@ -860,7 +861,7 @@ exact	answering	AShooterPlayerState::InvitedRankGroupPlayerIntoTribe
 exact	answering	AShooterPlayerState::OnRep_UpdatedEngrams
 exact	answering	AShooterProjectile::ClientNetDestroy_Implementation
 exact	answering	AShooterProjectile::ClientNetExplode_Implementation
-there	answering	AShooterProjectile::PostNetReceiveVelocity
+exact	answering	AShooterProjectile::PostNetReceiveVelocity
 exact	answering	AShooterProjectile_Swarm::BPGetBoidSpawnLocationAndVelocity
 exact	answering	AShooterProjectile_Swarm::DelayedSpawnBoids
 exact	answering	AShooterProjectile_Swarm::GetNumberOfBoidsInFlight
@@ -1168,7 +1169,7 @@ partly	call it answers	APrimalCharacter::PlayHitEffectPoint
 partly	call it answers	APrimalCharacter::PlayHitEffectRadial
 partly	call it answers	APrimalDinoCharacter::AddedImprintingQuality
 exact	call it answers	APrimalDinoCharacter::ClientInterruptLanding
-partly	call it answers	APrimalDinoCharacter::ClientShouldNotifyLanded
+exact	call it answers	APrimalDinoCharacter::ClientShouldNotifyLanded
 partly	call it answers	APrimalDinoCharacter::ClientStartLanding
 partly	call it answers	APrimalDinoCharacter::CopySettingsToOtherDino
 partly	call it answers	APrimalDinoCharacter::DinoFireProjectileEx
@@ -1179,7 +1180,7 @@ partly	call it answers	APrimalDinoCharacter::FireMultipleProjectilesEx
 partly	call it answers	APrimalDinoCharacter::FireProjectile
 partly	call it answers	APrimalDinoCharacter::ForceUpdateColorSets
 partly	call it answers	APrimalDinoCharacter::Multi_OnCryo
-partly	call it answers	APrimalDinoCharacter::MulticastSetMovementSpeedVariables
+exact	call it answers	APrimalDinoCharacter::MulticastSetMovementSpeedVariables
 exact	call it answers	APrimalDinoCharacter::MulticastUpdateAllColorSets
 partly	call it answers	APrimalDinoCharacter::NetUpdateDinoNameStrings
 partly	call it answers	APrimalDinoCharacter::NetUpdateDinoOwnerData
@@ -2896,6 +2897,7 @@ exact	drawing	ABiomeZoneVolume::OnBeginOverlap
 exact	drawing	ABiomeZoneVolume::OnEndOverlap
 exact	drawing	ADynamicCaptureManager::GetOverrideMasterSkylightManager
 there	drawing	ADynamicCaptureManager::UpdateCaptures
+exact	drawing	ALight::IsToggleable
 exact	drawing	APlayerController::SetControllingDirector
 there	drawing	APostProcessVolume::EncompassesPoint
 exact	drawing	APostProcessVolume::PostUnregisterAllComponents
@@ -8565,7 +8567,9 @@ exact	sky	ADayCycleManager::BPOverrideGameStateMatineePlayRate
 exact	sky	ADayCycleManager::BPOverrideGameStateMatineePlayRate_Implementation
 exact	sky	ADayCycleManager::BPOverrideItemAutoDecreaseDurability
 exact	sky	ADayCycleManager::BPPostDrawSpawnMap
+exact	sky	ADayCycleManager::GetDeepWaterStartZ_Implementation
 there	sky	ADayCycleManager::GetTemperatureAtLocation
+exact	sky	ADayCycleManager::GetWaterLineStartZ_Implementation
 exact	sky	ADayCycleManager::GetWindAtLocation
 exact	sky	ADayCycleManager::GreaterRiftActivated
 exact	sky	ADayCycleManager::GreaterRiftDeactivated
