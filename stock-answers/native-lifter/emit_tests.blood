@@ -110,3 +110,50 @@ test "emit_call_stmts formats signed arguments as signed numbers" {
     assert(stmts.len() == 1u64)
     assert(stmts[0u64].contains("heard.call(\">Foo::Bar($${(arg1).to_i32()})\")"))
 }
+
+test "emit_typed_fn decodes packed bool bitfields for raw and legacy leaves" {
+    let dump = "class AActor  // size 0x48 (72)\n  0x000     +0x8     void** __vfptr;\n  0x044.0   +0x1     unsigned char bHidden : 1;\n  0x044.1   +0x1     unsigned char bNetTemporary : 1;\n  0x044.6   +0x1     unsigned char bAutoActivate : 1;\n"
+    let idx = PdbTypeIndex.from_bytes(std.bytes.of_str(dump))
+    let pl = Places.new(move idx)
+    let sig = FnSig { is_member: true, ret_kind: "u8", ret_is_ptr: false, ret_class: "", param_kinds: Vec.new<str>(), param_is_ptr: Vec.new<bool>(), param_classes: Vec.new<str>() }
+    let r = SymReader.new()
+    let arg0 = r.arena.intern_sym("arg0")
+    let legacy = r.arena.leaf(8u32, arg0, 0x44u32, false)
+    let lifted = LiftedFunction {
+        name: "AActor::PackedRaw"
+        start: 0x1000u64
+        ret_rax: legacy
+        ret_xmm0: r.arena.unk(128u32)
+        writes: Map.new<MemKey, u32>()
+        calls: Vec.new<CallRecord>()
+        insns_executed: 1u64
+    }
+    let mp = MadePackage.new("server", "ShooterGameServer.pdb", "probe")
+    let res = emit_typed_fn(mut r.arena, r.leaf_meta, lifted, "AActor", mut pl, mut mp, sig) catch { _ => { assert(false); return } }
+    let src = res.0
+    assert(src.contains("((if this.b_hidden { 1u8 } else { 0u8 }) |"))
+    assert(src.contains("((if this.b_net_temporary { 1u8 } else { 0u8 }) << 1u8)"))
+    assert(src.contains("((if this.b_auto_activate { 1u8 } else { 0u8 }) << 6u8)"))
+    assert(!src.contains("else { 0u8 }) & 0x40u8"))
+
+    // A masked read of the same packed byte must see the bit at position 6, not bool & 0x40.
+    let r2 = SymReader.new()
+    let arg0b = r2.arena.intern_sym("arg0")
+    let legacy2 = r2.arena.leaf(8u32, arg0b, 0x44u32, false)
+    let masked = r2.arena.bitwise(BOP_AND, legacy2, r2.arena.const_u64(0x40u64, 8u32))
+    let lifted2 = LiftedFunction {
+        name: "AActor::PackedMask"
+        start: 0x1000u64
+        ret_rax: masked
+        ret_xmm0: r2.arena.unk(128u32)
+        writes: Map.new<MemKey, u32>()
+        calls: Vec.new<CallRecord>()
+        insns_executed: 1u64
+    }
+    let pl2 = Places.new(PdbTypeIndex.from_bytes(std.bytes.of_str(dump)))
+    let mp2 = MadePackage.new("server", "ShooterGameServer.pdb", "probe")
+    let res2 = emit_typed_fn(mut r2.arena, r2.leaf_meta, lifted2, "AActor", mut pl2, mut mp2, sig) catch { _ => { assert(false); return } }
+    let src2 = res2.0
+    assert(src2.contains("b_auto_activate"))
+    assert(!src2.contains("(if this.b_auto_activate { 1u8 } else { 0u8 }) & 0x40u8"))
+}

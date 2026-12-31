@@ -250,7 +250,7 @@ pub fn main() -> u8 {
             let out_dir = pos[4u64].clone()
             let use_cache = pos.len() >= 6u64
             let cache_dir = if use_cache { pos[5u64].clone() } else { "" }
-            let fc = FunctionCache.new(cache_dir, "native-lifter-translate-${side}-v5")
+            let fc = FunctionCache.new(cache_dir, "native-lifter-translate-${side}-v6")
 
             let raw_exe = std.sys.Fs.read(exe_path) catch {
                 _ => { write_line("error: cannot read executable"); return 2u8 }
@@ -520,7 +520,7 @@ pub fn main() -> u8 {
             let manifest_path = args[2u64].clone()
             let use_cache = args.len() >= 4u64
             let cache_dir = if use_cache { args[3u64].clone() } else { "" }
-            let fc = FunctionCache.new(cache_dir, "native-lifter-v2")
+            let fc = FunctionCache.new(cache_dir, "native-lifter-v3")
 
             let raw = std.sys.Fs.read(exe_path) catch {
                 _ => { write_line("error: cannot read executable"); return 2u8 }
