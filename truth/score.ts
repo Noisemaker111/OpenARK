@@ -40,8 +40,8 @@ export const ACCEPT = join(WINDOWS ? process.env.LOCALAPPDATA ?? tmpdir() : join
 export const STORE = join(ACCEPT, "truth");
 /** The game files of one pack, in a folder of their own: a new set never changes what an older checkout scores with. */
 export const contentDir = (content: string): string => join(ACCEPT, "game-files", content.slice(0, 16));
-/** What a server build is made of. */
-const SOURCES = ["blood-ark-server", "blood-ark-core", "blood-ark-bpvm"];
+/** What a server build is made of: its package dependencies, including the shared frame and mod host. */
+export const SOURCES = ["blood-ark-server", "blood-ark-core", "blood-ark-bpvm", "blood-ark-frame", "blood-ark-client/mod-host", "workspace.blood", "package.lock"];
 /** What the scorer is built from. door.json locks all of it, so no change to the product can move what measures it. */
 const SCORER = [
   "truth/openark-server", "games/evolved/ark-server-net", "games/evolved/ark-save", "games/evolved/ark-package", "games/evolved/ue-archive",
@@ -73,13 +73,20 @@ function run(cmd: string[], cwd = ROOT, env: Record<string, string> = {}): strin
 }
 
 /** The files to score and to score with: a commit's, or this checkout's as they are, saved to git or not. */
-function treeOf(commit?: string): string {
+export function treeOf(commit?: string): string {
   if (commit) return commit;
+  const paths = [...SOURCES, ...SCORER];
+  const changed = [
+    ...run(["git", "diff", "--name-only", "--no-renames", "-z", "HEAD", "--", ...paths], ROOT).split("\0"),
+    ...run(["git", "ls-files", "--others", "--exclude-standard", "-z", "--", ...paths], ROOT).split("\0"),
+  ].filter((p) => p.length > 0);
+  if (changed.length === 0) return run(["git", "rev-parse", "HEAD^{tree}"], ROOT).trim();
   const index = join(tmpdir(), `truth-index-${process.pid}`);
   try {
     const env = { GIT_INDEX_FILE: index };
     run(["git", "read-tree", "HEAD"], ROOT, env);
-    run(["git", "add", "-A", "--", ...SOURCES, ...SCORER], ROOT, env);
+    if (changed.length > 500) run(["git", "add", "-A", "--", ...paths], ROOT, env);
+    else run(["git", "add", "-A", "--", ...changed], ROOT, env);
     return run(["git", "write-tree"], ROOT, env).trim();
   } finally {
     rmSync(index, { force: true });
@@ -89,7 +96,7 @@ function treeOf(commit?: string): string {
 const listed = (tree: string): string => run(["git", "ls-tree", "-r", tree, "--", ...SOURCES]).split("\n").filter((l) => /\.(blood|c|h|lock)$/.test(l) && !l.endsWith("_tests.blood")).join("\n");
 
 /** Names a server by what it is built from and the compiler that builds it, which is another program on Windows than on Linux. */
-const sourceKey = (tree: string): string => sha256(listed(tree) + run(["blood", "--version"])).slice(0, 20);
+export const sourceKey = (tree: string): string => sha256(listed(tree) + run(["blood", "--version"])).slice(0, 20);
 
 let built: string | undefined;
 /** The scorer this checkout holds, built once from its source and kept by it. */
