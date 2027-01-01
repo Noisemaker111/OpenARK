@@ -99,7 +99,11 @@ pub fn handle_live_chat(
         let total = ls.rpc_events.chat_messages.len()
         while chat.seen_rx < total {
             let cm = ls.rpc_events.chat_messages[chat.seen_rx]
-            if cm.kind == .Player {
+            if cm.kind == .Server {
+                if !umg_hud.hud_state.receive_server_chat_message(cm.message) {
+                    write_line("hud_tutorial: selected TutorialUITemplate has no verified widget mount")
+                }
+            } else if cm.kind == .Player {
                 write_line("chat_rx: [${cm.sender_name}] ${cm.message}")
                 umg_hud.hud_state.chat_lines.push("[${cm.sender_name}] ${cm.message}")
                 if umg_hud.hud_state.chat_lines.len() > 6u64 {

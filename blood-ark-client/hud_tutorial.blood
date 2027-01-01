@@ -1,0 +1,55 @@
+/// `AShooterHUD` tutorial calls: the received server-chat broadcast reaches `ShowTutorial`
+/// with a null template in the constructed stock HUD, so the call is recorded here and the
+/// mounted widget path stays out of scope until a real HUD class default selects a template.
+namespace blood_ark_client
+
+/// The arguments of `AShooterHUD::ShowTutorial`.
+@derive(Eq, Show)
+pub struct HudTutorialRequest {
+    pub title: str
+    pub text: str
+    pub image: Option<blood_ark_bpvm.ObjectId>
+    pub index: i32
+    pub duration: f32
+}
+
+/// `AShooterHUD::ReceivedServerChatMessage` builds this request for `ClientServerChatMessage`.
+/// `FString::ArrayNum - 1` counts UTF-16 code units; the duration is `max(5, units * 0.11f)`.
+/// The message color and bold flag are not passed to `ShowTutorial`.
+/// @derived ShooterGame.pdb AShooterHUD::ReceivedServerChatMessage (0x010b9530), AShooterHUD::ShowTutorial (0x010b6a00)
+pub fn server_chat_tutorial_request(message: str) -> HudTutorialRequest {
+    let units = 0u64
+    for c in message.chars() {
+        let cp: u32 = c
+        units += if cp > 0xFFFFu32 { 2u64 } else { 1u64 }
+    }
+    let scaled = units.to_f32() * 0.11f32
+    let duration = if scaled < 5.0f32 { 5.0f32 } else { scaled }
+    HudTutorialRequest {
+        title: "Server Message"
+        text: message.clone()
+        image: .None
+        index: -1i32
+        duration
+    }
+}
+
+/// `AShooterHUD::ShowTutorial` first requires a non-null `TutorialUITemplate` that is a
+/// `UPrimalUI` subclass. The native `AShooterHUD` constructor leaves it null, and no supplied
+/// client HUD class default selects the cooked `TutorialUI_C` asset. Without that selected
+/// template the call returns before widget lookup/creation, text updates, sound or timers.
+/// Returns true only when the call takes that proven no-template path; a selected template
+/// needs the unrecovered HUD class defaults and its mount path remains unverified.
+pub fn HudUiState.show_tutorial(mut st: HudUiState, request: HudTutorialRequest) -> bool {
+    if st.tutorial_template is .None { return true }
+    let _ = request
+    false
+}
+
+/// `AShooterPlayerController::ClientServerChatMessage_Implementation` delegates to
+/// `AShooterHUD::ReceivedServerChatMessage`. A broadcast never enters `ChatBoxUI` or the
+/// legacy chat lines, so chat history and the editor stay untouched.
+pub fn HudUiState.receive_server_chat_message(mut st: HudUiState, message: str) -> bool {
+    let request = server_chat_tutorial_request(message)
+    st.show_tutorial(request)
+}

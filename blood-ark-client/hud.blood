@@ -92,6 +92,9 @@ pub struct HudUiState {
     pub chat_lines: Vec<str>
     pub chat_draft: str
     pub chat_open: bool
+    /// `AShooterHUD::TutorialUITemplate.Class`: null in the native constructor until a real
+    /// HUD class default selects a `UPrimalUI` subclass.
+    pub tutorial_template: Option<str> = .None
     pub target: HudTargetInfo
     pub map_state: HudMapState
     pub toasts: Vec<str>

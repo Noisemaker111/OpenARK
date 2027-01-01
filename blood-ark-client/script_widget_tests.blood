@@ -92,7 +92,7 @@ test "mounted chat consumes the saved recipient histories in order" {
             assert(scripts.chat_document_ready(ui.dynamic_widgets[0]))
             let pending = messages.clone()
             let unsupported = messages[0].clone()
-            unsupported.chat_type = 2u8
+            unsupported.sender_icon = wire_object(1u32)
             pending.push(move unsupported)
             assert(!scripts.present_chat_history(mut ui.dynamic_widgets[0], files, pc, pending.view_of()))
             assert(scripts.chat_seen == messages.len())
@@ -106,6 +106,146 @@ test "mounted chat consumes the saved recipient histories in order" {
             let prefix = if recipient == 1i32 { "<ChatRichText.SameTeam>" } else { "<ChatRichText.DifferentTeam>" }
             assert(ui.dynamic_widgets[0].screen.doc.nodes[first].text == "${prefix}Survivor:</> Käse 😀")
         }
+    }
+}
+
+@tag("game-files")
+test "mounted chat displays ordered direct server and radio rows" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? return
+        let files = drop_content(root)
+        let scripts = ClientScripts.new("")
+        let .Some(class) = scripts.load_class(files, "/Game/PrimalEarth/UI/ChatBoxUI") else { assert(false); return }
+        let pc = scripts.host.memory.spawn_object("PC", "ShooterPlayerController")
+        let state = scripts.host.memory.spawn_object("PlayerState", "ShooterPlayerState")
+        scripts.host.keep(pc, "PlayerState", .Object(.Some(state)))
+        scripts.host.keep(pc, "TargetingTeam", .Int(100002i32))
+        let lib = scripts.host.memory.spawn_object("Default__WidgetBlueprintLibrary", "WidgetBlueprintLibrary")
+        let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(scripts.host.singleton_world)), .Class(.Some(class)), .Object(.Some(pc))]
+        let .Some(.Object(.Some(box))) = scripts.host.call_native(.Some(lib), .None, "Create", mut args)? else { assert(false); return }
+        let add: Vec<blood_ark_bpvm.Value> = []
+        let _ = scripts.host.call_native(.Some(box), .None, "AddToViewport", mut add)?
+        let .Some(panel) = scripts.host.held(box, "ChatMessagesScrollBox").as_object() else { assert(false); return }
+        assert(scripts.host.held(box, "ServerSenderText").as_str_value() == "(SERVER)")
+        let ui = UmgInventoryUi { content_root: root.clone(), base_doc: .None, bank: UmgAssetBank.new(), recipes: [], last_hits: [],
+            last_preview_rect: .None, preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 },
+            panel_bg_uploaded: false, minimap: .None }
+        let _ = scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32)
+        assert(ui.dynamic_widgets.len() == 1u64)
+        let yellow = [1065353216u32, 1065353216u32, 0u32, 1065353216u32]
+        let messages = Vec.new<ReceivedChatMessage>()
+        messages.push(ReceivedChatMessage { sender_name: "Survivor", sender_tribe_name: "", message: "Käse 😀",
+            sender_team_index: 100001i32, send_mode: 0u8, chat_type: 0u8 })
+        messages.push(ReceivedChatMessage { sender_name: "", sender_tribe_name: "", message: "Käse 😀",
+            send_mode: 0u8, kind: .Server, color_bits: yellow, bold: true })
+        messages.push(ReceivedChatMessage { sender_name: "", sender_tribe_name: "", message: "Käse 😀",
+            send_mode: 0u8, kind: .ServerDirect, color_bits: yellow, bold: true })
+        messages.push(ReceivedChatMessage { sender_name: "Survivor", sender_tribe_name: "", message: "radio control",
+            sender_team_index: 100001i32, send_mode: 1u8, radio_frequency: 123456u32, chat_type: 2u8 })
+        messages.push(ReceivedChatMessage { sender_name: "", sender_tribe_name: "", message: "radio control",
+            send_mode: 0u8, kind: .ServerDirect, color_bits: yellow, bold: false })
+        let counts = [1i32, 1i32, 2i32, 3i32, 4i32]
+        for n in 1u64..=messages.len() {
+            let _ = scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32)
+            let _ = scripts.present_chat_history(mut ui.dynamic_widgets[0], files, pc, messages.view_of()[0u64..n])
+            assert(scripts.chat_seen == n)
+            assert(scripts.host.panel_count(panel) == counts[n - 1u64])
+            let .Some(node) = ui.dynamic_widgets[0].screen.doc.find_node("ChatMessageScrollBox") else { assert(false); return }
+            assert(ui.dynamic_widgets[0].screen.doc.nodes[node].children.len() == counts[n - 1u64].to_u64())
+            assert(scripts.host.held(panel, "DesiredScrollOffset").as_f32() == counts[n - 1u64].to_f32() * 50.0f32)
+            assert(ui.dynamic_widgets[0].screen.doc.nodes[node].live.scrolled == counts[n - 1u64].to_f32() * 50.0f32)
+        }
+        assert(chat_pending_lines(messages.view_of(), 0u64, messages.len()) == 2u64)
+        let children = scripts.host.panel_children(panel)
+        assert(children.len() == 4u64)
+        assert(scripts.host.is_a(children[1], "UI_ServerBroadcastMessage"))
+        assert(scripts.host.is_a(children[3], "UI_ServerBroadcastMessage"))
+        let .Some(block) = scripts.host.held(children[1], "MessageTextBlock").as_object() else { assert(false); return }
+        assert(scripts.host.is_a(block, "TextBlock"))
+        assert(scripts.host.held(block, "Text").as_str_value() == ": Käse 😀")
+        let color = scripts.host.held(block, "ColorAndOpacity")
+        let spec = color.get_struct_field("SpecifiedColor")
+        assert(spec.get_struct_field("R").as_f32().to_bits() == yellow[0u64] && spec.get_struct_field("G").as_f32().to_bits() == yellow[1u64])
+        assert(spec.get_struct_field("B").as_f32().to_bits() == yellow[2u64] && spec.get_struct_field("A").as_f32().to_bits() == yellow[3u64])
+        let font = scripts.host.held(block, "Font")
+        assert(font.get_struct_field("FontObject") == .Object(.None))
+        assert(font.get_struct_field("FontDrawScalar").as_f32() == 1.0f32)
+        assert(font.get_struct_field("EnableOutlineAndGlowInShader").as_bool())
+        assert(font.get_struct_field("FontName").as_str_value() == "Slate/Fonts/Roboto-Bold.ttf")
+        assert(font.get_struct_field("Size").as_i32() == 14i32)
+        assert(font.get_struct_field("Hinting") == .Byte(0u8))
+        let .Some(regular_block) = scripts.host.held(children[3], "MessageTextBlock").as_object() else { assert(false); return }
+        assert(scripts.host.held(regular_block, "Text").as_str_value() == "(SERVER): radio control")
+        let regular = scripts.host.held(regular_block, "Font")
+        assert(regular.get_struct_field("FontName").as_str_value() == "Slate/Fonts/Roboto-Regular.ttf")
+        let .Some(node) = ui.dynamic_widgets[0].screen.doc.find_node("ChatMessageScrollBox") else { assert(false); return }
+        let doc = ui.dynamic_widgets[0].screen.doc
+        let kids = doc.nodes[node].children
+        assert(doc.nodes[doc.nodes[kids[0u64]].children[0u64]].text == "<ChatRichText.DifferentTeam>Survivor:</> Käse 😀")
+        let direct_node = doc.nodes[kids[1u64]].children[0u64]
+        assert(doc.nodes[direct_node].text == ": Käse 😀")
+        assert(!doc.nodes[direct_node].font.has_font_obj && doc.nodes[direct_node].font.file == "Slate/Fonts/Roboto-Bold.ttf")
+        assert(doc.nodes[direct_node].font.size == 14i32 && doc.nodes[direct_node].font.has_size)
+        assert(doc.nodes[direct_node].font.has_draw_scalar && doc.nodes[direct_node].font.draw_scalar == 1.0f32)
+        assert(doc.nodes[direct_node].font.outline_and_glow && doc.nodes[direct_node].font.hinting == "Default")
+        assert(doc.nodes[direct_node].color_and_opacity.r == 1.0f32 && doc.nodes[direct_node].color_and_opacity.g == 1.0f32)
+        assert(doc.nodes[direct_node].color_and_opacity.b == 0.0f32 && doc.nodes[direct_node].color_and_opacity.a == 1.0f32)
+        assert(doc.nodes[doc.nodes[kids[2u64]].children[0u64]].text == "<ChatRichText.DifferentTeam>Survivor[Radio  123456GHz]:</> radio control")
+        let regular_node = doc.nodes[kids[3u64]].children[0u64]
+        assert(doc.nodes[regular_node].text == "(SERVER): radio control")
+        assert(!doc.nodes[regular_node].font.has_font_obj && doc.nodes[regular_node].font.file == "Slate/Fonts/Roboto-Regular.ttf")
+        // A direct message never trims to ChatHistoryLimit.
+        scripts.host.keep(box, "ChatHistoryLimit", .Int(1i32))
+        let pending = messages.clone()
+        pending.push(ReceivedChatMessage { sender_name: "", sender_tribe_name: "", message: "extra",
+            send_mode: 0u8, kind: .ServerDirect, color_bits: yellow, bold: true })
+        let _ = scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32)
+        let _ = scripts.present_chat_history(mut ui.dynamic_widgets[0], files, pc, pending.view_of())
+        assert(scripts.chat_seen == 6u64 && scripts.host.panel_count(panel) == 5i32)
+        let faults_before = scripts.host.script_faults.len()
+        scripts.host.keep(box, "ServerBroadCastMessageUITemplate", .Class(.None))
+        let failed = pending.clone()
+        failed.push(ReceivedChatMessage { sender_name: "", sender_tribe_name: "", message: "blocked",
+            send_mode: 0u8, kind: .ServerDirect, color_bits: yellow, bold: true })
+        assert(!scripts.present_chat_history(mut ui.dynamic_widgets[0], files, pc, failed.view_of()))
+        assert(scripts.chat_seen == 6u64 && scripts.host.panel_count(panel) == 5i32)
+        assert(scripts.host.script_faults.len() == faults_before + 1u64)
+    }
+}
+
+@tag("game-files")
+test "mounted chat formats own radio player messages" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? return
+        let files = drop_content(root)
+        let scripts = ClientScripts.new("")
+        let .Some(class) = scripts.load_class(files, "/Game/PrimalEarth/UI/ChatBoxUI") else { assert(false); return }
+        let pc = scripts.host.memory.spawn_object("PC", "ShooterPlayerController")
+        let state = scripts.host.memory.spawn_object("PlayerState", "ShooterPlayerState")
+        scripts.host.keep(pc, "PlayerState", .Object(.Some(state)))
+        scripts.host.keep(pc, "TargetingTeam", .Int(100001i32))
+        let pawn = scripts.host.memory.spawn_object("Pawn", "ShooterCharacter")
+        scripts.host.keep(pawn, "LinkedPlayerDataID", .Int64(7i64))
+        scripts.host.possess(pc, pawn)
+        let lib = scripts.host.memory.spawn_object("Default__WidgetBlueprintLibrary", "WidgetBlueprintLibrary")
+        let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(scripts.host.singleton_world)), .Class(.Some(class)), .Object(.Some(pc))]
+        let .Some(.Object(.Some(box))) = scripts.host.call_native(.Some(lib), .None, "Create", mut args)? else { assert(false); return }
+        let add: Vec<blood_ark_bpvm.Value> = []
+        let _ = scripts.host.call_native(.Some(box), .None, "AddToViewport", mut add)?
+        let .Some(panel) = scripts.host.held(box, "ChatMessagesScrollBox").as_object() else { assert(false); return }
+        let ui = UmgInventoryUi { content_root: root.clone(), base_doc: .None, bank: UmgAssetBank.new(), recipes: [], last_hits: [],
+            last_preview_rect: .None, preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 },
+            panel_bg_uploaded: false, minimap: .None }
+        let _ = scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32)
+        let messages = [ReceivedChatMessage { sender_name: "Survivor", sender_tribe_name: "", sender_id: 7u32,
+            message: "own radio", sender_team_index: 100001i32, send_mode: 1u8, radio_frequency: 123456u32, chat_type: 2u8 }]
+        let _ = scripts.present_chat_history(mut ui.dynamic_widgets[0], files, pc, messages)
+        assert(scripts.chat_seen == 1u64 && scripts.host.panel_count(panel) == 1i32)
+        let .Some(node) = ui.dynamic_widgets[0].screen.doc.find_node("ChatMessageScrollBox") else { assert(false); return }
+        let doc = ui.dynamic_widgets[0].screen.doc
+        let inner = doc.nodes[doc.nodes[node].children[0u64]].children[0u64]
+        assert(doc.nodes[inner].text == "<ChatRichText.Me>Survivor[Radio]:</> own radio")
+        assert(scripts.host.held(panel, "DesiredScrollOffset").as_f32() == 50.0f32)
     }
 }
 

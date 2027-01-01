@@ -30,3 +30,31 @@ test "sync_hud_from_live_session populates only real hotbar slots and computes X
     assert loaded2 == 0u32
     assert hud.hud_state.hotbar_slots[2].icon_vpath.is_empty()
 }
+
+test "server chat builds the stock ShowTutorial request with UTF-16 duration" {
+    let short = server_chat_tutorial_request("Käse 😀")
+    assert short.title == "Server Message" && short.text == "Käse 😀"
+    assert short.image.is_none() && short.index == -1i32
+    assert short.duration == 5.0f32
+    assert server_chat_tutorial_request("radio control").duration == 5.0f32
+    assert server_chat_tutorial_request("").duration == 5.0f32
+    let forty_five = server_chat_tutorial_request("123456789012345678901234567890123456789012345")
+    assert forty_five.duration == 5.0f32
+    let forty_six = server_chat_tutorial_request("1234567890123456789012345678901234567890123456")
+    assert forty_six.duration == 46.0f32 * 0.11f32
+    let emoji_twenty_three = server_chat_tutorial_request("😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀")
+    assert emoji_twenty_three.duration == 46.0f32 * 0.11f32
+}
+
+test "server chat ShowTutorial returns on the null template without touching chat history" {
+    let hud = HudUiState.new(SurvivorStats.healthy_default(), true, true, 99u32)
+    hud.chat_lines.push("[Elder] earlier line")
+    hud.chat_open = true
+    hud.chat_draft = "unsent draft"
+    assert hud.tutorial_template.is_none()
+    assert hud.receive_server_chat_message("Käse 😀")
+    assert hud.receive_server_chat_message("")
+    assert hud.tutorial_template.is_none()
+    assert hud.chat_lines.len() == 1u64 && hud.chat_lines[0] == "[Elder] earlier line"
+    assert hud.chat_open && hud.chat_draft == "unsent draft"
+}
