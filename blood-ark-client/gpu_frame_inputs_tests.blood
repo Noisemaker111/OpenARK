@@ -1,0 +1,74 @@
+namespace blood_ark_client
+
+test "frame updates notice every consumed word and its restoration" {
+    let cam = Camera.third_person_mount(math.Vec3.new(10.0f32, 3.0f32, -5.0f32), 0.0f32,
+        12.0f32, 6.0f32, 1.5f32, 14.0f32, 3.0f32, 1920u32, 1080u32, 0.78f32, 1650.0f32)
+    let buf = Vec.filled(UNIFORM_BYTES, 0u8)
+    pack_frame_uniforms_into(cam, SkyParams.from_time_of_day(16.0f32, 0.5f32), mut buf.items.slice_mut(0u64, UNIFORM_BYTES))
+    let p = gpu_passes_empty()
+    let first = gpu_frame_changes(mut p, buf.view_of())
+    assert first.matrix && first.camera && first.sun && first.atmosphere && first.point
+    let same = gpu_frame_changes(mut p, buf.view_of())
+    assert !same.matrix && !same.camera && !same.sun && !same.atmosphere && !same.point
+    for i in 0u64..96u64 {
+        let old = std.bytes.load_u32_le(buf.view_of(), i * 4u64)
+        write_f32_le(mut buf.items.slice_mut(0u64, UNIFORM_BYTES), i * 4u64, std.f32.from_bits(old ^ 1u32))
+        let c = gpu_frame_changes(mut p, buf.view_of())
+        assert c.matrix == (i < 16u64)
+        assert c.camera == (i >= 32u64 && i < 35u64)
+        assert c.sun == (i >= 36u64 && i < 39u64)
+        assert c.atmosphere == ((i >= 40u64 && i < 47u64) || (i >= 64u64 && i < 67u64) || i == 71u64 || i == 73u64 || (i >= 92u64 && i < 96u64))
+        assert c.point == (i >= 75u64 && i < 92u64)
+        write_f32_le(mut buf.items.slice_mut(0u64, UNIFORM_BYTES), i * 4u64, std.f32.from_bits(old))
+        let restored = gpu_frame_changes(mut p, buf.view_of())
+        assert restored.matrix == c.matrix && restored.camera == c.camera && restored.sun == c.sun
+        assert restored.atmosphere == c.atmosphere && restored.point == c.point
+    }
+}
+
+test "cached fog matches fresh frame data through reset and re-enable" {
+    let cam = Camera.third_person_mount(math.Vec3.new(10.0f32, 3.0f32, -5.0f32), 0.0f32,
+        12.0f32, 6.0f32, 1.5f32, 14.0f32, 3.0f32, 1920u32, 1080u32, 0.78f32, 1650.0f32)
+    let buf = Vec.filled(UNIFORM_BYTES, 0u8)
+    pack_frame_uniforms_into(cam, SkyParams.from_time_of_day(16.0f32, 0.5f32), mut buf.items.slice_mut(0u64, UNIFORM_BYTES))
+    write_f32_le(mut buf.items.slice_mut(0u64, UNIFORM_BYTES), 172u64, 0.2f32)
+    let p = gpu_passes_empty()
+    p.ehf.pp_cfg = Vec.filled(48u64, 0.0f32)
+    p.env.pp_cfg = Vec.filled(118u64, 0.0f32)
+    let pp = pack_ark_post_process_params(MapSkySettings.neutral())
+    let old_ae = std.bytes.load_u32_le(pp.view_of(), 36u64)
+    gpu_passes_apply_post_process(mut p, pp.view_of())
+    let cached = Vec.new<f32>()
+    let cached_enabled = false
+    for step in 0u64..11u64 {
+        if step == 2u64 { write_f32_le(mut buf.items.slice_mut(0u64, UNIFORM_BYTES), 256u64, 0.123f32) }
+        if step == 3u64 { pack_frame_uniforms_into(cam, SkyParams.from_time_of_day(16.0f32, 0.5f32), mut buf.items.slice_mut(0u64, UNIFORM_BYTES)); write_f32_le(mut buf.items.slice_mut(0u64, UNIFORM_BYTES), 172u64, 0.2f32) }
+        if step == 4u64 { write_f32_le(mut buf.items.slice_mut(0u64, UNIFORM_BYTES), 172u64, 0.0f32) }
+        if step == 5u64 { write_f32_le(mut buf.items.slice_mut(0u64, UNIFORM_BYTES), 172u64, 0.2f32) }
+        if step == 6u64 { write_f32_le(mut pp.items.slice_mut(0u64, pp.len()), 36u64, 3.25f32); gpu_passes_apply_post_process(mut p, pp.view_of()) }
+        if step == 7u64 { write_f32_le(mut pp.items.slice_mut(0u64, pp.len()), 36u64, std.f32.from_bits(old_ae)); gpu_passes_apply_post_process(mut p, pp.view_of()) }
+        if step == 8u64 { gpu_passes_bindings_rebuilt(mut p) }
+        if step == 9u64 { gpu_passes_set_truesky_active(mut p, true) }
+        if step == 10u64 { gpu_passes_set_truesky_active(mut p, false) }
+        let changed = gpu_frame_changes(mut p, buf.view_of())
+        let uf = Vec.filled(96u64, 0.0f32)
+        for i in 0u64..96u64 { uf[i] = std.f32.from_bits(std.bytes.load_u32_le(buf.view_of(), i * 4u64)) }
+        let fresh_inv = gp_mat4_inv(uf.view_of()[0u64..16u64])
+        for i in 0u64..16u64 { assert p.inverse_view[i].to_bits() == fresh_inv[i].to_bits() }
+        let fresh = ehf_rows(p.ehf.pp_cfg.view_of(), uf.view_of())
+        if changed.atmosphere_update() {
+            cached_enabled = fresh.is_some()
+            cached = fresh.clone() ?? Vec.new<f32>()
+        }
+        assert cached_enabled == fresh.is_some()
+        if fresh is .Some(rows) {
+            assert cached.len() == rows.len()
+            for i in 0u64..rows.len() { assert cached[i].to_bits() == rows[i].to_bits() }
+        }
+        if step == 4u64 { assert !cached_enabled }
+        if step == 5u64 { assert cached_enabled }
+        if step == 1u64 || step == 9u64 || step == 10u64 { assert !changed.atmosphere_update() && !changed.point_update() }
+        if step == 6u64 || step == 7u64 { assert changed.atmosphere_update() && changed.shadow_update() }
+        if step == 8u64 { assert changed.atmosphere_update() && changed.point_update() }
+    }
+}
