@@ -165,7 +165,15 @@ pub fn ArkServer.load_save_items(mut srv: ArkServer, save: ArkSave) needs { std.
     let seen = Map.new<i32, bool>()
     for oi in 0..save.objects.len() {
         let obj = save.objects[oi]
-        if obj.is_item != 1i32 { continue }
+        if obj.is_item != 1i32 {
+            if ws_find_prop(save, obj, "BloodCraftClass", 0i32).is_some() {
+                for i in 0..CRAFT_QUEUE_ENTRIES {
+                    let path = ws_read_str(save, obj, "BloodCraftClass", i.to_u32().to_i32()) ?? ""
+                    if !path.is_empty() { let _ = srv.load_item_class(after_last_dot(path)) }
+                }
+            }
+            continue
+        }
         if !seen.contains(obj.class_name.index) {
             seen.insert(obj.class_name.index, true)
             let kind = srv.load_item_class(save.name_of(obj.class_name))

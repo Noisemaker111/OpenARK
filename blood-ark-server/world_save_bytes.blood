@@ -171,7 +171,10 @@ fn hydrate_inventory_from_save_object(
         let fallback_engrams = ws_read_u16_array(save, obj, "UnlockedEngrams")
         if !fallback_engrams.is_empty() { inv.unlocked_engrams = move fallback_engrams }
     }
-    load_craft_queue(save, src, mut inv)
+    // Blood checkpoints put the queue on the owner alongside its InventoryItems, even when an
+    // older stock inventory component remains linked from that owner.
+    let queue_owner = if ws_find_prop(save, obj, "BloodCraftKind", 0i32).is_some() { obj } else { src }
+    load_craft_queue(save, queue_owner, items, mut inv)
     inv.folders = ws_read_custom_folders(save, src)
     // A Blood checkpoint lists everything, worn or not, on the owner itself, newer than the component's lists.
     let ours = ws_find_prop(save, obj, "InventoryItems", 0i32) is .Some(_)
@@ -268,6 +271,14 @@ fn hydrate_inventory_from_save_object(
             inv.equipped_item_id = .Some(iid)
         }
         loaded += 1u64
+    }
+    // Older checkpoints stored run-local item numbers in the queue. The referenced blueprint or
+    // repair target identifies its class again after all of the inventory's items have loaded.
+    for j in 0..inv.craft_queue.len() {
+        let source = inv.craft_queue[j].blueprint ?? inv.craft_queue[j].repair ?? ItemNetId.zero()
+        if source != ItemNetId.zero() && inv.find_by_id(source) is .Some(at) {
+            inv.craft_queue[j].kind = inv.items[at].kind
+        }
     }
     inv.next_item_seq = max_seq
     (move inv, loaded)

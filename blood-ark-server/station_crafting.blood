@@ -78,8 +78,8 @@ fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, i
     srv.note_recipe_gap(recipe_kind)
     if recipe_kind == ITEM_NONE { return }
     let kind = srv.structures.structures[si].kind
-    let rolled = if srv.structures.structures[si].inventory is .Some(sinv) { sinv.is_rolled_blueprint(item_id) } else { false }
-    let res: Result<bool, str> = if !srv.may_craft(ai, recipe_kind, rolled) {
+    let blueprint = if srv.structures.structures[si].inventory is .Some(sinv) { sinv.is_blueprint_item(item_id) } else { false }
+    let res: Result<bool, str> = if !srv.may_craft(ai, recipe_kind, blueprint) {
         .Err("engram not learned or level too low")
     } else if kind == STRUCT_TEK_REPLICATOR {
         craft_in_tek_replicator(mut srv.structures, si, team, steam_id, srv.recipes, recipe_kind)
@@ -92,7 +92,7 @@ fn ArkServer.craft_in_structure(mut srv: ArkServer, pi: u64, ai: u64, si: u64, i
     } else if !srv.may_make_for(ai, at, recipe_kind) {
         .Err("not made here")
     } else if std.mem.take(mut srv.structures.structures[si].inventory) is .Some(sinv) {
-        let out = if rolled {
+        let out = if blueprint {
             sinv.queue_blueprint(srv.recipes, item_id, steam_id)
         } else {
             let _ = sinv.unlock_engram(recipe_kind)

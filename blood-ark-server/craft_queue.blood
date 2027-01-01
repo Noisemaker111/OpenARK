@@ -133,17 +133,17 @@ pub enum CraftStep {
     Ended { job: CraftJob }
 }
 
-/// Whether `item` is a blueprint that carries a quality roll.
+/// Whether `item` is a blueprint rather than an engram or ordinary item.
 /// @derived ShooterGameServer.pdb UPrimalItem::bIsBlueprint, ItemStatValues
-pub fn ActorInventory.is_rolled_blueprint(inv: ActorInventory, item: ItemNetId) -> bool {
+pub fn ActorInventory.is_blueprint_item(inv: ActorInventory, item: ItemNetId) -> bool {
     let .Some(at) = inv.find_by_id(item) else { return false }
-    inv.items[at].is_blueprint && !inv.items[at].is_engram && inv.items[at].roll != ItemRoll.none()
+    inv.items[at].is_blueprint && !inv.items[at].is_engram
 }
 
-/// Queues a unit of a rolled blueprint; it needs the blueprint's own cost and no engram.
+/// Queues a unit of a blueprint; it needs the blueprint's own cost and no engram.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::ServerCraftItem (0x007798e0), UPrimalItem::AddToCraftQueue
 pub fn ActorInventory.queue_blueprint(mut inv: ActorInventory, book: RecipeBook, item: ItemNetId, crafter: u64) -> Result<bool, str> {
-    if !inv.is_rolled_blueprint(item) { return .Err("not a blueprint here") }
+    if !inv.is_blueprint_item(item) { return .Err("not a blueprint here") }
     let .Some(at) = inv.find_by_id(item) else { return .Err("not a blueprint here") }
     let kind = inv.items[at].kind
     let .Some(ri) = book.index_of(kind) else { return .Err("no cooked recipe") }
@@ -268,6 +268,8 @@ pub fn save_craft_queue(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64
         let job = if i < inv.craft_queue.len() { inv.craft_queue[i] } else { CraftJob { kind: ITEM_NONE, count: 0u16, remaining: 0.0, crafter: 0u64, repair: .None, multiplier: 0.0f32, blueprint: .None, paid: false } }
         let at = i.to_u32().to_i32()
         ws_set_u16(mut save, mut idx, obj_idx, "BloodCraftKind", at, job.kind)
+        let class_path = idx.item_path(job.kind)
+        ws_set_str(mut save, mut idx, obj_idx, "BloodCraftClass", at, class_path)
         ws_set_u16(mut save, mut idx, obj_idx, "BloodCraftCount", at, job.count)
         ws_set_f64_at(mut save, mut idx, obj_idx, "BloodCraftRemaining", at, job.remaining)
         ws_set_u64(mut save, mut idx, obj_idx, "BloodCraftOwner", at, job.crafter)
@@ -281,10 +283,11 @@ pub fn save_craft_queue(mut save: ArkSave, mut idx: SavePatchIndex, obj_idx: u64
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddToCraftQueue (0x00779cc0) saved queue entries
-pub fn load_craft_queue(save: ArkSave, obj: SaveObject, mut inv: ActorInventory) {
+pub fn load_craft_queue(save: ArkSave, obj: SaveObject, items: SurvivalItemGuidRegistry, mut inv: ActorInventory) {
     for i in 0..CRAFT_QUEUE_ENTRIES {
         let at = i.to_u32().to_i32()
-        let kind = (ws_read_u64(save, obj, "BloodCraftKind", at) ?? 0u64).to_u16()
+        let path = ws_read_str(save, obj, "BloodCraftClass", at) ?? ""
+        let kind = if path.is_empty() { (ws_read_u64(save, obj, "BloodCraftKind", at) ?? 0u64).to_u16() } else { items.kind_of_class(after_last_dot(path)) }
         let count = (ws_read_u64(save, obj, "BloodCraftCount", at) ?? 0u64).to_u16()
         if kind == ITEM_NONE || count == 0u16 { continue }
         let remaining = match ws_find_prop(save, obj, "BloodCraftRemaining", at) { .Some(.Float { v }) => v, _ => CRAFT_MIN_SECONDS }
@@ -309,7 +312,7 @@ fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai:
     let at: InventoryRef = .Actor { i: target_ai }
     if !srv.may_make_for(ai, at, kind) { srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: not made here"); return }
     if !srv.old_enough_for(ai, kind) { srv.log_net("[net-craft] pi=$pi refused ${item_name(kind)}: level too low"); return }
-    let queued = if srv.inventories[target_ai].is_rolled_blueprint(item) {
+    let queued = if srv.inventories[target_ai].is_blueprint_item(item) {
         srv.inventories[target_ai].queue_blueprint(srv.recipes, item, crafter)
     } else {
         srv.inventories[target_ai].queue_craft(srv.recipes, kind, crafter)
@@ -323,6 +326,20 @@ fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai:
     }
 }
 
+/// How fast the inventory at `at` crafts: a character's crafting status multiplies the inventory's
+/// own `CraftingItemSpeed` (1 on a survivor or tame), while a station's inventory carries that speed itself.
+/// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetCraftingSpeed (0x0077ba90), UPrimalCharacterStatusComponent::GetCraftingSpeedModifier (0x0057ac50)
+fn ArkServer.craft_speed(srv: ArkServer, at: InventoryRef) -> f32 {
+    match at {
+        .Actor { i } => if i < srv.gameplay.crafting_skill_mult.len() { srv.gameplay.crafting_skill_mult[i] } else { 1.0f32 },
+        .Structure { i } => {
+            let kind = srv.structures.structures[i].kind.to_u64()
+            if kind < srv.container_craft_speeds.len() { srv.container_craft_speeds[kind] } else { 1.0f32 }
+        }
+        _ => 1.0f32,
+    }
+}
+
 /// Runs the queue at `at` for `seconds` and tells everyone looking what happened; false when nothing did.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::TickCraftQueue (0x0077b6e0)
 fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64) -> bool needs { std.sys.Fs } {
@@ -330,17 +347,16 @@ fn ArkServer.run_craft_queue(mut srv: ArkServer, at: InventoryRef, seconds: f64)
     let changed = false
     let continuing = false
     loop () {
+    let speed = srv.craft_speed(at)
     let (steps, remaining): (Vec<CraftStep>, f64) = match at {
-        .Actor { i } => srv.inventories[i].step_craft_queue(srv.recipes, srv.workshop_mods, 1.0f32, left)
+        .Actor { i } => srv.inventories[i].step_craft_queue(srv.recipes, srv.workshop_mods, speed, left)
         .Structure { i } => {
             let .Some(inv) = std.mem.take(mut srv.structures.structures[i].inventory) else { return false }
-            let kind = srv.structures.structures[i].kind.to_u64()
-            let speed = if kind < srv.container_craft_speeds.len() { srv.container_craft_speeds[kind] } else { 1.0f32 }
             let done = inv.step_craft_queue(srv.recipes, srv.workshop_mods, speed, left)
             srv.structures.structures[i].inventory = .Some(move inv)
             done
         }
-        .Terminal { i } => srv.bosses.terminals[i].inventory.step_craft_queue(srv.recipes, srv.workshop_mods, 1.0f32, left)
+        .Terminal { i } => srv.bosses.terminals[i].inventory.step_craft_queue(srv.recipes, srv.workshop_mods, speed, left)
         _ => return changed
     }
     if steps.is_empty() { return changed }

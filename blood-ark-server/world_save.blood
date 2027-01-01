@@ -74,7 +74,7 @@ priv fn SavePatchIndex.item_class(idx: SavePatchIndex, kind: u16) -> str {
 }
 
 /// @derived ShooterGameServer.pdb UObject::GetPathName of an item class
-priv fn SavePatchIndex.item_path(idx: SavePatchIndex, kind: u16) -> str {
+fn SavePatchIndex.item_path(idx: SavePatchIndex, kind: u16) -> str {
     if kind <= MAX_ITEM_KIND { return item_spec(kind).blueprint_path }
     let i = (kind - MAX_ITEM_KIND - 1u16).to_u64()
     if i < idx.loaded_items.len() { idx.loaded_items[i].clone() } else { "" }

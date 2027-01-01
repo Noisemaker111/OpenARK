@@ -1,0 +1,272 @@
+namespace blood_ark_server
+
+/// A survivor inventory with a controller, without opening a socket.
+fn craft_test_survivor(roots: ArkMapRoots) -> (ArkServer, u64) {
+    let srv = ArkServer.new("Craft", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+    srv.dino_registry.roots = roots.clone()
+    let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+    srv.actors.push(WorldActor {
+        actor_id: 1u32, px: 500.0f32, py: 600.0f32, pz: 9000.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+        ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 90.0f32, stamina: pst.max_stamina, max_stamina: pst.max_stamina,
+        health: pst.max_health, max_health: pst.max_health, max_walk_speed: MAX_WALK_SPEED, floor_z: 9000.0f32, water_z: -200.0f32,
+        ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+    })
+    srv.gameplay.push(make_actor_gameplay_row(pst, 500.0f32, 600.0f32, 9000.0f32, 1i32, true, 1u32))
+    srv.metadata.push(ActorMetadata.player("Crafter", 76561198000000043u64, "Crafter"))
+    let guid = NetworkGuid { val: 2001u32 }
+    srv.inventories.push(ActorInventory.new(0u64, guid, pst.max_weight))
+    let peer = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0u32), port: 0u16 })
+    srv.peers[peer].player_actor_idx = .Some(0u64)
+    srv.peers[peer].inv_comp_guid = guid
+    srv.peers[peer].pc_guid = NetworkGuid { val: 2003u32 }
+    srv.peers[peer].char_guid = NetworkGuid { val: 2005u32 }
+    srv.peers[peer].handshake.state = .Joined
+    srv.world_time_offset = 1000.0
+    (move srv, peer)
+}
+
+/// A zero-roll blueprint of `kind` with enough of each cooked ingredient for one paid unit.
+fn stock_craft_blueprint(mut srv: ArkServer, recipe: CookedRecipe, kind: u16) -> ItemNetId {
+    let blueprint = srv.inventories[0].add_item(kind, 1u32, -1i32).0
+    let slot = srv.inventories[0].find_by_id(blueprint) ?? 0u64
+    srv.inventories[0].items[slot].is_blueprint = true
+    let cost = blueprint_cost(recipe, kind, ItemRoll.none())
+    for i in 0..cost.len() {
+        let ing = cost[i].0
+        let what = if ing.kind != ITEM_NONE { ing.kind } else if !ing.subkinds.is_empty() { ing.subkinds[0] } else { ITEM_NONE }
+        assert what != ITEM_NONE
+        let _ = srv.inventories[0].add_item(what, std.num.max(cost[i].1 * 4u32, 4u32), -1i32)
+    }
+    blueprint
+}
+
+fn craft_made_count(inv: ActorInventory, kind: u16) -> u64 {
+    let n = 0u64
+    for it in inv.items { if it.kind == kind && !it.is_blueprint { n += 1u64 } }
+    n
+}
+
+@tag("game-files")
+@timeout(ms: 300000)
+test "a plain stone pick blueprint consumes and completes from the player inventory" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let (srv, peer) = craft_test_survivor(roots)
+        let .Some(recipe) = read_cooked_recipe(roots, ITEM_STONE_PICK) else { assert false; return }
+        srv.recipes.recipes.push(recipe)
+        let blueprint = srv.inventories[0].add_item(ITEM_STONE_PICK, 1u32, -1i32).0
+        let bp_slot = srv.inventories[0].find_by_id(blueprint) ?? 0u64
+        srv.inventories[0].items[bp_slot].is_blueprint = true
+        let _ = srv.inventories[0].add_item(ITEM_STONE, 2u32, -1i32)
+        let _ = srv.inventories[0].add_item(ITEM_WOOD, 2u32, -1i32)
+        let _ = srv.inventories[0].add_item(ITEM_THATCH, 20u32, -1i32)
+        assert !srv.inventories[0].has_engram(ITEM_STONE_PICK)
+        srv.queue_player_craft(peer, 0u64, 0u64, ITEM_STONE_PICK, blueprint)
+        assert srv.inventories[0].craft_queue.len() == 1u64 && srv.inventories[0].craft_queue[0].paid
+        assert std.f64.abs(srv.inventories[0].craft_queue[0].remaining - craft_seconds(srv.recipes, ITEM_STONE_PICK, 1.0f32)) < 0.0001
+        assert srv.inventories[0].count_kind(ITEM_STONE) == 1u32
+        assert srv.inventories[0].count_kind(ITEM_WOOD) == 1u32
+        assert srv.inventories[0].count_kind(ITEM_THATCH) == 10u32
+        assert srv.peers[peer].post_join.client_rpcs_sent > 0u64
+        assert srv.run_craft_queue(.Actor { i: 0u64 }, 5.0)
+        assert srv.inventories[0].craft_queue.is_empty()
+        assert srv.inventories[0].find_by_id(blueprint).is_some()
+        let made = 0u64
+        let made_id = ItemNetId.zero()
+        for it in srv.inventories[0].items {
+            if it.kind == ITEM_STONE_PICK && !it.is_blueprint && it.quantity == 1u32 { made += 1u64; made_id = it.id }
+        }
+        assert made == 1u64
+        let made_slot = srv.inventories[0].find_by_id(made_id) ?? 0u64
+        let full = item_rolled_durability(ITEM_STONE_PICK, srv.inventories[0].items[made_slot].roll)
+        assert full > 0.0f32
+        srv.inventories[0].items[made_slot].durability = full * 0.25f32
+        let sent = srv.peers[peer].post_join.client_rpcs_sent
+        let repair = DecodedRpc { function_name: "ServerRepairItem", field_net_index: 297u32, reliable: true,
+            args: [RepPropValue.Object { v: srv.inventories[0].inv_guid }, made_id.to_prop_value()].to_vec() }
+        assert srv.handle_inventory_rpc(peer, repair)
+        assert srv.inventories[0].craft_queue.len() == 1u64 && srv.inventories[0].craft_queue[0].paid
+        assert srv.run_craft_queue(.Actor { i: 0u64 }, 100.0)
+        let repaired = srv.inventories[0].find_by_id(made_id) ?? 0u64
+        assert srv.inventories[0].items[repaired].durability == full
+        assert srv.peers[peer].post_join.client_rpcs_sent > sent
+    }
+}
+
+@tag("game-files")
+@timeout(ms: 300000)
+test "a survivor's crafting status sets the time for each blueprint it queues" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let kinds = [ITEM_STONE_PICK, ITEM_WOODEN_CLUB, ITEM_TORCH]
+        let checked = 0u64
+        for kind in kinds {
+            let .Some(recipe) = read_cooked_recipe(roots.clone(), kind) else { continue }
+            if recipe.ingredients.is_empty() { continue }
+            let simple = for i in 0..recipe.ingredients.len() {
+                let ing = recipe.ingredients[i]
+                if ing.kind == ITEM_NONE && ing.subkinds.is_empty() { break false }
+            } else { true }
+            if !simple { continue }
+            let boosted = craft_test_survivor(roots.clone())
+            let (srv, peer) = boosted
+            if !srv.may_make_for(0u64, own_bag(0u64), kind) { continue }
+            checked += 1u64
+            srv.recipes.recipes.push(recipe.clone())
+            srv.gameplay.crafting_skill_mult[0] = 4.0f32
+            let blueprint = stock_craft_blueprint(mut srv, recipe.clone(), kind)
+            let cost = blueprint_cost(recipe.clone(), kind, ItemRoll.none())
+            let before = Vec.new<u32>()
+            for i in 0..cost.len() { before.push(srv.inventories[0].count_ingredient(cost[i].0)) }
+            srv.queue_player_craft(peer, 0u64, 0u64, kind, blueprint)
+            assert srv.inventories[0].craft_queue.len() == 1u64 && srv.inventories[0].craft_queue[0].paid
+            for i in 0..cost.len() { assert before[i] - srv.inventories[0].count_ingredient(cost[i].0) == cost[i].1 }
+            let seconds = craft_seconds(srv.recipes, kind, 4.0f32)
+            assert std.f64.abs(seconds - time_to_make(recipe.seconds, recipe.least_seconds, 4.0f32).to_f64()) < 0.0001
+            assert std.f64.abs(srv.inventories[0].craft_queue[0].remaining - seconds) < 0.0001
+            if seconds > 0.2 {
+                let _ = srv.run_craft_queue(.Actor { i: 0u64 }, 0.2)
+                assert srv.inventories[0].craft_queue.len() == 1u64 && craft_made_count(srv.inventories[0], kind) == 0u64
+            }
+            assert srv.run_craft_queue(.Actor { i: 0u64 }, seconds)
+            assert srv.inventories[0].craft_queue.is_empty()
+            assert srv.inventories[0].find_by_id(blueprint).is_some()
+            assert craft_made_count(srv.inventories[0], kind) == 1u64
+            for i in 0..cost.len() { assert before[i] - srv.inventories[0].count_ingredient(cost[i].0) == cost[i].1 }
+
+            // The same recipe at an unboosted status keeps the full cooked time.
+            let (plain, peer2) = craft_test_survivor(roots.clone())
+            plain.recipes.recipes.push(recipe.clone())
+            let pb = stock_craft_blueprint(mut plain, recipe.clone(), kind)
+            plain.queue_player_craft(peer2, 0u64, 0u64, kind, pb)
+            assert plain.inventories[0].craft_queue.len() == 1u64 && plain.inventories[0].craft_queue[0].paid
+            let full = craft_seconds(plain.recipes, kind, 1.0f32)
+            assert full >= seconds
+            assert std.f64.abs(plain.inventories[0].craft_queue[0].remaining - full) < 0.0001
+            if full > 0.2 {
+                let _ = plain.run_craft_queue(.Actor { i: 0u64 }, 0.2)
+                assert plain.inventories[0].craft_queue.len() == 1u64 && craft_made_count(plain.inventories[0], kind) == 0u64
+            }
+        }
+        assert checked >= 2u64
+    }
+}
+
+@tag("game-files")
+@timeout(ms: 300000)
+test "a station keeps its own crafting speed while the survivor's status changes" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Station craft speed")
+        let at = beside(mut srv, "StorageBox_AnvilBench_C")
+        let .Structure { i } = at else { assert false; return }
+        let station_kind = srv.structures.structures[i].kind.to_u64()
+        srv.set_craft_speed(station_kind, 2.0f32)
+        srv.gameplay.crafting_skill_mult[0] = 4.0f32
+        let .Some(ri) = srv.recipes.index_of(ITEM_STONE_PICK) else { assert false; return }
+        let recipe = srv.recipes.recipes[ri].clone()
+        srv.set_bench(at)
+        if std.mem.take(mut srv.structures.structures[i].inventory) is .Some(inv) {
+            let blueprint = inv.add_item(ITEM_STONE_PICK, 1u32, -1i32).0
+            let slot = inv.find_by_id(blueprint) ?? 0u64
+            inv.items[slot].is_blueprint = true
+            let cost = blueprint_cost(recipe, ITEM_STONE_PICK, ItemRoll.none())
+            for n in 0..cost.len() {
+                let ing = cost[n].0
+                let what = if ing.kind != ITEM_NONE { ing.kind } else if !ing.subkinds.is_empty() { ing.subkinds[0] } else { ITEM_NONE }
+                assert what != ITEM_NONE
+                let _ = inv.add_item(what, cost[n].1 * 4u32, -1i32)
+            }
+            assert inv.queue_blueprint(srv.recipes, blueprint, 1u64) is .Ok(_)
+            srv.structures.structures[i].inventory = .Some(move inv)
+        }
+        let _ = srv.run_craft_queue(at, 0.0)
+        let .Some(sinv) = srv.copy_inventory(at) else { assert false; return }
+        assert sinv.craft_queue.len() == 1u64 && sinv.craft_queue[0].paid
+        let expected = craft_seconds(srv.recipes, ITEM_STONE_PICK, 2.0f32)
+        assert std.f64.abs(expected - 2.5) < 0.0001
+        assert std.f64.abs(sinv.craft_queue[0].remaining - expected) < 0.0001
+        assert std.f32.abs(srv.craft_speed(.Actor { i: 0u64 }) - 4.0f32) < 0.0001f32
+    }
+}
+
+@tag("game-files")
+@timeout(ms: 300000)
+test "a paid mod blueprint queue survives a checkpoint and rejoin with different item numbers" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let (srv, peer) = craft_test_survivor(roots)
+        let package = "/Game/Mods/StructuresPlusMod/Crafting/Smithy/PrimalItemStructure_SmithyPlus"
+        let name = "PrimalItemStructure_SmithyPlus_C"
+        srv.dino_registry.note(name, package)
+        let kind = srv.load_item_class(name)
+        assert kind > MAX_ITEM_KIND
+        let .Some(recipe) = read_cooked_recipe_of(roots, mut srv.class_book, kind, srv.item_guids.class_path_of(kind)) else { assert false; return }
+        assert !recipe.ingredients.is_empty()
+        for ing in recipe.ingredients {
+            let ingredient = if ing.kind != ITEM_NONE { ing.kind } else if !ing.subkinds.is_empty() { ing.subkinds[0] } else { ITEM_NONE }
+            assert ingredient != ITEM_NONE
+            let _ = srv.inventories[0].add_item_modded(ingredient, ing.qty * 2u32, -1i32, srv.workshop_mods)
+        }
+        srv.recipes.recipes.push(recipe)
+        let blueprint = srv.inventories[0].add_item_modded(kind, 1u32, -1i32, srv.workshop_mods).0
+        let at = srv.inventories[0].find_by_id(blueprint) ?? 0u64
+        srv.inventories[0].items[at].is_blueprint = true
+        srv.gameplay.crafting_skill_mult[0] = 4.0f32
+        srv.queue_player_craft(peer, 0u64, 0u64, kind, blueprint)
+        assert srv.inventories[0].craft_queue.len() == 1u64 && srv.inventories[0].craft_queue[0].paid
+        let remaining = srv.inventories[0].craft_queue[0].remaining
+        assert std.f64.abs(remaining - craft_seconds(srv.recipes, kind, 4.0f32)) < 0.0001
+        // A checkpoint can keep the stock component link while writing the live queue on its owner.
+        let linked = create_empty_ark_save("TheIsland")
+        let idx = SavePatchIndex.from_save(linked)
+        idx.loaded_items = srv.item_guids.loaded_class_paths()
+        let refs = Vec.new<i32>()
+        for it in srv.inventories[0].items { refs.push(upsert_item_save_object(mut linked, mut idx, 0i32, it)) }
+        let holder = linked.objects[refs[0].to_u64()].clone()
+        holder.properties.clear()
+        holder.is_item = 0i32
+        let component = linked.objects.len()
+        linked.objects.push(holder.clone())
+        linked.objects.push(move holder)
+        ws_set_obj_array(mut linked, mut idx, component + 1u64, "InventoryItems", refs)
+        save_craft_queue(mut linked, mut idx, component + 1u64, srv.inventories[0])
+        // Exercise a checkpoint written before queues recorded their class paths too.
+        ws_drop_prop(mut linked, idx, component + 1u64, "BloodCraftClass")
+        let link = std.bytes.Bytes.with_capacity(8u64)
+        link.push_u32_le(0u32)
+        link.push_u32_le(component.to_u32())
+        ws_upsert_prop(mut linked, mut idx, component + 1u64, "MyInventoryComponent", "ObjectProperty", 0i32, .None, std.bytes.Bytes.into_vec(move link))
+        let bytes = write_ark_save(linked)
+        let parsed = parse_ark_save(bytes.view_of()) catch { SaveError { .. } => { assert false; return } }
+        let (linked_inventory, _) = hydrate_inventory_from_save_object(parsed, parsed.objects[component + 1u64], 0u64, 100.0f32, srv.item_guids)
+        assert linked_inventory.craft_queue.len() == 1u64 && linked_inventory.craft_queue[0].blueprint == .Some(blueprint)
+        let tmp = std.r#test.TempDir.with_prefix("openark-craft-rejoin")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = "${tmp.path()}/TheIsland.ark"
+        srv.attach_world_save(path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+        assert srv.checkpoint_world_atomic()?.is_some()
+
+        let (back, _) = craft_test_survivor(roots)
+        let other = "/Game/Mods/UltraStacks/Consumables/PrimalItemConsumable_RawMeat_US"
+        back.dino_registry.note("PrimalItemConsumable_RawMeat_US_C", other)
+        assert back.load_item_class("PrimalItemConsumable_RawMeat_US_C") > MAX_ITEM_KIND
+        back.dino_registry.note(name, package)
+        assert (try { back.load_world_from_save_file(path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false })
+        let restored_kind = back.item_guids.kind_of_class(name)
+        assert restored_kind > MAX_ITEM_KIND && restored_kind != kind
+        let (legacy, _) = hydrate_inventory_from_save_object(parsed, parsed.objects[component + 1u64], 0u64, 100.0f32, back.item_guids)
+        assert legacy.craft_queue.len() == 1u64 && legacy.craft_queue[0].kind == restored_kind
+        assert back.inventories.len() > 0u64 && back.inventories[0].craft_queue.len() == 1u64
+        assert back.inventories[0].craft_queue[0].kind == restored_kind && back.inventories[0].craft_queue[0].paid
+        assert back.inventories[0].craft_queue[0].blueprint == .Some(blueprint)
+        assert std.f32.abs(back.gameplay.crafting_skill_mult[0] - 4.0f32) < 0.0001f32
+        assert std.f64.abs(back.inventories[0].craft_queue[0].remaining - remaining) < 0.0001
+        let .Some(restored_recipe) = read_cooked_recipe_of(roots, mut back.class_book, restored_kind, back.item_guids.class_path_of(restored_kind)) else { assert false; return }
+        back.recipes.recipes.push(restored_recipe)
+        assert back.run_craft_queue(.Actor { i: 0u64 }, remaining + 1.0)
+        assert back.inventories[0].craft_queue.is_empty()
+        let made = 0u64
+        for it in back.inventories[0].items { if it.kind == restored_kind && !it.is_blueprint { made += 1u64 } }
+        assert made == 1u64
+    }
+}
