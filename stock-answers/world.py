@@ -6,7 +6,7 @@ import struct
 from ark_image import BASE, Ark, Unanswered
 from blueprints import Blueprints
 from cooked import CONTENT, Cooked, REFERENCE, apply, asset, class_package, package_file, put
-from engine_calls import class_of, construct, engine_settings, has_interfaces, name_bytes, register
+from engine_calls import class_of, construct, engine_settings, has_interfaces, name_bytes, name_said, register
 
 STATUS = "UPrimalCharacterStatusComponent"
 DINO = "APrimalDinoCharacter"
@@ -55,7 +55,7 @@ def make_timers(a, world):
 class World:
     def __init__(self):
         a = self.ark = Ark()
-        self.map_name = "TheIsland"
+        map_path = "/Game/Maps/TheIslandSubMaps/TheIsland"
         self.cooked, self.linked, self.tagged = Cooked(), set(), set()
         self.cooked_templates = {}
         self._building_construction = set()
@@ -126,8 +126,12 @@ class World:
             a.write(BASE + let_rva + let_pos + 7 + struct.unpack_from("<i", let_code, let_pos + 3)[0], bytes(1024))
         # What the game mode's start reads when no settings line names another.
         a.set_global("APrimalStructure::MaxStructuresToProcess", struct.pack("<i", 5000))
-        # As the engine hands out memory for one, all zeros, and what a map's start sets set below. Nothing solid is in it.
+        # A loaded world belongs to its map package. GObjTransientPkg remains separate for unsaved objects.
+        self.map_package = a.alloc(a.layouts.size("UPackage"), "UPackage", note=map_path)
+        a.set(self.map_package, "UObject", "Class", class_of(a, "UPackage"))
+        a.set(self.map_package, "UObject", "Name", name_bytes(a, map_path))
         self.world = a.alloc(a.layouts.size("UWorld"), "UWorld")
+        a.set(self.world, "UObject", "Name", name_bytes(a, map_path.rsplit("/", 1)[-1]))
         a.set(self.world, "UWorld", "AuthorityGameMode", self.mode)
         a.write(self.world, struct.pack("<Q", BASE + a.by_mangled["??_7UWorld@@6BUObject@@@"]))
         # The part of the map every actor is in.
@@ -149,7 +153,7 @@ class World:
         a.set(self.world, "UWorld", "bActorsInitialized", 1)
         a.set(self.world, "UWorld", "bBegunPlay", 1)
         a.set(self.world, "UWorld", "ParameterCollectionInstances", bytes(16))
-        for field, value in (("Outer", transient), ("ObjectFlags", 0), ("bIsRunningConstructionScript", 0), ("bStartup", 0), ("OnActorSpawned", bytes(a.layouts.field("UWorld", "OnActorSpawned")[1]))):
+        for field, value in (("Outer", self.map_package), ("ObjectFlags", 0), ("bIsRunningConstructionScript", 0), ("bStartup", 0), ("OnActorSpawned", bytes(a.layouts.field("UWorld", "OnActorSpawned")[1]))):
             a.set(self.world, "UWorld", field, value)
         # The game around the map, before a day has begun in it.
         a.set(self.world, "UWorld", "OwningGameInstance", construct(a, "UShooterGameInstance"))
@@ -235,8 +239,10 @@ class World:
         if obj in a.class_names:
             name = a.class_names[obj]
             return self._text(a, name.rsplit("/", 1)[-1] + "_C" if "/" in name else name[1:])
-        cls = a.class_names.get(a.u64(obj + 0x10), "") if obj != self.world else ""
-        text = self.map_name if obj == self.world else cls.rsplit("/", 1)[-1] + ("_C_1" if cls.startswith("/Game/") else "_1")
+        if obj in (self.world, self.map_package):
+            return self._text(a, name_said(a, obj + a.layouts.field("UObject", "Name")[0]))
+        cls = a.class_names.get(a.u64(obj + 0x10), "")
+        text = cls.rsplit("/", 1)[-1] + ("_C_1" if cls.startswith("/Game/") else "_1")
         return self._text(a, text)
 
     def _text(self, a, text):

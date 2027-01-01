@@ -1,4 +1,4 @@
-"""Check the real partitioning without requiring a copy of the dedicated server."""
+"""Check script partitioning and, with the original inputs, the world each shard asks."""
 import gzip
 import os
 from pathlib import Path
@@ -12,6 +12,27 @@ import script_questions as q
 
 
 class ScriptShards(unittest.TestCase):
+    def test_primary_map_comes_from_the_world_package(self):
+        from cooked import package_file
+        from engine_calls import name_bytes
+        from world import GAME_DATA, World
+        if not q.PROGRAM.is_file() or not package_file(GAME_DATA).is_file():
+            self.skipTest("Original executable and cooked game data required")
+        world = World()
+        ark = world.ark
+        package = ark.get(world.world, "UObject", "Outer")
+        self.assertNotEqual(package, ark.u64(q.BASE + ark.rva("GObjTransientPkg")))
+
+        def primary_map():
+            result = ark.alloc(16, note="map name")
+            ark.call("UVictoryCore::BPGetPrimaryMapName", result, world.world)
+            return ark.wide(ark.u64(result))
+
+        self.assertEqual(primary_map(), "TheIsland")
+        # The original function takes the short name from the outermost package, even with a numbered suffix.
+        ark.set(package, "UObject", "Name", name_bytes(ark, "/Game/Maps/TheIslandSubMaps/BossArena_01"))
+        self.assertEqual(primary_map(), "BossArena_01")
+
     def test_spawned_class_inherits_cooked_component_packages(self):
         from cooked import Cooked, package_file
         package = "/Game/Mods/Shiny/Items/Loot/SupplyCrate_Shiny"
