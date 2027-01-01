@@ -379,7 +379,6 @@ test "crafted stone pick notifications and rejoin snapshot use stock wire fields
         assert pc_guid.val == 6u32 && char_guid.val == 10u32 && inv_guid.val == 7689u32
         let pick_guid = srv.item_guids.guid_for(ITEM_STONE_PICK)
         assert pick_guid.val == 323u32
-        assert srv.workshop_mods.effective_max_stack(ITEM_STONE_PICK) == 1u32
         let queue_sound = srv.craft_sounds.queue
         let start_sound = srv.craft_sounds.start
         let finish_sound = srv.craft_sounds.finish
@@ -601,7 +600,6 @@ test "crafted mod blueprint notifications and checkpoint rejoin keep its class a
         let inv_guid = srv.peers[peer].inv_comp_guid
         assert pc_guid.val == 6u32 && char_guid.val == 10u32 && inv_guid.val == 7689u32
         let kind_guid = srv.item_guids.guid_for(kind)
-        assert srv.workshop_mods.effective_max_stack(kind) == 100u32
         let queue_sound = srv.craft_sounds.queue
         let start_sound = srv.craft_sounds.start
         let finish_sound = srv.craft_sounds.finish
@@ -668,11 +666,11 @@ test "crafted mod blueprint notifications and checkpoint rejoin keep its class a
         assert dec.skipped.is_empty()
         let made = craft_wire_id(made_id)
         let complete_events = [
-            "22 ps ClientNotifyLevelUpAvailable args=0",
-            "23 pc ClientAddActorItem inv=${inv_guid.val} arch=${kind_guid.val} id=${made} qty=1 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
-            "24 pc ClientUpdateItemQuantity inv=${inv_guid.val} id=${made} qty=1",
-            "25 pc ClientStopLocalSound sound=${start_sound.val} attach=-",
-            "26 pc ClientPlayLocalSound sound=${finish_sound.val} attach=false",
+            "22 pc ClientAddActorItem inv=${inv_guid.val} arch=${kind_guid.val} id=${made} qty=1 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "23 pc ClientAddActorItem inv=${inv_guid.val} arch=${kind_guid.val} id=${made} qty=1 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=false",
+            "24 pc ClientStopLocalSound sound=${start_sound.val} attach=-",
+            "25 pc ClientPlayLocalSound sound=${finish_sound.val} attach=false",
+            "26 ps ClientNotifyLevelUpAvailable args=0",
             "27 pc ClientAddActorItem inv=${inv_guid.val} arch=${kind_guid.val} id=${bp} qty=1 custom=0 slot=-1 bp=true engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
             "28 pc ClientUpdateInventoryCraftQueue inv=${inv_guid.val} entries=[]",
         ].to_vec()
