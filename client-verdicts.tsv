@@ -291,7 +291,7 @@
 /Game/Abyss/Dinos/Cymathoa/Cymathoa_Character_BP	BPGetHealthBarColor	exact	19	19	1		
 /Game/Abyss/Dinos/Dakosaurus/Dakosaurus_Character_BP	InpActEvt_AltFire_K2Node_InputActionEvent_166	exact	37	37	5		
 /Game/Abyss/Dinos/Dakosaurus/Dakosaurus_Character_BP	InpActEvt_GamepadRightThumbstick_K2Node_InputActionEvent_165	exact	37	37	5		
-/Game/Abyss/Dinos/Fractalis/Crystals/FractalisCrystal	Timeline_0__FinishedFunc	exact	47	47	8	FinishSpawningActor: read of asset ParticleSystem'/Game/Abyss/Effects/Particles/Creatures/Fracalis/P_Fracalis_BeamAttack.P_Fracalis_BeamAttack'.0xa0, which nothing filled, by UParticleSystemComponent::CalcBounds+0xb7	
+/Game/Abyss/Dinos/Fractalis/Crystals/FractalisCrystal	Timeline_0__FinishedFunc	differs	21	47	1	FinishSpawningActor	ExecuteUbergraph_FractalisCrystal: ARK runs UserConstructionScript, ours goes to 3973
 /Game/Abyss/Dinos/Fractalis/Crystals/FractalisCrystal	Timeline_0__UpdateFunc	exact	12	12	4		
 /Game/Abyss/Dinos/Fractalis/Fractalis_Character_BP	BPGetHealthBarColor	exact	19	19	1		
 /Game/Abyss/Dinos/Homarus/Homarus_Character_BP	AnimNotify_CrabLand	exact	24	24	6		
@@ -349,7 +349,7 @@
 /Game/Abyss/UI/PressureGame	OnKeyUp	partly	9	9	1	2 values ARK's side could not show	OnKeyUp:10 a step without a call: (EventReply NativeReply=(Reply RequestedMousePos=?,EventHandler=-,MouseCaptor=-,JoystickCaptor=-,FocusRecipient=-,MouseLockWidget=-,DetectDragForWidget=-,DetectDragForMouseButton=(Key KeyName=nNone;,KeyDetails=-),DragDropContent=-,FocusChangeReason=?,bIsHandled=F,bReleaseMouseCapture=F,bReleaseJoystickCapture=F,bAllJoysticks=F,bShouldReleaseMouseLock=F,bUseHighPrecisionMouse=F,bPreventThrottling=F,bEndDragDrop=F))
 /Game/Abyss/UI/PressureGame	StartPressureGameDelayed	exact	14	14	5		
 /Game/Abyss/UI/PressureGame	Tick	differs	114	114	5	GetMarkerPlace	Tick:2776: ARK ffffffffe, ours Value.Float { 0: 0.0 }
-/Game/Abyss/UI/W_PopItSeedGame2	AQRecolor	differs	35	35	5	BPGetPrimaryMapName	AQRecolor:512: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/Abyss/UI/W_PopItSeedGame2	AQRecolor	exact	35	35	6		
 /Game/Abyss/UI/W_PopItSeedGame2	Construct	exact	13	13	1		
 /Game/Abyss/UI/W_PopItSeedGame2	EndGame	exact	51	51	7		
 /Game/Abyss/UI/W_PopItSeedGame2	EndPressureGameDelayed	exact	19	19	6		
@@ -380,7 +380,7 @@
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	BPGetHealthBarColor	exact	19	19	1		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	BPTimerNonDedicated	exact	62	62	8		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	BeamFire__FinishedFunc	exact	9	9	1		
-/Game/EndGame/Dinos/Endboss/EndBoss_Character	BeamFire__UpdateFunc	partly	24	33	4	FinishSpawningActor: read of asset ParticleSystem'/Game/EndGame/Effects/Particles/EndBoss/P_EndBoss_ElectricBeam.P_EndBoss_ElectricBeam'.0xa0, which nothing filled, by UParticleSystemComponent::CalcBounds+0xb7	
+/Game/EndGame/Dinos/Endboss/EndBoss_Character	BeamFire__UpdateFunc	differs	33	33	1	FinishSpawningActor	ExecuteUbergraph_EndBoss_Character: ARK runs UserConstructionScript, ours goes to 5730
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	Multi_PlayDeathMatinee	exact	13	13	4		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	SpawnFloatingWakeEffects	exact	38	38	7		
 /Game/EndGame/Dinos/Endboss/EndBoss_Character	Update Visual Core Transform	exact	100	100	6		
@@ -488,7 +488,7 @@
 /Game/Extinction/Dinos/ForestKaiju/Buff_VineGrabbed	BPDrawBuffStatusHUD	exact	3	3	4		
 /Game/Extinction/Dinos/ForestKaiju/Buff_VineGrabbed	BPOverrideCameraViewTarget	exact	52	52	5		
 /Game/Extinction/Dinos/ForestKaiju/Buff_VineGrabbed	BuffTickClient	exact	3	3	4		
-/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP	AnimNotify_BeginDying	exact	37	37	2	CreateDynamicMaterialInstance: read of asset MaterialInstanceConstant'/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Master_MIC.ForestKaiju_Master_MIC'.0x54, which nothing filled, by UMaterialInstance::GetDistanceFieldPenumbraScale	
+/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP	AnimNotify_BeginDying	exact	37	37	4		
 /Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP	AnimNotify_CheckForProtect	exact	15	15	5		
 /Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP	AnimNotify_EndShieldFX	exact	14	14	5		
 /Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP	AnimNotify_GrabAttackPanCamera	exact	11	11	3		
@@ -707,7 +707,7 @@
 /Game/Extinction/Weapon_AdminBlinkRifle/WeapAdminBlinkRifle	GetActorScreenLocation	exact	29	29	6		
 /Game/Fjordur/Boss/BossSpawnEmitterFJ	ApplyBoneModifiers	exact	5	5	2		
 /Game/Fjordur/Boss/BossSpawnEmitterFJ	ReceiveBeginPlay	exact	15	15	1		
-/Game/Fjordur/Boss/BossSpawnEmitterFJ	SetupMIDS	partly	36	46	6	CreateDynamicMaterialInstance: read of asset MaterialInstanceConstant'/Game/Extinction/Effects/Materials/Creatures/TitanSpawn/MIC_TitanSpawn.MIC_TitanSpawn'.0x54, which nothing filled, by UMaterialInstance::GetDistanceFieldPenumbraScale	
+/Game/Fjordur/Boss/BossSpawnEmitterFJ	SetupMIDS	exact	46	46	7		
 /Game/Fjordur/Boss/BossSpawnEmitterFJ	SetupSMAttachments	exact	3	3	1		
 /Game/Fjordur/Boss/BossSpawnEmitterFJ	SetupSpawnMesh	exact	13	13	2		
 /Game/Fjordur/Boss/BossSpawnEmitterFJ	Timeline_UpdateSpawnMats__FinishedFunc	exact	9	9	1		
@@ -731,7 +731,7 @@
 /Game/Fjordur/Boss/Fenrir_Character_BP_Boss	InpActEvt_Prone_K2Node_InputActionEvent_907	exact	14	14	5		
 /Game/Fjordur/CoreBlueprints/Buffs/Buff_FjordurRuneExplorerChestHud_Client	BPGetHUDElements	exact	6	6	3		
 /Game/Fjordur/CoreBlueprints/Buffs/Buff_Fjordur_MassTeleport	Client_OnMassTeleportEnded	exact	15	15	4		
-/Game/Fjordur/CoreBlueprints/Buffs/Buff_Fjordur_MassTeleport	Client_OnMassTeleportEventReceived	exact	13	13	4	FinishSpawningActor: read of asset ParticleSystem'/Game/Genesis/Effects/Particles/Creatures/HLNA/P_HLNA_Teleport_Cancel.P_HLNA_Teleport_Cancel'.0xa0, which nothing filled, by UParticleSystemComponent::CalcBounds+0xb7	
+/Game/Fjordur/CoreBlueprints/Buffs/Buff_Fjordur_MassTeleport	Client_OnMassTeleportEventReceived	differs	13	13	3	FinishSpawningActor	spawn post mass teleport vfx: ARK runs UserConstructionScript, ours goes to 758
 /Game/Fjordur/CoreBlueprints/Buffs/Buff_Fjordur_MassTeleport	Client_OnMassTeleportStarted	exact	15	15	4		
 /Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir	Proxy_Gamepad_Left_Trigger	exact	15	15	4		
 /Game/Fjordur/CoreBlueprints/Buffs/Buff_TekArmor_Mjolnir	Proxy_Gamepad_Right_Trigger	exact	20	20	6		
@@ -767,7 +767,7 @@
 /Game/Fjordur/Dinos/Desmodus/Buff_DesmodusInvisible	Play_FadeCamo_LFL	exact	19	19	5		
 /Game/Fjordur/Dinos/Desmodus/Buff_DesmodusInvisible	Timeline_0__FinishedFunc	exact	9	9	1		
 /Game/Fjordur/Dinos/Desmodus/Buff_DesmodusInvisible	Timeline_0__UpdateFunc	exact	11	11	4		
-/Game/Fjordur/Dinos/Desmodus/Buff_DesmodusInvisible	activate cloak mat	unasked	0	275	0	CreateDynamicMaterialInstance: read of asset Material'/Game/Aberration/Effects/Materials/Creatures/RockDrake/MT_RockDrakeCamo.MT_RockDrakeCamo'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Fjordur/Dinos/Desmodus/Buff_DesmodusInvisible	activate cloak mat	partly	264	275	29	its own bVisible is never true	
 /Game/Fjordur/Dinos/Desmodus/Buff_DesmodusInvisible	fade camo__FinishedFunc	exact	21	21	5		
 /Game/Fjordur/Dinos/Desmodus/Buff_DesmodusInvisible	fade camo__UpdateFunc	exact	11	11	4		
 /Game/Fjordur/Dinos/Desmodus/Buff_DesmodusInvisible	set up attached cloak meshes	exact	89	89	12		
@@ -815,7 +815,7 @@
 /Game/Fjordur/Dinos/HatiSkoll/BossSpawnEmitterFJ_FenrirMiniBoss	SetupSpawnMesh	unasked	0	14	0	AddComponent: read of asset SkeletalMesh'/Game/Fjordur/Dinos/Fenrir/Fenrir_Spines.Fenrir_Spines'.0x228, which nothing filled, by USkeletalMeshComponent::CalcNewComponentToWorld+0x21	
 /Game/Fjordur/Dinos/HatiSkoll/Buff_FenrirBossSpectralDam	LocalParticleFadeout__FinishedFunc	exact	16	16	5		
 /Game/Fjordur/Dinos/HatiSkoll/Buff_FenrirBossSpectralDam	LocalParticleFadeout__UpdateFunc	exact	13	13	4		
-/Game/Fjordur/Dinos/Steinbjorn/BossSpawnEmitterFJ_Steinbjorn	SetupSMAttachments	exact	56	56	5		
+/Game/Fjordur/Dinos/Steinbjorn/BossSpawnEmitterFJ_Steinbjorn	SetupSMAttachments	partly	55	56	4	Array_Get: still going when its time was up	
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	InpActEvt_Prone_K2Node_InputActionEvent_905	exact	11	11	1		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	Timeline_ShrinkAttachedMeshComps__FinishedFunc	exact	9	9	1		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	Timeline_ShrinkAttachedMeshComps__UpdateFunc	exact	55	55	8		
@@ -865,7 +865,7 @@
 /Game/Genesis/CoreBlueprints/Environment/Intro/BP_GEN1_Intro_VR_World	Timeline_3__FinishedFunc	exact	9	9	1		
 /Game/Genesis/CoreBlueprints/Environment/Intro/BP_GEN1_Intro_VR_World	Timeline_3__UpdateFunc	exact	11	11	1		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	Awaiting Set Of Initial Spawn Intro Anim Timer	exact	3	3	1		
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BuffTickClient	differs	545	559	5	BPGetPrimaryMapName	BuffTickClient:2534: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BuffTickClient	partly	545	559	67	IsGamePadConnected: access of 0x80 by UVictoryCore::IsGamePadConnected+0x29	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	CalculateFakeVelocityLagOffset	exact	40	40	5		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	CalculateHLNaOrbitDir	exact	233	233	20		
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	CalculateHLNaTargetWorldLocation	exact	276	276	31		
@@ -1108,7 +1108,7 @@
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP	AnimNotify_ThrowPoop	partly	23	32	5	DinoFireProjectileEx: read of /Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP.Chalico_Character_BP_C (no file of /Game/PrimalEarth/Dinos/Chalicotherium/Chalico_Character_BP in the cooked content here).0xa0, which nothing filled, b	
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP	AnimNotify_ThrowTransform	exact	11	11	1		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP	AnimNotify_Transform	exact	11	11	1		
-/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP	AnimNotify_UnTransform	partly	24	136	6	CopyPaintingComponentFrom: access of 0x130 by UStructurePaintingComponent::InitializeComponent+0x3c	
+/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP	AnimNotify_UnTransform	exact	136	136	13		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP	BPDinoTooltipCustomTamingProgressBar	exact	78	78	8		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP	BPDinoTooltipCustomTorpidityProgressBar	exact	40	40	6		
 /Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP	BPOverrideMutationLabels	exact	29	29	3		
@@ -1138,7 +1138,7 @@
 /Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP	CalculateUpshiftCameraOffset	exact	27	27	5		
 /Game/Genesis/Dinos/SpaceWhale/SpaceWhale_Character_BP	MultiHyperspaceJumpVFX	exact	22	22	6		
 /Game/Genesis/Dinos/Swarms/BaseSwarmChar_BP	BPOnRefreshColorization	exact	4	4	1		
-/Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	AquaticaRecolor	differs	51	51	5	BPGetPrimaryMapName	AquaticaRecolor:557: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	AquaticaRecolor	exact	51	51	6		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	Construct	exact	13	13	1		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	DestroySkiffHudWidget	exact	20	20	4		
 /Game/Genesis/Dinos/TEKHoverSkiff/HoverSkiffHudWidget	Get Debug Text 0	exact	11	11	5		
@@ -1245,7 +1245,7 @@
 /Game/Genesis/Missions/Escort/Leaderboard_Escort	BPFormatLeaderboardRow	exact	16	16	4		
 /Game/Genesis/Missions/Escort/Leaderboard_GauntletWaves	BPFormatLeaderboardRow	exact	16	16	4		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPGetMissionTimerText	exact	28	28	5		
-/Game/Genesis/Missions/Fishing/Buff_DebugMissionWeapon_Fishing	BuffTickClient	differs	35	35	6	handed to BPSetHUDRichTextOverlayInstigator	BuffTickClient:197 argument 3: ID.at A ours is Value.Int { 0: 0 }; ARK (HUDRichTextOverlayData DisplayText=s;,DefaultTextColor=(LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f3f800000),bIgnoreDefaultTextColor=F,Position=(Vector2D X=f00000000,Y=f00000000),TextAlignment=0,HorizontalScreenAnchor=2,VerticalScreenAnchor=2,HorizontalWidgetAlignment=2,VerticalWidgetAlignment=2,Scale=f3f800000,bUseAutoWrap=F,AutoSizeOverride=(Vector2D X=fbf800000,Y=fbf800000),Instigator=@;,ID=(Guid A=41,B=1263681871,C=1073741824,D=2147483648)), ours Value.None
+/Game/Genesis/Missions/Fishing/Buff_DebugMissionWeapon_Fishing	BuffTickClient	differs	35	35	6	handed to BPSetHUDRichTextOverlayInstigator	BuffTickClient:197 argument 3: ID.at A ours is Value.Int { 0: 0 }; ARK (HUDRichTextOverlayData DisplayText=s;,DefaultTextColor=(LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f3f800000),bIgnoreDefaultTextColor=F,Position=(Vector2D X=f00000000,Y=f00000000),TextAlignment=0,HorizontalScreenAnchor=2,VerticalScreenAnchor=2,HorizontalWidgetAlignment=2,VerticalWidgetAlignment=2,Scale=f3f800000,bUseAutoWrap=F,AutoSizeOverride=(Vector2D X=fbf800000,Y=fbf800000),Instigator=@;,ID=(Guid A=43,B=1263681871,C=1073741824,D=2147483648)), ours Value.None
 /Game/Genesis/Missions/Fishing/Buff_DebugMissionWeapon_Fishing_EquipRodWhileSeated	BuffTickClient	differs	78	78	10	handed to BPSetHUDRichTextOverlayInstigator	BuffTickClient:221 argument 3: ID.at A ours is Value.Int { 0: 0 }; ARK (HUDRichTextOverlayData DisplayText=s;,DefaultTextColor=(LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f3f800000),bIgnoreDefaultTextColor=F,Position=(Vector2D X=f00000000,Y=f00000000),TextAlignment=0,HorizontalScreenAnchor=2,VerticalScreenAnchor=2,HorizontalWidgetAlignment=2,VerticalWidgetAlignment=2,Scale=f3f800000,bUseAutoWrap=F,AutoSizeOverride=(Vector2D X=fbf800000,Y=fbf800000),Instigator=@;,ID=(Guid A=134,B=1263681871,C=1073741824,D=2147483648)), ours Value.None
 /Game/Genesis/Missions/Fishing/Leaderboard_FishingFastestCompletion	BPFormatLeaderboardRow	exact	16	16	4		
 /Game/Genesis/Missions/Fishing/MissionType_Fishing_Base	Create player requirement string	exact	16	16	4		
@@ -1371,7 +1371,7 @@
 /Game/Genesis/Structures/TekJumpPad/TekJumpPad	Timeline_0__UpdateFunc	exact	18	18	5		
 /Game/Genesis/Structures/TekJumpPad/TekJumpPad	Timeline_1__FinishedFunc	exact	9	9	1		
 /Game/Genesis/Structures/TekJumpPad/TekJumpPad	Timeline_1__UpdateFunc	exact	18	18	5		
-/Game/Genesis/UI/HUDPointOfInterestWidgetBP	Construct	partly	24	60	6	CreateDynamicMaterialInstance: read of asset Material'/Game/PrimalEarth/UI/Textures/M_UI_HexagonalProgress.M_UI_HexagonalProgress'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis/UI/HUDPointOfInterestWidgetBP	Construct	exact	60	60	8		
 /Game/Genesis/UI/HUDPointOfInterestWidgetBP	DestroyPointOfInterestWidget	exact	7	7	3		
 /Game/Genesis/UI/HUDPointOfInterestWidgetBP	DestroyWidgetAfterAnim	exact	27	27	6		
 /Game/Genesis/UI/HUDPointOfInterestWidgetBP	PlayPulseAnimation	exact	15	15	4		
@@ -1435,7 +1435,7 @@
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_ExosuitRider	GetHudData	exact	13	13	4		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_HoversailRiderLandsATrick	BuffTickClient	exact	5	5	4		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_IncubatorGestationMonitor	ReplicateGestationData	exact	11	11	6		
-/Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	BuffTickClient	partly	224	232	27	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Effects/Materials/Creatures/LionFishLion/MM_LionFishLionCloakBuffer_Masked.MM_LionFishLionCloakBuffer_Masked'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	BuffTickClient	partly	224	232	27	K2_GetVectorParameterValue: read of asset MaterialFunction'/Engine/Functions/Engine_MaterialFunctions02/Utility/DitherTemporalAA.DitherTemporalAA'.0x78, which nothing filled, by UMaterialFunction::GetDependentFunctions+0x14	
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	FadeToInvisible_Rider__FinishedFunc	exact	58	58	12		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	FadeToInvisible_Rider__UpdateFunc	exact	112	112	18		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	HideBuffFromHUD	exact	6	6	1		
@@ -1444,7 +1444,7 @@
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	Play_FadeCamo_LFL	exact	19	19	4		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	Timeline_0__FinishedFunc	exact	9	9	1		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	Timeline_0__UpdateFunc	exact	11	11	4		
-/Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	activate cloak mat	unasked	0	308	0	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Effects/Materials/Creatures/LionFishLion/MM_LionFishLionCloakBuffer_Masked.MM_LionFishLionCloakBuffer_Masked'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	activate cloak mat	partly	297	308	29	its own bVisible is never true	
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	fade camo__FinishedFunc	exact	21	21	5		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	fade camo__UpdateFunc	exact	11	11	4		
 /Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak	set up attached cloak meshes	exact	89	89	12		
@@ -1478,7 +1478,7 @@
 /Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl	BPForceDinoNameTargetingTeamOverride	exact	10	10	4		
 /Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl	BPGetDinoNameColorOverride	exact	26	26	5		
 /Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl	BPGetHUDElements	exact	36	36	3		
-/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl	BuffTickClient	exact	20	20	7	RunBehaviorTree: read of asset BlackboardData'/Game/PrimalEarth/CoreAI/Dino_BB.Dino_BB'.0x28, which nothing filled, by UBlackboardData::IsValid+0x18	
+/Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl	BuffTickClient	exact	20	20	7	StaticAddBuff: read of class /Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugPostProccess.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
 /Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl	DrawBuffFloatingHUD	exact	16	16	4		
 /Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl	Multi_DisableInput	exact	15	15	4		
 /Game/Genesis2/Dinos/BrainSlug/Buff_BrainSlugControl	Multi_SetupDinos	exact	11	11	2		
@@ -1514,7 +1514,7 @@
 /Game/Genesis2/Dinos/Exosuit/ExosuitHUD	DestroyWidget	exact	17	17	1		
 /Game/Genesis2/Dinos/Exosuit/ExosuitHUD	Initialize HUD Widget	unasked	0	38	0	BPProcessSplitscreenAndAddToViewport: access of 0x8 by FRichCurve::Eval+0x185	
 /Game/Genesis2/Dinos/Exosuit/ExosuitHUD	Reset HUD Widget	unasked	0	17	0	BPProcessSplitscreenAndAddToViewport: access of 0x8 by FRichCurve::Eval+0x185	
-/Game/Genesis2/Dinos/Exosuit/ExosuitHUD	SetupDynamicMaterial	unasked	0	16	0	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Dinos/Exosuit/M_UI_ExosuitUltimateMeter.M_UI_ExosuitUltimateMeter'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/Dinos/Exosuit/ExosuitHUD	SetupDynamicMaterial	exact	16	16	5		
 /Game/Genesis2/Dinos/Exosuit/ExosuitHUD	StartClosingWidget	exact	16	16	4		
 /Game/Genesis2/Dinos/Exosuit/ExosuitHUD	SyncHUDWidget	partly	165	186	17	SlotAsCanvasSlot: access of 0x30 by UWidgetLayoutLibrary::execSlotAsCanvasSlot+0xb4	
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	BPDrawToRiderHUD	exact	15	15	6		
@@ -1549,7 +1549,7 @@
 /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	BlueprintDrawFloatingHUD	exact	82	82	13		
 /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	Delay Check for Holding Down Crouch	exact	6	6	1		
 /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	GetHUDData	exact	67	67	3		
-/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	InpAxisEvt_MoveUp_K2Node_InputAxisEvent_611	partly	27	32	6	StaticAddBuff: read of class /Game/Genesis2/CoreBlueprints/Buffs/Buff_Lionfish_Lion_GroupCloak.Timelines+0x8, which nothing filled, by UBlueprintGeneratedClass::CreateComponentsForActor+0x45	
+/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	InpAxisEvt_MoveUp_K2Node_InputAxisEvent_611	differs	32	32	7	StaticAddBuff	add cloak buff with self as origin: ARK runs UserConstructionScript, ours goes to 469
 /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	OnRep_is camo active	exact	53	53	11		
 /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	OnRep_is solo camo active	exact	53	53	11		
 /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	Reset Moveright	exact	5	5	4		
@@ -1714,17 +1714,17 @@
 /Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP_Race	BPGetHUDElements	exact	61	61	6		
 /Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP_Race	BPHandleUseButtonPress	exact	5	5	3		
 /Game/Genesis2/Dinos/TekHoverSail/TekHoverSail_Character_BP_Race	BPOverrideCameraViewTarget	exact	13	13	4		
-/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStriderSaddle_Resource_Attract	BuffTickClient	partly	75	125	13	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis/Effects/Materials/Tek/HoverSkiff/MM_Grabbed_Char_ScreenSpace.MM_Grabbed_Char_ScreenSpace'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
-/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStriderSaddle_Resource_Attract	create material on mining drill	unasked	0	145	0	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis/Effects/Materials/Tek/HoverSkiff/MM_Grabbed_Char_ScreenSpace.MM_Grabbed_Char_ScreenSpace'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStriderSaddle_Resource_Attract	BuffTickClient	partly	108	125	16	GetCameraStyle: access of 0x4b8 by AController::IsInState	
+/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStriderSaddle_Resource_Attract	create material on mining drill	exact	145	145	9		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStrider_Saddlebags	BPGetHUDElements	exact	34	34	5		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/CargoCarryingSaddlebags__Chest/Buff_TekStrider_Saddlebags	BuffTickClient	exact	26	26	7		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/Directional_Shield_Chest/Buff_TekStrider_OnesidedShield	BPGetHUDElements	exact	34	34	4		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/Directional_Shield_Chest/Buff_TekStrider_OnesidedShield	Timeline_0__FinishedFunc	exact	11	11	2		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/Directional_Shield_Chest/Buff_TekStrider_OnesidedShield	Timeline_0__UpdateFunc	exact	13	13	4		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/Directional_Shield_Chest/Buff_TekStrider_OnesidedShield	Timeline_1__FinishedFunc	exact	9	9	1		
-/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/Directional_Shield_Chest/Buff_TekStrider_OnesidedShield	Timeline_1__UpdateFunc	unasked	0	26	0	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Effects/Materials/Creatures/Strider/M_Strider_BubbleShield02.M_Strider_BubbleShield02'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/Directional_Shield_Chest/Buff_TekStrider_OnesidedShield	Timeline_1__UpdateFunc	exact	26	26	4		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/Directional_Shield_Chest/Buff_TekStrider_OnesidedShield	Timeline_2__FinishedFunc	exact	12	12	3		
-/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/Directional_Shield_Chest/Buff_TekStrider_OnesidedShield	Timeline_2__UpdateFunc	unasked	0	23	0	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Effects/Materials/Creatures/Strider/M_Strider_BubbleShield02.M_Strider_BubbleShield02'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/Directional_Shield_Chest/Buff_TekStrider_OnesidedShield	Timeline_2__UpdateFunc	exact	23	23	4		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/HarvesterMiningDrill_Head/Buff_TekStrider_Harvester	BPGetHUDElements	exact	82	82	7		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/HarvesterMiningDrill_Head/Buff_TekStrider_Harvester	BuffTickClient	unasked	0	192	0	ServerSearchFoliageByResource: access of 0x100 by UWorld::OverlapMultiInternalSimpleOctree+0xa6	
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/HarvesterMiningDrill_Head/Buff_TekStrider_Harvester	Cannot Fire Timer	exact	3	3	1		
@@ -1744,9 +1744,9 @@
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/OmniShield_Chest/Buff_TekStrider_ProtectedByShield	BuffTickClient	exact	40	40	10		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/OmniShield_Chest/Buff_TekStrider_Shield	BPGetHUDElements	exact	32	32	4		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/OmniShield_Chest/Buff_TekStrider_Shield	forward activate shield vfx__FinishedFunc	exact	9	9	1		
-/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/OmniShield_Chest/Buff_TekStrider_Shield	forward activate shield vfx__UpdateFunc	unasked	0	26	0	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Effects/Materials/Creatures/Strider/M_Strider_BubbleShield02.M_Strider_BubbleShield02'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/OmniShield_Chest/Buff_TekStrider_Shield	forward activate shield vfx__UpdateFunc	exact	26	26	4		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/OmniShield_Chest/Buff_TekStrider_Shield	reverse activate shield vfx__FinishedFunc	exact	11	11	2		
-/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/OmniShield_Chest/Buff_TekStrider_Shield	reverse activate shield vfx__UpdateFunc	unasked	0	23	0	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Effects/Materials/Creatures/Strider/M_Strider_BubbleShield02.M_Strider_BubbleShield02'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/OmniShield_Chest/Buff_TekStrider_Shield	reverse activate shield vfx__UpdateFunc	exact	23	23	4		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/Radar_Head/Buff_StriderVision	BuffTickClient	exact	47	47	10		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/Radar_Head/Buff_StriderVision	Flash Target	exact	3	3	1		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/Radar_Head/Buff_StriderVision	GetHUDData	exact	30	30	5		
@@ -1765,12 +1765,12 @@
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/SilenceCannon_Head/Buff_TekStrider_SilenceVictim	BPDrawBuffStatusHUD	exact	31	31	6		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/SilenceCannon_Head/Buff_TekStrider_SilenceVictim	BuffTickClient	exact	107	107	15		
 /Game/Genesis2/Dinos/TekStrider/AttachmentBuffs/SilenceCannon_Head/Buff_TekStrider_SilenceVictim	HideBuffFromHUD	exact	5	5	3		
-/Game/Genesis2/Dinos/TekStrider/Buff_Strider_BodyVFX_Parent	BuffTickClient	partly	11	17	4	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Effects/Materials/Creatures/LionFishLion/MM_LionFishLionCloakBuffer.MM_LionFishLionCloakBuffer'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/Dinos/TekStrider/Buff_Strider_BodyVFX_Parent	BuffTickClient	exact	17	17	5		
 /Game/Genesis2/Dinos/TekStrider/Buff_Strider_BodyVFX_Parent	OnRep_is camo active	exact	3	3	1		
 /Game/Genesis2/Dinos/TekStrider/Buff_Strider_BodyVFX_Parent	Play_FadeCamo_LFL	exact	15	15	4		
 /Game/Genesis2/Dinos/TekStrider/Buff_Strider_BodyVFX_Parent	Timeline_0__FinishedFunc	exact	9	9	1		
 /Game/Genesis2/Dinos/TekStrider/Buff_Strider_BodyVFX_Parent	Timeline_0__UpdateFunc	exact	15	15	1		
-/Game/Genesis2/Dinos/TekStrider/Buff_Strider_BodyVFX_Parent	activate cloak mat	partly	8	175	4	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Effects/Materials/Creatures/LionFishLion/MM_LionFishLionCloakBuffer.MM_LionFishLionCloakBuffer'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/Dinos/TekStrider/Buff_Strider_BodyVFX_Parent	activate cloak mat	partly	90	175	9	K2_GetScalarParameterValue: read of asset MaterialFunction'/Game/Extinction/CoreMaterials/Functions/Utility/ARK-EX_EyeAdaptationCorrection.ARK-EX_EyeAdaptationCorrection'.0x78, which nothing filled, by UMaterialFunction::GetDependentFunctions+0x14	
 /Game/Genesis2/Dinos/TekStrider/HackingTaming/Buff_StriderHacking	BPOnInputEvent	exact	5	5	4		
 /Game/Genesis2/Dinos/TekStrider/HackingTaming/Buff_StriderHacking	cancel early	exact	9	9	1		
 /Game/Genesis2/Dinos/TekStrider/HackingTaming/Buff_StriderHacking	do hacking vfx	exact	9	9	1		
@@ -1815,9 +1815,9 @@
 /Game/Genesis2/Dinos/TekStrider/HackingTaming/StriderHacking_HUD	Try Trigger Win	exact	8	8	3		
 /Game/Genesis2/Dinos/TekStrider/TekStriderRadarPingWidget	DestroyWidget	exact	17	17	1		
 /Game/Genesis2/Dinos/TekStrider/TekStriderRadarPingWidget	InitializeHUDWidget	unasked	0	7	0	BPProcessSplitscreenAndAddToViewport: access of 0x8 by FRichCurve::Eval+0x185	
-/Game/Genesis2/Dinos/TekStrider/TekStriderRadarPingWidget	Reset HUD Widget	unasked	0	20	0	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Effects/Materials/Creatures/Strider/M_Strider_RadarPing.M_Strider_RadarPing'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/Dinos/TekStrider/TekStriderRadarPingWidget	Reset HUD Widget	exact	20	20	2	BPProcessSplitscreenAndAddToViewport: read of an address, which nothing filled, by TArray<FInputActionKeyMapping,TSizedDefaultAllocator<32> >::FindByPredicate<<lambda_ae33364a2d69204c9a2f7a5454c3ddb5> >+0x12	
 /Game/Genesis2/Dinos/TekStrider/TekStriderRadarPingWidget	SetMaterialHostScaleAndLocation	partly	19	51	5	SlotAsCanvasSlot: access of 0x30 by UWidgetLayoutLibrary::execSlotAsCanvasSlot+0xb4	
-/Game/Genesis2/Dinos/TekStrider/TekStriderRadarPingWidget	SetupDynamicMaterial	unasked	0	15	0	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Effects/Materials/Creatures/Strider/M_Strider_RadarPing.M_Strider_RadarPing'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/Dinos/TekStrider/TekStriderRadarPingWidget	SetupDynamicMaterial	exact	15	15	5		
 /Game/Genesis2/Dinos/TekStrider/TekStriderRadarPingWidget	SyncHUDData	exact	59	59	7		
 /Game/Genesis2/Dinos/TekStrider/TekStriderRadarPingWidget	Tick	exact	5	5	4		
 /Game/Genesis2/Dinos/TekStrider/TekStrider_Character_BP	BPDinoTooltipCustomTamingProgressBar	exact	78	78	6		
@@ -1982,7 +1982,7 @@
 /Game/Genesis2/Structures/PlantSpeciesR/Structure_PlantSpeciesR	Timeline_UpdateMatZHeight__FinishedFunc	exact	27	27	5		
 /Game/Genesis2/Structures/PlantSpeciesR/Structure_PlantSpeciesR	Timeline_UpdateMatZHeight__UpdateFunc	exact	27	27	5		
 /Game/Genesis2/Structures/RemoteCamera/Buff_RemoteCameraVision	BuffTickClient	exact	33	33	8		
-/Game/Genesis2/Structures/RemoteCamera/CameraListEntry	AquaticaRecolor	differs	73	73	5	BPGetPrimaryMapName	AquaticaRecolor:2660: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/Genesis2/Structures/RemoteCamera/CameraListEntry	AquaticaRecolor	exact	73	73	6		
 /Game/Genesis2/Structures/RemoteCamera/CameraListEntry	BndEvt__Button_K2Node_ComponentBoundEvent_304_OnButtonClickedEvent__DelegateSignature	exact	14	14	4		
 /Game/Genesis2/Structures/RemoteCamera/CameraListEntry	Construct	exact	13	13	1		
 /Game/Genesis2/Structures/RemoteCamera/CameraListEntry	InitForCamera	exact	20	20	4		
@@ -2009,7 +2009,7 @@
 /Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP	ResumeInputHandling	exact	10	10	2		
 /Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP	SpawnCameraHUD	partly	11	26	4	BPProcessSplitscreenAndAddToViewport: access of 0x8 by FRichCurve::Eval+0x185	
 /Game/Genesis2/Structures/RemoteCamera/RemoteCamera_Character_BP	SwitchToCameraAtIndex	exact	9	9	4		
-/Game/Genesis2/Structures/RemoteCamera/SecurityCameraHUD	AquaticaRecolor	differs	18	83	5	BPGetPrimaryMapName	AquaticaRecolor:3060: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/Genesis2/Structures/RemoteCamera/SecurityCameraHUD	AquaticaRecolor	partly	18	83	5	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/Genesis2/Structures/RemoteCamera/SecurityCameraHUD	Construct	exact	13	13	1		
 /Game/Genesis2/Structures/RemoteCamera/SecurityCameraHUD	DestroyCameraHUDWidget	exact	18	18	5		
 /Game/Genesis2/Structures/RemoteCamera/SecurityCameraHUD	HideListPanel	partly	14	14	5	2 values ARK's side could not show	SetInputControlsRichText:1071 a step without a call: [?,?,?,?,?]
@@ -2035,7 +2035,7 @@
 /Game/Genesis2/UI/HUD_Mission_ShmupEndScreen	InitValues	exact	50	50	4		
 /Game/Genesis2/UI/HUD_Mission_ShmupEndScreen	Tick	exact	130	130	7		
 /Game/Genesis2/Weapons/MiniGun/Buff_MinigunHUD	BPGetHUDElements	exact	6	6	3		
-/Game/Genesis2/Weapons/MiniGun/Buff_MinigunHUD	DrawBuffFloatingHUD	unasked	0	48	0	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Weapons/NetAmmo/M_Crosshair_Ring.M_Crosshair_Ring'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/Genesis2/Weapons/MiniGun/Buff_MinigunHUD	DrawBuffFloatingHUD	exact	48	48	6		
 /Game/Genesis2/Weapons/MiniGun/StructureMinigunBP	GetHUDData	exact	14	14	4		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	BPSpawnImpactEffects	exact	10	10	5		
 /Game/Genesis2/Weapons/NetAmmo/Buff_ArrowNetHelper	BuffTickClient	partly	92	136	11	HasBuff: read of class /Game/Genesis2/CoreBlueprints/Buffs/Buff_NettedCooldown.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
@@ -2661,28 +2661,28 @@
 /Game/Maps/TheIslandSubMaps/EndGame_Ascension	K2Node_MatineeController_36_Finished	exact	13	13	3		
 /Game/Maps/TheIslandSubMaps/EndGame_Ascension	K2Node_MatineeController_36_OpenCredits	unasked	0	14	0	AddToViewport: read of an address, which nothing filled, by TArray<FInputActionKeyMapping,TSizedDefaultAllocator<32> >::FindByPredicate<<lambda_ae33364a2d69204c9a2f7a5454c3ddb5> >+0x12	
 /Game/Maps/TheIslandSubMaps/EndGame_Ascension	K2Node_MatineeController_36_Start	unasked	0	17	0	StopMusic: access of 0x8 by FModuleManager::LoadModuleWithFailureReason+0xd0	
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave02_Encompassing_PostProcess_K2Node_ActorBoundEvent_67_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave02_Encompassing_PostProcess_K2Node_ActorBoundEvent_92_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave03_General_PostProcess_Volume_K2Node_ActorBoundEvent_233_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave03_General_PostProcess_Volume_K2Node_ActorBoundEvent_257_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave02_Encompassing_PostProcess_K2Node_ActorBoundEvent_67_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave02_Encompassing_PostProcess_K2Node_ActorBoundEvent_92_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave03_General_PostProcess_Volume_K2Node_ActorBoundEvent_233_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave03_General_PostProcess_Volume_K2Node_ActorBoundEvent_257_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave06_Encompassing_PostProcessVolume_K2Node_ActorBoundEvent_213_PostprocessVolumeEnteredSignature__DelegateSignature	exact	20	20	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave06_Encompassing_PostProcessVolume_K2Node_ActorBoundEvent_254_PostprocessVolumeLeftSignature__DelegateSignature	exact	20	20	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave5GeneralPostProcessVolume_3_K2Node_ActorBoundEvent_693_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave5GeneralPostProcessVolume_3_K2Node_ActorBoundEvent_728_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave7PostProcessVolume_K2Node_ActorBoundEvent_139_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave7PostProcessVolume_K2Node_ActorBoundEvent_182_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__CaveEastPostprocessVolume_2_K2Node_ActorBoundEvent_1494_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__CaveEastPostprocessVolume_2_K2Node_ActorBoundEvent_1654_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__CaveGeneralPostProcess_2_K2Node_ActorBoundEvent_0_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__CaveGeneralPostProcess_2_K2Node_ActorBoundEvent_31_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__CaveWestPostprocessVolume_16_K2Node_ActorBoundEvent_1642_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__CaveWestPostprocessVolume_16_K2Node_ActorBoundEvent_1776_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__DragonPostProcessVolume_K2Node_ActorBoundEvent_1432_PostprocessVolumeEnteredSignature__DelegateSignature	exact	34	34	1	SetActorHiddenInGame: read of asset BP_Sky_Sphere_C_0 (BP_Sky_Sphere_C).0x10, which nothing filled, by UObject::execVirtualFunction+0x37	
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__DragonPostProcessVolume_K2Node_ActorBoundEvent_1569_PostprocessVolumeLeftSignature__DelegateSignature	exact	40	40	5	SetActorHiddenInGame: read of asset BP_Sky_Sphere_C_0 (BP_Sky_Sphere_C).0x10, which nothing filled, by UObject::execVirtualFunction+0x37	
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__GorillaSnowBossPostProcessing_K2Node_ActorBoundEvent_1058_PostprocessVolumeEnteredSignature__DelegateSignature	exact	34	34	1	SetActorHiddenInGame: read of asset BP_Sky_Sphere_C_0 (BP_Sky_Sphere_C).0x10, which nothing filled, by UObject::execVirtualFunction+0x37	
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__GorillaSnowBossPostProcessing_K2Node_ActorBoundEvent_1178_PostprocessVolumeLeftSignature__DelegateSignature	exact	40	40	5	SetActorHiddenInGame: read of asset BP_Sky_Sphere_C_0 (BP_Sky_Sphere_C).0x10, which nothing filled, by UObject::execVirtualFunction+0x37	
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__IceCaveGeneralPostProcessVolume_K2Node_ActorBoundEvent_2319_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__IceCaveGeneralPostProcessVolume_K2Node_ActorBoundEvent_2450_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave5GeneralPostProcessVolume_3_K2Node_ActorBoundEvent_693_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave5GeneralPostProcessVolume_3_K2Node_ActorBoundEvent_728_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave7PostProcessVolume_K2Node_ActorBoundEvent_139_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__Cave7PostProcessVolume_K2Node_ActorBoundEvent_182_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__CaveEastPostprocessVolume_2_K2Node_ActorBoundEvent_1494_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__CaveEastPostprocessVolume_2_K2Node_ActorBoundEvent_1654_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__CaveGeneralPostProcess_2_K2Node_ActorBoundEvent_0_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__CaveGeneralPostProcess_2_K2Node_ActorBoundEvent_31_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__CaveWestPostprocessVolume_16_K2Node_ActorBoundEvent_1642_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__CaveWestPostprocessVolume_16_K2Node_ActorBoundEvent_1776_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__DragonPostProcessVolume_K2Node_ActorBoundEvent_1432_PostprocessVolumeEnteredSignature__DelegateSignature	exact	34	34	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__DragonPostProcessVolume_K2Node_ActorBoundEvent_1569_PostprocessVolumeLeftSignature__DelegateSignature	exact	40	40	5	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__GorillaSnowBossPostProcessing_K2Node_ActorBoundEvent_1058_PostprocessVolumeEnteredSignature__DelegateSignature	exact	34	34	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__GorillaSnowBossPostProcessing_K2Node_ActorBoundEvent_1178_PostprocessVolumeLeftSignature__DelegateSignature	exact	40	40	5	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__IceCaveGeneralPostProcessVolume_K2Node_ActorBoundEvent_2319_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__IceCaveGeneralPostProcessVolume_K2Node_ActorBoundEvent_2450_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__LakePostProcessVolume4_K2Node_ActorBoundEvent_3249_PostprocessVolumeEnteredSignature__DelegateSignature	exact	14	14	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__LakePostProcessVolume4_K2Node_ActorBoundEvent_3899_PostprocessVolumeLeftSignature__DelegateSignature	exact	25	25	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__LakePostProcessVolume5_K2Node_ActorBoundEvent_3122_PostprocessVolumeEnteredSignature__DelegateSignature	exact	14	14	4		
@@ -2693,8 +2693,8 @@
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__LakePostProcessVolume7_K2Node_ActorBoundEvent_3506_PostprocessVolumeLeftSignature__DelegateSignature	exact	25	25	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__LakePostProcessVolume8_K2Node_ActorBoundEvent_2747_PostprocessVolumeEnteredSignature__DelegateSignature	exact	14	14	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__LakePostProcessVolume8_K2Node_ActorBoundEvent_3377_PostprocessVolumeLeftSignature__DelegateSignature	exact	25	25	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__PP_FinalBoss_K2Node_ActorBoundEvent_1277_PostprocessVolumeEnteredSignature__DelegateSignature	exact	34	34	1	SetActorHiddenInGame: read of asset BP_Sky_Sphere_C_0 (BP_Sky_Sphere_C).0x10, which nothing filled, by UObject::execVirtualFunction+0x37	
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__PP_FinalBoss_K2Node_ActorBoundEvent_1420_PostprocessVolumeLeftSignature__DelegateSignature	exact	40	40	5	SetActorHiddenInGame: read of asset BP_Sky_Sphere_C_0 (BP_Sky_Sphere_C).0x10, which nothing filled, by UObject::execVirtualFunction+0x37	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__PP_FinalBoss_K2Node_ActorBoundEvent_1277_PostprocessVolumeEnteredSignature__DelegateSignature	exact	34	34	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__PP_FinalBoss_K2Node_ActorBoundEvent_1420_PostprocessVolumeLeftSignature__DelegateSignature	exact	40	40	5	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__PP_SnowBiomeVolume_K2Node_ActorBoundEvent_1124_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__PP_SnowBiomeVolume_K2Node_ActorBoundEvent_997_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__PostProcessVolume35_K2Node_ActorBoundEvent_2609_PostprocessVolumeEnteredSignature__DelegateSignature	exact	21	21	4		
@@ -2767,36 +2767,36 @@
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__PostProcessVolume67_K2Node_ActorBoundEvent_5376_PostprocessVolumeLeftSignature__DelegateSignature	exact	25	25	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__PostProcessVolume68_K2Node_ActorBoundEvent_2608_PostprocessVolumeEnteredSignature__DelegateSignature	exact	21	21	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__PostProcessVolume68_K2Node_ActorBoundEvent_5343_PostprocessVolumeLeftSignature__DelegateSignature	exact	25	25	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__PostProcessVolume_10_K2Node_ActorBoundEvent_957_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__SpiderBossPostProcessing_K2Node_ActorBoundEvent_1227_PostprocessVolumeEnteredSignature__DelegateSignature	exact	34	34	1	SetActorHiddenInGame: read of asset BP_Sky_Sphere_C_0 (BP_Sky_Sphere_C).0x10, which nothing filled, by UObject::execVirtualFunction+0x37	
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__SpiderBossPostProcessing_K2Node_ActorBoundEvent_1462_PostprocessVolumeLeftSignature__DelegateSignature	exact	40	40	5	SetActorHiddenInGame: read of asset BP_Sky_Sphere_C_0 (BP_Sky_Sphere_C).0x10, which nothing filled, by UObject::execVirtualFunction+0x37	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__PostProcessVolume_10_K2Node_ActorBoundEvent_957_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__SpiderBossPostProcessing_K2Node_ActorBoundEvent_1227_PostprocessVolumeEnteredSignature__DelegateSignature	exact	34	34	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__SpiderBossPostProcessing_K2Node_ActorBoundEvent_1462_PostprocessVolumeLeftSignature__DelegateSignature	exact	40	40	5	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__SwampCave_PostProcessVolume_K2Node_ActorBoundEvent_1470_PostprocessVolumeEnteredSignature__DelegateSignature	exact	20	20	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__SwampCave_PostProcessVolume_K2Node_ActorBoundEvent_1616_PostprocessVolumeLeftSignature__DelegateSignature	exact	20	20	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_3_K2Node_ActorBoundEvent_1783_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_3_K2Node_ActorBoundEvent_505_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_4_K2Node_ActorBoundEvent_1784_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_4_K2Node_ActorBoundEvent_506_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_5_K2Node_ActorBoundEvent_1785_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_5_K2Node_ActorBoundEvent_507_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_K2Node_ActorBoundEvent_1782_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_K2Node_ActorBoundEvent_504_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_3_K2Node_ActorBoundEvent_1787_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_3_K2Node_ActorBoundEvent_509_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_4_K2Node_ActorBoundEvent_1788_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_4_K2Node_ActorBoundEvent_510_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_5_K2Node_ActorBoundEvent_1789_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_5_K2Node_ActorBoundEvent_511_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_K2Node_ActorBoundEvent_1786_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_K2Node_ActorBoundEvent_508_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_2_K2Node_ActorBoundEvent_1790_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_2_K2Node_ActorBoundEvent_512_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_3_K2Node_ActorBoundEvent_1791_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_3_K2Node_ActorBoundEvent_513_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_4_K2Node_ActorBoundEvent_1792_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_4_K2Node_ActorBoundEvent_514_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_5_K2Node_ActorBoundEvent_1793_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_5_K2Node_ActorBoundEvent_515_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__VolcanoCavePostProcessVolume_K2Node_ActorBoundEvent_979_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_3_K2Node_ActorBoundEvent_1783_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_3_K2Node_ActorBoundEvent_505_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_4_K2Node_ActorBoundEvent_1784_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_4_K2Node_ActorBoundEvent_506_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_5_K2Node_ActorBoundEvent_1785_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_5_K2Node_ActorBoundEvent_507_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_K2Node_ActorBoundEvent_1782_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_BigPostProcessVolume_K2Node_ActorBoundEvent_504_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_3_K2Node_ActorBoundEvent_1787_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_3_K2Node_ActorBoundEvent_509_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_4_K2Node_ActorBoundEvent_1788_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_4_K2Node_ActorBoundEvent_510_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_5_K2Node_ActorBoundEvent_1789_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_5_K2Node_ActorBoundEvent_511_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_K2Node_ActorBoundEvent_1786_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_Medium_PostProcessVolume_K2Node_ActorBoundEvent_508_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_2_K2Node_ActorBoundEvent_1790_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_2_K2Node_ActorBoundEvent_512_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_3_K2Node_ActorBoundEvent_1791_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_3_K2Node_ActorBoundEvent_513_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_4_K2Node_ActorBoundEvent_1792_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_4_K2Node_ActorBoundEvent_514_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_5_K2Node_ActorBoundEvent_1793_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__UnderWaterCave_SmalPostProcessVolume_5_K2Node_ActorBoundEvent_515_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__VolcanoCavePostProcessVolume_K2Node_ActorBoundEvent_979_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/Dinos/Gorilla/Gorilla_Character_BP.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__WaterPostProcess_2_K2Node_ActorBoundEvent_394_PostprocessVolumeEnteredSignature__DelegateSignature	exact	16	16	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	BndEvt__WaterPostProcess_2_K2Node_ActorBoundEvent_427_PostprocessVolumeLeftSignature__DelegateSignature	exact	14	14	4		
 /Game/Maps/TheIslandSubMaps/TheIsland	K2Node_MatineeController_15_Finished	exact	55	55	7		
@@ -2848,31 +2848,31 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Green_K2Node_ComponentBoundEvent_1612_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Red_K2Node_ComponentBoundEvent_1588_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Crosshair Style_K2Node_ComponentBoundEvent_356_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Disable Crosshair In TPV Check_K2Node_ComponentBoundEvent_592_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Disable Crosshair In TPV Check_K2Node_ComponentBoundEvent_592_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Discord Button_K2Node_ComponentBoundEvent_832_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Donate Button_K2Node_ComponentBoundEvent_609_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Done Admin Settings Button_K2Node_ComponentBoundEvent_1501_OnButtonClickedEvent__DelegateSignature	exact	22	22	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Done Button_K2Node_ComponentBoundEvent_130_OnButtonClickedEvent__DelegateSignature	exact	11	11	1		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Aggression Outline Check_K2Node_ComponentBoundEvent_687_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Buff List Check_K2Node_ComponentBoundEvent_6496_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Aggression Outline Check_K2Node_ComponentBoundEvent_687_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Buff List Check_K2Node_ComponentBoundEvent_6496_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crate Targeting Check_K2Node_ComponentBoundEvent_7037_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crosshair Check_K2Node_ComponentBoundEvent_55_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Custom Info Check_K2Node_ComponentBoundEvent_61_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Crosshair Check_K2Node_ComponentBoundEvent_55_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Custom Info Check_K2Node_ComponentBoundEvent_61_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Egg Check_K2Node_ComponentBoundEvent_1323_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Food List Check_K2Node_ComponentBoundEvent_547_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable GPS Check_K2Node_ComponentBoundEvent_44_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of /Game/Mods/AwesomeSpyglass/AwesomeSpyGlassUserSettings.AwesomeSpyGlassUserSettings.GPS_30_C162169840965F7F4259DE81D9B9B816 (not loaded).0x10, which nothing filled, by UObject::execLetBool+0x5c	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Item List Check_K2Node_ComponentBoundEvent_4549_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Loot Check_K2Node_ComponentBoundEvent_2111_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Player Targeting Check_K2Node_ComponentBoundEvent_7010_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Item List Check_K2Node_ComponentBoundEvent_4549_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Loot Check_K2Node_ComponentBoundEvent_2111_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Player Targeting Check_K2Node_ComponentBoundEvent_7010_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Structure Check_K2Node_ComponentBoundEvent_4598_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Zoom Check_K2Node_ComponentBoundEvent_28_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Enable Zoom Check_K2Node_ComponentBoundEvent_28_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Force Zoom Dropdown_K2Node_ComponentBoundEvent_1514_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Alpha_K2Node_ComponentBoundEvent_1488_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Blue_K2Node_ComponentBoundEvent_1450_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Green_K2Node_ComponentBoundEvent_1413_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__GPS Red_K2Node_ComponentBoundEvent_1377_OnSpinBoxValueChangedEvent__DelegateSignature	exact	19	19	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__HUD Location Dropdown_K2Node_ComponentBoundEvent_4846_OnSelectionChangedEvent__DelegateSignature	exact	16	16	4		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Hide Notifications Check_K2Node_ComponentBoundEvent_946_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4	ExecuteUbergraph_AwesomeSpyGlass_Main: read of APrimalBuff.?, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Hide Notifications Check_K2Node_ComponentBoundEvent_946_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Keybind Drop Down_K2Node_ComponentBoundEvent_1008_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Outline Thickness Slider_K2Node_ComponentBoundEvent_2236_OnFloatValueChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	BndEvt__Patreon Button_K2Node_ComponentBoundEvent_775_OnButtonClickedEvent__DelegateSignature	unasked	0	11	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
@@ -2896,7 +2896,7 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	New Player	partly	69	69	6	3 values ARK's side could not show	New Player:1131 Set Tamable Text argument 1: ?
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	New Structure	partly	52	52	5	3 values ARK's side could not show	New Structure:954 Set Tamable Text argument 1: ?
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Set Character Stats	exact	199	199	5		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Set GPS	differs	92	92	1	GetViewportSize	Set GPS:2361: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f277aa770,Y=f00000000), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Set GPS	differs	92	92	1	GetViewportSize	Set GPS:2361: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f2751db50,Y=f00000000), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 1.0 } }] }
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Set Gender Text	exact	9	9	2		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Set Hud Location	exact	66	66	15		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Set Name Text	exact	5	5	2		
@@ -2906,7 +2906,7 @@
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Show Settings	exact	34	34	6		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Smallify	exact	43	43	7		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Sort by Affinity	exact	64	64	6		
-/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Tick	differs	200	217	19	GetViewportSize	Set GPS:2361: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f277aa770,Y=f00000000), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 1.0 } }] }
+/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Tick	differs	200	217	19	GetViewportSize	Set GPS:2361: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f2751db50,Y=f00000000), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 1.0 } }] }
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Tick Crate Stats	exact	138	138	8		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Tick Dino Stats	exact	148	148	5		
 /Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main	Tick Egg Stats	exact	62	62	5		
@@ -3392,10 +3392,10 @@
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__BP_WaterPostProcess_Clean_C_8_K2Node_ActorBoundEvent_10953_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__BP_WaterPostProcess_Clean_C_8_K2Node_ActorBoundEvent_18249_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__BP_WaterPostProcess_Clean_C_9_K2Node_ActorBoundEvent_14627_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__C1_SwampCaveTilePostProcess_K2Node_ActorBoundEvent_5952_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__C1_SwampCaveTilePostProcess_K2Node_ActorBoundEvent_6295_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__CaveGeneralPostProcess_2_K2Node_ActorBoundEvent_0_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__CaveGeneralPostProcess_2_K2Node_ActorBoundEvent_31_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__C1_SwampCaveTilePostProcess_K2Node_ActorBoundEvent_5952_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__C1_SwampCaveTilePostProcess_K2Node_ActorBoundEvent_6295_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__CaveGeneralPostProcess_2_K2Node_ActorBoundEvent_0_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__CaveGeneralPostProcess_2_K2Node_ActorBoundEvent_31_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	SetVisibility: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__D1_Lake_PPV_2_K2Node_ActorBoundEvent_315_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__D1_Lake_PPV_2_K2Node_ActorBoundEvent_334_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__D2_Lake_PPV_3_K2Node_ActorBoundEvent_732_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
@@ -3504,10 +3504,10 @@
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_116_K2Node_ActorBoundEvent_13084_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_118_K2Node_ActorBoundEvent_5760_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_118_K2Node_ActorBoundEvent_6123_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_119_K2Node_ActorBoundEvent_11913_PostprocessVolumeEnteredSignature__DelegateSignature	exact	26	26	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_119_K2Node_ActorBoundEvent_12242_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_123_K2Node_ActorBoundEvent_9312_PostprocessVolumeEnteredSignature__DelegateSignature	exact	26	26	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_123_K2Node_ActorBoundEvent_9597_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_119_K2Node_ActorBoundEvent_11913_PostprocessVolumeEnteredSignature__DelegateSignature	exact	26	26	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_119_K2Node_ActorBoundEvent_12242_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_123_K2Node_ActorBoundEvent_9312_PostprocessVolumeEnteredSignature__DelegateSignature	exact	26	26	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_123_K2Node_ActorBoundEvent_9597_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_128_K2Node_ActorBoundEvent_7950_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_128_K2Node_ActorBoundEvent_8299_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_129_K2Node_ActorBoundEvent_4446_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
@@ -3558,8 +3558,8 @@
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_15_K2Node_ActorBoundEvent_2158_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_16_K2Node_ActorBoundEvent_1033_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_16_K2Node_ActorBoundEvent_1092_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_189_K2Node_ActorBoundEvent_14280_PostprocessVolumeEnteredSignature__DelegateSignature	exact	26	26	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_189_K2Node_ActorBoundEvent_14878_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_189_K2Node_ActorBoundEvent_14280_PostprocessVolumeEnteredSignature__DelegateSignature	exact	26	26	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_189_K2Node_ActorBoundEvent_14878_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_18_K2Node_ActorBoundEvent_1875_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_18_K2Node_ActorBoundEvent_1938_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_20_K2Node_ActorBoundEvent_2645_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
@@ -3568,12 +3568,12 @@
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_21_K2Node_ActorBoundEvent_2849_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_27_K2Node_ActorBoundEvent_1715_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_27_K2Node_ActorBoundEvent_1842_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_28_K2Node_ActorBoundEvent_49334_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_28_K2Node_ActorBoundEvent_50272_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_28_K2Node_ActorBoundEvent_49334_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_28_K2Node_ActorBoundEvent_50272_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_29_K2Node_ActorBoundEvent_1360_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_29_K2Node_ActorBoundEvent_1533_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_2_K2Node_ActorBoundEvent_6348_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_2_K2Node_ActorBoundEvent_6627_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_2_K2Node_ActorBoundEvent_6348_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_2_K2Node_ActorBoundEvent_6627_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_30_K2Node_ActorBoundEvent_3240_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_30_K2Node_ActorBoundEvent_3423_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_30_K2Node_ActorBoundEvent_3509_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
@@ -3620,8 +3620,8 @@
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_55_K2Node_ActorBoundEvent_3370_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_56_K2Node_ActorBoundEvent_1227_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_56_K2Node_ActorBoundEvent_1434_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_57_K2Node_ActorBoundEvent_1488_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_57_K2Node_ActorBoundEvent_1677_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_57_K2Node_ActorBoundEvent_1488_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_57_K2Node_ActorBoundEvent_1677_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_60_K2Node_ActorBoundEvent_5079_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_60_K2Node_ActorBoundEvent_5308_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_60_K2Node_ActorBoundEvent_8714_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
@@ -3630,12 +3630,12 @@
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_61_K2Node_ActorBoundEvent_11315_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_61_K2Node_ActorBoundEvent_1719_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_61_K2Node_ActorBoundEvent_1938_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_62_K2Node_ActorBoundEvent_2828_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_62_K2Node_ActorBoundEvent_3033_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_62_K2Node_ActorBoundEvent_2828_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_62_K2Node_ActorBoundEvent_3033_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_65_K2Node_ActorBoundEvent_11868_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_65_K2Node_ActorBoundEvent_13694_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_66_K2Node_ActorBoundEvent_2054_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_66_K2Node_ActorBoundEvent_2263_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_66_K2Node_ActorBoundEvent_2054_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_66_K2Node_ActorBoundEvent_2263_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_68_K2Node_ActorBoundEvent_1248_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_68_K2Node_ActorBoundEvent_1368_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_68_K2Node_ActorBoundEvent_1459_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
@@ -3652,10 +3652,10 @@
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_70_K2Node_ActorBoundEvent_2635_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_71_K2Node_ActorBoundEvent_2511_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_71_K2Node_ActorBoundEvent_2724_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_71_K2Node_ActorBoundEvent_4372_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_71_K2Node_ActorBoundEvent_4575_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_72_K2Node_ActorBoundEvent_1584_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_72_K2Node_ActorBoundEvent_1851_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_71_K2Node_ActorBoundEvent_4372_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_71_K2Node_ActorBoundEvent_4575_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_72_K2Node_ActorBoundEvent_1584_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_72_K2Node_ActorBoundEvent_1851_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_73_K2Node_ActorBoundEvent_2320_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_73_K2Node_ActorBoundEvent_2555_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_74_K2Node_ActorBoundEvent_1284_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
@@ -3676,18 +3676,18 @@
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_81_K2Node_ActorBoundEvent_2397_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_81_K2Node_ActorBoundEvent_6671_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_81_K2Node_ActorBoundEvent_6914_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_82_K2Node_ActorBoundEvent_4811_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_82_K2Node_ActorBoundEvent_5082_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_82_K2Node_ActorBoundEvent_4811_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_82_K2Node_ActorBoundEvent_5082_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_83_K2Node_ActorBoundEvent_5146_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_83_K2Node_ActorBoundEvent_5385_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_84_K2Node_ActorBoundEvent_7140_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_84_K2Node_ActorBoundEvent_7367_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_84_K2Node_ActorBoundEvent_7140_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_84_K2Node_ActorBoundEvent_7367_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_85_K2Node_ActorBoundEvent_7158_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_85_K2Node_ActorBoundEvent_7403_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_87_K2Node_ActorBoundEvent_7649_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_87_K2Node_ActorBoundEvent_7896_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_88_K2Node_ActorBoundEvent_12339_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_88_K2Node_ActorBoundEvent_12566_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_88_K2Node_ActorBoundEvent_12339_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_88_K2Node_ActorBoundEvent_12566_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_89_K2Node_ActorBoundEvent_13016_PostprocessVolumeEnteredSignature__DelegateSignature	exact	14	14	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_89_K2Node_ActorBoundEvent_13242_PostprocessVolumeLeftSignature__DelegateSignature	exact	14	14	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_90_K2Node_ActorBoundEvent_13468_PostprocessVolumeEnteredSignature__DelegateSignature	exact	14	14	4		
@@ -3710,10 +3710,10 @@
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_99_K2Node_ActorBoundEvent_4091_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_9_K2Node_ActorBoundEvent_1619_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_9_K2Node_ActorBoundEvent_1666_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_A3Cave_167_K2Node_ActorBoundEvent_26408_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_A3Cave_167_K2Node_ActorBoundEvent_26817_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_A3_Shelob_K2Node_ActorBoundEvent_25062_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_A3_Shelob_K2Node_ActorBoundEvent_25471_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_A3Cave_167_K2Node_ActorBoundEvent_26408_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_A3Cave_167_K2Node_ActorBoundEvent_26817_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_A3_Shelob_K2Node_ActorBoundEvent_25062_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_A3_Shelob_K2Node_ActorBoundEvent_25471_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Asgard_BluePools01_K2Node_ActorBoundEvent_23690_PostprocessVolumeEnteredSignature__DelegateSignature	exact	14	14	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Asgard_BluePools01_K2Node_ActorBoundEvent_24208_PostprocessVolumeLeftSignature__DelegateSignature	exact	14	14	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Asgard_BluePools02_K2Node_ActorBoundEvent_24727_PostprocessVolumeEnteredSignature__DelegateSignature	exact	14	14	4		
@@ -3724,52 +3724,52 @@
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Asgard_WyvernCave_K2Node_ActorBoundEvent_11204_PostprocessVolumeLeftSignature__DelegateSignature	exact	20	20	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_BiolumRiver_2_K2Node_ActorBoundEvent_3188_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_BiolumRiver_2_K2Node_ActorBoundEvent_3511_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_C2MegaloCave_K2Node_ActorBoundEvent_2148_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_C2MegaloCave_K2Node_ActorBoundEvent_2509_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_C2MegaloCave_K2Node_ActorBoundEvent_2148_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_C2MegaloCave_K2Node_ActorBoundEvent_2509_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_C4LootCave_K2Node_ActorBoundEvent_6650_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_C4LootCave_K2Node_ActorBoundEvent_7128_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_C4PortalCave_K2Node_ActorBoundEvent_2838_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_C4PortalCave_K2Node_ActorBoundEvent_3314_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_D6UnderwaterWorld_K2Node_ActorBoundEvent_14744_PostprocessVolumeEnteredSignature__DelegateSignature	exact	26	26	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_D6UnderwaterWorld_K2Node_ActorBoundEvent_15153_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Deepsea_K2Node_ActorBoundEvent_2028_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Deepsea_K2Node_ActorBoundEvent_2369_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Deepsea_K2Node_ActorBoundEvent_2028_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Deepsea_K2Node_ActorBoundEvent_2369_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_E1CaveLava_K2Node_ActorBoundEvent_13897_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_E1CaveLava_K2Node_ActorBoundEvent_14308_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_E1Cave_K2Node_ActorBoundEvent_3306_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_E1Cave_K2Node_ActorBoundEvent_3719_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_E1Cave_K2Node_ActorBoundEvent_3306_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_E1Cave_K2Node_ActorBoundEvent_3719_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_E4_DwarvenCave01_K2Node_ActorBoundEvent_24986_PostprocessVolumeEnteredSignature__DelegateSignature	exact	15	15	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_E4_DwarvenCave01_K2Node_ActorBoundEvent_26771_PostprocessVolumeLeftSignature__DelegateSignature	exact	15	15	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_E4_DwarvenCave02_K2Node_ActorBoundEvent_25580_PostprocessVolumeEnteredSignature__DelegateSignature	exact	15	15	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_E4_DwarvenCave02_K2Node_ActorBoundEvent_27368_PostprocessVolumeLeftSignature__DelegateSignature	exact	15	15	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_E4_DwarvenCave03_K2Node_ActorBoundEvent_26175_PostprocessVolumeEnteredSignature__DelegateSignature	exact	15	15	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_E4_DwarvenCave03_K2Node_ActorBoundEvent_27966_PostprocessVolumeLeftSignature__DelegateSignature	exact	15	15	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F3UnderwaterCave_K2Node_ActorBoundEvent_1572_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F3UnderwaterCave_K2Node_ActorBoundEvent_1837_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F3UnderwaterCave_K2Node_ActorBoundEvent_1572_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F3UnderwaterCave_K2Node_ActorBoundEvent_1837_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F5Cave_K2Node_ActorBoundEvent_2356_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F5Cave_K2Node_ActorBoundEvent_2717_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F5MagmaCave_2_K2Node_ActorBoundEvent_9352_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F5MagmaCave_2_K2Node_ActorBoundEvent_9726_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F5MagmaCave_2_K2Node_ActorBoundEvent_9352_PostprocessVolumeEnteredSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F5MagmaCave_2_K2Node_ActorBoundEvent_9726_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F5_FireWyvernTrench_New_6_K2Node_ActorBoundEvent_26202_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F5_FireWyvernTrench_New_6_K2Node_ActorBoundEvent_26772_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F6_Cave_150_K2Node_ActorBoundEvent_4034_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F6_Cave_150_K2Node_ActorBoundEvent_4403_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F6_Cave_150_K2Node_ActorBoundEvent_4034_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_F6_Cave_150_K2Node_ActorBoundEvent_4403_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_FenrirArena_K2Node_ActorBoundEvent_7910_PostprocessVolumeEnteredSignature__DelegateSignature	exact	26	26	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_FenrirArena_K2Node_ActorBoundEvent_8478_PostprocessVolumeLeftSignature__DelegateSignature	exact	24	24	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_HallOfFame_K2Node_ActorBoundEvent_25590_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_HallOfFame_K2Node_ActorBoundEvent_25965_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Jotunheim_SteinbjornCave_K2Node_ActorBoundEvent_18683_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Jotunheim_SteinbjornCave_K2Node_ActorBoundEvent_19249_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Moria01_K2Node_ActorBoundEvent_20468_PostprocessVolumeEnteredSignature__DelegateSignature	exact	26	26	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Moria01_K2Node_ActorBoundEvent_21072_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Moria01_K2Node_ActorBoundEvent_20468_PostprocessVolumeEnteredSignature__DelegateSignature	exact	26	26	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Moria01_K2Node_ActorBoundEvent_21072_PostprocessVolumeLeftSignature__DelegateSignature	exact	26	26	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Oil_K2Node_ActorBoundEvent_5440_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Oil_K2Node_ActorBoundEvent_5783_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Snow3_3_K2Node_ActorBoundEvent_6702_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_Snow3_3_K2Node_ActorBoundEvent_7254_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_SulfurPool_4_K2Node_ActorBoundEvent_20340_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_SulfurPool_4_K2Node_ActorBoundEvent_20659_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_WaterfallCave_K2Node_ActorBoundEvent_4248_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	4		
-/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_WaterfallCave_K2Node_ActorBoundEvent_4782_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	4		
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_WaterfallCave_K2Node_ActorBoundEvent_4248_PostprocessVolumeEnteredSignature__DelegateSignature	exact	22	22	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
+/Game/Mods/FjordurOfficial/Fjordur	BndEvt__PostProcessVolume_WaterfallCave_K2Node_ActorBoundEvent_4782_PostprocessVolumeLeftSignature__DelegateSignature	exact	22	22	1	ExecuteUbergraph_Fjordur: read of class /Game/PrimalEarth/CoreBlueprints/Items/Armor/Cloth/PrimalItem_HatTributeDino.bIsGameClass, which nothing filled, by UObject::execLetBool+0x131	
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__River_C5_19_K2Node_ActorBoundEvent_1464_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__River_C5_19_K2Node_ActorBoundEvent_1589_PostprocessVolumeLeftSignature__DelegateSignature	exact	18	18	4		
 /Game/Mods/FjordurOfficial/Fjordur	BndEvt__River_C5_21_K2Node_ActorBoundEvent_1970_PostprocessVolumeEnteredSignature__DelegateSignature	exact	18	18	4		
@@ -6419,7 +6419,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage_WildYutyrannus	DrawBuffFloatingHUD	exact	12	12	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FestiveDinoColors	BPDinoRefreshColorization	exact	15	15	2		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Freeze	BuffTickClient	exact	8	8	5		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Freeze	CreateMIC	partly	17	61	5	CreateDynamicMaterialInstance: read of asset MaterialInstanceConstant'/Game/Extinction/Effects/Materials/Gameplay/MM_Frozen_MIC.MM_Frozen_MIC'.0x54, which nothing filled, by UMaterialInstance::GetDistanceFieldPenumbraScale	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Freeze	CreateMIC	exact	61	61	8		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Freeze	MultiCreateFrozenMIC	exact	11	11	1		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Freeze	MultiExtendBuffTime	exact	13	13	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_GigantRage	GetHUDProgressBarPercent	exact	5	5	4		
@@ -6447,7 +6447,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_SeatedTurretHUD	BPGetHUDElements	exact	178	178	16		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor	InpActEvt_Gamepad_LeftShoulder_K2Node_InputKeyEvent_31	exact	11	11	3		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor	InpActEvt_Gamepad_LeftShoulder_K2Node_InputKeyEvent_32	exact	11	11	3		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	DrawBuffFloatingHUD	partly	5	52	4	CreateDynamicMaterialInstance: read of asset Material'/Game/ScorchedEarth/WeaponHomingMissile/Materials/M_CrossHair_LockOn_TekPunch.M_CrossHair_LockOn_TekPunch'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	DrawBuffFloatingHUD	exact	52	52	9		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	Gloves_AltFireReleased	exact	37	37	9		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	InpActEvt_AltFire_K2Node_InputActionEvent_104	exact	13	13	3		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Gloves	InpActEvt_AltFire_K2Node_InputActionEvent_105	exact	13	13	3		
@@ -6488,7 +6488,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework	OnPlayerJump_Released	exact	37	37	7		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework	ResetBoostWhenGrounded	exact	15	15	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Shirt_Rework	UpdateCanBoostAfterCooldown	exact	18	18	6		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword	DrawBuffFloatingHUD	partly	5	52	4	CreateDynamicMaterialInstance: read of asset Material'/Game/ScorchedEarth/WeaponHomingMissile/Materials/M_CrossHair_LockOn_TekPunch.M_CrossHair_LockOn_TekPunch'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword	DrawBuffFloatingHUD	exact	52	52	9		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword	InpActEvt_AltFire_K2Node_InputActionEvent_123	exact	15	15	3		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword	InpActEvt_AltFire_K2Node_InputActionEvent_124	exact	21	21	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Sword	InpActEvt_Fire_K2Node_InputActionEvent_121	exact	15	15	3		
@@ -6581,10 +6581,10 @@
 /Game/PrimalEarth/CoreBlueprints/ExplorerChest/ExplorerChest_FjordurRune	DrawBasicFloatingHUD	differs	46	46	1	GetExplorerNoteDescription	DrawBasicFloatingHUD:575: ARK sDilophosaur Dossier;, ours Value.Str { 0:  }
 /Game/PrimalEarth/CoreBlueprints/ExplorerChest/ExplorerChest_Glitch	DrawBasicFloatingHUD	exact	3	3	3		
 /Game/PrimalEarth/CoreBlueprints/ExplorerChest/GenesisPreLaunch/Buff_ExplorerNoteHLNA_ClientOnly	BuffTickClient	exact	3	3	4		
-/Game/PrimalEarth/CoreBlueprints/ExplorerChest/GenesisPreLaunch/Buff_ExplorerNoteHLNA_ClientOnly	DrawBuffFloatingHUD	unasked	0	69	0	CreateDynamicMaterialInstance: read of asset Material'/Game/PrimalEarth/Test/Colorization/HUD_Colorized_Paint.HUD_Colorized_Paint'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/PrimalEarth/CoreBlueprints/ExplorerChest/GenesisPreLaunch/Buff_ExplorerNoteHLNA_ClientOnly	DrawBuffFloatingHUD	exact	69	69	6		
 /Game/PrimalEarth/CoreBlueprints/GlobalUIData_BP	BPGetHUDElements_Module_FuelOrAmmo	exact	70	70	4		
 /Game/PrimalEarth/CoreBlueprints/GlobalUIData_BP	BPGetHUDElements_Module_FuelOrAmmo_ExtraBar	exact	83	83	4		
-/Game/PrimalEarth/CoreBlueprints/GlobalUIData_BP	BPGetHUDElements_Module_Struggle	differs	64	64	3	handed to BPSetHUDRichTextOverlayDisplayText	BPGetHUDElements_Module_Struggle:496 argument 3: ID.at A ours is Value.Int { 0: 0 }; ARK (HUDRichTextOverlayData DisplayText=s;,DefaultTextColor=(LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f3f800000),bIgnoreDefaultTextColor=F,Position=(Vector2D X=f00000000,Y=f00000000),TextAlignment=0,HorizontalScreenAnchor=2,VerticalScreenAnchor=2,HorizontalWidgetAlignment=2,VerticalWidgetAlignment=2,Scale=f3f800000,bUseAutoWrap=F,AutoSizeOverride=(Vector2D X=fbf800000,Y=fbf800000),Instigator=@;,ID=(Guid A=14,B=1263681871,C=1073741824,D=2147483648)), ours Value.None
+/Game/PrimalEarth/CoreBlueprints/GlobalUIData_BP	BPGetHUDElements_Module_Struggle	differs	64	64	3	handed to BPSetHUDRichTextOverlayDisplayText	BPGetHUDElements_Module_Struggle:496 argument 3: ID.at A ours is Value.Int { 0: 0 }; ARK (HUDRichTextOverlayData DisplayText=s;,DefaultTextColor=(LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f3f800000),bIgnoreDefaultTextColor=F,Position=(Vector2D X=f00000000,Y=f00000000),TextAlignment=0,HorizontalScreenAnchor=2,VerticalScreenAnchor=2,HorizontalWidgetAlignment=2,VerticalWidgetAlignment=2,Scale=f3f800000,bUseAutoWrap=F,AutoSizeOverride=(Vector2D X=fbf800000,Y=fbf800000),Instigator=@;,ID=(Guid A=18,B=1263681871,C=1073741824,D=2147483648)), ours Value.None
 /Game/PrimalEarth/CoreBlueprints/Items/Armor/Base/PrimalItemArmor_Base_Tek	BPGetCustomInventoryWidgetText	exact	27	27	1		
 /Game/PrimalEarth/CoreBlueprints/Items/Armor/Leather/PrimalItemSkin_TorchScorched	BPGetFuelAudioOverride	exact	5	5	3		
 /Game/PrimalEarth/CoreBlueprints/Items/Armor/Leather/PrimalItemSkin_TorchScorched	BPGetFuelParticleSystemOverride	exact	5	5	3		
@@ -6787,7 +6787,7 @@
 /Game/PrimalEarth/Dinos/Rhyniognatha/Resin/Buff_Sapped	DrawBuffFloatingHUD	exact	41	41	6		
 /Game/PrimalEarth/Dinos/Rhyniognatha/Resin/Buff_Sapped	UpdateParticleComp	exact	99	99	10		
 /Game/PrimalEarth/Dinos/Rhyniognatha/RhynioHelperHUD	Construct	exact	45	45	11		
-/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	BPDrawToRiderHUD	partly	79	144	13	CreateDynamicMaterialInstance: read of asset Material'/Game/PrimalEarth/Dinos/Rhyniognatha/Materials/M_Rhynio_LockOn.M_Rhynio_LockOn'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
+/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	BPDrawToRiderHUD	exact	144	144	15		
 /Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	BPGetCrosshairColor	exact	42	42	4		
 /Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	BPGetHUDElements	exact	147	147	9		
 /Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	BPGetOverrideCameraInterpSpeed	exact	12	12	4		
@@ -6846,7 +6846,7 @@
 /Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP	AnimNotify_DoSonar	exact	17	17	5		
 /Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP	BlueprintDrawFloatingHUD	exact	40	40	11		
 /Game/PrimalEarth/Dinos/Troodon/Troodon_Character_BP	DrawSonarPoints	exact	36	36	5		
-/Game/PrimalEarth/Dinos/Tropeognathus/Buff_CarriedTarget	BPGetHUDElements	differs	55	55	6	handed to BPGetHUDElements_Module_Struggle	BPGetHUDElements:1043 argument 6: ID.at A ours is Value.Int { 0: 0 }; ARK (HUDRichTextOverlayData DisplayText=s;,DefaultTextColor=(LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f3f800000),bIgnoreDefaultTextColor=F,Position=(Vector2D X=f00000000,Y=f00000000),TextAlignment=0,HorizontalScreenAnchor=2,VerticalScreenAnchor=2,HorizontalWidgetAlignment=2,VerticalWidgetAlignment=2,Scale=f3f800000,bUseAutoWrap=F,AutoSizeOverride=(Vector2D X=fbf800000,Y=fbf800000),Instigator=@;,ID=(Guid A=47,B=1263681871,C=1073741824,D=2147483648)), ours Value.None
+/Game/PrimalEarth/Dinos/Tropeognathus/Buff_CarriedTarget	BPGetHUDElements	differs	55	55	6	handed to BPGetHUDElements_Module_Struggle	BPGetHUDElements:1043 argument 6: ID.at A ours is Value.Int { 0: 0 }; ARK (HUDRichTextOverlayData DisplayText=s;,DefaultTextColor=(LinearColor R=f3f800000,G=f3f800000,B=f3f800000,A=f3f800000),bIgnoreDefaultTextColor=F,Position=(Vector2D X=f00000000,Y=f00000000),TextAlignment=0,HorizontalScreenAnchor=2,VerticalScreenAnchor=2,HorizontalWidgetAlignment=2,VerticalWidgetAlignment=2,Scale=f3f800000,bUseAutoWrap=F,AutoSizeOverride=(Vector2D X=fbf800000,Y=fbf800000),Instigator=@;,ID=(Guid A=50,B=1263681871,C=1073741824,D=2147483648)), ours Value.None
 /Game/PrimalEarth/Dinos/Tropeognathus/Buff_CarriedTarget	ClientOnStruggle	exact	37	37	6		
 /Game/PrimalEarth/Dinos/Tropeognathus/Buff_RiderFlyingWindWoosh_Trope	BPGetHUDElements	exact	107	107	9		
 /Game/PrimalEarth/Dinos/Tropeognathus/Buff_RiderFlyingWindWoosh_Trope	BuffTickClient	exact	28	28	5		
@@ -6910,7 +6910,7 @@
 /Game/PrimalEarth/General/UnderwaterBaseDestroyEmitter	UserConstructionScript	exact	3	3	1		
 /Game/PrimalEarth/Items/Raft/MotorRaft_BP	BPTimerNonDedicated	exact	33	33	7		
 /Game/PrimalEarth/Items/Raft/MotorRaft_BP	BlueprintDrawFloatingHUD	exact	51	51	7		
-/Game/PrimalEarth/Items/Raft/ToolTipWidgetPrimalRaft	AquaticaRecolor	differs	33	33	5	BPGetPrimaryMapName	AquaticaRecolor:610: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/Items/Raft/ToolTipWidgetPrimalRaft	AquaticaRecolor	exact	33	33	6		
 /Game/PrimalEarth/Items/Raft/ToolTipWidgetPrimalRaft	Construct	exact	13	13	1		
 /Game/PrimalEarth/Structures/BeeHive/BeeHive	BPClientDoMultiUse	exact	15	15	6		
 /Game/PrimalEarth/Structures/BeeHive/BeeHive	BlueprintDrawHUD	exact	43	43	7		
@@ -6951,11 +6951,11 @@
 /Game/PrimalEarth/StructuresPlus/Wires/Flex/BP_Wire_Flex	MultiUpdatePipeMaterials	exact	18	18	6		
 /Game/PrimalEarth/Test/DroppedItemGeneric_HoneyLure	Dissolve__FinishedFunc	exact	11	11	1		
 /Game/PrimalEarth/Test/DroppedItemGeneric_HoneyLure	Dissolve__UpdateFunc	exact	20	20	6		
-/Game/PrimalEarth/UI/AdvancedEggToolTipWidget	AquaticaRecolor	differs	62	62	5	BPGetPrimaryMapName	AquaticaRecolor:2088: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/AdvancedEggToolTipWidget	AquaticaRecolor	exact	62	62	6		
 /Game/PrimalEarth/UI/AdvancedEggToolTipWidget	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/ChangeTransponderWeaponFreaquancyEntryUI	AquaticaRecolor	differs	18	88	5	BPGetPrimaryMapName	AquaticaRecolor:2457: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ChangeTransponderWeaponFreaquancyEntryUI	AquaticaRecolor	partly	18	88	5	SetColorAndOpacity: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/ChangeTransponderWeaponFreaquancyEntryUI	Construct	exact	7	7	1		
-/Game/PrimalEarth/UI/ClusterListSessions	AquaticaRecolor	differs	18	135	5	BPGetPrimaryMapName	AquaticaRecolor:3086: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ClusterListSessions	AquaticaRecolor	partly	18	135	5	IsValid: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/ClusterListSessions	BndEvt__ShowOfficialServersCheckBox_K2Node_ComponentBoundEvent_78_OnCheckBoxComponentStateChanged__DelegateSignature	unasked	0	13	0	RefreshSlotButtons: access of 0x38 by UWidget::SetIsEnabled+0x12	
 /Game/PrimalEarth/UI/ClusterListSessions	BndEvt__ShowProtectedServersCheckBox_K2Node_ComponentBoundEvent_88_OnCheckBoxComponentStateChanged__DelegateSignature	unasked	0	13	0	RefreshSlotButtons: access of 0x38 by UWidget::SetIsEnabled+0x12	
 /Game/PrimalEarth/UI/ClusterListSessions	BndEvt__ShowUnOfficialServersCheckBox_K2Node_ComponentBoundEvent_84_OnCheckBoxComponentStateChanged__DelegateSignature	unasked	0	13	0	RefreshSlotButtons: access of 0x38 by UWidget::SetIsEnabled+0x12	
@@ -6964,10 +6964,10 @@
 /Game/PrimalEarth/UI/ClusterListSessions	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/ClusterListSessions	SetCheckboxStyle	unasked	0	74	0	its own steps: read of global `FLongPackagePathsSingleton::Get'::`2'::Singleton+0x5a0, which nothing set, by UScriptStruct::TCppStructOps<FSlateBrush>::Copy+0x67	
 /Game/PrimalEarth/UI/ClusterListSessions	SetComboBoxStyle	exact	86	86	4		
-/Game/PrimalEarth/UI/ConfirmationDialogGeneric	AquaticaRecolor	differs	34	34	5	BPGetPrimaryMapName	AquaticaRecolor:480: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ConfirmationDialogGeneric	AquaticaRecolor	exact	34	34	6		
 /Game/PrimalEarth/UI/ConfirmationDialogGeneric	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/ConfirmationDialogGeneric	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/CookingUI	AquaticaRecolor	differs	18	162	5	BPGetPrimaryMapName	AquaticaRecolor:3641: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/CookingUI	AquaticaRecolor	partly	18	162	5	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/CookingUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/CookingUI	Set Button Style	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/CookingUI	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
@@ -6976,51 +6976,51 @@
 /Game/PrimalEarth/UI/CreditsUI	Construct	exact	17	17	4		
 /Game/PrimalEarth/UI/CreditsUI	RemovedFromViewport	partly	18	21	5	StopMusic: access of 0x8 by FModuleManager::LoadModuleWithFailureReason+0xd0	
 /Game/PrimalEarth/UI/CreditsUI	Tick	exact	46	46	7		
-/Game/PrimalEarth/UI/CryopodInventoryTooltipWidget	AquaticaRecolor	differs	60	60	5	BPGetPrimaryMapName	AquaticaRecolor:831: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/CryopodInventoryTooltipWidget	AquaticaRecolor	exact	60	60	6		
 /Game/PrimalEarth/UI/CryopodInventoryTooltipWidget	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetAllPaintings	AquaticaRecolor	differs	23	23	5	BPGetPrimaryMapName	AquaticaRecolor:275: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetAllPaintings	AquaticaRecolor	exact	23	23	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetAllPaintings	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetFolder	AquaticaRecolor	differs	23	23	5	BPGetPrimaryMapName	AquaticaRecolor:203: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetFolder	AquaticaRecolor	exact	23	23	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetFolder	Construct	exact	11	11	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetFolder_New	AquaticaRecolor	differs	47	47	5	BPGetPrimaryMapName	AquaticaRecolor:203: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetFolder_New	AquaticaRecolor	exact	47	47	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetFolder_New	Construct	exact	11	11	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_AutomaticRefresh	AquaticaRecolor	differs	60	60	5	BPGetPrimaryMapName	AquaticaRecolor:2062: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_AutomaticRefresh	AquaticaRecolor	differs	60	60	6	a step without a call	AquaticaRecolor:1470: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetGeneric_AutomaticRefresh	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_DyeResources	AquaticaRecolor	differs	23	23	5	BPGetPrimaryMapName	AquaticaRecolor:160: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_DyeResources	AquaticaRecolor	exact	23	23	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetGeneric_DyeResources	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_Engram	AquaticaRecolor	differs	67	67	5	BPGetPrimaryMapName	AquaticaRecolor:2504: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_Engram	AquaticaRecolor	differs	67	67	6	a step without a call	AquaticaRecolor:1865: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetGeneric_Engram	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_ExplorerNote	AquaticaRecolor	differs	60	60	5	BPGetPrimaryMapName	AquaticaRecolor:203: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_ExplorerNote	AquaticaRecolor	exact	60	60	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetGeneric_ExplorerNote	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_SimpleTextDisplay	AquaticaRecolor	differs	58	58	5	BPGetPrimaryMapName	AquaticaRecolor:203: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetGeneric_SimpleTextDisplay	AquaticaRecolor	exact	58	58	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetGeneric_SimpleTextDisplay	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem	AquaticaRecolor	differs	186	186	5	BPGetPrimaryMapName	AquaticaRecolor:203: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem	AquaticaRecolor	differs	186	186	6	a step without a call	AquaticaRecolor:480: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItemHairStyle	AquaticaRecolor	differs	186	186	5	BPGetPrimaryMapName	AquaticaRecolor:203: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItemHairStyle	AquaticaRecolor	differs	186	186	6	a step without a call	AquaticaRecolor:480: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItemHairStyle	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_CraftQueue	AquaticaRecolor	differs	172	172	5	BPGetPrimaryMapName	AquaticaRecolor:290: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_CraftQueue	AquaticaRecolor	differs	172	172	6	a step without a call	AquaticaRecolor:3328: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_CraftQueue	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_CraftingPlayerHUD	AquaticaRecolor	differs	133	133	5	BPGetPrimaryMapName	AquaticaRecolor:290: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_CraftingPlayerHUD	AquaticaRecolor	exact	133	133	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_CraftingPlayerHUD	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_Disabled	AquaticaRecolor	differs	128	128	5	BPGetPrimaryMapName	AquaticaRecolor:290: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_Disabled	AquaticaRecolor	exact	128	128	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_Disabled	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_Empty	AquaticaRecolor	differs	166	166	5	BPGetPrimaryMapName	AquaticaRecolor:290: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_Empty	AquaticaRecolor	exact	166	166	6		
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_Empty	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_QuickItem	AquaticaRecolor	differs	173	173	5	BPGetPrimaryMapName	AquaticaRecolor:203: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_QuickItem	AquaticaRecolor	differs	173	173	6	a step without a call	AquaticaRecolor:3375: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_QuickItem	Construct	exact	11	11	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_QuickItemDyeUI	AquaticaRecolor	differs	186	186	5	BPGetPrimaryMapName	AquaticaRecolor:203: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_QuickItemDyeUI	AquaticaRecolor	differs	186	186	6	a step without a call	AquaticaRecolor:480: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_QuickItemDyeUI	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_SlotBar	AquaticaRecolor	differs	171	171	5	BPGetPrimaryMapName	AquaticaRecolor:290: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_SlotBar	AquaticaRecolor	differs	171	171	6	a step without a call	AquaticaRecolor:3328: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_SlotBar	Construct	exact	11	11	1		
-/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_StatEquipped	AquaticaRecolor	differs	177	177	5	BPGetPrimaryMapName	AquaticaRecolor:203: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_StatEquipped	AquaticaRecolor	differs	177	177	6	a step without a call	AquaticaRecolor:3375: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f42000000,Y=f42000000), ours Value.None
 /Game/PrimalEarth/UI/DataListEntryWidgetPrimalItem_StatEquipped	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DinoAncestryEntry	AquaticaRecolor	differs	28	28	5	BPGetPrimaryMapName	AquaticaRecolor:160: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DinoAncestryEntry	AquaticaRecolor	exact	28	28	6		
 /Game/PrimalEarth/UI/DinoAncestryEntry	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DinoGroupsUI	AquaticaRecolor	differs	18	158	5	BPGetPrimaryMapName	AquaticaRecolor:4669: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DinoGroupsUI	AquaticaRecolor	partly	18	158	5	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/DinoGroupsUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/DinoGroupsUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/DinoGroupsUI	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/DinoHUDStatusBarsWidget	AquaticaRecolor	differs	74	74	5	BPGetPrimaryMapName	AquaticaRecolor:1977: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DinoHUDStatusBarsWidget	AquaticaRecolor	exact	74	74	6		
 /Game/PrimalEarth/UI/DinoHUDStatusBarsWidget	Construct	exact	11	11	1		
 /Game/PrimalEarth/UI/DrumBeatWidget	Set Widget Coloration	exact	31	31	8		
 /Game/PrimalEarth/UI/DrumBeatWidget	Set Widget Content Opacity	exact	12	12	5		
@@ -7042,12 +7042,12 @@
 /Game/PrimalEarth/UI/DrumsMinigameUI	Tick	partly	130	206	15	SlotAsCanvasSlot: access of 0x30 by UWidgetLayoutLibrary::execSlotAsCanvasSlot+0xb4	
 /Game/PrimalEarth/UI/DrumsMinigameUI	Too Soon Percent	exact	9	9	1		
 /Game/PrimalEarth/UI/DrumsMinigameUI	TooLatePercent	exact	6	6	1		
-/Game/PrimalEarth/UI/DyeRegionButton	AquaticaRecolor	differs	69	69	5	BPGetPrimaryMapName	AquaticaRecolor:2750: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DyeRegionButton	AquaticaRecolor	exact	69	69	6		
 /Game/PrimalEarth/UI/DyeRegionButton	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/DyeUI	Aquatica Recolor	differs	194	194	5	BPGetPrimaryMapName	Aquatica Recolor:5949: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/DyeUI	Aquatica Recolor	exact	194	194	6		
 /Game/PrimalEarth/UI/DyeUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/DyeUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/ElementStatusBarWidget	AquaticaRecolor	differs	55	55	5	BPGetPrimaryMapName	AquaticaRecolor:1582: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ElementStatusBarWidget	AquaticaRecolor	exact	55	55	6		
 /Game/PrimalEarth/UI/ElementStatusBarWidget	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/ElementStatusBarWidget	UpdateBoostIconVisibility	exact	39	39	7		
 /Game/PrimalEarth/UI/FinalCreditsUI	AddedToViewport	exact	9	9	1		
@@ -7057,69 +7057,69 @@
 /Game/PrimalEarth/UI/FinalCreditsUI	Play Credits Music	exact	23	23	4		
 /Game/PrimalEarth/UI/FinalCreditsUI	RemovedFromViewport	unasked	0	40	0	IsStandalone: access of 0x0 by UKismetSystemLibrary::execIsClient+0xbe	
 /Game/PrimalEarth/UI/FinalCreditsUI	Tick	partly	45	78	7	IsStandalone: access of 0x0 by UKismetSystemLibrary::execIsClient+0xbe	
-/Game/PrimalEarth/UI/HairStyleUI	AquaticaRecolor	differs	128	128	5	BPGetPrimaryMapName	AquaticaRecolor:4257: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/HairStyleUI	AquaticaRecolor	exact	128	128	6		
 /Game/PrimalEarth/UI/HairStyleUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/HairStyleUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/HairStyleUI	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/HairStyleUI	SetSliderStyles	exact	67	67	4		
 /Game/PrimalEarth/UI/HostSession	BndEvt__ARKModsButton_K2Node_ComponentBoundEvent_308_OnButtonClickedEvent__DelegateSignature	exact	21	21	6		
 /Game/PrimalEarth/UI/HostSession	Tick	unasked	0	21	0	Tick: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
-/Game/PrimalEarth/UI/Hub	AquaticaRecolor	differs	41	41	5	BPGetPrimaryMapName	AquaticaRecolor:346: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Hub	AquaticaRecolor	exact	41	41	6		
 /Game/PrimalEarth/UI/Hub	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Hub	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/Inventory/ArkCreaturesPanel	AquaticaRecolor	differs	37	37	5	BPGetPrimaryMapName	AquaticaRecolor:679: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/ArkCreaturesPanel	AquaticaRecolor	exact	37	37	6		
 /Game/PrimalEarth/UI/Inventory/ArkCreaturesPanel	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/ArkCreaturesPanel	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/Inventory/CharacterStatsPanel	AquaticaRecolor	differs	84	84	5	BPGetPrimaryMapName	AquaticaRecolor:160: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/CharacterStatsPanel	AquaticaRecolor	exact	84	84	6		
 /Game/PrimalEarth/UI/Inventory/CharacterStatsPanel	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/CharacterStatsPanel	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/Inventory/CharacterViewPanel	AquaticaRecolor	differs	25	25	5	BPGetPrimaryMapName	AquaticaRecolor:199: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/CharacterViewPanel	AquaticaRecolor	exact	25	25	6		
 /Game/PrimalEarth/UI/Inventory/CharacterViewPanel	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/DataListButton	Aquatica Recolor	differs	66	66	5	BPGetPrimaryMapName	Aquatica Recolor:160: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/DataListButton	Aquatica Recolor	exact	66	66	6		
 /Game/PrimalEarth/UI/Inventory/DataListButton	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/DataListButtonCenteredText	AquaticaRecolor	differs	66	66	5	BPGetPrimaryMapName	AquaticaRecolor:160: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/DataListButtonCenteredText	AquaticaRecolor	exact	66	66	6		
 /Game/PrimalEarth/UI/Inventory/DataListButtonCenteredText	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/DataListButton_ListSession	AquaticaRecolor	differs	69	69	5	BPGetPrimaryMapName	AquaticaRecolor:160: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/DataListButton_ListSession	AquaticaRecolor	exact	69	69	6		
 /Game/PrimalEarth/UI/Inventory/DataListButton_ListSession	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/DataListEntry_EngramListWidget	AquaticaRecolor	differs	31	31	5	BPGetPrimaryMapName	AquaticaRecolor:409: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/DataListEntry_EngramListWidget	AquaticaRecolor	exact	31	31	6		
 /Game/PrimalEarth/UI/Inventory/DataListEntry_EngramListWidget	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/DinoAncestryOverlay	AquaticaRecolor	differs	147	147	5	BPGetPrimaryMapName	AquaticaRecolor:1477: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/DinoAncestryOverlay	AquaticaRecolor	exact	147	147	6		
 /Game/PrimalEarth/UI/Inventory/DinoAncestryOverlay	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/DinoListButton	AquaticaRecolor	differs	28	28	5	BPGetPrimaryMapName	AquaticaRecolor:504: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/DinoListButton	AquaticaRecolor	exact	28	28	6		
 /Game/PrimalEarth/UI/Inventory/DinoListButton	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/EngramsMenu	AquaticaRecolor	differs	18	107	5	BPGetPrimaryMapName	AquaticaRecolor:1996: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/EngramsMenu	AquaticaRecolor	partly	18	107	5	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/Inventory/EngramsMenu	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/EngramsMenu	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/Inventory/EngramsMenu	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/Inventory/GamepadButtonLegend	AquaticaRecolor	differs	23	23	5	BPGetPrimaryMapName	AquaticaRecolor:160: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/GamepadButtonLegend	AquaticaRecolor	exact	23	23	6		
 /Game/PrimalEarth/UI/Inventory/GamepadButtonLegend	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/GamepadButtonLegend_Left	AquaticaRecolor	differs	23	23	5	BPGetPrimaryMapName	AquaticaRecolor:160: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/GamepadButtonLegend_Left	AquaticaRecolor	exact	23	23	6		
 /Game/PrimalEarth/UI/Inventory/GamepadButtonLegend_Left	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/InventoryMenu2	AquaticaRecolor	differs	27	27	5	BPGetPrimaryMapName	AquaticaRecolor:160: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/InventoryMenu2	AquaticaRecolor	exact	27	27	6		
 /Game/PrimalEarth/UI/Inventory/InventoryMenu2	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/InventoryPanel	AquaticaRecolor	differs	155	155	5	BPGetPrimaryMapName	AquaticaRecolor:207: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/InventoryPanel	AquaticaRecolor	exact	155	155	6		
 /Game/PrimalEarth/UI/Inventory/InventoryPanel	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/InventoryPanel	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/Inventory/ObeliskStatsPanel	AquaticaRecolor	differs	30	30	5	BPGetPrimaryMapName	AquaticaRecolor:403: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/ObeliskStatsPanel	AquaticaRecolor	exact	30	30	6		
 /Game/PrimalEarth/UI/Inventory/ObeliskStatsPanel	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/ObeliskStatsPanel	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/Inventory/StatWidget	AquaticaRecolor	differs	57	57	5	BPGetPrimaryMapName	AquaticaRecolor:176: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/StatWidget	AquaticaRecolor	exact	57	57	6		
 /Game/PrimalEarth/UI/Inventory/StatWidget	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/StatWidget	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/Inventory/StatsPanel	AquaticaRecolor	differs	40	40	5	BPGetPrimaryMapName	AquaticaRecolor:160: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/StatsPanel	AquaticaRecolor	exact	40	40	6		
 /Game/PrimalEarth/UI/Inventory/StatsPanel	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/StructureStatWidget	AquaticaRecolor	differs	52	52	5	BPGetPrimaryMapName	AquaticaRecolor:1462: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/StructureStatWidget	AquaticaRecolor	exact	52	52	6		
 /Game/PrimalEarth/UI/Inventory/StructureStatWidget	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/StructureStatsPanel	AquaticaRecolor	differs	81	81	5	BPGetPrimaryMapName	AquaticaRecolor:2190: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/StructureStatsPanel	AquaticaRecolor	exact	81	81	6		
 /Game/PrimalEarth/UI/Inventory/StructureStatsPanel	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/Inventory/StructureStatsPanel	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/Inventory/TribeManagerListButtonWidget	AquaticaRecolor	differs	65	65	5	BPGetPrimaryMapName	AquaticaRecolor:2500: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/TribeManagerListButtonWidget	AquaticaRecolor	exact	65	65	6		
 /Game/PrimalEarth/UI/Inventory/TribeManagerListButtonWidget	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/TribeMemberButton	AquaticaRecolor	differs	69	69	5	BPGetPrimaryMapName	AquaticaRecolor:2668: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/TribeMemberButton	AquaticaRecolor	exact	69	69	6		
 /Game/PrimalEarth/UI/Inventory/TribeMemberButton	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/Inventory/TribeWarButton	AquaticaRecolor	differs	67	67	5	BPGetPrimaryMapName	AquaticaRecolor:2584: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/Inventory/TribeWarButton	AquaticaRecolor	exact	67	67	6		
 /Game/PrimalEarth/UI/Inventory/TribeWarButton	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/ListArkCharacterData	AquaticaRecolor	differs	55	55	5	BPGetPrimaryMapName	AquaticaRecolor:1337: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ListArkCharacterData	AquaticaRecolor	exact	55	55	6		
 /Game/PrimalEarth/UI/ListArkCharacterData	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/ListArkCharacterData	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/ListSessions	BndEvt__ShowOfficialServersCheckBox_K2Node_ComponentBoundEvent_78_OnCheckBoxComponentStateChanged__DelegateSignature	unasked	0	13	0	RefreshSlotButtons: access of 0x38 by UWidget::SetIsEnabled+0x12	
@@ -7136,16 +7136,16 @@
 /Game/PrimalEarth/UI/MammothPassengerHUD	Reset HUD Widget	unasked	0	15	0	BPProcessSplitscreenAndAddToViewport: access of an address by FRichCurve::Eval+0x4	
 /Game/PrimalEarth/UI/MammothPassengerHUD	StartClosingWidget	exact	16	16	4		
 /Game/PrimalEarth/UI/MammothPassengerHUD	Sync Minigame Widget	exact	8	8	5		
-/Game/PrimalEarth/UI/MapMarkersEntryUI	AquaticaRecolor	differs	18	136	5	BPGetPrimaryMapName	AquaticaRecolor:4862: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/MapMarkersEntryUI	AquaticaRecolor	partly	18	136	5	SetColorAndOpacity: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/MapMarkersEntryUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/MapMarkersEntryUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/MapSpawnPoint	AquaticaRecolor	differs	27	27	5	BPGetPrimaryMapName	AquaticaRecolor:325: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/MapSpawnPoint	AquaticaRecolor	exact	27	27	6		
 /Game/PrimalEarth/UI/MapSpawnPoint	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/MapSpawnPoint	Get_Default__MapSpawnPoint_C_Visiblity_0	exact	5	5	1		
 /Game/PrimalEarth/UI/MissionsUI_RequirementEntry	Construct	exact	11	11	1		
-/Game/PrimalEarth/UI/NotificationUI	AquaticaRecolor	differs	63	63	5	BPGetPrimaryMapName	AquaticaRecolor:2500: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/NotificationUI	AquaticaRecolor	exact	63	63	6		
 /Game/PrimalEarth/UI/NotificationUI	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/OptionsMenu	AquaticaRecolor	differs	18	363	5	BPGetPrimaryMapName	AquaticaRecolor:15156: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/OptionsMenu	AquaticaRecolor	partly	18	363	5	SetSliderBarColor: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/OptionsMenu	BndEvt__AntiAliasingComboBox_K2Node_ComponentBoundEvent_13_OnSelectionChangedEvent__DelegateSignature	exact	14	14	4		
 /Game/PrimalEarth/UI/OptionsMenu	BndEvt__FilmGrainCheckbox_K2Node_ComponentBoundEvent_193_OnCheckBoxComponentStateChanged__DelegateSignature	exact	13	13	4		
 /Game/PrimalEarth/UI/OptionsMenu	BndEvt__GraphicsQualityComboBox_K2Node_ComponentBoundEvent_11_OnSelectionChangedEvent__DelegateSignature	unasked	0	14	0	OnGraphicsQualityComboBoxChanged: access of 0x628 by UComboBoxString::GetSelectedIndex	
@@ -7167,21 +7167,21 @@
 /Game/PrimalEarth/UI/OptionsMenu	SetComboBoxStyle	exact	114	114	4		
 /Game/PrimalEarth/UI/OptionsMenu	SetEditableTextStyle	unasked	0	43	0	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/OptionsMenu	SetSliderStyle	unasked	0	68	0	SetSliderBarColor: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/PaintingsListUI	AquaticaRecolor	differs	87	87	5	BPGetPrimaryMapName	AquaticaRecolor:1469: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/PaintingsListUI	AquaticaRecolor	exact	87	87	6		
 /Game/PrimalEarth/UI/PaintingsListUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/PaintingsListUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/PaintingsListUI	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/PauseMenu	AquaticaRecolor	differs	47	47	5	BPGetPrimaryMapName	AquaticaRecolor:730: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/PauseMenu	AquaticaRecolor	exact	47	47	6		
 /Game/PrimalEarth/UI/PauseMenu	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/PauseMenu	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/PinEntryUI	AquaticaRecolor	differs	65	65	5	BPGetPrimaryMapName	AquaticaRecolor:1251: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/PinEntryUI	AquaticaRecolor	exact	65	65	6		
 /Game/PrimalEarth/UI/PinEntryUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/PinEntryUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/PinEntryUI	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/PlayerHUDNew	AquaticaRecolor	differs	39	39	5	BPGetPrimaryMapName	AquaticaRecolor:965: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/PlayerHUDNew	AquaticaRecolor	exact	39	39	6		
 /Game/PrimalEarth/UI/PlayerHUDNew	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/PlayerHUDNew	SetElementBarBoostIconHidden	exact	13	13	4		
-/Game/PrimalEarth/UI/PlayerHUDStatusBarsWidget	AquaticaRecolor	differs	74	74	5	BPGetPrimaryMapName	AquaticaRecolor:2251: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/PlayerHUDStatusBarsWidget	AquaticaRecolor	exact	74	74	6		
 /Game/PrimalEarth/UI/PlayerHUDStatusBarsWidget	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/ReelingGame	CycleKeys	exact	23	23	5		
 /Game/PrimalEarth/UI/ReelingGame	CycleToNextKey	exact	9	9	1		
@@ -7193,10 +7193,10 @@
 /Game/PrimalEarth/UI/ReelingGame	OnMouseButtonDown	differs	19	19	1	PointerEvent_GetEffectingButton	OnMouseButtonDown:97: at KeyName ours is Value.Name { 0: None }; ARK (Key KeyName=nLeftMouseButton;,KeyDetails=-), ours Value.Struct { type_name: Key, fields: [StructFieldEntry { name: KeyName, val: Value.Name { 0: None } }] }
 /Game/PrimalEarth/UI/ReelingGame	Tick	differs	121	121	6	GetKeyName	Tick:2029: ARK sNone;, ours Value.None
 /Game/PrimalEarth/UI/ReelingGame	UpdateRemainingTime	exact	31	31	5		
-/Game/PrimalEarth/UI/SavePaintingEntryUI	AquaticaRecolor	differs	35	35	5	BPGetPrimaryMapName	AquaticaRecolor:546: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/SavePaintingEntryUI	AquaticaRecolor	exact	35	35	6		
 /Game/PrimalEarth/UI/SavePaintingEntryUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/SavePaintingEntryUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/SpawnUI	AquaticaRecolor	differs	18	219	5	BPGetPrimaryMapName	AquaticaRecolor:7311: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/SpawnUI	AquaticaRecolor	partly	18	219	5	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/SpawnUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/SpawnUI	SetBarStyles	exact	125	125	4		
 /Game/PrimalEarth/UI/SpawnUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
@@ -7205,7 +7205,7 @@
 /Game/PrimalEarth/UI/SponsoredModsUI	BndEvt__CloseButton_K2Node_ComponentBoundEvent_314_OnButtonClickedEvent__DelegateSignature	exact	11	11	1		
 /Game/PrimalEarth/UI/SponsoredModsUI	OnClickedObject_Event	unasked	0	20	0	SteamOverlayOpenURL: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/PrimalEarth/UI/SponsoredModsUI	Tick	partly	54	59	8	GetChildrenCount: more steps than are followed	
-/Game/PrimalEarth/UI/SteamInventoryPopupUI	AquaticaRecolor	differs	23	23	5	BPGetPrimaryMapName	AquaticaRecolor:380: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/SteamInventoryPopupUI	AquaticaRecolor	exact	23	23	6		
 /Game/PrimalEarth/UI/SteamInventoryPopupUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/SubtitlesUI	AddedToViewport	exact	15	15	4		
 /Game/PrimalEarth/UI/SubtitlesUI	GetSubtitleColors	exact	22	22	5		
@@ -7215,51 +7215,51 @@
 /Game/PrimalEarth/UI/SubtitlesUI	ResetToStart	exact	17	17	4		
 /Game/PrimalEarth/UI/SubtitlesUI	ShowNextSubtitle	exact	16	16	4		
 /Game/PrimalEarth/UI/SubtitlesUI	ShowSubtitleAtIndex	exact	57	57	7		
-/Game/PrimalEarth/UI/SurvivorProfileUI	AquaticaRecolor	differs	18	178	5	BPGetPrimaryMapName	AquaticaRecolor:4350: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/SurvivorProfileUI	AquaticaRecolor	partly	18	178	5	SetBrushFromMaterial: read of global `FLongPackagePathsSingleton::Get'::`2'::Singleton+0x5a0, which nothing set, by UScriptStruct::TCppStructOps<FSlateBrush>::Copy+0x67	
 /Game/PrimalEarth/UI/SurvivorProfileUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/SurvivorProfileUI	SetBarStyle	exact	77	77	4		
 /Game/PrimalEarth/UI/SurvivorProfileUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/SurvivorProfileUI	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/TamingListUI	AquaticaRecolor	differs	18	89	5	BPGetPrimaryMapName	AquaticaRecolor:2557: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/TamingListUI	AquaticaRecolor	partly	18	89	5	SetColorAndOpacity: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/TamingListUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/TamingListUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/TamingList_Entry	AquaticaRecolor	differs	94	94	5	BPGetPrimaryMapName	AquaticaRecolor:3076: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/TamingList_Entry	AquaticaRecolor	exact	94	94	6		
 /Game/PrimalEarth/UI/TamingList_Entry	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/TextEntryUI	AquaticaRecolor	differs	18	67	5	BPGetPrimaryMapName	AquaticaRecolor:802: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/TextEntryUI	AquaticaRecolor	partly	18	67	5	SetColorAndOpacity: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/TextEntryUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/TextEntryUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
-/Game/PrimalEarth/UI/ToolTipWidgetDinoItem_Inventory	AquaticaRecolor	differs	45	45	5	BPGetPrimaryMapName	AquaticaRecolor:465: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ToolTipWidgetDinoItem_Inventory	AquaticaRecolor	exact	45	45	6		
 /Game/PrimalEarth/UI/ToolTipWidgetDinoItem_Inventory	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/ToolTipWidgetMiniHelp	AquaticaRecolor	differs	25	25	5	BPGetPrimaryMapName	AquaticaRecolor:160: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ToolTipWidgetMiniHelp	AquaticaRecolor	exact	25	25	6		
 /Game/PrimalEarth/UI/ToolTipWidgetMiniHelp	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/ToolTipWidgetMissionDispatcher	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/ToolTipWidgetMissionDispatcher	recoloraq	differs	31	31	5	BPGetPrimaryMapName	recoloraq:437: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
-/Game/PrimalEarth/UI/ToolTipWidgetPrimalDino	AquaticaRecolor	differs	47	47	5	BPGetPrimaryMapName	AquaticaRecolor:1042: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ToolTipWidgetMissionDispatcher	recoloraq	exact	31	31	6		
+/Game/PrimalEarth/UI/ToolTipWidgetPrimalDino	AquaticaRecolor	exact	47	47	6		
 /Game/PrimalEarth/UI/ToolTipWidgetPrimalDino	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/ToolTipWidgetPrimalDinoExtended	AquaticaRecolor	differs	63	63	5	BPGetPrimaryMapName	AquaticaRecolor:1618: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ToolTipWidgetPrimalDinoExtended	AquaticaRecolor	exact	63	63	6		
 /Game/PrimalEarth/UI/ToolTipWidgetPrimalDinoExtended	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/ToolTipWidgetPrimalItem	AquaticaRecolor	differs	50	50	5	BPGetPrimaryMapName	AquaticaRecolor:970: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ToolTipWidgetPrimalItem	AquaticaRecolor	exact	50	50	6		
 /Game/PrimalEarth/UI/ToolTipWidgetPrimalItem	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/ToolTipWidgetPrimalItem_Inventory	AquaticaRecolor	differs	112	112	5	BPGetPrimaryMapName	AquaticaRecolor:1689: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ToolTipWidgetPrimalItem_Inventory	AquaticaRecolor	exact	112	112	6		
 /Game/PrimalEarth/UI/ToolTipWidgetPrimalItem_Inventory	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/ToolTipWidgetPrimalStructure	AquaticaRecolor	differs	27	27	5	BPGetPrimaryMapName	AquaticaRecolor:275: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ToolTipWidgetPrimalStructure	AquaticaRecolor	exact	27	27	6		
 /Game/PrimalEarth/UI/ToolTipWidgetPrimalStructure	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/ToolTipWidgetPrimalStructure_Module_ItemsToDisplayListItem	AquaticaRecolor	differs	25	25	5	BPGetPrimaryMapName	AquaticaRecolor:232: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ToolTipWidgetPrimalStructure_Module_ItemsToDisplayListItem	AquaticaRecolor	exact	25	25	6		
 /Game/PrimalEarth/UI/ToolTipWidgetPrimalStructure_Module_ItemsToDisplayListItem	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/ToolTipWidgetTargetingInfo	AquaticaRecolor	differs	27	27	5	BPGetPrimaryMapName	AquaticaRecolor:396: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/ToolTipWidgetTargetingInfo	AquaticaRecolor	exact	27	27	6		
 /Game/PrimalEarth/UI/ToolTipWidgetTargetingInfo	Construct	exact	13	13	1		
-/Game/PrimalEarth/UI/TribeManagerUI	AquaticaRecolor	differs	18	223	5	BPGetPrimaryMapName	AquaticaRecolor:6729: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/TribeManagerUI	AquaticaRecolor	partly	18	223	5	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/TribeManagerUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/TribeManagerUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/TribeManagerUI	SetButtonStyle2	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/TribeManagerUI	SetCheckboxStyle	unasked	0	90	0	its own steps: read of global `FLongPackagePathsSingleton::Get'::`2'::Singleton+0x5a0, which nothing set, by UScriptStruct::TCppStructOps<FSlateBrush>::Copy+0x67	
 /Game/PrimalEarth/UI/TribeManagerUI	SetComboboxStyle	exact	94	94	4		
 /Game/PrimalEarth/UI/TribeManagerUI	SetEditableTextStyle	unasked	0	79	0	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
-/Game/PrimalEarth/UI/TribeWarUI	AquaticaRecolor	differs	18	47	5	BPGetPrimaryMapName	AquaticaRecolor:1068: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/TribeWarUI	AquaticaRecolor	partly	18	47	5	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
 /Game/PrimalEarth/UI/TribeWarUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/UI/TribeWarUI	SetButtonStyle	partly	5	51	4	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	
 /Game/PrimalEarth/UI/TribeWarUI	SetEditableTextStyle	unasked	0	43	0	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	
-/Game/PrimalEarth/UI/TutorialUI	AquaticaRecolor	differs	31	31	5	BPGetPrimaryMapName	AquaticaRecolor:700: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
+/Game/PrimalEarth/UI/TutorialUI	AquaticaRecolor	exact	31	31	6		
 /Game/PrimalEarth/UI/TutorialUI	Construct	exact	13	13	1		
 /Game/PrimalEarth/Vehicles/VH_Buggy/Blueprint/VH_Buggy	InpActEvt_Gamepad_FaceButton_Bottom_K2Node_InputKeyEvent_36	exact	13	13	4		
 /Game/PrimalEarth/Vehicles/VH_Buggy/Blueprint/VH_Buggy	InpActEvt_Gamepad_FaceButton_Bottom_K2Node_InputKeyEvent_37	exact	13	13	4		
