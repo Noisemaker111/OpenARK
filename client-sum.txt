@@ -1,4 +1,4 @@
-7319 scripts: 6873 exact, 173 partly, 174 differs, 0 missing, 99 unasked
+7319 scripts: 6875 exact, 170 partly, 176 differs, 0 missing, 98 unasked
 90	differs	BPGetPrimaryMapName	/Game/Abyss/UI/W_PopItSeedGame2 AQRecolor AQRecolor:512: ARK sUPackage_1;, ours Value.Str { 0: TheIsland }
 39	partly	IsValid: access of 0x0 by UScriptStruct::TCppStructOps<FButtonStyle>::Destruct+0x8	/Game/PrimalEarth/UI/ClusterListSessions SetButtonStyle 
 23	partly	4 values ARK's side could not show	/Game/Mods/Shiny/Items/Tracker/UI/WidgetShinyTracker OnKeyDown OnKeyDown:86 a step without a call: (EventReply NativeReply=(Reply RequestedMousePos=?,EventHandler=-,MouseCaptor=-,JoystickCaptor=-,FocusRecipient=-,MouseLockWidget=-,DetectDragForWidget=-,DetectDragForMouseButton=(Key KeyName=nNone;,KeyDetails=-),DragDropContent=-,FocusChangeReason=?,bIsHandled=F,bReleaseMouseCapture=F,bReleaseJoystickCapture=F,bAllJoysticks=F,bShouldReleaseMouseLock=F,bUseHighPrecisionMouse=F,bPreventThrottling=F,bEndDragDrop=F))
@@ -28,6 +28,7 @@
 3	unasked	SetRecoloredTextColor: read of global `FPendingRegistrantInfo::GetMap'::`2'::PendingRegistrantInfo+0x38, which nothing set, by FSlateColor::operator=+0x26	/Game/PrimalEarth/UI/OptionsMenu SetEditableTextStyle 
 2	differs	Divide_FloatFloat	/Game/Abyss/UI/PressureGame EndGame InTargetZone:102: ARK f439b2fa4, ours Value.Float { 0: 0.0 }
 2	unasked	SlotAsCanvasSlot: access of 0x30 by UWidgetLayoutLibrary::execSlotAsCanvasSlot+0xb4	/Game/Abyss/UI/W_PopItSeedGame2 Init 
+2	differs	DinoFireProjectileEx	/Game/Extinction/Dinos/IceKaiju/IceKaiju_Character_BP AnimNotify_LaunchBomb ExecuteUbergraph_IceKaiju_Character_BP: ARK runs UserConstructionScript, ours goes to 16279
 2	partly	GetSimpleMontageDuration: access of 0x80 by UAnimMontage::IsValidSectionIndex+0x4	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA Play HLNA Initial Spawn Anim 
 2	unasked	IsGamePadConnected: access of 0x80 by UVictoryCore::IsGamePadConnected+0x29	/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA Show Post Intro HLNA Target Alert Message 
 2	partly	its own bRenderCustomDepth is never true	/Game/Genesis/Missions/Escort/Buff_Mission_Escort BuffTickClient 
@@ -37,7 +38,7 @@
 2	partly	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Effects/Materials/Creatures/LionFishLion/MM_LionFishLionCloakBuffer.MM_LionFishLionCloakBuffer'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	/Game/Genesis2/Dinos/TekStrider/Buff_Strider_BodyVFX_Parent BuffTickClient 
 2	unasked	CreateDynamicMaterialInstance: read of asset Material'/Game/Genesis2/Effects/Materials/Creatures/Strider/M_Strider_RadarPing.M_Strider_RadarPing'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	/Game/Genesis2/Dinos/TekStrider/TekStriderRadarPingWidget Reset HUD Widget 
 2	partly	3 values ARK's side could not show	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main New Player New Player:1131 Set Tamable Text argument 1: ?
-2	differs	GetViewportSize	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main Set GPS Set GPS:2361: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f277aa770,Y=f00000000), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 1.0 } }] }
+2	differs	GetViewportSize	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Main Set GPS Set GPS:2361: at X ours is Value.Float { 0: 0.0 }; ARK (Vector2D X=f277a9500,Y=f00000000), ours Value.Struct { type_name: Vector2D, fields: [StructFieldEntry { name: X, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Y, val: Value.Float { 0: 1.0 } }] }
 2	unasked	no ExecuteUbergraph_BP_FloatingObject in the class's own file	/Game/Mods/CrystalIsles/Assets/Blueprints/BP_FloatingObject_2 Transform__FinishedFunc 
 2	partly	its own K2Node_SwitchInteger_CmpSuccess is never true	/Game/Mods/LostIsland/LostIsland K2Node_MatineeController_1_Finished 
 2	partly	CallDrawHUD: access of 0x488 by AShooterHUD::GetPlayerOwner+0xa	/Game/Mods/StructuresPlusMod/Items/OmniTool/SPlusRTSControlCharacter BlueprintDrawFloatingHUD 
@@ -58,4 +59,3 @@
 1	partly	SetSkeletalMesh: read of asset SkeletalMesh'/Game/PrimalEarth/Human/Female/Human_Female_TPV.Human_Female_TPV'.0x100, which nothing filled, by USkeletalMeshComponent::SetSkeletalMesh+0x5a	/Game/EndGame/HologramNPC/Hologram_Rotator_BP Timeline_0__UpdateFunc 
 1	unasked	GetEnumeratorUserFriendlyName: read of enum /Script/ShooterGame.EPrimalCharacterStatusValue.CppForm, which nothing filled, by UEnum::GetEnumName+0x37	/Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base BPGetItemDescription 
 1	partly	Format: access of 0x8 by FText::FormatInternal+0x656	/Game/Extinction/CoreBlueprints/Tribute/EX_BossTeleporter BuffTickClient 
-1	partly	GetEnumeratorUserFriendlyName: read of enum /Script/ShooterGame.EPrimalCharacterStatusValue.CppForm, which nothing filled, by UEnum::GetEnumName+0x37	/Game/Extinction/CoreBlueprints/Weapons/PrimalItem_WeaponEmptyCryopod BPGetItemDescription 
