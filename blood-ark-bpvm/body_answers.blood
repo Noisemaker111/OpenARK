@@ -222,23 +222,9 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         // @derived ShooterGameServer.pdb AAIController::RunBehaviorTree BrainComponent
         "runbehaviortree" => {
             let .Some(tree) = first.as_object() else { return .Some(.Some(.Bool(false))) }
-            let asset = host.held(tree, "BlackboardAsset")
-            let board: Option<ObjectId> = if asset is .Object(_) { bb_use_blackboard(mut host, id, asset) } else { .None }
-            let brain = match host.held(id, "BrainComponent").as_object() {
-                .Some(made) => made,
-                .None => {
-                    let made = host.memory.spawn_object("BTComponent", "BehaviorTreeComponent")
-                    host.set_owner(made, id)
-                    host.keep(made, "bRegistered", .Bool(true))
-                    host.keep(made, "bIsActive", .Bool(true))
-                    host.keep(made, "AIOwner", .Object(.Some(id)))
-                    host.keep(id, "BrainComponent", .Object(.Some(made)))
-                    made
-                }
-            }
-            if board is .Some(comp) {
-                host.keep(comp, "BrainComp", .Object(.Some(brain)))
-                host.keep(brain, "BlackboardComp", .Object(.Some(comp)))
+            if host.held(id, "BrainComponent").as_object().is_none() {
+                let made = host.memory.spawn_object("BTComponent", "BehaviorTreeComponent")
+                host.keep(id, "BrainComponent", .Object(.Some(made)))
             }
             host.keep(id, "BehaviourTree", .Object(.Some(tree)))
             .Some(.Bool(true))

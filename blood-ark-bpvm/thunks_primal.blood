@@ -31,152 +31,11 @@ priv fn bb_key_name(val: Value) -> str {
     }
 }
 
-/// The blackboard component a controller carries, if it has one.
-/// @derived ShooterGameServer.pdb AAIController::UseBlackboard, UActorComponent::GetOwner
-priv fn bb_component_of(host: ArkNativeHost, owner: ObjectId) -> Option<ObjectId> {
-    let kids = host.children_of(owner)
-    for i in 0..kids.len() {
-        if host.is_a(kids[i], "BlackboardComponent") { return .Some(kids[i]) }
-    }
-    .None
-}
-
-/// The controller whose board holds a component's keys or runs a tree node's board.
-/// @derived ShooterGameServer.pdb UBlackboardComponent::GetOwner, UBTFunctionLibrary::GetOwnersBlackboard
-priv fn bb_board_owner(host: ArkNativeHost, object: ObjectId) -> ObjectId {
-    if host.bt_nodes.lookup(object.id) is .Some(controller) { return controller }
-    if host.is_a(object, "BlackboardComponent") {
-        if host.owners.lookup(object.id) is .Some(owner) {
-            if !host.is_a(owner, "BlackboardComponent") { return owner }
-        }
-    }
-    object
-}
-
-/// Whose blackboard a call means: a tree node's is the one of the controller that runs it, and a component's is its owner's.
+/// Whose blackboard a call means: a tree node's is the one of the controller that runs it.
 /// @derived ShooterGameServer.pdb UBTFunctionLibrary::GetOwnersBlackboard
 priv fn bb_owner(host: ArkNativeHost, asked: Value, target: Option<ObjectId>) -> ObjectId {
     let object = asked.as_object() ?? target ?? host.singleton_world
-    let owner = host.bt_nodes.lookup(object.id) ?? object
-    bb_board_owner(host, owner)
-}
-
-/// What a blackboard key type starts as when the board creates it.
-/// @derived ShooterGameServer.pdb UBlackboardKeyType_Bool::Initialize, UBlackboardKeyType_Object::Initialize, UBlackboardKeyType_Vector::Initialize, UBlackboardKeyType_Int::Initialize, UBlackboardKeyType_Float::Initialize, UBlackboardKeyType_Enum::Initialize
-priv fn bb_key_default(host: ArkNativeHost, key_type: Option<ObjectId>) -> Value {
-    let .Some(kind) = key_type else { return .None }
-    let cls = ascii_lower(host.memory.get_class_name(kind) ?? "")
-    if cls.ends_with("_bool") { .Bool(false) }
-    else if cls.ends_with("_int") { .Int(0i32) }
-    else if cls.ends_with("_float") { .Float(0.0f32) }
-    else if cls.ends_with("_vector") { .Vector(invalid_ai_location()) }
-    else if cls.ends_with("_enum") { .Byte(0u8) }
-    else if cls.ends_with("_object") || cls.ends_with("_class") { .Object(.None) }
-    else { .None }
-}
-
-/// Reads a cooked board's parent chain into its seeded key values; false leaves the board empty.
-/// @derived ShooterGameServer.pdb UBlackboardComponent::InitializeBlackboard, UBlackboardData::IsValid
-priv fn bb_read_initial(host: ArkNativeHost, asset: ObjectId) -> (bool, bool, Map<str, Value>) {
-    let initial: Map<str, Value> = Map.new()
-    let saw_keys = false
-    let chain: Vec<ObjectId> = []
-    let seen_ids: Set<u64> = Set.new()
-    let cursor: Option<ObjectId> = .Some(asset)
-    let valid = true
-    while cursor is .Some(current) && chain.len() < 64u64 {
-        if !seen_ids.insert(current.id) { valid = false; break }
-        chain.push(current)
-        cursor = host.held(current, "Parent").as_object()
-    }
-    if !valid { return (false, saw_keys, initial) }
-    let names: Set<str> = Set.new()
-    for i in 0..chain.len() {
-        let board = chain[chain.len() - 1u64 - i]
-        if host.held(board, "Keys") is .Array(keys) {
-            saw_keys = true
-            for k in 0..keys.len() {
-                let key_name = ascii_lower(keys[k].get_struct_field("EntryName").as_str_value())
-                if key_name.is_empty() || key_name == "none" { continue }
-                if !names.insert(key_name.clone()) { return (false, saw_keys, initial) }
-                let key_type = keys[k].get_struct_field("KeyType").as_object()
-                initial.insert(key_name, bb_key_default(host, key_type))
-            }
-        }
-    }
-    (true, saw_keys, move initial)
-}
-
-/// Stores a component's board asset and reseeds its keys from that asset.
-/// @derived ShooterGameServer.pdb UBlackboardComponent::InitializeBlackboard
-priv fn bb_initialize(mut host: ArkNativeHost, controller: ObjectId, comp: ObjectId, asset: Value) {
-    let current = host.held(comp, "BlackboardAsset")
-    if current is .Object(was) && asset is .Object(now) {
-        if was == now { return }
-    }
-    host.keep(comp, "BlackboardAsset", asset.clone())
-    let board = host.blackboards.remove(controller.id) ?? BlackboardState.new()
-    let asset_obj = asset.as_object()
-    if asset_obj is .Some(asset_id) {
-        let (valid, saw_keys, initial) = bb_read_initial(host, asset_id)
-        if !valid {
-            board.values = Map.new<str, Value>()
-            board.initial = Map.new<str, Value>()
-        } else if saw_keys {
-            board.values = initial.clone()
-            board.initial = move initial
-        } else if board.initial.is_empty() {
-            board.values = Map.new<str, Value>()
-            board.initial = Map.new<str, Value>()
-        }
-    } else {
-        if board.initial.is_empty() {
-            board.values = Map.new<str, Value>()
-            board.initial = Map.new<str, Value>()
-        }
-    }
-    host.blackboards.insert(controller.id, move board)
-}
-
-/// @derived ShooterGameServer.pdb AAIController::UseBlackboard
-pub fn bb_use_blackboard(mut host: ArkNativeHost, controller: ObjectId, asset: Value) -> Option<ObjectId> {
-    let existing = bb_component_of(host, controller)
-    let comp: ObjectId = match existing {
-        .Some(c) => c,
-        .None => {
-            let cname = host.memory.get_object_name(controller) ?? "Controller"
-            let made = host.memory.spawn_object("${cname}.BlackboardComponent", "BlackboardComponent")
-            host.set_owner(made, controller)
-            host.keep(made, "bRegistered", .Bool(true))
-            host.keep(made, "bIsActive", .Bool(true))
-            made
-        }
-    }
-    bb_initialize(mut host, controller, comp, asset)
-    match host.held(controller, "BrainComponent").as_object() {
-        .Some(brain) => {
-            host.keep(comp, "BrainComp", .Object(.Some(brain)))
-            host.keep(brain, "BlackboardComp", .Object(.Some(comp)))
-        }
-        .None => ()
-    }
-    .Some(comp)
-}
-
-/// The existing blackboard a controller, pawn or component answers with; it never makes one.
-/// @derived ShooterGameServer.pdb UAIBlueprintHelperLibrary::GetBlackboard
-pub fn bb_lookup_actor(host: ArkNativeHost, actor: Option<ObjectId>) -> Option<ObjectId> {
-    let .Some(id) = actor else { return .None }
-    if host.is_a(id, "Pawn") {
-        let controller: Option<ObjectId> = match host.held(id, "Controller").as_object() {
-            .Some(mind) => .Some(mind),
-            .None => host.get_controller_of(id),
-        }
-        if controller is .Some(mind) {
-            if bb_component_of(host, mind) is .Some(board) { return .Some(board) }
-        }
-    }
-    bb_component_of(host, id)
+    host.bt_nodes.lookup(object.id) ?? object
 }
 
 /// Whether the tree a node belongs to runs without a board to write on: then nothing is kept and nothing is found.
@@ -186,16 +45,14 @@ priv fn no_board(host: ArkNativeHost, owner: ObjectId) -> bool {
 
 priv fn bb_set_val(mut host: ArkNativeHost, owner: ObjectId, key: str, move val: Value) {
     if no_board(host, owner) { return }
-    let at = bb_board_owner(host, owner)
-    let bb = match host.blackboards.remove(at.id) { .Some(ex) => ex, .None => BlackboardState.new() }
+    let bb = match host.blackboards.remove(owner.id) { .Some(ex) => ex, .None => BlackboardState.new() }
     bb.write_key(key, move val)
-    host.blackboards.insert(at.id, move bb)
+    host.blackboards.insert(owner.id, move bb)
 }
 
 priv fn bb_get_val(host: ArkNativeHost, owner: ObjectId, key: str) -> Option<Value> {
     if no_board(host, owner) { return .None }
-    let at = bb_board_owner(host, owner)
-    match host.blackboards.get_view(at.id) {
+    match host.blackboards.get_view(owner.id) {
         .Some(bb) => match bb.values.get_view(ascii_lower(key)) {
             .Some(v) => .Some(v.to_owned())
             .None => .None
@@ -1843,7 +1700,11 @@ pub fn route_primal(
             if target is .Some(id) { host_set_prop_quiet(mut host, id, "__BTReturn", .Bool(arg_at(args, 0).as_bool())) }
             .None
         }
-        "getblackboard" => .Some(.Object(bb_lookup_actor(host, arg_at(args, 0).as_object())))
+        "getblackboard" => {
+            let actor = match arg_at(args, 0).as_object() { .Some(o) => o, .None => target ?? host.singleton_world }
+            if !host.blackboards.contains(actor.id) { host.blackboards.insert(actor.id, BlackboardState.new()) }
+            .Some(.Object(.Some(actor)))
+        }
         "getblackboardvalueasactor" | "getblackboardvalueasobject" => {
             let owner = bb_owner(host, arg_at(args, 0), target)
             let ov: Option<ObjectId> = match bb_get_val(host, owner, bb_key_name(arg_at(args, 1))) {
