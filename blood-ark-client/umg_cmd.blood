@@ -417,7 +417,7 @@ priv fn handle_island_ui_input(
                             } else if sess.rpc_events.remote_inventory_guid != 0u32 {
                                 sess.send_transfer_to_remote_rpc(sess.rpc_events.remote_inventory_guid, it.item_id1, it.item_id2, false, it.quantity.to_i32())
                             } else {
-                                sess.send_use_item_rpc(it.item_id1, it.item_id2)
+                                sess.send_inventory_item_use_rpc(it.clone())
                             }
                             write_line("ui_action: use_inv_slot=$slot_idx name='${it.class_name}' id=${it.item_id1}:${it.item_id2} qty=${it.quantity} rpc_sent=$sent")
                         }
@@ -432,11 +432,7 @@ priv fn handle_island_ui_input(
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
                         let force_craft = controller_force_craft_state((pst.key_mask & WIN_KEY_SHIFT) != 0u32)
-                        let sent = sess.send_craft_item_rpc(recipe_item_kind)
-                        if sent {
-                            umg_hud.hud_state.craft_queue.enqueue(1u32, 2.0f32)
-                            push_hud_toast_capped(mut umg_hud.hud_state.toasts, "Crafting item")
-                        }
+                        let sent = sess.send_recipe_craft_rpc(recipe_item_kind)
                         write_line("ui_action: craft_item kind=$recipe_item_kind force=$force_craft rpc_sent=$sent")
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                     }
@@ -602,9 +598,7 @@ priv fn handle_island_ui_input(
         let rk = umg_inv.recipes[sel_recipe % umg_inv.recipes.len()].recipe_item_kind
         match std.mem.replace(mut live_sess_opt, .None) {
             .Some(sess) => {
-                if sess.send_craft_item_rpc(rk) {
-                    umg_hud.hud_state.craft_queue.enqueue(1u32, 2.0f32)
-                }
+                let _ = sess.send_recipe_craft_rpc(rk)
                 close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
             }
             .None => {}
@@ -685,6 +679,9 @@ priv fn handle_island_ui_input(
                                 inv_ui_on = false
                                 let _ = ArkWin32Host.set_cursor_mode(0i32)
                                 write_line("ui_action: place_item_e slot=$slot_idx name='${it.name}'")
+                            } else if it.is_blueprint && !it.is_engram {
+                                let sent = sess.send_craft_item_id_rpc(it.item_id1, it.item_id2)
+                                write_line("ui_action: consume_item_e slot=$slot_idx name='${it.name}' blueprint_craft_rpc_sent=$sent")
                             } else {
                                 let sent = sess.send_use_item_rpc(it.item_id1, it.item_id2)
                                 if sent { push_hud_toast_capped(mut umg_hud.hud_state.toasts, format_transfer_toast("Used", 1u32, it.class_name)) }

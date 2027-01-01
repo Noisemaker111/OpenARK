@@ -970,6 +970,18 @@ pub struct ReplicatedInventoryItem {
     /// The full item update carries this value; quantity-only updates do not.
     pub weapon_clip_ammo: Option<u32> = .None
     pub presentation: Option<ItemPresentation> = .None
+    /// Craft progress fields carried by the full item update (`FItemNetInfo::CraftQueue` / `NextCraftCompletionTime`).
+    pub craft_queue: u16 = 0u16
+    pub next_craft_completion_time: f64 = 0.0f64
+}
+
+/// One `FItemCraftQueueEntry` on the server's craft queue (`ItemID`, waiting `Quantity`, `bIsRepair`).
+@derive(Eq, Show)
+pub struct ReplicatedCraftQueueEntry {
+    pub item_id1: u32
+    pub item_id2: u32
+    pub quantity: u32
+    pub is_repair: bool
 }
 
 @derive(Copy, Eq, Show)
@@ -1058,6 +1070,25 @@ priv fn set_replicated_item_flags(
             return
         }
     }
+}
+
+/// Updates the craft progress fields of the item named by a full `ClientAddActorItem` update.
+priv fn set_replicated_item_craft(
+    mut items: Vec<ReplicatedInventoryItem>,
+    item_id1: u32,
+    item_id2: u32,
+    equipped: bool,
+    craft_queue: u16,
+    next_craft_completion_time: f64,
+) -> bool {
+    for i in 0..items.len() {
+        if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 && items[i].equipped == equipped && (item_id1 != 0u32 || item_id2 != 0u32) {
+            items[i].craft_queue = craft_queue
+            items[i].next_craft_completion_time = next_craft_completion_time
+            return true
+        }
+    }
+    false
 }
 
 /// Changes item details on an existing entry, without creating an item for an ammo-only update.
@@ -1592,22 +1623,76 @@ pub fn LiveUdpSession.send_place_structure_rpc(
     sent > 0u64
 }
 
-/// Sends a live reliable `ServerCraftItem` (RPC 259) targeting the survivor's `PrimalInventory1`
-/// to craft `recipe_item_kind` (e.g. `CLIENT_ITEM_STONE_PICK = 12`, `CLIENT_ITEM_WOODEN_CLUB = 14`).
-pub fn LiveUdpSession.send_craft_item_rpc(mut sess: LiveUdpSession, recipe_item_kind: u16) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || recipe_item_kind == 0u16 { return false }
-    let body = build_server_craft_item_rpc_bunch(sess.player_status.inventory_comp_guid, recipe_item_kind)
+/// Sends a live reliable `ServerCraftItem` (RPC 259) with an exact item/blueprint `ItemNetId`.
+pub fn LiveUdpSession.send_craft_item_id_rpc(mut sess: LiveUdpSession, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
+    let body = build_server_craft_item_id_rpc_bunch(sess.player_status.inventory_comp_guid, item_id1, item_id2)
     let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
     let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
         std.sys.IoError { .. } => 0u64
     }
     if sent > 0u64 {
         sess.rpc_events.craft_rpcs_sent += 1u64
-        sess.rpc_events.last_crafted_kind = recipe_item_kind
         true
     } else {
         false
     }
+}
+
+/// Sends a live reliable `ServerCraftItem` (RPC 259) targeting the survivor's `PrimalInventory1`
+/// with the recipe-kind `ItemNetId { recipe_item_kind, 0 }`.
+pub fn LiveUdpSession.send_craft_item_rpc(mut sess: LiveUdpSession, recipe_item_kind: u16) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || recipe_item_kind == 0u16 { return false }
+    let sent = sess.send_craft_item_id_rpc(recipe_item_kind.to_u32(), 0u32)
+    if sent { sess.rpc_events.last_crafted_kind = recipe_item_kind }
+    sent
+}
+
+/// Last path segment of a full item class path (`Package.Class_C` -> `Class_C`).
+priv fn craft_class_stem(path: str) -> str {
+    let dot = 0u64
+    let found = false
+    for i in 0..path.len() {
+        if path.byte(i) == 46u8 { dot = i; found = true }
+    }
+    if !found { return path.clone() }
+    path[std.num.min(dot + 1u64, path.len())..path.len()].clone()
+}
+
+/// The player's existing non-engram blueprint item matching a craftable recipe kind, if any.
+pub fn LiveRpcEvents.blueprint_id_for_recipe_kind(events: LiveRpcEvents, kind: u16) -> Option<(u32, u32)> {
+    let .Some(path) = engram_class_path_for_item_kind(kind) else { return .None }
+    let stem = craft_class_stem(path)
+    if stem.is_empty() { return .None }
+    for i in 0..events.inventory_items.len() {
+        let it = events.inventory_items[i]
+        if !it.is_blueprint || it.is_engram || it.quantity == 0u32 { continue }
+        if it.class_name == stem || it.class_name.ends_with(".$stem") || it.class_name.ends_with("/$stem") {
+            return .Some((it.item_id1, it.item_id2))
+        }
+    }
+    .None
+}
+
+/// Sends the selected inventory blueprint as `ServerCraftItem` with its exact item id, otherwise
+/// the normal item-use request (`ServerRequestInventoryUseItem`).
+pub fn LiveUdpSession.send_inventory_item_use_rpc(mut sess: LiveUdpSession, item: ReplicatedInventoryItem) -> bool needs { std.sys.Net } {
+    if item.is_blueprint && !item.is_engram {
+        return sess.send_craft_item_id_rpc(item.item_id1, item.item_id2)
+    }
+    sess.send_use_item_rpc(item.item_id1, item.item_id2)
+}
+
+/// Crafts a recipe from the UI: uses the player's existing blueprint ItemNetId for that recipe
+/// when present, otherwise the recipe-kind ItemNetId.
+pub fn LiveUdpSession.send_recipe_craft_rpc(mut sess: LiveUdpSession, recipe_item_kind: u16) -> bool needs { std.sys.Net } {
+    if sess.stage != 4u8 || recipe_item_kind == 0u16 { return false }
+    if sess.rpc_events.blueprint_id_for_recipe_kind(recipe_item_kind) is .Some((id1, id2)) {
+        let sent = sess.send_craft_item_id_rpc(id1, id2)
+        if sent { sess.rpc_events.last_crafted_kind = recipe_item_kind }
+        return sent
+    }
+    sess.send_craft_item_rpc(recipe_item_kind)
 }
 
 /// Sends a live reliable `ServerEquipPawnItem` (RPC 269) to equip a replicated hotbar/inventory item.
@@ -1726,6 +1811,7 @@ pub fn LiveUdpSession.send_view_remote_inventory_rpc(mut sess: LiveUdpSession, r
     if sess.stage != 4u8 || remote_inv_guid == 0u32 { return false }
     sess.rpc_events.remote_inventory_guid = remote_inv_guid
     sess.rpc_events.remote_inventory_items.clear()
+    sess.rpc_events.remote_craft_queue_entries.clear()
     let body = build_server_view_remote_inventory_rpc_bunch(remote_inv_guid, false)
     let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
     let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
@@ -1750,6 +1836,7 @@ pub fn LiveUdpSession.send_close_remote_inventory_rpc(mut sess: LiveUdpSession, 
     }
     if sess.rpc_events.remote_inventory_guid == remote_inv_guid {
         sess.rpc_events.remote_inventory_guid = 0u32
+        sess.rpc_events.remote_craft_queue_entries.clear()
     }
     sent > 0u64
 }

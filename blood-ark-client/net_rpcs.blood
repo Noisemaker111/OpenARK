@@ -38,10 +38,17 @@ pub fn build_server_transfer_from_remote_rpc_bunch(
 
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerCraftItem` (RPC 259)
 /// targeting `inv_comp_guid` (or `0` to default to the survivor's own `PrimalInventory1`) with
-/// `ItemNetId { item_id1: recipe_item_kind, item_id2: 0 }`.
+/// the selected item's exact `ItemNetId { item_id1, item_id2 }` (blueprint or recipe kind).
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerCraftItem_Implementation
+pub fn build_server_craft_item_id_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerCraftItem", [wire_object(inv_comp_guid), wire_pair(item_id1, item_id2)])
+}
+
+/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerCraftItem` (RPC 259)
+/// with the recipe-kind `ItemNetId { item_id1: recipe_item_kind, item_id2: 0 }`.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerCraftItem_Implementation
 pub fn build_server_craft_item_rpc_bunch(inv_comp_guid: u32, recipe_item_kind: u16) -> ClientBitWriter {
-    wire_send("AShooterPlayerController", "ServerCraftItem", [wire_object(inv_comp_guid), wire_pair(recipe_item_kind.to_u32(), 0u32)])
+    build_server_craft_item_id_rpc_bunch(inv_comp_guid, recipe_item_kind.to_u32(), 0u32)
 }
 
 /// `ShooterPlayerController::ServerRequestLevelUp` (RPC 312): buys one point of status value `stat`
@@ -229,6 +236,7 @@ pub fn LiveRpcEvents.note_own_inventory(mut events: LiveRpcEvents, inv_guid: u32
     if inv_guid == 0u32 || inv_guid == events.remote_inventory_guid { return }
     if events.own_inventory_guid != inv_guid {
         events.inventory_items.clear()
+        events.craft_queue_entries.clear()
         events.own_sync_active = false
         events.own_sync_complete = false
         events.own_inventory_guid = inv_guid
@@ -297,7 +305,38 @@ pub fn decode_server_client_rpc_block_with_cache(
             }
         }
         "ClientSendFolderData" => { events.folder_updates += 1u64 }
-        "ClientUpdateInventoryCraftQueue" => { events.craft_queue_updates += 1u64 }
+        "ClientUpdateInventoryCraftQueue" => {
+            let inv = h.word("forInventory")
+            let inv_guid = inv.n.to_u32()
+            if inv_guid == 0u32 { return 1u64 }
+            let entries = h.word("CraftQueueEntries")
+            let et = wire_type("{ItemCraftQueueEntry}")
+            let decoded = Vec.new<ReplicatedCraftQueueEntry>()
+            for e in entries.parts {
+                let id = e.parts[et.at("ItemID")].clone()
+                let wait_i = e.parts[et.at("Quantity")].i32()
+                let waiting = if wait_i > 0i32 { wait_i.to_u32() } else { 0u32 }
+                decoded.push(ReplicatedCraftQueueEntry {
+                    item_id1: id.parts[0].n.to_u32(),
+                    item_id2: id.parts[1].n.to_u32(),
+                    quantity: waiting,
+                    is_repair: e.parts[et.at("bIsRepair")].n != 0u64,
+                })
+            }
+            if events.is_remote(inv) {
+                events.remote_craft_queue_entries = move decoded
+                events.craft_queue_updates += 1u64
+                events.inventory_revision += 1u64
+            } else {
+                // A queue update for an older own inventory component is stale and cannot replace
+                // the current survivor's queue; the first queue update may establish the GUID.
+                if events.own_inventory_guid != 0u32 && events.own_inventory_guid != inv_guid { return 1u64 }
+                events.note_own_inventory(inv_guid)
+                events.craft_queue_entries = move decoded
+                events.craft_queue_updates += 1u64
+                events.inventory_revision += 1u64
+            }
+        }
         // The ordered actor queue delivers this to the target after any earlier actor opens.
         "ClientDoMultiUse" => { return 1u64 }
         "ClientAddActorItem" => {
@@ -311,6 +350,8 @@ pub fn decode_server_client_rpc_block_with_cache(
             let qty = item.parts[t.at("ItemQuantity")].n.to_u32().wrapping_add(1u32)
             let slot = item.parts[t.at("SlotIndex")].n.to_u32().to_i32().wrapping_sub(1i32)
             let ammo = item.parts[t.at("WeaponClipAmmo")].n.to_u32()
+            let craft_queue = item.parts[t.at("CraftQueue")].n.to_u32().to_u16()
+            let next_craft = std.f64.from_bits(item.parts[t.at("NextCraftCompletionTime")].n)
             let worn = h.word("bEquipItem").n != 0u64
             let name = guid_cache.complete_item_path(class)
             let blueprint = item.parts[t.at("bIsBlueprint")].n != 0u64
@@ -322,12 +363,14 @@ pub fn decode_server_client_rpc_block_with_cache(
                 upsert_replicated_inventory_item(mut events.remote_inventory_items, id1, id2, class, qty, slot, worn, name)
                 set_replicated_item_flags(mut events.remote_inventory_items, id1, id2, worn, blueprint, engram, hidden, allow_removal)
                 let _ = set_replicated_item_details(mut events.remote_inventory_items, id1, id2, .Some(worn), ammo, .Some(slot))
+                let _ = set_replicated_item_craft(mut events.remote_inventory_items, id1, id2, worn, craft_queue, next_craft)
             } else {
                 let inv_guid = inventory.n.to_u32()
                 events.note_own_inventory(inv_guid)
                 upsert_replicated_inventory_item(mut events.inventory_items, id1, id2, class, qty, slot, worn, name)
                 set_replicated_item_flags(mut events.inventory_items, id1, id2, worn, blueprint, engram, hidden, allow_removal)
                 let _ = set_replicated_item_details(mut events.inventory_items, id1, id2, .Some(worn), ammo, .Some(slot))
+                let _ = set_replicated_item_craft(mut events.inventory_items, id1, id2, worn, craft_queue, next_craft)
             }
         }
         "ClientUpdateItemQuantity" => {
@@ -450,6 +493,10 @@ pub struct LiveRpcEvents {
     pub remote_sync_complete: bool
     pub folder_updates: u64
     pub craft_queue_updates: u64
+    /// Own inventory craft queue entries from `ClientUpdateInventoryCraftQueue`.
+    pub craft_queue_entries: Vec<ReplicatedCraftQueueEntry>
+    /// Remote container craft queue entries from `ClientUpdateInventoryCraftQueue`.
+    pub remote_craft_queue_entries: Vec<ReplicatedCraftQueueEntry>
     /// How the items of the classes met so far are written.
     pub items_known: WireItems
     pub chat_messages: Vec<ReceivedChatMessage>
@@ -511,6 +558,8 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         remote_sync_complete: false,
         folder_updates: 0u64,
         craft_queue_updates: 0u64,
+        craft_queue_entries: Vec.new<ReplicatedCraftQueueEntry>(),
+        remote_craft_queue_entries: Vec.new<ReplicatedCraftQueueEntry>(),
         items_known: WireItems.none(),
         chat_messages: Vec.new<ReceivedChatMessage>(),
         console_lines: Vec.new<str>(),

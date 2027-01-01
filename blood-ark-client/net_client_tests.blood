@@ -388,6 +388,21 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     assert cr_r.read_u32(cr_buf)? == CLIENT_ITEM_STONE_PICK.to_u32()
     assert cr_r.read_u32(cr_buf)? == 0u32
 
+    // Blueprint/owned item id path carries both halves of the selected ItemNetId.
+    let craft_id_body = build_server_craft_item_id_rpc_bunch(901u32, 65537u32, 5u32)
+    let cid_r = ClientBitReader.new(craft_id_body.num_bits)
+    let cid_buf = craft_id_body.buf.view_of()
+    assert !cid_r.read_bit(cid_buf)?
+    assert cid_r.read_bit(cid_buf)?
+    let _cid_blk = cid_r.read_int_packed(cid_buf)?
+    assert cid_r.read_int_wrapped(cid_buf, PC_CLASS_NET_CACHE_MAX_INDEX)? == wire_number_of("AShooterPlayerController", "ServerCraftItem")
+    let _cid_pbits = cid_r.read_int_packed(cid_buf)?
+    assert cid_r.read_bit(cid_buf)?
+    assert cid_r.read_u32(cid_buf)? == 901u32
+    assert cid_r.read_bit(cid_buf)?
+    assert cid_r.read_u32(cid_buf)? == 65537u32
+    assert cid_r.read_u32(cid_buf)? == 5u32
+
     let gcache = ClientNetGuidCache.new()
     gcache.paths.insert(777u32, "PrimalItem_WeaponStonePick_C")
     gcache.outers.insert(777u32, 0u32)
@@ -400,6 +415,8 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     item.parts[t.at("WeaponClipAmmo")] = wire_whole(12345i32)
     item.parts[t.at("ItemRating")] = wire_float(1.5f32)
     item.parts[t.at("ItemStatValues") + 2u64] = wire_whole(300i32)
+    item.parts[t.at("CraftQueue")] = wire_whole(1i32)
+    item.parts[t.at("NextCraftCompletionTime")] = WireValue { n: std.f64.to_bits(5.0f64), text: "", parts: [] }
     let add_p = ClientBitWriter.new()
     // A stone pick has scores, which nothing in the call says by itself.
     add.write(mut add_p, [wire_object(901u32), item, wire_bit(true), wire_bit(true)], WireItems { known: [WireItem { object: 777u32, rounds: 0u32, hardness: 40.0f32, scores: true }] })?
@@ -413,6 +430,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     assert ev.inventory_items[0].class_name == "PrimalItem_WeaponStonePick_C"
     assert ev.inventory_items[0].quantity == 1u32 && ev.inventory_items[0].slot_index == -1i32 && ev.inventory_items[0].equipped
     assert ev.inventory_items[0].weapon_clip_ammo == .Some(12345u32)
+    assert ev.inventory_items[0].craft_queue == 1u16 && ev.inventory_items[0].next_craft_completion_time == 5.0f64
     assert ev.items_known.known.len() == 1u64 && ev.items_known.known[0].scores
 
     let qty_p = ClientBitWriter.new()
@@ -428,6 +446,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     assert ev.inventory_items.len() == 1u64
     assert ev.inventory_items[0].quantity == 5u32
     assert ev.inventory_items[0].weapon_clip_ammo == .Some(12345u32)
+    assert ev.inventory_items[0].craft_queue == 1u16 && ev.inventory_items[0].next_craft_completion_time == 5.0f64
     assert ev.item_qty_updates == 1u64
 
     let ammo_body = wire_send("AShooterPlayerController", "ClientUpdateItemWeaponClipAmmo", [wire_object(901u32), wire_pair(42u32, 1u32), wire_whole(-1i32)])

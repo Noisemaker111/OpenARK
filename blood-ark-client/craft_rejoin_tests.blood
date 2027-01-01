@@ -1,5 +1,5 @@
 /// Client crafting and rejoin inventory tests against stock item offsets, the client RPC consumer
-/// and the actual recorded server datagrams from landed `10dc2a105`.
+/// and the actual recorded server datagrams from landed `52e73ab41`.
 namespace blood_ark_client
 
 priv fn craft_rpc_payload(name: str, words: Vec<WireValue>, items: WireItems) -> ClientBitWriter fails { ClientNetError } {
@@ -29,7 +29,7 @@ priv fn craft_decode(
 
 /// Builds one `ClientAddActorItem` with stock `FItemNetInfo` field values. Quantity and slot are the
 /// values placed on the wire (`ItemQuantity = quantity - 1`, `SlotIndex = slot + 1`).
-priv fn craft_add_item_payload(
+priv fn craft_add_item_progress_payload(
     inv_guid: u32,
     id1: u32,
     id2: u32,
@@ -41,6 +41,8 @@ priv fn craft_add_item_payload(
     equipped: bool,
     allow_removal: bool,
     hidden: bool,
+    craft_queue: u16,
+    next_craft_completion_time: f64,
 ) -> ClientBitWriter fails { ClientNetError } {
     let .Some(call) = wire_class("AShooterPlayerController").call("ClientAddActorItem") else {
         fail ClientNetError { detail: "missing ClientAddActorItem" }
@@ -55,17 +57,42 @@ priv fn craft_add_item_payload(
     item.parts[t.at("bIsEngram")] = wire_bit(engram)
     item.parts[t.at("bAllowRemovalFromInventory")] = wire_bit(allow_removal)
     item.parts[t.at("bHideFromInventoryDisplay")] = wire_bit(hidden)
+    item.parts[t.at("CraftQueue")] = wire_number_for_test(craft_queue.to_u32().to_u64())
+    item.parts[t.at("NextCraftCompletionTime")] = wire_number_for_test(std.f64.to_bits(next_craft_completion_time))
     let params = ClientBitWriter.new()
     call.write(
         mut params,
         [wire_object(inv_guid), item, wire_bit(equipped), wire_bit(false)],
-        WireItems { known: [WireItem { object: class_guid, rounds: 0u32, hardness: 0.0f32, scores: false }] },
+        WireItems { known: [WireItem { object: class_guid, rounds: 0u32, hardness: 0.0f32, scores: class_guid == 323u32 }] },
     )?
     let rpc = ClientBitWriter.new()
     rpc.write_int_wrapped(call.field, PC_CLASS_NET_CACHE_MAX_INDEX)
     rpc.write_int_packed(params.num_bits.to_u32())
     rpc.write_bits(params.buf.view_of(), params.num_bits)
     rpc
+}
+
+priv fn wire_number_for_test(n: u64) -> WireValue {
+    WireValue { n, text: "", parts: [] }
+}
+
+priv fn craft_add_item_payload(
+    inv_guid: u32,
+    id1: u32,
+    id2: u32,
+    class_guid: u32,
+    wire_qty: i32,
+    wire_slot: i32,
+    blueprint: bool,
+    engram: bool,
+    equipped: bool,
+    allow_removal: bool,
+    hidden: bool,
+) -> ClientBitWriter fails { ClientNetError } {
+    craft_add_item_progress_payload(
+        inv_guid, id1, id2, class_guid, wire_qty, wire_slot, blueprint, engram, equipped,
+        allow_removal, hidden, 0u16, 0.0f64,
+    )?
 }
 
 priv fn craft_guid_cache() -> ClientNetGuidCache {
@@ -76,6 +103,14 @@ priv fn craft_guid_cache() -> ClientNetGuidCache {
     cache.outers.insert(543u32, 0u32)
     cache.paths.insert(287u32, "PrimalItemResource_Stone_C")
     cache.outers.insert(287u32, 0u32)
+    cache.paths.insert(283u32, "PrimalItemResource_Wood_C")
+    cache.outers.insert(283u32, 0u32)
+    cache.paths.insert(279u32, "PrimalItemResource_Thatch_C")
+    cache.outers.insert(279u32, 0u32)
+    cache.paths.insert(1723u32, "PrimalItem_Note_C")
+    cache.outers.insert(1723u32, 0u32)
+    cache.paths.insert(539u32, "PrimalItem_StartingNote_C")
+    cache.outers.insert(539u32, 0u32)
     cache
 }
 
@@ -360,28 +395,34 @@ test "recorded stone-pick craft and rejoin packets drive client inventory, flags
 
         // Craft session: join controller 6 / character 10 / own inventory 7689.
         let craft = craft_client_new()
-        assert craft_client_feed(mut craft, dir, "craft-wire-10dc2a105-stone-pick-join", 5u64)
+        assert craft_client_feed(mut craft, dir, "craft-notify-52e73ab41-stone-pick-join", 5u64)
         assert (craft.channels.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32) == 6u32
         assert (craft.channels.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0u32) == 10u32
         assert craft.status.inventory_comp_guid == 0u32 && craft.events.inventory_items.is_empty()
 
-        assert craft_client_feed(mut craft, dir, "craft-wire-10dc2a105-stone-pick-queue", 3u64)
+        assert craft_client_feed(mut craft, dir, "craft-notify-52e73ab41-stone-pick-queue", 3u64)
         assert craft.status.inventory_comp_guid == 7689u32 && craft.events.own_inventory_guid == 7689u32
         assert craft.events.inventory_items.len() == 1u64
         let progress = craft.events.inventory_items[0]
         assert progress.item_id1 == 65537u32 && progress.item_id2 == 5u32 && progress.archetype_guid == 323u32
         assert progress.quantity == 1u32 && progress.slot_index == -1i32 && progress.is_blueprint && !progress.is_engram
         assert progress.class_name.ends_with("PrimalItem_WeaponStonePick_C")
+        assert progress.craft_queue == 1u16 && progress.next_craft_completion_time == 5.0f64
+        assert craft.events.craft_queue_entries.len() == 1u64 && craft.events.craft_queue_entries[0].item_id2 == 5u32
+        assert craft.events.craft_queue_entries[0].quantity == 0u32 && !craft.events.craft_queue_entries[0].is_repair
         assert craft.events.items_received == 4u64 && craft.events.item_qty_updates == 3u64
         assert craft.events.craft_queue_updates == 2u64 && craft.events.folder_updates == 0u64
+        std.sys.Stdio.eprintln("CRAFT_STONE_QUEUE bp5_cq=${progress.craft_queue} next=${progress.next_craft_completion_time} entries=${craft.events.craft_queue_entries.len()} wait=${craft.events.craft_queue_entries[0].quantity}")
 
-        assert craft_client_feed(mut craft, dir, "craft-wire-10dc2a105-stone-pick-complete", 3u64)
+        assert craft_client_feed(mut craft, dir, "craft-notify-52e73ab41-stone-pick-complete", 3u64)
         assert craft.events.inventory_items.len() == 2u64
         let bp = craft.events.inventory_items[0].clone()
         let pick = craft.events.inventory_items[1]
         assert bp.item_id2 == 5u32 && bp.quantity == 1u32 && bp.slot_index == -1i32 && bp.is_blueprint
         assert pick.item_id2 == 9u32 && pick.archetype_guid == 323u32 && pick.quantity == 1u32 && pick.slot_index == -1i32 && !pick.is_blueprint
         assert pick.class_name.ends_with("PrimalItem_WeaponStonePick_C")
+        assert bp.craft_queue == 0u16 && bp.next_craft_completion_time == 0.0f64
+        assert craft.events.craft_queue_entries.is_empty()
         assert craft.events.items_received == 7u64 && craft.events.item_qty_updates == 3u64
         assert craft.events.craft_queue_updates == 3u64
         assert craft.events.own_sync_count == 0u64 && !craft.events.own_sync_complete
@@ -399,16 +440,17 @@ test "recorded stone-pick craft and rejoin packets drive client inventory, flags
 
         // Fresh-server rejoin: controller 8 / character 12 / own inventory 7693.
         let rejoin = craft_client_new()
-        assert craft_client_feed(mut rejoin, dir, "craft-wire-10dc2a105-stone-pick-rejoin-join", 5u64)
+        assert craft_client_feed(mut rejoin, dir, "craft-notify-52e73ab41-stone-pick-rejoin-join", 5u64)
         assert (rejoin.channels.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32) == 8u32
         assert (rejoin.channels.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0u32) == 12u32
         assert rejoin.status.inventory_comp_guid == 0u32 && rejoin.events.inventory_items.is_empty()
 
-        assert craft_client_feed(mut rejoin, dir, "craft-wire-10dc2a105-stone-pick-rejoin-snapshot", 5u64)
+        assert craft_client_feed(mut rejoin, dir, "craft-notify-52e73ab41-stone-pick-rejoin-snapshot", 5u64)
         assert rejoin.status.inventory_comp_guid == 7693u32 && rejoin.events.own_inventory_guid == 7693u32
         assert rejoin.events.inventory_items.len() == 9u64
         assert rejoin.events.own_sync_count == 1u64 && rejoin.events.own_sync_complete && !rejoin.events.own_sync_active
         assert rejoin.events.folder_updates == 1u64 && rejoin.events.craft_queue_updates == 0u64
+        assert rejoin.events.craft_queue_entries.is_empty()
         assert rejoin.events.remote_sync_count == 0u64 && rejoin.events.remote_inventory_items.is_empty()
         let expected_qty = [1u32, 1u32, 1u32, 1u32, 1u32, 1u32, 1u32, 10u32, 1u32]
         for i in 0..9u64 {
@@ -461,26 +503,38 @@ test "recorded SmithyPlus craft and rejoin packets keep mod items without fabric
 
         // Craft session: join controller 6 / character 10 / own inventory 7689.
         let craft = craft_client_new()
-        assert craft_client_feed(mut craft, dir, "craft-wire-10dc2a105-smithy-plus-join", 5u64)
+        assert craft_client_feed(mut craft, dir, "craft-notify-52e73ab41-smithy-plus-join", 5u64)
         assert (craft.channels.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32) == 6u32
         assert (craft.channels.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0u32) == 10u32
 
-        assert craft_client_feed(mut craft, dir, "craft-wire-10dc2a105-smithy-plus-queue", 3u64)
+        assert craft_client_feed(mut craft, dir, "craft-notify-52e73ab41-smithy-plus-queue", 3u64)
         assert craft.status.inventory_comp_guid == 7689u32 && craft.events.own_inventory_guid == 7689u32
         assert craft.events.inventory_items.len() == 1u64
         let bp = craft.events.inventory_items[0].clone()
         assert bp.item_id1 == 65537u32 && bp.item_id2 == 9u32 && bp.archetype_guid == 7701u32
         assert bp.quantity == 1u32 && bp.slot_index == -1i32 && bp.is_blueprint && !bp.is_engram
         assert bp.class_name == "/Game/Mods/StructuresPlusMod/Crafting/Smithy/PrimalItemStructure_SmithyPlus.PrimalItemStructure_SmithyPlus_C"
+        assert bp.craft_queue == 1u16 && bp.next_craft_completion_time == 1.25f64
+        assert craft.events.craft_queue_entries.len() == 1u64 && craft.events.craft_queue_entries[0].item_id2 == 9u32
+        assert craft.events.craft_queue_entries[0].quantity == 0u32
+        let smithy_q = CraftQueueState.empty()
+        smithy_q.sync_from_replicated(craft.events.craft_queue_entries.view_of(), craft.events.inventory_items.view_of())
+        assert smithy_q.queued == 1u32 && smithy_q.active && smithy_q.item_duration_s == 1.25f32 && smithy_q.next_completion_time == 1.25f64
         assert craft.events.items_received == 5u64 && craft.events.item_qty_updates == 4u64 && craft.events.craft_queue_updates == 2u64
+        std.sys.Stdio.eprintln("CRAFT_SMITHY_QUEUE bp9_cq=${bp.craft_queue} next=${bp.next_craft_completion_time} entries=${craft.events.craft_queue_entries.len()} wait=${craft.events.craft_queue_entries[0].quantity} duration=${smithy_q.item_duration_s} active=${smithy_q.active}")
 
-        assert craft_client_feed(mut craft, dir, "craft-wire-10dc2a105-smithy-plus-complete", 3u64)
+        assert craft_client_feed(mut craft, dir, "craft-notify-52e73ab41-smithy-plus-complete", 2u64)
         assert craft.events.inventory_items.len() == 2u64
         let made = craft.events.inventory_items[1]
         assert made.item_id1 == 65537u32 && made.item_id2 == 10u32 && made.archetype_guid == 7701u32
         assert made.quantity == 1u32 && made.slot_index == -1i32 && !made.is_blueprint && !made.is_engram
         assert made.class_name.ends_with("PrimalItemStructure_SmithyPlus_C")
-        assert craft.events.items_received == 8u64 && craft.events.item_qty_updates == 4u64 && craft.events.craft_queue_updates == 3u64
+        let bp_done = craft.events.inventory_items[0]
+        assert bp_done.craft_queue == 0u16 && bp_done.next_craft_completion_time == 0.0f64
+        assert craft.events.craft_queue_entries.is_empty()
+        smithy_q.sync_from_replicated(craft.events.craft_queue_entries.view_of(), craft.events.inventory_items.view_of())
+        assert smithy_q.queued == 0u32 && smithy_q.banner_text().is_empty()
+        assert craft.events.items_received == 8u64 && craft.events.item_qty_updates == 5u64 && craft.events.craft_queue_updates == 3u64
 
         // The mod class is real server content with no matching client catalog metadata; display keeps its
         // two identities without fabricating a name or icon.
@@ -498,16 +552,17 @@ test "recorded SmithyPlus craft and rejoin packets keep mod items without fabric
 
         // Fresh-server rejoin: controller 8 / character 12 / own inventory 7697, restored mod kind 1504 / class 7691.
         let rejoin = craft_client_new()
-        assert craft_client_feed(mut rejoin, dir, "craft-wire-10dc2a105-smithy-plus-rejoin-join", 5u64)
+        assert craft_client_feed(mut rejoin, dir, "craft-notify-52e73ab41-smithy-plus-rejoin-join", 5u64)
         assert (rejoin.channels.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32) == 8u32
         assert (rejoin.channels.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0u32) == 12u32
         assert rejoin.status.inventory_comp_guid == 0u32
 
-        assert craft_client_feed(mut rejoin, dir, "craft-wire-10dc2a105-smithy-plus-rejoin-snapshot", 6u64)
+        assert craft_client_feed(mut rejoin, dir, "craft-notify-52e73ab41-smithy-plus-rejoin-snapshot", 6u64)
         assert rejoin.status.inventory_comp_guid == 7697u32 && rejoin.events.own_inventory_guid == 7697u32
         assert rejoin.events.inventory_items.len() == 10u64
         assert rejoin.events.own_sync_count == 1u64 && rejoin.events.own_sync_complete && !rejoin.events.own_sync_active
         assert rejoin.events.folder_updates == 1u64 && rejoin.events.craft_queue_updates == 0u64
+        assert rejoin.events.craft_queue_entries.is_empty()
         let expected_qty = [1u32, 1u32, 1u32, 1u32, 5u32, 50u32, 30u32, 20u32, 1u32, 1u32]
         for i in 0..10u64 {
             let it = rejoin.events.inventory_items[i]
@@ -516,6 +571,7 @@ test "recorded SmithyPlus craft and rejoin packets keep mod items without fabric
         }
         let restored_bp = craft_rejoined_item(rejoin, 9u32)
         let restored_made = craft_rejoined_item(rejoin, 10u32)
+        assert restored_bp.craft_queue == 0u16 && restored_bp.next_craft_completion_time == 0.0f64
         assert restored_bp.archetype_guid == 7691u32 && restored_bp.is_blueprint && restored_bp.quantity == 1u32
         assert restored_made.archetype_guid == 7691u32 && !restored_made.is_blueprint && restored_made.quantity == 1u32
         assert restored_bp.class_name.ends_with("PrimalItemStructure_SmithyPlus_C")
@@ -543,5 +599,423 @@ test "recorded SmithyPlus craft and rejoin packets keep mod items without fabric
         assert rejoin_ui.blueprints[2].name.is_empty() && rejoin_ui.blueprints[2].icon_vpath.is_empty()
         assert rejoin_ui.blueprints[3].name.is_empty() && rejoin_ui.blueprints[3].icon_vpath.is_empty()
         std.sys.Stdio.eprintln("CRAFT_SMITHY_REJOIN pc=${rejoin.channels.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0} char=${rejoin.channels.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0} inv=${rejoin.status.inventory_comp_guid} items=${rejoin.events.inventory_items.len()} class_guid=${restored_made.archetype_guid} bp=${restored_bp.is_blueprint}:${restored_made.is_blueprint} qty6=${expected_qty[5]} qty7=${expected_qty[6]} qty8=${expected_qty[7]} own_sync=${rejoin.events.own_sync_count}/${rejoin.events.own_sync_complete} folders=${rejoin.events.folder_updates} ui_tiles=${rejoin_ui.items.len()}")
+    }
+}
+
+priv fn craft_queue_payload(
+    inv_guid: u32,
+    entries: [ReplicatedCraftQueueEntry],
+) -> ClientBitWriter fails { ClientNetError } {
+    let .Some(call) = wire_class("AShooterPlayerController").call("ClientUpdateInventoryCraftQueue") else {
+        fail ClientNetError { detail: "missing ClientUpdateInventoryCraftQueue" }
+    }
+    let et = wire_type("{ItemCraftQueueEntry}")
+    let list = wire_group([])
+    for i in 0..entries.len() {
+        let e = entries[i]
+        let ev = et.nothing()
+        ev.parts[et.at("ItemID")] = wire_pair(e.item_id1, e.item_id2)
+        ev.parts[et.at("Quantity")] = wire_whole(e.quantity.to_i32())
+        ev.parts[et.at("bIsRepair")] = wire_bit(e.is_repair)
+        list.parts.push(ev)
+    }
+    let params = ClientBitWriter.new()
+    call.write(mut params, [wire_object(inv_guid), list], WireItems.none())?
+    let rpc = ClientBitWriter.new()
+    rpc.write_int_wrapped(call.field, PC_CLASS_NET_CACHE_MAX_INDEX)
+    rpc.write_int_packed(params.num_bits.to_u32())
+    rpc.write_bits(params.buf.view_of(), params.num_bits)
+    rpc
+}
+
+struct CraftNetState {
+    incoming: Vec<Vec<u8>> = []
+    sent: Vec<Vec<u8>> = []
+}
+
+/// Offline UDP capture for client craft requests: no socket, no server, no loopback.
+priv layer CraftCaptureNet(st: std.sync.Shared<std.sync.Mutex<CraftNetState>>): std.sys.Net needs { std.sys.Net } {
+    fn send_to(_fd: std.os.Fd, _addr: std.sys.SocketAddr, bytes: [u8]) -> u64 fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex<CraftNetState, ()>(st, { mut s => {
+            let copy = Vec.new<u8>()
+            for i in 0..bytes.len() { copy.push(bytes[i]) }
+            s.sent.push(move copy)
+        } })
+        bytes.len()
+    }
+
+    fn recv_from(_fd: std.os.Fd, mut into: std.bytes.Bytes, _max: u64) -> std.sys.DatagramInfo fails { std.sys.IoError } {
+        let taken = std.sync.Shared.with_mutex<CraftNetState, Option<Vec<u8>>>(st, { mut s => {
+            if s.incoming.is_empty() { return .None }
+            let pkt = s.incoming[0].clone()
+            s.incoming = s.incoming.slice(1u64, s.incoming.len())
+            .Some(move pkt)
+        } })
+        let .Some(bytes) = taken else {
+            fail std.sys.IoError { path: "capture".clone(), kind: std.sys.IoKind.WouldBlock }
+        }
+        into.push_bytes(bytes.view_of())
+        std.sys.DatagramInfo {
+            addr: std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 7777u16 },
+            len: bytes.len(),
+        }
+    }
+
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
+        let _ = std.os.into_raw(move fd)
+    }
+    ..
+}
+
+priv fn craft_offline_session(stage: u8) -> LiveUdpSession {
+    LiveUdpSession {
+        fd: std.os.from_raw(-1i32),
+        game_addr: std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 7777u16 },
+        player_name: "Survivor",
+        steam_id: "76561198000000905",
+        conn: ClientNetConn.new(),
+        guid_cache: ClientNetGuidCache.new(),
+        channel_actors: Map.new<u32, u32>(),
+        stage,
+        welcome_level: "",
+        welcome_game: "",
+        rep_packets: 0u64,
+        rep_updates_total: 0u64,
+        actor_spawns_decoded: 0u64,
+        subobject_props_decoded: 0u64,
+        dino_rep_deltas: 0u64,
+        structure_rep_updates: 0u64,
+        server_day_time_secs: .None,
+        player_status: ReplicatedPlayerStatus.default_empty(),
+        actors: Map.new<u32, ReplicatedActorState>(),
+        structures: Map.new<u32, ReplicatedStructureState>(),
+        dino_channels: Map.new<u32, u32>(),
+        rpc_events: LiveRpcEvents.empty(),
+        rx_scratch: std.bytes.Bytes.with_capacity(2048u64),
+        items_asked_of: 0u32,
+    }
+}
+
+priv fn craft_sent_packets(st: std.sync.Shared<std.sync.Mutex<CraftNetState>>) -> Vec<Vec<u8>> {
+    std.sync.Shared.with_mutex<CraftNetState, Vec<Vec<u8>>>(st, { mut s => {
+        let out = Vec.new<Vec<u8>>()
+        for i in 0..s.sent.len() { out.push(s.sent[i].clone()) }
+        s.sent = []
+        move out
+    } })
+}
+
+/// Decodes one captured client packet back into the exact `ServerCraftItem` target and ItemNetId.
+priv fn craft_parse_craft_request(packet: [u8]) -> Option<(u32, u32, u32)> {
+    let rx = ClientNetConn.new()
+    let bs = rx.receive_server_packet(packet) catch { ClientNetError { .. } => return .None }
+    if bs.len() != 1u64 { return .None }
+    let b = bs[0].clone()
+    if b.ch_index != CLIENT_CH_PLAYER_CONTROLLER || b.ch_type != NET_CH_ACTOR { return .None }
+    let r = ClientBitReader.new(b.num_bits)
+    let buf = b.data.view_of()
+    let _has_values = r.read_bit(buf) catch { ClientNetError { .. } => return .None }
+    let _is_actor = r.read_bit(buf) catch { ClientNetError { .. } => return .None }
+    let _block = r.read_int_packed(buf) catch { ClientNetError { .. } => return .None }
+    let field = r.read_int_wrapped(buf, PC_CLASS_NET_CACHE_MAX_INDEX) catch { ClientNetError { .. } => return .None }
+    if field != wire_number_of("AShooterPlayerController", "ServerCraftItem") { return .None }
+    let _pbits = r.read_int_packed(buf) catch { ClientNetError { .. } => return .None }
+    let _inv_ref = r.read_bit(buf) catch { ClientNetError { .. } => return .None }
+    let inv = r.read_u32(buf) catch { ClientNetError { .. } => return .None }
+    let _pair_ref = r.read_bit(buf) catch { ClientNetError { .. } => return .None }
+    let id1 = r.read_u32(buf) catch { ClientNetError { .. } => return .None }
+    let id2 = r.read_u32(buf) catch { ClientNetError { .. } => return .None }
+    .Some((inv, id1, id2))
+}
+
+/// Pre-craft populated survivor inventory matching the recorded paid Stone Pick scenario:
+/// four defaults, the owned Stone Pick blueprint 5, Stone 2, Wood 2 and Thatch 20.
+priv fn craft_populate_paid_stone_inventory(mut p: CraftClient) -> bool fails { ClientNetError } {
+    let cache = craft_guid_cache()
+    let id1 = craft_add_item_payload(7689u32, 65537u32, 1u32, 543u32, 0i32, 0i32, true, true, false, false, false)?
+    let id2 = craft_add_item_payload(7689u32, 65537u32, 2u32, 323u32, 0i32, 0i32, true, true, false, false, false)?
+    let id3 = craft_add_item_payload(7689u32, 65537u32, 3u32, 1723u32, 0i32, 0i32, true, true, false, false, false)?
+    let id4 = craft_add_item_payload(7689u32, 65537u32, 4u32, 539u32, 0i32, 0i32, false, false, false, false, false)?
+    let bp = craft_add_item_payload(7689u32, 65537u32, 5u32, 323u32, 0i32, 0i32, true, false, false, true, false)?
+    let stone = craft_add_item_payload(7689u32, 65537u32, 6u32, 287u32, 1i32, 0i32, false, false, false, true, false)?
+    let wood = craft_add_item_payload(7689u32, 65537u32, 7u32, 283u32, 1i32, 0i32, false, false, false, true, false)?
+    let thatch = craft_add_item_payload(7689u32, 65537u32, 8u32, 279u32, 19i32, 0i32, false, false, false, true, false)?
+    assert craft_decode(mut p.events, cache, CLIENT_CH_PLAYER_CONTROLLER, id1)? == 1u64
+    assert craft_decode(mut p.events, cache, CLIENT_CH_PLAYER_CONTROLLER, id2)? == 1u64
+    assert craft_decode(mut p.events, cache, CLIENT_CH_PLAYER_CONTROLLER, id3)? == 1u64
+    assert craft_decode(mut p.events, cache, CLIENT_CH_PLAYER_CONTROLLER, id4)? == 1u64
+    assert craft_decode(mut p.events, cache, CLIENT_CH_PLAYER_CONTROLLER, bp)? == 1u64
+    assert craft_decode(mut p.events, cache, CLIENT_CH_PLAYER_CONTROLLER, stone)? == 1u64
+    assert craft_decode(mut p.events, cache, CLIENT_CH_PLAYER_CONTROLLER, wood)? == 1u64
+    assert craft_decode(mut p.events, cache, CLIENT_CH_PLAYER_CONTROLLER, thatch)? == 1u64
+    p.events.inventory_items.len() == 8u64
+}
+
+test "craft queue decode keeps entries, stale GUIDs are rejected and own inventory change clears the queue" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    ev.note_own_inventory(7689u32)
+    let rev0 = ev.inventory_revision
+    let initial: [ReplicatedCraftQueueEntry; 1] = [
+        ReplicatedCraftQueueEntry { item_id1: 65537u32, item_id2: 5u32, quantity: 1u32, is_repair: false },
+    ]
+    let q1 = craft_queue_payload(7689u32, initial)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, q1)? == 1u64
+    assert ev.craft_queue_entries.len() == 1u64
+    assert ev.craft_queue_entries[0].item_id1 == 65537u32 && ev.craft_queue_entries[0].item_id2 == 5u32
+    assert ev.craft_queue_entries[0].quantity == 1u32 && !ev.craft_queue_entries[0].is_repair
+    assert ev.craft_queue_updates == 1u64 && ev.inventory_revision > rev0
+
+    // Bind the matching blueprint progress item; queue-only refresh and full item both drive UI.
+    let bp = craft_add_item_progress_payload(7689u32, 65537u32, 5u32, 323u32, 0i32, 0i32, true, false, false, true, false, 1u16, 5.0f64)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, bp)? == 1u64
+    assert ev.inventory_items[0].craft_queue == 1u16 && ev.inventory_items[0].next_craft_completion_time == 5.0f64
+    let started: [ReplicatedCraftQueueEntry; 1] = [
+        ReplicatedCraftQueueEntry { item_id1: 65537u32, item_id2: 5u32, quantity: 0u32, is_repair: false },
+    ]
+    let q2 = craft_queue_payload(7689u32, started)?
+    let rev1 = ev.inventory_revision
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, q2)? == 1u64
+    assert ev.craft_queue_updates == 2u64 && ev.inventory_revision > rev1
+    let ui = build_inventory_ui_state("Survivor", "TheIsland", true, ReplicatedPlayerStatus.default_empty(), ev, [], 0u32, 0u64, .None, "", 12.0f32)
+    assert ui.craft_queue.len() == 1u64
+    let row = ui.craft_queue[0]
+    assert row.item_id1 == 65537u32 && row.item_id2 == 5u32 && row.waiting == 0u32 && !row.is_repair
+    assert row.class_name == "PrimalItem_WeaponStonePick_C" && row.name == "Stone Pick" && !row.icon_vpath.is_empty()
+    assert row.is_blueprint && row.craft_queue == 1u16 && row.next_craft_completion_time == 5.0f64 && row.active
+    assert ui.items[0].craft_queue == 1u16 && ui.items[0].next_craft_completion_time == 5.0f64
+
+    // A stale own-inventory GUID queue update is rejected and leaves entries/revision/counter intact.
+    let stale_entries: [ReplicatedCraftQueueEntry; 1] = [
+        ReplicatedCraftQueueEntry { item_id1: 65537u32, item_id2: 99u32, quantity: 3u32, is_repair: false },
+    ]
+    let stale = craft_queue_payload(1111u32, stale_entries)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, stale)? == 1u64
+    assert ev.craft_queue_entries.len() == 1u64 && ev.craft_queue_entries[0].item_id2 == 5u32
+    assert ev.craft_queue_updates == 2u64 && ev.inventory_revision == rev1 + 1u64
+
+    // A remote inventory's queue routes separately (including repair flag).
+    ev.remote_inventory_guid = 901u32
+    let remote_entries: [ReplicatedCraftQueueEntry; 1] = [
+        ReplicatedCraftQueueEntry { item_id1: 65537u32, item_id2: 7u32, quantity: 2u32, is_repair: true },
+    ]
+    let rq = craft_queue_payload(901u32, remote_entries)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, rq)? == 1u64
+    assert ev.remote_craft_queue_entries.len() == 1u64
+    assert ev.remote_craft_queue_entries[0].item_id2 == 7u32 && ev.remote_craft_queue_entries[0].quantity == 2u32 && ev.remote_craft_queue_entries[0].is_repair
+    assert ev.craft_queue_entries.len() == 1u64
+
+    // Rejoin/new own component GUID clears the old survivor's queue and items.
+    let start_new = craft_rpc_payload("ClientStartReceivingActorItems", [wire_object(777u32), wire_bit(false)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, start_new)? == 1u64
+    assert ev.own_inventory_guid == 777u32 && ev.inventory_items.is_empty()
+    assert ev.craft_queue_entries.is_empty() && ev.craft_queue_updates == 3u64
+    assert ev.remote_craft_queue_entries.len() == 1u64
+}
+
+test "recipe craft uses an existing blueprint id and falls back to the direct recipe kind" {
+    let net_st = std.sync.Shared.new_mutex<CraftNetState>(CraftNetState {})
+    defer std.sync.Shared.release_mutex<CraftNetState>(move net_st)
+    provide { std.sys.Host, CraftCaptureNet(net_st) } {
+        let sess = craft_offline_session(4u8)
+        defer sess.disconnect_clean()
+        sess.player_status.inventory_comp_guid = 7689u32
+        let cache = craft_guid_cache()
+        let bp = craft_add_item_progress_payload(7689u32, 65537u32, 5u32, 323u32, 0i32, 0i32, true, false, false, true, false, 0u16, 0.0f64)?
+        assert craft_decode(mut sess.rpc_events, cache, CLIENT_CH_PLAYER_CONTROLLER, bp)? == 1u64
+        let engram = craft_add_item_payload(7689u32, 65537u32, 9u32, 543u32, 0i32, 0i32, true, true, false, false, false)?
+        assert craft_decode(mut sess.rpc_events, cache, CLIENT_CH_PLAYER_CONTROLLER, engram)? == 1u64
+        assert sess.send_recipe_craft_rpc(CLIENT_ITEM_STONE_PICK)
+        let p1 = craft_sent_packets(net_st)
+        assert p1.len() == 1u64
+        let .Some((inv1, id1a, id2a)) = craft_parse_craft_request(p1[0].view_of()) else { assert false; return }
+        assert inv1 == 7689u32 && id1a == 65537u32 && id2a == 5u32
+        assert sess.rpc_events.last_crafted_kind == CLIENT_ITEM_STONE_PICK
+
+        // No blueprint for Stone Hatchet in this inventory -> exact recipe-kind ItemNetId {13, 0}.
+        sess.conn = ClientNetConn.new()
+        assert sess.send_recipe_craft_rpc(CLIENT_ITEM_STONE_HATCHET)
+        let p2 = craft_sent_packets(net_st)
+        assert p2.len() == 1u64
+        let .Some((inv2, id1b, id2b)) = craft_parse_craft_request(p2[0].view_of()) else { assert false; return }
+        assert inv2 == 7689u32 && id1b == CLIENT_ITEM_STONE_HATCHET.to_u32() && id2b == 0u32
+    }
+}
+
+test "craft queue state follows replicated progress and never invents completion or boost" {
+    let ev = LiveRpcEvents.empty()
+    ev.note_own_inventory(7689u32)
+    let q = CraftQueueState.empty()
+    q.sync_from_replicated(ev.craft_queue_entries.view_of(), ev.inventory_items.view_of())
+    assert q.queued == 0u32 && !q.active && q.banner_text().is_empty()
+
+    // Default handcrafted Stone Pick: queue waiting=1 before start, then 1 active unit, completion time 5.0.
+    let before: [ReplicatedCraftQueueEntry; 1] = [
+        ReplicatedCraftQueueEntry { item_id1: 65537u32, item_id2: 5u32, quantity: 1u32, is_repair: false },
+    ]
+    q.sync_from_replicated(before, ev.inventory_items.view_of())
+    assert q.queued == 1u32 && !q.active && q.server_driven && q.item_duration_s == 0.0f32
+
+    let cache = craft_guid_cache()
+    let bp = craft_add_item_progress_payload(7689u32, 65537u32, 5u32, 323u32, 0i32, 0i32, true, false, false, true, false, 1u16, 5.0f64)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, bp)? == 1u64
+    let active: [ReplicatedCraftQueueEntry; 1] = [
+        ReplicatedCraftQueueEntry { item_id1: 65537u32, item_id2: 5u32, quantity: 0u32, is_repair: false },
+    ]
+    q.sync_from_replicated(active, ev.inventory_items.view_of())
+    assert q.queued == 1u32 && q.active && q.active_item_id1 == 65537u32 && q.active_item_id2 == 5u32
+    assert q.item_duration_s == 5.0f32 && q.next_completion_time == 5.0f64
+    assert q.banner_text().contains("1 left")
+    // Local time passing cannot complete the queue; only the server's empty queue packet does.
+    assert q.step(10.0f32) == 0u32 && q.queued == 1u32 && q.completed == 0u32 && q.active
+
+    // Boosted station control: real SmithyPlus progress carries 1.25 s, not the default 5.0 s.
+    let ev2 = LiveRpcEvents.empty()
+    ev2.note_own_inventory(7689u32)
+    let smithy_bp = craft_add_item_progress_payload(7689u32, 65537u32, 9u32, 7701u32, 0i32, 0i32, true, false, false, true, false, 1u16, 1.25f64)?
+    assert craft_decode(mut ev2, cache, CLIENT_CH_PLAYER_CONTROLLER, smithy_bp)? == 1u64
+    let smithy_q: [ReplicatedCraftQueueEntry; 1] = [
+        ReplicatedCraftQueueEntry { item_id1: 65537u32, item_id2: 9u32, quantity: 0u32, is_repair: false },
+    ]
+    let boosted = CraftQueueState.empty()
+    boosted.sync_from_replicated(smithy_q, ev2.inventory_items.view_of())
+    assert boosted.queued == 1u32 && boosted.item_duration_s == 1.25f32 && boosted.next_completion_time == 1.25f64
+
+    let empty: [ReplicatedCraftQueueEntry; 0] = []
+    q.sync_from_replicated(empty, ev.inventory_items.view_of())
+    assert q.queued == 0u32 && !q.active && q.banner_text().is_empty()
+}
+
+@tag("game-files")
+test "populated paid stone-pick craft input sends blueprint ServerCraftItem, real packets update once and rejoin stays clean" {
+    let net_st = std.sync.Shared.new_mutex<CraftNetState>(CraftNetState {})
+    defer std.sync.Shared.release_mutex<CraftNetState>(move net_st)
+    provide { std.sys.Host, CraftCaptureNet(net_st) } {
+        let dir = std.sys.Env.var("OPENARK_CRAFT_WIRE_DIR") ?? ""
+        if dir.is_empty() { return }
+        let craft = craft_client_new()
+        assert craft_client_feed(mut craft, dir, "craft-notify-52e73ab41-stone-pick-join", 5u64)
+        assert craft_populate_paid_stone_inventory(mut craft)?
+        craft.status.inventory_comp_guid = 7689u32
+        assert craft_rejoined_item(craft, 6u32).quantity == 2u32
+        assert craft_rejoined_item(craft, 7u32).quantity == 2u32
+        assert craft_rejoined_item(craft, 8u32).quantity == 20u32
+        assert craft.events.craft_queue_entries.is_empty()
+
+        // Actual player input on the blueprint inventory slot: exact ServerCraftItem for 7689 / 65537:5.
+        let bp_item = craft_rejoined_item(craft, 5u32)
+        assert bp_item.is_blueprint && !bp_item.is_engram
+        let sess = craft_offline_session(4u8)
+        defer sess.disconnect_clean()
+        sess.player_status.inventory_comp_guid = 7689u32
+        sess.rpc_events = craft.events.clone()
+        assert sess.send_inventory_item_use_rpc(bp_item.clone())
+        assert sess.rpc_events.craft_rpcs_sent == 1u64
+        let sent1 = craft_sent_packets(net_st)
+        assert sent1.len() == 1u64
+        let .Some((inv1, req1, req2)) = craft_parse_craft_request(sent1[0].view_of()) else { assert false; return }
+        assert inv1 == 7689u32 && req1 == 65537u32 && req2 == 5u32
+
+        // Refusal emits no server packets: sent RPC alone creates no queue, toast source or item change.
+        assert craft_rejoined_item(craft, 6u32).quantity == 2u32
+        assert craft_rejoined_item(craft, 7u32).quantity == 2u32
+        assert craft_rejoined_item(craft, 8u32).quantity == 20u32
+        assert craft.events.craft_queue_updates == 0u64 && craft.events.craft_queue_entries.is_empty()
+        let refused = CraftQueueState.empty()
+        refused.sync_from_replicated(craft.events.craft_queue_entries.view_of(), craft.events.inventory_items.view_of())
+        assert refused.queued == 0u32 && refused.banner_text().is_empty()
+
+        // The recipe UI action also targets the owned blueprint's exact ItemNetId 65537:5.
+        sess.conn = ClientNetConn.new()
+        assert sess.send_recipe_craft_rpc(CLIENT_ITEM_STONE_PICK)
+        let sent2 = craft_sent_packets(net_st)
+        assert sent2.len() == 1u64
+        let .Some((inv2, rec1, rec2)) = craft_parse_craft_request(sent2[0].view_of()) else { assert false; return }
+        assert inv2 == 7689u32 && rec1 == 65537u32 && rec2 == 5u32
+
+        // Real 52e73ab41 Stone Pick queue packets: ingredients 2/2/20 -> 1/1/10 once, blueprint progress cq=1 next=5.0.
+        assert craft_client_feed(mut craft, dir, "craft-notify-52e73ab41-stone-pick-queue", 3u64)
+        assert craft.events.inventory_items.len() == 8u64
+        assert craft_rejoined_item(craft, 6u32).quantity == 1u32
+        assert craft_rejoined_item(craft, 7u32).quantity == 1u32
+        assert craft_rejoined_item(craft, 8u32).quantity == 10u32
+        let bp_progress = craft_rejoined_item(craft, 5u32)
+        assert bp_progress.is_blueprint && bp_progress.quantity == 1u32
+        assert bp_progress.craft_queue == 1u16 && bp_progress.next_craft_completion_time == 5.0f64
+        assert craft.events.craft_queue_entries.len() == 1u64
+        assert craft.events.craft_queue_entries[0].item_id2 == 5u32 && craft.events.craft_queue_entries[0].quantity == 0u32
+        assert craft.events.craft_queue_updates == 2u64 && craft.events.item_qty_updates == 3u64
+        let craft_ui = build_inventory_ui_state("Survivor", "TheIsland", true, craft.status, craft.events, [], 0u32, 0u64, .None, "", 12.0f32)
+        assert craft_ui.items.len() == 5u64 && craft_ui.blueprints.len() == 4u64
+        assert craft_ui.craft_queue.len() == 1u64
+        let qrow = craft_ui.craft_queue[0]
+        assert qrow.item_id2 == 5u32 && qrow.class_name.ends_with("PrimalItem_WeaponStonePick_C")
+        assert qrow.name == "Stone Pick" && !qrow.icon_vpath.is_empty()
+        assert qrow.active && qrow.craft_queue == 1u16 && qrow.next_craft_completion_time == 5.0f64
+        let qstate = CraftQueueState.empty()
+        qstate.sync_from_replicated(craft.events.craft_queue_entries.view_of(), craft.events.inventory_items.view_of())
+        assert qstate.queued == 1u32 && qstate.active && qstate.item_duration_s == 5.0f32
+        assert qstate.next_completion_time == 5.0f64 && qstate.banner_text().contains("1 left")
+        std.sys.Stdio.eprintln("CRAFT_POPULATED_QUEUE bp5_cq=${bp_progress.craft_queue} next=${bp_progress.next_craft_completion_time} ui_rows=${craft_ui.craft_queue.len()} name='${qrow.name}' icon=${!qrow.icon_vpath.is_empty()} queued=${qstate.queued} active=${qstate.active} duration=${qstate.item_duration_s}")
+        assert qstate.step(10.0f32) == 0u32 && qstate.queued == 1u32
+
+        // Replaying the same quantity/progress updates does not consume ingredients twice or duplicate items.
+        let dup_cache = craft_guid_cache()
+        let dup_stone = craft_rpc_payload("ClientUpdateItemQuantity", [wire_object(7689u32), wire_pair(65537u32, 6u32), wire_whole(1i32)], WireItems.none())?
+        assert craft_decode(mut craft.events, dup_cache, CLIENT_CH_PLAYER_CONTROLLER, dup_stone)? == 1u64
+        let dup_bp = craft_add_item_progress_payload(7689u32, 65537u32, 5u32, 323u32, 0i32, 0i32, true, false, false, true, false, 1u16, 5.0f64)?
+        assert craft_decode(mut craft.events, dup_cache, CLIENT_CH_PLAYER_CONTROLLER, dup_bp)? == 1u64
+        assert craft.events.inventory_items.len() == 8u64
+        assert craft_rejoined_item(craft, 6u32).quantity == 1u32
+        assert craft_rejoined_item(craft, 7u32).quantity == 1u32
+        assert craft_rejoined_item(craft, 8u32).quantity == 10u32
+        assert craft_rejoined_item(craft, 5u32).craft_queue == 1u16 && craft_rejoined_item(craft, 5u32).next_craft_completion_time == 5.0f64
+
+        // Real 52e73ab41 completion packets: one made pick id 9, blueprint cq=0, empty queue; no double cost.
+        assert craft_client_feed(mut craft, dir, "craft-notify-52e73ab41-stone-pick-complete", 3u64)
+        assert craft.events.inventory_items.len() == 9u64
+        assert craft_rejoined_item(craft, 6u32).quantity == 1u32
+        assert craft_rejoined_item(craft, 7u32).quantity == 1u32
+        assert craft_rejoined_item(craft, 8u32).quantity == 10u32
+        let bp_done = craft_rejoined_item(craft, 5u32)
+        let made = craft_rejoined_item(craft, 9u32)
+        assert bp_done.is_blueprint && bp_done.quantity == 1u32 && bp_done.craft_queue == 0u16
+        assert bp_done.next_craft_completion_time == 0.0f64
+        assert !made.is_blueprint && made.quantity == 1u32 && made.class_name.ends_with("PrimalItem_WeaponStonePick_C")
+        assert craft.events.craft_queue_entries.is_empty() && craft.events.craft_queue_updates == 3u64
+        let done_ui = build_inventory_ui_state("Survivor", "TheIsland", true, craft.status, craft.events, [], 0u32, 0u64, .None, "", 12.0f32)
+        assert done_ui.items.len() == 6u64 && done_ui.craft_queue.is_empty()
+        qstate.sync_from_replicated(craft.events.craft_queue_entries.view_of(), craft.events.inventory_items.view_of())
+        assert qstate.queued == 0u32 && !qstate.active && qstate.banner_text().is_empty()
+
+        // Replaying the completion updates is idempotent: no duplicate made item and no extra ingredients consumed.
+        let dup_made = craft_add_item_payload(7689u32, 65537u32, 9u32, 323u32, 0i32, 0i32, false, false, false, true, false)?
+        assert craft_decode(mut craft.events, dup_cache, CLIENT_CH_PLAYER_CONTROLLER, dup_made)? == 1u64
+        let dup_bp_done = craft_add_item_progress_payload(7689u32, 65537u32, 5u32, 323u32, 0i32, 0i32, true, false, false, true, false, 0u16, 0.0f64)?
+        assert craft_decode(mut craft.events, dup_cache, CLIENT_CH_PLAYER_CONTROLLER, dup_bp_done)? == 1u64
+        let dup_empty: [ReplicatedCraftQueueEntry; 0] = []
+        let dup_queue = craft_queue_payload(7689u32, dup_empty)?
+        assert craft_decode(mut craft.events, dup_cache, CLIENT_CH_PLAYER_CONTROLLER, dup_queue)? == 1u64
+        assert craft.events.inventory_items.len() == 9u64
+        assert craft_rejoined_item(craft, 6u32).quantity == 1u32
+        assert craft_rejoined_item(craft, 7u32).quantity == 1u32
+        assert craft_rejoined_item(craft, 8u32).quantity == 10u32
+        assert craft_rejoined_item(craft, 9u32).quantity == 1u32
+        assert craft_rejoined_item(craft, 5u32).craft_queue == 0u16
+        assert craft.events.craft_queue_entries.is_empty()
+        std.sys.Stdio.eprintln("CRAFT_THROUGH_JOIN input=blueprint_use req=${inv1}:${req1}:${req2} refusal_queue=0 queue_upd_seen=${craft.events.craft_queue_updates} queue_repeat_cost_stone=1 wood=1 thatch=10 made=9x1 bp5_cq=0 queue=empty")
+
+        // Fresh rejoin after completion: the real snapshot has no crafted duplicate, stale cost or queue state.
+        let rejoin = craft_client_new()
+        assert craft_client_feed(mut rejoin, dir, "craft-notify-52e73ab41-stone-pick-rejoin-join", 5u64)
+        assert craft_client_feed(mut rejoin, dir, "craft-notify-52e73ab41-stone-pick-rejoin-snapshot", 5u64)
+        assert rejoin.events.inventory_items.len() == 9u64 && rejoin.events.craft_queue_entries.is_empty()
+        assert craft_rejoined_item(rejoin, 5u32).craft_queue == 0u16 && craft_rejoined_item(rejoin, 5u32).next_craft_completion_time == 0.0f64
+        assert craft_rejoined_item(rejoin, 6u32).quantity == 1u32 && craft_rejoined_item(rejoin, 7u32).quantity == 1u32
+        assert craft_rejoined_item(rejoin, 8u32).quantity == 10u32 && craft_rejoined_item(rejoin, 9u32).quantity == 1u32
+        let rq = CraftQueueState.empty()
+        rq.sync_from_replicated(rejoin.events.craft_queue_entries.view_of(), rejoin.events.inventory_items.view_of())
+        assert rq.queued == 0u32 && rq.banner_text().is_empty()
+        std.sys.Stdio.eprintln("CRAFT_POPULATED_REJOIN inv=${rejoin.status.inventory_comp_guid} items=${rejoin.events.inventory_items.len()} bp5_cq=0 made9_qty=1 queue_entries=${rejoin.events.craft_queue_entries.len()} queued=${rq.queued}")
     }
 }

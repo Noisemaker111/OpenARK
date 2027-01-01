@@ -11,7 +11,6 @@ pub struct LivePauseMenu {
     pub fov_y: f32
     pub want_disconnect: bool
     pub prev_key_mask: u32
-    pub prev_craft_count: u64
     pub craft_end_t: f32
     pub tpv_zoom_m: f32
 }
@@ -25,7 +24,6 @@ pub fn LivePauseMenu.new() -> LivePauseMenu {
         fov_y: 0.78f32,
         want_disconnect: false,
         prev_key_mask: 0u32,
-        prev_craft_count: 0u64,
         craft_end_t: 0.0f32,
         tpv_zoom_m: 0.0f32,
     }
@@ -260,14 +258,13 @@ pub fn handle_pause_and_craft_progress(
         }
     }
 
-    // Track live crafting progress (2.5s per craft RPC) & open Campfire/Forge cooking/smelting state
+    // Server-replicated crafting queue/progress & open Campfire/Forge cooking/smelting state
     let banner = ""
     if live_sess_opt is .Some(ls) {
-        if ls.rpc_events.craft_rpcs_sent > pause.prev_craft_count {
-            let delta = (ls.rpc_events.craft_rpcs_sent - pause.prev_craft_count).to_u32()
-            pause.prev_craft_count = ls.rpc_events.craft_rpcs_sent
-            umg_hud.hud_state.craft_queue.enqueue(delta, 2.5f32)
-        }
+        umg_hud.hud_state.craft_queue.sync_from_replicated(
+            ls.rpc_events.craft_queue_entries.view_of(),
+            ls.rpc_events.inventory_items.view_of(),
+        )
         let _done_n = umg_hud.hud_state.craft_queue.step(dt)
         let q_banner = umg_hud.hud_state.craft_queue.banner_text()
         if !q_banner.is_empty() {
@@ -1067,10 +1064,18 @@ pub fn hud_append_submenu_overlay(mut doc: UmgDocument, root_id: u64, sub: LiveS
     }
 }
 
-/// Tracks active crafting queue progress, completion count, and cancellation for the live HUD banner.
+/// Tracks active crafting queue progress from server queue/progress notifications, plus legacy
+/// local enqueue/step helpers retained for offline controls.
 @derive(Copy, Eq, Show)
 pub struct CraftQueueState {
     pub queued: u32 = 0u32
+    pub waiting: u32 = 0u32
+    pub active: bool = false
+    pub server_driven: bool = false
+    pub active_item_id1: u32 = 0u32
+    pub active_item_id2: u32 = 0u32
+    pub is_repair: bool = false
+    pub next_completion_time: f64 = 0.0f64
     pub item_duration_s: f32 = 1.0f32
     pub elapsed_s: f32 = 0.0f32
     pub completed: u32 = 0u32
@@ -1078,6 +1083,84 @@ pub struct CraftQueueState {
 
 pub fn CraftQueueState.empty() -> CraftQueueState {
     CraftQueueState {}
+}
+
+/// Synchronizes HUD craft state only from replicated queue entries and item progress fields.
+pub fn CraftQueueState.sync_from_replicated(
+    mut q: CraftQueueState,
+    entries: [ReplicatedCraftQueueEntry],
+    items: [ReplicatedInventoryItem],
+) {
+    let total = 0u32
+    let waiting_total = 0u32
+    let active = false
+    let head_id1 = 0u32
+    let head_id2 = 0u32
+    let head_repair = false
+    let head_craft_queue = 0u16
+    let next_time = 0.0f64
+    let duration = 0.0f32
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if i == 0u64 {
+            head_id1 = e.item_id1
+            head_id2 = e.item_id2
+            head_repair = e.is_repair
+            let rep_progress = false
+            for j in 0..items.len() {
+                let it = items[j]
+                if it.item_id1 == e.item_id1 && it.item_id2 == e.item_id2 {
+                    head_craft_queue = it.craft_queue
+                    if it.next_craft_completion_time > 0.0f64 {
+                        next_time = it.next_craft_completion_time
+                        if it.next_craft_completion_time < 1.0e12f64 {
+                            duration = it.next_craft_completion_time.to_f32()
+                        }
+                        rep_progress = true
+                    }
+                    if it.craft_queue > 0u16 { rep_progress = true }
+                    break
+                }
+            }
+            if rep_progress || e.quantity == 0u32 { active = true }
+            let head_total = if head_craft_queue > 0u16 {
+                std.num.max(head_craft_queue.to_u32(), e.quantity)
+            } else if active {
+                e.quantity + 1u32
+            } else {
+                e.quantity
+            }
+            total += head_total
+        } else {
+            total += e.quantity
+        }
+        waiting_total += e.quantity
+    }
+    if total == 0u32 {
+        q.queued = 0u32
+        q.waiting = 0u32
+        q.active = false
+        q.active_item_id1 = 0u32
+        q.active_item_id2 = 0u32
+        q.is_repair = false
+        q.next_completion_time = 0.0f64
+        q.item_duration_s = 0.0f32
+        q.elapsed_s = 0.0f32
+    } else {
+        if q.queued == 0u32 || q.active_item_id1 != head_id1 || q.active_item_id2 != head_id2
+            || q.next_completion_time != next_time || q.item_duration_s != duration {
+            q.elapsed_s = 0.0f32
+        }
+        q.queued = total
+        q.waiting = waiting_total
+        q.active = active
+        q.active_item_id1 = head_id1
+        q.active_item_id2 = head_id2
+        q.is_repair = head_repair
+        q.next_completion_time = next_time
+        q.item_duration_s = duration
+    }
+    q.server_driven = true
 }
 
 pub fn CraftQueueState.enqueue(mut q: CraftQueueState, count: u32, duration_s: f32) {
@@ -1090,16 +1173,22 @@ pub fn CraftQueueState.enqueue(mut q: CraftQueueState, count: u32, duration_s: f
 }
 
 pub fn CraftQueueState.cancel_one(mut q: CraftQueueState) -> bool {
+    if q.server_driven { return false }
     if q.queued == 0u32 { return false }
     q.queued -= 1u32
     if q.queued == 0u32 { q.elapsed_s = 0.0f32 }
     true
 }
 
-/// Advances the queue timer by `dt` seconds and returns how many items finished this tick.
+/// Advances the local timer by `dt` seconds. A server-driven queue never completes locally; only
+/// the server's empty queue packet ends it. Legacy non-server queues report completions.
 @budget(max_heap_allocs: 0)
 pub fn CraftQueueState.step(mut q: CraftQueueState, dt: f32) -> u32 {
     if q.queued == 0u32 || dt <= 0.0f32 || q.item_duration_s <= 0.0f32 { return 0u32 }
+    if q.server_driven {
+        q.elapsed_s = std.f32.min(q.item_duration_s, q.elapsed_s + dt)
+        return 0u32
+    }
     q.elapsed_s += dt
     let done_now = 0u32
     while q.queued > 0u32 && q.elapsed_s >= q.item_duration_s {

@@ -1910,6 +1910,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         let prev_inv_count = 0u64
         let prev_inv_qty_updates = 0u64
         let prev_inventory_revision = 0u64
+        let prev_craft_queue_updates = 0u64
         let prev_move_adjusts = 0u64
         let live_chat = LiveChatState.new(); let sounds = GameSounds.at(dirs.content_root); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new(); let last_dt = 0.016f32
         let cam_shake = LiveCameraShake.idle(); let prev_surv_grounded = surv.grounded; let prev_surv_vy = surv.vy; let prev_surv_hp = surv.stats.health; let prev_fire_rpcs = 0u64; let last_outcome_guid = 0u32; let eye_ev = 0.0f32; let footstep_sfx = FootstepSfxState.new(); let weapon_sfx = WeaponSfxTracker.new(); let weapon_anim = WeaponActionState.idle(); let weather_fx = WeatherVisualState.clear()
@@ -2185,11 +2186,12 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                         cam_fwd,
                     )
                     sess.step_scripts(dirs.content_root, frame_facts)
-                    let inventory_changed = sess.rpc_events.items_received != prev_inv_count || sess.rpc_events.item_qty_updates != prev_inv_qty_updates || sess.rpc_events.inventory_revision != prev_inventory_revision
+                    let inventory_changed = sess.rpc_events.items_received != prev_inv_count || sess.rpc_events.item_qty_updates != prev_inv_qty_updates || sess.rpc_events.craft_queue_updates != prev_craft_queue_updates || sess.rpc_events.inventory_revision != prev_inventory_revision
                     if updated > 0u64 || inventory_changed {
                         if inventory_changed {
                             prev_inv_count = sess.rpc_events.items_received
                             prev_inv_qty_updates = sess.rpc_events.item_qty_updates
+                            prev_craft_queue_updates = sess.rpc_events.craft_queue_updates
                             prev_inventory_revision = sess.rpc_events.inventory_revision
                             for issue in resolve_item_presentations(dirs.content_root, mut sess.rpc_events.inventory_items) { write_line("item_presentation: $issue") }
                             for issue in resolve_item_presentations(dirs.content_root, mut sess.rpc_events.remote_inventory_items) { write_line("item_presentation: $issue") }

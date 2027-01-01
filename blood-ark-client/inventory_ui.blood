@@ -79,6 +79,25 @@ pub struct InventoryGridItem {
     pub is_blueprint: bool
     pub is_engram: bool
     pub from_live_server: bool
+    /// Replicated `FItemNetInfo::CraftQueue` / `NextCraftCompletionTime` progress fields.
+    pub craft_queue: u16 = 0u16
+    pub next_craft_completion_time: f64 = 0.0f64
+}
+
+/// One resolved craft queue row (`FItemCraftQueueEntry`) for the survivor's own inventory.
+@derive(Eq, Show)
+pub struct InventoryCraftQueueItem {
+    pub item_id1: u32
+    pub item_id2: u32
+    pub class_name: str
+    pub name: str
+    pub icon_vpath: str
+    pub waiting: u32
+    pub is_repair: bool
+    pub is_blueprint: bool
+    pub craft_queue: u16
+    pub next_craft_completion_time: f64
+    pub active: bool
 }
 
 /// One craftable `UPrimalItem` engram entry decoded from real cooked `.uasset` metadata for `CraftingDataList`.
@@ -125,6 +144,8 @@ pub struct InventoryUiState {
     /// Replicated remote blueprint/crafting list (`GetDataListEntries` type `0x200`).
     pub remote_blueprints: Vec<InventoryGridItem>
     pub selected_remote_idx: Option<u64>
+    /// Replicated survivor craft queue entries resolved to class/name/icon and progress.
+    pub craft_queue: Vec<InventoryCraftQueueItem> = []
 }
 
 /// Action dispatched by generic UMG mouse click/double-click hit-testing (`umg_hit_test`).
@@ -244,6 +265,8 @@ priv fn grid_item_from_replicated(rep: ReplicatedInventoryItem) -> InventoryGrid
         is_blueprint: rep.is_blueprint,
         is_engram: rep.is_engram,
         from_live_server: true,
+        craft_queue: rep.craft_queue,
+        next_craft_completion_time: rep.next_craft_completion_time,
     }
 }
 
@@ -255,6 +278,51 @@ priv fn build_grid_items_from_replicated(src: [ReplicatedInventoryItem]) -> Vec<
         items.push(grid_item_from_replicated(src[ri]))
     }
     items
+}
+
+/// Resolves replicated `ClientUpdateInventoryCraftQueue` entries against the current replicated
+/// items, keeping only values the server sent (no fabricated names/icons or progress).
+priv fn build_craft_queue_items(entries: [ReplicatedCraftQueueEntry], items: [ReplicatedInventoryItem]) -> Vec<InventoryCraftQueueItem> {
+    let out = Vec.new<InventoryCraftQueueItem>()
+    for ei in 0..entries.len() {
+        let e = entries[ei]
+        let class_name = ""
+        let name = ""
+        let icon = ""
+        let is_blueprint = false
+        let craft_queue = 0u16
+        let next_craft = 0.0f64
+        let matched = false
+        for ri in 0..items.len() {
+            let rep = items[ri]
+            if rep.item_id1 == e.item_id1 && rep.item_id2 == e.item_id2 {
+                class_name = rep.class_name.clone()
+                let tile = grid_item_from_replicated(rep)
+                name = tile.name.clone()
+                icon = tile.icon_vpath.clone()
+                is_blueprint = rep.is_blueprint
+                craft_queue = rep.craft_queue
+                next_craft = rep.next_craft_completion_time
+                matched = true
+                break
+            }
+        }
+        let active = ei == 0u64 && (matched && (craft_queue > 0u16 || next_craft > 0.0f64) || e.quantity == 0u32)
+        out.push(InventoryCraftQueueItem {
+            item_id1: e.item_id1,
+            item_id2: e.item_id2,
+            class_name: move class_name,
+            name: move name,
+            icon_vpath: move icon,
+            waiting: e.quantity,
+            is_repair: e.is_repair,
+            is_blueprint,
+            craft_queue,
+            next_craft_completion_time: next_craft,
+            active,
+        })
+    }
+    out
 }
 
 /// Local `InventoryDataList` list type from `UInventoryPanelWidget::RefreshItemLists`.
@@ -412,6 +480,7 @@ pub fn build_inventory_ui_state(
     let blueprints = build_data_list_from_replicated(rpc_events.inventory_items.view_of(), INVENTORY_DATA_LIST_LOCAL_BLUEPRINTS)
     let remote_items = build_data_list_from_replicated(rpc_events.remote_inventory_items.view_of(), INVENTORY_DATA_LIST_REMOTE)
     let remote_blueprints = build_data_list_from_replicated(rpc_events.remote_inventory_items.view_of(), INVENTORY_DATA_LIST_REMOTE_BLUEPRINTS)
+    let craft_queue = build_craft_queue_items(rpc_events.craft_queue_entries.view_of(), rpc_events.inventory_items.view_of())
 
     let rec_vec = Vec.with_capacity<CraftingRecipeEntry>(recipes.len())
     for i in 0..recipes.len() {
@@ -447,6 +516,7 @@ pub fn build_inventory_ui_state(
         remote_items: move remote_items,
         remote_blueprints: move remote_blueprints,
         selected_remote_idx: .None,
+        craft_queue: move craft_queue,
     }
 }
 
