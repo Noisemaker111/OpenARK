@@ -1,0 +1,261 @@
+namespace blood_ark_server
+
+priv fn structure_interaction_hex(bytes: [u8]) -> str {
+    let digits = b"0123456789abcdef"
+    let out = Vec.with_capacity<u8>(bytes.len() * 2u64)
+    for b in bytes {
+        out.push(digits[(b >> 4u8).to_u64()])
+        out.push(digits[(b & 15u8).to_u64()])
+    }
+    try { std.text.from_utf8(out)? } catch { std.Malformed { .. } => "" }
+}
+
+priv fn structure_interaction_used_hex(b: Bunch) -> str {
+    let used = (b.num_bits + 7u64) / 8u64
+    let cut = Vec.with_capacity<u8>(used)
+    for i in 0u64..used { cut.push(b.data[i]) }
+    structure_interaction_hex(cut.view_of())
+}
+
+priv fn structure_interaction_scripted(srv: ArkServer, si: u64, name: str) -> Option<RepPropValue> {
+    for i in 0..srv.structures.structures[si].scripted.len() {
+        if srv.structures.structures[si].scripted[i].name == name {
+            return .Some(srv.structures.structures[si].scripted[i].val.dup())
+        }
+    }
+    .None
+}
+
+priv fn structure_interaction_command(to: NetworkGuid, command: str, n: i32) -> Vec<RepPropValue> {
+    let none = NetworkGuid.invalid()
+    [.Object { v: to }, .Name { v: .Dynamic { text: command.clone(), number: 0i32 } }, .Struct { fields: [
+        .Int32 { v: n }, .Int32 { v: 0i32 }, .Int32 { v: 0i32 },
+        .Float { v: 0.0f32 }, .Float { v: 0.0f32 }, .Float { v: 0.0f32 },
+        .Object { v: none }, .Object { v: none }, .Object { v: none }, .Str { v: "" },
+    ] }]
+}
+
+/// The exact 71-byte / 567-bit reliable `ServerProcessNetExecCommand` payload produced by the real
+/// cooked lamp's `BPClientDoMultiUse` -> `ClientSendNetExecCommandToServer(SetIntensity, 900002)` route.
+const CLIENT_LAMP_REQUEST: [u8; 71] = [
+    0x2eu8, 0x21u8, 0x80u8, 0xc9u8, 0x40u8, 0xe8u8, 0x00u8, 0x00u8, 0x00u8, 0x50u8, 0x03u8, 0x00u8, 0x00u8, 0xc0u8,
+    0x54u8, 0x19u8, 0x5du8, 0x92u8, 0x1bu8, 0x5du8, 0x99u8, 0xdbu8, 0x5cu8, 0x1au8, 0x5du8, 0x1eu8, 0x00u8, 0x00u8,
+    0x00u8, 0x00u8, 0x40u8, 0xd1u8, 0xddu8, 0x06u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8,
+    0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8,
+    0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x00u8,
+    0x00u8,
+]
+
+@tag("game-files")
+@timeout(ms: 120000)
+test "structure interaction: the real cooked lamp request runs through the server and its multicast response is saved" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("LampRequest")
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        srv.peers[pi].handshake.state = .Joined
+        srv.peers[pi].blood_compat = false
+        srv.spawn_initial_channels(pi, 0u64, "User", 1u64, false)
+        srv.equip_stock_fists(pi)
+
+        srv.load_structure_class("LampPost_C")
+        let kind = srv.structures.loaded_kind("LampPost_C")
+        assert kind != STRUCT_NONE
+        let placed = srv.structures.place_structure(PlaceStructureRequest {
+            kind, build_location: Vec3.new(srv.actors.px[0], srv.actors.py[0], srv.actors.pz[0]), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+            owner_tribe_id: srv.gameplay.targeting_team[0], owner_steam_id: 0u64,
+        }, "Lamps", "", srv.collision, mut srv.guid_cache)
+        assert placed is .Placed { .. }
+        let lamp = srv.structures.structures[0].actor_guid
+        // Natural full-join fixture mappings the immutable request was made against.
+        assert srv.peers[pi].pc_guid.val == 6u32
+        assert srv.peers[pi].ps_guid.val == 8u32
+        assert srv.peers[pi].char_guid.val == 10u32
+        assert srv.peers[pi].weapon_guid.val == 12u32
+        assert lamp.val == 14u32
+
+        let opened = srv.update_structure_relevancy(pi)
+        assert opened.len() == 1u64
+        assert srv.peers[pi].structure_channels[0].ch_index == 256u32
+        assert !srv.peers[pi].structure_channels[0].opened
+        srv.peers[pi].structure_channels[0].opened = true
+        srv.start_structure(0u64)
+        let .Some(lamp_object) = srv.structure_script_object(0u64) else { assert false; return }
+        let .Some(rt0) = srv.creature_scripts.rt else { assert false; return }
+        assert rt0.host.held(lamp_object, "LightIntensityLevel").as_i32() == 2i32
+        assert rt0.host.held(lamp_object, "CycleLightIntensityLevel_MultiUseIndex").as_i32() == 900000i32
+        assert rt0.host.held(lamp_object, "bBlueprintMultiUseEntries").as_bool()
+        assert rt0.host.held(lamp_object, "bActiveRequiresPower").as_bool()
+        assert std.f32.abs(rt0.host.held(lamp_object, "LightIntensityMult_Low").as_f32() - 0.2f32) < 0.0001f32
+        assert std.f32.abs(rt0.host.held(lamp_object, "LightIntensityMult_Medium").as_f32() - 0.5f32) < 0.0001f32
+        let .Some(kept0) = srv.structure_scripts.kept.get_view(kind) else { assert false; return }
+        assert kept0.len() == 1u64 && kept0[0].name == "LightIntensityLevel" && kept0[0].saved
+        std.sys.Stdio.eprintln("structure-request: guids pc=6 ps=8 char=10 weapon=12 lamp=14 ch=256 initial=2/900000")
+
+        let request_bytes = CLIENT_LAMP_REQUEST.to_vec()
+        assert request_bytes.len() == 71u64
+        let payload = BitWriter.new()
+        payload.write_bits(request_bytes.view_of(), 567u64)
+        let request = Bunch.new(CH_IDX_PLAYER_CONTROLLER, 0u32, true, move payload)
+        let pc_guid = srv.peers[pi].pc_guid
+        let layout = srv.layout_pc.clone()
+        let pc_nc = srv.pc_net_cache.clone()
+        let mv_nc = srv.mv_net_cache.clone()
+        let props = layout.default_values()
+        let dec = process_actor_bunch(request, pc_guid, true, layout, pc_nc, mv_nc, mut props, mut srv.peers[pi].package_map, mut srv.guid_cache) catch { NetError { .. } => { assert false; return } }
+        assert dec.blocks.len() == 1u64 && dec.skipped.is_empty()
+        let .Rpc { rpc, .. } = dec.blocks[0] else { assert false; return }
+        assert rpc.function_name == "ServerProcessNetExecCommand"
+        assert rpc.field_net_index == 96u32 && rpc.reliable && rpc.args.len() == 3u64
+        if rpc.args[0] is .Object { v } { assert v.val == 14u32 } else { assert false }
+        if rpc.args[1] is .Name { v: .Dynamic { text, number } } { assert text == "SetIntensity" && number == 0i32 } else { assert false }
+        if rpc.args[2] is .Struct { fields } {
+            assert fields.len() == 10u64
+            assert fields[0] == RepPropValue.Int32 { v: 900002i32 }
+            for i in 1u64..3u64 { assert fields[i] == RepPropValue.Int32 { v: 0i32 } }
+            for i in 3u64..6u64 { assert fields[i] == RepPropValue.Float { v: 0.0f32 } }
+            for i in 6u64..9u64 { assert fields[i] == RepPropValue.Object { v: NetworkGuid.invalid() } }
+            assert fields[9] == RepPropValue.Str { v: "" }
+        } else { assert false }
+
+        let resolved = srv.with_named_components(pi, rpc)
+        srv.handle_pc_rpc(pi, resolved)
+        assert srv.total_gameplay_rpcs == 1u64 && srv.peers[pi].gameplay_rpcs_handled == 1u64
+        assert srv.structure_scripts.bodies.len() == 1u64 && srv.structure_script_object(0u64) is .Some(_)
+        let .Some(rt) = srv.creature_scripts.rt else { assert false; return }
+        assert rt.host.held(lamp_object, "LightIntensityLevel").as_i32() == 0i32
+        assert rt.host.held(lamp_object, "CycleLightIntensityLevel_MultiUseIndex").as_i32() == 900000i32
+        assert rt.host.held(lamp_object, "K2Node_CustomEvent_newPowerLevel2").as_i32() == 0i32
+        assert rt.host.held(lamp_object, "bBlueprintMultiUseEntries").as_bool()
+        assert rt.host.held(lamp_object, "bActiveRequiresPower").as_bool()
+        assert std.f32.abs(rt.host.held(lamp_object, "LightIntensityMult_Low").as_f32() - 0.2f32) < 0.0001f32
+        assert std.f32.abs(rt.host.held(lamp_object, "LightIntensityMult_Medium").as_f32() - 0.5f32) < 0.0001f32
+        assert srv.structures.structures[0].scripted.len() == 1u64
+        let sv = srv.structures.structures[0].scripted[0]
+        assert sv.name == "LightIntensityLevel" && sv.val == RepPropValue.Int32 { v: 0i32 } && sv.saved
+        assert structure_interaction_scripted(srv, 0u64, "LightIntensityLevel") == .Some(RepPropValue.Int32 { v: 0i32 })
+
+        srv.gather_script_tells()
+        assert srv.script_tells.due.len() == 1u64
+        let tell = srv.script_tells.due[0]
+        assert tell.name == "Multi_SetLampLightIntensity" && tell.everyone
+        assert tell.package == "/Game/PrimalEarth/Structures/Electric/LampPost"
+        assert tell.args == [RepPropValue.Int32 { v: 0i32 }].to_vec()
+        let before_response = srv.peers[pi].conn.queued_bunches_len()
+        assert srv.send_script_tells(pi) == 1u64
+        let queued = srv.peers[pi].conn.queued_bunches
+        assert queued.len() == before_response + 1u64
+        let response = queued[before_response]
+        assert response.ch_index == 256u32 && response.ch_type == 2u8
+        assert response.reliable && !response.open && !response.has_guids
+        assert response.num_bits == 26u64
+        assert structure_interaction_used_hex(response) == "829c0500"
+        std.sys.Stdio.eprintln("structure-response: ch=256 type=2 reliable=true bits=26 hex=829c0500")
+
+        let .Some(calls) = read_script_calls(srv.dino_registry.roots, "/Game/PrimalEarth/Structures/Electric/LampPost") else { assert false; return }
+        let pm = PackageMapClient.new()
+        let cache = NetGuidCache.new()
+        let got = calls.read_bunch(response.dup(), lamp, mut pm, mut cache) catch { NetError { .. } => { assert false; return } }
+        let decoded = 0u64
+        for (at, args) in got {
+            assert calls.calls[at].name == "Multi_SetLampLightIntensity"
+            assert args == [RepPropValue.Int32 { v: 0i32 }].to_vec()
+            decoded += 1u64
+        }
+        assert decoded == 1u64
+
+        // Persistence through the real world save and load.
+        let saved_ok = try {
+            let tmp = std.r#test.TempDir.with_prefix("structure_lamp_")?
+            defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
+            let save_path = "${tmp.path()}/Lamp.ark"
+            srv.attach_world_save(save_path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+            let saved = srv.checkpoint_world_atomic()?.is_some()
+            let back = ArkServer.new("Lamp reload", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
+            back.on_fixture = true
+            back.load_cooked_content("")
+            let loaded = try { back.load_world_from_save_file(save_path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+            let ok = saved && loaded && back.structures.structures.len() == 1u64 && back.structures.structures[0].kind == kind
+            if ok {
+                back.load_structure_class("LampPost_C")
+                back.start_structure(0u64)
+                if back.structure_script_object(0u64) is .Some(object) && back.creature_scripts.rt is .Some(rtb) {
+                    ok = rtb.host.held(object, "LightIntensityLevel").as_i32() == 0i32
+                        && rtb.host.held(object, "CycleLightIntensityLevel_MultiUseIndex").as_i32() == 900000i32
+                } else { ok = false }
+            }
+            if ok { std.sys.Stdio.eprintln("structure-save: reloaded light=0 cycle=900000 kind=${kind}") }
+            ok
+        } catch { std.sys.IoError { .. } => false }
+        assert saved_ok
+
+        // A command that names no structure this server has is refused without state or response.
+        let before_log = srv.net_log.len()
+        let before_queue2 = srv.peers[pi].conn.queued_bunches_len()
+        srv.handle_pc_rpc(pi, DecodedRpc {
+            function_name: "ServerProcessNetExecCommand", field_net_index: 96u32, reliable: true,
+            args: structure_interaction_command(NetworkGuid { val: 777u32 }, "SetIntensity", 900002i32),
+        })
+        assert srv.total_gameplay_rpcs == 2u64 && srv.peers[pi].gameplay_rpcs_handled == 2u64
+        assert structure_interaction_scripted(srv, 0u64, "LightIntensityLevel") == .Some(RepPropValue.Int32 { v: 0i32 })
+        srv.gather_script_tells()
+        assert srv.script_tells.due.is_empty()
+        assert srv.peers[pi].conn.queued_bunches_len() == before_queue2
+        let refused = false
+        for i in before_log..srv.net_log.len() {
+            if srv.net_log[i].contains("rpc-unported:PlayerController::ServerProcessNetExecCommand") { refused = true }
+        }
+        assert refused
+    }
+}
+
+@tag("game-files")
+@timeout(ms: 120000)
+test "structure interaction: a real Structures Plus command reaches its mod script and emits its changed property" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("ModCommand")
+        let _ = srv.load_workshop_mods("", srv.dino_registry.roots.content_root.clone(), "731604991")
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        srv.peers[pi].handshake.state = .Joined
+        srv.peers[pi].blood_compat = false
+        srv.spawn_initial_channels(pi, 0u64, "User", 1u64, false)
+
+        srv.load_structure_class("Base_FenceFoundation_C")
+        let kind = srv.structures.loaded_kind("Base_FenceFoundation_C")
+        assert kind != STRUCT_NONE
+        let placed = srv.structures.place_structure(PlaceStructureRequest {
+            kind, build_location: Vec3.new(srv.actors.px[0], srv.actors.py[0], srv.actors.pz[0]), build_yaw: 0.0f32,
+            parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+            owner_tribe_id: srv.gameplay.targeting_team[0], owner_steam_id: 0u64,
+        }, "Mods", "", srv.collision, mut srv.guid_cache)
+        assert placed is .Placed { .. }
+        let fence = srv.structures.structures[0].actor_guid
+        let opened = srv.update_structure_relevancy(pi)
+        assert opened.len() == 1u64
+        srv.peers[pi].structure_channels[0].opened = true
+        srv.start_structure(0u64)
+        let .Some(object) = srv.structure_script_object(0u64) else { assert false; return }
+        let .Some(rt0) = srv.creature_scripts.rt else { assert false; return }
+        assert !rt0.host.held(object, "IsHidden").as_bool()
+        let before_log = srv.net_log.len()
+        let before_rpcs = srv.peers[pi].post_join.client_rpcs_sent
+        srv.handle_pc_rpc(pi, DecodedRpc {
+            function_name: "ServerProcessNetExecCommand", field_net_index: 96u32, reliable: true,
+            args: structure_interaction_command(fence, "SetHidden", 1i32),
+        })
+        assert srv.total_gameplay_rpcs == 1u64 && srv.peers[pi].gameplay_rpcs_handled == 1u64
+        let .Some(rt) = srv.creature_scripts.rt else { assert false; return }
+        assert rt.host.has_run("Base_FenceFoundation_C", "BPServerHandleNetExecCommand")
+        assert rt.host.held(object, "IsHidden").as_bool()
+        assert structure_interaction_scripted(srv, 0u64, "IsHidden") == .Some(RepPropValue.Bool { v: true })
+        assert srv.peers[pi].post_join.client_rpcs_sent > before_rpcs
+        let clean = true
+        for i in before_log..srv.net_log.len() {
+            if srv.net_log[i].contains("rpc-not-sent") || srv.net_log[i].contains("command-object") || srv.net_log[i].contains("rpc-unported") { clean = false }
+        }
+        assert clean
+        std.sys.Stdio.eprintln("structure-mod: class=Base_FenceFoundation_C command=SetHidden IsHidden=true property_rpcs=${srv.peers[pi].post_join.client_rpcs_sent - before_rpcs}")
+    }
+}
