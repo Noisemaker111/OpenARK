@@ -10,6 +10,174 @@ fn ArkNativeHost.near_of(host: ArkNativeHost, at: Vec3, reach: f32, class: str) 
 }
 
 
+/// One actor's place in a GameState semaphore: a weak actor handle and the priority it took the place with.
+/// @derived ShooterGameServer.pdb FSemaphoreEntry (RVA 0x254bf20/0x254c420)
+struct SemaphoreEntryState {
+    object: Option<ObjectId>
+    priority: f32
+}
+
+/// One named semaphore's priority list, as AGameState::SemaphoreStorage holds it.
+/// @derived ShooterGameServer.pdb AGameState::SemaphoreStorage
+struct SemaphoreBucketState {
+    name: str
+    entries: Vec<SemaphoreEntryState>
+}
+
+/// Reads AGameState::SemaphoreStorage as name-keyed lists of weak actor entries.
+fn ArkNativeHost.semaphore_load(host: ArkNativeHost, state_id: ObjectId) -> Vec<SemaphoreBucketState> {
+    let buckets = Vec.new<SemaphoreBucketState>()
+    if host.held(state_id, "SemaphoreStorage") is .Map(rows) {
+        for i in 0..rows.len() {
+            let entries = Vec.new<SemaphoreEntryState>()
+            if rows[i].val is .Array(items) {
+                for j in 0..items.len() {
+                    entries.push(SemaphoreEntryState {
+                        object: items[j].get_struct_field("Object").as_object(),
+                        priority: items[j].get_struct_field("PriorityWeight").as_f32(),
+                    })
+                }
+            }
+            buckets.push(SemaphoreBucketState { name: rows[i].key.as_str_value(), entries: move entries })
+        }
+    }
+    buckets
+}
+
+/// Writes AGameState::SemaphoreStorage back in the same name-to-entry-list shape.
+fn ArkNativeHost.semaphore_store(mut host: ArkNativeHost, state_id: ObjectId, buckets: Vec<SemaphoreBucketState>) {
+    let rows = Vec.new<MapEntry>()
+    for i in 0..buckets.len() {
+        let items = Vec.new<Value>()
+        for j in 0..buckets[i].entries.len() {
+            items.push(.Struct { type_name: "FSemaphoreEntry", fields: [
+                StructFieldEntry { name: "Object", val: .WeakObject(buckets[i].entries[j].object) },
+                StructFieldEntry { name: "PriorityWeight", val: .Float(buckets[i].entries[j].priority) },
+            ] })
+        }
+        rows.push(MapEntry { key: .Name(buckets[i].name.clone()), val: .Array(move items) })
+    }
+    host.keep(state_id, "SemaphoreStorage", .Map(move rows))
+}
+
+/// Finds a semaphore name in the storage, adding its empty entry list when absent (as TMap::Emplace does).
+fn semaphore_bucket_of(mut buckets: Vec<SemaphoreBucketState>, name: str) -> u64 {
+    for i in 0..buckets.len() {
+        if eq_ignore_ascii_case(buckets[i].name, name) { return i }
+    }
+    buckets.push(SemaphoreBucketState { name: name.clone(), entries: Vec.new<SemaphoreEntryState>() })
+    buckets.len() - 1u64
+}
+
+/// ARK's FSemaphorePrioritySort: ascending PriorityWeight, moving the highest remaining entry to the end.
+/// @derived ShooterGameServer.pdb `AGameState::Semaphore_TryGrab'::`2'::FSemaphorePrioritySort, SortInternal
+fn semaphore_sort_by_priority(mut entries: Vec<SemaphoreEntryState>) {
+    let end = entries.len()
+    while end > 1u64 {
+        end -= 1u64
+        let best = 0u64
+        let i = 1u64
+        while i <= end {
+            if entries[best].priority < entries[i].priority { best = i }
+            i += 1u64
+        }
+        if best != end {
+            let held = entries[best].clone()
+            entries[best] = entries[end].clone()
+            entries[end] = held
+        }
+    }
+}
+
+/// AGameState::Semaphore_TryGrab: prune dead entries, update a holder's priority, preempt the lowest priority
+/// holder when this priority is strictly higher, then append while under MaxToAllocate.
+/// @derived ShooterGameServer.pdb AGameState::Semaphore_TryGrab (0x254bf20)
+pub fn ArkNativeHost.semaphore_try_grab(
+    mut host: ArkNativeHost,
+    state: Option<ObjectId>,
+    name: str,
+    actor: Option<ObjectId>,
+    priority: f32,
+    max_to_allocate: i32,
+) -> bool {
+    let .Some(state_id) = state else { return false }
+    let .Some(who) = actor else { return false }
+    let buckets = semaphore_load(host, state_id)
+    let b = semaphore_bucket_of(mut buckets, name)
+    let bucket = buckets[b].clone()
+    let i = bucket.entries.len()
+    while i > 0u64 {
+        i -= 1u64
+        let entry = bucket.entries[i].clone()
+        let live = match entry.object { .Some(obj) => host.is_valid_object(obj), .None => false }
+        if !live {
+            let _ = bucket.entries.remove(i) catch { _ => SemaphoreEntryState { object: .None, priority: 0.0f32 } }
+        } else if entry.object is .Some(obj) && obj.id == who.id {
+            bucket.entries[i].priority = priority
+            buckets[b] = bucket
+            semaphore_store(mut host, state_id, buckets)
+            return false
+        }
+    }
+    semaphore_sort_by_priority(mut bucket.entries)
+    if !bucket.entries.is_empty() {
+        let first = bucket.entries[0].clone()
+        if first.priority <= priority && priority != first.priority {
+            if first.object is .Some(victim) && host.is_valid_object(victim) {
+                host.fire_delegate(victim, "OnSemaphoreTaken", [.Name(name.clone())])
+                let kept = Vec.new<SemaphoreEntryState>()
+                for j in 0..bucket.entries.len() {
+                    let entry = bucket.entries[j].clone()
+                    let same = match entry.object {
+                        .Some(obj) => obj.id == victim.id && entry.priority == first.priority
+                        .None => false
+                    }
+                    if !same { kept.push(entry) }
+                }
+                bucket.entries = move kept
+            }
+        }
+    }
+    let added = max_to_allocate > 0i32 && bucket.entries.len() < max_to_allocate.to_u64()
+    if added {
+        bucket.entries.push(SemaphoreEntryState { object: .Some(who), priority: priority })
+    }
+    buckets[b] = bucket
+    semaphore_store(mut host, state_id, buckets)
+    added
+}
+
+/// AGameState::Semaphore_Release: prune dead entries and remove every entry held by the actor under this name.
+/// @derived ShooterGameServer.pdb AGameState::Semaphore_Release (0x254c420)
+pub fn ArkNativeHost.semaphore_release_holder(
+    mut host: ArkNativeHost,
+    state: Option<ObjectId>,
+    name: str,
+    actor: Option<ObjectId>,
+) -> bool {
+    let .Some(state_id) = state else { return false }
+    let .Some(who) = actor else { return false }
+    let buckets = semaphore_load(host, state_id)
+    let b = semaphore_bucket_of(mut buckets, name)
+    let bucket = buckets[b].clone()
+    let released = false
+    let i = bucket.entries.len()
+    while i > 0u64 {
+        i -= 1u64
+        let entry = bucket.entries[i].clone()
+        let live = match entry.object { .Some(obj) => host.is_valid_object(obj), .None => false }
+        if !live {
+            let _ = bucket.entries.remove(i) catch { _ => SemaphoreEntryState { object: .None, priority: 0.0f32 } }
+        } else if entry.object is .Some(obj) && obj.id == who.id {
+            released = true
+            let _ = bucket.entries.remove(i) catch { _ => SemaphoreEntryState { object: .None, priority: 0.0f32 } }
+        }
+    }
+    buckets[b] = bucket
+    semaphore_store(mut host, state_id, buckets)
+    released
+}
+
 /// @route ROUTE_WORLD
 fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mut args: Vec<Value>) -> Option<Option<Value>> {
     let first = arg_at(args, 0)
@@ -1090,23 +1258,9 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
         }
         // @derived ShooterGameServer.pdb AGameState::Semaphore_Release (0x254c420)
         "semaphore_release" => {
-            let released = false
-            if target is .Some(id) {
-                let key = "Semaphore_${first.as_str_value()}"
-                let obj = arg_at(args, 1).as_object()
-                if host.held(id, key) is .Array(arr) {
-                    let kept = Vec.new<Value>()
-                    for i in 0..arr.len() {
-                        if !released && arr[i].as_object() == obj {
-                            released = true
-                        } else {
-                            kept.push(arr[i].clone())
-                        }
-                    }
-                    if released { host.keep(id, key, .Array(move kept)) }
-                }
-            }
-            .Some(.Bool(released))
+            let name = first.as_str_value()
+            let obj = arg_at(args, 1).as_object()
+            .Some(.Bool(host.semaphore_release_holder(target, name, obj)))
         }
         // @derived ShooterGameServer.pdb USceneComponent::K2_AddWorldRotation
         "addworldrotation" => {

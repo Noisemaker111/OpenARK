@@ -941,12 +941,13 @@ priv fn call_ark_ext4_world_math_ui(
             let pt = arg_at(args, 1).as_vector()
             .Some(.Vector(pt))
         }
+        // @derived ShooterGameServer.pdb AGameState::Semaphore_TryGrab (0x254bf20)
         "semaphore_trygrab" => {
-            let ok = match target {
-                .Some(id) => if host.held_flag(id, "bSemaphoreLocked") { false } else { host.keep(id, "bSemaphoreLocked", .Bool(true)); true }
-                .None => true
-            }
-            .Some(.Bool(ok))
+            let name = arg_at(args, 0).as_str_value()
+            let obj = arg_at(args, 1).as_object()
+            let priority = arg_at(args, 2).as_f32()
+            let max_to_allocate = arg_at(args, 3).as_i32()
+            .Some(.Bool(host.semaphore_try_grab(target, name, obj, priority, max_to_allocate)))
         }
         "isusinganyradialselector" => {
             let on = match target { .Some(id) => host.held_flag(id, "bUsingRadialSelector"), .None => false }

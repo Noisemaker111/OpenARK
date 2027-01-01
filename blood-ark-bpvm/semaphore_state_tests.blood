@@ -1,0 +1,281 @@
+/// Regression tests for GameState semaphore acquisition/release state:
+/// shared name-keyed weak-actor lists, original priority/preemption and lifetime rules.
+namespace blood_ark_bpvm
+
+priv fn sem_args(name: str, actor: Option<ObjectId>, priority: f32, max_allocate: i32) -> Vec<Value> {
+    [.Name(name.clone()), .Object(actor), .Float(priority), .Int(max_allocate)]
+}
+
+priv fn sem_release_args(name: str, actor: Option<ObjectId>) -> Vec<Value> {
+    [.Name(name.clone()), .Object(actor)]
+}
+
+priv fn sem_try(mut host: ArkNativeHost, gs: ObjectId, name: str, actor: Option<ObjectId>, priority: f32, max_allocate: i32) -> bool {
+    let args = sem_args(name, actor, priority, max_allocate)
+    (host.call_native(.Some(gs), .Some("ShooterGameState"), "Semaphore_TryGrab", mut args) catch { _ => .None }) == .Some(.Bool(true))
+}
+
+priv fn sem_rel(mut host: ArkNativeHost, gs: ObjectId, name: str, actor: Option<ObjectId>) -> bool {
+    let args = sem_release_args(name, actor)
+    (host.call_native(.Some(gs), .Some("ShooterGameState"), "Semaphore_Release", mut args) catch { _ => .None }) == .Some(.Bool(true))
+}
+
+priv fn sem_entries(host: ArkNativeHost, gs: ObjectId, name: str) -> Vec<Value> {
+    if host.held(gs, "SemaphoreStorage") is .Map(rows) {
+        for i in 0..rows.len() {
+            if eq_ignore_ascii_case(rows[i].key.as_str_value(), name) {
+                if rows[i].val is .Array(items) { return items.clone() }
+            }
+        }
+    }
+    []
+}
+
+priv fn sem_key_count(host: ArkNativeHost, gs: ObjectId) -> u64 {
+    if host.held(gs, "SemaphoreStorage") is .Map(rows) { rows.len() } else { 0u64 }
+}
+
+priv fn sem_has_holder(host: ArkNativeHost, gs: ObjectId, name: str, actor: ObjectId) -> bool {
+    let entries = sem_entries(host, gs, name)
+    for i in 0..entries.len() {
+        if entries[i].get_struct_field("Object").as_object() == .Some(actor) { return true }
+    }
+    false
+}
+
+/// Mirror ForcedTick's exact call shape: acquire under PrimalMirrorSemaphore, then release the same actor/name.
+/// Original isolated evidence: Release before any grab is false and creates the key; TryGrab is true; same-actor
+/// TryGrab is false and updates priority; Release is true once and false after.
+test "semaphore acquisition and release share the same name-keyed actor state" {
+    let host = ArkNativeHost.new()
+    let gs = host.singleton_game_state
+    let a1 = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let a2 = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let mirror = "PrimalMirrorSemaphore"
+    let other = "OtherSemaphore"
+    let prio = std.f32.from_bits(0x3eeb5b38u32)
+
+    assert !sem_rel(mut host, gs, mirror, .Some(a1))
+    assert sem_key_count(host, gs) == 1u64
+    assert sem_entries(host, gs, mirror).is_empty()
+
+    assert sem_try(mut host, gs, mirror, .Some(a1), prio, 1i32)
+    assert sem_has_holder(host, gs, mirror, a1)
+    let after_first = sem_entries(host, gs, mirror)
+    assert after_first.len() == 1u64
+    assert after_first[0].get_struct_field("PriorityWeight").as_f32() == prio
+
+    // A second TryGrab by the holder is false and replaces its stored priority.
+    assert !sem_try(mut host, gs, mirror, .Some(a1), 0.25f32, 1i32)
+    let after_update = sem_entries(host, gs, mirror)
+    assert after_update.len() == 1u64
+    assert after_update[0].get_struct_field("PriorityWeight").as_f32() == 0.25f32
+
+    assert sem_rel(mut host, gs, mirror, .Some(a1))
+    assert sem_entries(host, gs, mirror).is_empty()
+    assert !sem_rel(mut host, gs, mirror, .Some(a1))
+
+    // Actors and semaphore names are separate keys in the same shared storage.
+    assert sem_try(mut host, gs, mirror, .Some(a1), prio, 1i32)
+    assert !sem_try(mut host, gs, mirror, .Some(a2), prio, 1i32)
+    assert sem_try(mut host, gs, other, .Some(a1), prio, 1i32)
+    assert sem_key_count(host, gs) == 2u64
+    assert sem_has_holder(host, gs, mirror, a1)
+    assert sem_has_holder(host, gs, other, a1)
+    assert !sem_rel(mut host, gs, mirror, .Some(a2))
+    assert sem_rel(mut host, gs, mirror, .Some(a1))
+    assert sem_has_holder(host, gs, other, a1)
+    assert sem_rel(mut host, gs, other, .Some(a1))
+    assert sem_entries(host, gs, other).is_empty()
+    // Key lookup follows FName case-insensitivity.
+    assert sem_try(mut host, gs, "MixedCase", .Some(a1), 1.0f32, 1i32)
+    assert sem_rel(mut host, gs, "mixedcase", .Some(a1))
+}
+
+/// Original priority rules: sort ascending, a strictly higher priority preempts the lowest holder even below
+/// MaxToAllocate, equal/lower priorities do not preempt, and admission requires count < MaxToAllocate.
+test "semaphore priority preemption and max allocation follow original rules" {
+    let host = ArkNativeHost.new()
+    let gs = host.singleton_game_state
+    let a1 = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let a2 = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let a3 = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let a4 = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let name = "PrioritySemaphore"
+
+    // Higher priority preempts the existing holder even when the list has room.
+    assert sem_try(mut host, gs, name, .Some(a1), 1.0f32, 2i32)
+    assert sem_try(mut host, gs, name, .Some(a2), 2.0f32, 2i32)
+    assert sem_entries(host, gs, name).len() == 1u64
+    assert sem_has_holder(host, gs, name, a2)
+    assert !sem_rel(mut host, gs, name, .Some(a1))
+
+    // Descending priority fills the remaining slot; equal/lower at capacity is rejected.
+    assert sem_try(mut host, gs, name, .Some(a1), 1.0f32, 2i32)
+    assert sem_entries(host, gs, name).len() == 2u64
+    assert !sem_try(mut host, gs, name, .Some(a3), 1.0f32, 2i32)
+    assert !sem_try(mut host, gs, name, .Some(a4), 0.5f32, 2i32)
+    assert sem_entries(host, gs, name).len() == 2u64
+
+    // 1.5 is strictly above the lowest stored 1.0, so it preempts that single holder and is admitted.
+    assert sem_try(mut host, gs, name, .Some(a3), 1.5f32, 2i32)
+    assert sem_entries(host, gs, name).len() == 2u64
+    assert !sem_has_holder(host, gs, name, a1)
+    assert sem_has_holder(host, gs, name, a2)
+    assert sem_has_holder(host, gs, name, a3)
+
+    // Same holder updates in place and returns false without re-sorting or changing membership.
+    assert !sem_try(mut host, gs, name, .Some(a3), 0.25f32, 2i32)
+    let entries = sem_entries(host, gs, name)
+    assert entries.len() == 2u64
+    assert entries[0].get_struct_field("Object").as_object() == .Some(a2)
+    assert entries[1].get_struct_field("Object").as_object() == .Some(a3)
+    assert entries[1].get_struct_field("PriorityWeight").as_f32() == 0.25f32
+
+    assert sem_rel(mut host, gs, name, .Some(a3))
+    assert sem_rel(mut host, gs, name, .Some(a2))
+    assert sem_entries(host, gs, name).is_empty()
+
+    // MaxToAllocate <= 0 never admits, but still creates the name's key.
+    assert !sem_try(mut host, gs, "NoRoom", .Some(a1), 1.0f32, 0i32)
+    assert !sem_try(mut host, gs, "NoRoom", .Some(a1), 1.0f32, -1i32)
+    assert sem_entries(host, gs, "NoRoom").is_empty()
+    assert sem_key_count(host, gs) == 2u64
+
+    // Null actor/target are false and do not create a key.
+    assert !sem_try(mut host, gs, "NullActor", .None, 1.0f32, 1i32)
+    assert !sem_rel(mut host, gs, "NullActor", .None)
+    assert sem_key_count(host, gs) == 2u64
+}
+
+/// Original lifetime rules: weak references to pending-kill/destroyed actors are pruned during TryGrab and Release.
+test "semaphore prunes dead holders while preserving live entries" {
+    let host = ArkNativeHost.new()
+    let gs = host.singleton_game_state
+    let dead1 = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let live1 = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let live2 = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let absent = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let name = "LifetimeSemaphore"
+
+    assert sem_try(mut host, gs, name, .Some(dead1), 1.0f32, 2i32)
+    host.destroy_actor(dead1)
+    // A later TryGrab needs no relation to the dead holder: it prunes it, then admits under its own priority.
+    assert sem_try(mut host, gs, name, .Some(live1), 0.5f32, 2i32)
+    let entries = sem_entries(host, gs, name)
+    assert entries.len() == 1u64
+    assert entries[0].get_struct_field("Object").as_object() == .Some(live1)
+    assert !sem_rel(mut host, gs, name, .Some(dead1))
+
+    // Release prunes unrelated dead entries while removing its matching live holder.
+    assert sem_try(mut host, gs, name, .Some(live2), 0.25f32, 2i32)
+    host.destroy_actor(live2)
+    assert !sem_rel(mut host, gs, name, .Some(absent))
+    let after_prune = sem_entries(host, gs, name)
+    assert after_prune.len() == 1u64
+    assert after_prune[0].get_struct_field("Object").as_object() == .Some(live1)
+    assert sem_rel(mut host, gs, name, .Some(live1))
+    assert sem_entries(host, gs, name).is_empty()
+
+    // Same-holder update short-circuits the backwards scan, leaving lower-index stale entries until another call.
+    let s1 = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let s2 = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    let s3 = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    assert sem_try(mut host, gs, "Short", .Some(s1), 3.0f32, 3i32)
+    assert sem_try(mut host, gs, "Short", .Some(s2), 2.0f32, 3i32)
+    assert sem_try(mut host, gs, "Short", .Some(s3), 1.0f32, 3i32)
+    host.destroy_actor(s2)
+    assert !sem_try(mut host, gs, "Short", .Some(s1), 0.1f32, 3i32)
+    assert sem_entries(host, gs, "Short").len() == 3u64
+    assert sem_rel(mut host, gs, "Short", .Some(s3))
+    let short_left = sem_entries(host, gs, "Short")
+    assert short_left.len() == 1u64
+    assert short_left[0].get_struct_field("Object").as_object() == .Some(s1)
+}
+
+// --- Minimal compiled listener used to observe OnSemaphoreTaken for a preempted holder. ---
+
+priv fn sem_ex(token: u8, move args: Vec<RawArg>) -> RawExpr {
+    RawExpr { token, args: move args }
+}
+
+priv fn sem_ex_arg(token: u8, move args: Vec<RawArg>) -> RawArg {
+    .Expr(Box.new(RawExpr { token, args: move args }))
+}
+
+priv fn sem_syms(entries: Vec<(i32, SymbolRef)>, names: Vec<str>) -> CompileSymbols {
+    let m: Map<i32, SymbolRef> = Map.new()
+    for i in 0..entries.len() { m.insert(entries[i].0, entries[i].1.clone()) }
+    CompileSymbols { syms: move m, names: names.clone() }
+}
+
+/// Preemption notifies the displaced actor's OnSemaphoreTaken delegate with the semaphore name.
+test "semaphore preemption fires OnSemaphoreTaken on the displaced holder" {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("SemaphoreListener_C", .Some("Actor")))
+    host.memory.register_class(ClassDef.new("SemaphoreHolder_C", .Some("Actor")))
+    let tbl = sem_syms([
+        (1i32, SymbolRef.named("SemaphoreName")),
+        (2i32, SymbolRef.named("Calls")),
+        (3i32, SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary")),
+    ], [])
+    let body: Vec<RawExpr> = [
+        sem_ex(OP_LET, [
+            sem_ex_arg(OP_INSTANCE_VARIABLE, [.Obj(2i32)]),
+            sem_ex_arg(OP_FINAL_FUNCTION, [
+                .Obj(3i32),
+                .Exprs([
+                    sem_ex(OP_INSTANCE_VARIABLE, [.Obj(2i32)]),
+                    sem_ex(OP_INT_ONE, []),
+                    sem_ex(OP_END_FUNCTION_PARMS, []),
+                ]),
+            ]),
+        ]),
+        sem_ex(OP_RETURN, [sem_ex_arg(OP_NOTHING, [])]),
+    ]
+    let mem: u64 = 0
+    for i in 0..body.len() { mem += calc_raw_expr_mem_size(body[i]) }
+    let fn_def = compile_raw_script(
+        "OnSemaphoreTaken",
+        "SemaphoreListener_C",
+        0u32,
+        [ParamDesc.new("SemaphoreName", "NameProperty", CPF_PARM)],
+        [],
+        RawScript { memory_size: mem.to_i32(), exprs: body },
+        tbl,
+    )
+    let _ = host.memory.add_blueprint_function("SemaphoreListener_C", move fn_def)
+
+    let gs = host.singleton_game_state
+    let holder = host.spawn_actor_at("SemaphoreHolder_C", Vec3.zero(), .None)
+    let listener = host.spawn_actor_at("SemaphoreListener_C", Vec3.zero(), .None)
+    let _ = host.memory.try_set_property(listener, "Calls", .Int(0i32))
+    let _ = host.memory.try_set_property(holder, "OnSemaphoreTaken", .MulticastDelegate([]))
+    host.bind_multicast_delegate(holder, "OnSemaphoreTaken", listener, "OnSemaphoreTaken")?
+    let other = host.spawn_actor_at("SemaphoreHolder_C", Vec3.zero(), .None)
+
+    assert sem_try(mut host, gs, "Notify", .Some(holder), 1.0f32, 1i32)
+    assert host.held(listener, "Calls").as_i32() == 0i32
+    assert sem_try(mut host, gs, "Notify", .Some(other), 2.0f32, 1i32)
+    assert host.held(listener, "Calls").as_i32() == 1i32
+    assert !sem_has_holder(host, gs, "Notify", holder)
+    assert sem_has_holder(host, gs, "Notify", other)
+}
+
+/// Real cooked package + real stock questions control for SM_Mirror_BP ForcedTick Semaphore_Release.
+@tag("game-files")
+test "SM_Mirror_BP ForcedTick real stock questions have no Semaphore_Release difference" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let questions = std.sys.Env.var("OPENARK_SM_MIRROR_QUESTIONS") ?? ""
+        if questions.is_empty() { return }
+        let lines = compare_scripts(root, questions)?
+        let want = ""
+        for i in 0..lines.len() {
+            if lines[i].contains("SM_Mirror_BP") && lines[i].contains("\tForcedTick\t") { want = lines[i].clone(); break }
+        }
+        assert !want.is_empty()
+        assert !want.contains("Semaphore_Release")
+        assert want.contains("\texact\t")
+    }
+}
