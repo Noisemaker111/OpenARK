@@ -1,0 +1,72 @@
+/// Regression tests for BPVM camera state:
+/// APlayerCameraManager::GetCameraLocation reads CameraCache.POV.Location rather than the actor transform.
+namespace blood_ark_bpvm
+
+test "camera_location_reads_cached_pov_location_not_actor_placement" {
+    let host = ArkNativeHost.new()
+    let cm = host.spawn_actor_at("PlayerCameraManager", Vec3.new(1500.0f32, -3000.0f32, 600.0f32), .None)
+    let empty: Vec<Value> = []
+    // A freshly placed camera manager has cached POV location zero, not its actor location.
+    assert (host.call_native(.Some(cm), .Some("PlayerCameraManager"), "GetCameraLocation", mut empty) catch { _ => .None }) == .Some(.Vector(Vec3.zero()))
+    // Null target returns zero.
+    let no_target: Vec<Value> = []
+    assert (host.call_native(.None, .Some("PlayerCameraManager"), "GetCameraLocation", mut no_target) catch { _ => .None }) == .Some(.Vector(Vec3.zero()))
+
+    let pov = Value.Struct { type_name: "MinimalViewInfo", fields: [
+        StructFieldEntry { name: "Location", val: .Vector(Vec3.new(12.0f32, -34.0f32, 56.0f32)) },
+        StructFieldEntry { name: "Rotation", val: .Rotator(Rotator.new(10.0f32, 20.0f32, 0.0f32)) },
+    ] }
+    let cache = Value.Struct { type_name: "CameraCacheEntry", fields: [
+        StructFieldEntry { name: "POV", val: move pov },
+    ] }
+    host.keep(cm, "CameraCache", move cache)
+    let cached_args: Vec<Value> = []
+    assert (host.call_native(.Some(cm), .Some("PlayerCameraManager"), "GetCameraLocation", mut cached_args) catch { _ => .None }) == .Some(.Vector(Vec3.new(12.0f32, -34.0f32, 56.0f32)))
+    // Moving the actor transform does not change the cached camera POV location.
+    host.set_actor_transform(cm, Transform { rotation: Quat.identity(), translation: Vec3.new(999.0f32, 888.0f32, 777.0f32), scale3d: Vec3.one() })
+    let moved_args: Vec<Value> = []
+    assert (host.call_native(.Some(cm), .Some("PlayerCameraManager"), "GetCameraLocation", mut moved_args) catch { _ => .None }) == .Some(.Vector(Vec3.new(12.0f32, -34.0f32, 56.0f32)))
+
+    // The same cached POV still drives camera rotation and aim viewpoint.
+    let rot_args: Vec<Value> = []
+    assert (host.call_native(.Some(cm), .Some("PlayerCameraManager"), "GetCameraRotation", mut rot_args) catch { _ => .None }) == .Some(.Rotator(Rotator.new(10.0f32, 20.0f32, 0.0f32)))
+    let aim_args: Vec<Value> = [.Vector(Vec3.zero()), .Rotator(Rotator.zero())]
+    let _ = host.call_native(.Some(cm), .Some("ShooterPlayerCameraManager"), "GetCameraAimViewPoint", mut aim_args) catch { _ => .None }
+    assert aim_args[0] == .Vector(Vec3.new(12.0f32, -34.0f32, 56.0f32))
+    assert aim_args[1] == .Rotator(Rotator.new(10.0f32, 20.0f32, 0.0f32))
+}
+
+test "shooter_camera_manager_location_reads_cached_pov" {
+    let host = ArkNativeHost.new()
+    let cm = host.spawn_actor_at("ShooterPlayerCameraManager", Vec3.new(1500.0f32, -3000.0f32, 600.0f32), .None)
+    let pov = Value.Struct { type_name: "MinimalViewInfo", fields: [
+        StructFieldEntry { name: "Location", val: .Vector(Vec3.new(-100.0f32, 200.0f32, 300.0f32)) },
+    ] }
+    let cache = Value.Struct { type_name: "CameraCacheEntry", fields: [
+        StructFieldEntry { name: "POV", val: move pov },
+    ] }
+    host.keep(cm, "CameraCache", move cache)
+    let args: Vec<Value> = []
+    assert (host.call_native(.Some(cm), .Some("ShooterPlayerCameraManager"), "GetCameraLocation", mut args) catch { _ => .None }) == .Some(.Vector(Vec3.new(-100.0f32, 200.0f32, 300.0f32)))
+    // Missing Cache.POV.Location reads zero, never the actor transform.
+    host.keep(cm, "CameraCache", .None)
+    let missing: Vec<Value> = []
+    assert (host.call_native(.Some(cm), .Some("ShooterPlayerCameraManager"), "GetCameraLocation", mut missing) catch { _ => .None }) == .Some(.Vector(Vec3.zero()))
+}
+
+/// Real cooked package + real stock questions control for SM_Mirror_BP ForcedTick GetCameraLocation.
+@tag("game-files")
+test "SM_Mirror_BP ForcedTick real stock questions have no GetCameraLocation difference" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let questions = std.sys.Env.var("OPENARK_SM_MIRROR_QUESTIONS") ?? ""
+        if questions.is_empty() { return }
+        let lines = compare_scripts(root, questions)?
+        let want = ""
+        for i in 0..lines.len() {
+            if lines[i].contains("SM_Mirror_BP") && lines[i].contains("\tForcedTick\t") { want = lines[i].clone(); break }
+        }
+        assert !want.is_empty()
+        assert !want.contains("GetCameraLocation")
+    }
+}

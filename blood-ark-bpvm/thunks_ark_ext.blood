@@ -438,10 +438,14 @@ priv fn call_ark_ext_world_thunk(
             .None
         }
 
-        // --- APlayerCameraManager::GetCameraLocation() -> FVector ---
+        // @derived ShooterGameServer.pdb APlayerCameraManager::GetCameraLocation (0x2626070) CameraCache.POV.Location
         "getcameralocation" => {
             let loc = match target {
-                .Some(id) => host.get_actor_location(id)
+                .Some(id) => {
+                    let pov = host.held(id, "CameraCache").get_struct_field("POV")
+                    let loc_v = pov.get_struct_field("Location")
+                    if loc_v is .None { Vec3.zero() } else { loc_v.as_vector() }
+                }
                 .None => Vec3.zero()
             }
             .Some(.Vector(loc))
