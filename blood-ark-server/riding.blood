@@ -650,16 +650,56 @@ pub fn perform_mount_attack(
     }
     actors.stamina[dino_idx] = actors.stamina[dino_idx] - stam_cost
     if is_sec { gp.alt_attack_cooldown[dino_idx] = prof.secondary_cooldown } else { gp.attack_cooldown[dino_idx] = prof.primary_cooldown }
+    let damage = if is_sec { prof.secondary_damage } else { prof.primary_damage }
+    let range_cm = if is_sec { prof.secondary_range_cm } else { prof.primary_range_cm }
+    mounted_strike(mut actors, mut gp, mut foliage, rider_idx, dino_idx, attack_kind, damage, range_cm, is_sec && prof.secondary_is_roar, mults)
+}
 
+/// The melee, roar or harvest effect of one accepted mounted attack, by its own cooked numbers.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoMeleeSwing
+pub fn perform_mount_attack_index(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    col: CollisionWorld,
+    sw: StructureWorld,
+    mut foliage: FoliageHarvestGrid,
+    rider_idx: u64,
+    dino_idx: u64,
+    attack_kind: u8,
+    damage: f32,
+    range_cm: f32,
+    is_roar: bool,
+    mults: GameplayMultipliers,
+) -> MountAttackOutcome {
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
+    if rider_idx >= n || dino_idx >= n || gp.rider_actor_idx[dino_idx] != rider_idx.to_i32() {
+        return empty_mount_attack(attack_kind, SPECIES_DODO)
+    }
+    mounted_strike(mut actors, mut gp, mut foliage, rider_idx, dino_idx, attack_kind, damage, range_cm, is_roar, mults)
+}
+
+priv fn mounted_strike(
+    mut actors: WorldActor.SoA,
+    mut gp: ActorGameplay.SoA,
+    mut foliage: FoliageHarvestGrid,
+    rider_idx: u64,
+    dino_idx: u64,
+    attack_kind: u8,
+    damage: f32,
+    range_cm: f32,
+    is_roar: bool,
+    mults: GameplayMultipliers,
+) -> MountAttackOutcome {
+    let n = if actors.len() < gp.is_dead.len() { actors.len() } else { gp.is_dead.len() }
+    let sp_id = gp.species_id[dino_idx]
     let out = empty_mount_attack(attack_kind, sp_id)
     out.performed = true
-
     let dpos = Vec3.new(actors.px[dino_idx], actors.py[dino_idx], actors.pz[dino_idx])
     let my_team = gp.targeting_team[dino_idx]
 
     // 2. Secondary Roar (Rex roar / Parasaur alert) scares smaller nearby wild dinos into Flee!
-    if is_sec && prof.secondary_is_roar {
-        let r2 = prof.secondary_range_cm * prof.secondary_range_cm
+    if is_roar {
+        let r2 = range_cm * range_cm
         for j in 0..n {
             if j == dino_idx || j == rider_idx || actors.kind[j] == KIND_PLAYER || gp.is_dead[j] != 0u8 {
                 continue
@@ -680,8 +720,8 @@ pub fn perform_mount_attack(
     }
 
     // 3. Melee sweep against enemy and wild dinos in reach
-    let atk_dmg = if is_sec { prof.secondary_damage } else { prof.primary_damage }
-    let atk_range = if is_sec { prof.secondary_range_cm } else { prof.primary_range_cm }
+    let atk_dmg = damage
+    let atk_range = range_cm
     let r2 = atk_range * atk_range
     for j in 0..n {
         if j == dino_idx || j == rider_idx || gp.is_dead[j] != 0u8 {

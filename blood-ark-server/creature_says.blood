@@ -105,16 +105,25 @@ fn ArkServer.class_picks_swing(mut srv: ArkServer, i: u64) {
     let swing = srv.gameplay.swing[i]
     if swing == 0u32 || !srv.creature_hears(i, "BPOverrideGetAttackAnimationIndex") { return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let mark = swing & MOUNTED_SWING_MARK
     let slot = (swing >> 8u32) & 255u32
     let own = srv.script_body(mut rt, i)
-    let shown = match rt.host.held(srv.creature_scripts.bodies[own].object, "AttackInfos") {
-        .Array(attacks) => if slot.to_u64() < attacks.len() { attacks[slot.to_u64()].get_struct_field("AttackAnimations") } else { blood_ark_bpvm.Value.None }
+    let row = match rt.host.held(srv.creature_scripts.bodies[own].object, "AttackInfos") {
+        .Array(attacks) => if slot.to_u64() < attacks.len() { attacks[slot.to_u64()].clone() } else { blood_ark_bpvm.Value.None }
         _ => blood_ark_bpvm.Value.None
     }
-    let count = if shown is .Array(all) { all.len() } else { 0u64 }
-    if count > 0u64 && srv.class_says_in(mut rt, i, "", "BPOverrideGetAttackAnimationIndex", [.It { v: .Int(slot.to_i32()) }, .It { v: shown }]) is .Some(said) {
-        let pick = said.return_value.as_i32()
-        if pick > 999i32 { srv.gameplay.swing[i] = 0u32 } else if pick >= 0i32 && pick.to_u64() < count { srv.gameplay.swing[i] = 65536u32 | (slot << 8u32) | pick.to_u32() }
+    let asks = match row.get_struct_field("bUseBPOverrideGetAttackAnimationIndex") { .Bool(on) => on, _ => false }
+    if asks {
+        let shown = row.get_struct_field("AttackAnimations")
+        let count = if shown is .Array(all) { all.len() } else { 0u64 }
+        if count > 0u64 && srv.class_says_in(mut rt, i, "", "BPOverrideGetAttackAnimationIndex", [.It { v: .Int(slot.to_i32()) }, .It { v: shown }]) is .Some(said) {
+            let pick = said.return_value.as_i32()
+            if pick > 999i32 { srv.gameplay.swing[i] = 0u32 }
+            else {
+                let chosen = if pick < 0i32 || pick.to_u64() >= count { 0u64 } else { pick.to_u64() }
+                srv.gameplay.swing[i] = mark | SWING_HAS_ANIM | (slot << 8u32) | chosen.to_u32()
+            }
+        }
     }
     srv.take_all_changes(mut rt)
     srv.creature_scripts.rt = .Some(move rt)

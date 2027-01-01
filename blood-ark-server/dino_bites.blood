@@ -52,9 +52,56 @@ priv struct BiteFacts {
     mass_power: f32
 }
 
+/// One `AttackInfos` entry as a mounted rider's `ServerRequestAttack` and `DoAttack` read it.
+@derive(Copy, Eq, Show)
+pub struct MountedAttack {
+    pub damage: f32
+    pub stamina: f32
+    pub interval: f32
+    pub rider_interval: f32
+    pub range: f32
+    pub anims: u8
+    pub flags: u32
+    pub roar: bool
+    /// Its `AttackAnimationWeights`, when it lists one weight for every animation.
+    pub weights: [f32; 8]
+    pub weighted: bool
+    /// `bUseSecondaryAnimationInAir`, `bUseSecondaryAnimationWhenSwimming`, `bUseTertiaryAnimationWhenSwimming`.
+    pub air_second: bool
+    pub swim_second: bool
+    pub swim_third: bool
+    /// `bUseBPOverrideGetAttackAnimationIndex` and `bLocationBasedAttack`.
+    pub override_anim: bool
+    pub location_based: bool
+}
+
+/// The `FDinoAttackInfo` flags a mounted attack reads.
+pub const MA_SKIP_TAMED: u32 = 1u32
+pub const MA_BLUEPRINT_CAN_RIDER: u32 = 2u32
+pub const MA_PREVENT_LOW_STAMINA: u32 = 4u32
+pub const MA_PREVENT_WHILE_RUNNING: u32 = 8u32
+pub const MA_ON_GROUND: u32 = 16u32
+pub const MA_WHILE_FLYING: u32 = 32u32
+pub const MA_PREVENT_FEMALE: u32 = 64u32
+pub const MA_PREVENT_MALE: u32 = 128u32
+pub const MA_PREVENT_DINO_CARRYING: u32 = 256u32
+pub const MA_PREVENT_EXPLOSIVE: u32 = 512u32
+pub const MA_PREVENT_SWIMMING: u32 = 1024u32
+pub const MA_REQUIRES_WALKING: u32 = 2048u32
+pub const MA_REQUIRES_SWIMMING: u32 = 4096u32
+pub const MA_STOPS_MOVEMENT: u32 = 8192u32
+pub const MA_ALLOW_FALLING: u32 = 16384u32
+pub const MA_PREVENT_ENCUMBERED: u32 = 32768u32
+pub const MA_ALLOW_ANIM_PREVENT: u32 = 65536u32
+pub const MA_CANCEL_DROP_CARRIED: u32 = 131072u32
+pub const MA_DROP_CARRIED: u32 = 262144u32
+pub const MA_PREVENT_WITH_RIDER: u32 = 524288u32
+
 /// What one species bites with, by `AttackInfos` index.
 pub struct SpeciesBites {
     priv attacks: Vec<BiteFacts>
+    priv mounted: Vec<MountedAttack>
+    priv states: Vec<str>
     priv heft: Heft
 }
 
@@ -102,13 +149,104 @@ priv fn read_bite_facts(roots: ArkMapRoots, body: Vec<ChainLink>) -> Vec<BiteFac
     out
 }
 
+/// Reads every mounted-relevant field of `AttackInfos`, for any index a rider may send.
+/// @derived ShooterGameServer.pdb FDinoAttackInfo AttackName, AttackRange, AttackInterval, RiderAttackInterval, StaminaCost, MeleeDamageAmount, AttackAnimations, bSkipTamed, bUseBlueprintCanRiderAttack, bPreventWhenInsufficientStamina, bPreventAttackWhileRunning, bRidingOnlyAllowOnGround, bRidingOnlyAllowWhileFlying, bPreventOnFemale, bPreventOnMale, bPreventWhenDinoCarrying, bPreventWhenCarryingExplosive, bPreventWhenSwimming, bRequiresWalking, bRequiresSwimming, bAttackStopsMovement, bAttackStopsMovementAllowFalling, bPreventWhenEncumbered, bAllowWhenAnimationPreventsInput, bCancelAndDropIfCarriedCharacter, bDropCarriedCharacter, bPreventWithRider
+priv fn read_mounted_attacks(body: Vec<ChainLink>) -> (Vec<MountedAttack>, Vec<str>) {
+    let out = Vec.new<MountedAttack>()
+    let states = Vec.new<str>()
+    let .Some((c, v)) = chain_value(body, "AttackInfos", 0i32) else { return (out, states) }
+    let .Array { items } = v else { return (out, states) }
+    for i in 0..items.len() {
+        let a = MountedAttack { damage: 0.0f32, stamina: 0.0f32, interval: 0.0f32, rider_interval: 0.0f32, range: 0.0f32, anims: 0u8, flags: 0u32, roar: false,
+            weights: [0.0f32; 8], weighted: false, air_second: false, swim_second: false, swim_third: false, override_anim: false, location_based: false }
+        let state_package = ""
+        let lower_name = ""
+        let weights_listed = 0u64
+        if items[i] is .Struct { props } {
+            for j in 0..props.props.len() {
+                let p = props.props[j]
+                let name = body[c].pkg.name(p.name)
+                if name == "AttackName" && p.value is .Name { v: n } { lower_name = ascii_lower_str(body[c].pkg.name(n)) }
+                if name == "AttackRange" { a.range = cooked_f32(p.value) ?? 0.0f32 }
+                if name == "AttackInterval" { a.interval = cooked_f32(p.value) ?? 0.0f32 }
+                if name == "RiderAttackInterval" { a.rider_interval = cooked_f32(p.value) ?? 0.0f32 }
+                if name == "StaminaCost" { a.stamina = cooked_f32(p.value) ?? 0.0f32 }
+                if name == "MeleeDamageAmount" { a.damage = (cooked_i32(p.value) ?? 0i32).to_f32() }
+                if name == "AttackAnimations" && p.value is .Array { items: montages } { a.anims = std.num.min(montages.len(), 127u64).to_u8() }
+                if name == "AttackAnimationWeights" && p.value is .Array { items: listed } {
+                    for m in 0..std.num.min(listed.len(), 8u64) { a.weights[m] = cooked_f32(listed[m]) ?? 0.0f32 }
+                    weights_listed = listed.len()
+                }
+                if name == "AttackStateTypeClass" && p.value is .Object { index } { state_package = import_package_path(body[c].pkg, index) }
+                if p.tag is .Bool { value } {
+                    let on = value != 0u8
+                    if on {
+                        if name == "bUseSecondaryAnimationInAir" { a.air_second = true }
+                        else if name == "bUseSecondaryAnimationWhenSwimming" { a.swim_second = true }
+                        else if name == "bUseTertiaryAnimationWhenSwimming" { a.swim_third = true }
+                        else if name == "bUseBPOverrideGetAttackAnimationIndex" { a.override_anim = true }
+                        else if name == "bLocationBasedAttack" { a.location_based = true }
+                        else if name == "bSkipTamed" { a.flags = a.flags | MA_SKIP_TAMED }
+                        else if name == "bUseBlueprintCanRiderAttack" { a.flags = a.flags | MA_BLUEPRINT_CAN_RIDER }
+                        else if name == "bPreventWhenInsufficientStamina" { a.flags = a.flags | MA_PREVENT_LOW_STAMINA }
+                        else if name == "bPreventAttackWhileRunning" { a.flags = a.flags | MA_PREVENT_WHILE_RUNNING }
+                        else if name == "bRidingOnlyAllowOnGround" { a.flags = a.flags | MA_ON_GROUND }
+                        else if name == "bRidingOnlyAllowWhileFlying" { a.flags = a.flags | MA_WHILE_FLYING }
+                        else if name == "bPreventOnFemale" { a.flags = a.flags | MA_PREVENT_FEMALE }
+                        else if name == "bPreventOnMale" { a.flags = a.flags | MA_PREVENT_MALE }
+                        else if name == "bPreventWhenDinoCarrying" { a.flags = a.flags | MA_PREVENT_DINO_CARRYING }
+                        else if name == "bPreventWhenCarryingExplosive" { a.flags = a.flags | MA_PREVENT_EXPLOSIVE }
+                        else if name == "bPreventWhenSwimming" { a.flags = a.flags | MA_PREVENT_SWIMMING }
+                        else if name == "bRequiresWalking" { a.flags = a.flags | MA_REQUIRES_WALKING }
+                        else if name == "bRequiresSwimming" { a.flags = a.flags | MA_REQUIRES_SWIMMING }
+                        else if name == "bAttackStopsMovement" { a.flags = a.flags | MA_STOPS_MOVEMENT }
+                        else if name == "bAttackStopsMovementAllowFalling" { a.flags = a.flags | MA_ALLOW_FALLING }
+                        else if name == "bPreventWhenEncumbered" { a.flags = a.flags | MA_PREVENT_ENCUMBERED }
+                        else if name == "bAllowWhenAnimationPreventsInput" { a.flags = a.flags | MA_ALLOW_ANIM_PREVENT }
+                        else if name == "bCancelAndDropIfCarriedCharacter" { a.flags = a.flags | MA_CANCEL_DROP_CARRIED }
+                        else if name == "bDropCarriedCharacter" { a.flags = a.flags | MA_DROP_CARRIED }
+                        else if name == "bPreventWithRider" { a.flags = a.flags | MA_PREVENT_WITH_RIDER }
+                    }
+                }
+            }
+        }
+        a.weighted = weights_listed > 0u64 && weights_listed == a.anims.to_u64()
+        a.roar = a.damage <= 0.0f32 && (lower_name.contains("roar") || lower_name.contains("alert"))
+        out.push(a)
+        states.push(state_package)
+    }
+    (out, states)
+}
+
 /// @derived ShooterGameServer.pdb APrimalCharacter::ApplyDamageMomentum (0x00529d50) CharacterDamageImpulseMultiplier, MaxImpulseVelocityMagnitude, Mass
 pub fn ArkServer.load_bites(mut srv: ArkServer, roots: ArkMapRoots, species: u16, package: str) needs { std.sys.Fs } {
     let body = Vec.new<ChainLink>()
     push_class_chain(roots, package.clone(), mut body)
     if body.is_empty() { return }
     let heft = Heft.of(read_class_settings(roots, package.clone()), read_movement_settings(roots, package))
-    srv.dino_registry.bites.insert(species, SpeciesBites { attacks: read_bite_facts(roots, body), heft })
+    let (mounted, states) = read_mounted_attacks(body.clone())
+    srv.dino_registry.bites.insert(species, SpeciesBites { attacks: read_bite_facts(roots, body), mounted, states, heft })
+}
+
+/// How many `AttackInfos` entries her cooked Blueprint has, when its bite facts were read.
+pub fn ArkServer.mounted_attack_count(srv: ArkServer, species: u16) -> Option<u64> {
+    match srv.dino_registry.bites.get_view(species) { .Some(b) => .Some(b.mounted.len()), .None => .None }
+}
+
+/// The cooked attack fact at `index`, as the class's default object holds it.
+pub fn ArkServer.mounted_attack_fact(srv: ArkServer, species: u16, index: i32) -> Option<MountedAttack> {
+    if index < 0i32 { return .None }
+    let .Some(b) = srv.dino_registry.bites.get_view(species) else { return .None }
+    if index.to_u64() >= b.mounted.len() { return .None }
+    .Some(b.mounted[index.to_u64()])
+}
+
+/// The cooked class of the attack's `UPrimalAIState`.
+pub fn ArkServer.mounted_attack_state(srv: ArkServer, species: u16, index: i32) -> str {
+    if index < 0i32 { return "" }
+    let .Some(b) = srv.dino_registry.bites.get_view(species) else { return "" }
+    if index.to_u64() >= b.states.len() { return "" }
+    b.states[index.to_u64()].clone()
 }
 
 /// Whether the creature's behaviour tree runs this frame. Each has its own place in the round.

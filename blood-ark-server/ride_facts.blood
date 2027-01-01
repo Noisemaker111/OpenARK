@@ -78,6 +78,15 @@ pub struct MountProfile {
     pub secondary_cooldown: f32
     pub secondary_stamina_cost: f32
     pub secondary_is_roar: bool
+    /// How many cooked `AttackInfos` rows the class has, and the reach of the first twenty.
+    pub mounted_count: u8
+    pub mounted_reach: [f32; 20]
+    /// Class flags and costs `ServerRequestAttack`/`DoAttack` read.
+    pub use_bp_do_attack: bool
+    pub use_bp_should_cancel: bool
+    pub directional_attack: bool
+    pub melee_attack_stamina_cost: f32
+    pub no_stamina_torpor_mult: f32
     /// Upward speed of a swimming jump onto a ledge.
     pub water_exit_z: f32
     /// The leap from the water's surface (forward, right, up), zero for creatures without one.
@@ -99,7 +108,9 @@ pub fn MountProfile.unread() -> MountProfile {
         water_exit_z: 0.0f32, surface_jump: Vec3.zero(), surface_jump_stamina: 0.0f32,
         primary_damage: 0.0f32, primary_range_cm: 0.0f32, primary_cooldown: 0.0f32, primary_stamina_cost: 0.0f32,
         secondary_damage: 0.0f32, secondary_range_cm: 0.0f32, secondary_cooldown: 0.0f32, secondary_stamina_cost: 0.0f32,
-        secondary_is_roar: false, charging: false,
+        secondary_is_roar: false, mounted_count: 0u8, mounted_reach: [0.0f32; 20],
+        use_bp_do_attack: false, use_bp_should_cancel: false, directional_attack: false,
+        melee_attack_stamina_cost: 5.0f32, no_stamina_torpor_mult: 1.5f32, charging: false,
     }
 }
 
@@ -247,17 +258,24 @@ pub fn load_mount_profile(roots: ArkMapRoots, species: u16, pkg: str) -> Option<
     prof.capsule_radius = radius
     prof.capsule_half_height = half
 
+    prof.use_bp_do_attack = chain_flag(chain, "bUseBPDoAttack")
+    prof.use_bp_should_cancel = chain_flag(chain, "bUseBPShouldCancelDoAttack")
+    prof.directional_attack = chain_flag(chain, "bRiderUseDirectionalAttackIndex")
+    prof.melee_attack_stamina_cost = chain_f32(chain, "MeleeAttackStaminaCost", 0i32, 5.0f32)
+    prof.no_stamina_torpor_mult = chain_f32(chain, "AttackNoStaminaTorpidityMultiplier", 0i32, 1.5f32)
     let attacks = read_attacks(chain)
+    prof.mounted_count = std.num.min(attacks.len(), 255u64).to_u8()
     for i in 0..attacks.len() {
-        if i > 1u64 { break }
-        if attacks[i].prevented_with_rider { continue }
         let interval = if attacks[i].rider_interval > 0.0f32 { attacks[i].rider_interval } else { attacks[i].interval }
-        let stamina = if attacks[i].stamina > 0.0f32 { attacks[i].stamina } else { swing_stamina }
         let damage = if attacks[i].damage > 0.0f32 { attacks[i].damage } else if i == 0u64 { swing_damage } else { 0.0f32 }
         let swing = if attacks[i].radius > 0.0f32 { attacks[i].radius } else { swing_radius }
         let lower = ascii_lower_str(attacks[i].name)
         let roar = damage <= 0.0f32 && (lower.contains("roar") || lower.contains("alert"))
         let reach = if roar { attacks[i].range } else { swing_reach(rig, chain, attacks[i].sockets, swing, radius) }
+        if i < 20u64 { prof.mounted_reach[i] = reach }
+        if i > 1u64 { continue }
+        if attacks[i].prevented_with_rider { continue }
+        let stamina = if attacks[i].stamina > 0.0f32 { attacks[i].stamina } else { swing_stamina }
         if i == 0u64 {
             prof.primary_damage = damage
             prof.primary_anims = attacks[i].anims

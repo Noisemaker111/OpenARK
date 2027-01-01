@@ -1,13 +1,24 @@
 /// Attack animations: what the server tells clients to play when a creature swings.
 namespace blood_ark_server
 
+/// A mounted attack whose `BPDoAttack` event was already raised when it was accepted: the
+/// animation step then only shows its montage, never raises the wild creature's attack events again.
+pub const MOUNTED_SWING_MARK: u32 = 0x8000_0000u32
+
+/// Whether the cooked attack has a montage to play.
+pub const SWING_HAS_ANIM: u32 = 65536u32
+
 /// A swing waiting to be shown: the cooked attack and one of its montages, 0 when it has none.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayAttackAnimationOfAnimationArray AttackIndexOfPlayedAnimation, LastPlayedAttackAnimation
 pub fn attack_swing(slot: u8, anims: u8, roll: u32) -> u32 {
     if anims == 0u8 { return 0u32 }
     let pick = (roll.wrapping_mul(2654435761u32) >> 16u32) % anims.to_u32()
-    65536u32 | (slot.to_u32() << 8u32) | pick
+    MOUNTED_SWING_MARK | SWING_HAS_ANIM | (slot.to_u32() << 8u32) | pick
 }
+
+/// A mounted attack accepted without an animation: remembered with its slot so the animation
+/// step clears it without raising an event or sending `ServerToClientsPlayAttackAnimation`.
+pub fn attack_swing_none(slot: u8) -> u32 { MOUNTED_SWING_MARK | (slot.to_u32() << 8u32) }
 
 /// @derived ShooterGameServer.pdb FClassNetCacheMgr::GetClassNetCache (0x01f87200) PrimalDinoCharacter ServerToClientsPlayAttackAnimation 222
 pub fn add_attack_anim_rpc(mut c: ClassNetCache) {
@@ -29,8 +40,14 @@ fn ArkServer.step_attack_anims(mut srv: ArkServer) {
         let swing = srv.gameplay.swing[i]
         if swing == 0u32 { continue }
         srv.gameplay.swing[i] = 0u32
-        srv.tell_creature_attacks(i, ((swing >> 8u32) & 255u32).to_i32())
-        srv.note_attack_play(i, ((swing >> 8u32) & 255u32).to_u8(), (swing & 255u32).to_u64())
+        let mounted = (swing & MOUNTED_SWING_MARK) != 0u32
+        let has_anim = (swing & SWING_HAS_ANIM) != 0u32
+        // A wild creature's attack is announced here; a mounted one was announced when accepted.
+        if !mounted { srv.tell_creature_attacks(i, ((swing >> 8u32) & 255u32).to_i32()) }
+        if !has_anim { continue }
+        let slot = ((swing >> 8u32) & 255u32).to_u8()
+        let pick = (swing & 255u32).to_u64()
+        srv.note_attack_play(i, slot, pick)
         let target = srv.gameplay.target_actor_idx[i]
         for q in 0..srv.peers.len() {
             let seen = NetworkGuid.invalid()
@@ -38,8 +55,8 @@ fn ArkServer.step_attack_anims(mut srv: ArkServer) {
                 if target >= 0i32 && srv.peers[q].dino_actor_indices[k] == target.to_u64() && k < srv.peers[q].dino_guids.len() { seen = srv.peers[q].dino_guids[k] }
             }
             let args: Vec<RepPropValue> = [
-                .Int8 { v: ((swing >> 8u32) & 255u32).to_i8() },
-                .Int8 { v: (swing & 255u32).to_i8() },
+                .Int8 { v: slot.to_i8() },
+                .Int8 { v: pick.to_i8() },
                 .Float { v: 1.0f32 },
                 .Name { v: .Hardcoded { index: 0u32 } },
                 .Bool { v: true },

@@ -94,8 +94,11 @@ enum CreatureQuestion { Rides, Cryo, Attacks { which: i32 } }
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::CanRide, CanCryo, ServerRequestAttack_Implementation (0x0063cb30)
 fn ArkServer.creature_agrees(mut srv: ArkServer, ai: u64, di: u64, what: CreatureQuestion) -> bool {
     let hears = match srv.creature_scripts.species.get_view(srv.gameplay.species_id[di].to_u64()) { .Some(kind) => kind.moments, .None => false }
-    if !hears && !(what is .Rides && (srv.buffed_body(di).is_some() || srv.buffed_body(ai).is_some())) { return true }
+    let buffed = srv.buffed_body(di).is_some() || srv.buffed_body(ai).is_some()
+    if !hears && !((what is .Rides || what is .Attacks { .. }) && buffed) { return true }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return true }
+    // A mounted creature's own script sees its rider before its class is asked about the attack.
+    if what is .Attacks { let at = srv.script_body(mut rt, di); srv.tell_creature_moments(mut rt, at) }
     let (k, a) = (srv.script_body(mut rt, di), srv.script_body(mut rt, ai))
     let (it, who, player) = (srv.creature_scripts.bodies[k].object, srv.creature_scripts.bodies[a].object, srv.creature_scripts.bodies[a].controller)
     let yes = match what {
@@ -115,6 +118,18 @@ fn ArkServer.tell_creature_attacks(mut srv: ArkServer, di: u64, which: i32) {
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     let k = srv.script_body(mut rt, di)
     rt.host.creature_attacks(srv.creature_scripts.bodies[k].object, which)
+    srv.take_all_changes(mut rt)
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+/// Tells a mounted creature's class its attack was accepted: `DoAttack` raises `BPDoAttack`
+/// once, even when the attack has no animation. It does not raise `BPHandleControllerInitiatedAttack`,
+/// which belongs to the client's controller-initiated path.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::DoAttack bUseBPDoAttack BPDoAttack
+fn ArkServer.tell_creature_attack_made(mut srv: ArkServer, di: u64, which: i32) {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let k = srv.script_body(mut rt, di)
+    let _ = rt.host.raise_if(srv.creature_scripts.bodies[k].object, "bUseBPDoAttack", "BPDoAttack", [.Int(which)])
     srv.take_all_changes(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
 }

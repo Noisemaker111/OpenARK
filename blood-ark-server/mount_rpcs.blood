@@ -1,33 +1,307 @@
 /// What a stock client sends while saddling and riding: saddle slot, attacks, take-off and landing.
 namespace blood_ark_server
 
-/// A survivor's mounted attack, from weapon fire or the dino's own `ServerRequestAttack`: what it
-/// harvests goes into the dino's inventory and both get the XP.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestAttack_Implementation (0x0063cb30)
-fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: u8) needs { std.sys.Fs } {
-    if ai >= srv.gameplay.is_dead.len() || srv.gameplay.mounted_dino_idx[ai] < 0i32 { return }
-    let di = srv.gameplay.mounted_dino_idx[ai].to_u64()
-    let which = if attack_index == MOUNT_ATTACK_SECONDARY { 1i32 } else { 0i32 }
-    if !srv.creature_agrees(ai, di, .Attacks { which }) { return }
-    let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
-    srv.foliage.cooked = !srv.respawns.roots.content_root.is_empty()
-    let out = perform_mount_attack(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, mut srv.foliage, ai, di, attack_index, eff_mults)
-    if !out.performed { return }
-    srv.total_mount_attacks += 1u64
-    let ride = ride_of(srv.gameplay, di)
-    let second = attack_index == MOUNT_ATTACK_SECONDARY
-    srv.gameplay.swing[di] = attack_swing(if second { 1u8 } else { 0u8 }, if second { ride.secondary_anims } else { ride.primary_anims }, srv.total_mount_attacks.to_u32())
-    srv.class_picks_swing(di)
+/// The mounted attack path: `ServerRequestAttack` and its `DoAttack` step, using the class's cooked
+/// `AttackInfos` and its own script state, and the legacy fallback for a row with no cooked facts.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestAttack_Implementation (0x0063cb30), DoAttack (0x00606030)
+priv fn attack_num(v: blood_ark_bpvm.Value, usual: f32) -> f32 {
+    match v {
+        .Float(x) => x,
+        .Double(x) => x.to_f32(),
+        .Int(n) => n.to_f32(),
+        .Byte(n) => n.to_f32(),
+        _ => usual,
+    }
+}
+
+priv fn attack_i32(v: blood_ark_bpvm.Value, usual: i32) -> i32 {
+    match v {
+        .Int(n) => n,
+        .Byte(n) => n.to_i32(),
+        .Float(x) => x.to_i32(),
+        .Double(x) => x.to_i32(),
+        _ => usual,
+    }
+}
+
+priv fn attack_f64(v: blood_ark_bpvm.Value, usual: f64) -> f64 {
+    match v {
+        .Double(x) => x,
+        .Float(x) => x.to_f64(),
+        .Int(n) => n.to_f64(),
+        .Byte(n) => n.to_f64(),
+        _ => usual,
+    }
+}
+
+priv fn attack_bool(v: blood_ark_bpvm.Value, usual: bool) -> bool {
+    match v {
+        .Bool(x) => x,
+        .Int(n) => n != 0i32,
+        .Byte(n) => n != 0u8,
+        _ => usual,
+    }
+}
+
+fn ArkServer.ensure_attack_props(srv: ArkServer, mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId) {
+    if !(rt.host.held(object, "CurrentAttackIndex") is .Byte(_)) { let _ = rt.host.memory.try_set_property(object, "CurrentAttackIndex", .Byte(255u8)) }
+    if !(rt.host.held(object, "LastAttackIndex") is .Byte(_)) { let _ = rt.host.memory.try_set_property(object, "LastAttackIndex", .Byte(255u8)) }
+    if !(rt.host.held(object, "AttackIndexOfPlayedAnimation") is .Byte(_)) { let _ = rt.host.memory.try_set_property(object, "AttackIndexOfPlayedAnimation", .Byte(255u8)) }
+    if !(rt.host.held(object, "LastPlayedAttackAnimation") is .Int(_)) { let _ = rt.host.memory.try_set_property(object, "LastPlayedAttackAnimation", .Int(0i32)) }
+    if !(rt.host.held(object, "LastAttackedTime") is .Double(_)) { let _ = rt.host.memory.try_set_property(object, "LastAttackedTime", .Double(-1000.0)) }
+    if !(rt.host.held(object, "LastAttackedTargetTime") is .Double(_)) { let _ = rt.host.memory.try_set_property(object, "LastAttackedTargetTime", .Double(-1000.0)) }
+    let forced = rt.host.held(object, "ForceNextAttackIndex")
+    if !(forced is .Float(_) || forced is .Double(_)) { let _ = rt.host.memory.try_set_property(object, "ForceNextAttackIndex", .Float(-1.0f32)) }
+}
+
+priv fn attack_row(rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, index: i32) -> Option<blood_ark_bpvm.Value> {
+    if index < 0i32 { return .None }
+    let .Array(attacks) = rt.host.held(object, "AttackInfos") else { return .None }
+    if index.to_u64() >= attacks.len() { return .None }
+    .Some(attacks[index.to_u64()].clone())
+}
+
+fn ArkServer.set_attack_prop(srv: ArkServer, mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, name: str, val: blood_ark_bpvm.Value) {
+    let _ = rt.host.memory.try_set_property(object, name, val.clone())
+}
+
+fn ArkServer.set_attack_row_field(srv: ArkServer, mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, index: i32, field: str, val: blood_ark_bpvm.Value) {
+    if index < 0i32 { return }
+    let .Array(attacks) = rt.host.held(object, "AttackInfos") else { return }
+    if index.to_u64() >= attacks.len() { return }
+    let list = attacks.clone()
+    list[index.to_u64()] = list[index.to_u64()].with_struct_field(field, val.clone())
+    let _ = rt.host.memory.try_set_property(object, "AttackInfos", .Array(move list))
+}
+
+fn ArkServer.normalize_attack_value(srv: ArkServer, mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, name: str, usual: blood_ark_bpvm.Value) {
+    let have = rt.host.held(object, name)
+    let same = match name {
+        "CurrentAttackIndex" | "LastAttackIndex" | "AttackIndexOfPlayedAnimation" => have is .Byte(_),
+        "LastAttackedTime" | "LastAttackedTargetTime" => have is .Double(_),
+        "LastPlayedAttackAnimation" => have is .Int(_) || have is .Byte(_),
+        "ForceNextAttackIndex" => have is .Float(_) || have is .Double(_),
+        _ => !(have is .None),
+    }
+    if !same { let _ = rt.host.memory.try_set_property(object, name, usual.clone()) }
+}
+
+/// A live property on the script object, falling back to the cooked fact when the object has no row.
+fn ArkServer.live_attack_fact(srv: ArkServer, rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, index: i32, fact: MountedAttack) -> MountedAttack {
+    let .Some(row) = attack_row(rt, object, index) else { return fact }
+    let out = MountedAttack { damage: attack_i32(row.get_struct_field("MeleeDamageAmount"), fact.damage.to_i32()).to_f32(), stamina: attack_num(row.get_struct_field("StaminaCost"), fact.stamina), interval: attack_num(row.get_struct_field("AttackInterval"), fact.interval), rider_interval: attack_num(row.get_struct_field("RiderAttackInterval"), fact.rider_interval), range: attack_num(row.get_struct_field("AttackRange"), fact.range), anims: fact.anims, flags: 0u32, roar: fact.roar,
+        weights: fact.weights, weighted: fact.weighted, air_second: fact.air_second, swim_second: fact.swim_second, swim_third: fact.swim_third, override_anim: fact.override_anim, location_based: fact.location_based }
+    out.anims = match row.get_struct_field("AttackAnimations") { .Array(all) => std.num.min(all.len(), 127u64).to_u8(), _ => fact.anims }
+    if row.get_struct_field("AttackAnimationWeights") is .Array(listed) {
+        let weights = [0.0f32; 8]
+        for m in 0..std.num.min(listed.len(), 8u64) { weights[m] = attack_num(listed[m], 0.0f32) }
+        out.weights = weights
+        out.weighted = !listed.is_empty() && listed.len() == out.anims.to_u64()
+    }
+    out.air_second = attack_bool(row.get_struct_field("bUseSecondaryAnimationInAir"), out.air_second)
+    out.swim_second = attack_bool(row.get_struct_field("bUseSecondaryAnimationWhenSwimming"), out.swim_second)
+    out.swim_third = attack_bool(row.get_struct_field("bUseTertiaryAnimationWhenSwimming"), out.swim_third)
+    out.override_anim = attack_bool(row.get_struct_field("bUseBPOverrideGetAttackAnimationIndex"), out.override_anim)
+    out.location_based = attack_bool(row.get_struct_field("bLocationBasedAttack"), out.location_based)
+    let base = fact.flags
+    if attack_bool(row.get_struct_field("bSkipTamed"), (base & MA_SKIP_TAMED) != 0u32) { out.flags = out.flags | MA_SKIP_TAMED }
+    if attack_bool(row.get_struct_field("bUseBlueprintCanRiderAttack"), (base & MA_BLUEPRINT_CAN_RIDER) != 0u32) { out.flags = out.flags | MA_BLUEPRINT_CAN_RIDER }
+    if attack_bool(row.get_struct_field("bPreventWhenInsufficientStamina"), (base & MA_PREVENT_LOW_STAMINA) != 0u32) { out.flags = out.flags | MA_PREVENT_LOW_STAMINA }
+    if attack_bool(row.get_struct_field("bPreventAttackWhileRunning"), (base & MA_PREVENT_WHILE_RUNNING) != 0u32) { out.flags = out.flags | MA_PREVENT_WHILE_RUNNING }
+    if attack_bool(row.get_struct_field("bRidingOnlyAllowOnGround"), (base & MA_ON_GROUND) != 0u32) { out.flags = out.flags | MA_ON_GROUND }
+    if attack_bool(row.get_struct_field("bRidingOnlyAllowWhileFlying"), (base & MA_WHILE_FLYING) != 0u32) { out.flags = out.flags | MA_WHILE_FLYING }
+    if attack_bool(row.get_struct_field("bPreventOnFemale"), (base & MA_PREVENT_FEMALE) != 0u32) { out.flags = out.flags | MA_PREVENT_FEMALE }
+    if attack_bool(row.get_struct_field("bPreventOnMale"), (base & MA_PREVENT_MALE) != 0u32) { out.flags = out.flags | MA_PREVENT_MALE }
+    if attack_bool(row.get_struct_field("bPreventWhenDinoCarrying"), (base & MA_PREVENT_DINO_CARRYING) != 0u32) { out.flags = out.flags | MA_PREVENT_DINO_CARRYING }
+    if attack_bool(row.get_struct_field("bPreventWhenCarryingExplosive"), (base & MA_PREVENT_EXPLOSIVE) != 0u32) { out.flags = out.flags | MA_PREVENT_EXPLOSIVE }
+    if attack_bool(row.get_struct_field("bPreventWhenSwimming"), (base & MA_PREVENT_SWIMMING) != 0u32) { out.flags = out.flags | MA_PREVENT_SWIMMING }
+    if attack_bool(row.get_struct_field("bRequiresWalking"), (base & MA_REQUIRES_WALKING) != 0u32) { out.flags = out.flags | MA_REQUIRES_WALKING }
+    if attack_bool(row.get_struct_field("bRequiresSwimming"), (base & MA_REQUIRES_SWIMMING) != 0u32) { out.flags = out.flags | MA_REQUIRES_SWIMMING }
+    if attack_bool(row.get_struct_field("bAttackStopsMovement"), (base & MA_STOPS_MOVEMENT) != 0u32) { out.flags = out.flags | MA_STOPS_MOVEMENT }
+    if attack_bool(row.get_struct_field("bAttackStopsMovementAllowFalling"), (base & MA_ALLOW_FALLING) != 0u32) { out.flags = out.flags | MA_ALLOW_FALLING }
+    if attack_bool(row.get_struct_field("bPreventWhenEncumbered"), (base & MA_PREVENT_ENCUMBERED) != 0u32) { out.flags = out.flags | MA_PREVENT_ENCUMBERED }
+    if attack_bool(row.get_struct_field("bAllowWhenAnimationPreventsInput"), (base & MA_ALLOW_ANIM_PREVENT) != 0u32) { out.flags = out.flags | MA_ALLOW_ANIM_PREVENT }
+    if attack_bool(row.get_struct_field("bCancelAndDropIfCarriedCharacter"), (base & MA_CANCEL_DROP_CARRIED) != 0u32) { out.flags = out.flags | MA_CANCEL_DROP_CARRIED }
+    if attack_bool(row.get_struct_field("bDropCarriedCharacter"), (base & MA_DROP_CARRIED) != 0u32) { out.flags = out.flags | MA_DROP_CARRIED }
+    if attack_bool(row.get_struct_field("bPreventWithRider"), (base & MA_PREVENT_WITH_RIDER) != 0u32) { out.flags = out.flags | MA_PREVENT_WITH_RIDER }
+    out
+}
+
+fn ArkServer.world_attack_now(srv: ArkServer, rt: ServerBpRuntime) -> f64 {
+    let t = srv.world_time_secs()
+    if t != 0.0 { t } else { rt.host.world_time }
+}
+
+fn ArkServer.live_row_f64(srv: ArkServer, rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, index: i32, field: str) -> f64 {
+    let .Some(row) = attack_row(rt, object, index) else { return 0.0 }
+    attack_f64(row.get_struct_field(field), 0.0)
+}
+
+fn ArkServer.live_class_flag(srv: ArkServer, rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, name: str, usual: bool) -> bool {
+    let v = rt.host.held(object, name)
+    if v is .None { usual } else { attack_bool(v, usual) }
+}
+
+fn ArkServer.live_class_f32(srv: ArkServer, rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, name: str, usual: f32) -> f32 {
+    let v = rt.host.held(object, name)
+    if v is .None { usual } else { attack_num(v, usual) }
+}
+
+fn ArkServer.set_current_attack_index(srv: ArkServer, mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, index: i32, now: f64) {
+    srv.set_attack_prop(mut rt, object, "CurrentAttackIndex", .Byte(index.to_u8()))
+    srv.set_attack_prop(mut rt, object, "LastAttackIndex", .Byte(index.to_u8()))
+    srv.set_attack_row_field(mut rt, object, index, "AttackSelectionTime", .Double(now))
+    srv.set_attack_row_field(mut rt, object, index, "AttackStatusStarted", .Bool(false))
+}
+
+fn ArkServer.stop_active_state(srv: ArkServer, mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId) {
+    srv.set_attack_prop(mut rt, object, "bIsAttacking", .Bool(false))
+    srv.set_attack_prop(mut rt, object, "CurrentAttackIndex", .Byte(255u8))
+    let active = rt.host.held(object, "ActiveState")
+    if match active { .Object(o) => o.is_some(), _ => false } { srv.set_attack_prop(mut rt, object, "ActiveState", .Object(.None)) }
+}
+
+fn ArkServer.mounted_can_attack(srv: ArkServer, di: u64, fact: MountedAttack, prof: MountProfile, class_cost: f32, now: f64, rider_last: f64, stamina_avail: f32) -> bool {
+    if srv.gameplay.is_dead[di] != 0u8 || srv.gameplay.unconscious[di] != 0u8 { return false }
+    let flags = fact.flags
+    if srv.gameplay.anim_holds[di] > 0.0f32 && (flags & MA_ALLOW_ANIM_PREVENT) == 0u32 { return false }
+    let team = srv.gameplay.targeting_team[di]
+    if (flags & MA_PREVENT_LOW_STAMINA) != 0u32 && team >= 50000i32 {
+        let cost = if fact.stamina > 0.0f32 { fact.stamina } else { class_cost }
+        if stamina_avail < cost { return false }
+    }
+    if (flags & MA_PREVENT_WHILE_RUNNING) != 0u32 && (srv.actors.flags[di] & FLAG_SPRINT) != 0u8 { return false }
+    let mode = srv.actors.mode[di]
+    if (flags & MA_ON_GROUND) != 0u32 && mode != MODE_WALKING { return false }
+    if (flags & MA_WHILE_FLYING) != 0u32 && mode != MODE_FLYING { return false }
+    if (flags & MA_PREVENT_FEMALE) != 0u32 && srv.gameplay.is_female[di] != 0u8 { return false }
+    if (flags & MA_PREVENT_MALE) != 0u32 && srv.gameplay.is_female[di] == 0u8 { return false }
+    if (flags & MA_PREVENT_SWIMMING) != 0u32 && mode == MODE_SWIMMING { return false }
+    if (flags & MA_REQUIRES_WALKING) != 0u32 && mode != MODE_WALKING { return false }
+    if (flags & MA_REQUIRES_SWIMMING) != 0u32 && mode != MODE_SWIMMING { return false }
+    if (flags & MA_STOPS_MOVEMENT) != 0u32 && (flags & MA_ALLOW_FALLING) == 0u32 && mode == MODE_FALLING { return false }
+    if (flags & MA_PREVENT_ENCUMBERED) != 0u32 && mount_overloaded(srv.gameplay, di) { return false }
+    if (flags & MA_PREVENT_WITH_RIDER) != 0u32 && srv.gameplay.rider_actor_idx[di] >= 0i32 { return false }
+    // A player controller riding it waits out each attack's own RiderAttackInterval from its last animation.
+    if rider_last != 0.0 && now <= rider_last + fact.rider_interval.to_f64() { return false }
+    true
+}
+
+/// The animation a mounted attack's class would choose, before `PlayAttackAnimationOfAnimationArray` applies
+/// `ForceNextAttackIndex`: `(index, false)` when none plays (no animations, or an override past 999).
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PlayWeightedAttackAnimation (0x60e150)
+priv fn ArkServer.mounted_pick_animation(mut srv: ArkServer, mut rt: ServerBpRuntime, di: u64, object: blood_ark_bpvm.ObjectId, index: i32, fact: MountedAttack) -> (i32, bool) {
+    let count = fact.anims.to_i32()
+    if count <= 0i32 { return (0i32, false) }
+    if fact.override_anim {
+        let shown = match rt.host.held(object, "AttackInfos") {
+            .Array(attacks) => if index >= 0i32 && index.to_u64() < attacks.len() { attacks[index.to_u64()].get_struct_field("AttackAnimations") } else { blood_ark_bpvm.Value.None }
+            _ => blood_ark_bpvm.Value.None
+        }
+        let shown_count = if shown is .Array(all) { all.len() } else { 0u64 }
+        if shown_count > 0u64 && srv.class_says_in(mut rt, di, "", "BPOverrideGetAttackAnimationIndex", [.It { v: .Int(index) }, .It { v: shown }]) is .Some(said) {
+            let pick = said.return_value.as_i32()
+            if pick > 999i32 { return (0i32, false) }
+            if pick < 0i32 || pick.to_u64() >= count.to_u64() { return (0i32, true) }
+            return (pick, true)
+        }
+    }
+    let mode = srv.actors.mode[di]
+    let seed = srv.total_mount_attacks.to_u32().wrapping_mul(2246822519u32) ^ di.to_u32() ^ srv.tick_count.to_u32()
+    let picked = 0i32
+    if fact.air_second {
+        picked = if mode == MODE_FLYING || mode == MODE_FALLING { 1i32 } else { 0i32 }
+    } else if fact.swim_second {
+        picked = if mode == MODE_SWIMMING { 1i32 } else { 0i32 }
+    } else if fact.swim_third {
+        if mode == MODE_SWIMMING { picked = 2i32 } else { picked = if ai_hash_f32(seed) > 0.5f32 { 1i32 } else { 0i32 } }
+    } else if fact.weighted {
+        picked = mounted_weighted_pick(fact, seed).to_i32()
+    } else {
+        picked = 0i32
+    }
+    (std.num.min(picked, count - 1i32), true)
+}
+
+/// One weighted animation index: `AttackAnimationWeights`, as `UVictoryCore::GetWeightedRandomIndex` reads them.
+@budget(max_heap_allocs: 0)
+priv fn mounted_weighted_pick(fact: MountedAttack, seed: u32) -> u32 {
+    let count = std.num.min(fact.anims.to_u64(), 8u64)
+    let total = 0.0f32
+    for n in 0..count { total += fact.weights[n] }
+    if !(total > 0.0f32) { return 0u32 }
+    let roll = ai_hash_f32(seed)
+    let seen = 0.0f32
+    for n in 0..count {
+        seen += fact.weights[n]
+        if fact.weights[n] > 0.0f32 && roll * total <= seen { return n.to_u32() }
+    }
+    0u32
+}
+
+/// Ends the creature's previous attack state as `APrimalDinoCharacter::SetState` does, before a new
+/// state's animation and callbacks begin.
+priv fn ArkServer.end_active_attack_state(mut srv: ArkServer, mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId) {
+    if rt.host.held(object, "ActiveState").as_object() is .Some(was) {
+        let _ = rt.host.raise(was, "BPOnAttackEnd", [])
+        let _ = rt.host.raise(was, "BPOnClearAttackState", [])
+        let _ = rt.host.raise(was, "OnEndEvent", [])
+        let _ = rt.host.raise(was, "OnChildStateEndedEvent", [.Object(.Some(was))])
+        srv.set_attack_prop(mut rt, object, "ActiveState", .Object(.None))
+    }
+}
+
+/// The attack's cooked `UPrimalAIState` object for this creature, made once per attack index.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::PostInitializeComponents makes AttackStateType, UPrimalAIState Pawn
+priv fn ArkServer.mounted_state_object(mut srv: ArkServer, mut rt: ServerBpRuntime, object: blood_ark_bpvm.ObjectId, species: u16, index: i32) -> Option<blood_ark_bpvm.ObjectId> needs { std.sys.Fs } {
+    let package = srv.mounted_attack_state(species, index)
+    if package.is_empty() { return .None }
+    let key = (object.id << 8u32) | index.to_u64()
+    if srv.creature_scripts.states.lookup(key) is .Some(state) {
+        let _ = rt.host.memory.try_set_property(state, "Pawn", .Object(.Some(object)))
+        return .Some(state)
+    }
+    let roots = srv.dino_registry.roots.clone()
+    let failed: Option<str> = try { rt.load_class_chain(roots, package.clone())?; .None } catch { BpRuntimeError { detail } => .Some(detail) }
+    if failed is .Some(detail) { srv.not_1to1("bp:mounted-state:$package", detail); return .None }
+    let state = rt.host.memory.spawn_object("State_$key", class_name_of(package))
+    let _ = rt.host.memory.try_set_property(state, "Pawn", .Object(.Some(object)))
+    srv.creature_scripts.states.insert(key, state)
+    .Some(state)
+}
+
+/// Sends `ServerToClientsPlayAttackAnimation` to every client that has the creature, carrying the signed
+/// animation index the original sends (negative when forced) and the target's network id when known.
+priv fn ArkServer.send_mounted_attack_animation(mut srv: ArkServer, di: u64, slot: u8, anim: i32) {
+    let target = srv.gameplay.target_actor_idx[di]
+    for q in 0..srv.peers.len() {
+        let seen = NetworkGuid.invalid()
+        for k in 0..srv.peers[q].dino_actor_indices.len() {
+            if target >= 0i32 && srv.peers[q].dino_actor_indices[k] == target.to_u64() && k < srv.peers[q].dino_guids.len() { seen = srv.peers[q].dino_guids[k] }
+        }
+        let args: Vec<RepPropValue> = [
+            .Int8 { v: slot.to_i8() },
+            .Int8 { v: anim.to_i8() },
+            .Float { v: 1.0f32 },
+            .Name { v: .Hardcoded { index: 0u32 } },
+            .Bool { v: true },
+            .Bool { v: true },
+            .Object { v: seen },
+        ]
+        let _ = srv.send_dino_rpc(q, di, "ServerToClientsPlayAttackAnimation", args)
+    }
+}
+
+/// Reward and harvest after a mounted attack hits or bites the world: items, XP and counters.
+fn ArkServer.finish_mount_reward(mut srv: ArkServer, pi: u64, di: u64, slot: u64, attack_damage: f32, out: MountAttackOutcome, eff_mults: GameplayMultipliers) needs { std.sys.Fs } {
+    let species = srv.gameplay.species_id[di]
     if out.targets_hit > 0u32 { srv.total_weapon_hits += out.targets_hit.to_u64() }
     if out.harvested_node {
         srv.total_harvests += 1u64
         if out.foliage_depleted { srv.note_foliage_depleted() }
     }
     if out.node >= 0i64 || out.corpse >= 0i64 {
-        // A creature's melee stat scales its bite on a node as it does on a creature.
-        let damage = (if second { ride.secondary_damage } else { ride.primary_damage }) * melee_power(srv.gameplay, di) * imprint_deals(srv.gameplay, di) * mate_deals(srv.gameplay, di)
-        let slot: u64 = if second { 1u64 } else { 0u64 }
-        let species = srv.gameplay.species_id[di]
+        let damage = attack_damage * melee_power(srv.gameplay, di) * imprint_deals(srv.gameplay, di) * mate_deals(srv.gameplay, di)
         let gain = if out.node >= 0i64 {
             srv.bite_node(out.node.to_u64(), species, slot, damage, eff_mults.harvest_mult)
         } else {
@@ -53,6 +327,207 @@ fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: 
         srv.weigh(di)
     }
     let _ = srv.add_experience(di, out.xp_gained, false, .Harvest)
+}
+
+/// One mounted attack accepted by the class's own rules and carried out with its cooked numbers.
+fn ArkServer.mounted_cooked_attack(mut srv: ArkServer, pi: u64, ai: u64, di: u64, index: i32, base_fact: MountedAttack) needs { std.sys.Fs } {
+    let prof = ride_of(srv.gameplay, di)
+    let species = srv.gameplay.species_id[di]
+    // Original ServerRequestAttack ends charging first, then resets a forced index unless this is a directional primary.
+    srv.end_charging(di)
+    let rt0 = srv.script_runtime()
+    let at0 = srv.script_body(mut rt0, di)
+    let object0 = srv.creature_scripts.bodies[at0].object
+    srv.ensure_attack_props(mut rt0, object0)
+    let now = srv.world_attack_now(rt0)
+    rt0.host.world_time = now
+    let live_directional = srv.live_class_flag(rt0, object0, "bRiderUseDirectionalAttackIndex", prof.directional_attack)
+    let directional = index == 0i32 && srv.gameplay.rider_actor_idx[di] >= 0i32 && live_directional
+    if !directional { srv.set_attack_prop(mut rt0, object0, "ForceNextAttackIndex", .Float(-1.0f32)) }
+    let at = srv.script_body(mut rt0, di)
+    srv.tell_creature_moments(mut rt0, at)
+    let at = srv.script_body(mut rt0, di)
+    let object = srv.creature_scripts.bodies[at].object
+    if rt0.host.mover_of(object) is .Some(mv) {
+        let _ = rt0.host.memory.try_set_property(mv, "MovementMode", .Byte(srv.actors.mode[di]))
+    }
+    let fact = srv.live_attack_fact(rt0, object, index, base_fact)
+    if (fact.flags & MA_SKIP_TAMED) != 0u32 {
+        srv.take_all_changes(mut rt0)
+        srv.creature_scripts.rt = .Some(move rt0)
+        return
+    }
+    // A carried character that stops the attack is dropped before anything else is tried.
+    let carries = rt0.host.held(object, "CarriedCharacter").as_object().is_some()
+    if carries && (fact.flags & MA_CANCEL_DROP_CARRIED) != 0u32 {
+        let _ = rt0.host.try_native(object, "ClearCarriedCharacter", [.Bool(false), .Bool(false)])
+        srv.take_all_changes(mut rt0)
+        srv.creature_scripts.rt = .Some(move rt0)
+        return
+    }
+    // Permission: active buffs' BPPreventInstigatorAttack, then BlueprintCanRiderAttack when the attack asks for it.
+    let may = rt0.host.rider_may_attack(object, index)
+    if !may {
+        srv.take_all_changes(mut rt0)
+        srv.creature_scripts.rt = .Some(move rt0)
+        return
+    }
+    let class_cost = srv.live_class_f32(rt0, object, "MeleeAttackStaminaCost", if prof.melee_attack_stamina_cost > 0.0f32 { prof.melee_attack_stamina_cost } else { 5.0f32 })
+    let class_torp = srv.live_class_f32(rt0, object, "AttackNoStaminaTorpidityMultiplier", if prof.no_stamina_torpor_mult > 0.0f32 { prof.no_stamina_torpor_mult } else { 1.5f32 })
+    srv.set_current_attack_index(mut rt0, object, index, now)
+    let rider_last = srv.live_row_f64(rt0, object, index, "RiderLastAttackTime")
+    let st0 = rt0.host.take_or_init_status(object)
+    let st_add = match rt0.host.status_extras.get_view(object.id) { .Some(e) => e.additional[blood_ark_bpvm.STAT_STAMINA], .None => 0.0f32 }
+    let stamina_avail = st0.current_values[blood_ark_bpvm.STAT_STAMINA] + st_add
+    rt0.host.statuses.insert(object.id, move st0)
+    let explosive = match rt0.host.try_native(object, "GetAttachedExplosive", []) { .Some(v) => v.as_object().is_some(), .None => false }
+    let can = srv.mounted_can_attack(di, fact, prof, class_cost, now, rider_last, stamina_avail)
+        && ((fact.flags & MA_PREVENT_DINO_CARRYING) == 0u32 || !carries)
+        && ((fact.flags & MA_PREVENT_EXPLOSIVE) == 0u32 || !explosive)
+        && !rt0.host.buffs_stop_input(object, 9u8)
+    if !can {
+        srv.take_all_changes(mut rt0)
+        srv.creature_scripts.rt = .Some(move rt0)
+        return
+    }
+    let cancel_flag = srv.live_class_flag(rt0, object, "bUseBPShouldCancelDoAttack", prof.use_bp_should_cancel)
+    if cancel_flag {
+        if rt0.host.raise(object, "BPShouldCancelDoAttack", [.Int(index)]) is .Some(v) { if v.as_bool() {
+            srv.stop_active_state(mut rt0, object)
+            srv.take_all_changes(mut rt0)
+            srv.creature_scripts.rt = .Some(move rt0)
+            return
+        } }
+    }
+    if carries && (fact.flags & MA_DROP_CARRIED) != 0u32 {
+        let _ = rt0.host.try_native(object, "ClearCarriedCharacter", [.Bool(false), .Bool(false)])
+    }
+    let team = srv.gameplay.targeting_team[di]
+    if team < 50000i32 {
+        srv.set_attack_prop(mut rt0, object, "LastAttackedTargetTime", .Double(now))
+    } else {
+        srv.normalize_attack_value(mut rt0, object, "LastAttackedTime", .Double(-1000.0))
+        let cost = if fact.stamina > 0.0f32 { fact.stamina } else { class_cost }
+        if cost > 0.00001f32 {
+            let st_before = rt0.host.take_or_init_status(object)
+            let add_before = match rt0.host.status_extras.get_view(object.id) { .Some(e) => e.additional[blood_ark_bpvm.STAT_STAMINA], .None => 0.0f32 }
+            let before = st_before.current_values[blood_ark_bpvm.STAT_STAMINA] + add_before
+            rt0.host.statuses.insert(object.id, move st_before)
+            let spend_args = Vec.new<blood_ark_bpvm.Value>()
+            spend_args.push(.Byte(blood_ark_bpvm.STAT_STAMINA.to_u8()))
+            spend_args.push(.Float(-cost))
+            spend_args.push(.Bool(false))
+            spend_args.push(.Bool(false))
+            spend_args.push(.Bool(true))
+            spend_args.push(.Bool(false))
+            let _ = rt0.host.call_native(.Some(object), .None, "ModifyCurrentStatusValue", mut spend_args) catch { _ => .None }
+            let st_after = rt0.host.take_or_init_status(object)
+            let add_after = match rt0.host.status_extras.get_view(object.id) { .Some(e) => e.additional[blood_ark_bpvm.STAT_STAMINA], .None => 0.0f32 }
+            let after = st_after.current_values[blood_ark_bpvm.STAT_STAMINA] + add_after
+            rt0.host.statuses.insert(object.id, move st_after)
+            let deficit = cost - (before - after)
+            if deficit > 0.01f32 && class_torp > 0.0f32 {
+                let torp_args = Vec.new<blood_ark_bpvm.Value>()
+                torp_args.push(.Byte(blood_ark_bpvm.STAT_TORPIDITY.to_u8()))
+                torp_args.push(.Float(deficit * class_torp))
+                torp_args.push(.Bool(false))
+                torp_args.push(.Bool(false))
+                torp_args.push(.Bool(true))
+                torp_args.push(.Bool(false))
+                let _ = rt0.host.call_native(.Some(object), .None, "ModifyCurrentStatusValue", mut torp_args) catch { _ => .None }
+            }
+        }
+    }
+    srv.set_attack_prop(mut rt0, object, "LastAttackedTime", .Double(now))
+    srv.set_attack_row_field(mut rt0, object, index, "AttackStatusStarted", .Bool(true))
+    let slot = index.to_u8()
+    srv.total_mount_attacks += 1u64
+    // Start of the attack state's begin: the old state ends before the new state's animation and events.
+    let state = srv.mounted_state_object(mut rt0, object, species, index)
+    srv.end_active_attack_state(mut rt0, object)
+    let (pick, plays) = srv.mounted_pick_animation(mut rt0, di, object, index, fact)
+    if plays {
+        let force = attack_num(rt0.host.held(object, "ForceNextAttackIndex"), -1.0f32)
+        let anim = pick
+        if force != -1.0f32 {
+            let top = fact.anims.to_i32() - 1i32
+            let forced = force.to_i32()
+            if forced > top { forced = top }
+            anim = forced
+            srv.set_attack_prop(mut rt0, object, "ForceNextAttackIndex", .Float(-1.0f32))
+        }
+        srv.set_attack_prop(mut rt0, object, "LastPlayedAttackAnimation", .Int(anim))
+        srv.set_attack_prop(mut rt0, object, "AttackIndexOfPlayedAnimation", .Byte(slot))
+        srv.set_attack_row_field(mut rt0, object, index, "RiderLastAttackTime", .Double(now))
+        let montage = if anim < 0i32 { 0u64 } else { anim.to_u64() }
+        srv.note_attack_play(di, slot, montage)
+        srv.send_mounted_attack_animation(di, slot, anim)
+    }
+    if state is .Some(st) {
+        let state_args = Vec.new<blood_ark_bpvm.Value>()
+        state_args.push(.Object(.Some(st)))
+        let _ = rt0.host.call_native(.Some(object), .None, "SetState", mut state_args) catch { _ => .None }
+        if rt0.host.held(object, "ActiveState").as_object() != .Some(st) {
+            srv.set_attack_prop(mut rt0, object, "ActiveState", .Object(.Some(st)))
+            let _ = rt0.host.raise(st, "OnBeginEvent", [])
+        }
+    }
+    srv.take_all_changes(mut rt0)
+    srv.creature_scripts.rt = .Some(move rt0)
+    srv.tell_creature_attack_made(di, index)
+    // Apply the cooked attack's damage, roar or harvest at the accepted index.
+    let damage = if fact.damage > 0.0f32 { fact.damage } else if index == 0i32 { prof.primary_damage } else if index == 1i32 { prof.secondary_damage } else { 0.0f32 }
+    let range_cm = if index == 0i32 && prof.primary_range_cm > 0.0f32 { prof.primary_range_cm } else if index == 1i32 && prof.secondary_range_cm > 0.0f32 { prof.secondary_range_cm } else if index >= 0i32 && index < 20i32 && prof.mounted_reach[index.to_u64()] > 0.0f32 { prof.mounted_reach[index.to_u64()] } else if fact.range > 0.0f32 { fact.range } else { 0.0f32 }
+    let is_roar = fact.roar || (index == 1i32 && prof.secondary_is_roar)
+    let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
+    srv.foliage.cooked = !srv.respawns.roots.content_root.is_empty()
+    let out = perform_mount_attack_index(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, mut srv.foliage, ai, di, slot, damage, range_cm, is_roar, eff_mults)
+    srv.finish_mount_reward(pi, di, slot.to_u64(), damage, out, eff_mults)
+}
+
+/// A survivor's mounted attack, from weapon fire or the dino's own `ServerRequestAttack`: what it
+/// harvests goes into the dino's inventory and both get the XP.
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerRequestAttack_Implementation (0x0063cb30)
+fn ArkServer.mounted_attack(mut srv: ArkServer, pi: u64, ai: u64, attack_index: u8) needs { std.sys.Fs } {
+    srv.mounted_request_attack(pi, ai, attack_index.to_i32())
+}
+
+/// A client-spelled attack index: the class's cooked `ServerRequestAttack` path when its facts are
+/// known, else the legacy primary/secondary or extra-index path.
+fn ArkServer.mounted_request_attack(mut srv: ArkServer, pi: u64, ai: u64, index: i32) needs { std.sys.Fs } {
+    if ai >= srv.gameplay.is_dead.len() || srv.gameplay.mounted_dino_idx[ai] < 0i32 { return }
+    let di = srv.gameplay.mounted_dino_idx[ai].to_u64()
+    if di >= srv.gameplay.is_dead.len() { return }
+    let species = srv.gameplay.species_id[di]
+    if srv.mounted_attack_count(species) is .Some(count) && count > 0u64 {
+        if index < 0i32 || index.to_u64() >= count { return }
+        let .Some(fact) = srv.mounted_attack_fact(species, index) else { return }
+        srv.mounted_cooked_attack(pi, ai, di, index, fact)
+        return
+    }
+    if index == 0i32 || index == 1i32 {
+        srv.mounted_attack_legacy(pi, ai, di, index.to_u8())
+    } else if index >= 2i32 && index <= 255i32 {
+        srv.mounted_extra_legacy(ai, di, index)
+    }
+}
+
+/// The old cooked-profile primary/secondary path, kept for a dino whose row has no cooked `AttackInfos`.
+fn ArkServer.mounted_attack_legacy(mut srv: ArkServer, pi: u64, ai: u64, di: u64, attack_index: u8) needs { std.sys.Fs } {
+    let which = if attack_index == MOUNT_ATTACK_SECONDARY { 1i32 } else { 0i32 }
+    if !srv.creature_agrees(ai, di, .Attacks { which }) { return }
+    let eff_mults = eval_ini_multipliers(srv.bp_runtime, srv.multipliers)
+    srv.foliage.cooked = !srv.respawns.roots.content_root.is_empty()
+    let out = perform_mount_attack(mut srv.actors, mut srv.gameplay, srv.collision, srv.structures, mut srv.foliage, ai, di, attack_index, eff_mults)
+    if !out.performed { return }
+    srv.total_mount_attacks += 1u64
+    let ride = ride_of(srv.gameplay, di)
+    let second = attack_index == MOUNT_ATTACK_SECONDARY
+    srv.gameplay.swing[di] = attack_swing(if second { 1u8 } else { 0u8 }, if second { ride.secondary_anims } else { ride.primary_anims }, srv.total_mount_attacks.to_u32())
+    srv.class_picks_swing(di)
+    srv.tell_creature_attacks(di, which)
+    let damage = if second { ride.secondary_damage } else { ride.primary_damage }
+    srv.finish_mount_reward(pi, di, if second { 1u64 } else { 0u64 }, damage, out, eff_mults)
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::AddItemObject, AShooterPlayerController::ClientAddActorItem / ClientUpdateItemQuantity
@@ -267,11 +742,7 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
         }
     } else if rpc.function_name == "ServerRequestAttack" {
         let index = if !rpc.args.is_empty() && rpc.args[0] is .Int32 { v } { v } else { 0i32 }
-        if index == 0i32 || index == 1i32 {
-            srv.mounted_attack(pi, ai, index.to_u8())
-        } else if index >= 2i32 && index <= 255i32 {
-            srv.mounted_extra_attack(ai, di, index)
-        }
+        srv.mounted_request_attack(pi, ai, index)
     } else if rpc.function_name == "ServerRequestToggleFlight" {
         srv.toggle_flight(pi, ai)
     } else if rpc.function_name == "ServerToggleCharging" {
@@ -288,6 +759,11 @@ fn ArkServer.handle_dino_rpc(mut srv: ArkServer, pi: u64, dino_guid: NetworkGuid
 /// Dispatches tertiary and higher mounted attack indices (`>= 2`) through creature Blueprint
 /// agreement, event notification, and swing replication.
 fn ArkServer.mounted_extra_attack(mut srv: ArkServer, ai: u64, di: u64, index: i32) {
+    srv.mounted_extra_legacy(ai, di, index)
+}
+
+fn ArkServer.mounted_extra_legacy(mut srv: ArkServer, ai: u64, di: u64, index: i32) {
+    if ai >= srv.gameplay.is_dead.len() || di >= srv.gameplay.is_dead.len() { return }
     if !srv.creature_agrees(ai, di, .Attacks { which: index }) { return }
     srv.total_mount_attacks += 1u64
     let ride = ride_of(srv.gameplay, di)

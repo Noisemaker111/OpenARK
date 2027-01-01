@@ -1,0 +1,245 @@
+/// Mounted attacks from a real stock client `ServerRequestAttack` call through in-memory decoding,
+/// the class's cooked `AttackInfos`, returned animation/state and no sockets.
+namespace blood_ark_server
+
+priv fn mounted_peer(mut srv: ArkServer, di: u64, tag: u32) -> (u64, NetworkGuid) needs { std.sys.Env, std.sys.Fs } {
+    let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+    srv.peers[pi].player_actor_idx = .Some(0u64)
+    srv.peers[pi].handshake.state = .Joined
+    let dg = NetworkGuid.from_u32(tag)
+    srv.peers[pi].dino_guids.push(dg)
+    srv.peers[pi].dino_actor_indices.push(di)
+    srv.peers[pi].dino_channels.push(ActorChannel.new(CH_IDX_FIRST_DINO, dg, srv.layout_dino))
+    (pi, dg)
+}
+
+priv fn mount_cooked(mut srv: ArkServer, class: str, tag: u32) -> (u64, u64, u64, NetworkGuid) needs { std.sys.Env, std.sys.Fs } {
+    let di = srv.stands_here(class)
+    srv.gameplay.is_tamed[di] = 1u8
+    srv.gameplay.targeting_team[di] = srv.gameplay.targeting_team[0]
+    srv.metadata[di].cheat_force_tame_ride = true
+    srv.prepare_ride(di)
+    let mounted = srv.mount_dino(0u64, di)
+    if !mounted {
+        srv.gameplay.rider_actor_idx[di] = 0i32
+        srv.gameplay.mounted_dino_idx[0] = di.to_i32()
+        srv.gameplay.ai_state[di] = AI_STATE_MOUNTED
+        srv.seat_rider(0u64, di)
+    }
+    let (pi, dg) = mounted_peer(mut srv, di, tag)
+    (pi, di, 0u64, dg)
+}
+
+priv fn send_request_attack(mut srv: ArkServer, pi: u64, dg: NetworkGuid, index: i32) needs { std.sys.Fs } {
+    let nc = build_dino_character_net_cache()
+    add_riding_rpcs(mut nc)
+    let layout = build_dino_character_layout()
+    let ch = ActorChannel.new(CH_IDX_FIRST_DINO, dg, layout)
+    let pm = PackageMapClient.new()
+    let cc = NetGuidCache.new()
+    let args: Vec<RepPropValue> = [.Int32 { v: index }]
+    let (bunch, _) = ch.build_client_rpc_bunch(nc, dg, "ServerRequestAttack", args, mut pm, cc) catch { NetError { .. } => { assert false; return } }
+    let props = layout.default_values()
+    let ipm = PackageMapClient.new()
+    let icc = NetGuidCache.new()
+    let dec = process_actor_bunch(bunch, dg, true, layout, nc, build_character_movement_net_cache(), mut props, mut ipm, mut icc) catch { NetError { .. } => { assert false; return } }
+    assert dec.skipped.is_empty()
+    let .Rpc { rpc, .. } = dec.blocks[0] else { assert false; return }
+    assert rpc.function_name == "ServerRequestAttack"
+    if rpc.args[0] is .Int32 { v } { assert v == index }
+    srv.handle_dino_rpc(pi, dg, rpc)
+}
+
+priv fn outbound_anim_calls(srv: ArkServer, pi: u64, dg: NetworkGuid) -> Vec<DecodedRpc> needs { std.sys.Fs } {
+    let calls = Vec.new<DecodedRpc>()
+    let nc = build_dino_character_net_cache()
+    add_riding_rpcs(mut nc)
+    let layout = build_dino_character_layout()
+    let queued = srv.peers[pi].conn.queued_bunches
+    let pm = PackageMapClient.new()
+    let cc = NetGuidCache.new()
+    for i in 0..queued.len() {
+        let props = layout.default_values()
+        let b = queued[i].dup()
+        let dec = process_actor_bunch(b, dg, false, layout, nc, build_character_movement_net_cache(), mut props, mut pm, mut cc) catch { NetError { .. } => { continue } }
+        for j in 0..dec.blocks.len() {
+            if dec.blocks[j] is .Rpc { rpc, .. } && rpc.function_name == "ServerToClientsPlayAttackAnimation" { calls.push(rpc.clone()) }
+        }
+    }
+    calls
+}
+
+priv fn live_dino_prop(srv: ArkServer, di: u64, prop: str) -> blood_ark_bpvm.Value {
+    let .Some(rt) = srv.creature_scripts.rt else { return .None }
+    let .Some(kind) = srv.creature_scripts.species.get_view(srv.gameplay.species_id[di].to_u64()) else { return .None }
+    for b in 0..srv.creature_scripts.bodies.len() {
+        let obj = srv.creature_scripts.bodies[b].object
+        if rt.host.is_a(obj, kind.class.clone()) { return rt.host.held(obj, prop) }
+    }
+    .None
+}
+
+priv fn set_live_dino_prop(mut srv: ArkServer, di: u64, prop: str, val: blood_ark_bpvm.Value) {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let at = srv.script_body(mut rt, di)
+    let obj = srv.creature_scripts.bodies[at].object
+    let _ = rt.host.memory.try_set_property(obj, prop, val.clone())
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+priv fn set_live_attack_field(mut srv: ArkServer, di: u64, index: u64, field: str, val: blood_ark_bpvm.Value) {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
+    let at = srv.script_body(mut rt, di)
+    let obj = srv.creature_scripts.bodies[at].object
+    if rt.host.held(obj, "AttackInfos") is .Array(attacks) && index < attacks.len() {
+        let list = attacks.clone()
+        list[index] = list[index].with_struct_field(field, val.clone())
+        let _ = rt.host.memory.try_set_property(obj, "AttackInfos", .Array(move list))
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+}
+
+@tag("game-files")
+test "mounted attack: Crab ServerRequestAttack walking succeeds once and spends stamina" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("CrabAttackWalk")
+        let (pi, di, _, dg) = mount_cooked(mut srv, "Crab_Character_BP_C", 0x5101u32)
+        let .Some(count) = srv.mounted_attack_count(srv.gameplay.species_id[di]) else { assert false; return }
+        assert count == 8u64
+        srv.actors.mode[di] = MODE_WALKING
+        let before = srv.total_mount_attacks
+        let before_stamina = srv.actors.stamina[di]
+        send_request_attack(mut srv, pi, dg, 0i32)
+        srv.step_attack_anims()
+        let calls = outbound_anim_calls(srv, pi, dg)
+        assert srv.total_mount_attacks == before + 1u64
+        assert calls.len() == 1u64
+        assert srv.actors.stamina[di] < before_stamina
+        assert srv.ran(di, "BlueprintCanRiderAttack")
+        assert srv.ran(di, "BPShouldCancelDoAttack")
+        assert srv.ran(di, "BPDoAttack")
+        assert srv.gameplay.swing[di] == 0u32
+    }
+}
+
+@tag("game-files")
+test "mounted attack: Crab ServerRequestAttack while not walking is refused by BlueprintCanRiderAttack" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("CrabAttackRefused")
+        let (pi, di, _, dg) = mount_cooked(mut srv, "Crab_Character_BP_C", 0x5102u32)
+        // Crab SharedCanAttack returns false for index <= 1 when MovementMode != MOVE_Walking (1).
+        srv.actors.mode[di] = MODE_FALLING
+        set_live_dino_prop(mut srv, di, "CurrentAttackIndex", .Byte(255u8))
+        set_live_dino_prop(mut srv, di, "LastAttackIndex", .Byte(255u8))
+        set_live_dino_prop(mut srv, di, "LastAttackedTime", .Double(-1000.0))
+        let before = srv.total_mount_attacks
+        let before_stamina = srv.actors.stamina[di]
+        send_request_attack(mut srv, pi, dg, 0i32)
+        srv.step_attack_anims()
+        let calls = outbound_anim_calls(srv, pi, dg)
+        assert srv.total_mount_attacks == before
+        assert calls.len() == 0u64
+        assert srv.actors.stamina[di] == before_stamina
+        assert srv.ran(di, "BlueprintCanRiderAttack")
+        assert !srv.ran(di, "BPShouldCancelDoAttack")
+        assert !srv.ran(di, "BPDoAttack")
+        assert live_dino_prop(srv, di, "CurrentAttackIndex") is .Byte(255u8)
+        assert live_dino_prop(srv, di, "LastAttackIndex") is .Byte(255u8)
+        if live_dino_prop(srv, di, "LastAttackedTime") is .Double(t) { assert t == -1000.0 } else { assert false }
+    }
+}
+
+@tag("game-files")
+test "mounted attack: Crab out-of-range indices emit no events or RPCs" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("CrabAttackOOB")
+        let (pi, di, _, dg) = mount_cooked(mut srv, "Crab_Character_BP_C", 0x5103u32)
+        let before = srv.total_mount_attacks
+        send_request_attack(mut srv, pi, dg, 8i32)
+        send_request_attack(mut srv, pi, dg, -1i32)
+        srv.step_attack_anims()
+        assert srv.total_mount_attacks == before
+        assert outbound_anim_calls(srv, pi, dg).is_empty()
+        assert !srv.ran(di, "BlueprintCanRiderAttack")
+        assert !srv.ran(di, "BPShouldCancelDoAttack")
+        assert !srv.ran(di, "BPDoAttack")
+    }
+}
+
+@tag("game-files")
+test "mounted attack: Crab no-animation attack fires BPDoAttack once with no animation RPC" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("CrabAttackNoAnim")
+        let (pi, di, _, dg) = mount_cooked(mut srv, "Crab_Character_BP_C", 0x5104u32)
+        srv.actors.mode[di] = MODE_WALKING
+        set_live_attack_field(mut srv, di, 0u64, "bUseBlueprintCanRiderAttack", .Bool(false))
+        set_live_dino_prop(mut srv, di, "bUseBPShouldCancelDoAttack", .Bool(false))
+        set_live_dino_prop(mut srv, di, "bUseBPDoAttack", .Bool(true))
+        set_live_attack_field(mut srv, di, 0u64, "AttackAnimations", .Array(Vec.new<blood_ark_bpvm.Value>()))
+        set_live_dino_prop(mut srv, di, "AttackIndexOfPlayedAnimation", .Byte(255u8))
+        set_live_dino_prop(mut srv, di, "LastPlayedAttackAnimation", .Int(0i32))
+        let before = srv.total_mount_attacks
+        send_request_attack(mut srv, pi, dg, 0i32)
+        srv.step_attack_anims()
+        assert srv.total_mount_attacks == before + 1u64
+        assert outbound_anim_calls(srv, pi, dg).is_empty()
+        assert srv.ran(di, "BPDoAttack")
+        assert live_dino_prop(srv, di, "CurrentAttackIndex") is .Byte(0u8)
+        assert live_dino_prop(srv, di, "LastAttackIndex") is .Byte(0u8)
+        assert live_dino_prop(srv, di, "AttackIndexOfPlayedAnimation") is .Byte(255u8)
+        assert live_dino_prop(srv, di, "LastPlayedAttackAnimation") is .Int(0i32)
+    }
+}
+
+@tag("game-files")
+test "mounted attack: Ptero primary and secondary send one animation RPC each" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("PteroAttack")
+        let (pi, di, _, dg) = mount_cooked(mut srv, "Ptero_Character_BP_C", 0x5105u32)
+        let before = srv.total_mount_attacks
+        send_request_attack(mut srv, pi, dg, 0i32)
+        srv.step_attack_anims()
+        assert srv.total_mount_attacks == before + 1u64
+        assert outbound_anim_calls(srv, pi, dg).len() == 1u64
+        assert live_dino_prop(srv, di, "CurrentAttackIndex") is .Byte(0u8)
+        assert live_dino_prop(srv, di, "LastAttackIndex") is .Byte(0u8)
+    }
+}
+
+@tag("game-files")
+test "mounted attack: Yutyrannus bSkipTamed stops before permission and DoAttack" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("YutySkipTamed")
+        let (pi, di, _, dg) = mount_cooked(mut srv, "Yutyrannus_Character_BP_C", 0x5106u32)
+        set_live_attack_field(mut srv, di, 0u64, "bSkipTamed", .Bool(true))
+        let before = srv.total_mount_attacks
+        send_request_attack(mut srv, pi, dg, 0i32)
+        srv.step_attack_anims()
+        assert srv.total_mount_attacks == before
+        assert outbound_anim_calls(srv, pi, dg).is_empty()
+        assert !srv.ran(di, "BlueprintCanRiderAttack")
+        assert !srv.ran(di, "BPShouldCancelDoAttack")
+        assert !srv.ran(di, "BPDoAttack")
+    }
+}
+
+test "mounted attack legacy: swing mark prevents duplicate step_attack_anims dispatch and no-anim sends no RPC" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("MountedSwingMarkTest", "TheIsland", 17777u16, spawn_dino_herd(2u64))
+        let (pi, dg) = mounted_peer(mut srv, 1u64, 0x5107u32)
+        srv.gameplay.ride[1].secondary_anims = 2u8
+        srv.mounted_extra_legacy(0u64, 1u64, 2i32)
+        assert (srv.gameplay.swing[1] & MOUNTED_SWING_MARK) != 0u32
+        assert (srv.gameplay.swing[1] & SWING_HAS_ANIM) != 0u32
+        srv.step_attack_anims()
+        assert outbound_anim_calls(srv, pi, dg).len() == 1u64
+        assert srv.gameplay.swing[1] == 0u32
+
+        // Without animations, no swing RPC is queued by step_attack_anims.
+        srv.gameplay.ride[1].secondary_anims = 0u8
+        srv.mounted_extra_legacy(0u64, 1u64, 2i32)
+        assert srv.gameplay.swing[1] == 0u32
+        srv.step_attack_anims()
+        assert outbound_anim_calls(srv, pi, dg).len() == 1u64
+    }
+}

@@ -219,6 +219,14 @@ fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64)
         ("CurrentTameAffinity", .Float(srv.gameplay.taming_affinity[ai])),
     ]
     for k in 0..facts.len() { let _ = rt.host.memory.try_set_property(object, facts[k].0, facts[k].1.clone()) }
+    // A body made while already mounted still sees its rider, without a mount transition's events.
+    let rider = srv.gameplay.rider_actor_idx[ai]
+    if rider >= 0i32 && rider.to_u64() < srv.actors.len() {
+        let rk = srv.script_body(mut rt, rider.to_u64())
+        let rider_object = srv.creature_scripts.bodies[rk].object
+        if rt.host.held(object, "Rider").as_object() != .Some(rider_object) { let _ = rt.host.memory.try_set_property(object, "Rider", .Object(.Some(rider_object))) }
+        if rt.host.held(rider_object, "RidingDino").as_object() != .Some(object) { let _ = rt.host.memory.try_set_property(rider_object, "RidingDino", .Object(.Some(object))) }
+    }
     // Given this very moment, only its script object knows of it yet.
     if ai < srv.metadata.len() && srv.metadata[ai].care.mutagen { let _ = rt.host.memory.try_set_property(object, "MutagenApplied", .Bool(true)) }
     // Only taming tells a controller its creature's team; a wild one keeps what its class says.
