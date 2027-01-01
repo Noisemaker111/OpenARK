@@ -376,8 +376,50 @@ struct AskedClass {
     schema: SchemaRegistry
     /// Cooked `PrimalGameData` defaults read once per run (`LevelExperienceRamps`, etc.).
     game_data_defaults: Vec<PropertyEntry>
+    /// Assets whose cooked properties are being read, to stop property cycles.
+    loading: Set<str>
     /// The first thing ARK's side could not show.
     hidden: str
+}
+
+priv fn asset_package_of(path: str) -> str { path.split(".")[0u64].clone() }
+
+/// Maps a reference to an export of the same cooked file onto its own object.
+priv fn remap_export_ref(v: Value, local: Map<u64, ObjectId>) -> Value {
+    match v.clone() {
+        .Object(Some(oid)) => match local.lookup(oid.id) {
+            .Some(mapped) => .Object(.Some(mapped)),
+            .None => .Object(.Some(oid)),
+        },
+        .WeakObject(Some(oid)) => match local.lookup(oid.id) {
+            .Some(mapped) => .WeakObject(.Some(mapped)),
+            .None => .WeakObject(.Some(oid)),
+        },
+        other => other,
+    }
+}
+
+priv fn placed_export_named(all: Vec<PlacedExport>, path: str) -> Option<PlacedExport> {
+    let want = short_object_name(path)
+    for i in 0..all.len() {
+        if eq_ignore_ascii_case(all[i].name, want) { return .Some(all[i].clone()) }
+    }
+    .None
+}
+
+/// The asset path a step names in `@asset /Game/...;` values.
+priv fn collect_asset_paths(line: str, mut out: Vec<str>) {
+    let at = 0u64
+    while at < line.len() {
+        let found = line.find_from("@asset ", at) catch { NotFound => break }
+        let start = found + 7u64
+        let end = line.find_from(";", start) catch { NotFound => line.len() }
+        if end > start {
+            let path = unquoted(line[start..end].clone())
+            if path.starts_with("/Game/") && !out.contains(path.clone()) { out.push(move path) }
+        }
+        at = end + 1u64
+    }
 }
 
 priv fn cells(line: str) -> Vec<str> { line.split("\t") }
@@ -452,8 +494,77 @@ fn AskedClass.load_animation(mut k: AskedClass, content: str, path: str, id: Obj
     if lasts is .Some(t) { let _ = k.host.memory.try_set_property(id, "SequenceLength", .Float(t)) }
 }
 
+/// Reads a cooked asset's exported properties and object references from its own files.
+/// @derived UE4.5 ULinkerLoad::CreateExport, UObject::Serialize
+fn AskedClass.load_placed_props(mut k: AskedClass, path: str, id: ObjectId) needs { std.sys.Fs } {
+    let key = ascii_lower(path)
+    if k.loading.contains(key.clone()) { return }
+    k.loading.insert(key.clone())
+    let package = asset_package_of(path)
+    let .Some(file) = k.shelf.file_of(package.clone()) else { let _ = k.loading.remove(key); return }
+    let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => { let _ = k.loading.remove(key); return } }
+    let all = placed_exports(raw.view_of()) catch { LoaderError { .. } => { let _ = k.loading.remove(key); return } }
+    let .Some(x) = placed_export_named(all.clone(), path.clone()) else { let _ = k.loading.remove(key); return }
+    if x.class == "BehaviorTree" || x.class == "BlackboardData" {
+        let local: Map<u64, ObjectId> = Map.new()
+        for i in 0..all.len() {
+            if all[i].number == x.number { local.insert(all[i].number, id); continue }
+            let made = k.host.memory.spawn_object("$package:${all[i].name}", all[i].class.clone())
+            local.insert(all[i].number, made)
+        }
+        for i in 0..x.values.len() {
+            let name = x.values[i].name.clone()
+            let imported: Option<ObjectId> = .None
+            for j in 0..x.imports.len() {
+                if x.imports[j].0 == name {
+                    let target = k.load_placed_asset(x.imports[j].1.clone())
+                    if target is .Some(tid) { imported = .Some(tid) }
+                }
+            }
+            let value: Value = if imported is .Some(tid) { Value.Object(.Some(tid)) } else {
+                match x.values[i].val.clone() {
+                    .Array(items) => {
+                        let out = Vec.new<Value>()
+                        for a in 0..items.len() {
+                            let item = items[a].clone()
+                            if item is .Struct { type_name, fields } {
+                                let mapped = Vec.new<StructFieldEntry>()
+                                for f in 0..fields.len() {
+                                    mapped.push(StructFieldEntry { name: fields[f].name.clone(), val: remap_export_ref(fields[f].val.clone(), local.clone()) })
+                                }
+                                out.push(.Struct { type_name: type_name.clone(), fields: move mapped })
+                            } else { out.push(remap_export_ref(item, local.clone())) }
+                        }
+                        Value.Array(move out)
+                    }
+                    scalar => remap_export_ref(scalar, local.clone()),
+                }
+            }
+            let _ = k.host.memory.try_set_property(id, name, move value)
+        }
+    }
+    let _ = k.loading.remove(key)
+}
+
+/// The cooked asset an import names, with its own properties read first.
+/// @derived UE4.5 ULinkerLoad::CreateImport, UObject::StaticLoadObject
+fn AskedClass.load_placed_asset(mut k: AskedClass, path: str) -> Option<ObjectId> needs { std.sys.Fs } {
+    let package = asset_package_of(path.clone())
+    let .Some(file) = k.shelf.file_of(package) else { return .None }
+    let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => return .None }
+    let all = placed_exports(raw.view_of()) catch { LoaderError { .. } => return .None }
+    let .Some(x) = placed_export_named(all, path.clone()) else { return .None }
+    let id = match k.host.memory.resolve_object(path.clone()) {
+        .Some(existing) => existing,
+        .None => k.host.memory.asset(path.clone(), x.class.clone()),
+    }
+    k.load_placed_props(path, id)
+    .Some(id)
+}
+
 fn AskedClass.load_asset_props(mut k: AskedClass, path: str, class: str, id: ObjectId) needs { std.sys.Fs } {
     let _ = k.schema.apply_asset_props(mut k.shelf, mut k.host.memory, path.clone(), class.clone(), id)
+    k.load_placed_props(path.clone(), id)
     if eq_ignore_ascii_case(class_text(class), "StaticMesh") {
         let package = path.split(".")[0u64].clone()
         if k.shelf.file_of(package) is .Some(file) {
@@ -532,8 +643,25 @@ fn AskedClass.object(mut k: AskedClass, name: str, class: str) {
 }
 
 /// One run: what differs first, or what stopped ours; `unseen` counts what ARK's side could not show.
-fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<str>, mut unseen: u64) -> Option<(str, str, str)> {
+fn AskedClass.run(mut k: AskedClass, asked: Vec<str>, did: Vec<str>, gave: Vec<str>, mut unseen: u64) -> Option<(str, str, str)> needs { std.sys.Fs } {
     k.fresh()
+    k.loading = Set.new()
+    let asset_paths = Vec.new<str>()
+    for i in 1..asked.len() { collect_asset_paths(asked[i], mut asset_paths) }
+    for i in 1..did.len() { collect_asset_paths(did[i], mut asset_paths) }
+    for i in 1..gave.len() { collect_asset_paths(gave[i], mut asset_paths) }
+    for i in 0..asset_paths.len() {
+        let path = asset_paths[i].clone()
+        let cast_id = k.cast.ids.lookup("asset $path")
+        if cast_id is .Some(id) { k.load_asset_props(path.clone(), "UObject", id) }
+        else { let _ = k.load_placed_asset(path.clone()) }
+        // A script's object constant may name the short asset name while the question names its full path.
+        let short_id = k.host.memory.resolve_object(short_object_name(path.clone()))
+        if short_id is .Some(sid) {
+            if cast_id is .Some(cid) && cid.id == sid.id { continue }
+            k.load_placed_props(path, sid)
+        }
+    }
     let .Some(self_id) = k.cast.ids.lookup("self") else { return .Some(("broken", "no object", "")) }
     let given: Map<str, Value> = Map.new()
     let gifts: Map<str, Value> = Map.new()
@@ -706,7 +834,7 @@ priv fn step_text(o: WatchedStep) -> str {
 fn AskedClass.new(content: str) -> AskedClass needs { std.sys.Fs } {
     let shelf = ScriptShelf.new(content)
     let gd_defaults = load_game_data_defaults(mut shelf)
-    AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), owners: Map.new(), loaded: "", files: Set.new(), shelf: move shelf, schema: SchemaRegistry.new(), game_data_defaults: move gd_defaults, hidden: "" }
+    AskedClass { package: "", chain: [], host: ArkNativeHost.new(), cast: Cast { ids: Map.new(), names: Map.new() }, start: [], places: Map.new(), owners: Map.new(), loaded: "", files: Set.new(), shelf: move shelf, schema: SchemaRegistry.new(), game_data_defaults: move gd_defaults, loading: Set.new(), hidden: "" }
 }
 
 /// A newly discovered default or animation can arrive between runs without an

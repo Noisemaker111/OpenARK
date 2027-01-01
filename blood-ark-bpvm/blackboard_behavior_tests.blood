@@ -92,29 +92,14 @@ test "a tree without a blackboard asset starts its brain without making a blackb
     assert host.children_of(controller).len() == 1u64
 }
 
-test "a cooked tree whose imported board property is unresolved still starts its blackboard" {
+test "a tree with a null blackboard asset starts its brain without making a blackboard" {
     let host = bb_test_register_host()
     host.lists_nobody = true
     let controller = host.memory.spawn_object("Xenomorph_AIController_BP", "PrimalDinoAIController")
     let tree = bb_test_tree(mut host, "Dino_BT", .None, false)
     assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
-    let .Some(.Object(got)) = bb_test_get(mut host, controller) else { assert false; return }
-    let .Some(comp) = got else { assert false; return }
-    assert host.is_a(comp, "BlackboardComponent")
-    assert host.children_of(controller).len() == 2u64
-}
-
-test "an imported cooked tree whose properties were never read still starts its blackboard" {
-    let host = bb_test_register_host()
-    host.lists_nobody = true
-    let controller = host.memory.spawn_object("Dino_AIController_BP", "PrimalDinoAIController")
-    let tree = host.memory.spawn_object("Dino_BT", "BehaviorTree")
-    host.memory.asset_paths.insert(tree.id, "/Game/PrimalEarth/CoreAI/Dino_BT.Dino_BT")
-    assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
-    let .Some(.Object(got)) = bb_test_get(mut host, controller) else { assert false; return }
-    let .Some(comp) = got else { assert false; return }
-    assert host.is_a(comp, "BlackboardComponent")
-    assert host.held(comp, "BlackboardAsset") is .Object(.None)
+    assert host.children_of(controller).len() == 1u64
+    assert bb_test_get(mut host, controller) == .Some(.Object(.None))
 }
 
 test "blackboard keys inherit from parent boards and seed type defaults" {
@@ -234,7 +219,8 @@ test "get blackboard follows pawn controller, actor fallback, and never creates 
     let pawn = host.memory.spawn_object("Dino", "Character")
     host.possess(controller, pawn)
     host.keep(pawn, "Controller", .Object(.Some(controller)))
-    let tree = bb_test_tree(mut host, "Dino_BT", .None, false)
+    let board_asset = bb_test_board(mut host, "Dino_BB", [])
+    let tree = bb_test_tree(mut host, "Dino_BT", .Some(board_asset), false)
     assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
     let .Some(.Object(Some(comp))) = bb_test_get(mut host, controller) else { assert false; return }
     assert bb_test_get(mut host, pawn) == .Some(.Object(.Some(comp)))
@@ -261,7 +247,8 @@ test "a modded blackboard component subclass is found and reused" {
     let controller = host.memory.spawn_object("Modded_AIController_BP", "PrimalDinoAIController")
     let existing = host.memory.spawn_object("Modded.Board", "ModdedBlackboardComponent")
     host.set_owner(existing, controller)
-    let tree = bb_test_tree(mut host, "Modded_BT", .None, false)
+    let board_asset = bb_test_board(mut host, "Modded_BB", [])
+    let tree = bb_test_tree(mut host, "Modded_BT", .Some(board_asset), false)
     assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
     assert host.children_of(controller).len() == 2u64
     assert bb_test_get(mut host, controller) == .Some(.Object(.Some(existing)))
