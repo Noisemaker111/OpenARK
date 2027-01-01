@@ -148,7 +148,7 @@ class Cooked:
         out = {}
         for p, f in files:
             r = by_file[str(f)]
-            keep = [e for e in r["exports"] if e["default"] or e["class"] in ("UserDefinedEnum", "MaterialParameterCollection") or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SimpleConstructionScript", *FROM_FILE) or e["class"].startswith(("Interp", "Blackboard", "BT")) or "Component" in e["class"]]
+            keep = [e for e in r["exports"] if e["default"] or e["class"] in ("UserDefinedEnum", "MaterialParameterCollection") or e["class"].endswith("BlueprintGeneratedClass") or e["class"] == "TimelineTemplate" or "StatusComponent" in e["class"] or "InventoryBP" in e["class"] or "Movement" in e["class"] or "CapsuleComponent" in e["class"] or "Movement" in e["name"] or e["class"] in ("SCS_Node", "SimpleConstructionScript", *FROM_FILE) or e["class"].startswith(("Interp", "Blackboard", "BT")) or "Component" in e["class"]]
             # What its scripts make parts of: the class lists each by its name.
             made_of = {n.split(" ")[0] for e in r["exports"] if e["class"] == "BlueprintGeneratedClass" for q in e["props"] if q["name"] == "ComponentTemplates" for n in q["value"] if isinstance(n, str)}
             named = set()

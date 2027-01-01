@@ -5,8 +5,8 @@ import struct
 
 from ark_image import BASE, Ark, Unanswered
 from blueprints import Blueprints
-from cooked import CONTENT, Cooked, apply, asset, class_package, package_file, put
-from engine_calls import class_of, construct, engine_settings, has_interfaces, register
+from cooked import CONTENT, Cooked, REFERENCE, apply, asset, class_package, package_file, put
+from engine_calls import class_of, construct, engine_settings, has_interfaces, name_bytes, register
 
 STATUS = "UPrimalCharacterStatusComponent"
 DINO = "APrimalDinoCharacter"
@@ -57,6 +57,13 @@ class World:
         a = self.ark = Ark()
         self.map_name = "TheIsland"
         self.cooked, self.linked, self.tagged = Cooked(), set(), set()
+        self.cooked_templates = {}
+        self._building_construction = set()
+        self._prepared_classes = set()
+        self._cdo_building = set()
+        a.make_construction = self.make_construction
+        a.copy_cooked_part = self.copy_cooked_part
+        a.make_default = self.make_default
         a.blueprint_class = self.blueprint_class
         self.blueprints = Blueprints(self)
         self.cooked.read([GAME_DATA])
@@ -89,7 +96,6 @@ class World:
         a.set_global("GIsUnloadingWorld", b"\0")
         a.set_global("GUpdateStencilInfo", b"\0")
         a.make_new, a.is_actor = self.new, self.is_actor
-        self._cdo_building = set()
         a.answer("UClass::GetDefaultObject", self._default_object)
         a.set_global("Internal::GObjInitialized", b"\1")
         a.set_global("ObjectRestoreAfterInitProps", bytes(8))
@@ -140,8 +146,10 @@ class World:
         self.viewport = construct(a, "UShooterGameViewportClient")
         a.set(self.viewport, "UGameViewportClient", "World", self.world)
         set_world_time(a, self.world)
+        a.set(self.world, "UWorld", "bActorsInitialized", 1)
+        a.set(self.world, "UWorld", "bBegunPlay", 1)
         a.set(self.world, "UWorld", "ParameterCollectionInstances", bytes(16))
-        for field, value in (("Outer", 0), ("ObjectFlags", 0), ("bIsRunningConstructionScript", 0), ("bStartup", 0), ("OnActorSpawned", bytes(a.layouts.field("UWorld", "OnActorSpawned")[1]))):
+        for field, value in (("Outer", transient), ("ObjectFlags", 0), ("bIsRunningConstructionScript", 0), ("bStartup", 0), ("OnActorSpawned", bytes(a.layouts.field("UWorld", "OnActorSpawned")[1]))):
             a.set(self.world, "UWorld", field, value)
         # The game around the map, before a day has begun in it.
         a.set(self.world, "UWorld", "OwningGameInstance", construct(a, "UShooterGameInstance"))
@@ -157,6 +165,10 @@ class World:
         make_timers(a, self.world)
         # The settings a map starts from. A map's own changes to them are not in any class.
         self.settings = construct(a, "APrimalWorldSettings")
+        # The air of the whole map, which the world makes for itself where no volume says otherwise.
+        self.physics = construct(a, "ADefaultPhysicsVolume")
+        a.set(self.physics, "AActor", "Outer", self.level)
+        a.set(self.world, "UWorld", "DefaultPhysicsVolume", self.physics)
         # A level's first actor is its settings.
         first_actor(a, self.level, self.settings)
         # What the server tells players the time is: its own.
@@ -212,7 +224,9 @@ class World:
         tree = a.alloc(a.layouts.size(f"TOctree<{of}>"), f"TOctree<{of}>")
         middle = a.alloc(12, note="the middle of the world")
         a.write(middle, bytes(12))
-        a.call(f"TOctree<{of}>::TOctree<{of}>", tree, middle, 2097152.0)
+        # The general octree uses the component's first element id; each specialized one names its slot after it.
+        bucket = 0 if field == "InternalPrimitiveOctree" else k + 1
+        a.call(f"TOctree<{of}>::TOctree<{of}>", tree, middle, 2097152.0, bucket)
         a.write(self.world + a.layouts.field("UWorld", field)[0] + 8 * k, struct.pack("<Q", tree))
 
     def _name(self, a):
@@ -314,7 +328,253 @@ class World:
             letter = next((c for c in "UA" if (a.layouts.known(c + native))), None)
             if letter:
                 a.set(at, "UClass", "SuperStruct", class_of(a, letter + native))
+        self._generated_class_defaults(package, at)
         return at
+
+    def _class_export(self, pkg, package):
+        """The BlueprintGeneratedClass export of a cooked package."""
+        exports = pkg.get("exports") or ()
+        want = package.rsplit("/", 1)[-1].lower() + "_c"
+        found = [e for e in exports if e["class"].endswith("BlueprintGeneratedClass")]
+        return next((e for e in found if e["name"].lower() == want), found[0] if found else None)
+
+    def _generated_class_defaults(self, package, at):
+        """What UBlueprintGeneratedClass's constructor leaves, then the cooked class's own plain fields. The
+        SimpleConstructionScript is built on first use from its real cooked exports."""
+        a = self.ark
+        if at in self._prepared_classes:
+            return
+        self._prepared_classes.add(at)
+        for field in ("ReplicatedPropertiesInitialOnly", "DynamicBindingObjects", "ComponentTemplates", "Timelines"):
+            a.set(at, "UBlueprintGeneratedClass", field, bytes(16))
+        a.set(at, "UBlueprintGeneratedClass", "NumReplicatedProperties", 0)
+        self.cooked.read([package])
+        pkg = self.cooked.packages.get(package) or {}
+        ce = self._class_export(pkg, package)
+        if not ce:
+            a.set(at, "UBlueprintGeneratedClass", "SimpleConstructionScript", 0)
+            return
+        props = {(p["name"], p["index"]): p for p in ce["props"]}
+        if ("NumReplicatedProperties", 0) in props:
+            put(a, at, "UBlueprintGeneratedClass", "NumReplicatedProperties", 0, props["NumReplicatedProperties", 0]["value"])
+        if ("ReplicatedPropertiesInitialOnly", 0) in props:
+            value = props[("ReplicatedPropertiesInitialOnly", 0)]["value"]
+            if value:
+                put(a, at, "UBlueprintGeneratedClass", "ReplicatedPropertiesInitialOnly", 0, value)
+        for field in ("DynamicBindingObjects", "ComponentTemplates", "Timelines"):
+            prop = props.get((field, 0))
+            if prop and prop.get("value"):
+                a.unfill(at + a.layouts.field("UBlueprintGeneratedClass", field)[0], 16)
+        prop = props.get(("SimpleConstructionScript", 0))
+        if not prop or prop.get("value") in (None, "", "None"):
+            a.set(at, "UBlueprintGeneratedClass", "SimpleConstructionScript", 0)
+
+    def _template_package(self, pkg, class_name):
+        """The Blueprint class package a cooked component template's class names, if it is one."""
+        if not class_name.endswith("_C"):
+            return ""
+        for r in pkg.get("refs") or ():
+            if r.rstrip("'").endswith("." + class_name) and "/Game/" in r:
+                found = class_package(r)
+                if found:
+                    return found
+        return ""
+
+    def make_construction(self, cls):
+        """Build the real cooked SimpleConstructionScript, its nodes and component templates for a class before
+        ARK's code reads them."""
+        package = self.ark.class_names.get(cls, "")
+        if not package.startswith("/") or cls in self._building_construction:
+            return
+        keep = self.ark.keeping
+        self.ark.keeping = True
+        self._building_construction.add(cls)
+        try:
+            self._materialize_construction(package, cls)
+        finally:
+            self._building_construction.discard(cls)
+            self.ark.keeping = keep
+
+    def _materialize_construction(self, package, cls):
+        a, cooked = self.ark, self.cooked
+        cooked.read([package])
+        pkg = cooked.packages.get(package) or {}
+        exports = pkg.get("exports") or ()
+        by_name = {}
+        for e in exports:
+            by_name.setdefault(e["name"], e)
+        ce = self._class_export(pkg, package)
+        props = {(p["name"], p["index"]): p for p in ce["props"]} if ce else {}
+        needed, queue = {}, []
+
+        def references(value):
+            if isinstance(value, str):
+                m = REFERENCE.fullmatch(value)
+                if m:
+                    yield m[1], m[2]
+            elif isinstance(value, list):
+                for v in value:
+                    yield from references(v)
+            elif isinstance(value, dict):
+                for v in value.values():
+                    yield from references(v)
+
+        def need(name, expected=None):
+            if name in needed:
+                return
+            e = by_name.get(name)
+            if not e:
+                raise Unanswered(f"cooked object {name} named by {package}")
+            if expected and e["class"] != expected:
+                raise Unanswered(f"{name} is a {e['class']} not a {expected}")
+            needed[name] = e
+            queue.append(e)
+
+        scs_prop = props.get(("SimpleConstructionScript", 0))
+        if scs_prop and scs_prop.get("value") not in (None, "", "None"):
+            m = REFERENCE.fullmatch(str(scs_prop["value"]))
+            if not m:
+                raise Unanswered(f"SimpleConstructionScript of {package} is {scs_prop['value']!r}")
+            need(m[1], m[2])
+        if ce:
+            for prop in ce["props"]:
+                if prop["name"] == "ComponentTemplates":
+                    for name, expected in references(prop["value"]):
+                        need(name, expected)
+        while queue:
+            e = queue.pop()
+            for prop in e["props"]:
+                for name, expected in references(prop["value"]):
+                    if name in by_name:
+                        need(name, expected)
+
+        registry, meta = {}, {}
+        for name, e in needed.items():
+            c = e["class"]
+            if c == "SimpleConstructionScript":
+                kind, more, bp_pkg = "USimpleConstructionScript", 0, ""
+                obj = construct(a, kind)
+            elif c == "SCS_Node":
+                kind, more, bp_pkg = "USCS_Node", 0, ""
+                obj = construct(a, kind)
+            else:
+                bp_pkg = self._template_package(pkg, c)
+                if bp_pkg:
+                    cooked.read([bp_pkg])
+                    kind = self.blueprints.native_class(cooked.native(bp_pkg))
+                    more = self.blueprints.more(bp_pkg)
+                    obj = construct(a, kind, more)
+                    a.set(obj, kind, "Class", self.blueprint_class(bp_pkg))
+                else:
+                    kind = self.blueprints.native_class(c)
+                    more = 0
+                    obj = construct(a, kind)
+                self.cooked_templates[obj] = (kind, a.layouts.size(kind) + more)
+            registry[name] = obj
+            meta[name] = kind, more, bp_pkg
+        for name, e in needed.items():
+            obj, (kind, more, bp_pkg) = registry[name], meta[name]
+            outer_name = e.get("outer", "")
+            outer = cls if ce and outer_name == ce["name"] else registry.get(outer_name, 0)
+            a.set(obj, "UObject", "Outer", outer)
+            a.write(obj + a.layouts.field("UObject", "Name")[0], name_bytes(a, name))
+
+        missing = object()
+
+        def resolve(value):
+            if isinstance(value, str):
+                m = REFERENCE.fullmatch(value)
+                if m:
+                    return registry.get(m[1], missing)
+                return value
+            if isinstance(value, list):
+                out = [resolve(v) for v in value]
+                return missing if any(v is missing for v in out) else out
+            if isinstance(value, dict):
+                out = {k: resolve(v) for k, v in value.items()}
+                return missing if any(v is missing for v in out.values()) else out
+            return value
+
+        def apply_exports(obj, kind, entries):
+            fields = a.layouts.of(kind)[1]
+            resolved = {}
+            for key, prop in entries.items():
+                value = resolve(prop["value"])
+                if value is missing:
+                    if key[0] in fields:
+                        at, size, *_ = fields[key[0]]
+                        a.unfill(obj + at, size)
+                    continue
+                resolved[key] = {**prop, "value": value}
+            apply(a, obj, kind, resolved)
+
+        for name, e in needed.items():
+            obj, (kind, more, bp_pkg) = registry[name], meta[name]
+            entries = {(p["name"], p["index"]): p for p in e["props"]}
+            if bp_pkg:
+                merged = dict(cooked.defaults(bp_pkg))
+                merged.update(entries)
+                apply_exports(obj, kind, merged)
+                self.blueprints.fill(obj, bp_pkg, merged)
+            else:
+                apply_exports(obj, kind, entries)
+
+        scs = None
+        if scs_prop and scs_prop.get("value") not in (None, "", "None"):
+            m = REFERENCE.fullmatch(str(scs_prop["value"]))
+            scs = registry.get(m[1]) if m else None
+        a.set(cls, "UBlueprintGeneratedClass", "SimpleConstructionScript", scs or 0)
+        templates = []
+        if ce:
+            for prop in ce["props"]:
+                if prop["name"] == "ComponentTemplates":
+                    for name, _ in references(prop["value"]):
+                        if name in registry:
+                            templates.append(registry[name])
+        if templates:
+            room = a.alloc(8 * len(templates), note=f"components of {package}")
+            a.write(room, struct.pack(f"<{len(templates)}Q", *templates))
+            a.set(cls, "UBlueprintGeneratedClass", "ComponentTemplates", struct.pack("<Qii", room, len(templates), len(templates)))
+
+    def copy_cooked_part(self, source, outer, name_at=0):
+        """`StaticDuplicateObject` of a cooked component template onto the actor its construction script builds."""
+        if source not in self.cooked_templates:
+            raise Unanswered(f"a copy of {self.ark.label(source)}")
+        a = self.ark
+        kind, size = self.cooked_templates[source]
+        obj = a.alloc(size, kind)
+        a.uc.mem_write(obj, a.read(source, size))
+        h = 0x20000000
+        a.filled[obj - h:obj - h + size] = a.filled[source - h:source - h + size]
+        register(a, obj)
+        a.set(obj, "UObject", "Outer", outer)
+        parent = kind
+        while parent and parent != "UActorComponent":
+            parent = next((base for offset, base in a.layouts.of(parent)[2] if offset == 0), None)
+        if parent == "UActorComponent":
+            # Its owner is found from where it now lies, not cached from the template.
+            a.set(obj, kind, "bHasCachedOwner", 0)
+            a.set(obj, kind, "CachedOwner", 0)
+        if name_at:
+            text = a.wide(name_at)
+            if text:
+                a.write(obj + a.layouts.field("UObject", "Name")[0], name_bytes(a, text))
+        # As StaticConstructObject does after a component's constructor: its own PostInitProperties.
+        a.call(a.u64(a.u64(obj) + 0x40), obj)
+        return obj
+
+    def make_default(self, cls):
+        """A class's default object, as its own constructor and cooked values make one, or the error naming what is missing."""
+        a = self.ark
+        if cls not in a.class_names or cls in self._cdo_building:
+            raise Unanswered("GetDefaultObject on unknown or recursive class")
+        self._cdo_building.add(cls)
+        try:
+            cdo = self.new(cls)
+        finally:
+            self._cdo_building.discard(cls)
+        a.set(cls, "UClass", "ClassDefaultObject", cdo)
+        return cdo
 
     def _default_object(self, a):
         cls = a.arg(0)
@@ -325,15 +585,7 @@ class World:
             cdo = a.u64(addr)
             if cdo and (cdo < h or a.filled[cdo - h]):
                 return cdo
-        if cls not in a.class_names or cls in self._cdo_building:
-            raise Unanswered("GetDefaultObject on unknown or recursive class")
-        self._cdo_building.add(cls)
-        try:
-            cdo = self.new(cls)
-        finally:
-            self._cdo_building.discard(cls)
-        a.set(cls, "UClass", "ClassDefaultObject", cdo)
-        return cdo
+        return self.make_default(cls)
 
     def new(self, cls):
         """An object of any class, as ARK's own code makes one."""

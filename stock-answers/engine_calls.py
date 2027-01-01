@@ -183,9 +183,11 @@ def _name_text(add):
 
 
 def _new_object(a):
-    """`StaticConstructObject(Class, Outer, ...)`: the object as its constructor leaves it."""
+    """`StaticConstructObject(Class, Outer, ...)`: the object as its constructor leaves it, then its own
+    PostInitProperties as the engine calls it."""
     made = a.make_new(a.arg(0))
     a.set(made, "UObject", "Outer", a.arg(1))
+    a.call(a.u64(a.u64(made) + 0x40), made)
     return made
 
 
@@ -230,34 +232,61 @@ def _mesh_registers(a):
     return 0
 
 
+def _objects_with_outer(a):
+    """`GetObjectsWithOuter(Outer, Results, bIncludeNested, ExclusionFlags)`: every loaded object whose outer is
+    there, from the object list the engine keeps."""
+    outer, results, nested, exclusion = a.arg(0), a.arg(1), a.arg(2) & 0xFF, a.arg(3)
+    flags = a.layouts.enum("EObjectFlags")
+    exclusion |= flags.get("RF_Unreachable", 0)
+    try:
+        loading = a.read(BASE + a.rva("GIsAsyncLoading"), 4) != bytes(4)
+    except Exception:
+        loading = False
+    if not loading:
+        exclusion |= flags.get("RF_AsyncLoading", 0)
+    seen, objects = set(), []
+    for group in (a.objects, a.lasting):
+        for start, size, _kind, _note in group:
+            if start in seen or size < 0x28:
+                continue
+            seen.add(start)
+            cls = a.u64(start + 0x10)
+            if cls not in a.class_names:
+                continue
+            objects.append((a.i32(start + 0xC), start, a.u32(start + 8), a.u64(start + 0x20)))
+    objects.sort(key=lambda item: item[0])
+    by_outer = {}
+    for _, start, object_flags, parent in objects:
+        by_outer.setdefault(parent, []).append((start, object_flags))
+    out = []
+
+    def walk(key):
+        for obj, object_flags in by_outer.get(key, ()):
+            if not object_flags & exclusion:
+                out.append(obj)
+            if nested:
+                walk(obj)
+    walk(outer)
+    ptr, count, maximum = struct.unpack("<Qii", a.read(results, 16))
+    kept = [a.u64(ptr + 8 * k) for k in range(count)] if ptr and count else []
+    items = kept + out
+    if items:
+        room = a.alloc(8 * len(items), note="objects with their outer")
+        a.write(room, struct.pack(f"<{len(items)}Q", *items))
+        a.write(results, struct.pack("<Qii", room, len(items), len(items)))
+    else:
+        a.write(results, bytes(16))
+
+
 def _copy_of_template(a):
-    """`StaticDuplicateObject(Source, Outer, ...)` of a part a Blueprint's file describes: what its constructor and the file
-    make of it."""
-    if a.arg(0) not in a.templates:
-        raise Unanswered(f"a copy of {a.label(a.arg(0))}")
-    return a.make_copy(a.arg(0), a.arg(1))
-
-
-def _spawn(a):
-    """`UWorld::SpawnActor(Class, Location, Rotation, Parameters)`: the actor, standing there. What its own scripts do as
-    it comes into the world is theirs, and asked as theirs."""
-    cls, place, turn, more = a.arg(1), a.arg(2), a.arg(3), a.arg(4)
-    if not cls or not a.is_actor(cls):
-        return 0
-    place, turn = a.read(place, 12) if place else bytes(12), a.read(turn, 12) if turn else bytes(12)
-    owner, instigator = a.u64(more + 0x10), a.u64(more + 0x18)
-    made = a.make_new(cls)
-    a.set(made, "AActor", "Owner", owner)
-    a.set(made, "AActor", "Instigator", instigator)
-    root = a.get(made, "AActor", "RootComponent")
-    if root:
-        given = a.alloc(32, note="where it is put")
-        a.write(given, turn)
-        a.call("FRotator::Quaternion", given, given + 16)
-        a.set(root, "USceneComponent", "ComponentToWorld", a.read(given + 16, 16) + place + bytes(4) + struct.pack("<4f", 1, 1, 1, 0))
-        a.set(root, "USceneComponent", "RelativeLocation", place)
-        a.set(root, "USceneComponent", "RelativeRotation", turn)
-    return made
+    """`StaticDuplicateObject(Source, Outer, Ticket, ...)` of a part a Blueprint's file describes: what its constructor and
+    the file make of it."""
+    if a.arg(0) in a.templates:
+        return a.make_copy(a.arg(0), a.arg(1))
+    copier = getattr(a, "copy_cooked_part", None)
+    if copier:
+        return copier(a.arg(0), a.arg(1), a.arg(2))
+    raise Unanswered(f"a copy of {a.label(a.arg(0))}")
 
 
 def _dice(a):
@@ -365,9 +394,9 @@ def constructor(name):
     return f"??0{name}@@QEAA@AEBVFPostConstructInitializeProperties@@@Z"
 
 
-# Parts of an actor whose own numbers its functions use. Every other part (meshes, sounds, collision shapes) is there to
-# be pointed at: once its owner is built, a read of one is an error.
-BUILT_PARTS = re.compile(r"U(Shooter|Primal)?\w*(Movement|StatusComponent|InventoryComponent)")
+# Every default subobject is built by its own constructor, as the engine does: construction, registration and
+# initialization read them all.
+BUILT_PARTS = re.compile(r"U\w+")
 
 
 def _subobject(m):
@@ -420,7 +449,7 @@ SWITCHES_OFF = ("GNoTreebuilding", "UVictoryCore::bForceReturnIsPS4BuildOnPC", "
 # Lists and pointers of the program's that hold nothing until something here fills them.
 EMPTY_AT_FIRST = {"WorldSerializedObject::SerializedObjectsStack": 16, "WorldSerializedObject::SerializedObjectsMapStack": 16, "`TThreadSingleton<FThreadIdleStats>::GetTlsSlot'::`2'::TlsSlot": 16, "FSlateApplication::CurrentApplication": 16,
                   "FUObjectToken::DefaultGetObjectDisplayName": 16, "FUObjectToken::DefaultMessageTokenActivated": 16,
-                  "FMessageLog::GetLog": 16, "FGCObject::GGCObjectReferencer": 8, "UPrimalItem::RawStat_CurrentAccumlated_AddItems": 8}
+                  "FMessageLog::GetLog": 16, "FGCObject::GGCObjectReferencer": 8, "UPrimalItem::RawStat_CurrentAccumlated_AddItems": 8, "ThisFramePawnSpawns": 16, "GIsCriticalError": 1, "GExitPurge": 1}
 
 
 def engine_settings(a):
@@ -705,6 +734,7 @@ def install(a):
         _bounds(a, kind, field)
     a.hear("USceneComponent::UpdateBounds", _measured, _unknown_size(a))
     a.answer("StaticDuplicateObject", _copy_of_template)
+    a.answer("GetObjectsWithOuter", _objects_with_outer)
     a.answer("UStaticMeshComponent::OnRegister", _mesh_registers)
     a.mesh_registers = a.original("UStaticMeshComponent::OnRegister")
 
@@ -731,9 +761,6 @@ def install(a):
         return 0 if a.noted.get(a.arg(0), "").startswith("asset ") and a.arg(0) != a.arg(1) else GoOn(of_its_parent)
     a.answer("UMaterialInstance::IsDependent", depends)
     of_its_parent = a.original("UMaterialInstance::IsDependent")
-    a.answer("?SpawnActor@UWorld@@QEAAPEAVAActor@@PEAVUClass@@PEBVFVector@@PEBVFRotator@@AEBUFActorSpawnParameters@@@Z", _spawn)
-    a.answer("AActor::ExecuteConstruction", lambda a: None)
-    a.answer("AActor::PostActorConstruction", lambda a: None)
     # What loads pictures and sounds as they come near: a server shows none, so whatever it is told it does nothing.
     a.handlers["the streaming of pictures"] = lambda a: 0
     still = a.alloc(8 * 64, note="the streaming manager's functions", keep=True)
