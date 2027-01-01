@@ -535,11 +535,11 @@ priv fn call_ark_ext4_world_math_ui(
             if target is .Some(id) {
                 let loc = arg_at(args, 0).as_vector()
                 let rot = arg_at(args, 1).as_rotator()
+                host.keep(id, "RelativeLocation", .Vector(loc))
+                host.keep(id, "RelativeRotation", .Rotator(rot))
                 if host.is_a(id, "SceneComponent") {
-                    host.set_scene_relative(id, .Some(loc), .Some(rot))
+                    host.place_part(id)
                 } else {
-                    host.keep(id, "RelativeLocation", .Vector(loc))
-                    host.keep(id, "RelativeRotation", .Rotator(rot))
                     host.set_actor_location(id, loc)
                     host.set_actor_rotation(id, rot)
                 }

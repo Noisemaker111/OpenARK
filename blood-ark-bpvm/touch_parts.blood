@@ -269,32 +269,34 @@ fn ArkNativeHost.place_part(mut host: ArkNativeHost, part: ObjectId) {
     if first && whose is .Some(o) { host.set_actor_transform(o, stands) }
 }
 
-/// @derived ShooterGameServer.pdb USceneComponent::SetWorldLocation (0x266f0d0), SetWorldRotation (0x266f330),
-/// SetWorldLocationAndRotation (0x266f870)
+/// @derived ShooterGameServer.pdb USceneComponent::SetWorldLocationAndRotation (0x266f870)
 fn ArkNativeHost.set_scene_world_loc_rot(mut host: ArkNativeHost, id: ObjectId, loc: Option<Vec3>, rot: Option<Rotator>) {
     if host.is_a(id, "SceneComponent") {
-        let parent_tf = host.scene_parent_transform(id)
-        let rel_loc: Option<Vec3> = match loc {
-            .Some(wloc) => .Some(match parent_tf {
-                .Some(ptf) => if host.held_flag(id, "bAbsoluteLocation") { wloc } else { ptf.untransform_position(wloc) },
-                .None => wloc,
-            }),
-            .None => .None,
+        let parent_tf: Option<Transform> = match host.held(id, "AttachParent").as_object() {
+            .Some(p) => .Some(host.get_actor_transform(p))
+            .None => .None
         }
-        let rel_q: Option<Quat> = match rot {
-            .Some(wrot) => {
-                let wq = rotator_to_quat(wrot)
-                .Some(match parent_tf {
-                    .Some(ptf) => if host.held_flag(id, "bAbsoluteRotation") { wq } else {
+        if loc is .Some(wloc) {
+            let rloc = if !host.held_flag(id, "bAbsoluteLocation") {
+                match parent_tf { .Some(ptf) => ptf.untransform_position(wloc), .None => wloc }
+            } else { wloc }
+            host.keep(id, "RelativeLocation", .Vector(rloc))
+            host.set_actor_location(id, wloc)
+        }
+        if rot is .Some(wrot) {
+            let wq = rotator_to_quat(wrot)
+            let rrot = if !host.held_flag(id, "bAbsoluteRotation") {
+                match parent_tf {
+                    .Some(ptf) => {
                         let back = Quat.new(-ptf.rotation.x, -ptf.rotation.y, -ptf.rotation.z, ptf.rotation.w)
-                        quat_mul(back, wq)
-                    },
-                    .None => wq,
-                })
-            },
-            .None => .None,
+                        quat_to_rotator(quat_mul(back, wq))
+                    }
+                    .None => quat_to_rotator(wq)
+                }
+            } else { quat_to_rotator(wq) }
+            host.keep(id, "RelativeRotation", .Rotator(rrot))
+            host.set_actor_rotation(id, wrot)
         }
-        host.set_scene_relative_q(id, rel_loc, rel_q)
     } else {
         if loc is .Some(wloc) { host.set_actor_location(id, wloc) }
         if rot is .Some(wrot) { host.set_actor_rotation(id, wrot) }

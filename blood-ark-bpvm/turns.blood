@@ -44,9 +44,7 @@ pub fn rotator_to_quat(r: Rotator) -> Quat {
     Quat.new(crsp * sy - srcp * cy, -(crsp * cy) - srcp * sy, crcp * sy - srsp * cy, crcp * cy + srsp * sy)
 }
 
-/// An angle in radians as degrees from -180 to 180. `FQuat::Rotator` scales by the vector at 0x144937670, built from
-/// 0x1441bf300 `{0x42652ee0, 0x42652ee0, 0x42652ee0, 0}`, before `VectorNormalizeRotator`.
-/// @derived ShooterGameServer.exe FQuat::Rotator (0x1ef41e0), 0x1400953d0
+/// An angle in radians as degrees from -180 to 180.
 fn settled_degrees(angle: f32) -> f32 { settled(angle * 57.295776f32) }
 
 /// Degrees from -180 to 180, as ARK turns three of them at once.
@@ -72,18 +70,6 @@ pub fn quat_to_rotator(q: Quat) -> Rotator {
     let pitch = if s * 2.0f32 < 0.0f32 { away - 1.5707963f32 } else { 1.5707963f32 - away }
     let roll = radians_of((q.w * q.x + q.y * q.z) * -2.0f32, 1.0f32 - (q.y * q.y + q.x * q.x) * 2.0f32)
     Rotator.new(settled_degrees(pitch), settled_degrees(yaw), settled_degrees(roll))
-}
-
-/// `USceneComponent::SetRelativeRotation` stores what `FQuat::Rotator` reads back after composing the quaternion with the
-/// parent's transform and taking it back out of that parent.
-/// @derived ShooterGameServer.pdb USceneComponent::execSetRelativeRotation (0x2d94150), SetRelativeLocationAndRotation
-/// (0x266e780), CalcNewComponentToWorld (0x266dca0), InternalSetWorldLocationAndRotation (0x2671b60), FQuat::Rotator (0x1ef41e0)
-pub fn relative_rotator_in_parent(r: Rotator, parent: Option<Quat>, absolute: bool) -> Rotator {
-    let local = rotator_to_quat(r)
-    match parent {
-        .Some(up) => if absolute { quat_to_rotator(local) } else { quat_to_rotator(quat_mul(turned_back(up), quat_mul(up, local))) },
-        .None => quat_to_rotator(local),
-    }
 }
 
 /// @derived ShooterGameServer.exe FMath::RInterpTo, FRotator::GetNormalized, FRotator::IsNearlyZero
