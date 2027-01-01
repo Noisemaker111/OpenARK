@@ -1126,6 +1126,40 @@ pub fn ArkNativeHost.spawn_actor_with_transform(
     vm_id
 }
 
+/// Spawns an actor from an `FTransform` the way ARK's spawn APIs settle its rotation. `from_transform` is true for APIs
+/// that take an `FTransform` and read it as an `FRotator` before spawning, false for those built from a fresh quaternion.
+/// @derived ShooterGameServer.pdb AActor::PostSpawnInitialize (0x246f2d0), USceneComponent::OnRegister (0x266e1d0)
+pub fn ArkNativeHost.spawn_actor_settled(
+    mut host: ArkNativeHost,
+    class_name: str,
+    transform: Transform,
+    owner: Option<ObjectId>,
+    from_transform: bool,
+) -> ObjectId {
+    let tf = transform
+    tf.rotation = if from_transform { spawn_transform_rotation(tf.rotation) } else { settled_spawn_rotation(tf.rotation) }
+    host.spawn_actor_with_transform(class_name, tf, owner)
+}
+
+/// Sets the rotation an actor was spawned with from a location and an `FRotator` (`UWorld::SpawnActor`).
+/// @derived ShooterGameServer.pdb AActor::PostSpawnInitialize (0x246f2d0), USceneComponent::OnRegister (0x266e1d0)
+pub fn ArkNativeHost.set_spawn_rotation(mut host: ArkNativeHost, id: ObjectId, rot: Rotator) {
+    if rot.pitch == 0.0f32 && rot.yaw == 0.0f32 && rot.roll == 0.0f32 { host.set_actor_rotation(id, rot); return }
+    let q = spawn_rotator_rotation(rot)
+    let tf = match host.transforms.remove(id.id) {
+        .Some(cur) => Transform { rotation: q, translation: cur.translation, scale3d: cur.scale3d }
+        .None => Transform { rotation: q, translation: Vec3.zero(), scale3d: Vec3.one() }
+    }
+    host.transforms.insert(id.id, tf)
+    let final_rot = quat_to_rotator(q)
+    if host.movement.remove(id.id) is .Some(was) {
+        let mv = was
+        mv.rotation = final_rot
+        host.movement.insert(id.id, mv)
+    }
+    let _ = host.memory.try_set_property(id, "ActorRotation", .Rotator(final_rot))
+}
+
 pub fn ArkNativeHost.destroy_actor(mut host: ArkNativeHost, id: ObjectId) {
     if !host.enabled_input.is_empty() { host.enabled_input = host.enabled_input.filter { pair => pair.0 != id && pair.1 != id } }
     let _ = host.pending_kill.insert(id.id)

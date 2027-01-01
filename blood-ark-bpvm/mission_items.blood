@@ -21,7 +21,7 @@ fn ArkNativeHost.mission_drop(mut host: ArkNativeHost, mission: ObjectId, args: 
     if class.is_empty() { class = class_arg_name(host.held(source, "DroppedItemTemplateOverride")) }
     if !host.class_is_child_of(class, "DroppedItemMission") { return .None }
     let actor = host.spawn_actor_at(class, arg_at(args, 6).as_vector(), .None)
-    host.set_actor_rotation(actor, arg_at(args, 7).as_rotator())
+    host.set_spawn_rotation(actor, arg_at(args, 7).as_rotator())
     if !host.begin_life(actor) { return .None }
     let mesh = arg_at(args, 8)
     let scale = arg_at(args, 9)

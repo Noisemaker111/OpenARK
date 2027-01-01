@@ -1001,7 +1001,7 @@ pub fn route_primal(
                 scale3d: if sc.len_sq() > 0.0f32 { sc } else { Vec3.one() },
             }
             let owner: Option<ObjectId> = match arg_at(args, 4).as_object() { .Some(o) => .Some(o), .None => target }
-            let spawned = host.spawn_actor_with_transform(cls, tf, owner)
+            let spawned = host.spawn_actor_settled(cls, tf, owner, false)
             if arg_at(args, 5).as_object() is .Some(inst) {
                 host_set_prop_quiet(mut host, spawned, "Instigator", .Object(.Some(inst)))
             }

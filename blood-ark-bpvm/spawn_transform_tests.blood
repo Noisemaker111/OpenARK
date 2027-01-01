@@ -96,11 +96,13 @@ test "finishing a deferred spawn keeps the spawn transform and clears pending st
     )?
     assert finished == .Some(.Object(.Some(actor_id)))
     assert !host.pending_deferred_spawns.contains(actor_id.id)
+    // ARK reads the transform quaternion as a rotator and registers the root from that rotator again.
+    let want = spawn_transform_rotation(spawn_tf.rotation)
     let tf = host.get_actor_transform(actor_id)
-    assert tf.rotation.x.to_bits() == spawn_tf.rotation.x.to_bits()
-    assert tf.rotation.y.to_bits() == spawn_tf.rotation.y.to_bits()
-    assert tf.rotation.z.to_bits() == spawn_tf.rotation.z.to_bits()
-    assert tf.rotation.w.to_bits() == spawn_tf.rotation.w.to_bits()
+    assert tf.rotation.x.to_bits() == want.x.to_bits()
+    assert tf.rotation.y.to_bits() == want.y.to_bits()
+    assert tf.rotation.z.to_bits() == want.z.to_bits()
+    assert tf.rotation.w.to_bits() == want.w.to_bits()
     assert tf.translation == spawn_tf.translation
     assert tf.scale3d == spawn_tf.scale3d
     assert host.is_a(actor_id, "PrimalStructure")
@@ -139,10 +141,11 @@ test "finishing nothing returns nothing and leaves pending spawns alone" {
     )?
     assert missing == .Some(.Object(.None))
     assert host.pending_deferred_spawns.contains(actor_id.id)
+    let want = spawn_transform_rotation(spawn_tf.rotation)
     let tf = host.get_actor_transform(actor_id)
     assert tf.translation == spawn_tf.translation
-    assert tf.rotation.x.to_bits() == spawn_tf.rotation.x.to_bits()
-    assert tf.rotation.y.to_bits() == spawn_tf.rotation.y.to_bits()
-    assert tf.rotation.z.to_bits() == spawn_tf.rotation.z.to_bits()
-    assert tf.rotation.w.to_bits() == spawn_tf.rotation.w.to_bits()
+    assert tf.rotation.x.to_bits() == want.x.to_bits()
+    assert tf.rotation.y.to_bits() == want.y.to_bits()
+    assert tf.rotation.z.to_bits() == want.z.to_bits()
+    assert tf.rotation.w.to_bits() == want.w.to_bits()
 }

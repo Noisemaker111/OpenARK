@@ -407,7 +407,7 @@ priv fn call_ark_ext4_world_math_ui(
             let loc = arg_at(args, 2).as_vector()
             let rot = arg_at(args, 3).as_rotator()
             let id = host.spawn_actor_at(if cls.is_empty() { "Actor" } else { cls }, loc, .None)
-            host.set_actor_rotation(id, rot)
+            host.set_spawn_rotation(id, rot)
             let _ = host.begin_life(id)
             .Some(.Object(.Some(id)))
         }
