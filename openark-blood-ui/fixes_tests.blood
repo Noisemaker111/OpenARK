@@ -177,6 +177,7 @@ priv fn fs_path_exists_t(path: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.exists(path)? } catch { std.sys.IoError { .. } => false }
 }
 
+@target(os = "windows")
 test "startup sync upgrades patched installs only" {
     provide { std.sys.Host, WinHostSys } {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-sync")? } catch { std.sys.IoError { .. } => { assert false; return } }
@@ -199,6 +200,7 @@ test "startup sync upgrades patched installs only" {
     }
 }
 
+@target(os = "windows")
 test "an exe carrying the signed bundle installs with no network" {
     provide { std.sys.Host, WinHostSys } {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-offline")? } catch { std.sys.IoError { .. } => { assert false; return } }
@@ -288,6 +290,7 @@ test "self-update runs the download's version probe before replacing the exe" {
     }
 }
 
+@target(os = "windows")
 test "removing Tiny takes only its own files and switching back picks the full ARK" {
     provide { std.sys.Host, WinHostSys } {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-untiny")? } catch { std.sys.IoError { .. } => { assert false; return } }

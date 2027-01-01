@@ -27,6 +27,7 @@ priv fn win_echo_once(listen_fd: std.os.Fd, done: std.sync.Atomic<bool>, status_
     let _ = try { std.sys.Net.shutdown_write(conn)?; true } catch { std.sys.IoError { .. } => false }
 }
 
+@target(os = "windows")
 test "win strings cross to UTF-16 and back, and process slots keep their handles" {
     provide { std.sys.Host, WinHostSys } {
         let text = "C:\\Jeux\\ARK é 龍 🦖"
@@ -107,6 +108,7 @@ test "win download stops at the size limit and writes nothing" {
     }
 }
 
+@target(os = "windows")
 test "win registry, own path, file replace and empty folder removal" {
     provide { std.sys.Host, WinHostSys } {
         assert win_reg_read_sz(REG_HKLM, "SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", "ProductName") is .Some(name) && name.starts_with("Windows")
@@ -163,6 +165,7 @@ test "win clipboard round trips text and puts back what was there" {
     }
 }
 
+@target(os = "windows")
 test "win folder dialog is a folder picker opened at the given folder" {
     provide { std.Unsafe } { provide { std.sys.Host, WinHostSys, WinComSys } {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-win-pick")? } catch { std.sys.IoError { .. } => { assert false; return } }
@@ -191,6 +194,7 @@ test "win folder dialog is a folder picker opened at the given folder" {
     } }
 }
 
+@target(os = "windows")
 test "win run capture returns output and exit code, truncates, and times out" {
     provide { WinHostSys } {
         assert win_run_capture("C:\\Windows\\System32\\hostname.exe", "hostname", "", 10000u32, 4096u64) is .Ok(named) && named.exit_code == 0i32 && named.stdout.len() > 0u64
@@ -202,6 +206,7 @@ test "win run capture returns output and exit code, truncates, and times out" {
     }
 }
 
+@target(os = "windows")
 test "win spawned processes are seen, piped and terminated" {
     provide { WinHostSys } {
         let pid: u32 = match win_spawn_process(WIN_PING, "ping -n 30 127.0.0.1", "", true) {
@@ -241,6 +246,7 @@ test "win spawned processes are seen, piped and terminated" {
     }
 }
 
+@target(os = "windows")
 test "win aes256 matches the FIPS-197 block and an OpenSSL CBC message" {
     let key: Vec<u8> = []
     for i in 0u8..32u8 {

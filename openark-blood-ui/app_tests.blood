@@ -870,6 +870,7 @@ test "public browser search, map/mode filters, sorting, add server modal, mods, 
     let _ = move cmds
 }
 
+@target(os = "windows")
 test "every page and dialog draws" {
     provide { ui.WindowHost } {
         let sh = ui.Window.open(WIN_W, WIN_H, "OpenARK test", ui.tokens.Theme.Dark, ui.SurfaceMode.Headless {})
@@ -1700,6 +1701,7 @@ test "drive clicks a control by its exact label, a unique part of it, or its id"
     assert find_control(nodes, "settings").is_err()
 }
 
+@target(os = "windows")
 test "transactional patcher install, bad-hash abort, verify, tamper detection, and uninstall restore" {
     provide { std.sys.Host, WinHostSys } {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-blood-p4-patch")? } catch { std.sys.IoError { .. } => { assert false; return } }
@@ -1791,6 +1793,7 @@ test "a join request without a password or known map stays on contract" {
     assert json == r#"{"schema":1,"join_id":"cli-join-5","source":"cli_join","server_label":"Old haunt","address":"203.0.113.9:0","query_port":27015,"expected_map":null,"started_unix_ms":5}"#
 }
 
+@target(os = "windows")
 test "remembered passwords are sealed, shared with the v0.1.x file format, and forgettable" {
     provide { std.sys.Host, WinHostSys, WinDpapiSys } {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-pw")? } catch { std.sys.IoError { .. } => { assert false; return } }
@@ -1852,6 +1855,7 @@ test "a refused password is forgotten and asked for again" {
     }
 }
 
+@target(os = "windows")
 test "a returning player sees Steam history, favourites, last joined and the cluster" {
     let history = r#""Filters" { "favorites" { "1" { "name" "Starred" "address" "192.0.2.11:27015" "appid" "346110" } "2" { "name" "Other game" "address" "192.0.2.14:27018" "appid" "0" } } "history" { "1" { "name" "Played" "address" "192.0.2.13:27017" "appid" "346110" "LastPlayed" "99" } "2" { "name" "Never" "address" "192.0.2.15:27015" "appid" "346110" "LastPlayed" "0" } "3" { "address" "-bad" "appid" "346110" "LastPlayed" "119" } } }"#
     provide { std.sys.Host } {
