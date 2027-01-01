@@ -70,6 +70,8 @@ fn semaphore_bucket_of(mut buckets: Vec<SemaphoreBucketState>, name: str) -> u64
 }
 
 /// ARK's FSemaphorePrioritySort: ascending PriorityWeight, moving the highest remaining entry to the end.
+/// The original SortInternal selection uses comiss/cmovb, which treats unordered (NaN) comparisons as CF=1
+/// (predicate true); `!(best >= candidate)` preserves that same less-or-unordered ordering.
 /// Source: ShooterGameServer.pdb AGameState::Semaphore_TryGrab internal FSemaphorePrioritySort / SortInternal.
 fn semaphore_sort_by_priority(mut entries: Vec<SemaphoreEntryState>) {
     let end = entries.len()
@@ -78,7 +80,7 @@ fn semaphore_sort_by_priority(mut entries: Vec<SemaphoreEntryState>) {
         let best = 0u64
         let i = 1u64
         while i <= end {
-            if entries[best].priority < entries[i].priority { best = i }
+            if !(entries[best].priority >= entries[i].priority) { best = i }
             i += 1u64
         }
         if best != end {
