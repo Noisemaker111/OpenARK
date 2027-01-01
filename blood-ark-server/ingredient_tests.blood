@@ -28,7 +28,7 @@ test "a charge battery loses its charge in the making and stays, and an empty on
         let _ = srv.inventories[0].unlock_engram(made)
         let held = srv.inventories[0].count_kind(battery)
         assert srv.inventories[0].queue_craft(srv.recipes, made, 1u64) is .Ok(_)
-        let steps = srv.inventories[0].step_craft_queue(srv.recipes, srv.workshop_mods, 1.0f32, 1000.0)
+        let (steps, _) = srv.inventories[0].step_craft_queue(srv.recipes, srv.workshop_mods, 1.0f32, 1000.0)
         let .Started { used, .. } = steps[0].clone() else { assert false; return }
         assert used.drained.len() > 0u64 && srv.inventories[0].count_kind(battery) == held
         let empty = 0u64

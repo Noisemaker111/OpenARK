@@ -1242,6 +1242,8 @@ pub struct CraftResult {
     pub crafted_qty: u32
     pub was_new_stack: bool
     pub xp_gained: f32
+    /// Quality of the blueprint or item at the moment the work finished.
+    pub quality: u8 = 0u8
 }
 
 pub fn ActorInventory.to_item_net_info(inv: ActorInventory, idx: u64, reg: SurvivalItemGuidRegistry) -> ItemNetInfo {

@@ -2,6 +2,77 @@
 namespace blood_ark_server
 
 @tag("game-files")
+test "craft and repair retain the finished item's quality even after it leaves the inventory" {
+    provide { std.sys.Host } {
+        let kind = ITEM_STONE_PICK
+        let roots = find_ark_content_roots("")
+        let classes = ClassBook.new()
+        let at = classes.find(roots, package_of_class_path(item_spec(kind).blueprint_path))
+        let settings = classes.classes[at].clone()
+        let .Some(recipe) = read_cooked_recipe(roots, kind) else { assert false; return }
+        let recipes = RecipeBook.empty()
+        recipes.recipes.push(recipe.clone())
+        let inv = ActorInventory.new(0u64, NetworkGuid.invalid(), 0.0f32)
+        for i in 0..recipe.ingredients.len() {
+            assert recipe.ingredients[i].kind != ITEM_NONE
+            let _ = inv.add_item(recipe.ingredients[i].kind, recipe.ingredients[i].qty * 10u32, -1i32)
+        }
+        let blueprint = inv.add_item(kind, 1u32, -1i32).0
+        let slot = inv.find_by_id(blueprint) ?? 0u64
+        inv.items[slot].is_blueprint = true
+        inv.items[slot].roll.quality = 3u8
+        assert inv.queue_blueprint(recipes, blueprint, 1u64) is .Ok(_)
+        let (steps, _) = inv.step_craft_queue(recipes, WorkshopModState.empty(), 1.0f32, 1000.0)
+        let .Made { result: made, .. } = steps[1].clone() else { assert false; return }
+        assert inv.remove_by_id(blueprint, 1u32).is_some()
+        // The stock stone pick sheet gives 1.6 XP at tier 3 and 0.4 at tier 0.
+        assert std.f32.abs(craft_worth(settings, false, made.quality, made.xp_gained) - 1.6f32) < 0.00001f32
+        assert std.f32.abs(craft_worth(settings, false, 0u8, made.xp_gained) - 0.4f32) < 0.00001f32
+
+        let slot = inv.find_by_id(made.crafted_id) ?? 0u64
+        let full = item_rolled_durability(kind, inv.items[slot].roll)
+        inv.items[slot].durability = full * 0.25f32
+        inv.craft_queue.push(CraftJob { kind, count: 1u16, remaining: 0.0, crafter: 1u64, repair: .Some(made.crafted_id), multiplier: 1.0f32, blueprint: .None, paid: true })
+        let (repaired, _) = inv.step_craft_queue(recipes, WorkshopModState.empty(), 1.0f32, 1.0)
+        let .Made { result: fixed, .. } = repaired[0].clone() else { assert false; return }
+        assert inv.remove_by_id(made.crafted_id, 1u32).is_some()
+        // Stock gives 1.2 XP for a tier 3 pick with one quarter durability left.
+        assert std.f32.abs(craft_worth(settings, true, fixed.quality, fixed.xp_gained) - 1.2f32) < 0.00001f32
+    }
+}
+
+@tag("game-files")
+test "a queued finite blueprint is spent before another unit can start" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let kind = ITEM_TEK_RIFLE
+        let classes = ClassBook.new()
+        let class = classes.find(roots, package_of_class_path(item_spec(kind).blueprint_path))
+        let uses = classes.classes[class].whole("BlueprintAllowMaxCraftings")
+        assert uses == 3i32
+        let .Some(recipe) = read_cooked_recipe(roots, kind) else { assert false; return }
+        let srv = ArkServer.new("Craft queue", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
+        srv.dino_registry.roots = roots
+        srv.recipes.recipes.push(recipe.clone())
+        let inv = ActorInventory.new(0u64, NetworkGuid.invalid(), 0.0f32)
+        for i in 0..recipe.ingredients.len() {
+            assert recipe.ingredients[i].kind != ITEM_NONE
+            let _ = inv.add_item(recipe.ingredients[i].kind, recipe.ingredients[i].qty * 20u32, -1i32)
+        }
+        let blueprint = inv.add_item(kind, 1u32, -1i32).0
+        let slot = inv.find_by_id(blueprint) ?? 0u64
+        inv.items[slot].is_blueprint = true
+        inv.items[slot].roll.quality = 3u8
+        for _ in 0..4 { assert inv.queue_blueprint(srv.recipes, blueprint, 1u64) is .Ok(_) }
+        srv.inventories.push(move inv)
+        assert srv.run_craft_queue(.Actor { i: 0u64 }, 10000.0)
+        assert srv.inventories[0].find_by_id(blueprint).is_none()
+        assert srv.inventories[0].count_kind(kind) == 3u32
+        assert srv.inventories[0].craft_queue.is_empty()
+    }
+}
+
+@tag("game-files")
 test "an item is put on only by who knows how and fits it, and a found weapon comes loaded" {
     provide { std.sys.Host } {
         let srv = lone_survivor("Equip")

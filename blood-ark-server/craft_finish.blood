@@ -22,11 +22,8 @@ fn ArkServer.finish_craft(mut srv: ArkServer, at: InventoryRef, job: CraftJob, m
         let .Some(ai) = srv.peers[p].player_actor_idx else { continue }
         if ai < srv.metadata.len() && srv.metadata[ai].steam_id == job.crafter { break .Some(p) }
     } else { .None }
-    let tier = if srv.copy_inventory(at) is .Some(inv) {
-        if inv.find_by_id(job.repair ?? (job.blueprint ?? made.crafted_id)) is .Some(i) { inv.items[i].roll.quality } else { 0u8 }
-    } else { 0u8 }
     if crafter is .Some(pi) && srv.peers[pi].player_actor_idx is .Some(ai) {
-        let _ = srv.add_experience(ai, craft_worth(s, job.repair.is_some(), tier, made.xp_gained), true, .Craft)
+        let _ = srv.add_experience(ai, craft_worth(s, job.repair.is_some(), made.quality, made.xp_gained), true, .Craft)
         let own: InventoryRef = .Actor { i: ai }
         if job.repair is .Some(id) && at == own {
             let _ = srv.send_inv_rpc(pi, "ClientItemMessageNotification", [id.to_prop_value(), .Byte { v: ITEM_MESSAGE_REPAIRED }].to_vec())
