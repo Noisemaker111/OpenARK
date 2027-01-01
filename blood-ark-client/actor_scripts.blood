@@ -37,6 +37,8 @@ struct ClientScripts {
     last_frame_facts: blood_ark_bpvm.BpEventFacts = blood_ark_bpvm.BpEventFacts.empty()
     last_frame_outcomes: ClientFrameOutcomes = ClientFrameOutcomes.default()
     loaded: Set<str>
+    /// Encoded requests waiting for the controller channel to be joined and able to send.
+    pending_requests: Vec<ScriptRequest> = []
     faults: Set<str> = Set.new<str>()
     chat_seen: u64 = 0u64
     chat_widget: Option<blood_ark_bpvm.ObjectId> = .None
@@ -436,7 +438,7 @@ fn ClientScripts.control(mut s: ClientScripts, pc: u32, body: u32) {
     }
 }
 
-fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, facts: blood_ark_bpvm.BpEventFacts) needs { std.sys.Fs } {
+fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, facts: blood_ark_bpvm.BpEventFacts) needs { std.sys.Fs, std.sys.Net } {
     if sess.scripts is .None && sess.guid_cache.script_events.is_empty() { return }
     let pending: Set<str> = Set.new()
     for w in sess.guid_cache.waiting { if w.event is .Some(_) { let _ = pending.insert(w.made.clone()) } }
@@ -495,9 +497,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, facts: bl
     s.tick_world_extras(live_facts)
     if live_facts.local_pawn is .Some(pawn) { s.sync_pawn_frame(pawn, live_facts) }
     for fault in std.mem.take(mut s.host.script_faults) { let _ = s.faults.insert("${fault.script}  ${fault.detail}") }
-    for call in std.mem.take(mut s.host.remote_calls) {
-        let class = s.host.memory.get_class_name(call.object) ?? "?"
-        let _ = s.faults.insert("$class::${call.function}  no outgoing script RPC encoder")
-    }
+    s.collect_script_requests()
     sess.scripts = .Some(move s)
+    let _ = sess.send_script_requests()
 }

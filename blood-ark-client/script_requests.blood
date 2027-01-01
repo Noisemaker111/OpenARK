@@ -105,21 +105,35 @@ fn ClientScripts.take_script_requests(mut s: ClientScripts) -> Vec<ScriptRequest
     move out
 }
 
+/// Encodes calls raised during events and frames, keeping them in order until they can go out.
+fn ClientScripts.collect_script_requests(mut s: ClientScripts) {
+    for request in move s.take_script_requests() { s.pending_requests.push(move request) }
+}
+
 /// Sends the requests client scripts left on the controller's actor channel.
+/// Before the channel is joined, mismatch or a failed send, requests stay queued in order for a later flush.
 fn LiveUdpSession.send_script_requests(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
     let s = std.mem.replace(mut sess.scripts, .None) ?? return true
+    s.collect_script_requests()
     let ok = true
-    for request in s.take_script_requests() {
-        let function = request.function.clone()
-        if sess.channel_actors.lookup(request.channel) != .Some(request.controller_guid) {
-            let _ = s.faults.insert("$function  controller is not on channel ${request.channel}")
-            ok = false
-            continue
+    if sess.stage == 4u8 && !s.pending_requests.is_empty() {
+        let held = std.mem.take(mut s.pending_requests)
+        let keep = Vec.new<ScriptRequest>()
+        for request in move held {
+            let function = request.function.clone()
+            if sess.channel_actors.lookup(request.channel) != .Some(request.controller_guid) {
+                let _ = s.faults.insert("$function  controller is not on channel ${request.channel}")
+                ok = false
+                keep.push(move request)
+                continue
+            }
+            if !sess.send_drive_rpc(request.channel, request.body) {
+                let _ = s.faults.insert("$function  failed to send")
+                ok = false
+                keep.push(move request)
+            }
         }
-        if !sess.send_drive_rpc(request.channel, request.body) {
-            let _ = s.faults.insert("$function  failed to send")
-            ok = false
-        }
+        s.pending_requests = move keep
     }
     sess.scripts = .Some(move s)
     ok

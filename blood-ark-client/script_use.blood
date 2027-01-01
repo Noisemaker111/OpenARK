@@ -49,7 +49,10 @@ fn LiveUdpSession.send_actor_use(mut sess: LiveUdpSession, guid: u32, index: i32
         let pc = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32
         let route = s.actor_use(pc, guid, index)
         sess.scripts = .Some(move s)
-        if !(route is .Server) { return false }
+        if !(route is .Server) {
+            if route is .Local { let _ = sess.send_script_requests() }
+            return false
+        }
     }
     let body = build_server_multi_use_rpc_bunch(guid, index)
     sess.send_drive_rpc(CLIENT_CH_PLAYER_CONTROLLER, body)

@@ -1,5 +1,124 @@
 namespace blood_ark_client
 
+/// Boundary control from structure-interaction/client-request.hex: 567 bits / 71 bytes.
+priv const STRUCTURE_REQUEST_HEX: str = "2e2180c940e800000050030000c054195d921b5d99db5c1a5d1e0000000040d1dd0600000000000000000000000000000000000000000000000000000000000000000000000000"
+
+struct StructureNetState {
+    incoming: Vec<Vec<u8>> = []
+    sent: Vec<Vec<u8>> = []
+}
+
+/// Offline UDP capture: queued server packets go in, client packets come out, with no socket.
+priv layer StructureCaptureNet(st: std.sync.Shared<std.sync.Mutex<StructureNetState>>): std.sys.Net needs { std.sys.Net } {
+    fn send_to(_fd: std.os.Fd, _addr: std.sys.SocketAddr, bytes: [u8]) -> u64 fails { std.sys.IoError } {
+        std.sync.Shared.with_mutex<StructureNetState, ()>(st, { mut s => {
+            let copy = Vec.new<u8>()
+            for i in 0..bytes.len() { copy.push(bytes[i]) }
+            s.sent.push(move copy)
+        } })
+        bytes.len()
+    }
+
+    fn recv_from(_fd: std.os.Fd, mut into: std.bytes.Bytes, _max: u64) -> std.sys.DatagramInfo fails { std.sys.IoError } {
+        let taken = std.sync.Shared.with_mutex<StructureNetState, Option<Vec<u8>>>(st, { mut s => {
+            if s.incoming.is_empty() { return .None }
+            let pkt = s.incoming[0].clone()
+            s.incoming = s.incoming.slice(1u64, s.incoming.len())
+            .Some(move pkt)
+        } })
+        let .Some(bytes) = taken else {
+            fail std.sys.IoError { path: "capture".clone(), kind: std.sys.IoKind.WouldBlock }
+        }
+        into.push_bytes(bytes.view_of())
+        std.sys.DatagramInfo {
+            addr: std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 7777u16 },
+            len: bytes.len(),
+        }
+    }
+
+    fn close(move fd: std.os.Fd) fails { std.sys.IoError } {
+        let _ = std.os.into_raw(move fd)
+    }
+    ..
+}
+
+fn structure_offline_session(stage: u8) -> LiveUdpSession {
+    LiveUdpSession {
+        fd: std.os.from_raw(-1i32),
+        game_addr: std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 7777u16 },
+        player_name: "Survivor",
+        steam_id: "76561198000000905",
+        conn: ClientNetConn.new(),
+        guid_cache: ClientNetGuidCache.new(),
+        channel_actors: Map.new<u32, u32>(),
+        stage,
+        welcome_level: "",
+        welcome_game: "",
+        rep_packets: 0u64,
+        rep_updates_total: 0u64,
+        actor_spawns_decoded: 0u64,
+        subobject_props_decoded: 0u64,
+        dino_rep_deltas: 0u64,
+        structure_rep_updates: 0u64,
+        server_day_time_secs: .None,
+        player_status: ReplicatedPlayerStatus.default_empty(),
+        actors: Map.new<u32, ReplicatedActorState>(),
+        structures: Map.new<u32, ReplicatedStructureState>(),
+        dino_channels: Map.new<u32, u32>(),
+        rpc_events: LiveRpcEvents.empty(),
+        rx_scratch: std.bytes.Bytes.with_capacity(2048u64),
+        items_asked_of: 0u32,
+    }
+}
+
+fn structure_sent_packets(st: std.sync.Shared<std.sync.Mutex<StructureNetState>>) -> Vec<Vec<u8>> {
+    std.sync.Shared.with_mutex<StructureNetState, Vec<Vec<u8>>>(st, { mut s => {
+        let out = Vec.new<Vec<u8>>()
+        for i in 0..s.sent.len() { out.push(s.sent[i].clone()) }
+        s.sent = []
+        move out
+    } })
+}
+
+fn structure_queue_packet(st: std.sync.Shared<std.sync.Mutex<StructureNetState>>, move bytes: Vec<u8>) {
+    std.sync.Shared.with_mutex<StructureNetState, ()>(st, { mut s => { s.incoming.push(move bytes) } })
+}
+
+/// One reliable actor-channel bunch as a normal UE 4.5 server-to-client packet.
+fn structure_actor_packet(pid: i32, ch_index: u32, seq: i32, open: bool, has_guids: bool, payload: ClientBitWriter) -> Vec<u8> {
+    let w = ClientBitWriter.new()
+    w.write_int_wrapped((pid.to_u32() & (NET_MAX_PACKET_ID - 1u32)), NET_MAX_PACKET_ID)
+    w.write_bit(false) // not an acknowledgement
+    w.write_bit(open) // channel open marker
+    if open {
+        w.write_bit(true)
+        w.write_bit(false)
+    }
+    w.write_bit(true) // reliable
+    w.write_int_wrapped(ch_index, NET_MAX_CHANNELS)
+    w.write_bit(has_guids)
+    w.write_bit(false) // no must-be-mapped guids
+    w.write_bit(false) // not partial
+    w.write_int_wrapped(seq.to_u32() & (NET_MAX_CH_SEQ - 1u32), NET_MAX_CH_SEQ)
+    w.write_int_wrapped(NET_CH_ACTOR, NET_CHTYPE_MAX)
+    w.write_int_wrapped(payload.num_bits.to_u32(), (NET_MAX_PACKET_BYTES * 8u64).to_u32())
+    w.write_bits(payload.buf.view_of(), payload.num_bits)
+    w.finish_packet()
+}
+
+fn structure_request_body(packet: [u8]) -> Option<ClientBunch> {
+    let rx = ClientNetConn.new()
+    let bs = rx.receive_server_packet(packet) catch { ClientNetError { .. } => return .None }
+    if bs.len() != 1u64 { return .None }
+    .Some(bs[0].clone())
+}
+
+fn structure_same_request(bunch: ClientBunch, expected: str) -> bool {
+    if bunch.ch_index != CLIENT_CH_PLAYER_CONTROLLER || bunch.ch_type != NET_CH_ACTOR { return false }
+    if bunch.num_bits != 567u64 || bunch.data.len() != 71u64 { return false }
+    structure_hex(bunch.data) == expected
+}
+
 /// Lowercase hex for the reproducible wire request log.
 fn structure_hex(bytes: [u8]) -> str {
     let digits = b"0123456789abcdef"
@@ -19,6 +138,57 @@ fn structure_sample_spawn(path: str, guid: u32) -> ClientSpawn {
         rotation: blood_ark_bpvm.Rotator.zero(),
         velocity: blood_ark_bpvm.Vec3.zero(),
     }
+}
+
+struct StructureLampClient {
+    scripts: ClientScripts
+    controller_guid: u32
+    lamp_guid: u32
+    pc_class: str
+    lamp_class: str
+    use_call: ClientBitWriter
+}
+
+fn structure_lamp_client(files: DropContent) -> StructureLampClient needs { std.sys.Fs } fails { ClientNetError } {
+    let s = ClientScripts.new("")
+    let controller_path = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint"
+    let .Some(pc_class) = s.load_class(files, controller_path) else { fail ClientNetError { detail: "missing controller package" } }
+    s.prepare_actor_calls(files, controller_path, pc_class)
+    let pc = s.host.spawn_actor_at(pc_class, blood_ark_bpvm.Vec3.zero(), .None)
+    let pawn = s.host.memory.spawn_object("Survivor", "ShooterCharacter")
+    s.host.possess(pc, pawn)
+    s.actors.insert(6u32, pc)
+    s.actors.insert(10u32, pawn)
+    let lamp_path = "/Game/PrimalEarth/Structures/Electric/LampPost"
+    let .Some(lamp_class) = s.load_class(files, lamp_path) else { fail ClientNetError { detail: "missing lamp package" } }
+    s.prepare_actor_calls(files, lamp_path, lamp_class)
+    let spawn = structure_sample_spawn("$lamp_path.Default__$lamp_class", 14u32)
+    s.open_actor(spawn, lamp_class, WireSaid.new(), [])
+    if !s.actors.contains(14u32) { fail ClientNetError { detail: "lamp actor did not open" } }
+    let .Some(layout) = s.actor_calls.get_view(pc_class) else { fail ClientNetError { detail: "missing controller actor layout" } }
+    let use_call = actor_request(layout, "ClientDoMultiUse", [wire_object(14u32), wire_whole(900002i32)])?
+    StructureLampClient {
+        scripts: move s,
+        controller_guid: 6u32,
+        lamp_guid: 14u32,
+        pc_class,
+        lamp_class,
+        use_call,
+    }
+}
+
+fn structure_facts() -> blood_ark_bpvm.BpEventFacts {
+    blood_ark_bpvm.BpEventFacts.client(
+        0.016f32,
+        1.0f64,
+        90.0f32,
+        1280.0f32,
+        720.0f32,
+        1.0f32,
+        blood_ark_bpvm.Vec3.zero(),
+        blood_ark_bpvm.Rotator.zero(),
+        blood_ark_bpvm.Vec3.new(1.0f32, 0.0f32, 0.0f32),
+    )
 }
 
 /// The real cooked lamp's client use script asks the controller to send SetIntensity(900002).
@@ -95,10 +265,8 @@ test "a real cooked lamp's local use queues outbound SetIntensity and encodes th
             if name.starts_with("StringParam") { assert(part.text.is_empty()) }
             else { assert(part.n == 0u64) }
         }
-        // Boundary control from structure-interaction/client-request.hex.
-        let expected = "2e2180c940e800000050030000c054195d921b5d99db5c1a5d1e0000000040d1dd0600000000000000000000000000000000000000000000000000000000000000000000000000"
         assert(body.num_bits == 567u64 && body.buf.len() == 71u64)
-        assert(structure_hex(body.buf) == expected)
+        assert(structure_hex(body.buf) == STRUCTURE_REQUEST_HEX)
 
         std.sys.Stdio.eprintln("STRUCT_MAPPING controller_channel=5 controller_guid=6 lamp_guid=$lamp_guid class=$lamp_class controller_class=$pc_class")
         std.sys.Stdio.eprintln("STRUCT_STATE light_intensity_level=2 cycle_multi_use_index=900000 use_index=900002 command=SetIntensity int_param1=$int1 reliable=true")
@@ -182,5 +350,233 @@ test "the real lamp response reaches the client script and updates its light sta
         assert(emitter_class == "ChildActorComponent")
         assert(s.host.held(emitter, "ChildActor").as_object() is .None)
         std.sys.Stdio.eprintln("STRUCT_RESPONSE_EMITTER class=$emitter_class child_present=false stock_client_asset=LampPostEmitter.uasset missing")
+    }
+}
+
+/// A controller-delivered local use runs inside step_scripts. Its outbound lamp request must be
+/// encoded and sent on the normal controller channel instead of being dropped as an unknown call.
+@tag("game-files")
+test "a local lamp use during script events sends the stock request over the normal packet path" {
+    let net_st = std.sync.Shared.new_mutex<StructureNetState>(StructureNetState {})
+    defer std.sync.Shared.release_mutex<StructureNetState>(move net_st)
+    provide { std.sys.Host, StructureCaptureNet(net_st) } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let fixture = structure_lamp_client(files)?
+        let lamp_guid = fixture.lamp_guid
+        let controller_guid = fixture.controller_guid
+        let lamp_class = fixture.lamp_class.clone()
+        let use_bits = fixture.use_call.num_bits
+        let use_buf = fixture.use_call.buf.clone()
+        let sess = structure_offline_session(4u8)
+        defer sess.disconnect_clean()
+        sess.scripts = .Some(move fixture.scripts)
+        sess.channel_actors.insert(CLIENT_CH_PLAYER_CONTROLLER, controller_guid)
+        sess.channel_actors.insert(CLIENT_CH_SHOOTER_CHARACTER, 10u32)
+        sess.guid_cache.script_events.push(.Call(controller_guid, use_bits, use_buf))
+        sess.step_scripts(root, structure_facts())
+
+        let sent = structure_sent_packets(net_st)
+        assert(sent.len() == 1u64)
+        let .Some(bunch) = structure_request_body(sent[0].view_of()) else { assert false; return }
+        assert(bunch.ch_index == CLIENT_CH_PLAYER_CONTROLLER && bunch.ch_type == NET_CH_ACTOR)
+        assert(bunch.num_bits == 567u64 && bunch.data.len() == 71u64)
+        assert(structure_hex(bunch.data) == STRUCTURE_REQUEST_HEX)
+        if std.mem.replace(mut sess.scripts, .None) is .Some(after) {
+            assert(after.pending_requests.is_empty())
+            assert(after.host.has_run(lamp_class, "BPClientDoMultiUse"))
+            assert(after.host.remote_calls.is_empty())
+            for fault in after.faults.items_view() {
+                assert(!fault.contains("no outgoing script RPC encoder") && !fault.contains("failed to send") && !fault.contains("controller is not on channel"))
+            }
+            std.sys.Stdio.eprintln("STRUCT_STEP_SCRIPT_REQUEST channel=${bunch.ch_index} controller_guid=$controller_guid lamp_guid=$lamp_guid bits=${bunch.num_bits} bytes=${bunch.data.len()} pending=${after.pending_requests.len()} hex=${structure_hex(bunch.data)}")
+            sess.scripts = .Some(move after)
+        } else { assert false; return }
+    }
+}
+
+/// A request queued before the connection reaches stage 4 is kept in order and sent after joining.
+@tag("game-files")
+test "a lamp request from a pre-join script event waits for join and then sends the stock request" {
+    let net_st = std.sync.Shared.new_mutex<StructureNetState>(StructureNetState {})
+    defer std.sync.Shared.release_mutex<StructureNetState>(move net_st)
+    provide { std.sys.Host, StructureCaptureNet(net_st) } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let fixture = structure_lamp_client(files)?
+        let controller_guid = fixture.controller_guid
+        let use_bits = fixture.use_call.num_bits
+        let use_buf = fixture.use_call.buf.clone()
+        let sess = structure_offline_session(3u8)
+        defer sess.disconnect_clean()
+        sess.scripts = .Some(move fixture.scripts)
+        sess.channel_actors.insert(CLIENT_CH_PLAYER_CONTROLLER, controller_guid)
+        sess.channel_actors.insert(CLIENT_CH_SHOOTER_CHARACTER, 10u32)
+        sess.guid_cache.script_events.push(.Call(controller_guid, use_bits, use_buf))
+        sess.step_scripts(root, structure_facts())
+        assert(structure_sent_packets(net_st).is_empty())
+        if std.mem.replace(mut sess.scripts, .None) is .Some(held) {
+            assert(held.pending_requests.len() == 1u64)
+            assert(held.host.remote_calls.is_empty())
+            for fault in held.faults.items_view() {
+                assert(!fault.contains("no outgoing script RPC encoder") && !fault.contains("failed to send") && !fault.contains("controller is not on channel"))
+            }
+            sess.scripts = .Some(move held)
+        } else { assert false; return }
+        sess.stage = 4u8
+        assert(sess.send_script_requests())
+        let sent = structure_sent_packets(net_st)
+        assert(sent.len() == 1u64)
+        let .Some(bunch) = structure_request_body(sent[0].view_of()) else { assert false; return }
+        assert(structure_same_request(bunch, STRUCTURE_REQUEST_HEX))
+        if std.mem.replace(mut sess.scripts, .None) is .Some(sent_now) {
+            assert(sent_now.pending_requests.is_empty())
+            sess.scripts = .Some(move sent_now)
+        } else { assert false; return }
+        std.sys.Stdio.eprintln("STRUCT_PREJOIN_REQUEST retained_before_join=1 prejoin_packets=0 joined_packets=${sent.len()} channel=${bunch.ch_index} bits=${bunch.num_bits} hex=${structure_hex(bunch.data)}")
+    }
+}
+
+/// The immutable 26-bit response arrives in a normal server packet. Repeating it on the same
+/// reliable sequence is ignored; the next reliable sequence dispatches it again.
+@tag("game-files")
+test "the lamp response arrives as a normal packet and repeats only on the next reliable sequence" {
+    let net_st = std.sync.Shared.new_mutex<StructureNetState>(StructureNetState {})
+    defer std.sync.Shared.release_mutex<StructureNetState>(move net_st)
+    provide { std.sys.Host, StructureCaptureNet(net_st) } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let fixture = structure_lamp_client(files)?
+        let lamp_guid = fixture.lamp_guid
+        let controller_guid = fixture.controller_guid
+        let lamp_class = fixture.lamp_class.clone()
+        let cached_path = "/Game/PrimalEarth/Structures/Electric/LampPost.LampPost_C"
+        let sess = structure_offline_session(4u8)
+        defer sess.disconnect_clean()
+        sess.scripts = .Some(move fixture.scripts)
+        sess.channel_actors.insert(CLIENT_CH_PLAYER_CONTROLLER, controller_guid)
+        sess.channel_actors.insert(CLIENT_CH_SHOOTER_CHARACTER, 10u32)
+        sess.channel_actors.insert(256u32, lamp_guid)
+        sess.guid_cache.made.insert(lamp_guid, cached_path.clone())
+
+        let response_bytes = [0x82u8, 0x9cu8, 0x05u8, 0x00u8].to_vec()
+        let payload = ClientBitWriter.new()
+        payload.write_bits(response_bytes.view_of(), 26u64)
+        structure_queue_packet(net_st, structure_actor_packet(0i32, 256u32, 1i32, false, false, payload.clone()))
+        let _ = sess.poll(4u64)
+        assert(sess.guid_cache.script_events.len() == 1u64)
+        let .Call(first_guid, first_bits, first_payload) = sess.guid_cache.script_events[0].clone() else { assert false; return }
+        assert(first_guid == lamp_guid && first_bits == 16u64 && structure_hex(first_payload) == "6701")
+        sess.step_scripts(root, structure_facts())
+        if std.mem.replace(mut sess.scripts, .None) is .Some(after_first) {
+            let .Some(lamp) = after_first.actors.lookup(lamp_guid) else { assert false; return }
+            assert(after_first.host.held(lamp, "LightIntensityLevel").as_i32() == 0i32)
+            assert(after_first.host.has_run(lamp_class, "Multi_SetLampLightIntensity"))
+            // Put the lamp back to its default level so another dispatch is visible in state.
+            after_first.host.keep(lamp, "LightIntensityLevel", .Int(2i32))
+            sess.scripts = .Some(move after_first)
+        } else { assert false; return }
+        structure_queue_packet(net_st, structure_actor_packet(1i32, 256u32, 1i32, false, false, payload.clone()))
+        let _ = sess.poll(4u64)
+        assert(sess.guid_cache.script_events.is_empty())
+        sess.step_scripts(root, structure_facts())
+        if std.mem.replace(mut sess.scripts, .None) is .Some(after_dup) {
+            let .Some(lamp_dup) = after_dup.actors.lookup(lamp_guid) else { assert false; return }
+            assert(after_dup.host.held(lamp_dup, "LightIntensityLevel").as_i32() == 2i32)
+            sess.scripts = .Some(move after_dup)
+        } else { assert false; return }
+
+        structure_queue_packet(net_st, structure_actor_packet(2i32, 256u32, 2i32, false, false, payload))
+        let _ = sess.poll(4u64)
+        assert(sess.guid_cache.script_events.len() == 1u64)
+        sess.step_scripts(root, structure_facts())
+        if std.mem.replace(mut sess.scripts, .None) is .Some(after_second) {
+            let .Some(lamp_second) = after_second.actors.lookup(lamp_guid) else { assert false; return }
+            assert(after_second.host.held(lamp_second, "LightIntensityLevel").as_i32() == 0i32)
+            for fault in after_second.faults.items_view() {
+                assert(!fault.contains("unresolved argument") && !fault.contains("LightIntensityLevel"))
+            }
+            std.sys.Stdio.eprintln("STRUCT_NET_RESPONSE seq=1 channel=256 actor_guid=$lamp_guid bits=$first_bits payload=${structure_hex(first_payload)} light_first=0 duplicate_seq=1 light_after_dup=2 next_seq=2 light_next=0 faults=${after_second.faults.len()}")
+            sess.scripts = .Some(move after_second)
+        } else { assert false; return }
+    }
+}
+
+/// A fresh rejoin receives the lamp open bunch with its replicated LightIntensityLevel=0 property.
+/// The cooked class is resolved after the bunch, then scripts open the lamp at the replicated level.
+@tag("game-files")
+test "a rejoin open bunch carries the replicated lamp level into the opened client script" {
+    let net_st = std.sync.Shared.new_mutex<StructureNetState>(StructureNetState {})
+    defer std.sync.Shared.release_mutex<StructureNetState>(move net_st)
+    provide { std.sys.Host, StructureCaptureNet(net_st) } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let lamp_path = "/Game/PrimalEarth/Structures/Electric/LampPost"
+        let probe = ClientScripts.new("")
+        let .Some(lamp_class) = probe.load_class(files, lamp_path) else { assert false; return }
+        let native = native_class_of(files, lamp_path, "", 24u32)
+        assert(native == "APrimalStructureItemContainer")
+        let .Some(layout) = probe.net_layout(native, lamp_class) else { assert false; return }
+        let intensity_index = for i in 0..layout.values.len() {
+            if layout.values[i].name == "LightIntensityLevel" { break i } else { continue }
+        } else { return }
+        assert(layout.values[intensity_index].which == 0u32)
+        let handle = layout.handles[intensity_index]
+        let props = ClientBitWriter.new()
+        props.write_bit(false)
+        props.write_int_packed(handle)
+        layout.values[intensity_index].ty.write(mut props, wire_whole(0i32), WireItems.none())?
+        props.write_int_packed(0u32)
+
+        let export = ClientBitWriter.new()
+        export.write_i32(2i32)
+        export.write_i32(0i32)
+        export.write_u32(14u32)
+        export.write_u8(1u8)
+        export.write_u32(0u32)
+        export.write_fstring("$lamp_path.Default__$lamp_class")
+        export.write_u32(2u32)
+        export.write_u8(1u8)
+        export.write_u32(0u32)
+        export.write_fstring("$lamp_path.Default__$lamp_class")
+
+        let payload = ClientBitWriter.new()
+        payload.write_bits(export.buf.view_of(), export.num_bits)
+        payload.write_u32(14u32)
+        payload.write_u32(2u32)
+        payload.write_int_wrapped(0u32, 24u32)
+        for _ in 0..3u64 { payload.write_int_wrapped(2u32, 4u32) }
+        for _ in 0..3u64 { payload.write_bit(false) }
+        payload.write_int_wrapped(0u32, 24u32)
+        for _ in 0..3u64 { payload.write_int_wrapped(2u32, 4u32) }
+        payload.write_bit(true)
+        payload.write_bit(true)
+        payload.write_int_packed(props.num_bits.to_u32())
+        payload.write_bits(props.buf.view_of(), props.num_bits)
+
+        let sess = structure_offline_session(4u8)
+        defer sess.disconnect_clean()
+        structure_queue_packet(net_st, structure_actor_packet(0i32, 256u32, 1i32, true, true, payload))
+        let _ = sess.poll(4u64)
+        assert(sess.channel_actors.lookup(256u32) == .Some(14u32))
+        assert(sess.guid_cache.waiting.len() == 1u64)
+        assert(sess.guid_cache.script_events.len() == 1u64)
+        sess.step_scripts(root, structure_facts())
+        assert(sess.guid_cache.waiting.is_empty())
+        if std.mem.replace(mut sess.scripts, .None) is .Some(after) {
+            let .Some(lamp) = after.actors.lookup(14u32) else { assert false; return }
+            assert(after.host.memory.get_class_name(lamp) == .Some(lamp_class.clone()))
+            assert(after.host.held(lamp, "LightIntensityLevel").as_i32() == 0i32)
+            assert(after.host.held(lamp, "CycleLightIntensityLevel_MultiUseIndex").as_i32() == 900000i32)
+            assert(after.host.held(lamp, "bBlueprintMultiUseEntries").as_bool())
+            assert(after.host.held(lamp, "bActiveRequiresPower").as_bool())
+            let .Some(emitter) = after.host.held(lamp, "ActivatedEmitter").as_object() else { assert false; return }
+            assert(after.host.held(emitter, "ChildActor").as_object() is .None)
+            for fault in after.faults.items_view() {
+                assert(!fault.contains("LightIntensityLevel") && !fault.contains("unresolved"))
+            }
+            std.sys.Stdio.eprintln("STRUCT_REJOIN_OPEN channel=256 actor_guid=14 property_handle=$handle light=${after.host.held(lamp, "LightIntensityLevel").as_i32()} cycle=${after.host.held(lamp, "CycleLightIntensityLevel_MultiUseIndex").as_i32()} emitter_child=false faults=${after.faults.len()}")
+            sess.scripts = .Some(move after)
+        } else { assert false; return }
     }
 }
