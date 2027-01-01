@@ -1,6 +1,12 @@
 /// Where an idle creature sets off for next.
 namespace blood_ark_server
 
+/// A controller's no-wander setting applies to wild and unclaimed creatures.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80)
+fn controller_blocks_wandering(dont_wander: bool, team: i32) -> bool {
+    dont_wander && (team < FIRST_OWNED_TEAM || team == UNCLAIMED_TEAM)
+}
+
 /// Tries before the creature stays where it is.
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80)
 const WANDER_TRIES: u64 = 4u64

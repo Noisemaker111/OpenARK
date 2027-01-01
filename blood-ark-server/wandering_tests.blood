@@ -1,0 +1,10 @@
+namespace blood_ark_server
+
+test "a controller's no-wander rule follows the creature's team" {
+    assert !controller_blocks_wandering(false, UNCLAIMED_TEAM)
+    assert controller_blocks_wandering(true, FIRST_OWNED_TEAM - 1i32)
+    assert !controller_blocks_wandering(true, FIRST_OWNED_TEAM)
+    assert !controller_blocks_wandering(true, UNCLAIMED_TEAM - 1i32)
+    assert controller_blocks_wandering(true, UNCLAIMED_TEAM)
+    assert !controller_blocks_wandering(true, UNCLAIMED_TEAM + 1i32)
+}

@@ -1058,7 +1058,7 @@ pub fn step_ai_and_status_tick(
             actors.az[i] = 0.0f32
             actors.flags[i] = FLAG_NONE
             // @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80) bDontWander
-            let stays = gp.ai[i].dont_wander && gp.is_tamed[i] == 0u8
+            let stays = controller_blocks_wandering(gp.ai[i].dont_wander, gp.targeting_team[i])
             if gp.dont_wander[i] == 0u8 && !stays && gp.ai_state_timer[i] <= 0.0f32 {
                 let seed = (i.to_u32() + 1u32).wrapping_mul(1664525u32).wrapping_add(tick_num.to_u32().wrapping_mul(1013904223u32))
                 let picked = if is_aquatic {
