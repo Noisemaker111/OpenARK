@@ -1559,3 +1559,267 @@ pub fn ArkTribe.append_tribe_log_capped(mut t: ArkTribe, entry: str, max_logs: u
     td.upsert(StrProperty.new_i32("LogIndex", next_idx))
     t.container.objects[0].properties.replace_struct("TribeData", td)?
 }
+
+// ============================================================================
+// Persistent buff records, object references, and hair stats in `.arkprofile`
+// ============================================================================
+
+/// A saved object or class reference: a full name (`flag=1`), or an index into the container (`flag=0`).
+@derive(Eq, Show)
+pub struct ObjectRef {
+    pub full_name: Option<str>
+    pub index: i32
+}
+
+@derive(Eq, Show)
+pub struct PersistentBuffRecord {
+    pub class_name: str
+    pub properties: StrProps
+}
+
+@derive(Copy, Eq, Show)
+pub struct HairStats {
+    pub head_growth: f32
+    pub facial_growth: f32
+    pub facial_index: u8
+    pub head_index: u8
+}
+
+/// @derived ShooterGameServer.pdb UObjectProperty::SerializeItem
+pub fn StrProperty.as_object_ref(p: StrProperty) -> Option<ObjectRef> {
+    if p.value.len() < 4u64 { return .None }
+    let r = ProfReader.new(p.value.len())
+    let kind = r.i32_le(p.value.view_of()) catch { SaveError { .. } => return .None }
+    if kind == 1i32 {
+        let name = r.ark_str(p.value.view_of()) catch { SaveError { .. } => return .None }
+        if r.remaining() != 0u64 { return .None }
+        .Some(ObjectRef { full_name: .Some(name.to_string_lossy()), index: 0i32 })
+    } else if kind == 0i32 {
+        let idx = r.i32_le(p.value.view_of()) catch { SaveError { .. } => return .None }
+        if r.remaining() != 0u64 { return .None }
+        .Some(ObjectRef { full_name: .None, index: idx })
+    } else {
+        .None
+    }
+}
+
+/// @derived ShooterGameServer.pdb UObjectProperty::SerializeItem
+pub fn StrProperty.new_object_ref(name: str, full_name: str) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(full_name.len() + 16u64)
+    b.push_u32_le(1u32)
+    push_ark_str(mut b, ArkStr.from_str(full_name))
+    let bytes = std.bytes.Bytes.into_vec(move b)
+    let sz = bytes.len().to_i32()
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("ObjectProperty"),
+        size: sz,
+        index: 0i32,
+        tag: .None,
+        value: move bytes,
+    }
+}
+
+/// @derived ShooterGameServer.pdb UObjectProperty::SerializeItem
+pub fn StrProperty.new_object_index(name: str, idx: i32) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(8u64)
+    b.push_u32_le(0u32)
+    b.push_u32_le(idx.to_u32())
+    let bytes = std.bytes.Bytes.into_vec(move b)
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("ObjectProperty"),
+        size: 8i32,
+        index: 0i32,
+        tag: .None,
+        value: move bytes,
+    }
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem over UObjectProperty
+pub fn StrProperty.as_object_refs_array(p: StrProperty) -> Vec<ObjectRef> fails { SaveError } {
+    let r = ProfReader.new(p.value.len())
+    let count = r.count(p.value.view_of())?
+    let out = Vec.with_capacity<ObjectRef>(count)
+    for _ in 0..count {
+        let kind = r.i32_le(p.value.view_of())?
+        if kind == 1i32 {
+            out.push(ObjectRef { full_name: .Some(r.ark_str(p.value.view_of())?.to_string_lossy()), index: 0i32 })
+        } else if kind == 0i32 {
+            out.push(ObjectRef { full_name: .None, index: r.i32_le(p.value.view_of())? })
+        } else {
+            fail serr("object reference array has flag $kind")
+        }
+    }
+    out
+}
+
+/// @derived ShooterGameServer.pdb UArrayProperty::SerializeItem over UObjectProperty
+pub fn StrProperty.new_object_refs_array(name: str, refs: Vec<ObjectRef>) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(16u64 + refs.len() * 24u64)
+    b.push_u32_le(refs.len().to_i32().to_u32())
+    for i in 0..refs.len() {
+        match refs[i].full_name {
+            .Some(full) => {
+                b.push_u32_le(1u32)
+                push_ark_str(mut b, ArkStr.from_str(full))
+            }
+            .None => {
+                b.push_u32_le(0u32)
+                b.push_u32_le(refs[i].index.to_u32())
+            }
+        }
+    }
+    let bytes = std.bytes.Bytes.into_vec(move b)
+    let sz = bytes.len().to_i32()
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("ArrayProperty"),
+        size: sz,
+        index: 0i32,
+        tag: .Array { inner_type: ArkStr.from_str("ObjectProperty") },
+        value: move bytes,
+    }
+}
+
+/// @derived ShooterGameServer.pdb UNameProperty::SerializeItem
+pub fn StrProperty.new_name(name: str, val: str) -> StrProperty {
+    let b = std.bytes.Bytes.with_capacity(val.len() + 8u64)
+    push_ark_str(mut b, ArkStr.from_str(val))
+    let bytes = std.bytes.Bytes.into_vec(move b)
+    let sz = bytes.len().to_i32()
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("NameProperty"),
+        size: sz,
+        index: 0i32,
+        tag: .None,
+        value: move bytes,
+    }
+}
+
+/// @derived ShooterGameServer.pdb UNameProperty::SerializeItem
+pub fn StrProperty.as_name(p: StrProperty) -> Option<str> {
+    p.as_str()
+}
+
+/// @derived ShooterGameServer.pdb UStruct::SerializeTaggedProperties
+pub fn StrProps.remove(mut sp: StrProps, name: str) -> bool {
+    let removed = false
+    let kept = Vec.with_capacity<StrProperty>(sp.props.len())
+    for i in 0..sp.props.len() {
+        if sp.props[i].name.eq_ignore_ascii_case(name) {
+            removed = true
+        } else {
+            kept.push(sp.props[i].dup())
+        }
+    }
+    if removed { sp.props = move kept }
+    removed
+}
+
+/// The saved persistent buff objects, in root `MyPersistentBuffDatas` order.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::MyPersistentBuffDatas
+pub fn ArkProfile.persistent_buff_records(p: ArkProfile) -> Vec<PersistentBuffRecord> {
+    let out = Vec.new<PersistentBuffRecord>()
+    if p.container.objects.is_empty() { return out }
+    let .Some(list) = p.container.objects[0].properties.find_cloned("MyPersistentBuffDatas") else { return out }
+    let refs = list.as_object_refs_array() catch { SaveError { .. } => return out }
+    for i in 0..refs.len() {
+        if refs[i].full_name.is_some() { continue }
+        let idx = refs[i].index
+        if idx < 0i32 { continue }
+        let at = idx.to_u64()
+        if at == 0u64 || at >= p.container.objects.len() { continue }
+        out.push(PersistentBuffRecord {
+            class_name: p.container.objects[at].class_name.to_string_lossy(),
+            properties: p.container.objects[at].properties.dup(),
+        })
+    }
+    out
+}
+
+fn records_equal(a: Vec<PersistentBuffRecord>, b: Vec<PersistentBuffRecord>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if a[i].class_name != b[i].class_name { return false }
+        if !(a[i].properties == b[i].properties) { return false }
+    }
+    true
+}
+
+/// Replaces root `MyPersistentBuffDatas` and its record objects; leaves the profile alone when equal.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::SaveToFile, UObjectSerializer::SerializeObject
+pub fn ArkProfile.set_persistent_buff_records(mut p: ArkProfile, records: Vec<PersistentBuffRecord>) {
+    if p.container.objects.is_empty() { return }
+    if records_equal(p.persistent_buff_records(), records) { return }
+    if records.is_empty() {
+        let _ = p.container.objects[0].properties.remove("MyPersistentBuffDatas")
+    } else {
+        let refs = Vec.with_capacity<ObjectRef>(records.len())
+        for i in 0..records.len() {
+            refs.push(ObjectRef { full_name: .None, index: (i + 1u64).to_i32() })
+        }
+        p.container.objects[0].properties.upsert(StrProperty.new_object_refs_array("MyPersistentBuffDatas", refs))
+    }
+    let root = p.container.objects[0].dup()
+    let objects = Vec.with_capacity<ContainerObject>(records.len() + 1u64)
+    objects.push(root)
+    let names = Vec.with_capacity<ArkStr>(1u64)
+    names.push(ArkStr.from_str("None"))
+    let extra = Vec.with_capacity<u8>(4u64)
+    for _ in 0..4u64 { extra.push(0u8) }
+    for i in 0..records.len() {
+        objects.push(ContainerObject {
+            guid: Guid.zero(),
+            class_name: ArkStr.from_str(records[i].class_name),
+            is_item: 1i32,
+            names: names.clone(),
+            from_data_file: 0i32,
+            data_file_index: 0i32,
+            location: .None,
+            properties_offset: 0i32,
+            trailing: 0i32,
+            properties: records[i].properties.dup(),
+            extra: extra.clone(),
+        })
+    }
+    p.container.objects = move objects
+}
+
+/// The survivor hair stats saved in `MyPersistentCharacterStats`.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::MyData MyPersistentCharacterStats
+pub fn ArkProfile.hair_stats(p: ArkProfile) -> Option<HairStats> {
+    let .Some(st_prop) = p.persistent_stats() else { return .None }
+    let head_growth = match st_prop.find_cloned("PercentageOfHeadHairGrowth") { .Some(x) => x.as_f32() ?? 0.0f32, .None => 0.0f32 }
+    let facial_growth = match st_prop.find_cloned("PercentageOfFacialHairGrowth") { .Some(x) => x.as_f32() ?? 0.0f32, .None => 0.0f32 }
+    let facial_index = match st_prop.find_cloned("FacialHairIndex") { .Some(x) => x.as_u8() ?? 0u8, .None => 0u8 }
+    let head_index = match st_prop.find_cloned("HeadHairIndex") { .Some(x) => x.as_u8() ?? 0u8, .None => 0u8 }
+    .Some(HairStats { head_growth, facial_growth, facial_index, head_index })
+}
+
+/// Updates the four survivor hair fields, appending them in stock order when missing.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::RefreshPersistentBuffs
+pub fn ArkProfile.set_hair_stats(mut p: ArkProfile, stats: HairStats) fails { SaveError } {
+    if p.hair_stats() is .Some(cur) {
+        if cur.head_growth == stats.head_growth && cur.facial_growth == stats.facial_growth
+            && cur.facial_index == stats.facial_index && cur.head_index == stats.head_index {
+            return
+        }
+    }
+    if p.container.objects.is_empty() { fail serr("empty profile") }
+    let .Some(md_prop) = p.container.objects[0].properties.find_cloned("MyData") else { fail serr("MyData missing") }
+    let md = md_prop.as_struct_props()?
+    let .Some(st_prop) = md.find_cloned("MyPersistentCharacterStats") else { fail serr("MyPersistentCharacterStats missing") }
+    let st = st_prop.as_struct_props()?
+    let cur_head: Option<f32> = match st.find_cloned("PercentageOfHeadHairGrowth") { .Some(x) => x.as_f32(), .None => .None }
+    let cur_facial: Option<f32> = match st.find_cloned("PercentageOfFacialHairGrowth") { .Some(x) => x.as_f32(), .None => .None }
+    let cur_fi: Option<u8> = match st.find_cloned("FacialHairIndex") { .Some(x) => x.as_u8(), .None => .None }
+    let cur_hi: Option<u8> = match st.find_cloned("HeadHairIndex") { .Some(x) => x.as_u8(), .None => .None }
+    if cur_head.is_none() || cur_head != .Some(stats.head_growth) { st.upsert(StrProperty.new_f32("PercentageOfHeadHairGrowth", stats.head_growth)) }
+    if cur_facial.is_none() || cur_facial != .Some(stats.facial_growth) { st.upsert(StrProperty.new_f32("PercentageOfFacialHairGrowth", stats.facial_growth)) }
+    if cur_fi.is_none() || cur_fi != .Some(stats.facial_index) { st.upsert(StrProperty.new_byte("FacialHairIndex", 0i32, stats.facial_index)) }
+    if cur_hi.is_none() || cur_hi != .Some(stats.head_index) { st.upsert(StrProperty.new_byte("HeadHairIndex", 0i32, stats.head_index)) }
+    md.replace_struct("MyPersistentCharacterStats", st)?
+    p.container.objects[0].properties.replace_struct("MyData", md)?
+}

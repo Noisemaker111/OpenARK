@@ -1,0 +1,717 @@
+/// Persistent status effects in a survivor's `.arkprofile`: loading their classes, applying them to a new body,
+/// syncing mission book data, and refreshing records from live buffs on save.
+namespace blood_ark_server
+
+/// Native persistent record classes that exist without a cooked package.
+/// @derived ShooterGameServer.pdb UPrimalBuffPersistentData, UPrimalBuffPersistentData_MissionData constructors
+pub fn ServerBpRuntime.know_persistent_buff_classes(mut rt: ServerBpRuntime) {
+    if rt.host.memory.classes.contains("primalbuffpersistentdata") { return }
+    let base = blood_ark_bpvm.ClassDef.new("PrimalBuffPersistentData", .Some("Object"))
+    base.defaults = [
+        blood_ark_bpvm.PropertyEntry { name: "bPermanentlyPersist", val: .Bool(false) },
+        blood_ark_bpvm.PropertyEntry { name: "ForPrimalBuffClass", val: .Class(.None) },
+        blood_ark_bpvm.PropertyEntry { name: "ForPrimalBuffClassString", val: .Str("") },
+    ]
+    rt.host.memory.register_class(move base)
+    let mission = blood_ark_bpvm.ClassDef.new("PrimalBuffPersistentData_MissionData", .Some("PrimalBuffPersistentData"))
+    mission.defaults = [
+        blood_ark_bpvm.PropertyEntry { name: "ActiveMission", val: .Object(.None) },
+        blood_ark_bpvm.PropertyEntry { name: "ActiveMissionIndex", val: .Int(0i32) },
+        blood_ark_bpvm.PropertyEntry { name: "MissionData", val: .Array([]) },
+        blood_ark_bpvm.PropertyEntry { name: "bPermanentlyPersist", val: .Bool(true) },
+    ]
+    rt.host.memory.register_class(move mission)
+}
+
+const PERSISTENT_BASE_FIELDS: [str; 3] = ["bPermanentlyPersist", "ForPrimalBuffClass", "ForPrimalBuffClassString"]
+
+/// The canonical `ObjectProperty` full name for a class in this runtime.
+/// @derived ShooterGameServer.pdb UObjectBaseUtility::GetFullName
+fn persistent_class_full_name(rt: ServerBpRuntime, class: str) -> str {
+    let key = ascii_lower_str(class)
+    if rt.class_packages.lookup(key) is .Some(pkg) {
+        if pkg.starts_with("/Script/") {
+            return "Class $pkg.$class"
+        }
+        let names = pkg.split("/")
+        let tail = names[names.len() - 1u64]
+        return "BlueprintGeneratedClass $pkg.${tail}_C"
+    }
+    if rt.host.memory.classes.get_view(key) is .Some(def) {
+        if !def.path.is_empty() {
+            if def.path.starts_with("/Script/") { return "Class ${def.path}" }
+            return "BlueprintGeneratedClass ${def.path}"
+        }
+    }
+    "Class /Script/ShooterGame.$class"
+}
+
+/// The class path part of a canonical full name (`BlueprintGeneratedClass /Game/X.X_C` -> `/Game/X.X_C`).
+fn persistent_path_of_full(full: str) -> str {
+    let words = full.split(" ")
+    words[words.len() - 1u64].clone()
+}
+
+fn persistent_class_from_path(rt: ServerBpRuntime, path: str) -> Option<str> {
+    if path.is_empty() { return .None }
+    let cls = if path.starts_with("/Script/") {
+        let words = path.split(".")
+        words[words.len() - 1u64].clone()
+    } else if path.starts_with("/Game/") {
+        rt.host.memory.class_of_package(package_of_class_path(path))
+    } else {
+        return .None
+    }
+    if !rt.host.memory.classes.contains(ascii_lower_str(cls)) { return .None }
+    if !rt.host.class_is_child_of(cls, "PrimalBuff") { return .None }
+    .Some(cls)
+}
+
+fn record_property(rec: PersistentBuffRecord, name: str) -> Option<StrProperty> {
+    rec.properties.find_cloned(name)
+}
+
+fn record_ref_full(rec: PersistentBuffRecord) -> Option<str> {
+    let .Some(p) = record_property(rec, "ForPrimalBuffClass") else { return .None }
+    let .Some(r) = p.as_object_ref() else { return .None }
+    r.full_name
+}
+
+fn record_string(rec: PersistentBuffRecord) -> str {
+    match record_property(rec, "ForPrimalBuffClassString") {
+        .Some(p) => p.as_str() ?? "",
+        .None => "",
+    }
+}
+
+fn record_explicit_persist(rec: PersistentBuffRecord) -> Option<bool> {
+    let .Some(p) = record_property(rec, "bPermanentlyPersist") else { return .None }
+    p.as_bool()
+}
+
+/// The effective persistent flag: an explicit saved tag, else the record class's CDO default.
+fn record_persists(mut rt: ServerBpRuntime, rec: PersistentBuffRecord) -> bool {
+    if record_explicit_persist(rec) is .Some(v) { return v }
+    let cls = rec.class_name.clone()
+    if !rt.host.memory.classes.contains(ascii_lower_str(cls)) { return false }
+    let own = rt.host.default_object(cls)
+    rt.host.held(own, "bPermanentlyPersist").as_bool()
+}
+
+fn resolve_record_buff_class(rt: ServerBpRuntime, rec: PersistentBuffRecord) -> Option<str> {
+    if record_ref_full(rec) is .Some(full) {
+        let path = persistent_path_of_full(full)
+        if persistent_class_from_path(rt, path) is .Some(cls) { return .Some(cls) }
+    }
+    let text = record_string(rec)
+    if !text.is_empty() {
+        if persistent_class_from_path(rt, text) is .Some(cls) { return .Some(cls) }
+    }
+    .None
+}
+
+/// Resolves the record class package and class named by a buff class's cooked `BuffPersistentDataClass`.
+/// @derived ShooterGameServer.pdb APrimalBuff::BuffPersistentDataClass, UPrimalBuffPersistentData_MissionData
+fn persistent_record_class_of_buff(roots: ArkMapRoots, buff_package: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    let pkg_path = ""
+    let obj_name = ""
+    let found = false
+    let _ = walk_class_defaults(roots, buff_package) { pkg, props =>
+        for i in 0..props.props.len() {
+            let p = props.props[i]
+            if !pkg.name_is(p.name, "BuffPersistentDataClass") { continue }
+            if p.value is .Object { index } {
+                pkg_path = import_package_path(pkg, index)
+                obj_name = import_object_name(pkg, index)
+                found = true
+                return true
+            }
+        }
+        false
+    }
+    if found && !pkg_path.is_empty() {
+        if pkg_path.starts_with("/Script/") {
+            if !obj_name.is_empty() && !obj_name.starts_with("Default__") { return .Some((pkg_path, obj_name)) }
+        } else {
+            return .Some((pkg_path, obj_name))
+        }
+    }
+    .None
+}
+
+/// Loads the record and buff Blueprint classes a profile's persistent records name, before it is applied.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::LoadFromFile, UObject::StaticLoadObject
+pub fn ArkServer.preload_profile_persistent_buffs(mut srv: ArkServer, prof: ArkProfile) needs { std.sys.Fs } {
+    let records = prof.persistent_buff_records()
+    let roots = srv.dino_registry.roots.clone()
+    for i in 0..records.len() {
+        let text = record_string(records[i])
+        if text.is_empty() { continue }
+        let path = persistent_path_of_full(text)
+        if path.starts_with("/Script/") { continue }
+        let buff_pkg = package_of_class_path(path)
+        if buff_pkg.is_empty() { continue }
+        let _ = srv.buff_of_class(buff_pkg)
+        if persistent_record_class_of_buff(roots, buff_pkg) is .Some((record_pkg, record_name)) {
+            if record_pkg.starts_with("/Game/") {
+                let rt = srv.script_runtime()
+                rt.take_settings(srv.script_settings)
+                let failed: Option<str> = try {
+                    rt.know_game_data(roots)?
+                    rt.load_class_chain(roots, SURVIVOR_PAWN)?
+                    rt.load_with_needs(roots, record_pkg)?
+                    .None
+                } catch { BpRuntimeError { detail } => .Some(detail) }
+                srv.creature_scripts.rt = .Some(move rt)
+                if failed is .Some(_) { continue }
+            } else if record_pkg.starts_with("/Script/") && record_name.is_empty() {
+                continue
+            }
+        }
+    }
+    if srv.creature_scripts.rt is .None {
+        let rt = srv.script_runtime()
+        rt.take_settings(srv.script_settings)
+        rt.know_persistent_buff_classes()
+        srv.creature_scripts.rt = .Some(move rt)
+    } else if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+        rt.know_persistent_buff_classes()
+        srv.creature_scripts.rt = .Some(move rt)
+    }
+}
+
+fn record_set_ref(mut rec: PersistentBuffRecord, full: str) {
+    rec.properties.upsert(StrProperty.new_object_ref("ForPrimalBuffClass", full))
+}
+
+/// Restores a saved record's own values onto a runtime record object.
+/// @derived ShooterGameServer.pdb UObject::DuplicateObject over UPrimalBuffPersistentData
+fn materialize_record(mut rt: ServerBpRuntime, record_obj: blood_ark_bpvm.ObjectId, rec: PersistentBuffRecord, buff_class: str) {
+    for i in 0..rec.properties.props.len() {
+        let p = rec.properties.props[i]
+        let name = p.name_str()
+        let ty = p.ty_str()
+        if ty == "ObjectProperty" {
+            if blood_ark_bpvm.eq_ignore_ascii_case(name, "ForPrimalBuffClass") {
+                rt.host.keep(record_obj, name, .Class(.Some(buff_class.clone())))
+            } else if blood_ark_bpvm.eq_ignore_ascii_case(name, "ActiveMission") {
+                rt.host.keep(record_obj, name, .Object(.None))
+            } else {
+                rt.host.keep(record_obj, name, .Object(.None))
+            }
+        } else if ty == "BoolProperty" {
+            rt.host.keep(record_obj, name, .Bool(p.as_bool() ?? false))
+        } else if ty == "ByteProperty" {
+            rt.host.keep(record_obj, name, .Byte(p.as_u8() ?? 0u8))
+        } else if ty == "IntProperty" {
+            rt.host.keep(record_obj, name, .Int(p.as_i32() ?? 0i32))
+        } else if ty == "UInt16Property" {
+            rt.host.keep(record_obj, name, .Int((p.as_u16() ?? 0u16).to_i32()))
+        } else if ty == "UInt32Property" {
+            rt.host.keep(record_obj, name, .Int((p.as_u32() ?? 0u32).to_i32()))
+        } else if ty == "UInt64Property" {
+            rt.host.keep(record_obj, name, .Int64((p.as_u64() ?? 0u64).to_i64()))
+        } else if ty == "FloatProperty" {
+            rt.host.keep(record_obj, name, .Float(p.as_f32() ?? 0.0f32))
+        } else if ty == "DoubleProperty" {
+            rt.host.keep(record_obj, name, .Double(p.as_f64() ?? 0.0))
+        } else if ty == "NameProperty" {
+            rt.host.keep(record_obj, name, .Name(p.as_name() ?? "None"))
+        } else if ty == "StrProperty" {
+            rt.host.keep(record_obj, name, .Str(p.as_str() ?? ""))
+        } else if ty == "StructProperty" {
+            let struct_name = match p.tag { .Struct { struct_name } => struct_name.to_string_lossy(), _ => "" }
+            if blood_ark_bpvm.eq_ignore_ascii_case(struct_name, "Vector") && p.value.len() == 12u64 {
+                rt.host.keep(record_obj, name, .Vector(blood_ark_bpvm.Vec3.new(
+                    std.f32.from_bits(std.bytes.load_u32_le(p.value.view_of(), 0u64)),
+                    std.f32.from_bits(std.bytes.load_u32_le(p.value.view_of(), 4u64)),
+                    std.f32.from_bits(std.bytes.load_u32_le(p.value.view_of(), 8u64)),
+                )))
+            } else {
+                rt.host.keep(record_obj, name, .Struct { type_name: struct_name, fields: [] })
+            }
+        } else if ty == "ArrayProperty" {
+            if blood_ark_bpvm.eq_ignore_ascii_case(name, "MissionData") { continue }
+            let inner = match p.tag { .Array { inner_type } => inner_type.to_string_lossy(), _ => "" }
+            let items: Vec<blood_ark_bpvm.Value> = if inner == "IntProperty" {
+                let vals = p.as_i32_array() catch { SaveError { .. } => Vec.new<i32>() }
+                let out = Vec.new<blood_ark_bpvm.Value>()
+                for k in 0..vals.len() { out.push(.Int(vals[k])) }
+                move out
+            } else if inner == "StrProperty" {
+                let vals = p.as_string_array() catch { SaveError { .. } => Vec.new<str>() }
+                let out = Vec.new<blood_ark_bpvm.Value>()
+                for k in 0..vals.len() { out.push(.Str(vals[k].clone())) }
+                move out
+            } else if inner == "NameProperty" {
+                let vals = p.as_string_array() catch { SaveError { .. } => Vec.new<str>() }
+                let out = Vec.new<blood_ark_bpvm.Value>()
+                for k in 0..vals.len() { out.push(.Name(vals[k].clone())) }
+                move out
+            } else {
+                Vec.new<blood_ark_bpvm.Value>()
+            }
+            rt.host.keep(record_obj, name, .Array(items))
+        }
+    }
+}
+
+fn json_of_bpvm_value(v: blood_ark_bpvm.Value) -> str {
+    match v {
+        .None => "null",
+        .Bool(b) => if b { "true" } else { "false" },
+        .Byte(n) => "${n}",
+        .Int(n) => "${n}",
+        .Int64(n) => "${n}",
+        .Float(n) => "${n.to_f64()}",
+        .Double(n) => "${n}",
+        .Name(s) => std.json.encode(s),
+        .Str(s) => std.json.encode(s),
+        .Array(items) => {
+            let out = "["
+            for i in 0..items.len() {
+                if i > 0u64 { out = "$out," }
+                out = "$out${json_of_bpvm_value(items[i])}"
+            }
+            "$out]"
+        }
+        _ => "null",
+    }
+}
+
+fn bpvm_value_of_json(v: std.json.Value) -> blood_ark_bpvm.Value {
+    if v.as_bool() is .Some(b) { return .Bool(b) }
+    if v.as_i64() is .Some(n) { return .Double(n.to_f64()) }
+    if v.as_f64() is .Some(n) { return .Double(n) }
+    if v.as_str() is .Some(s) { return .Str(s) }
+    .None
+}
+
+/// Copies the mission book fields saved on a record onto a mission data buff.
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData::BeginPlay (0x00497030)
+fn restore_mission_from_record(mut rt: ServerBpRuntime, buff: blood_ark_bpvm.ObjectId, rec: PersistentBuffRecord) {
+    let idx = match record_property(rec, "ActiveMissionIndex") { .Some(p) => p.as_i32() ?? 0i32, .None => 0i32 }
+    rt.host.keep(buff, "ActiveMissionIndex", .Int(idx))
+    rt.host.keep(buff, "ActiveMission", .Object(.None))
+    let tags = Vec.new<blood_ark_bpvm.Value>()
+    if record_property(rec, "MissionData") is .Some(list) {
+        let items = list.as_struct_array() catch { SaveError { .. } => Vec.new<StrProps>() }
+        for i in 0..items.len() {
+            let tag = match items[i].find_cloned("MissionTag") { .Some(p) => p.as_name() ?? p.as_str() ?? "", .None => "" }
+            let text = match items[i].find_cloned("SerializedData") { .Some(p) => p.as_str() ?? "", .None => "" }
+            if tag.is_empty() || text.is_empty() { continue }
+            let parsed = std.json.Value.parse(text) catch { std.json.Bad { .. } => std.json.Value.Null }
+            match parsed {
+                .Object { keys: jkeys, values: jvalues } => {
+                    for k in 0..jkeys.len() {
+                        rt.host.keep(buff, ascii_lower_str("missiondata:$tag:${jkeys[k]}"), bpvm_value_of_json(jvalues[k].clone()))
+                    }
+                }
+                _ => {}
+            }
+            let seen = false
+            for k in 0..tags.len() { if blood_ark_bpvm.eq_ignore_ascii_case(tags[k].as_str_value(), tag) { seen = true } }
+            if !seen { tags.push(.Name(tag.clone())) }
+        }
+    }
+    rt.host.keep(buff, "MissionDataMapKeys", .Array(tags))
+}
+
+fn raw_bpvm_property(rt: ServerBpRuntime, id: blood_ark_bpvm.ObjectId, name: str) -> Option<blood_ark_bpvm.Value> {
+    let .Some(inst) = rt.host.memory.objects.get_view(id.id) else { return .None }
+    for i in 0..inst.properties.len() {
+        if blood_ark_bpvm.eq_ignore_ascii_case(inst.properties[i].name, name) { return .Some(inst.properties[i].val.clone()) }
+    }
+    .None
+}
+
+fn bpvm_property_default(v: blood_ark_bpvm.Value) -> bool {
+    match v {
+        .None => true,
+        .Bool(b) => !b,
+        .Byte(n) => n == 0u8,
+        .Int(n) => n == 0i32,
+        .Int64(n) => n == 0i64,
+        .Float(n) => n == 0.0f32,
+        .Double(n) => n == 0.0,
+        .Str(s) => s.is_empty(),
+        .Name(s) => s.is_empty() || blood_ark_bpvm.eq_ignore_ascii_case(s, "None"),
+        .Array(items) => items.is_empty(),
+        .Object(o) => o.is_none(),
+        .Class(c) => c.is_none(),
+        .Vector(v) => v.x == 0.0f32 && v.y == 0.0f32 && v.z == 0.0f32,
+        .Rotator(r) => r.pitch == 0.0f32 && r.yaw == 0.0f32 && r.roll == 0.0f32,
+        _ => false,
+    }
+}
+
+fn new_raw_struct_prop(name: str, struct_type: str, move bytes: Vec<u8>) -> StrProperty {
+    let sz = bytes.len().to_i32()
+    StrProperty {
+        name: ArkStr.from_str(name),
+        ty: ArkStr.from_str("StructProperty"),
+        size: sz,
+        index: 0i32,
+        tag: .Struct { struct_name: ArkStr.from_str(struct_type) },
+        value: move bytes,
+    }
+}
+
+fn profile_prop_of_bpvm(name: str, v: blood_ark_bpvm.Value) -> Option<StrProperty> {
+    if bpvm_property_default(v.clone()) { return .None }
+    if v is .Bool(b) { return .Some(StrProperty.new_bool(name, b)) }
+    if v is .Byte(n) { return .Some(StrProperty.new_byte(name, 0i32, n)) }
+    if v is .Int(n) { return .Some(StrProperty.new_i32(name, n)) }
+    if v is .Int64(n) { return .Some(StrProperty.new_u64(name, n.to_u64())) }
+    if v is .Float(n) { return .Some(StrProperty.new_f32(name, n)) }
+    if v is .Double(n) { return .Some(StrProperty.new_f64(name, n)) }
+    if v is .Str(s) { return .Some(StrProperty.new_str(name, s)) }
+    if v is .Name(s) { return .Some(StrProperty.new_name(name, s)) }
+    if v is .Vector(p) {
+        let b = std.bytes.Bytes.with_capacity(12u64)
+        b.push_u32_le(p.x.to_bits())
+        b.push_u32_le(p.y.to_bits())
+        b.push_u32_le(p.z.to_bits())
+        return .Some(new_raw_struct_prop(name, "Vector", std.bytes.Bytes.into_vec(move b)))
+    }
+    if v is .Rotator(r) {
+        let b = std.bytes.Bytes.with_capacity(12u64)
+        b.push_u32_le(r.pitch.to_bits())
+        b.push_u32_le(r.yaw.to_bits())
+        b.push_u32_le(r.roll.to_bits())
+        return .Some(new_raw_struct_prop(name, "Rotator", std.bytes.Bytes.into_vec(move b)))
+    }
+    // Arrays of basic values are written as the matching tagged array property.
+    if v is .Array(items) {
+        if items.is_empty() { return .None }
+        if items[0] is .Str(_) {
+            let vals = Vec.new<str>()
+            for i in 0..items.len() { if items[i] is .Str(s) { vals.push("$s") } }
+            return .Some(StrProperty.new_string_array(name, vals))
+        }
+        if items[0] is .Int(_) {
+            let vals = Vec.new<i32>()
+            for i in 0..items.len() { if items[i] is .Int(n) { vals.push(n) } }
+            return .Some(StrProperty.new_i32_array(name, vals))
+        }
+    }
+    .None
+}
+
+/// Builds the mission record's own serialized properties in class layout order.
+/// @derived ShooterGameServer.pdb APrimalBuff_MissionData::UpdateBuffPersistentData (0x004978e0)
+fn mission_record_own_props(rt: ServerBpRuntime, buff: blood_ark_bpvm.ObjectId) -> StrProps {
+    let out = StrProps.empty()
+    let idx = rt.host.held(buff, "ActiveMissionIndex").as_i32()
+    if idx != 0i32 { out.upsert(StrProperty.new_i32("ActiveMissionIndex", idx)) }
+    let tags: Vec<str> = match raw_bpvm_property(rt, buff, "MissionDataMapKeys") {
+        .Some(.Array(list)) => {
+            let t = Vec.new<str>()
+            for i in 0..list.len() { t.push(list[i].as_str_value()) }
+            t
+        }
+        _ => Vec.new<str>(),
+    }
+    let rows = Vec.new<StrProps>()
+    let .Some(inst) = rt.host.memory.objects.get_view(buff.id) else { return out }
+    for ti in 0..tags.len() {
+        let tag = tags[ti].clone()
+        let prefix = ascii_lower_str("missiondata:$tag:")
+        let keys = Vec.new<str>()
+        let vals = Vec.new<str>()
+        for pi in 0..inst.properties.len() {
+            let pname = inst.properties[pi].name.clone()
+            if !pname.starts_with(prefix) { continue }
+            let key = pname[prefix.len()..pname.len()].clone()
+            let dupe = false
+            for k in 0..keys.len() { if keys[k] == key { dupe = true } }
+            if dupe { continue }
+            keys.push(key)
+            vals.push(json_of_bpvm_value(inst.properties[pi].val.clone()))
+        }
+        if keys.is_empty() { continue }
+        let json = "{"
+        for k in 0..keys.len() {
+            if k > 0u64 { json = "$json," }
+            json = "$json${std.json.encode(keys[k])}:${vals[k]}"
+        }
+        json = "$json}"
+        let row = StrProps.empty()
+        row.upsert(StrProperty.new_name("MissionTag", tag))
+        row.upsert(StrProperty.new_str("SerializedData", json))
+        rows.push(move row)
+    }
+    if !rows.is_empty() { out.upsert(StrProperty.new_struct_array("MissionData", rows)) }
+    out
+}
+
+fn base_record_props(rt: ServerBpRuntime, buff_class: str, actual_persist: bool, default_persist: bool) -> StrProps {
+    let out = StrProps.empty()
+    if actual_persist != default_persist {
+        out.upsert(StrProperty.new_bool("bPermanentlyPersist", actual_persist))
+    }
+    let full = persistent_class_full_name(rt, buff_class)
+    let path = persistent_path_of_full(full)
+    out.upsert(StrProperty.new_object_ref("ForPrimalBuffClass", full))
+    out.upsert(StrProperty.new_str("ForPrimalBuffClassString", path))
+    out
+}
+
+/// Serializes a live persistent buff's `MyBuffPersistentData` into a profile record.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::RefreshPersistentBuffs (0x87a9f0)
+fn record_from_live_buff(mut rt: ServerBpRuntime, buff: blood_ark_bpvm.ObjectId, rec_obj: blood_ark_bpvm.ObjectId) -> Option<PersistentBuffRecord> {
+    let buff_class = rt.host.memory.get_class_name(buff) ?? ""
+    let rec_class = rt.host.memory.get_class_name(rec_obj) ?? ""
+    if rec_class.is_empty() { return .None }
+    let header_class = persistent_record_header_name(rt, rec_obj)
+    let .Some(def) = rt.host.memory.classes.get_view(ascii_lower_str(rec_class)) else { return .None }
+    let default_persist = if def.path.is_empty() {
+        let own = rt.host.default_object(rec_class)
+        rt.host.held(own, "bPermanentlyPersist").as_bool()
+    } else {
+        false
+    }
+    let actual_persist = match raw_bpvm_property(rt, rec_obj, "bPermanentlyPersist") {
+        .Some(v) => v.as_bool(),
+        .None => default_persist,
+    }
+    let own = StrProps.empty()
+    if rt.host.is_a(buff, "PrimalBuff_MissionData") {
+        let mission_own = mission_record_own_props(rt, buff)
+        for i in 0..mission_own.props.len() { own.upsert(mission_own.props[i].dup()) }
+    } else {
+        let .Some(inst) = rt.host.memory.objects.get_view(rec_obj.id) else { return .None }
+        for i in 0..inst.properties.len() {
+            let pname = inst.properties[i].name.clone()
+            let is_base = for k in 0..PERSISTENT_BASE_FIELDS.len() { if blood_ark_bpvm.eq_ignore_ascii_case(pname, PERSISTENT_BASE_FIELDS[k]) { break true } } else { false }
+            if is_base { continue }
+            if profile_prop_of_bpvm(pname, inst.properties[i].val.clone()) is .Some(prop) { own.upsert(move prop) }
+        }
+    }
+    let base = base_record_props(rt, buff_class, actual_persist, default_persist)
+    for i in 0..base.props.len() { own.upsert(base.props[i].dup()) }
+    .Some(PersistentBuffRecord { class_name: header_class, properties: own })
+}
+
+fn persistent_record_header_name(rt: ServerBpRuntime, rec_obj: blood_ark_bpvm.ObjectId) -> str {
+    let cls = rt.host.memory.get_class_name(rec_obj) ?? ""
+    if rt.host.memory.classes.get_view(ascii_lower_str(cls)) is .Some(def) {
+        if !def.path.is_empty() && !def.path.starts_with("/Script/") {
+            for i in 0u64..def.path.len() {
+                let at = def.path.len() - i
+                if def.path.byte(at - 1u64) == 46u8 { return def.path[at..def.path.len()].clone() }
+            }
+        }
+    }
+    cls
+}
+
+fn runtime_record_class(rt: ServerBpRuntime, header: str) -> str {
+    let key = ascii_lower_str(header)
+    if rt.host.memory.classes.contains(key) { return header.clone() }
+    let keys = rt.host.memory.classes.keys_view()
+    for i in 0..keys.len() {
+        let def = rt.host.memory.classes.get_view(keys[i]) ?? continue
+        if def.path.is_empty() { continue }
+        let at = def.path.len()
+        for k in 0u64..def.path.len() {
+            if def.path.byte(def.path.len() - 1u64 - k) == 46u8 {
+                at = def.path.len() - k
+                break
+            }
+        }
+        if at < def.path.len() {
+            let tail = def.path[at..def.path.len()].clone()
+            if blood_ark_bpvm.eq_ignore_ascii_case(tail, header) { return def.name.clone() }
+        }
+    }
+    header.clone()
+}
+
+fn body_has_buff_class(rt: ServerBpRuntime, body: blood_ark_bpvm.ObjectId, class: str) -> bool {
+    let on = rt.host.active_buff_actors(body)
+    for i in 0..on.len() {
+        if blood_ark_bpvm.eq_ignore_ascii_case(rt.host.memory.get_class_name(on[i]) ?? "", class) { return true }
+    }
+    false
+}
+
+/// Applies a profile's persistent records that persist and are allowed to a fresh body, repairing invalid class refs.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::ApplyPersistentBuffs (0x879f20)
+pub fn ServerBpRuntime.apply_persistent_buffs(mut rt: ServerBpRuntime, body: blood_ark_bpvm.ObjectId, mut prof: ArkProfile) {
+    rt.know_persistent_buff_classes()
+    let records = prof.persistent_buff_records()
+    let changed = false
+    for i in 0..records.len() {
+        if !record_persists(mut rt, records[i]) { continue }
+        let .Some(cls) = resolve_record_buff_class(rt, records[i]) else { continue }
+        let full = persistent_class_full_name(rt, cls)
+        if record_ref_full(records[i]) != .Some(full.clone()) {
+            record_set_ref(mut records[i], full)
+            changed = true
+        }
+        let is_mission = rt.host.class_is_child_of(cls, "PrimalBuff_MissionData")
+        if is_mission && !rt.host.held_flag(rt.host.singleton_world_settings, "bUseMissions") { continue }
+        if body_has_buff_class(rt, body, cls) { continue }
+        let tf = rt.host.get_actor_transform(body)
+        let buff = rt.host.spawn_actor_settled(cls, tf, .Some(body), true)
+        rt.host.set_owner(buff, body)
+        rt.host.keep(buff, "Owner", .Object(.Some(body)))
+        rt.host.keep(buff, "Instigator", .Object(.Some(body)))
+        let rec_class = runtime_record_class(rt, records[i].class_name)
+        let rec_obj = rt.host.memory.spawn_object("${rec_class}_${buff.id}", rec_class)
+        materialize_record(mut rt, rec_obj, records[i].clone(), cls.clone())
+        rt.host.keep(buff, "MyBuffPersistentData", .Object(.Some(rec_obj)))
+        rt.host.begin_buff(buff)
+        if rt.host.is_valid_object(buff) && is_mission {
+            restore_mission_from_record(mut rt, buff, records[i].clone())
+        }
+    }
+    if changed { prof.set_persistent_buff_records(records) }
+}
+
+/// The four hair values on a survivor body, when it holds them.
+fn body_hair_stats(rt: ServerBpRuntime, body: blood_ark_bpvm.ObjectId) -> Option<HairStats> {
+    let head = raw_bpvm_property(rt, body, "PercentOfFullHeadHairGrowth")
+    let facial = raw_bpvm_property(rt, body, "PercentOfFullFacialHairGrowth")
+    let fi = raw_bpvm_property(rt, body, "FacialHairIndex")
+    let hi = raw_bpvm_property(rt, body, "HeadHairIndex")
+    if head.is_none() && facial.is_none() && fi.is_none() && hi.is_none() { return .None }
+    .Some(HairStats {
+        head_growth: match head { .Some(v) => v.as_f32(), .None => 0.0f32 },
+        facial_growth: match facial { .Some(v) => v.as_f32(), .None => 0.0f32 },
+        facial_index: match fi { .Some(.Byte(n)) => n, .Some(v) => v.as_i32().to_u8(), .None => 0u8 },
+        head_index: match hi { .Some(.Byte(n)) => n, .Some(v) => v.as_i32().to_u8(), .None => 0u8 },
+    })
+}
+
+fn record_matches_buff(rt: ServerBpRuntime, rec: PersistentBuffRecord, full: str, path: str) -> bool {
+    if record_ref_full(rec) is .Some(f) {
+        if f == full || persistent_path_of_full(f) == path { return true }
+    }
+    let text = record_string(rec)
+    text == path
+}
+
+/// Keeps records that persist, copies each qualifying live persistent buff's record onto the first matching
+/// persistent record or appends it, and copies survivor hair stats.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::RefreshPersistentBuffs (0x87a9f0)
+pub fn ServerBpRuntime.refresh_persistent_profile(mut rt: ServerBpRuntime, body: blood_ark_bpvm.ObjectId, mut prof: ArkProfile) {
+    rt.know_persistent_buff_classes()
+    let kept = Vec.new<PersistentBuffRecord>()
+    let before = prof.persistent_buff_records()
+    for i in 0..before.len() {
+        if record_persists(mut rt, before[i]) { kept.push(before[i].clone()) }
+    }
+    let on = rt.host.active_buff_actors(body)
+    for i in 0..on.len() {
+        let buff = on[i]
+        if !rt.host.held_flag(buff, "bIsBuffPersistent") || rt.host.held_flag(buff, "bDeactivated") { continue }
+        let .Some(rec_obj) = rt.host.held(buff, "MyBuffPersistentData").as_object() else { continue }
+        let _ = rt.host.raise(buff, "UpdateBuffPersistentData", [])
+        let buff_class = rt.host.memory.get_class_name(buff) ?? ""
+        let .Some(rec) = record_from_live_buff(mut rt, buff, rec_obj) else { continue }
+        let full = persistent_class_full_name(rt, buff_class)
+        let path = persistent_path_of_full(full)
+        let at: Option<u64> = for k in 0..kept.len() {
+            if !record_persists(mut rt, kept[k]) { continue }
+            if record_matches_buff(rt, kept[k], full, path) { break .Some(k) }
+        } else { .None }
+        match at {
+            .Some(k) => { kept[k] = move rec }
+            .None => kept.push(move rec),
+        }
+    }
+    prof.set_persistent_buff_records(kept)
+    let hair = body_hair_stats(rt, body)
+    if hair is .Some(h) {
+        let _ = try {
+            prof.set_hair_stats(h)?
+            true
+        } catch { SaveError { .. } => false }
+    }
+}
+
+fn ArkServer.persistent_steam_of_row(srv: ArkServer, ai: u64) -> Option<u64> {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx == .Some(ai) && srv.peers[pi].handshake.steam_id != 0u64 {
+            return .Some(srv.peers[pi].handshake.steam_id)
+        }
+    }
+    if ai < srv.metadata.len() && srv.metadata[ai].steam_id != 0u64 { return .Some(srv.metadata[ai].steam_id) }
+    .None
+}
+
+fn ArkServer.row_look(srv: ArkServer, ai: u64) -> Vec<f32> {
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].player_actor_idx == .Some(ai) {
+            let look = srv.look_of(srv.player_id(pi))
+            if look.len() >= SLEEPER_LOOK_VALUES { return look }
+        }
+    }
+    if srv.sleeper_look.lookup(ai) is .Some(look) { return look }
+    Vec.new<f32>()
+}
+
+/// Copies the survivor's hair values from its body/look into the profile when they are known.
+fn ArkServer.refresh_profile_hair(srv: ArkServer, ai: u64, mut prof: ArkProfile) {
+    let look = srv.row_look(ai)
+    if look.len() >= SLEEPER_LOOK_VALUES {
+        let stats = HairStats {
+            head_growth: look[39],
+            facial_growth: look[38],
+            facial_index: look[40].to_i32().to_u8(),
+            head_index: look[41].to_i32().to_u8(),
+        }
+        let _ = try {
+            prof.set_hair_stats(stats)?
+            true
+        } catch { SaveError { .. } => false }
+    }
+}
+
+/// Applies the profile of survivor row `ai` to its fresh script body once.
+pub fn ArkServer.apply_persistent_for_actor(mut srv: ArkServer, mut rt: ServerBpRuntime, ai: u64, at: u64) {
+    let .Some(sid) = srv.persistent_steam_of_row(ai) else { return }
+    let taken = srv.profiles.remove(sid)
+    let .Some(owned) = taken else { return }
+    let prof = owned
+    let body = srv.creature_scripts.bodies[at].object
+    rt.apply_persistent_buffs(body, mut prof)
+    if prof.hair_stats() is .Some(hair) {
+        rt.host.keep(body, "PercentOfFullHeadHairGrowth", .Float(hair.head_growth))
+        rt.host.keep(body, "PercentOfFullFacialHairGrowth", .Float(hair.facial_growth))
+        rt.host.keep(body, "FacialHairIndex", .Byte(hair.facial_index))
+        rt.host.keep(body, "HeadHairIndex", .Byte(hair.head_index))
+    }
+    srv.profiles.insert(sid, prof)
+}
+
+/// Refreshes the profile of survivor row `ai` from its live body before it is saved or replaced.
+pub fn ArkServer.refresh_persistent_for_actor(mut srv: ArkServer, mut rt: ServerBpRuntime, ai: u64, body: blood_ark_bpvm.ObjectId) {
+    let .Some(sid) = srv.persistent_steam_of_row(ai) else { return }
+    let taken = srv.profiles.remove(sid)
+    let .Some(owned) = taken else { return }
+    let prof = owned
+    rt.refresh_persistent_profile(body, mut prof)
+    srv.refresh_profile_hair(ai, mut prof)
+    srv.profiles.insert(sid, prof)
+}
+
+/// Gives a newly added persistent buff's record its canonical class reference and mission native fields.
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay UpdateBuffPersistentData
+pub fn ServerBpRuntime.sync_new_persistent_buff(mut rt: ServerBpRuntime, buff: blood_ark_bpvm.ObjectId) {
+    if !rt.host.is_valid_object(buff) { return }
+    let cls = rt.host.memory.get_class_name(buff) ?? ""
+    let full = persistent_class_full_name(rt, cls)
+    let path = persistent_path_of_full(full)
+    if rt.host.held(buff, "MyBuffPersistentData").as_object() is .Some(rec_obj) {
+        rt.host.keep(rec_obj, "ForPrimalBuffClass", .Class(.Some(cls.clone())))
+        rt.host.keep(rec_obj, "ForPrimalBuffClassString", .Str(path))
+        if rt.host.is_a(buff, "PrimalBuff_MissionData") {
+            let idx = rt.host.held(buff, "ActiveMissionIndex").as_i32()
+            rt.host.keep(rec_obj, "ActiveMissionIndex", .Int(idx))
+            rt.host.keep(rec_obj, "ActiveMission", .Object(.None))
+        }
+    }
+}

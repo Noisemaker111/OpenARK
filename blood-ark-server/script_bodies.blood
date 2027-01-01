@@ -12,6 +12,8 @@ pub struct ScriptBody {
     pub controller: blood_ark_bpvm.ObjectId
     /// Whether its own start script has run.
     pub started: bool
+    /// Whether its profile's persistent buffs have been applied to this body.
+    pub persistent_applied: bool
     pub waited: f32
     /// The tick whose facts it holds.
     pub shown: u64
@@ -90,7 +92,14 @@ fn ArkServer.script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64) ->
         if srv.is_changed(rt, at) { srv.take_body_changes(mut rt, at) }
         srv.show_creature(mut rt, at)
         // @derived ShooterGameServer.pdb APrimalCharacter::BeginPlay (0x004b8690); a creature begins as it is first shown
-        if srv.actors.kind[i] == KIND_PLAYER { let _ = rt.host.begin_life(srv.creature_scripts.bodies[at].object) }
+        if srv.actors.kind[i] == KIND_PLAYER {
+            let _ = rt.host.begin_life(srv.creature_scripts.bodies[at].object)
+            // @derived ShooterGameServer.pdb UPrimalPlayerData::ApplyPersistentBuffs (0x879f20)
+            if !srv.creature_scripts.bodies[at].persistent_applied {
+                srv.creature_scripts.bodies[at].persistent_applied = true
+                srv.apply_persistent_for_actor(mut rt, i, at)
+            }
+        }
     }
     at
 }
@@ -130,7 +139,7 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
         for k in 0..saved.len() { let _ = rt.host.memory.try_set_property(object, saved[k].0, saved[k].1.clone()) }
     }
     let at = replacing ?? srv.creature_scripts.bodies.len()
-    let body = ScriptBody { row: i, key, object, controller, started: false, waited: 0.0f32, shown: std.u64.MAX, told: Vec.new<f32>(), told_max: Vec.new<f32>(), told_xp: 0.0f32, mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8, mood: srv.mood_of(i), felled: .None }
+    let body = ScriptBody { row: i, key, object, controller, started: false, persistent_applied: false, waited: 0.0f32, shown: std.u64.MAX, told: Vec.new<f32>(), told_max: Vec.new<f32>(), told_xp: 0.0f32, mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8, mood: srv.mood_of(i), felled: .None }
     if replacing.is_some() { srv.creature_scripts.bodies[at] = move body } else { srv.creature_scripts.bodies.push(move body) }
     srv.creature_scripts.by_key.insert(key, at)
     srv.creature_scripts.by_object.insert(object.id, at)
@@ -301,7 +310,7 @@ fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
             .Some(row) => {
                 by_key.insert(b.key, kept.len())
                 by_object.insert(b.object.id, kept.len())
-                kept.push(ScriptBody { row, key: b.key, object: b.object, controller: b.controller, started: b.started, waited: b.waited, shown: b.shown, told: b.told.clone(), told_max: b.told_max.clone(), told_xp: b.told_xp, mode: b.mode, asleep: b.asleep, dead: b.dead, mood: b.mood, felled: move felled })
+                kept.push(ScriptBody { row, key: b.key, object: b.object, controller: b.controller, started: b.started, persistent_applied: b.persistent_applied, waited: b.waited, shown: b.shown, told: b.told.clone(), told_max: b.told_max.clone(), told_xp: b.told_xp, mode: b.mode, asleep: b.asleep, dead: b.dead, mood: b.mood, felled: move felled })
             }
             .None => {
                 for slot in 0u64..256u64 {
@@ -328,6 +337,7 @@ fn ArkServer.new_survivor_body(mut srv: ArkServer, ai: u64) {
     let .Some(at) = srv.creature_scripts.by_key.lookup(key) else { return }
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     let was = srv.creature_scripts.bodies[at].object
+    srv.refresh_persistent_for_actor(mut rt, ai, was)
     let _ = srv.creature_scripts.by_object.remove(was.id)
     let _ = rt.host.controllers.remove(was.id)
     for slot in 0u64..256u64 {

@@ -59,6 +59,20 @@ priv fn ArkServer.prepare_peer_profile_write(
     } else {
         ArkProfile.new_minimal("$steam_id", steam_id, player_name, player_name, .None, srv.a2s_state.map_name)
     }
+    // @derived ShooterGameServer.pdb UPrimalPlayerData::SaveToFile calls RefreshPersistentBuffs
+    for pi in 0..srv.peers.len() {
+        if srv.peers[pi].handshake.steam_id != steam_id { continue }
+        if srv.peers[pi].player_actor_idx is .Some(ai) && ai < srv.actors.len() {
+            if srv.known_body(ai) is .Some(body) {
+                if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+                    rt.refresh_persistent_profile(body, mut prof)
+                    srv.creature_scripts.rt = .Some(move rt)
+                }
+                srv.refresh_profile_hair(ai, mut prof)
+            }
+        }
+        break
+    }
     let save_lvl = if had_existing { prof.extra_character_level() ?? 1u16 } else { 1u16 }
     let save_ep = if had_existing { prof.total_engram_points() ?? 8i32 } else { 8i32 }
     let save_xp = if had_existing {
@@ -361,6 +375,7 @@ pub fn ArkServer.load_peer_profile_from_disk(mut srv: ArkServer, steam_id: u64, 
         .None => player_data_id(steam_id)
     }
     srv.restore_order_groups(order_pid, prof)
+    srv.preload_profile_persistent_buffs(prof)
     srv.profiles.insert(steam_id, move prof)
     true
 }

@@ -1,0 +1,354 @@
+/// Byte-exact profile reference cases and offline restore/apply/refresh tests for persistent status effects.
+namespace blood_ark_server
+
+const PROFILE_ABSENT_HEX: str = "010000000100000000000000000000000000000000000000110000005072696d616c506c6179657244617461000000000001000000050000004e6f6e65000000000000000000000000005200000000000000070000004d7944617461000f00000053747275637450726f706572747900c301000000000000170000005072696d616c506c6179657244617461537472756374000d000000506c61796572446174614944000f00000055496e74363450726f706572747900080000000000000094010000000000001b0000004d7950657273697374656e744368617261637465725374617473000f00000053747275637450726f706572747900f100000000000000250000005072696d616c50657273697374656e744368617261637465725374617473537472756374001b00000050657263656e746167654f66486561644861697247726f777468000e000000466c6f617450726f70657274790004000000000000000000803e1d00000050657263656e746167654f6646616369616c4861697247726f777468000e000000466c6f617450726f70657274790004000000000000000000003f1000000046616369616c48616972496e646578000d0000004279746550726f7065727479000100000000000000050000004e6f6e6500020e0000004865616448616972496e646578000d0000004279746550726f7065727479000100000000000000050000004e6f6e650003050000004e6f6e650012000000506c617965724461746156657273696f6e000c000000496e7450726f706572747900040000000000000003000000050000004e6f6e6500050000004e6f6e650000000000"
+const PROFILE_ABSENT_LEN: u64 = 611u64
+
+const PROFILE_MISSION_HEX: str = "010000000200000000000000000000000000000000000000110000005072696d616c506c6179657244617461000000000001000000050000004e6f6e6500000000000000000000000000b00000000000000000000000000000000000000000000000250000005072696d616c4275666650657273697374656e74446174615f4d697373696f6e44617461000100000001000000050000004e6f6e65000000000000000000000000001403000000000000070000004d7944617461000f00000053747275637450726f706572747900c301000000000000170000005072696d616c506c6179657244617461537472756374000d000000506c61796572446174614944000f00000055496e74363450726f706572747900080000000000000065000000000000001b0000004d7950657273697374656e744368617261637465725374617473000f00000053747275637450726f706572747900f100000000000000250000005072696d616c50657273697374656e744368617261637465725374617473537472756374001b00000050657263656e746167654f66486561644861697247726f777468000e000000466c6f617450726f70657274790004000000000000000000803e1d00000050657263656e746167654f6646616369616c4861697247726f777468000e000000466c6f617450726f70657274790004000000000000000000003f1000000046616369616c48616972496e646578000d0000004279746550726f7065727479000100000000000000050000004e6f6e6500020e0000004865616448616972496e646578000d0000004279746550726f7065727479000100000000000000050000004e6f6e650003050000004e6f6e650012000000506c617965724461746156657273696f6e000c000000496e7450726f706572747900040000000000000003000000050000004e6f6e6500160000004d7950657273697374656e74427566664461746173000e000000417272617950726f7065727479000c000000000000000f0000004f626a65637450726f706572747900010000000000000001000000050000004e6f6e650000000000130000004163746976654d697373696f6e496e646578000c000000496e7450726f7065727479000400000000000000ffffffff13000000466f725072696d616c42756666436c617373000f0000004f626a65637450726f70657274790039000000000000000100000031000000436c617373202f5363726970742f53686f6f74657247616d652e5072696d616c427566665f4d697373696f6e446174610019000000466f725072696d616c42756666436c617373537472696e67000c00000053747250726f7065727479002f000000000000002b0000002f5363726970742f53686f6f74657247616d652e5072696d616c427566665f4d697373696f6e4461746100050000004e6f6e650000000000"
+const PROFILE_MISSION_LEN: u64 = 1059u64
+
+const PROFILE_LAMPREY_HEX: str = "010000000200000000000000000000000000000000000000110000005072696d616c506c6179657244617461000000000001000000050000004e6f6e6500000000000000000000000000bb0000000000000000000000000000000000000000000000300000005072696d616c4275666650657273697374656e74446174615f47656e6572696354696d6552656d61696e696e675f43000100000001000000050000004e6f6e65000000000000000000000000001f03000000000000070000004d7944617461000f00000053747275637450726f706572747900c301000000000000170000005072696d616c506c6179657244617461537472756374000d000000506c61796572446174614944000f00000055496e74363450726f7065727479000800000000000000ca000000000000001b0000004d7950657273697374656e744368617261637465725374617473000f00000053747275637450726f706572747900f100000000000000250000005072696d616c50657273697374656e744368617261637465725374617473537472756374001b00000050657263656e746167654f66486561644861697247726f777468000e000000466c6f617450726f70657274790004000000000000000000803e1d00000050657263656e746167654f6646616369616c4861697247726f777468000e000000466c6f617450726f70657274790004000000000000000000003f1000000046616369616c48616972496e646578000d0000004279746550726f7065727479000100000000000000050000004e6f6e6500020e0000004865616448616972496e646578000d0000004279746550726f7065727479000100000000000000050000004e6f6e650003050000004e6f6e650012000000506c617965724461746156657273696f6e000c000000496e7450726f706572747900040000000000000003000000050000004e6f6e6500160000004d7950657273697374656e74427566664461746173000e000000417272617950726f7065727479000c000000000000000f0000004f626a65637450726f706572747900010000000000000001000000050000004e6f6e6500000000000900000054696d654c656674000e000000466c6f617450726f70657274790004000000000000000000164413000000466f725072696d616c42756666436c617373000f0000004f626a65637450726f70657274790070000000000000000100000068000000426c75657072696e7447656e657261746564436c617373202f47616d652f41626572726174696f6e2f436f7265426c75657072696e74732f42756666732f427566665f4c616d707265795f506f69736f6e2e427566665f4c616d707265795f506f69736f6e5f430019000000466f725072696d616c42756666436c617373537472696e67000c00000053747250726f7065727479005400000000000000500000002f47616d652f41626572726174696f6e2f436f7265426c75657072696e74732f42756666732f427566665f4c616d707265795f506f69736f6e2e427566665f4c616d707265795f506f69736f6e5f4300050000004e6f6e650000000000"
+const PROFILE_LAMPREY_LEN: u64 = 1154u64
+
+const PROFILE_MOD_HEX: str = "010000000200000000000000000000000000000000000000110000005072696d616c506c6179657244617461000000000001000000050000004e6f6e6500000000000000000000000000b900000000000000000000000000000000000000000000002e0000005072696d616c4275666650657273697374656e74446174615f4869746368696e67496d6d6f62696c697a655f43000100000001000000050000004e6f6e65000000000000000000000000001d03000000000000070000004d7944617461000f00000053747275637450726f706572747900c301000000000000170000005072696d616c506c6179657244617461537472756374000d000000506c61796572446174614944000f00000055496e74363450726f70657274790008000000000000002f010000000000001b0000004d7950657273697374656e744368617261637465725374617473000f00000053747275637450726f706572747900f100000000000000250000005072696d616c50657273697374656e744368617261637465725374617473537472756374001b00000050657263656e746167654f66486561644861697247726f777468000e000000466c6f617450726f70657274790004000000000000000000803e1d00000050657263656e746167654f6646616369616c4861697247726f777468000e000000466c6f617450726f70657274790004000000000000000000003f1000000046616369616c48616972496e646578000d0000004279746550726f7065727479000100000000000000050000004e6f6e6500020e0000004865616448616972496e646578000d0000004279746550726f7065727479000100000000000000050000004e6f6e650003050000004e6f6e650012000000506c617965724461746156657273696f6e000c000000496e7450726f706572747900040000000000000003000000050000004e6f6e6500160000004d7950657273697374656e74427566664461746173000e000000417272617950726f7065727479000c000000000000000f0000004f626a65637450726f706572747900010000000000000001000000050000004e6f6e65000000000013000000466f725072696d616c42756666436c617373000f0000004f626a65637450726f70657274790081000000000000000100000079000000426c75657072696e7447656e657261746564436c617373202f47616d652f4d6f64732f53747275637475726573506c75734d6f642f4d6973632f4869746368696e67506f73742f427566665f4869746368696e67496d6d6f62696c697a652e427566665f4869746368696e67496d6d6f62696c697a655f430019000000466f725072696d616c42756666436c617373537472696e67000c00000053747250726f7065727479006500000000000000610000002f47616d652f4d6f64732f53747275637475726573506c75734d6f642f4d6973632f4869746368696e67506f73742f427566665f4869746368696e67496d6d6f62696c697a652e427566665f4869746368696e67496d6d6f62696c697a655f4300050000004e6f6e650000000000"
+const PROFILE_MOD_LEN: u64 = 1143u64
+
+
+fn persistent_profile_bytes(hex: str) -> Vec<u8> {
+    std.enc.hex_decode_vec(hex) catch { std.Malformed { .. } => Vec.new<u8>() }
+}
+
+fn persistent_profile_parse(hex: str) -> ArkProfile {
+    let raw = persistent_profile_bytes(hex)
+    parse_ark_profile(raw.view_of()) catch { SaveError { .. } => ArkProfile { container: ArkObjectContainer { version: 0i32, objects: Vec.new<ContainerObject>() } } }
+}
+
+fn persistent_prop_i32(props: StrProps, name: str) -> Option<i32> {
+    match props.find_cloned(name) { .Some(p) => p.as_i32(), .None => .None }
+}
+
+fn persistent_prop_f32(props: StrProps, name: str) -> Option<f32> {
+    match props.find_cloned(name) { .Some(p) => p.as_f32(), .None => .None }
+}
+
+fn persistent_prop_names(props: StrProps) -> str {
+    let names = Vec.new<str>()
+    for i in 0..props.props.len() { names.push(props.props[i].name_str()) }
+    std.text.join(names, ",")
+}
+
+fn persistent_test_loaded(name: str, hex: str, save_dir: str) -> ArkServer needs { std.sys.Env, std.sys.Fs } {
+    let srv = lone_survivor(name)
+    let raw = persistent_profile_bytes(hex)
+    let sid = 76561198000000043u64
+    let _ = std.sys.Fs.write("$save_dir/$sid.arkprofile", raw) catch { std.sys.IoError { .. } => () }
+    srv.save_dir = save_dir.clone()
+    assert srv.load_peer_profile_from_disk(sid, 0u64)
+    srv
+}
+
+fn persistent_test_set_missions(mut srv: ArkServer, on: bool) {
+    if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+        rt.host.keep(rt.host.singleton_world_settings, "bUseMissions", .Bool(on))
+        srv.creature_scripts.rt = .Some(move rt)
+    }
+}
+
+fn persistent_test_body(mut srv: ArkServer) -> blood_ark_bpvm.ObjectId {
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return blood_ark_bpvm.ObjectId { id: 0u64 } }
+    let at = srv.script_body(mut rt, 0u64)
+    let body = srv.creature_scripts.bodies[at].object
+    srv.creature_scripts.rt = .Some(move rt)
+    body
+}
+
+fn persistent_test_join(mut srv: ArkServer) {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip, port: 50001u16 })
+    srv.peers[pi].handshake.state = .Joined
+    srv.peers[pi].handshake.steam_id = 76561198000000043u64
+    srv.peers[pi].player_actor_idx = .Some(0u64)
+}
+
+fn persistent_test_buff_names(mut srv: ArkServer, body: blood_ark_bpvm.ObjectId) -> Vec<str> {
+    let out = Vec.new<str>()
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return out }
+    let on = rt.host.active_buff_actors(body)
+    for i in 0..on.len() { out.push(rt.host.memory.get_class_name(on[i]) ?? "") }
+    srv.creature_scripts.rt = .Some(move rt)
+    out
+}
+
+fn persistent_test_saved_profile(srv: ArkServer, save_dir: str) -> ArkProfile needs { std.sys.Fs } {
+    let sid = 76561198000000043u64
+    let raw = std.sys.Fs.read("$save_dir/$sid.arkprofile") catch { std.sys.IoError { .. } => Vec.new<u8>() }
+    parse_ark_profile(raw.view_of()) catch { SaveError { .. } => ArkProfile { container: ArkObjectContainer { version: 0i32, objects: Vec.new<ContainerObject>() } } }
+}
+
+fn persistent_test_profile(srv: ArkServer) -> ArkProfile {
+    let sid = 76561198000000043u64
+    if srv.profiles.get_view(sid) is .Some(p) { return p.dup() }
+    ArkProfile { container: ArkObjectContainer { version: 0i32, objects: Vec.new<ContainerObject>() } }
+}
+
+test "persistent buff profile reference bytes round-trip and expose every field" {
+    let cases: [str; 4] = [PROFILE_ABSENT_HEX, PROFILE_MISSION_HEX, PROFILE_LAMPREY_HEX, PROFILE_MOD_HEX]
+    let lens: [u64; 4] = [PROFILE_ABSENT_LEN, PROFILE_MISSION_LEN, PROFILE_LAMPREY_LEN, PROFILE_MOD_LEN]
+    let ids: [u64; 4] = [404u64, 101u64, 202u64, 303u64]
+    for i in 0..4u64 {
+        let raw = persistent_profile_bytes(cases[i])
+        assert raw.len() == lens[i]
+        let prof = parse_ark_profile(raw.view_of()) catch { SaveError { .. } => { assert false; return } }
+        assert write_ark_profile(prof) == raw
+        assert prof.player_data_id() == .Some(ids[i])
+        assert write_ark_profile(prof.dup()) == raw
+        let .Some(hair) = prof.hair_stats() else { assert false; return }
+        assert hair.head_growth == 0.25f32 && hair.facial_growth == 0.5f32 && hair.facial_index == 2u8 && hair.head_index == 3u8
+        // Rewriting identical persistent records and hair changes no bytes.
+        let same_records = prof.persistent_buff_records()
+        let copy = prof.dup()
+        copy.set_persistent_buff_records(same_records)
+        assert write_ark_profile(copy) == raw
+        let copy2 = prof.dup()
+        let ok = try {
+            copy2.set_hair_stats(hair)?
+            true
+        } catch { SaveError { .. } => false }
+        assert ok && write_ark_profile(copy2) == raw
+    }
+    let absent = persistent_profile_parse(PROFILE_ABSENT_HEX)
+    assert absent.persistent_buff_records().is_empty()
+    assert absent.container.objects[0].properties.find_cloned("MyPersistentBuffDatas").is_none()
+
+    let mission = persistent_profile_parse(PROFILE_MISSION_HEX)
+    let mrecs = mission.persistent_buff_records()
+    assert mrecs.len() == 1u64
+    assert mrecs[0].class_name == "PrimalBuffPersistentData_MissionData"
+    assert persistent_prop_names(mrecs[0].properties) == "ActiveMissionIndex,ForPrimalBuffClass,ForPrimalBuffClassString"
+    assert persistent_prop_i32(mrecs[0].properties, "ActiveMissionIndex") == .Some(-1i32)
+    assert record_explicit_persist(mrecs[0]).is_none()
+    assert record_ref_full(mrecs[0]) == .Some("Class /Script/ShooterGame.PrimalBuff_MissionData")
+    assert record_string(mrecs[0]) == "/Script/ShooterGame.PrimalBuff_MissionData"
+    assert mrecs[0].properties.find_cloned("MissionData").is_none()
+
+    let lamprey = persistent_profile_parse(PROFILE_LAMPREY_HEX)
+    let lrecs = lamprey.persistent_buff_records()
+    assert lrecs.len() == 1u64
+    assert lrecs[0].class_name == "PrimalBuffPersistentData_GenericTimeRemaining_C"
+    assert persistent_prop_names(lrecs[0].properties) == "TimeLeft,ForPrimalBuffClass,ForPrimalBuffClassString"
+    assert persistent_prop_f32(lrecs[0].properties, "TimeLeft") == .Some(600.0f32)
+    assert record_explicit_persist(lrecs[0]).is_none()
+    assert record_ref_full(lrecs[0]) == .Some("BlueprintGeneratedClass /Game/Aberration/CoreBlueprints/Buffs/Buff_Lamprey_Poison.Buff_Lamprey_Poison_C")
+    assert record_string(lrecs[0]) == "/Game/Aberration/CoreBlueprints/Buffs/Buff_Lamprey_Poison.Buff_Lamprey_Poison_C"
+
+    let modp = persistent_profile_parse(PROFILE_MOD_HEX)
+    let rrecs = modp.persistent_buff_records()
+    assert rrecs.len() == 1u64
+    assert rrecs[0].class_name == "PrimalBuffPersistentData_HitchingImmobilize_C"
+    assert persistent_prop_names(rrecs[0].properties) == "ForPrimalBuffClass,ForPrimalBuffClassString"
+    assert record_explicit_persist(rrecs[0]).is_none()
+    assert record_ref_full(rrecs[0]) == .Some("BlueprintGeneratedClass /Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize.Buff_HitchingImmobilize_C")
+    assert record_string(rrecs[0]) == "/Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize.Buff_HitchingImmobilize_C"
+}
+
+@tag("game-files")
+test "persistent buff apply: absent, mission on/off, flag-off lamprey and mod controls" {
+    provide { std.sys.Host } {
+        // Absent profile: no buffs in either mission mode, profile keeps zero records.
+        let tmp = std.r#test.TempDir.with_prefix("openark_pb_absent_")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let srv = persistent_test_loaded("PersistAbsentOn", PROFILE_ABSENT_HEX, tmp.path())
+        persistent_test_join(mut srv)
+        persistent_test_set_missions(mut srv, true)
+        let absent_body = persistent_test_body(mut srv)
+        assert persistent_test_buff_names(mut srv, absent_body).is_empty()
+        assert persistent_test_profile(srv).persistent_buff_records().is_empty()
+
+        let tmp_off = std.r#test.TempDir.with_prefix("openark_pb_absent_off_")?
+        defer std.r#test.TempDir.close_quiet(move tmp_off)
+        let srv_off = persistent_test_loaded("PersistAbsentOff", PROFILE_ABSENT_HEX, tmp_off.path())
+        persistent_test_join(mut srv_off)
+        persistent_test_set_missions(mut srv_off, false)
+        let absent_body_off = persistent_test_body(mut srv_off)
+        assert persistent_test_buff_names(mut srv_off, absent_body_off).is_empty()
+
+        // Mission record with bUseMissions=1 spawns one mission data buff with owner/instigator and duplicated record.
+        let tmp_m = std.r#test.TempDir.with_prefix("openark_pb_mission_")?
+        defer std.r#test.TempDir.close_quiet(move tmp_m)
+        let msrv = persistent_test_loaded("PersistMissionOn", PROFILE_MISSION_HEX, tmp_m.path())
+        persistent_test_join(mut msrv)
+        persistent_test_set_missions(mut msrv, true)
+        let mbody = persistent_test_body(mut msrv)
+        let names = persistent_test_buff_names(mut msrv, mbody)
+        assert names.len() == 1u64 && names[0] == "PrimalBuff_MissionData"
+        let .Some(rt) = std.mem.take(mut msrv.creature_scripts.rt) else { assert false; return }
+        let mons = rt.host.active_buff_actors(mbody)
+        assert mons.len() == 1u64
+        let mbuff = mons[0]
+        assert rt.host.held(mbuff, "Owner").as_object() == .Some(mbody)
+        assert rt.host.held(mbuff, "Instigator").as_object() == .Some(mbody)
+        assert rt.host.held(mbuff, "bIsBuffPersistent").as_bool()
+        assert !rt.host.held_flag(mbuff, "bDeactivated")
+        assert rt.host.held(mbuff, "ActiveMissionIndex").as_i32() == -1i32
+        let .Some(mrec_obj) = rt.host.held(mbuff, "MyBuffPersistentData").as_object() else { assert false; return }
+        assert rt.host.memory.get_class_name(mrec_obj) == .Some("PrimalBuffPersistentData_MissionData")
+        assert rt.host.held(mrec_obj, "bPermanentlyPersist").as_bool()
+        assert rt.host.held(mrec_obj, "ActiveMissionIndex").as_i32() == -1i32
+        assert rt.host.held(mrec_obj, "ForPrimalBuffClassString").as_str_value() == "/Script/ShooterGame.PrimalBuff_MissionData"
+        // Applying the same profile a second time on the same body does not duplicate the exact buff class.
+        let .Some(mbuf) = msrv.profiles.get_view(76561198000000043u64) else { assert false; return }
+        let again = mbuf.dup()
+        rt.apply_persistent_buffs(mbody, mut again)
+        assert rt.host.active_buff_actors(mbody).len() == 1u64
+        msrv.creature_scripts.rt = .Some(move rt)
+        // Saved profile refreshes from live buff: mission record keeps class order and fields.
+        msrv.save_peer_profile(76561198000000043u64, "Mission", 0.0f32)
+        let saved = persistent_test_saved_profile(msrv, tmp_m.path())
+        let srecs = saved.persistent_buff_records()
+        assert srecs.len() == 1u64
+        assert srecs[0].class_name == "PrimalBuffPersistentData_MissionData"
+        assert persistent_prop_names(srecs[0].properties) == "ActiveMissionIndex,ForPrimalBuffClass,ForPrimalBuffClassString"
+        assert persistent_prop_i32(srecs[0].properties, "ActiveMissionIndex") == .Some(-1i32)
+        assert record_ref_full(srecs[0]) == .Some("Class /Script/ShooterGame.PrimalBuff_MissionData")
+        assert record_string(srecs[0]) == "/Script/ShooterGame.PrimalBuff_MissionData"
+        // Respawn/rejoin: old buff refresh then new body gets exactly one mission buff, never two.
+        msrv.new_survivor_body(0u64)
+        let nbody = persistent_test_body(mut msrv)
+        assert persistent_test_buff_names(mut msrv, nbody).len() == 1u64
+        // Expire the buff, refresh on save, and rejoin from the saved profile: one buff again.
+        if std.mem.take(mut msrv.creature_scripts.rt) is .Some(rt2) {
+            let on2 = rt2.host.active_buff_actors(nbody)
+            if !on2.is_empty() { rt2.host.end_buff(on2[0]) }
+            msrv.creature_scripts.rt = .Some(move rt2)
+        }
+        msrv.save_peer_profile(76561198000000043u64, "MissionExpired", 0.0f32)
+        let expired = persistent_test_saved_profile(msrv, tmp_m.path())
+        let erecs = expired.persistent_buff_records()
+        assert erecs.len() == 1u64
+        assert erecs[0].class_name == "PrimalBuffPersistentData_MissionData"
+        assert persistent_prop_i32(erecs[0].properties, "ActiveMissionIndex") == .Some(-1i32)
+        let expired_hex = std.enc.hex_str(write_ark_profile(expired).view_of())
+        let tmp_mr = std.r#test.TempDir.with_prefix("openark_pb_mission_rejoin_")?
+        defer std.r#test.TempDir.close_quiet(move tmp_mr)
+        let rsrv = persistent_test_loaded("PersistMissionRejoin", expired_hex, tmp_mr.path())
+        persistent_test_join(mut rsrv)
+        persistent_test_set_missions(mut rsrv, true)
+        let rbody = persistent_test_body(mut rsrv)
+        assert persistent_test_buff_names(mut rsrv, rbody).len() == 1u64
+
+        // Mission record with bUseMissions=0 spawns nothing and leaves the record untouched.
+        let tmp_m0 = std.r#test.TempDir.with_prefix("openark_pb_mission_off_")?
+        defer std.r#test.TempDir.close_quiet(move tmp_m0)
+        let m0 = persistent_test_loaded("PersistMissionOff", PROFILE_MISSION_HEX, tmp_m0.path())
+        persistent_test_join(mut m0)
+        persistent_test_set_missions(mut m0, false)
+        let m0body = persistent_test_body(mut m0)
+        assert persistent_test_buff_names(mut m0, m0body).is_empty()
+        let m0prof = persistent_test_profile(m0)
+        assert m0prof.persistent_buff_records().len() == 1u64
+        assert write_ark_profile(m0prof) == persistent_profile_bytes(PROFILE_MISSION_HEX)
+
+        // Lamprey flag-0 control restores its class/data but never spawns in either mode.
+        for on in [true, false].to_vec() {
+            let tmp_l = std.r#test.TempDir.with_prefix("openark_pb_lamprey_")?
+            defer std.r#test.TempDir.close_quiet(move tmp_l)
+            let lsrv = persistent_test_loaded("PersistLamprey", PROFILE_LAMPREY_HEX, tmp_l.path())
+            persistent_test_join(mut lsrv)
+            persistent_test_set_missions(mut lsrv, on)
+            let lbody = persistent_test_body(mut lsrv)
+            assert persistent_test_buff_names(mut lsrv, lbody).is_empty()
+            let lprof = persistent_test_profile(lsrv)
+            assert lprof.persistent_buff_records().len() == 1u64
+            assert write_ark_profile(lprof) == persistent_profile_bytes(PROFILE_LAMPREY_HEX)
+            if std.mem.take(mut lsrv.creature_scripts.rt) is .Some(rtl) {
+                assert rtl.host.memory.classes.contains("primalbuffpersistentdata_generictimeremaining_c")
+                assert rtl.host.memory.classes.contains("buff_lamprey_poison_c")
+                lsrv.creature_scripts.rt = .Some(move rtl)
+            }
+        }
+
+        // Mod record resolves its cooked Structures Plus record/buff classes, restores values, and is a flag-0 control.
+        let tmp_mod = std.r#test.TempDir.with_prefix("openark_pb_mod_")?
+        defer std.r#test.TempDir.close_quiet(move tmp_mod)
+        let modsrv = persistent_test_loaded("PersistMod", PROFILE_MOD_HEX, tmp_mod.path())
+        let _ = modsrv.load_workshop_mods("", modsrv.dino_registry.roots.content_root.clone(), "731604991")
+        assert modsrv.load_peer_profile_from_disk(76561198000000043u64, 0u64)
+        persistent_test_join(mut modsrv)
+        persistent_test_set_missions(mut modsrv, true)
+        let modbody = persistent_test_body(mut modsrv)
+        assert persistent_test_buff_names(mut modsrv, modbody).is_empty()
+        let modprof = persistent_test_profile(modsrv)
+        assert modprof.persistent_buff_records().len() == 1u64
+        assert write_ark_profile(modprof) == persistent_profile_bytes(PROFILE_MOD_HEX)
+        if std.mem.take(mut modsrv.creature_scripts.rt) is .Some(rtmod) {
+            assert rtmod.host.memory.classes.contains("primalbuffpersistentdata_hitchingimmobilize_c")
+            let keys = rtmod.host.memory.classes.keys_view()
+            let has_buff = false
+            for k in 0..keys.len() {
+                let def = rtmod.host.memory.classes.get_view(keys[k])
+                if def is .Some(d) {
+                    if d.name.eq_ignore_ascii_case("Buff_HitchingImmobilize_C") || d.name.eq_ignore_ascii_case("Buff_HitchingImmobilize") { has_buff = true }
+                }
+            }
+            assert has_buff
+            modsrv.creature_scripts.rt = .Some(move rtmod)
+        }
+        // Saving prunes the flag-0 mod record (RefreshPersistentBuffs removes records whose flag is off or null).
+        modsrv.save_peer_profile(76561198000000043u64, "Mod", 0.0f32)
+        let modsaved = persistent_test_saved_profile(modsrv, tmp_mod.path())
+        assert modsaved.persistent_buff_records().is_empty()
+    }
+}
+
+@tag("game-files")
+test "persistent buff refresh copies active flag-0 buffs, saves hair, and reload control spawns none" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("openark_pb_refresh_")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let srv = lone_survivor("PersistRefresh")
+        persistent_test_join(mut srv)
+        srv.save_dir = tmp.path()
+        let .Some(buff) = srv.buff_of_class("/Game/Aberration/CoreBlueprints/Buffs/Buff_Lamprey_Poison") else { assert false; return }
+        srv.give_buff(0u64, buff, .None)
+        let body = persistent_test_body(mut srv)
+        assert persistent_test_buff_names(mut srv, body).len() == 1u64
+        // Hair values on the live survivor body copy into the profile on save.
+        if std.mem.take(mut srv.creature_scripts.rt) is .Some(rt) {
+            rt.host.keep(body, "PercentOfFullHeadHairGrowth", .Float(0.75f32))
+            rt.host.keep(body, "PercentOfFullFacialHairGrowth", .Float(0.5f32))
+            rt.host.keep(body, "FacialHairIndex", .Byte(4u8))
+            rt.host.keep(body, "HeadHairIndex", .Byte(5u8))
+            srv.creature_scripts.rt = .Some(move rt)
+        }
+        srv.save_peer_profile(76561198000000043u64, "Refresh", 0.0f32)
+        let saved = persistent_test_saved_profile(srv, tmp.path())
+        let recs = saved.persistent_buff_records()
+        assert recs.len() == 1u64
+        assert recs[0].class_name == "PrimalBuffPersistentData_GenericTimeRemaining_C"
+        assert persistent_prop_names(recs[0].properties) == "TimeLeft,ForPrimalBuffClass,ForPrimalBuffClassString"
+        // Refresh copies an active persistent buff even though its own bPermanentlyPersist is off.
+        assert record_explicit_persist(recs[0]).is_none()
+        assert persistent_prop_f32(recs[0].properties, "TimeLeft") == .Some(600.0f32)
+        assert record_string(recs[0]) == "/Game/Aberration/CoreBlueprints/Buffs/Buff_Lamprey_Poison.Buff_Lamprey_Poison_C"
+        let .Some(hair) = saved.hair_stats() else { assert false; return }
+        assert hair.head_growth == 0.75f32 && hair.facial_growth == 0.5f32 && hair.facial_index == 4u8 && hair.head_index == 5u8
+
+        // Rejoin: the saved flag-0 record restores without spawning and its hair values reach the body.
+        let tmp2 = std.r#test.TempDir.with_prefix("openark_pb_refresh_rejoin_")?
+        defer std.r#test.TempDir.close_quiet(move tmp2)
+        let raw_saved = write_ark_profile(saved)
+        let hex_saved = std.enc.hex_str(raw_saved.view_of())
+        let back = persistent_test_loaded("PersistRefreshBack", hex_saved, tmp2.path())
+        persistent_test_join(mut back)
+        let bbody = persistent_test_body(mut back)
+        assert persistent_test_buff_names(mut back, bbody).is_empty()
+        if std.mem.take(mut back.creature_scripts.rt) is .Some(rtb) {
+            assert rtb.host.held(bbody, "PercentOfFullHeadHairGrowth").as_f32() == 0.75f32
+            assert rtb.host.held(bbody, "FacialHairIndex").as_u8() == 4u8
+            back.creature_scripts.rt = .Some(move rtb)
+        }
+        // Expiry/rejoin after a save of the flag-0 record removes it (RefreshPersistentBuffs prunes flag-0).
+        back.save_peer_profile(76561198000000043u64, "RefreshBack", 0.0f32)
+        assert persistent_test_saved_profile(back, tmp2.path()).persistent_buff_records().is_empty()
+    }
+}

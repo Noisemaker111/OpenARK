@@ -38,9 +38,13 @@ pub fn ArkServer.buff_of_class(mut srv: ArkServer, package: str) -> Option<u64> 
     let rt = srv.script_runtime()
     rt.take_settings(srv.script_settings)
     let failed: Option<str> = try {
+        rt.know_persistent_buff_classes()
         rt.know_game_data(roots)?
         rt.load_class_chain(roots, SURVIVOR_PAWN)?
         rt.load_with_needs(roots, package)?
+        if persistent_record_class_of_buff(roots, package) is .Some((record_pkg, _)) && record_pkg.starts_with("/Game/") {
+            rt.load_with_needs(roots, record_pkg)?
+        }
         .None
     } catch { BpRuntimeError { detail } => .Some(detail) }
     let class = rt.host.memory.class_of_package(package)
@@ -82,7 +86,8 @@ pub fn ArkServer.give_buff(mut srv: ArkServer, ai: u64, buff: u64, causer: Optio
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     let at = srv.script_body(mut rt, ai)
     let by: Option<blood_ark_bpvm.ObjectId> = match causer { .Some(c) => { let k = srv.script_body(mut rt, c); .Some(srv.creature_scripts.bodies[k].object) }, .None => .None }
-    let _ = rt.host.add_buff(rt.host.memory.class_of_package(srv.script_buffs.known[buff]), srv.creature_scripts.bodies[at].object, .None, by)
+    let made = rt.host.add_buff(rt.host.memory.class_of_package(srv.script_buffs.known[buff]), srv.creature_scripts.bodies[at].object, .None, by)
+    if made is .Some(new_buff) { rt.sync_new_persistent_buff(new_buff) }
     srv.take_body_changes(mut rt, at)
     srv.tell_script_faults(mut rt)
     srv.creature_scripts.rt = .Some(move rt)

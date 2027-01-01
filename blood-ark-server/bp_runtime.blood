@@ -147,7 +147,7 @@ pub fn ServerBpRuntime.new(is_pve: bool) -> ServerBpRuntime {
     placeholder.is_server = true
     placeholder.is_dedicated_server = true
     placeholder.is_pve = is_pve
-    ServerBpRuntime {
+    let rt = ServerBpRuntime {
         vm: blood_ark_bpvm.Vm.new(),
         host: move host,
         parked_placeholder: .Some(move placeholder),
@@ -178,6 +178,8 @@ pub fn ServerBpRuntime.new(is_pve: bool) -> ServerBpRuntime {
         last_bp_error: "",
         events: BpEvents.new(),
     }
+    rt.know_persistent_buff_classes()
+    rt
 }
 
 /// Enables Phase 5 content-addressed native `cdylib` AOT compilation/loading under `cache_dir`.
