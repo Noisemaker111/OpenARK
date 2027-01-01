@@ -508,6 +508,7 @@ fn LiveUdpSession.send_script_input(mut sess: LiveUdpSession, input: WindowPollS
         } else { let _ = s.faults.insert("$class  no actor field for ${request.what}") }
     }
     sess.scripts = .Some(move s)
+    let _ = sess.send_script_requests()
     // A dismount while held must not look like a new weapon press. Suppress
     // the matching release too, since a bow fires on release.
     let suppress = mount || sess.controls.mount_held_mouse

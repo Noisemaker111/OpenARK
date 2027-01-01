@@ -21,10 +21,10 @@ fn structure_sample_spawn(path: str, guid: u32) -> ClientSpawn {
     }
 }
 
-/// The real cooked lamp's client use script asks the controller to send SetIntensity(900002),
-/// and the captured arguments go through the real Client -> Server request encoder.
+/// The real cooked lamp's client use script asks the controller to send SetIntensity(900002).
+/// The client queue encodes that call itself; no captured call is replayed.
 @tag("game-files")
-test "a real cooked lamp's local use calls outbound SetIntensity and encodes the stock request" {
+test "a real cooked lamp's local use queues outbound SetIntensity and encodes the stock request" {
     provide { std.sys.Host } {
         let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
         let files = drop_content(root)
@@ -56,69 +56,20 @@ test "a real cooked lamp's local use calls outbound SetIntensity and encodes the
         assert(s.host.class_has_script(lamp_class, "BPClientDoMultiUse"))
 
         let faults_before = s.host.script_faults.len()
-        let steps_before = s.host.watched.steps.len()
-        s.host.watched.on = true
         s.client_use(pc, lamp_guid, 900002)
-        s.host.watched.on = false
         assert(s.host.has_run(lamp_class, "BPClientDoMultiUse"))
+        assert(!s.host.has_run(lamp_class, "BPServerHandleNetExecCommand"))
         assert(s.host.script_faults.len() == faults_before)
+        assert(s.host.remote_calls.len() == 1u64)
 
-        let sent = 0u64
-        let call_args: Vec<blood_ark_bpvm.Value> = []
-        for wi in steps_before..s.host.watched.steps.len() {
-            for c in s.host.watched.steps[wi].calls {
-                if c.name.contains("ClientSendNetExecCommandToServer") {
-                    sent += 1u64
-                    call_args = c.args.clone()
-                }
-            }
-        }
-        assert(sent == 1u64 && call_args.len() == 4u64)
-        assert(call_args[0].as_object() == .Some(lamp))
-        let command = if call_args[1] is .Name(name) { name.clone() } else { "" }
-        assert(command == "SetIntensity")
-        assert(call_args[3] is .Bool(true))
+        let requests = s.take_script_requests()
+        assert(requests.len() == 1u64 && s.host.remote_calls.is_empty() && s.faults.is_empty())
+        let request = requests[0]
+        assert(request.channel == CLIENT_CH_PLAYER_CONTROLLER && request.controller_guid == 6u32)
+        assert(request.function == "ServerProcessNetExecCommand")
+        std.sys.Stdio.eprintln("STRUCT_ROUTE script=BPClientDoMultiUse->ClientSendNetExecCommandToServer->take_script_requests->encoder channel=${request.channel} controller_guid=${request.controller_guid} local_server_handler=false")
 
-        let param_ty = wire_group_type("BPNetExecParams")
-        assert(param_ty.parts.len() == 10u64)
-        let int1 = -1i32
-        let int2 = -1i32
-        let int3 = -1i32
-        let f1 = 99.0f32
-        let f2 = 99.0f32
-        let f3 = 99.0f32
-        let o1 = 99u32
-        let o2 = 99u32
-        let o3 = 99u32
-        let s1 = "unset"
-        if call_args[2] is .Struct { fields } {
-            assert(fields.len() == param_ty.parts.len())
-            for i in 0..fields.len() { assert(fields[i].name == param_ty.parts[i].name) }
-            for field in fields {
-                match field.name {
-                    "IntParam1" => int1 = field.val.as_i32(),
-                    "IntParam2" => int2 = field.val.as_i32(),
-                    "IntParam3" => int3 = field.val.as_i32(),
-                    "FloatParam1" => f1 = field.val.as_f32(),
-                    "FloatParam2" => f2 = field.val.as_f32(),
-                    "FloatParam3" => f3 = field.val.as_f32(),
-                    "ObjParam1" => o1 = if field.val is .Object(.Some(o)) { o.id.to_u32() } else { 0u32 },
-                    "ObjParam2" => o2 = if field.val is .Object(.Some(o)) { o.id.to_u32() } else { 0u32 },
-                    "ObjParam3" => o3 = if field.val is .Object(.Some(o)) { o.id.to_u32() } else { 0u32 },
-                    "StringParam1" => if field.val is .Str(text) { s1 = text.clone() },
-                    _ => assert(false),
-                }
-                if field.name.starts_with("ObjParam") { assert(field.val.as_object().is_none()) }
-            }
-        } else {
-            assert(false)
-        }
-        assert(int1 == 900002i32 && int2 == 0i32 && int3 == 0i32)
-        assert(f1 == 0.0f32 && f2 == 0.0f32 && f3 == 0.0f32)
-        assert(o1 == 0u32 && o2 == 0u32 && o3 == 0u32 && s1.is_empty())
-
-        let params = wire_net_exec_params(int1, int2, int3, f1, f2, f3, o1, o2, o3, s1)
-        let body = build_server_process_net_exec_command_rpc_bunch(lamp_guid, command, params, true)
+        let body = request.body
         let r = ClientBitReader.new(body.num_bits)
         let buf = body.buf.view_of()
         assert(!r.read_bit(buf)? && r.read_bit(buf)?)
@@ -131,19 +82,26 @@ test "a real cooked lamp's local use calls outbound SetIntensity and encodes the
         let _param_bits = r.read_int_packed(buf)?
         let words = call.read(mut r, buf, WireItems.none())?
         assert(r.at_end())
+        let param_ty = wire_group_type("BPNetExecParams")
+        assert(param_ty.parts.len() == 10u64)
         assert(words[0].n.to_u32() == lamp_guid)
-        assert(words[1].text == command)
+        assert(words[1].text == "SetIntensity")
         let decoded = words[2]
-        assert(decoded.parts[param_ty.at("IntParam1")].i32() == 900002i32)
+        let int1 = decoded.parts[param_ty.at("IntParam1")].i32()
+        assert(int1 == 900002i32)
         for name in ["IntParam2", "IntParam3", "FloatParam1", "FloatParam2", "FloatParam3",
                      "ObjParam1", "ObjParam2", "ObjParam3", "StringParam1"] {
             let part = decoded.parts[param_ty.at(name)]
             if name.starts_with("StringParam") { assert(part.text.is_empty()) }
             else { assert(part.n == 0u64) }
         }
+        // Boundary control from structure-interaction/client-request.hex.
+        let expected = "2e2180c940e800000050030000c054195d921b5d99db5c1a5d1e0000000040d1dd0600000000000000000000000000000000000000000000000000000000000000000000000000"
+        assert(body.num_bits == 567u64 && body.buf.len() == 71u64)
+        assert(structure_hex(body.buf) == expected)
 
         std.sys.Stdio.eprintln("STRUCT_MAPPING controller_channel=5 controller_guid=6 lamp_guid=$lamp_guid class=$lamp_class controller_class=$pc_class")
-        std.sys.Stdio.eprintln("STRUCT_STATE light_intensity_level=2 cycle_multi_use_index=900000 use_index=900002 command=$command int_param1=$int1 reliable=true")
+        std.sys.Stdio.eprintln("STRUCT_STATE light_intensity_level=2 cycle_multi_use_index=900000 use_index=900002 command=SetIntensity int_param1=$int1 reliable=true")
         std.sys.Stdio.eprintln("STRUCT_ENCODER rpc=${call.name} field=$field max_index=$PC_CLASS_NET_CACHE_MAX_INDEX bits=${body.num_bits} bytes=${body.buf.len()} hex=${structure_hex(body.buf)}")
     }
 }
