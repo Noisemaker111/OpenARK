@@ -70,14 +70,10 @@ pub struct InventoryGridItem {
     pub name: str
     pub icon_vpath: str
     pub quantity: u32
-    pub weight: Option<f32>
+    pub weight: f32
     pub durability_pct: f32
     pub equipped: bool
     pub equip_slot_type: i32
-    pub slot_index: i32
-    pub weapon_clip_ammo: Option<u32>
-    pub is_blueprint: bool
-    pub is_engram: bool
     pub from_live_server: bool
 }
 
@@ -104,8 +100,6 @@ pub struct InventoryUiState {
     pub server_connected: bool
     pub status: ReplicatedPlayerStatus
     pub items: Vec<InventoryGridItem>
-    /// Replicated local blueprint/crafting list (`GetDataListEntries` type `0x10`).
-    pub blueprints: Vec<InventoryGridItem>
     pub recipes: Vec<CraftingRecipeEntry>
     pub active_tab: u32
     pub selected_recipe_idx: u64
@@ -122,8 +116,6 @@ pub struct InventoryUiState {
     pub remote_max_health: f32
     pub remote_max_slots: u32
     pub remote_items: Vec<InventoryGridItem>
-    /// Replicated remote blueprint/crafting list (`GetDataListEntries` type `0x200`).
-    pub remote_blueprints: Vec<InventoryGridItem>
     pub selected_remote_idx: Option<u64>
 }
 
@@ -210,177 +202,45 @@ priv fn resolve_replicated_item_meta(cname: str) -> Option<(str, str, f32, i32)>
     .None
 }
 
-/// Converts one live server-replicated item into its displayable `InventoryGridItem` tile.
-/// @derived UPrimalInventoryComponent::InventoryItems (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
-priv fn grid_item_from_replicated(rep: ReplicatedInventoryItem) -> InventoryGridItem {
-    let label = ""
-    let icon = ""
-    let weight: Option<f32> = .None
-    let equip_slot = -1i32
-    if resolve_replicated_item_meta(rep.class_name) is .Some((known_name, known_icon, unit_weight, known_slot)) {
-        label = known_name.clone()
-        icon = known_icon.clone()
-        weight = .Some(unit_weight * rep.quantity.to_f32())
-        equip_slot = known_slot
-    }
-    if rep.presentation is .Some(presentation) {
-        icon = presentation.icon.clone()
-        if presentation.name is .Some(name) { label = name.clone() }
-    }
-    InventoryGridItem {
-        item_id1: rep.item_id1,
-        item_id2: rep.item_id2,
-        class_name: rep.class_name.clone(),
-        name: move label,
-        icon_vpath: move icon,
-        quantity: rep.quantity,
-        weight,
-        durability_pct: -1.0f32,
-        equipped: rep.equipped,
-        equip_slot_type: equip_slot,
-        slot_index: rep.slot_index,
-        weapon_clip_ammo: rep.weapon_clip_ammo,
-        is_blueprint: rep.is_blueprint,
-        is_engram: rep.is_engram,
-        from_live_server: true,
-    }
-}
-
-/// Preserves one tile per nonzero replicated item in source order (identity-bearing item projection).
+/// Converts a slice of live server-replicated `ReplicatedInventoryItem` records into displayable `InventoryGridItem` tiles.
 /// @derived UPrimalInventoryComponent::InventoryItems (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
 priv fn build_grid_items_from_replicated(src: [ReplicatedInventoryItem]) -> Vec<InventoryGridItem> {
     let items: Vec<InventoryGridItem> = Vec.new<InventoryGridItem>()
     for ri in 0..src.len() {
         let rep = src[ri]
         if rep.quantity == 0u32 { continue }
-        items.push(grid_item_from_replicated(rep))
+        if resolve_replicated_item_meta(rep.class_name) is .Some((label, ivpath, unit_w, eq_slot)) {
+            let found = for ei in 0..items.len() {
+                if items[ei].icon_vpath == ivpath {
+                    if rep.quantity > 0u32 {
+                        items[ei].quantity = rep.quantity
+                        items[ei].weight = unit_w * rep.quantity.to_f32()
+                    }
+                    if rep.equipped { items[ei].equipped = true }
+                    break true
+                }
+            } else {
+                false
+            }
+            if !found {
+                let q = if rep.quantity > 0u32 { rep.quantity } else { 1u32 }
+                items.push(InventoryGridItem {
+                    item_id1: rep.item_id1,
+                    item_id2: rep.item_id2,
+                    class_name: rep.class_name.clone(),
+                    name: move label,
+                    icon_vpath: move ivpath,
+                    quantity: q,
+                    weight: unit_w * q.to_f32(),
+                    durability_pct: 1.0f32,
+                    equipped: rep.equipped,
+                    equip_slot_type: eq_slot,
+                    from_live_server: true,
+                })
+            }
+        }
     }
     items
-}
-
-/// Local `InventoryDataList` list type from `UInventoryPanelWidget::RefreshItemLists`.
-pub const INVENTORY_DATA_LIST_LOCAL: u32 = 8u32
-/// Local `CraftingDataList` blueprint list type from `UInventoryPanelWidget::RefreshItemLists`.
-pub const INVENTORY_DATA_LIST_LOCAL_BLUEPRINTS: u32 = 0x10u32
-/// Remote `InventoryDataList` list type from `UInventoryPanelWidget::RefreshItemLists`.
-pub const INVENTORY_DATA_LIST_REMOTE: u32 = 0x100u32
-/// Remote `CraftingDataList` blueprint list type from `UInventoryPanelWidget::RefreshItemLists`.
-pub const INVENTORY_DATA_LIST_REMOTE_BLUEPRINTS: u32 = 0x200u32
-/// Remote combined inventory+blueprint list type used when remote crafting is allowed.
-pub const INVENTORY_DATA_LIST_REMOTE_ALL: u32 = 0x300u32
-
-priv struct EngramListEntry {
-    item: InventoryGridItem
-}
-
-priv fn engram_requirement_level(rep: ReplicatedInventoryItem) -> i32 {
-    if rep.presentation is .Some(presentation) { return presentation.no_level_engram_sorting_priority }
-    0i32
-}
-
-/// Exact UE 4.5 `TArray::Sort` introsort order retained by the original blueprint-list provider:
-/// selection sort for ranges up to eight elements, median-swap Hoare partition above.
-/// @derived ShooterGame.exe SortInternal<IDataListEntryInterface *,TDereferenceWrapper<...lambda_eb340...>>
-priv fn sort_engram_entries(mut entries: Vec<EngramListEntry>, mut levels: Vec<i32>) {
-    let n = entries.len()
-    if n < 2u64 { return }
-    let stack = Vec.new<(u64, u64)>()
-    stack.push((0u64, n - 1u64))
-    while !stack.is_empty() {
-        let pair = stack.pop() catch { std.NotFound { .. } => break }
-        let start = pair.0
-        let stop = pair.1
-        let count = stop - start + 1u64
-        if count <= 8u64 {
-            let end = stop
-            while end > start {
-                let chosen = start
-                let scan = start + 1u64
-                while scan <= end {
-                    if levels[chosen] < levels[scan] { chosen = scan }
-                    scan += 1u64
-                }
-                entries.swap(chosen, end)
-                levels.swap(chosen, end)
-                end -= 1u64
-            }
-            continue
-        }
-        let middle = start + count / 2u64
-        entries.swap(start, middle)
-        levels.swap(start, middle)
-        let left = start
-        let right = stop + 1u64
-        let active = true
-        while active {
-            left += 1u64
-            while left <= stop && !(levels[start] < levels[left]) { left += 1u64 }
-            let checked = false
-            while !checked {
-                if right <= start + 1u64 {
-                    right = start
-                    checked = true
-                } else {
-                    right -= 1u64
-                    if right <= start { checked = true } else if levels[right] < levels[start] { checked = true }
-                }
-            }
-            if left <= right {
-                entries.swap(left, right)
-                levels.swap(left, right)
-            } else {
-                active = false
-            }
-        }
-        entries.swap(start, right)
-        levels.swap(start, right)
-        let left_len = right - start
-        let right_len = if left <= stop { stop - left + 1u64 } else { 0u64 }
-        if left_len < right_len {
-            if stop > left { stack.push((left, stop)) }
-            if right > start + 1u64 { stack.push((start, right - 1u64)) }
-        } else {
-            if right > start + 1u64 { stack.push((start, right - 1u64)) }
-            if stop > left { stack.push((left, stop)) }
-        }
-    }
-}
-
-/// Builds one data-list result from live replicated items using the original list provider's
-/// type, engram/blueprint split, hidden filtering, allow-removal handling and engram ordering.
-/// @derived UPrimalInventoryComponent::GetDataListEntries (ShooterGame.pdb)
-pub fn build_data_list_from_replicated(src: [ReplicatedInventoryItem], list_type: u32) -> Vec<InventoryGridItem> {
-    let out = Vec.new<InventoryGridItem>()
-    let include_regular = (list_type & 0x108u32) != 0u32
-    let include_blueprint_prefix = (list_type & 0x210u32) != 0u32
-    if include_blueprint_prefix {
-        // The provider inserts each engram at index 0, then sorts the array by requirement level.
-        let engrams = Vec.new<EngramListEntry>()
-        let levels = Vec.new<i32>()
-        let ri = src.len()
-        while ri > 0u64 {
-            ri -= 1u64
-            let rep = src[ri]
-            if rep.quantity == 0u32 || !rep.is_engram || rep.hide_from_inventory_display { continue }
-            engrams.push(EngramListEntry { item: grid_item_from_replicated(rep) })
-            levels.push(engram_requirement_level(rep))
-        }
-        sort_engram_entries(mut engrams, mut levels)
-        while !engrams.is_empty() {
-            let entry = engrams.remove(0u64) catch { std.NotFound { .. } => break }
-            out.push(entry.item)
-        }
-    }
-    for ri in 0..src.len() {
-        let rep = src[ri]
-        if rep.quantity == 0u32 || rep.is_engram || rep.hide_from_inventory_display { continue }
-        if !include_regular && !rep.is_blueprint { continue }
-        // The provider hides a non-engram blueprint from removal-restricted lists unless the
-        // local show-all context is on; plain items remain visible at allow_removal=false.
-        if rep.is_blueprint && !rep.allow_removal_from_inventory { continue }
-        out.push(grid_item_from_replicated(rep))
-    }
-    out
 }
 
 /// Builds an honest `InventoryUiState` strictly from live replicated `blood-ark-server` UDP status
@@ -399,10 +259,8 @@ pub fn build_inventory_ui_state(
     hovered_scope: str,
     time_of_day_hours: f32,
 ) -> InventoryUiState {
-    let items = build_data_list_from_replicated(rpc_events.inventory_items.view_of(), INVENTORY_DATA_LIST_LOCAL)
-    let blueprints = build_data_list_from_replicated(rpc_events.inventory_items.view_of(), INVENTORY_DATA_LIST_LOCAL_BLUEPRINTS)
-    let remote_items = build_data_list_from_replicated(rpc_events.remote_inventory_items.view_of(), INVENTORY_DATA_LIST_REMOTE)
-    let remote_blueprints = build_data_list_from_replicated(rpc_events.remote_inventory_items.view_of(), INVENTORY_DATA_LIST_REMOTE_BLUEPRINTS)
+    let items = build_grid_items_from_replicated(rpc_events.inventory_items.view_of())
+    let remote_items = build_grid_items_from_replicated(rpc_events.remote_inventory_items.view_of())
 
     let rec_vec = Vec.with_capacity<CraftingRecipeEntry>(recipes.len())
     for i in 0..recipes.len() {
@@ -419,7 +277,6 @@ pub fn build_inventory_ui_state(
         server_connected,
         status: status.clone(),
         items: move items,
-        blueprints: move blueprints,
         recipes: move rec_vec,
         active_tab,
         selected_recipe_idx: sel,
@@ -436,7 +293,6 @@ pub fn build_inventory_ui_state(
         remote_max_health: 100.0f32,
         remote_max_slots: 24u32,
         remote_items: move remote_items,
-        remote_blueprints: move remote_blueprints,
         selected_remote_idx: .None,
     }
 }
@@ -725,8 +581,6 @@ pub struct UmgInventoryUi {
     /// Legacy lines still awaiting presentation by the mounted chat widget.
     legacy_chat_pending: Option<u64> = .None
     pub last_menu_events: Vec<UmgWidgetEvent> = []
-    pub displayed_inventory_ids: Vec<(u32, u32)> = []
-    pub displayed_remote_ids: Vec<(u32, u32)> = []
 }
 
 /// Formats a floating-point stat with one decimal place (`"100.0"`, `"42.5"`).
@@ -1096,7 +950,7 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
         for si in 0..state.items.len() {
             let it = state.items[si]
             let top = if it.quantity > 1u32 { "x${it.quantity}" } else { "" }
-            let wtxt = if it.weight is .Some(weight) { fmt_one_dec(weight) } else { "" }
+            let wtxt = fmt_one_dec(it.weight)
             let sel = state.selected_item_idx == .Some(si)
             let _ = inv_append_primal_item_tile(mut doc, dl_id, PrimalItemTileSpec {
                 tile_name: "InvSlot_$si", action_tag: "inv_slot:$si",
@@ -1163,16 +1017,11 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
             }
         }
         let r_wt = 0.0f32
-        let r_weight_known = true
-        for ri in 0..state.remote_items.len() {
-            if state.remote_items[ri].weight is .Some(weight) { r_wt += weight } else { r_weight_known = false }
-        }
+        for ri in 0..state.remote_items.len() { r_wt += state.remote_items[ri].weight }
         if doc.find_node_by_suffix("structurestatspanel/weightstatwidget") is .Some(wtid) {
             if doc.find_in_subtree(wtid, "StatTextBlock") is .Some(tid) { doc.set_text(tid, "WEIGHT") }
-            if r_weight_known {
-                if doc.find_in_subtree(wtid, "StatBar") is .Some(bid) { doc.set_percent(bid, std.f32.clamp(r_wt / 100.0f32, 0.0f32, 1.0f32)) }
-            }
-            if doc.find_in_subtree(wtid, "StatValueBlock") is .Some(vid) { doc.set_text(vid, if r_weight_known { fmt_one_dec(r_wt) } else { "" }) }
+            if doc.find_in_subtree(wtid, "StatBar") is .Some(bid) { doc.set_percent(bid, std.f32.clamp(r_wt / 100.0f32, 0.0f32, 1.0f32)) }
+            if doc.find_in_subtree(wtid, "StatValueBlock") is .Some(vid) { doc.set_text(vid, fmt_one_dec(r_wt)) }
         }
         inv_set_vis(mut doc, "structurestatspanel/multiusebutton1", .Visible)
         inv_tag_action(mut doc, "structurestatspanel/multiusebutton1", "toggle_remote_container")
@@ -1306,7 +1155,7 @@ pub fn bind_real_ark_inventory_tree(base_doc: UmgDocument, state: InventoryUiSta
             for si in 0..state.remote_items.len() {
                 let it = state.remote_items[si]
                 let top = if it.quantity > 1u32 { "x${it.quantity}" } else { "" }
-                let wtxt = if it.weight is .Some(weight) { fmt_one_dec(weight) } else { "" }
+                let wtxt = fmt_one_dec(it.weight)
                 let sel = state.selected_remote_idx == .Some(si)
                 let _ = inv_append_primal_item_tile(mut doc, rdl_id, PrimalItemTileSpec {
                     tile_name: "RemoteSlot_$si", action_tag: "remote_slot:$si",
@@ -1352,10 +1201,6 @@ pub fn UmgInventoryUi.build_quads_and_hits(
     let .Some(base_doc) = ui.base_doc else {
         return (move quads, move hits, .None, 0u64)
     }
-    ui.displayed_inventory_ids.clear()
-    for item in state.items { ui.displayed_inventory_ids.push((item.item_id1, item.item_id2)) }
-    ui.displayed_remote_ids.clear()
-    for item in state.remote_items { ui.displayed_remote_ids.push((item.item_id1, item.item_id2)) }
     let doc = bind_real_ark_inventory_tree(base_doc, state)
     let ui_scale = umg_dpi_scale_for_viewport(width, height)
     // Exact UUI_Hub::RecenterHub @ 0x1414dc6b0: recenter Hub vertically on < 16:9 displays
@@ -1623,8 +1468,6 @@ pub fn UmgInventoryUi.sync_gpu_ui(
     } else {
         ui.last_preview_rect = .None
         ui.last_menu_events = []
-        ui.displayed_inventory_ids.clear()
-        ui.displayed_remote_ids.clear()
         match std.mem.replace(mut ui.live_menu, .None) {
             .Some(old) => { let _ = old.release() }
             .None => {}
@@ -1761,16 +1604,6 @@ pub fn PrimalInventoryRules.max_item_count(inv: PrimalInventoryRules, for_displa
 pub fn PrimalInventoryRules.updated_frame(inv: PrimalInventoryRules) -> i32 { inv.raw.get_inventory_updated_frame() }
 @budget(max_heap_allocs: 0)
 pub fn PrimalInventoryRules.is_custom_folder(inv: PrimalInventoryRules, folder_id: i32) -> bool { inv.raw.is_server_custom_folder(folder_id) }
-
-/// Resolve a displayed entry against current replicated state by identity, not by a changed list index.
-priv fn displayed_inventory_item(ids: [(u32, u32)], slot: u64, items: [ReplicatedInventoryItem]) -> Option<ReplicatedInventoryItem> {
-    if slot >= ids.len() { return .None }
-    let (id1, id2) = ids[slot]
-    for item in items {
-        if item.item_id1 == id1 && item.item_id2 == id2 && item.quantity > 0u32 { return .Some(item.clone()) }
-    }
-    .None
-}
 
 /// Live item state wrapper backed directly by lifted `ShooterGame.exe` `UPrimalItem` functions.
 /// @derived ShooterGame.exe UPrimalItem

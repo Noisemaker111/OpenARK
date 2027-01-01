@@ -631,46 +631,6 @@ pub fn ClientNetGuidCache.full_path(c: ClientNetGuidCache, guid: u32) -> str {
     std.text.join(parts, ".")
 }
 
-/// A class path is usable only after every exported outer has arrived.
-pub fn ClientNetGuidCache.complete_item_path(c: ClientNetGuidCache, guid: u32) -> str {
-    let cur = guid
-    let parts = Vec.new<str>()
-    while cur != 0u32 && parts.len() < 16u64 {
-        let .Some(name) = c.paths.lookup(cur) else { return "" }
-        if name.is_empty() { return "" }
-        let .Some(outer) = c.outers.lookup(cur) else { return "" }
-        parts.push(name.clone())
-        cur = outer
-    }
-    if cur != 0u32 || parts.is_empty() { return "" }
-    let ordered = Vec.new<str>()
-    let n = parts.len()
-    while n > 0u64 { n -= 1u64; ordered.push(parts[n].clone()) }
-    std.text.join(ordered, ".")
-}
-
-/// Revisit item class references when exported NetGUIDs arrive after the item itself.
-priv fn resolve_inventory_item_classes(cache: ClientNetGuidCache, mut events: LiveRpcEvents) {
-    let changed = false
-    for item in mut events.inventory_items {
-        let path = cache.complete_item_path(item.archetype_guid)
-        if !path.is_empty() && path != item.class_name {
-            item.class_name = move path
-            item.presentation = .None
-            changed = true
-        }
-    }
-    for item in mut events.remote_inventory_items {
-        let path = cache.complete_item_path(item.archetype_guid)
-        if !path.is_empty() && path != item.class_name {
-            item.class_name = move path
-            item.presentation = .None
-            changed = true
-        }
-    }
-    if changed { events.inventory_revision += 1u64 }
-}
-
 priv fn read_object_ref_depth_c(mut r: ClientBitReader, buf: [u8], depth: u32) -> u32 fails { ClientNetError } {
     if depth > 16u32 { fail cerr("object ref recursion overflow") }
     let guid = r.read_u32(buf)?
@@ -965,11 +925,6 @@ pub struct ReplicatedInventoryItem {
     pub class_name: str
     pub is_blueprint: bool = false
     pub is_engram: bool = false
-    pub hide_from_inventory_display: bool = false
-    pub allow_removal_from_inventory: bool = true
-    /// The full item update carries this value; quantity-only updates do not.
-    pub weapon_clip_ammo: Option<u32> = .None
-    pub presentation: Option<ItemPresentation> = .None
 }
 
 @derive(Copy, Eq, Show)
@@ -1009,17 +964,10 @@ priv fn upsert_replicated_inventory_item(
     for i in 0..items.len() {
         if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 && (item_id1 != 0u32 || item_id2 != 0u32) {
             items[i].quantity = quantity
-            if archetype_guid != 0u32 && items[i].archetype_guid != archetype_guid {
-                items[i].archetype_guid = archetype_guid
-                items[i].class_name = ""
-                items[i].presentation = .None
-            }
+            if archetype_guid != 0u32 { items[i].archetype_guid = archetype_guid }
             if slot_index >= 0i32 { items[i].slot_index = slot_index }
             if equipped { items[i].equipped = true }
-            if !class_name.is_empty() && items[i].class_name != class_name {
-                items[i].class_name = class_name.clone()
-                items[i].presentation = .None
-            }
+            if !class_name.is_empty() { items[i].class_name = class_name.clone() }
             return
         }
     }
@@ -1045,39 +993,16 @@ priv fn update_replicated_item_quantity(mut items: Vec<ReplicatedInventoryItem>,
     false
 }
 
-priv fn set_replicated_item_flags(
-    mut items: Vec<ReplicatedInventoryItem>,
-    item_id1: u32,
-    item_id2: u32,
-    is_blueprint: bool,
-    is_engram: bool,
-    hide_from_inventory_display: bool,
-    allow_removal_from_inventory: bool,
-) {
+priv fn set_replicated_item_flags(mut items: Vec<ReplicatedInventoryItem>, item_id1: u32, item_id2: u32, is_blueprint: bool, is_engram: bool) {
     for i in 0..items.len() {
         if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 && (item_id1 != 0u32 || item_id2 != 0u32) {
             items[i].is_blueprint = is_blueprint
             items[i].is_engram = is_engram
-            items[i].hide_from_inventory_display = hide_from_inventory_display
-            items[i].allow_removal_from_inventory = allow_removal_from_inventory
             return
         }
     }
 }
 
-/// Changes item details on an existing entry, without creating an item for an ammo-only update.
-priv fn set_replicated_item_details(mut items: Vec<ReplicatedInventoryItem>, item_id1: u32, item_id2: u32, ammo: u32, slot: Option<i32>) -> bool {
-    let i = items.len()
-    while i > 0u64 {
-        i -= 1u64
-        if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 {
-            items[i].weapon_clip_ammo = .Some(ammo)
-            if slot is .Some(value) { items[i].slot_index = value }
-            return true
-        }
-    }
-    false
-}
 /// Removes an item matching `ItemNetId` on `ClientRemoveActorItem` (RPC 190).
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ClientRemoveActorItem (RPC 190)
 priv fn remove_replicated_inventory_item(
@@ -1169,7 +1094,6 @@ pub fn decode_actor_channel_bunch_full_into(
 
     if b.has_guids {
         let _ = read_netguid_export_block_c(mut r, buf, mut guid_cache)?
-        resolve_inventory_item_classes(guid_cache, mut rpc_events)
         if b.names_only { return (spawns, sub_props, dino_updates, struct_updates) }
     }
     if b.has_must_be_mapped_guids {

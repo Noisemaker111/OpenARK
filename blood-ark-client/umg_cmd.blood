@@ -408,9 +408,20 @@ priv fn handle_island_ui_input(
                 sel_inv_slot = .Some(slot_idx)
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
-                        if displayed_inventory_item(umg_inv.displayed_inventory_ids.view_of(), slot_idx, sess.rpc_events.inventory_items.view_of()) is .Some(it) {
-                            let structure: Option<ReplicatedInventoryItem> = .Some(it.clone())
+                        let cur_ui = build_inventory_ui_state(
+                            sess.player_name, active_map_name, sess.stage == 4u8,
+                            sess.player_status, sess.rpc_events, umg_inv.recipes.view_of(),
+                            inv_active_tab, sel_recipe, sel_inv_slot, hovered_scope, time_of_day,
+                        )
+                        if slot_idx < cur_ui.items.len() {
+                            let it = cur_ui.items[slot_idx]
+                            let structure: Option<ReplicatedInventoryItem> = for ri in 0..sess.rpc_events.inventory_items.len() {
+                                let rit = sess.rpc_events.inventory_items[ri].clone()
+                                let rule = PrimalItemRules.new(rit.item_id1, rit.item_id2, rit.quantity.to_i32(), 0u32)
+                                if rule.matches_id(it.item_id1.to_i32(), it.item_id2.to_i32()) { break .Some(rit) }
+                            } else { .None }
                             let sent = if sess.rpc_events.remote_inventory_guid == 0u32 && build.hold(structure) {
+                                // Using a structure item closes the inventory and starts placement.
                                 inv_ui_on = false
                                 let _ = ArkWin32Host.set_cursor_mode(0i32)
                                 false
@@ -419,7 +430,7 @@ priv fn handle_island_ui_input(
                             } else {
                                 sess.send_use_item_rpc(it.item_id1, it.item_id2)
                             }
-                            write_line("ui_action: use_inv_slot=$slot_idx name='${it.class_name}' id=${it.item_id1}:${it.item_id2} qty=${it.quantity} rpc_sent=$sent")
+                            write_line("ui_action: use_inv_slot=$slot_idx name='${it.name}' id=${it.item_id1}:${it.item_id2} qty=${it.quantity} rpc_sent=$sent")
                         }
                         close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                     }
@@ -485,7 +496,13 @@ priv fn handle_island_ui_input(
             .TransferFromRemote { slot_idx } => {
                 match std.mem.replace(mut live_sess_opt, .None) {
                     .Some(sess) => {
-                        if sess.rpc_events.remote_inventory_guid != 0u32 && displayed_inventory_item(umg_inv.displayed_remote_ids.view_of(), slot_idx, sess.rpc_events.remote_inventory_items.view_of()) is .Some(rit) {
+                        let cur_ui = build_inventory_ui_state(
+                            sess.player_name, active_map_name, sess.stage == 4u8,
+                            sess.player_status, sess.rpc_events, umg_inv.recipes.view_of(),
+                            inv_active_tab, sel_recipe, sel_inv_slot, hovered_scope, time_of_day,
+                        )
+                        if slot_idx < cur_ui.remote_items.len() && sess.rpc_events.remote_inventory_guid != 0u32 {
+                            let rit = cur_ui.remote_items[slot_idx]
                             if sess.send_transfer_from_remote_rpc(sess.rpc_events.remote_inventory_guid, rit.item_id1, rit.item_id2, rit.quantity.to_i32(), -1i32, false) {
                                 push_hud_toast_capped(mut umg_hud.hud_state.toasts, format_transfer_toast("Took", rit.quantity, rit.class_name))
                             }

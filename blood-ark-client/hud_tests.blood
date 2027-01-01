@@ -14,12 +14,12 @@ test "sync_hud_from_live_session populates only real hotbar slots and computes X
     let items: [ReplicatedInventoryItem; 3] = [
         ReplicatedInventoryItem { item_id1: 1u32, item_id2: 0u32, archetype_guid: 10u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_StartingNote_C" },
         ReplicatedInventoryItem { item_id1: 2u32, item_id2: 0u32, archetype_guid: 11u32, quantity: 4u32, slot_index: -1i32, equipped: false, class_name: "PrimalItemResource_Stone_C" },
-        ReplicatedInventoryItem { item_id1: 3u32, item_id2: 0u32, archetype_guid: 12u32, quantity: 1u32, slot_index: 0i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", presentation: .Some(ItemPresentation { name: .Some("Stone Pick"), name_unavailable: "", icon: "/Game/PrimalEarth/CoreBlueprints/Weapons/Icons/Stonepick_Icon" }) },
+        ReplicatedInventoryItem { item_id1: 3u32, item_id2: 0u32, archetype_guid: 12u32, quantity: 1u32, slot_index: 0i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C" },
     ]
     let loaded = sync_hud_from_live_session(mut hud, st, items)
     assert loaded == 1u32
     assert hud.hud_state.xp_pct > 0.24f32 && hud.hud_state.xp_pct < 0.26f32
-    assert hud.hud_state.hotbar_slots[0].icon_vpath.ends_with("Stonepick_Icon")
+    assert hud.hud_state.hotbar_slots[0].icon_vpath.ends_with("StonePick_Icon")
     assert hud.hud_state.hotbar_slots[1].icon_vpath.is_empty()
 
     // Consumed stack reaching quantity 0 must clear from hotbar cleanly

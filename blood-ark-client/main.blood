@@ -1629,8 +1629,6 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                         }
                         std.sys.Clock.sleep(std.time.millis(10i64))
                     }
-                    for issue in resolve_item_presentations(dirs.content_root, mut sess.rpc_events.inventory_items) { write_line("item_presentation: $issue") }
-                    for issue in resolve_item_presentations(dirs.content_root, mut sess.rpc_events.remote_inventory_items) { write_line("item_presentation: $issue") }
                     let hst = sess.player_status.to_hud_stats()
                     if sess.player_status.received_subobject {
                         let _ = sync_hud_from_live_session(mut umg_hud, sess.player_status, sess.rpc_events.inventory_items.view_of())
@@ -1908,8 +1906,6 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         let prev_dead_respawn_ns = 0u64
         let respawn_region_idx = 0i32
         let prev_inv_count = 0u64
-        let prev_inv_qty_updates = 0u64
-        let prev_inventory_revision = 0u64
         let prev_move_adjusts = 0u64
         let live_chat = LiveChatState.new(); let sounds = GameSounds.at(dirs.content_root); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new(); let last_dt = 0.016f32
         let cam_shake = LiveCameraShake.idle(); let prev_surv_grounded = surv.grounded; let prev_surv_vy = surv.vy; let prev_surv_hp = surv.stats.health; let prev_fire_rpcs = 0u64; let last_outcome_guid = 0u32; let eye_ev = 0.0f32; let footstep_sfx = FootstepSfxState.new(); let weapon_sfx = WeaponSfxTracker.new(); let weapon_anim = WeaponActionState.idle(); let weather_fx = WeatherVisualState.clear()
@@ -2185,14 +2181,9 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                         cam_fwd,
                     )
                     sess.step_scripts(dirs.content_root, frame_facts)
-                    let inventory_changed = sess.rpc_events.items_received != prev_inv_count || sess.rpc_events.item_qty_updates != prev_inv_qty_updates || sess.rpc_events.inventory_revision != prev_inventory_revision
-                    if updated > 0u64 || inventory_changed {
-                        if inventory_changed {
+                    if updated > 0u64 {
+                        if sess.rpc_events.items_received != prev_inv_count {
                             prev_inv_count = sess.rpc_events.items_received
-                            prev_inv_qty_updates = sess.rpc_events.item_qty_updates
-                            prev_inventory_revision = sess.rpc_events.inventory_revision
-                            for issue in resolve_item_presentations(dirs.content_root, mut sess.rpc_events.inventory_items) { write_line("item_presentation: $issue") }
-                            for issue in resolve_item_presentations(dirs.content_root, mut sess.rpc_events.remote_inventory_items) { write_line("item_presentation: $issue") }
                             let inv_log = ""
                             for li in 0..sess.rpc_events.inventory_items.len() {
                                 let lit = sess.rpc_events.inventory_items[li]
@@ -2201,7 +2192,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                             }
                             write_line("inv_sync: items_rx=${sess.rpc_events.items_received} qty_upd=${sess.rpc_events.item_qty_updates} xp=${sess.player_status.experience_points} hp=${sess.player_status.current_health} dead=${sess.player_status.is_dead} spawn=(${sess.player_status.spawn_ue_x},${sess.player_status.spawn_ue_y},${sess.player_status.spawn_ue_z}) food=${sess.player_status.current_food} items='$inv_log'")
                         }
-                        if sess.player_status.received_subobject || !sess.rpc_events.inventory_items.is_empty() || inventory_changed {
+                        if sess.player_status.received_subobject || !sess.rpc_events.inventory_items.is_empty() {
                             let _ = sync_hud_from_live_session(mut umg_hud, sess.player_status, sess.rpc_events.inventory_items.view_of()); if sess.player_status.received_subobject { surv.stats = sess.player_status.to_hud_stats() }; toast_tracker.sync(sess.rpc_events.inventory_items.view_of(), sim_t, mut umg_hud, mut inv_ui_dirty)
                         }
                         step_live_death_respawn(

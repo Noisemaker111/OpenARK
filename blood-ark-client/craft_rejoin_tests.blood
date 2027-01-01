@@ -39,8 +39,6 @@ priv fn craft_add_item_payload(
     blueprint: bool,
     engram: bool,
     equipped: bool,
-    allow_removal: bool,
-    hidden: bool,
 ) -> ClientBitWriter fails { ClientNetError } {
     let .Some(call) = wire_class("AShooterPlayerController").call("ClientAddActorItem") else {
         fail ClientNetError { detail: "missing ClientAddActorItem" }
@@ -53,8 +51,6 @@ priv fn craft_add_item_payload(
     item.parts[t.at("SlotIndex")] = wire_whole(wire_slot)
     item.parts[t.at("bIsBlueprint")] = wire_bit(blueprint)
     item.parts[t.at("bIsEngram")] = wire_bit(engram)
-    item.parts[t.at("bAllowRemovalFromInventory")] = wire_bit(allow_removal)
-    item.parts[t.at("bHideFromInventoryDisplay")] = wire_bit(hidden)
     let params = ClientBitWriter.new()
     call.write(
         mut params,
@@ -71,11 +67,8 @@ priv fn craft_add_item_payload(
 priv fn craft_guid_cache() -> ClientNetGuidCache {
     let cache = ClientNetGuidCache.new()
     cache.paths.insert(323u32, "PrimalItem_WeaponStonePick_C")
-    cache.outers.insert(323u32, 0u32)
     cache.paths.insert(543u32, "PrimalItem_WeaponTorch_C")
-    cache.outers.insert(543u32, 0u32)
     cache.paths.insert(287u32, "PrimalItemResource_Stone_C")
-    cache.outers.insert(287u32, 0u32)
     cache
 }
 
@@ -84,7 +77,7 @@ test "craft items decode stock offsets, flags, duplicate adds and quantity-only 
     let ev = LiveRpcEvents.empty()
 
     // Blueprint id 5 is sent with blueprint flag; wire quantity 0 and slot 0 mean quantity 1 and slot -1.
-    let bp = craft_add_item_payload(7689u32, 65537u32, 5u32, 323u32, 0i32, 0i32, true, false, false, true, false)?
+    let bp = craft_add_item_payload(7689u32, 65537u32, 5u32, 323u32, 0i32, 0i32, true, false, false)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, bp)? == 1u64
     assert ev.inventory_items.len() == 1u64
     assert ev.inventory_items[0].item_id1 == 65537u32 && ev.inventory_items[0].item_id2 == 5u32
@@ -94,16 +87,16 @@ test "craft items decode stock offsets, flags, duplicate adds and quantity-only 
     assert ev.own_inventory_guid == 7689u32 && ev.inventory_revision == 1u64
 
     // The crafted pick id 9 has a new distinct id with blueprint false, even though it shares the pick class.
-    let made = craft_add_item_payload(7689u32, 65537u32, 9u32, 323u32, 0i32, 0i32, false, false, false, true, false)?
+    let made = craft_add_item_payload(7689u32, 65537u32, 9u32, 323u32, 0i32, 0i32, false, false, false)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, made)? == 1u64
     assert ev.inventory_items.len() == 2u64
     assert ev.inventory_items[1].item_id2 == 9u32 && ev.inventory_items[1].quantity == 1u32
     assert !ev.inventory_items[1].is_blueprint && !ev.inventory_items[1].is_engram
 
     // The server repeats both the crafted item and the blueprint; neither notification duplicates an item id.
-    let made_again = craft_add_item_payload(7689u32, 65537u32, 9u32, 323u32, 0i32, 0i32, false, false, false, true, false)?
+    let made_again = craft_add_item_payload(7689u32, 65537u32, 9u32, 323u32, 0i32, 0i32, false, false, false)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, made_again)? == 1u64
-    let bp_again = craft_add_item_payload(7689u32, 65537u32, 5u32, 323u32, 0i32, 0i32, true, false, false, true, false)?
+    let bp_again = craft_add_item_payload(7689u32, 65537u32, 5u32, 323u32, 0i32, 0i32, true, false, false)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, bp_again)? == 1u64
     assert ev.inventory_items.len() == 2u64
     assert ev.inventory_items[0].is_blueprint && !ev.inventory_items[1].is_blueprint
@@ -119,41 +112,25 @@ test "craft items decode stock offsets, flags, duplicate adds and quantity-only 
     // Both blueprint and engram flags survive, quantity 5 and slot 2 use non-zero wire offsets, and
     // a remote inventory is routed separately from the survivor's own items.
     ev.remote_inventory_guid = 901u32
-    let torch = craft_add_item_payload(7689u32, 65537u32, 1u32, 543u32, 0i32, 0i32, true, true, false, true, false)?
+    let torch = craft_add_item_payload(7689u32, 65537u32, 1u32, 543u32, 0i32, 0i32, true, true, false)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, torch)? == 1u64
     assert ev.inventory_items.len() == 3u64
     let torch_item = ev.inventory_items[2]
     assert torch_item.item_id2 == 1u32 && torch_item.is_blueprint && torch_item.is_engram
     assert torch_item.class_name == "PrimalItem_WeaponTorch_C"
 
-    let stone = craft_add_item_payload(7689u32, 65537u32, 10u32, 287u32, 4i32, 3i32, false, false, true, true, false)?
+    let stone = craft_add_item_payload(7689u32, 65537u32, 10u32, 287u32, 4i32, 3i32, false, false, true)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, stone)? == 1u64
     assert ev.inventory_items.len() == 4u64
     let stone_item = ev.inventory_items[3]
     assert stone_item.quantity == 5u32 && stone_item.slot_index == 2i32 && stone_item.equipped
 
-    let remote_stone = craft_add_item_payload(901u32, 7u32, 42u32, 287u32, 4i32, 0i32, false, false, false, true, false)?
+    let remote_stone = craft_add_item_payload(901u32, 7u32, 42u32, 287u32, 4i32, 0i32, false, false, false)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, remote_stone)? == 1u64
     assert ev.inventory_items.len() == 4u64
     assert ev.remote_inventory_items.len() == 1u64 && ev.remote_inventory_items[0].quantity == 5u32
     assert ev.own_inventory_guid == 7689u32
     assert ev.items_received == 9u64 && ev.item_qty_updates == 2u64
-}
-
-test "craft add item decodes hide-from-inventory and allow-removal flags" {
-    let cache = craft_guid_cache()
-    let ev = LiveRpcEvents.empty()
-    let hidden = craft_add_item_payload(7689u32, 65537u32, 30u32, 287u32, 0i32, 0i32, false, false, false, false, true)?
-    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, hidden)? == 1u64
-    let it = ev.inventory_items[0]
-    assert it.hide_from_inventory_display && !it.allow_removal_from_inventory
-    let visible = craft_add_item_payload(7689u32, 65537u32, 31u32, 287u32, 0i32, 0i32, false, false, false, false, false)?
-    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, visible)? == 1u64
-    let shown = ev.inventory_items[1]
-    assert !shown.hide_from_inventory_display && !shown.allow_removal_from_inventory
-    let ui = build_inventory_ui_state("Survivor", "TheIsland", true, ReplicatedPlayerStatus.default_empty(), ev, [], 0u32, 0u64, .None, "", 12.0f32)
-    assert ui.items.len() == 1u64 && ui.items[0].item_id2 == 31u32
-    assert ui.blueprints.is_empty()
 }
 
 test "own inventory snapshots fence completion and clear stale items when the component GUID changes" {
@@ -179,9 +156,9 @@ test "own inventory snapshots fence completion and clear stale items when the co
     assert ev.inventory_revision > rev_before
     assert ev.remote_inventory_items.len() == 2u64 && ev.remote_inventory_guid == 901u32
 
-    let own_bag = craft_add_item_payload(777u32, 65537u32, 1u32, 323u32, 0i32, 0i32, false, false, false, true, false)?
+    let own_bag = craft_add_item_payload(777u32, 65537u32, 1u32, 323u32, 0i32, 0i32, false, false, false)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, own_bag)? == 1u64
-    let own_worn = craft_add_item_payload(777u32, 65537u32, 2u32, 323u32, 0i32, 3i32, false, false, true, true, false)?
+    let own_worn = craft_add_item_payload(777u32, 65537u32, 2u32, 323u32, 0i32, 3i32, false, false, true)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, own_worn)? == 1u64
     assert ev.inventory_items.len() == 2u64 && ev.inventory_items[1].equipped
 
@@ -190,7 +167,7 @@ test "own inventory snapshots fence completion and clear stale items when the co
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, start_worn)? == 1u64
     assert ev.inventory_items.len() == 1u64 && ev.inventory_items[0].item_id2 == 1u32
     assert ev.own_sync_active && !ev.own_sync_complete
-    let own_worn_again = craft_add_item_payload(777u32, 65537u32, 3u32, 323u32, 0i32, 0i32, false, false, true, true, false)?
+    let own_worn_again = craft_add_item_payload(777u32, 65537u32, 3u32, 323u32, 0i32, 0i32, false, false, true)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, own_worn_again)? == 1u64
     assert ev.inventory_items.len() == 2u64
 
@@ -205,7 +182,7 @@ test "own inventory snapshots fence completion and clear stale items when the co
     assert ev.remote_inventory_items.len() == 1u64 && ev.remote_inventory_items[0].item_id2 == 2u32
     assert ev.remote_sync_active && !ev.remote_sync_complete
     assert ev.inventory_items.len() == 2u64 && ev.own_sync_complete
-    let remote_bag = craft_add_item_payload(901u32, 7u32, 3u32, 287u32, 0i32, 0i32, false, false, false, true, false)?
+    let remote_bag = craft_add_item_payload(901u32, 7u32, 3u32, 287u32, 0i32, 0i32, false, false, false)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, remote_bag)? == 1u64
     let finish_remote = craft_rpc_payload("ClientFinishedReceivingActorItems", [wire_object(901u32), wire_bit(false)], WireItems.none())?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, finish_remote)? == 1u64
@@ -214,7 +191,7 @@ test "own inventory snapshots fence completion and clear stale items when the co
 
     // A later item RPC naming a new own inventory GUID also drops stale own items and sync state.
     let rev_keep = ev.inventory_revision
-    let new_owner = craft_add_item_payload(888u32, 65537u32, 20u32, 323u32, 0i32, 0i32, false, false, false, true, false)?
+    let new_owner = craft_add_item_payload(888u32, 65537u32, 20u32, 323u32, 0i32, 0i32, false, false, false)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, new_owner)? == 1u64
     assert ev.own_inventory_guid == 888u32
     assert ev.inventory_items.len() == 1u64 && ev.inventory_items[0].item_id2 == 20u32
@@ -283,16 +260,15 @@ priv fn craft_rejoined_item(p: CraftClient, id2: u32) -> ReplicatedInventoryItem
     }
 }
 
-priv fn craft_item_by_id2(ui: InventoryUiState, id2: u32) -> InventoryGridItem {
+priv fn craft_item_with_name(ui: InventoryUiState, name: str) -> InventoryGridItem {
     for it in ui.items {
-        if it.item_id1 == 65537u32 && it.item_id2 == id2 { return it.clone() }
+        if it.name == name { return it.clone() }
     }
     assert false
     InventoryGridItem {
         item_id1: 0u32, item_id2: 0u32, class_name: "", name: "", icon_vpath: "",
-        quantity: 0u32, weight: .None, durability_pct: 0.0f32, equipped: false,
-        equip_slot_type: -1i32, slot_index: -1i32, weapon_clip_ammo: .None,
-        is_blueprint: false, is_engram: false, from_live_server: false,
+        quantity: 0u32, weight: 0.0f32, durability_pct: 0.0f32, equipped: false,
+        equip_slot_type: -1i32, from_live_server: false,
     }
 }
 
@@ -331,14 +307,9 @@ test "recorded stone-pick craft and rejoin packets drive client inventory, flags
         assert craft.events.own_sync_count == 0u64 && !craft.events.own_sync_complete
 
         let craft_ui = build_inventory_ui_state("Survivor", "TheIsland", true, craft.status, craft.events, [], 0u32, 0u64, .None, "", 12.0f32)
-        assert craft_ui.items.len() == 2u64
-        assert craft_ui.items[0].item_id2 == 5u32 && craft_ui.items[1].item_id2 == 9u32
-        assert craft_ui.items[0].name == "Stone Pick" && craft_ui.items[0].quantity == 1u32 && craft_ui.items[0].class_name.ends_with("PrimalItem_WeaponStonePick_C")
-        assert craft_ui.items[1].name == "Stone Pick" && craft_ui.items[1].quantity == 1u32
-        assert craft_ui.items[0].is_blueprint && !craft_ui.items[1].is_blueprint
-        assert craft_ui.blueprints.len() == 1u64
-        assert craft_ui.blueprints[0].item_id2 == 5u32 && craft_ui.blueprints[0].is_blueprint && !craft_ui.blueprints[0].is_engram
-        assert craft_ui.remote_blueprints.is_empty()
+        assert craft_ui.items.len() == 1u64
+        let shown_pick = craft_ui.items[0]
+        assert shown_pick.name == "Stone Pick" && shown_pick.quantity == 1u32 && shown_pick.class_name.ends_with("PrimalItem_WeaponStonePick_C")
         std.sys.Stdio.eprintln("CRAFT_STONE craft pc=${craft.channels.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0} char=${craft.channels.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0} inv=${craft.status.inventory_comp_guid} items=${craft.events.inventory_items.len()} ids=5(bp=${bp.is_blueprint}):9(bp=${pick.is_blueprint}) queues=${craft.events.craft_queue_updates} rx=${craft.events.items_received} qty=${craft.events.item_qty_updates} ui_tiles=${craft_ui.items.len()}")
 
         // Fresh-server rejoin: controller 8 / character 12 / own inventory 7693.
@@ -362,9 +333,6 @@ test "recorded stone-pick craft and rejoin packets drive client inventory, flags
         }
         let torch = craft_rejoined_item(rejoin, 1u32)
         assert torch.is_blueprint && torch.is_engram && torch.class_name.ends_with("PrimalItem_WeaponTorch_C")
-        assert !torch.allow_removal_from_inventory && !torch.hide_from_inventory_display
-        let bp5_allow = craft_rejoined_item(rejoin, 5u32)
-        assert bp5_allow.allow_removal_from_inventory && !bp5_allow.hide_from_inventory_display
         let bp5 = craft_rejoined_item(rejoin, 5u32)
         let made9 = craft_rejoined_item(rejoin, 9u32)
         assert bp5.is_blueprint && !bp5.is_engram && bp5.archetype_guid == 323u32
@@ -374,25 +342,15 @@ test "recorded stone-pick craft and rejoin packets drive client inventory, flags
 
         let rejoin_ui = build_inventory_ui_state("Survivor", "TheIsland", true, rejoin.status, rejoin.events, [], 0u32, 0u64, .None, "", 12.0f32)
         assert rejoin_ui.items.len() == 6u64
-        assert rejoin_ui.items[0].item_id2 == 4u32 && rejoin_ui.items[1].item_id2 == 5u32
-        assert rejoin_ui.items[2].item_id2 == 6u32 && rejoin_ui.items[3].item_id2 == 7u32
-        assert rejoin_ui.items[4].item_id2 == 8u32 && rejoin_ui.items[5].item_id2 == 9u32
-        for it in rejoin_ui.items { assert !it.is_engram && it.quantity > 0u32 }
-        assert craft_item_by_id2(rejoin_ui, 4u32).name == "Specimen Implant"
-        assert craft_item_by_id2(rejoin_ui, 5u32).quantity == 1u32
-        assert craft_item_by_id2(rejoin_ui, 5u32).name == "Stone Pick"
-        assert craft_item_by_id2(rejoin_ui, 6u32).name == "Stone" && craft_item_by_id2(rejoin_ui, 6u32).quantity == 1u32
-        assert craft_item_by_id2(rejoin_ui, 7u32).name == "Wood" && craft_item_by_id2(rejoin_ui, 7u32).quantity == 1u32
-        assert craft_item_by_id2(rejoin_ui, 8u32).name == "Thatch" && craft_item_by_id2(rejoin_ui, 8u32).quantity == 10u32
-        assert craft_item_by_id2(rejoin_ui, 9u32).name == "Stone Pick" && craft_item_by_id2(rejoin_ui, 9u32).quantity == 1u32
-        assert rejoin_ui.blueprints.len() == 4u64
-        let order_bp = [2u32, 1u32, 3u32, 5u32]
-        for i in 0..4u64 { assert rejoin_ui.blueprints[i].item_id2 == order_bp[i] }
-        assert rejoin_ui.blueprints[0].is_engram && rejoin_ui.blueprints[1].is_engram && rejoin_ui.blueprints[2].is_engram
-        assert rejoin_ui.blueprints[3].is_blueprint && !rejoin_ui.blueprints[3].is_engram
-        assert rejoin_ui.blueprints[1].name == "Torch" && rejoin_ui.blueprints[0].name == "Stone Pick"
-        assert rejoin_ui.blueprints[2].class_name.ends_with("PrimalItem_Note_C")
-        assert rejoin_ui.blueprints[2].name.is_empty() && rejoin_ui.blueprints[2].icon_vpath.is_empty()
+        assert craft_item_with_name(rejoin_ui, "Stone Pick").quantity == 1u32
+        assert craft_item_with_name(rejoin_ui, "Stone").quantity == 1u32
+        assert craft_item_with_name(rejoin_ui, "Wood").quantity == 1u32
+        assert craft_item_with_name(rejoin_ui, "Thatch").quantity == 10u32
+        assert craft_item_with_name(rejoin_ui, "Torch").quantity == 1u32
+        assert craft_item_with_name(rejoin_ui, "Specimen Implant").quantity == 1u32
+        for it in rejoin_ui.items {
+            assert !it.class_name.ends_with("PrimalItem_Note_C")
+        }
         std.sys.Stdio.eprintln("CRAFT_STONE_REJOIN pc=${rejoin.channels.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0} char=${rejoin.channels.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0} inv=${rejoin.status.inventory_comp_guid} items=${rejoin.events.inventory_items.len()} qty8=${thatch.quantity} own_sync=${rejoin.events.own_sync_count}/${rejoin.events.own_sync_complete} folders=${rejoin.events.folder_updates} ui_tiles=${rejoin_ui.items.len()}")
     }
 }
@@ -426,18 +384,9 @@ test "recorded SmithyPlus craft and rejoin packets keep mod items without fabric
         assert made.class_name.ends_with("PrimalItemStructure_SmithyPlus_C")
         assert craft.events.items_received == 8u64 && craft.events.item_qty_updates == 4u64 && craft.events.craft_queue_updates == 3u64
 
-        // The mod class is real server content with no matching client catalog metadata; display keeps its
-        // two identities without fabricating a name or icon.
+        // The mod class is real server content with no matching client catalog metadata; display keeps it empty.
         let craft_ui = build_inventory_ui_state("Survivor", "TheIsland", true, craft.status, craft.events, [], 0u32, 0u64, .None, "", 12.0f32)
-        assert craft_ui.items.len() == 2u64 && craft_ui.remote_items.is_empty()
-        assert craft_ui.items[0].item_id2 == 9u32 && craft_ui.items[1].item_id2 == 10u32
-        for it in craft_ui.items {
-            assert it.class_name.ends_with("PrimalItemStructure_SmithyPlus_C")
-            assert it.name.is_empty() && it.icon_vpath.is_empty() && it.weight == .None
-        }
-        assert craft_ui.blueprints.len() == 1u64 && craft_ui.blueprints[0].item_id2 == 9u32
-        assert craft_ui.blueprints[0].is_blueprint && !craft_ui.blueprints[0].is_engram
-        assert craft_ui.remote_blueprints.is_empty()
+        assert craft_ui.items.is_empty() && craft_ui.remote_items.is_empty()
         std.sys.Stdio.eprintln("CRAFT_SMITHY craft pc=${craft.channels.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0} char=${craft.channels.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0} inv=${craft.status.inventory_comp_guid} items=${craft.events.inventory_items.len()} ids=9(bp=${bp.is_blueprint}):10(bp=${made.is_blueprint}) class_guid=${made.archetype_guid} queues=${craft.events.craft_queue_updates} rx=${craft.events.items_received} qty=${craft.events.item_qty_updates} ui_tiles=${craft_ui.items.len()}")
 
         // Fresh-server rejoin: controller 8 / character 12 / own inventory 7697, restored mod kind 1504 / class 7691.
@@ -466,26 +415,18 @@ test "recorded SmithyPlus craft and rejoin packets keep mod items without fabric
         assert restored_made.class_name == restored_bp.class_name
 
         let rejoin_ui = build_inventory_ui_state("Survivor", "TheIsland", true, rejoin.status, rejoin.events, [], 0u32, 0u64, .None, "", 12.0f32)
-        assert rejoin_ui.items.len() == 7u64
-        let local_order = [4u32, 5u32, 6u32, 7u32, 8u32, 9u32, 10u32]
-        for i in 0..7u64 { assert rejoin_ui.items[i].item_id2 == local_order[i] && !rejoin_ui.items[i].is_engram }
-        assert craft_item_by_id2(rejoin_ui, 4u32).name == "Specimen Implant"
-        assert craft_item_by_id2(rejoin_ui, 6u32).name == "Stone" && craft_item_by_id2(rejoin_ui, 6u32).quantity == 50u32
-        assert craft_item_by_id2(rejoin_ui, 7u32).name == "Wood" && craft_item_by_id2(rejoin_ui, 7u32).quantity == 30u32
-        assert craft_item_by_id2(rejoin_ui, 8u32).name == "Hide" && craft_item_by_id2(rejoin_ui, 8u32).quantity == 20u32
+        assert rejoin_ui.items.len() == 6u64
+        assert craft_item_with_name(rejoin_ui, "Stone").quantity == 50u32
+        assert craft_item_with_name(rejoin_ui, "Wood").quantity == 30u32
+        assert craft_item_with_name(rejoin_ui, "Hide").quantity == 20u32
+        assert craft_item_with_name(rejoin_ui, "Stone Pick").quantity == 1u32
+        assert craft_item_with_name(rejoin_ui, "Torch").quantity == 1u32
+        assert craft_item_with_name(rejoin_ui, "Specimen Implant").quantity == 1u32
         for it in rejoin_ui.items {
-            if it.class_name.contains("SmithyPlus") || it.class_name.contains("MetalIngot") || it.class_name.ends_with("PrimalItem_Note_C") {
-                assert it.name.is_empty() && it.icon_vpath.is_empty() && it.weight == .None
-            }
+            assert !it.class_name.contains("SmithyPlus")
+            assert !it.class_name.contains("MetalIngot")
+            assert !it.class_name.ends_with("PrimalItem_Note_C")
         }
-        assert rejoin_ui.blueprints.len() == 4u64
-        let blueprint_order = [2u32, 1u32, 3u32, 9u32]
-        for i in 0..4u64 { assert rejoin_ui.blueprints[i].item_id2 == blueprint_order[i] }
-        assert rejoin_ui.blueprints[0].is_engram && rejoin_ui.blueprints[1].is_engram && rejoin_ui.blueprints[2].is_engram
-        assert rejoin_ui.blueprints[3].is_blueprint && !rejoin_ui.blueprints[3].is_engram
-        assert rejoin_ui.blueprints[2].class_name.ends_with("PrimalItem_Note_C")
-        assert rejoin_ui.blueprints[2].name.is_empty() && rejoin_ui.blueprints[2].icon_vpath.is_empty()
-        assert rejoin_ui.blueprints[3].name.is_empty() && rejoin_ui.blueprints[3].icon_vpath.is_empty()
         std.sys.Stdio.eprintln("CRAFT_SMITHY_REJOIN pc=${rejoin.channels.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0} char=${rejoin.channels.lookup(CLIENT_CH_SHOOTER_CHARACTER) ?? 0} inv=${rejoin.status.inventory_comp_guid} items=${rejoin.events.inventory_items.len()} class_guid=${restored_made.archetype_guid} bp=${restored_bp.is_blueprint}:${restored_made.is_blueprint} qty6=${expected_qty[5]} qty7=${expected_qty[6]} qty8=${expected_qty[7]} own_sync=${rejoin.events.own_sync_count}/${rejoin.events.own_sync_complete} folders=${rejoin.events.folder_updates} ui_tiles=${rejoin_ui.items.len()}")
     }
 }
