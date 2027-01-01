@@ -8,31 +8,28 @@
 /// `VictoryCore`, `JsonObject`, and server-safe UMG/HUD/Canvas setters).
 namespace blood_ark_bpvm
 
+/// Axis normalization inside `UKismetMathLibrary::MakeRotationFromAxes` (0x25aeb70): only lengths whose
+/// square exceeds 1e-8 are scaled by `FWindowsPlatformMath::InvSqrt`; shorter axes, including signed
+/// zeros, stay exactly as supplied.
+priv fn make_rot_from_axes_axis(v: Vec3) -> Vec3 {
+    let len2 = v.x * v.x + v.y * v.y + v.z * v.z
+    if len2 > 1.0e-8f32 {
+        let inv = inverse_root(len2)
+        Vec3.new(v.x * inv, v.y * inv, v.z * inv)
+    } else {
+        v
+    }
+}
+
 /// @derived UKismetMathLibrary::MakeRotationFromAxes (0x25aeb70)
 priv fn make_rot_from_axes(fwd: Vec3, right: Vec3, up: Vec3) -> Rotator {
-    let fl = std.f32.sqrt(fwd.x * fwd.x + fwd.y * fwd.y + fwd.z * fwd.z)
-    let fx = if fl > 1.0e-6f32 { fwd.x / fl } else { 1.0f32 }
-    let fy = if fl > 1.0e-6f32 { fwd.y / fl } else { 0.0f32 }
-    let fz = if fl > 1.0e-6f32 { fwd.z / fl } else { 0.0f32 }
-    let yaw = rad_to_deg(radians_of(fy, fx))
-    let horiz = std.f32.sqrt(fx * fx + fy * fy)
-    let pitch = rad_to_deg(radians_of(fz, horiz))
-    let (sp, cp) = std.f32.sin_cos(deg_to_rad(pitch))
-    let (sy, cy) = std.f32.sin_cos(deg_to_rad(yaw))
-    let sy_axis = Vec3.new(-sy, cy, 0.0f32)
-    let sz_axis = Vec3.new(-sp * cy, -sp * sy, cp)
-    let rl = std.f32.sqrt(right.x * right.x + right.y * right.y + right.z * right.z)
-    let rx = if rl > 1.0e-6f32 { right.x / rl } else { sy_axis.x }
-    let ry = if rl > 1.0e-6f32 { right.y / rl } else { sy_axis.y }
-    let rz = if rl > 1.0e-6f32 { right.z / rl } else { sy_axis.z }
-    let _ = up
-    let dot_z = rx * sz_axis.x + ry * sz_axis.y + rz * sz_axis.z
-    let neg_dot_z = if dot_z == 0.0f32 { 0.0f32 } else { -dot_z }
-    let roll = rad_to_deg(radians_of(
-        neg_dot_z,
-        rx * sy_axis.x + ry * sy_axis.y + rz * sy_axis.z,
-    ))
-    Rotator.new(pitch, yaw, roll)
+    let x = make_rot_from_axes_axis(fwd)
+    let y = make_rot_from_axes_axis(right)
+    let z = make_rot_from_axes_axis(up)
+    let rot = axes_to_rotator(x, y, z)
+    // Preserve the original horizontal-roll sign: MakeRotationFromAxes reports +0.0, not -0.0.
+    let roll = if rot.roll == 0.0f32 { 0.0f32 } else { rot.roll }
+    Rotator.new(rot.pitch, rot.yaw, roll)
 }
 
 /// @derived FLinearColor::HSVToLinearRGB / UKismetMathLibrary::execHSVToRGB_Vector (0x29c1150)
