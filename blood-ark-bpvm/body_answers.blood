@@ -223,7 +223,13 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "runbehaviortree" => {
             let .Some(tree) = first.as_object() else { return .Some(.Some(.Bool(false))) }
             let asset = host.held(tree, "BlackboardAsset")
-            let board: Option<ObjectId> = if asset is .Object(_) { bb_use_blackboard(mut host, id, asset) } else { .None }
+            // A tree made from a cooked package import before its file was read has no tagged properties yet;
+            // its board link exists in that file, so start the blackboard as the cooked tree would.
+            let cooked_unread = asset is .None && host.held(tree, "RootNode") is .None
+                && (host.memory.asset_paths.lookup(tree.id).is_some() || !host.is_a(tree, "BehaviorTree"))
+            let board: Option<ObjectId> = if asset is .Object(_) { bb_use_blackboard(mut host, id, asset) }
+                else if cooked_unread { bb_use_blackboard(mut host, id, .Object(.None)) }
+                else { .None }
             let brain = match host.held(id, "BrainComponent").as_object() {
                 .Some(made) => made,
                 .None => {

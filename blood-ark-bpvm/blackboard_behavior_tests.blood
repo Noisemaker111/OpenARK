@@ -104,6 +104,19 @@ test "a cooked tree whose imported board property is unresolved still starts its
     assert host.children_of(controller).len() == 2u64
 }
 
+test "an imported cooked tree whose properties were never read still starts its blackboard" {
+    let host = bb_test_register_host()
+    host.lists_nobody = true
+    let controller = host.memory.spawn_object("Dino_AIController_BP", "PrimalDinoAIController")
+    let tree = host.memory.spawn_object("Dino_BT", "BehaviorTree")
+    host.memory.asset_paths.insert(tree.id, "/Game/PrimalEarth/CoreAI/Dino_BT.Dino_BT")
+    assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
+    let .Some(.Object(got)) = bb_test_get(mut host, controller) else { assert false; return }
+    let .Some(comp) = got else { assert false; return }
+    assert host.is_a(comp, "BlackboardComponent")
+    assert host.held(comp, "BlackboardAsset") is .Object(.None)
+}
+
 test "blackboard keys inherit from parent boards and seed type defaults" {
     let host = bb_test_register_host()
     let controller = host.memory.spawn_object("Controller", "PrimalDinoAIController")
