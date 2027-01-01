@@ -1,0 +1,80 @@
+/// Presentation data from the replicated item's own cooked Blueprint class.
+namespace blood_ark_client
+
+@derive(Eq, Show)
+pub struct ItemPresentation {
+    pub name: Option<str>
+    /// Why an inherited display name could not be read, if any.
+    pub name_unavailable: str
+    /// Long package name of the item's cooked ItemIcon.
+    pub icon: str
+    /// UPrimalItem::GetEngramRequirementLevel's no-level fallback (`NoLevelEngramSortingPriority`).
+    pub no_level_engram_sorting_priority: i32 = 0i32
+}
+
+/// Reads the exact class and its Blueprint parents, including mounted mod packages.
+pub fn item_presentation(content_root: str, class_path: str) -> Result<ItemPresentation, str> needs { std.sys.Fs } {
+    let path = class_path.clone()
+    if path.contains("'") {
+        let quoted = path.split("'")
+        if quoted.len() < 2u64 { return .Err("invalid class path: $class_path") }
+        path = quoted[1].clone()
+    }
+    if !path.starts_with("/Game/") { return .Err("item class has no mounted package path: $class_path") }
+    let last = path.split("/")
+    let parts = last[last.len() - 1u64].split(".")
+    if parts.len() != 2u64 || !parts[1].ends_with("_C") { return .Err("item class has no Blueprint class identity: $class_path") }
+    let class = parts[1].clone()
+    let package = drop_object_path(path)
+    let content = drop_content(content_root)
+    let first = match drop_dump(content, package) {
+        .Ok(value) => value.clone()
+        .Err(reason) => return .Err(reason.clone())
+    }
+    let expected = "Default__$class".lower()
+    let found = false
+    for e in first.exports {
+        if e.is_default && e.name.lower() == expected && e.class_name.lower() == class.lower() { found = true; break }
+    }
+    if !found { return .Err("$class_path does not name the package's default item class") }
+    let chain: Vec<DropDump> = [first.clone()]
+    let name = drop_text(drop_class_value(chain, "DescriptiveNameBase"))
+    let icon = drop_ref_package(drop_ref(drop_class_value(chain, "ItemIcon")))
+    let priority_value = drop_class_value(chain, "NoLevelEngramSortingPriority")
+    let priority = drop_num(priority_value, 0.0f32).to_i32()
+    let unavailable = ""
+    if name.is_empty() || icon.is_empty() || priority_value.is_none() {
+        match drop_chain(content, package) {
+            .Ok(parents) => {
+                if name.is_empty() { name = drop_text(drop_class_value(parents, "DescriptiveNameBase")) }
+                if icon.is_empty() { icon = drop_ref_package(drop_ref(drop_class_value(parents, "ItemIcon"))) }
+                if priority_value.is_none() { priority = drop_num(drop_class_value(parents, "NoLevelEngramSortingPriority"), 0.0f32).to_i32() }
+            }
+            .Err(reason) => { if name.is_empty() || icon.is_empty() { unavailable = reason.clone() } }
+        }
+    }
+    if icon.is_empty() { return .Err("$class_path has no resolved cooked ItemIcon") }
+    if name.is_empty() && unavailable.is_empty() { unavailable = "$class_path has no cooked DescriptiveNameBase" }
+    .Ok(ItemPresentation { name: if name.is_empty() { .None } else { .Some(move name) }, name_unavailable: move unavailable, icon, no_level_engram_sorting_priority: priority })
+}
+
+/// Resolves newly received item classes before projecting them into the HUD.
+/// Failures remain explicit and can be retried after content becomes available.
+pub fn resolve_item_presentations(content_root: str, mut items: Vec<ReplicatedInventoryItem>) -> Vec<str> needs { std.sys.Fs } {
+    let checked: Map<str, Result<ItemPresentation, str>> = Map.new()
+    let errors = Vec.new<str>()
+    for i in 0..items.len() {
+        if items[i].presentation.is_some() || items[i].quantity == 0u32 { continue }
+        let class = items[i].class_name.clone()
+        let result = if checked.lookup(class) is .Some(found) {
+            found.clone()
+        } else {
+            let found = item_presentation(content_root, class)
+            checked.insert(class.clone(), found.clone())
+            if found is .Err(reason) { errors.push(reason.clone()) }
+            move found
+        }
+        if result is .Ok(presentation) { items[i].presentation = .Some(presentation.clone()) }
+    }
+    errors
+}

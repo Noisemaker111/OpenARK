@@ -236,6 +236,13 @@ pub fn LiveRpcEvents.note_own_inventory(mut events: LiveRpcEvents, inv_guid: u32
     }
 }
 
+/// A refresh for another inventory must not clear the visible remote one.
+priv fn start_remote_items(mut events: LiveRpcEvents, inv_guid: u32, equipped: bool) {
+    if inv_guid != 0u32 && inv_guid == events.remote_inventory_guid && clear_received_item_group(mut events.remote_inventory_items, equipped) {
+        events.inventory_revision += 1u64
+    }
+}
+
 priv fn start_receiving_items(mut events: LiveRpcEvents, inv_guid: u32, equipped: bool) {
     if inv_guid == 0u32 { return }
     if inv_guid == events.remote_inventory_guid {
@@ -303,19 +310,24 @@ pub fn decode_server_client_rpc_block_with_cache(
             // Stock FItemNetInfo::NetSerialize sends quantity-1 and slot+1.
             let qty = item.parts[t.at("ItemQuantity")].n.to_u32().wrapping_add(1u32)
             let slot = item.parts[t.at("SlotIndex")].n.to_u32().to_i32().wrapping_sub(1i32)
+            let ammo = item.parts[t.at("WeaponClipAmmo")].n.to_u32()
             let worn = h.word("bEquipItem").n != 0u64
-            let name = guid_cache.full_path(class)
+            let name = guid_cache.complete_item_path(class)
             let blueprint = item.parts[t.at("bIsBlueprint")].n != 0u64
             let engram = item.parts[t.at("bIsEngram")].n != 0u64
+            let hidden = item.parts[t.at("bHideFromInventoryDisplay")].n != 0u64
+            let allow_removal = item.parts[t.at("bAllowRemovalFromInventory")].n != 0u64
             let inventory = h.word("forInventory")
             if events.is_remote(inventory) {
                 upsert_replicated_inventory_item(mut events.remote_inventory_items, id1, id2, class, qty, slot, worn, name)
-                set_replicated_item_flags(mut events.remote_inventory_items, id1, id2, blueprint, engram)
+                set_replicated_item_flags(mut events.remote_inventory_items, id1, id2, blueprint, engram, hidden, allow_removal)
+                let _ = set_replicated_item_details(mut events.remote_inventory_items, id1, id2, ammo, .Some(slot))
             } else {
                 let inv_guid = inventory.n.to_u32()
                 events.note_own_inventory(inv_guid)
                 upsert_replicated_inventory_item(mut events.inventory_items, id1, id2, class, qty, slot, worn, name)
-                set_replicated_item_flags(mut events.inventory_items, id1, id2, blueprint, engram)
+                set_replicated_item_flags(mut events.inventory_items, id1, id2, blueprint, engram, hidden, allow_removal)
+                let _ = set_replicated_item_details(mut events.inventory_items, id1, id2, ammo, .Some(slot))
             }
         }
         "ClientUpdateItemQuantity" => {
@@ -333,6 +345,20 @@ pub fn decode_server_client_rpc_block_with_cache(
                 events.note_own_inventory(inventory.n.to_u32())
                 let _ = update_replicated_item_quantity(mut events.inventory_items, id1, id2, qty)
             }
+        }
+        "ClientUpdateItemWeaponClipAmmo" => {
+            let inventory = h.word("forInventory")
+            if inventory.n == 0u64 { return 1u64 }
+            let id = h.word("ItemID")
+            let (id1, id2) = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
+            if id1 == 0u32 && id2 == 0u32 { return 1u64 }
+            let ammo = h.word("ammo").n.to_u32()
+            let changed = if events.is_remote(inventory) {
+                set_replicated_item_details(mut events.remote_inventory_items, id1, id2, ammo, .None)
+            } else {
+                set_replicated_item_details(mut events.inventory_items, id1, id2, ammo, .None)
+            }
+            if changed { events.items_received += 1u64 }
         }
         "ClientRemoveActorItem" => {
             let id = h.word("ItemID")
@@ -396,6 +422,7 @@ pub struct LiveRpcEvents {
     pub harvest_anims_received: u64
     pub items_received: u64
     pub item_qty_updates: u64
+    pub inventory_revision: u64
     pub craft_rpcs_sent: u64
     pub weapon_fire_rpcs_sent: u64
     pub server_moves_sent: u64
@@ -414,7 +441,6 @@ pub struct LiveRpcEvents {
     pub own_sync_count: u64
     pub own_sync_active: bool
     pub own_sync_complete: bool
-    pub inventory_revision: u64
     pub remote_inventory_guid: u32
     /// The inventory the server last began sending the items of.
     pub items_from_guid: u32
@@ -459,6 +485,7 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         harvest_anims_received: 0u64,
         items_received: 0u64,
         item_qty_updates: 0u64,
+        inventory_revision: 0u64,
         craft_rpcs_sent: 0u64,
         weapon_fire_rpcs_sent: 0u64,
         server_moves_sent: 0u64,
@@ -476,7 +503,6 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         own_sync_count: 0u64,
         own_sync_active: false,
         own_sync_complete: false,
-        inventory_revision: 0u64,
         remote_inventory_guid: 0u32,
         items_from_guid: 0u32,
         remote_inventory_items: Vec.new<ReplicatedInventoryItem>(),
