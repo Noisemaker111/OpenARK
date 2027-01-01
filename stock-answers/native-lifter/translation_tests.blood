@@ -1,0 +1,57 @@
+namespace native_lifter
+
+test "client command without a side cannot emit the server namespace" {
+    assert(translation_side("/bin/ShooterGame.exe", "") is .Some("client"))
+    assert(translation_side("ShooterGameServer.exe", "") is .Some("server"))
+    assert(translation_side("ShooterGame.exe", "server") is .None)
+    assert(translation_side("C:\\Bin\\ShooterGameServer.exe", "client") is .None)
+    assert(translation_side("ShooterGame.exe", "typo") is .None)
+    assert(translation_side("other.exe", "") is .None)
+    assert(translation_side("other.exe", "client") is .Some("client"))
+    assert(translation_side("SHOOTERGAME.EXE", "server") is .None)
+    assert(!translation_inputs_match("client", "/data/server-types.txt", "symbols.tsv"))
+    assert(!translation_inputs_match("server", "types", "client-syms.tsv"))
+    assert(translation_inputs_match("client", "client-types.txt", "client-syms.tsv"))
+}
+
+test "translation preserves the existing functions package and rejects unsafe family paths" {
+    provide { std.sys.MemFs } {
+        assert(prepare_output("/work")?)
+        std.sys.write_text("/work/classes.blood", "preserved")?
+        assert(!prepare_output("/work")?)
+        assert(std.sys.Fs.read_text("/work/classes.blood")? == "preserved")
+    }
+    assert(valid_family("lifted_s2_movement"))
+    assert(!valid_family("../player"))
+    assert(!valid_family("tied"))
+    assert(!valid_family("classes"))
+    assert(!valid_family("foo_tied"))
+}
+
+test "name-only translation resolves unambiguous code ranges and preserves explicit overloads" {
+    let syms = SymbolTable.empty()
+    syms.insert(12u64, 4u64, "C::Get", "")
+    assert(target_range(syms, ["C::Get"]) is .Some((12u64, 4u64)))
+    syms.insert(24u64, 3u64, "C::Get", "")
+    assert(target_range(syms, ["C::Get"]) is .None)
+    assert(target_range(syms, ["C::Absent"]) is .None)
+    assert(target_range(syms, ["C::Get#2", "0x18", "3", "player"]) is .Some((24u64, 3u64)))
+    assert(target_range(syms, ["C::Get", "0x1z", "4"]) is .None)
+    assert(target_range(syms, ["C::Get", "12", "0"]) is .None)
+    assert(target_range(syms, ["C::Get", "12"]) is .None)
+}
+
+test "inventory includes both generated formats and distinguishes call logging from real statements" {
+    let source = "/// @derived ShooterGame.exe A::Percent\n/// receiver\npub fn A.percent() -> f32 {\n    1.0f32\n}\n/// @derived pure-blood A::Floor\npub fn a_floor() {\n    if heard.on { heard.call(thing) }\n}\n/// @derived pure-blood A::Noop\npub fn a_noop() {\n}\n"
+    let rows = Vec.new<str>()
+    inventory_rows("a.blood", source, "client", "", mut rows)
+    assert(rows.len() == 3u64)
+    assert(rows[0] == "A::Percent\tinspect\tA.percent\ta.blood:3")
+    assert(rows[1] == "A::Floor\ttrace-only\ta_floor\ta.blood:7")
+    assert(rows[2] == "A::Noop\tempty\ta_noop\ta.blood:11")
+    let selected = Vec.new<str>()
+    inventory_rows("a.blood", source, "client", "Floor", mut selected)
+    assert(selected.len() == 1u64 && selected[0] == rows[1])
+    assert(report_body("A::Floor", "movement", "pub fn a_floor() {\n    if heard.on { heard.call(thing) }\n    this.x = 1\n}") == "A::Floor\tmovement\tinspect\ta_floor")
+    assert(report_row("A", "movement", "stop", "bad\tname\nhere") == "A\tmovement\tstop\tbad name here")
+}

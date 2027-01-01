@@ -160,7 +160,7 @@ def inspect_functions(program, names) -> dict[str, InspectRow]:
     return out
 
 
-def translate_functions(program, targets, out_dir: Path, cache_dir: Path | None = None) -> dict[str, int]:
+def translate_functions(program, targets, out_dir: Path) -> dict[str, int]:
     """Run `native-lifter translate` to emit a Blood package in `out_dir`."""
     exe_path, types_path, syms_path = ensure_inputs(program)
     binary = ensure_binary()
@@ -170,11 +170,8 @@ def translate_functions(program, targets, out_dir: Path, cache_dir: Path | None 
         targets_tsv = Path(tmp) / "targets.tsv"
         targets_tsv.write_text("".join(target_rows), encoding="utf-8")
         cmd = [str(binary), "translate", str(exe_path), str(types_path), str(syms_path), str(targets_tsv), str(out_dir)]
-        if cache_dir is not None:
-            cache_dir.mkdir(parents=True, exist_ok=True)
-            cmd.append(str(cache_dir))
         proc = subprocess.run(cmd, capture_output=True, text=True, check=True)
-    stats = {"ok": 0, "stop": 0, "cache_hits": 0, "files": 0}
+    stats = {"ok": 0, "stop": 0, "files": 0}
     for line in proc.stdout.splitlines():
         if line.startswith("TRANSLATE\t"):
             for part in line.split("\t")[1:]:

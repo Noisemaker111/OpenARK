@@ -166,7 +166,7 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
         if args.len() < 2u64 {
-            write_line("usage: native-lifter <lift|batch> ...")
+            write_line("usage: native-lifter <inventory|translate|inspect|lift|batch|places> ...")
             return 1u8
         }
         let cmd = args[0u64].clone()
@@ -226,32 +226,58 @@ pub fn main() -> u8 {
             write_line("OK\t${name}\tinsns=${lifted.insns_executed}\twrites=${lifted.writes.len()}\tret=${ret_s}")
             return 0u8
         }
-        if cmd == "translate" && args.len() >= 6u64 {
-            let side = "server"
+        if cmd == "inventory" {
+            if args.len() > 3u64 || (args[1u64] != "client" && args[1u64] != "server") {
+                write_line("usage: native-lifter inventory client|server [symbol substring]")
+                return 1u8
+            }
+            let query = if args.len() == 3u64 { args[2u64].clone() } else { "" }
+            return inventory(args[1u64], query) catch {
+                std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("${kind} ${path}. Run inventory from the OpenARK root."); 2u8 }
+                std.Malformed { .. } => { std.sys.Stdio.eprintln("Invalid UTF-8 in generated sources"); 2u8 }
+            }
+        }
+        if cmd == "translate" {
+            let requested = ""
             let pos = Vec.new<str>()
             let ai = 1u64
             while ai < args.len() {
-                if args[ai] == "--side" && ai + 1u64 < args.len() {
-                    side = args[ai + 1u64].clone()
+                if args[ai] == "--side" {
+                    if !requested.is_empty() || ai + 1u64 >= args.len() { return 1u8 }
+                    requested = args[ai + 1u64].clone()
+                    if requested.is_empty() { return 1u8 }
                     ai += 2u64
                 } else {
                     pos.push(args[ai].clone())
                     ai += 1u64
                 }
             }
-            if pos.len() < 5u64 {
-                write_line("usage: native-lifter translate [--side server|client] <exe> <types> <syms> <targets> <out_dir> [cache_dir]")
+            if pos.len() != 5u64 {
+                write_line("usage: native-lifter translate [--side server|client] <exe> <types> <syms> <targets> <empty_out_dir>")
                 return 1u8
             }
             let exe_path = pos[0u64].clone()
+            let .Some(side) = translation_side(exe_path, requested) else {
+                write_line("error: specify --side client or --side server matching the original executable")
+                return 1u8
+            }
             let types_path = pos[1u64].clone()
             let syms_path = pos[2u64].clone()
+            if !translation_inputs_match(side, types_path, syms_path) {
+                write_line("error: use type and symbol exports from the matching ${side} build")
+                return 2u8
+            }
             let targets_path = pos[3u64].clone()
             let out_dir = pos[4u64].clone()
-            let use_cache = pos.len() >= 6u64
-            let cache_dir = if use_cache { pos[5u64].clone() } else { "" }
-            let fc = FunctionCache.new(cache_dir, "native-lifter-translate-${side}-v6")
-
+            let empty = prepare_output(out_dir) catch {
+                _ => { write_line("error: cannot open output directory ${out_dir}"); return 2u8 }
+            }
+            if !empty {
+                write_line("error: translate into an empty scratch directory. Preserved ${out_dir}")
+                return 2u8
+            }
+            // Emit the entire package in one pass. Reusing a function's source alone
+            // bypasses type, parent, symbol and overload registration.
             let raw_exe = std.sys.Fs.read(exe_path) catch {
                 _ => { write_line("error: cannot read executable"); return 2u8 }
             }
@@ -277,7 +303,6 @@ pub fn main() -> u8 {
             let mp = MadePackage.new(side, pdb_name, pkg_ns)
             let ok_cnt = 0u64
             let stop_cnt = 0u64
-            let hit_cnt = 0u64
             let seen_snakes = Map.new<str, u32>()
             let lines = targets_txt.lines()
             let total_targets = 0u64
@@ -287,6 +312,8 @@ pub fn main() -> u8 {
                 ti += 1u64
                 if !tl.is_empty() && !tl.starts_with("#") { total_targets += 1u64 }
             }
+            let report = Vec.new<str>()
+            report.push("symbol\tfamily\tshape\tidentifier_or_reason")
             let t0 = std.sys.Clock.now()
             let processed = 0u64
             let i = 0u64
@@ -295,69 +322,27 @@ pub fn main() -> u8 {
                 i += 1u64
                 if line.is_empty() || line.starts_with("#") { continue }
                 let cols = line.split("\t")
-                if cols.len() < 3u64 { continue }
                 processed += 1u64
                 let name = cols[0u64].clone()
-                let rva = parse_hex_or_dec(cols[1u64])
-                let size = parse_hex_or_dec(cols[2u64])
                 let family = if cols.len() >= 4u64 { cols[3u64].clone() } else { "functions" }
+                if !valid_family(family) {
+                    write_line("error: invalid output family ${family}")
+                    return 2u8
+                }
+                let .Some((rva, size)) = target_range(syms, cols) else {
+                    stop_cnt += 1u64
+                    report.push(report_row(name, family, "stop", if cols.len() == 1u64 { "missing or ambiguous symbol, supply RVA and size" } else { "invalid target row" }))
+                    continue
+                }
                 if size > 65536u64 {
                     stop_cnt += 1u64
-                    if processed % 250u64 == 0u64 || processed == total_targets {
-                        let elapsed_s = (std.sys.Clock.now() - t0) / 1_000_000_000u64
-                        std.sys.Stdio.eprintln("[translate] ${processed}/${total_targets} lifted=${ok_cnt} stopped=${stop_cnt} elapsed=${elapsed_s}s")
-                    }
+                    report.push(report_row(name, family, "stop", "function exceeds 65536 bytes"))
                     continue
                 }
                 let .Some(code) = pe.read_rva(rva, size) else {
                     stop_cnt += 1u64
-                    if processed % 250u64 == 0u64 || processed == total_targets {
-                        let elapsed_s = (std.sys.Clock.now() - t0) / 1_000_000_000u64
-                        std.sys.Stdio.eprintln("[translate] ${processed}/${total_targets} lifted=${ok_cnt} stopped=${stop_cnt} elapsed=${elapsed_s}s")
-                    }
+                    report.push(report_row(name, family, "stop", "unmapped executable range"))
                     continue
-                }
-                if use_cache {
-                    let marker = "\n//__NL_BINDINGS__\n"
-                    if fc.get(name, code.view_of()) is .Some(cached) {
-                        if cached.starts_with("STOP\t") {
-                            hit_cnt += 1u64
-                            stop_cnt += 1u64
-                            if processed % 250u64 == 0u64 || processed == total_targets {
-                                let elapsed_s = (std.sys.Clock.now() - t0) / 1_000_000_000u64
-                                std.sys.Stdio.eprintln("[translate] ${processed}/${total_targets} lifted=${ok_cnt} stopped=${stop_cnt} elapsed=${elapsed_s}s")
-                            }
-                            continue
-                        }
-                        let marker_at = cached.find(marker) catch { _ => 0xffffffffffffffffu64 }
-                        if marker_at != 0xffffffffffffffffu64 {
-                            hit_cnt += 1u64
-                            ok_cnt += 1u64
-                            let fn_text = cached[0u64..marker_at].clone()
-                            let rest = cached[marker_at + marker.len()..cached.len()].clone()
-                            let binds = Vec.new<str>()
-                            if !rest.is_empty() {
-                                let blines = rest.lines()
-                                let bi = 0u64
-                                while bi < blines.len() {
-                                    binds.push(blines[bi].clone())
-                                    bi += 1u64
-                                }
-                            }
-                            mp.functions.push(EmittedFunction {
-                                name: name
-                                family: family
-                                text: fn_text
-                                binding: binds
-                                row_types: Map.new<str, str>()
-                            })
-                            if processed % 250u64 == 0u64 || processed == total_targets {
-                                let elapsed_s = (std.sys.Clock.now() - t0) / 1_000_000_000u64
-                                std.sys.Stdio.eprintln("[translate] ${processed}/${total_targets} lifted=${ok_cnt} stopped=${stop_cnt} elapsed=${elapsed_s}s")
-                            }
-                            continue
-                        }
-                    }
                 }
                 let start = pe.image_base + rva
                 let (lift_name, owner, tied_key) = if name.contains("@") {
@@ -394,11 +379,8 @@ pub fn main() -> u8 {
                 }
                 match res {
                     .Ok((fn_src, bind_lines)) => {
+                        report.push(report_body(name, family, fn_src))
                         ok_cnt += 1u64
-                        if use_cache {
-                            let binds_txt = std.text.join(bind_lines, "\n")
-                            fc.put(emit_name.clone(), code.view_of(), "${fn_src}\n//__NL_BINDINGS__\n${binds_txt}")
-                        }
                         mp.functions.push(EmittedFunction {
                             name: tied_key
                             family: family
@@ -408,8 +390,8 @@ pub fn main() -> u8 {
                         })
                     }
                     .Err(reason) => {
+                        report.push(report_row(name, family, "stop", reason))
                         stop_cnt += 1u64
-                        if use_cache { fc.put(name, code.view_of(), "STOP\t${reason}\t${name}") }
                     }
                 }
                 if processed % 250u64 == 0u64 || processed == total_targets {
@@ -417,18 +399,26 @@ pub fn main() -> u8 {
                     std.sys.Stdio.eprintln("[translate] ${processed}/${total_targets} lifted=${ok_cnt} stopped=${stop_cnt} elapsed=${elapsed_s}s")
                 }
             }
+            if processed == 0u64 {
+                write_line("error: empty translation target list")
+                return 2u8
+            }
             mp.populate_parents(mut pl)
-            std.sys.Fs.make_dir_all(out_dir.clone()) catch { _ => {} }
             let files = mp.emit_files(true)
+            let generated = files.len()
+            let table = std.text.join(report, "\n")
+            files.insert("translation.tsv", "${table}\n")
             let fks = files.keys_view()
             let fi = 0u64
             while fi < fks.len() {
                 let fname = fks[fi].clone()
                 let content = files.lookup(fname.clone()) ?? ""
-                std.sys.write_text("${out_dir}/${fname}", content) catch { _ => {} }
+                std.sys.write_text("${out_dir}/${fname}", content) catch {
+                    _ => { write_line("error: failed writing ${out_dir}/${fname}"); return 2u8 }
+                }
                 fi += 1u64
             }
-            write_line("TRANSLATE\tok=${ok_cnt}\tstop=${stop_cnt}\tcache_hits=${hit_cnt}\tfiles=${fks.len()}")
+            write_line("TRANSLATE\tok=${ok_cnt}\tstop=${stop_cnt}\tfiles=${generated}")
             return 0u8
         }
         if cmd == "inspect" && args.len() >= 5u64 {

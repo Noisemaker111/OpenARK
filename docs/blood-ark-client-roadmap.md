@@ -1,5 +1,7 @@
 # Blood ARK Client — What Works and What Doesn't
 
+For new work follow the [translation workflow](translation.md) and [verify the complete player action](scores.md#before-assigning-a-feature). Historical implementation notes below describe earlier revisions.
+
 `blood-ark-client/` is the standalone ARK: Survival Evolved (UE 4.5) client in **Blood**, replacing the paused Rust client rewrite (`ark-render/`). It reads the local Steam ARK install read-only. It is **not** a drop-in replacement for stock `ShooterGame.exe`. Controls, RPC list, Windows playtest and current limits are in [blood-ark-client.md](blood-ark-client.md); this page is the summary and the gap list.
 
 Package `blood_ark_client` `0.2.0`: 78 `.blood` files (tests included) with `0` custom C renderer/transpiler lines (only thin C11 FFI bridges for `wgpu-native`, the Win32 window and the sound card).

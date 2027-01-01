@@ -114,18 +114,9 @@ A `%!` line names a body the emulator could not ask and why. A `%?` line gives t
 
 ### Reading those functions as Blood
 
-Run the pure-Blood `stock-answers/native-lifter/` binary directly against the private server executable, PDB type dump, and symbol table. It translates x86-64 machine code directly to typed Blood with per-function incremental caching (951 / 992 server targets in ~5s cold, <1s warm, zero Python lifter overhead). The sister setting/query scripts (`setting_readers.py`, `server_queries.py`, `server_class_methods.py`, `setting_questions.py`, `setting_effect_sheet.py`, `class_query_sheet.py`) invoke `native-lifter translate` and `native-lifter inspect` directly via `stock-answers/lifter_cli.py`.
+Follow the [translation workflow](translation.md) with `--side server`, `ShooterGameServer.exe` and its matching PDB type and symbol exports. Search `inventory server` before writing gameplay logic. Group incomplete bodies by the first missing operation. Generate a complete candidate in an empty scratch directory and review the translation report alongside its real callers.
 
-```sh
-(cd stock-answers/native-lifter && blood build native_lifter.main --release -o /var/tmp/stock-answers/native-lifter)
-/var/tmp/stock-answers/native-lifter translate \
-  /var/tmp/stock-answers/server/ShooterGame/Binaries/Win64/ShooterGameServer.exe \
-  /var/tmp/stock-answers/server-types.txt \
-  /var/tmp/stock-answers/server-syms.tsv \
-  /var/tmp/stock-answers/targets.tsv \
-  blood-ark-server/functions \
-  /var/tmp/stock-answers/lifter-cache
-```
+The server routes native calls through `blood-ark-server/native_functions.blood` and settings through the class loader. Verify the correct receiver, mutated fields and subsequent calls. A string dispatch in a comparison alone cannot establish a server response. Keep the baseline, previously exact controls, original answers and scorer independent of the implementation.
 
 For server RPCs the emulator tries the placed instance and the class default. It keeps distinct inputs from both and unions the conditional edges they reached. Conflicting effects for the same input prevent that batch from being published. The event map uses the interfaces registered by the executable in their original order. Each class pointer is resolved again in the question heap. Unused capacity and padding remain unreadable. A native function has a null parent only when registration supplies one.
 

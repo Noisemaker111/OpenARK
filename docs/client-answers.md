@@ -6,9 +6,9 @@ Our client checked against ARK's own functions. The real function of `ShooterGam
 its answer is written down, and the Blood function that does the same job is given the same input. No game, window,
 graphics card or recording is involved.
 
-```
 The comparison command is its own entry, `blood_ark_client_stock.main`, in the client package; the game client entry no longer links `stock_answers.blood`, so ordinary client builds do not compile the lifted functions package. `tools/client-answers.sh`, `truth-pack/score.ts`, and `tools/prove-player-copy.sh` build that entry for comparisons.
 
+```sh
 bash tools/client-answers.sh                                   # every function
 bash tools/client-answers.sh FLinearColor::ToFColor            # one, by its name or a part of it
 ```
@@ -19,78 +19,15 @@ Run `bash tools/answer-families.sh` for the current table of families, functions
 
 ## To close an open client function
 
-Use the shared reader below for every open native function. Find the first operation it cannot read, teach it that operation
-for every function, then regenerate all families together. Compare the generated Blood against the existing native questions.
-Count a list entry once, only when every question agrees and the entry was previously open. A body the reader finished can
-still differ from ARK. `answer_like_ark` may only call code the client runs. Leave the answer sheets and the comparison
-rules unchanged. Drawing and playback use the client's own design.
+Start with the [translation inventory](translation.md#find-the-existing-implementation) and the client executable. A generated function can exist while the UI or movement path still uses another implementation. Check the normal caller before adding code. Keep reference questions and scoring independent.
 
 ## Functions made from ARK's machine code
 
-`blood-ark-client/functions/` holds functions nobody writes by hand: getters, setters, constructors and small rules, each on a
-struct with the fields it touches. The pure-Blood `stock-answers/native-lifter/` binary reads each function's x86-64 machine code
-whole (every branch, loop, vtable dispatch, and inlined callee) and writes typed Blood directly:
+The [native translator](../stock-answers/native-lifter/main.blood) reads the executable and matching type and symbol exports. Use the [family workflow](translation.md#translate-a-family) with `--side client`, `ShooterGame.exe` and its own PDB exports. Generate into an empty scratch directory. Inspect the report, including trace-only and empty bodies. Never merge a partial output directory over `blood-ark-client/functions`.
 
-```sh
-(cd stock-answers/native-lifter && blood build native_lifter.main --release -o /var/tmp/stock-answers/native-lifter)
-/var/tmp/stock-answers/native-lifter translate ShooterGame.exe client-types.txt client-syms.tsv client-targets.tsv blood-ark-client/functions
-```
+A client function can call another function, update state or trigger a server request. Follow the real effect. The comparison adapter in `blood-ark-client/functions/frame.blood` accepts a serialized input for offline checks. Production code needs actual client objects and real calls. For example, a logged collision query alone supplies no floor distance.
 
-The command automatically fetches and caches [`Noisemaker111/blood-re`](https://github.com/Noisemaker111/blood-re)
-(pinned at `BLOOD_RE_REV` in `stock-answers/ark_image.py`) into `STOCK_ANSWERS_CACHE/blood-re-<sha>` and builds
-its small Blood program `native-inputs/` on first use. It reads answer
-headers directly from the frame files and walks the stock inventory in order, keeping duplicate names. The reader decodes instructions lazily through Capstone's `cs_disasm_iter` into one reused C `_cs_insn` buffer,
-skipping Capstone's per-instruction Python wrapper and detail copies. It binds immutable `bytes` buffers directly via
-`PyBytes_AsString` (falling back to a single per-function copy for other buffer types), skips already-visited block
-destinations before decoding and stops before unpacking fallthrough hits, reads the actual mnemonic bytes for every
-instruction and interns by exact string only (never keying by Capstone `id`/`prefix`, which alias distinct mnemonics
-such as `cmpsb`/`cmpleps`/`cmpless`/`cmplesd` and `xacquire`/`xrelease`), caches 4-byte prefix bytes by their exact
-32-bit value, and unpacks x86-64 operand fields directly after validating ctypes ABI field offsets, widths, and
-signedness without per-instruction generator yields in `Reader.ways()`. A branch ends the block before the rest of the function is decoded. A retained
-instruction holds its address, size, mnemonic, prefix and operand fields, including the segment, base, index, scale and
-displacement of a memory operand. Blocks share the register name lookup. They can be revisited without holding Capstone’s
-full instruction and detail buffers.
-The compiled Blood library `native-flow/` from [`Noisemaker111/blood-re`](https://github.com/Noisemaker111/blood-re)
-computes which blocks every route passes through,
-from the entry and back from all exits, using one bit per block and count-bucketed immediate post-dominator lookup
-for branch joins and loop checks. `Ways.__init__()` builds the CSR adjacency arrays directly in a single pass with a
-fast path for single-block functions. The same library exports `ark_refs` to scan executable bytes for RIP-relative
-data references in native code instead of a Python loop. Alongside it, the in-repo compiled Blood library
-`stock-answers/native-lifter/` (auto-built and content-hashed into `STOCK_ANSWERS_CACHE/native-lifter-<hash>.so` via
-`ark_image.native_lifter()`, with its `.blood` sources included in `reader_fingerprint()`) accelerates PDB type-dump
-parsing (`ark_parse_type`), batch template-key normalization (`ark_template_keys`), batch layout-alias normalization
-(`ark_layout_keys`), and pure-Blood x86-64 block decoding (`ark_decode_block`/`ark_decode_stream`, with Capstone fallback for rare opcodes), and houses the pure-Blood symbolic lifter modules (`expr.blood`, `writer.blood`, `x86.blood`, `pe.blood`, `cfg.blood`, `places.blood`, `symbols.blood`, `loops.blood`, `state.blood`, `reader.blood`, `emit.blood`, `made.blood`, `cache.blood`, and standalone CLI `main.blood`); `Ark.answer_all()` narrows prefix-anchored regexes by binary search over sorted symbol names,
-`Program.signatures`/`Program.private` load lazily (and pre-warm before fork), and `Reader.__init__` combines its symbol
-scans and reuses `Ark.sorted`.
-The symbolic evaluation and source generation still run for every selected function. For batches over 40 functions,
-`parallel_meanings()` checks an automatic content-addressed `MeaningCache` (`image.KEEP/meanings-<fp>.pkl`, keyed by
-`reader_fingerprint()` over the reader/emitter Python sources, `BLOOD_RE_REV`, target binary/PDB identity, and
-`(name, receiver, self_arg)`) and computes `reader.meaning()` only for uncached functions—inline for up to 40 misses,
-or across up to 4 forked workers pulling 16-item chunks dynamically (with `gc.collect()`/`gc.freeze()` before fork, `gc.disable()` inside workers and the
-ordered pass, and `reader.bodies.clear()` every 150 items)—appending new entries under `flock`. A full hit skips
-`native_flow()` and forking completely. It also accepts `(key, name, receiver, self_arg)` task tuples and `with_state=True` so `server_class_methods.py` shares the same worker pool and cache. The parent then
-re-interns each unpickled `Node` DAG via `register_nodes()`, ensures `self.places.of(owner_kind)` is populated before
-checking union faces, and runs `Function()`/`bind()` sequentially in original order (rolling back `names`, `classes`,
-`symbols`, `methods`, `fields`, `types`, and `rdata_tables` on refusal) so generated output stays byte-identical.
-In symbolic evaluation, `join()` skips `ite()`/`initial()`/`unwritten()` on identical entries without allocating merged
-dicts, `merge()` avoids copying dicts on empty or single-key joins, `const()` and `node()` avoid `STRICT`/generator
-overhead while respecting `Node.made` resets, `Places.parts()` uses precompiled regexes and `max_hi` overlap tracking,
-`pieces()` jumps straight to the first overlapping leaf with `bisect_right`, `latest_put()` indexes instead of slicing
-`told[:i]` and caches `has_put()` checks, `add_fact()`/`given_facts()`/`same_as()` skip extra set allocations on the
-common path, `Reader.step()` avoids lambda allocations on integer/stack/logic instructions, and `Reader.vector()` uses
-precomputed lookup dicts instead of per-instruction regexes. In `native_blood.py`, `snake()` and `camel()` use precompiled regexes with `lru_cache`, `Function.write()` walks `todo` with
-`collections.deque`, checks `type(x) is Node` in DAG walks, and precomputes `base_cands` and `elem_by_base` once per function instead of rescanning `order` on every block, and `register_nodes()` skips primitives. `write_package()` skips rewriting unchanged generated `.blood` files so Blood's source index stays warm.
-In `tools/client-answers.sh`, `CLIENT_ANSWERS_FILES` expands glob patterns (such as `native-*.tsv`) against
-`client-answers/answers/` and hashes `client_inputs()` once before checking the build cache. In
-`stock-answers/native_effects.py`, `answers()` decodes 16-bit words via `array("H")` and `test_native_effects.py`
-encodes each row once across mutations.
-
-The words are parts of `ark-client-list/stock.tsv`; one run writes the whole folder, so name every part that is in it. It takes
-the functions ARK has answered. `--why` counts what stopped the others and `--only TEXT` prints some without writing
-(summarizing refusals instead of dumping the raw dict when more than 20 stop, or when `--why` already printed the summary). A function
-it cannot read whole is left out, never guessed. A check that ends ARK when it fails is taken as held.
-A direct load whose address is provably in the unmapped null page also ends that branch. A choice between
-addresses is still read as a choice. A function with no returning path is left out.
+The existing client function libraries include outputs of earlier generators. Their frame formats and receiver types may differ. Compare the complete binding set and callers before replacing a family.
 
 The client and server generators sort the full binding names, including overload numbers, into a shared
 index format. Each frame looks up its group by binary search before decoding arguments. If a name appears
@@ -107,12 +44,7 @@ declaration rules as the native questions. A receiver and an output pointer can 
 their storage identity. An extra register can be shown as unused only if every path replaces it or returns before
 reading it. A body that only returns the second register identifies that input directly.
 
-What cannot be read, and why, is kept outside git for as long as the reader's files are what they are. A run that was cut off (all
-parts take more than five minutes the first time) goes on from there when it is started again.
-
-Before emitting the defaults for `ArkProgram`, the client reader initializes the same offline level as the native
-questions. This supplies values set during world creation, including the clock's seconds per cycle. It runs after
-symbolic reading so the question hooks do not change which machine instructions the reader sees.
+Keep the translation report with the exact inputs and generated file list. A shared world clock or object table must come from actual runtime state. Preserve original-function inputs separately.
 
 What a function reads beyond its own fields comes in as arguments:
 

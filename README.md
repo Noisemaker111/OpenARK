@@ -6,6 +6,12 @@ Pure-Blood **ARK: Survival Evolved (ASE, UE 4.5)** server, client, and public de
 - Repository: [Noisemaker111/OpenARK](https://github.com/Noisemaker111/OpenARK)
 - Offline comparisons cover the [server](https://github.com/Noisemaker111/OpenARK/blob/whole-list/score.json) and [client](https://github.com/Noisemaker111/OpenARK/blob/client-list/score.json) separately. [How to read the results](docs/scores.md)
 
+## How the rewrite works
+
+OpenARK translates native ARK functions into Blood, executes original Blueprint bytecode and reads the game's cooked data. The client and server connect those rules to real player inputs, world state and presentation. For example, a crafting bar needs the translated progress calculation and the inventory owner's synchronized clock.
+
+Start with [translating a family of functions](docs/translation.md). Find existing code before implementing a rule, repair missing translations once for the family and verify the action through its actual callers with [offline comparisons](docs/scores.md#before-assigning-a-feature).
+
 ## Goals
 
 - **Blood server:** Stock ARK players join and play normally, mods included, far lighter than stock and fit for Jon's live maps.

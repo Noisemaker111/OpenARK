@@ -1,5 +1,7 @@
 # Blood ARK Server implementation history
 
+For new work follow the [translation workflow](translation.md) and [verify the complete player action](scores.md#before-assigning-a-feature). Historical implementation notes below describe earlier revisions.
+
 Use the [server list](scores.md#everything-the-real-server-does) to find current gaps and [offline comparisons](scores.md#before-assigning-a-feature) to verify them. The historical builds and sessions below cannot establish current parity.
 
 The paused Rust server crates compared below (everything under `games/evolved/` except the save, package and wire readers and the two reference crates) were deleted from trunk on 2026-12-27. Read them from git history.

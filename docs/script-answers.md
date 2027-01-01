@@ -1,5 +1,7 @@
 # Scripts, proven in bulk
 
+Use the [original implementation](translation.md) for each layer. BPVM executes the cooked script. When a script reaches a missing native function, locate its generated implementation and repair the binding or translator for the family. Never recreate the script as per-class Blood code.
+
 `bash tools/script-answers.sh` runs every script of ARK's list (`ark-server-list/scripts.tsv`) twice: in ARK's own
 interpreter, inside the emulator of [stock-answers](stock-answers.md), and in ours (`blood-ark-bpvm`). Both start from the
 same object in the same state with the same inputs and the same dice. Nobody names a script to it: it walks the list.

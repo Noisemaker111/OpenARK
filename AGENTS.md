@@ -2,6 +2,14 @@
 
 **Goal:** Stock ARK players join the Blood server and play normally (mods included) on Jon's live maps; the Blood client matches stock and runs much faster; players download one Blood desktop app with Mod Studio inside. Work counts when it moves one of those by cause across the whole list ([docs/scores.md](docs/scores.md)), not entry by entry.
 
+## Translate ARK behavior first
+
+Start from [the translation workflow](docs/translation.md) for every client and server action. Identify the original symbol, side and normal caller. Search the generated inventory first. Reuse the translated function with real runtime state. Never write a second gameplay formula, timer or decision in a handler, UI or adapter.
+
+If the translation is missing or incomplete, isolate the first unsupported operation, fix the shared translator or binding and regenerate the affected family into an empty scratch directory. Keep the existing package intact until its full replacement and controls pass. Run original Blueprint bytecode through BPVM and read real cooked data. Handwritten work belongs in the machinery that executes and connects these rules. Never edit emitted bodies by hand.
+
+Trace results and side effects through the real consumer. A generated symbol, an empty body, a logged call or a comparison-only dispatch cannot establish working behavior. Report the source function, runtime caller and first unresolved dependency with the action.
+
 ## Owning a player action
 
 - **Keep one owner across boundaries.** The lead keeps a named owner for the path from player input through the client request, server decision, returned state and what the player sees. Include save and rejoin when the result persists. Use the real stock protocol and include modded cases. Existing owners keep exclusive edits to their parts. The action owner checks the handoffs and stays responsible for any gap. Apply the same approach to installing the desktop app and using Mod Studio.
