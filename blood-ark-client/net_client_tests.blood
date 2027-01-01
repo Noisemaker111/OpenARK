@@ -395,7 +395,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     let item = t.nothing()
     item.parts[0] = wire_object(777u32)
     item.parts[t.at("ItemID")] = wire_pair(42u32, 1u32)
-    item.parts[t.at("ItemQuantity")] = wire_whole(1i32)
+    item.parts[t.at("ItemQuantity")] = wire_whole(0i32) // wire offset: quantity 1 is sent as 0
     item.parts[t.at("ItemRating")] = wire_float(1.5f32)
     item.parts[t.at("ItemStatValues") + 2u64] = wire_whole(300i32)
     let add_p = ClientBitWriter.new()
@@ -409,7 +409,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut ar, add_rpc.buf.view_of(), gcache, mut ev)? == 1u64
     assert ev.inventory_items.len() == 1u64
     assert ev.inventory_items[0].class_name == "PrimalItem_WeaponStonePick_C"
-    assert ev.inventory_items[0].quantity == 1u32 && ev.inventory_items[0].equipped
+    assert ev.inventory_items[0].quantity == 1u32 && ev.inventory_items[0].slot_index == -1i32 && ev.inventory_items[0].equipped
     assert ev.items_known.known.len() == 1u64 && ev.items_known.known[0].scores
 
     let qty_p = ClientBitWriter.new()
@@ -593,6 +593,7 @@ test "infer_dino_species_kind and ServerRequestRespawnAtPoint RPC 321 encode acc
 
 test "ClientRemoveActorItem RPC 190 removes matching item from live inventory" {
     let ev = LiveRpcEvents.empty()
+    ev.own_inventory_guid = 565u32
     upsert_replicated_inventory_item(mut ev.inventory_items, 11u32, 1u32, 100u32, 6u32, -1i32, false, "Wood")
     upsert_replicated_inventory_item(mut ev.inventory_items, 11u32, 2u32, 101u32, 8u32, -1i32, false, "Mejoberry")
     assert ev.inventory_items.len() == 2u64

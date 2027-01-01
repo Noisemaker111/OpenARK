@@ -923,6 +923,8 @@ pub struct ReplicatedInventoryItem {
     pub slot_index: i32
     pub equipped: bool
     pub class_name: str
+    pub is_blueprint: bool = false
+    pub is_engram: bool = false
 }
 
 @derive(Copy, Eq, Show)
@@ -978,6 +980,27 @@ priv fn upsert_replicated_inventory_item(
         equipped,
         class_name: class_name.clone(),
     })
+}
+
+/// Stock `UPrimalItem::InitFromNetInfo` receives wire offsets for quantity and slot.
+priv fn update_replicated_item_quantity(mut items: Vec<ReplicatedInventoryItem>, item_id1: u32, item_id2: u32, quantity: u32) -> bool {
+    for i in 0..items.len() {
+        if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 && (item_id1 != 0u32 || item_id2 != 0u32) {
+            items[i].quantity = quantity
+            return true
+        }
+    }
+    false
+}
+
+priv fn set_replicated_item_flags(mut items: Vec<ReplicatedInventoryItem>, item_id1: u32, item_id2: u32, is_blueprint: bool, is_engram: bool) {
+    for i in 0..items.len() {
+        if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 && (item_id1 != 0u32 || item_id2 != 0u32) {
+            items[i].is_blueprint = is_blueprint
+            items[i].is_engram = is_engram
+            return
+        }
+    }
 }
 
 /// Removes an item matching `ItemNetId` on `ClientRemoveActorItem` (RPC 190).
@@ -1176,11 +1199,10 @@ pub fn decode_actor_channel_bunch_full_into(
                     ClientNetError { .. } => 0u64
                 }
                 sub_props += n_rpc
-                // The survivor's own inventory gets its NetGUID when the server first sends its items.
-                let from = rpc_events.items_from_guid
-                if from != 0u32 && from != player_status.inventory_comp_guid && guid_cache.path_of(from) == "PrimalInventory1"
-                    && guid_cache.outers.lookup(from) == channel_actors.lookup(CLIENT_CH_SHOOTER_CHARACTER) {
-                    player_status.inventory_comp_guid = from
+                // The survivor's own inventory gets the NetGUID named by its item RPCs.
+                let own = rpc_events.own_inventory_guid
+                if own != 0u32 && own != player_status.inventory_comp_guid {
+                    player_status.inventory_comp_guid = own
                 }
             } else if !is_actor && b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
                 if player_status.move_comp_guid == 0u32 && target_guid != 0u32 {
@@ -1232,6 +1254,7 @@ pub fn decode_actor_channel_bunch_full_into(
                 sub_props += news.len()
             } else if sub_name == "PrimalInventory1" {
                 player_status.inventory_comp_guid = target_guid
+                rpc_events.note_own_inventory(target_guid)
                 for n in news {
                     player_status.received_subobject = true
                     if n.name == "MaxInventoryWeight" { player_status.max_inventory_weight = n.v.f32() }

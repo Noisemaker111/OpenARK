@@ -210,6 +210,51 @@ pub fn build_send_chat_message_rpc_bunch(message: str, send_mode: u8) -> ClientB
     wire_send("AShooterPlayerController", "ServerSendChatMessage", [wire_text(message), wire_whole(send_mode.to_i32())])
 }
 
+/// Stock `ClientStartReceivingItems` clears only the requested bag or equipped group for that component.
+priv fn clear_received_item_group(mut items: Vec<ReplicatedInventoryItem>, equipped: bool) -> bool {
+    let changed = false
+    let i = items.len()
+    while i > 0u64 {
+        i -= 1u64
+        if items[i].equipped == equipped {
+            let _ = items.remove(i) catch { std.NotFound { .. } => continue }
+            changed = true
+        }
+    }
+    changed
+}
+
+/// The survivor's own inventory can gain a new component GUID on rejoin; stale items do not follow it.
+pub fn LiveRpcEvents.note_own_inventory(mut events: LiveRpcEvents, inv_guid: u32) {
+    if inv_guid == 0u32 || inv_guid == events.remote_inventory_guid { return }
+    if events.own_inventory_guid != inv_guid {
+        events.inventory_items.clear()
+        events.own_sync_active = false
+        events.own_sync_complete = false
+        events.own_inventory_guid = inv_guid
+        events.inventory_revision += 1u64
+    }
+}
+
+priv fn start_receiving_items(mut events: LiveRpcEvents, inv_guid: u32, equipped: bool) {
+    if inv_guid == 0u32 { return }
+    if inv_guid == events.remote_inventory_guid {
+        events.remote_sync_active = true
+        events.remote_sync_complete = false
+        if clear_received_item_group(mut events.remote_inventory_items, equipped) {
+            events.inventory_revision += 1u64
+        }
+        return
+    }
+    if events.own_inventory_guid != inv_guid {
+        events.note_own_inventory(inv_guid)
+    } else if clear_received_item_group(mut events.inventory_items, equipped) {
+        events.inventory_revision += 1u64
+    }
+    events.own_sync_active = true
+    events.own_sync_complete = false
+}
+
 /// Takes in a call the server makes on the player's own controller or body: what was said, which items came, changed and went.
 /// @derived ShooterGame.pdb AShooterPlayerController::ClientAddActorItem_Implementation
 pub fn decode_server_client_rpc_block_with_cache(
@@ -230,12 +275,22 @@ pub fn decode_server_client_rpc_block_with_cache(
         "ClientStartReceivingActorItems" => {
             let inv_guid = h.word("forInventory").n.to_u32()
             events.items_from_guid = inv_guid
-            if h.word("bEquippedItems").n == 0u64 && inv_guid != 0u32 && inv_guid == events.remote_inventory_guid { events.remote_inventory_items.clear() }
+            start_receiving_items(mut events, inv_guid, h.word("bEquippedItems").n != 0u64)
         }
         "ClientFinishedReceivingActorItems" => {
             let inv_guid = h.word("forInventory").n.to_u32()
-            if inv_guid != 0u32 && inv_guid == events.remote_inventory_guid { events.remote_sync_count += 1u64 }
+            if inv_guid != 0u32 && inv_guid == events.remote_inventory_guid {
+                events.remote_sync_active = false
+                events.remote_sync_complete = true
+                events.remote_sync_count += 1u64
+            } else if inv_guid != 0u32 && inv_guid == events.own_inventory_guid {
+                events.own_sync_active = false
+                events.own_sync_complete = true
+                events.own_sync_count += 1u64
+            }
         }
+        "ClientSendFolderData" => { events.folder_updates += 1u64 }
+        "ClientUpdateInventoryCraftQueue" => { events.craft_queue_updates += 1u64 }
         // The ordered actor queue delivers this to the target after any earlier actor opens.
         "ClientDoMultiUse" => { return 1u64 }
         "ClientAddActorItem" => {
@@ -245,13 +300,22 @@ pub fn decode_server_client_rpc_block_with_cache(
             let id = item.parts[t.at("ItemID")].clone()
             let class = item.parts[0].n.to_u32()
             let (id1, id2) = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
-            let (qty, slot) = (item.parts[t.at("ItemQuantity")].n.to_u32(), item.parts[t.at("SlotIndex")].n.to_u32().to_i32())
+            // Stock FItemNetInfo::NetSerialize sends quantity-1 and slot+1.
+            let qty = item.parts[t.at("ItemQuantity")].n.to_u32().wrapping_add(1u32)
+            let slot = item.parts[t.at("SlotIndex")].n.to_u32().to_i32().wrapping_sub(1i32)
             let worn = h.word("bEquipItem").n != 0u64
             let name = guid_cache.full_path(class)
-            if events.is_remote(h.word("forInventory")) {
+            let blueprint = item.parts[t.at("bIsBlueprint")].n != 0u64
+            let engram = item.parts[t.at("bIsEngram")].n != 0u64
+            let inventory = h.word("forInventory")
+            if events.is_remote(inventory) {
                 upsert_replicated_inventory_item(mut events.remote_inventory_items, id1, id2, class, qty, slot, worn, name)
+                set_replicated_item_flags(mut events.remote_inventory_items, id1, id2, blueprint, engram)
             } else {
+                let inv_guid = inventory.n.to_u32()
+                events.note_own_inventory(inv_guid)
                 upsert_replicated_inventory_item(mut events.inventory_items, id1, id2, class, qty, slot, worn, name)
+                set_replicated_item_flags(mut events.inventory_items, id1, id2, blueprint, engram)
             }
         }
         "ClientUpdateItemQuantity" => {
@@ -262,19 +326,23 @@ pub fn decode_server_client_rpc_block_with_cache(
             let left = h.word("ItemQuantity").n.to_u32().to_i32()
             let qty = if left > 0i32 { left.to_u32() } else { 0u32 }
             if id1 == 0u32 && id2 == 0u32 { return 1u64 }
-            if events.is_remote(h.word("forInventory")) {
-                upsert_replicated_inventory_item(mut events.remote_inventory_items, id1, id2, 0u32, qty, -1i32, false, "")
+            let inventory = h.word("forInventory")
+            if events.is_remote(inventory) {
+                let _ = update_replicated_item_quantity(mut events.remote_inventory_items, id1, id2, qty)
             } else {
-                upsert_replicated_inventory_item(mut events.inventory_items, id1, id2, 0u32, qty, -1i32, false, "")
+                events.note_own_inventory(inventory.n.to_u32())
+                let _ = update_replicated_item_quantity(mut events.inventory_items, id1, id2, qty)
             }
         }
         "ClientRemoveActorItem" => {
             let id = h.word("ItemID")
             let (id1, id2) = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
             if id1 == 0u32 && id2 == 0u32 { return 1u64 }
-            if events.is_remote(h.word("forInventory")) {
+            let inventory = h.word("forInventory")
+            if events.is_remote(inventory) {
                 let _ = remove_replicated_inventory_item(mut events.remote_inventory_items, id1, id2)
             } else {
+                events.note_own_inventory(inventory.n.to_u32())
                 let _ = remove_replicated_inventory_item(mut events.inventory_items, id1, id2)
             }
             events.item_qty_updates += 1u64
@@ -341,11 +409,21 @@ pub struct LiveRpcEvents {
     pub view_target_updates: u64
     pub view_target_guid: u32
     pub inventory_items: Vec<ReplicatedInventoryItem>
+    /// The survivor's own inventory component named by its item RPCs.
+    pub own_inventory_guid: u32
+    pub own_sync_count: u64
+    pub own_sync_active: bool
+    pub own_sync_complete: bool
+    pub inventory_revision: u64
     pub remote_inventory_guid: u32
     /// The inventory the server last began sending the items of.
     pub items_from_guid: u32
     pub remote_inventory_items: Vec<ReplicatedInventoryItem>
     pub remote_sync_count: u64
+    pub remote_sync_active: bool
+    pub remote_sync_complete: bool
+    pub folder_updates: u64
+    pub craft_queue_updates: u64
     /// How the items of the classes met so far are written.
     pub items_known: WireItems
     pub chat_messages: Vec<ReceivedChatMessage>
@@ -394,10 +472,19 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         view_target_updates: 0u64,
         view_target_guid: 0u32,
         inventory_items: Vec.new<ReplicatedInventoryItem>(),
+        own_inventory_guid: 0u32,
+        own_sync_count: 0u64,
+        own_sync_active: false,
+        own_sync_complete: false,
+        inventory_revision: 0u64,
         remote_inventory_guid: 0u32,
         items_from_guid: 0u32,
         remote_inventory_items: Vec.new<ReplicatedInventoryItem>(),
         remote_sync_count: 0u64,
+        remote_sync_active: false,
+        remote_sync_complete: false,
+        folder_updates: 0u64,
+        craft_queue_updates: 0u64,
         items_known: WireItems.none(),
         chat_messages: Vec.new<ReceivedChatMessage>(),
         console_lines: Vec.new<str>(),
