@@ -17,6 +17,10 @@ pub const INVENTORY_REFRESH_TICKS: u64 = 150u64
 pub struct SpoilRule {
     pub seconds: f32
     pub into: u16
+    /// The replacement keeps the original item's remaining durability.
+    pub copy_durability: bool = false
+    /// The replacement keeps the original item's custom description.
+    pub copy_description: bool = false
     /// Lowercased package path of the item class and every Blueprint parent, for `IsChildOf`.
     pub ancestry: Vec<str>
     /// What a stack of it does to the food beside it, as preserving salt does.
@@ -79,6 +83,8 @@ pub fn load_spoil_book(roots: ArkMapRoots) -> SpoilBook needs { std.sys.Fs } {
         book.rules.push(SpoilRule {
             seconds: if unported { 0.0f32 } else { seconds },
             into,
+            copy_durability: read_cooked_class_bool(roots, package, "bCopyDurabilityIntoSpoiledItem") ?? false,
+            copy_description: read_cooked_class_bool(roots, package, "bCopyCustomDescriptionIntoSpoiledItem") ?? false,
             preserves: preserved_by(read_cooked_class_reference(roots, package, "PreservingItemClass"), read_cooked_class_f32(roots, package, "PreservingItemSpoilingTimeMultiplier") ?? 0.0f32),
             ancestry: cooked_class_ancestry(roots, package),
         })
@@ -145,7 +151,8 @@ fn ActorInventory.due_to_spoil(inv: ActorInventory, now: f64) -> Vec<(ItemNetId,
 }
 
 /// Starts timers on new stacks, rescales stacks whose multiplier changed and spoils every unit
-/// that is due. Returns whether anything changed.
+/// that is due. Returns the source and replacement ids whose custom descriptions must be copied,
+/// or nothing when the inventory did not change.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0), UPrimalInventoryComponent::RefreshItemSpoilingTimes (0x007807b0), UPrimalItem::InventoryRefreshCheckItem (0x0081ad10), UPrimalItem::RecalcSpoilingTime (0x0081ac60)
 pub fn ActorInventory.refresh_spoiling(
     mut inv: ActorInventory,
@@ -154,8 +161,9 @@ pub fn ActorInventory.refresh_spoiling(
     active: bool,
     now: f64,
     mods: WorkshopModState,
-) -> bool {
+) -> Option<Vec<(ItemNetId, ItemNetId)>> {
     let changed = false
+    let descriptions = Vec.new<(ItemNetId, ItemNetId)>()
     let profile = book.salted(inv, profile) ?? profile.clone()
     // `UPrimalInventoryComponent::InventoryRefresh`: when an item container's
     // `bPreventUseItemSpoilingTimeMultipliers` flips from its previous state (native default `false`),
@@ -177,17 +185,18 @@ pub fn ActorInventory.refresh_spoiling(
             }
         }
     }
-    let i = 0u64
-    while i < inv.items.len() {
+    // Stock walks the original inventory backwards; replacements appended during this pass are
+    // initialized when added but are not themselves refreshed as original entries.
+    let i = inv.items.len()
+    while i > 0u64 {
+        i -= 1u64
         let kind = inv.items[i].kind
         if inv.items[i].is_engram || inv.items[i].is_blueprint || kind.to_u64() >= book.rules.len() || book.rules[kind.to_u64()].seconds <= 0.0f32 {
-            i += 1u64
             continue
         }
         let into = book.rules[kind.to_u64()].into
         let full = (book.rules[kind.to_u64()].seconds * book.server * book.multiplier(kind, profile, active)).to_f64()
         if full <= 0.0 {
-            i += 1u64
             continue
         }
         if inv.items[i].last_spoil <= 0.0 || inv.items[i].next_spoil <= 0.0 {
@@ -208,21 +217,29 @@ pub fn ActorInventory.refresh_spoiling(
             changed = true
         }
         if spoiled == 0u32 {
-            i += 1u64
             continue
         }
         changed = true
         let id = inv.items[i].id
-        let gone = spoiled == inv.items[i].quantity
+        let durability = inv.items[i].durability
+        let copy_durability = book.rules[kind.to_u64()].copy_durability
+        let copy_description = book.rules[kind.to_u64()].copy_description
         let _ = inv.remove_by_id(id, spoiled)
         if into != ITEM_NONE {
             for _ in 0..spoiled {
-                let _ = inv.add_item_modded(into, 1u32, -1i32, mods)
+                let (made, _, is_new) = inv.add_item_modded(into, 1u32, -1i32, mods)
+                if inv.find_by_id(made) is .Some(at) {
+                    if copy_durability { inv.items[at].durability = durability }
+                    if is_new && into.to_u64() < book.rules.len() {
+                        let period = (book.rules[into.to_u64()].seconds * book.server * book.multiplier(into, profile, active)).to_f64()
+                        if period > 0.0 { inv.items[at].last_spoil = period; inv.items[at].next_spoil = now + period }
+                    }
+                }
+                if copy_description && made != ItemNetId.zero() { descriptions.push((id, made)) }
             }
         }
-        if !gone { i += 1u64 }
     }
-    changed
+    if changed { .Some(move descriptions) } else { .None }
 }
 
 /// What one stack move did, for replication.

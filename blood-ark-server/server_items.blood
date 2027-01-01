@@ -585,10 +585,18 @@ fn ArkServer.grant_stack(mut srv: ArkServer, pi: u64, actor_idx: u64, kind: u16,
     if is_new {
         if srv.inventories[actor_idx].find_by_id(iid) is .Some(slot) { srv.inventories[actor_idx].items[slot] = srv.begun(srv.inventories[actor_idx].items[slot]) }
         // Start the new stack's timer before it is sent.
-        let (profile, book_now) = (srv.player_spoil.clone(), srv.world_time_secs())
         let inv = std.mem.replace(mut srv.inventories[actor_idx], ActorInventory.new(actor_idx, NetworkGuid.invalid(), 0.0f32))
-        let _ = inv.refresh_spoiling(srv.spoil_book, profile, true, book_now, srv.workshop_mods)
+        let before = inv.clone()
+        let _ = before.remove_by_id(iid, 0u32)
+        let updated = srv.refresh_copy(.Actor { i: actor_idx }, mut inv) ?? Vec.new<ItemNetId>()
+        let after = inv.clone()
+        let _ = after.remove_by_id(iid, 0u32)
+        srv.name_spoiling(.Actor { i: actor_idx }, before, after)
+        let watchers = srv.inventory_watchers(inv_guid, .None)
+        for n in 0..watchers.len() { srv.replicate_item_changes(watchers[n], inv_guid, before, after, false) }
+        if inv.find_by_id(iid) is .Some(slot) { new_qty = inv.items[slot].quantity }
         srv.inventories[actor_idx] = move inv
+        for n in 0..updated.len() { if before.find_by_id(updated[n]).is_some() { srv.tell_item_anew(.Actor { i: actor_idx }, updated[n], .None) } }
         if srv.inventories[actor_idx].find_by_id(iid) is .Some(slot) {
             if srv.item_guids.stays.contains(kind) { srv.inventories[actor_idx].items[slot].allow_removal = false }
             if counted_after { srv.inventories[actor_idx].items[slot].quantity = 0u32 }

@@ -81,6 +81,15 @@ pub fn SurvivalItemGuidRegistry.loaded_class_paths(reg: SurvivalItemGuidRegistry
     out
 }
 
+/// Descriptions that belong to live items, including ones copied as an item spoiled.
+fn SurvivalItemGuidRegistry.item_descriptions(reg: SurvivalItemGuidRegistry) -> Map<ItemNetId, str> {
+    let out = Map.new<ItemNetId, str>()
+    for id in reg.extras.keys_view() {
+        if reg.extras.get_view(id) is .Some(extra) { out.insert(id, extra.description.clone()) }
+    }
+    out
+}
+
 /// The most durability an item of `kind` with `roll` holds.
 /// @derived ShooterGameServer.pdb UPrimalItem::GetItemStatModifier (0x007feb10)
 pub fn SurvivalItemGuidRegistry.full_durability(reg: SurvivalItemGuidRegistry, kind: u16, roll: ItemRoll) -> f32 {
@@ -126,13 +135,26 @@ pub fn ArkServer.load_item_class(mut srv: ArkServer, class_name: str) -> u16 nee
     srv.loads.note_item(kind, s.on("bSkinAddWeightToSkinnedItem"), s.number("BaseItemWeight"), s.number("BlueprintWeight"))
     if srv.spoil_book.rules.len() == kind.to_u64() {
         let into_path = s.text("SpoilingItem")
-        let into = if into_path.is_empty() { ITEM_NONE } else { srv.item_guids.kind_of_class(class_name_of(package_of_class_path(into_path))) }
-        // A product not read yet would silently destroy the stack, so it is kept instead.
-        let seconds = if !into_path.is_empty() && into == ITEM_NONE { 0.0f32 } else { s.number("SpoilingTime") }
+        // Reserve this kind before following its product, including a product that points back to it.
         srv.spoil_book.rules.push(SpoilRule {
-            seconds, into, ancestry: cooked_class_ancestry(roots, package),
+            seconds: 0.0f32, into: ITEM_NONE, ancestry: cooked_class_ancestry(roots, package),
+            copy_durability: s.on("bCopyDurabilityIntoSpoiledItem"),
+            copy_description: s.on("bCopyCustomDescriptionIntoSpoiledItem"),
             preserves: preserved_by(s.text("PreservingItemClass"), s.number("PreservingItemSpoilingTimeMultiplier")),
         })
+        let into = ITEM_NONE
+        if !into_path.is_empty() {
+            let product = package_of_class_path(into_path)
+            let product_class = class_name_of(product)
+            srv.dino_registry.note(product_class, product.clone())
+            let found = srv.load_item_class(product_class)
+            if found != ITEM_NONE && ascii_lower_str(package_of_class_path(srv.item_guids.class_path_of(found))) == ascii_lower_str(product) { into = found }
+            else { srv.not_1to1("spoil-product:$class_name", "the item's cooked spoil product could not be loaded") }
+        }
+        if into_path.is_empty() || into != ITEM_NONE {
+            srv.spoil_book.rules[kind.to_u64()].seconds = s.number("SpoilingTime")
+            srv.spoil_book.rules[kind.to_u64()].into = into
+        }
     }
     kind
 }

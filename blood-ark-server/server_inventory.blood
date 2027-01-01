@@ -81,9 +81,21 @@ priv fn ArkServer.spoil_profile_at(srv: ArkServer, at: InventoryRef) -> (SpoilPr
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
-priv fn ArkServer.refresh_copy(srv: ArkServer, at: InventoryRef, mut inv: ActorInventory) -> bool {
+fn ArkServer.refresh_copy(mut srv: ArkServer, at: InventoryRef, mut inv: ActorInventory) -> Option<Vec<ItemNetId>> {
     let (profile, active) = srv.spoil_profile_at(at)
-    inv.refresh_spoiling(srv.spoil_book, profile, active, srv.world_time_secs(), srv.workshop_mods)
+    let .Some(copies) = inv.refresh_spoiling(srv.spoil_book, profile, active, srv.world_time_secs(), srv.workshop_mods) else { return .None }
+    let updated = Vec.new<ItemNetId>()
+    for i in 0..copies.len() {
+        let description = if srv.item_guids.extras.lookup(copies[i].0) is .Some(source) { source.description.clone() } else { "" }
+        if srv.item_guids.extras.lookup(copies[i].1) is .Some(dest) {
+            dest.description = description
+            srv.item_guids.extras.insert(copies[i].1, move dest)
+        } else if !description.is_empty() {
+            srv.item_guids.extras.insert(copies[i].1, ItemExtras { custom_id: 0i32, description, data: Vec.new<CustomRecord>(), craft_queue: 0u32, craft_done: 0.0 })
+        }
+        if !updated.contains(copies[i].1) { updated.push(copies[i].1) }
+    }
+    .Some(move updated)
 }
 
 /// The players an inventory's changes are told to: its owner, whoever has it open, and `requester`.
@@ -146,7 +158,7 @@ fn ArkServer.commit_inventory(mut srv: ArkServer, at: InventoryRef, move inv: Ac
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::InventoryRefresh (0x007805a0)
-priv fn ArkServer.replicate_item_changes(
+fn ArkServer.replicate_item_changes(
     mut srv: ArkServer,
     pi: u64,
     guid: NetworkGuid,
@@ -190,9 +202,12 @@ fn ArkServer.refresh_inventory(mut srv: ArkServer, at: InventoryRef, requester: 
     srv.tell_bag_refreshed(at)
     let .Some(inv) = srv.copy_inventory(at) else { return }
     let held = inv.clone()
-    if srv.refresh_copy(at, mut inv) {
+    if srv.refresh_copy(at, mut inv) is .Some(updated) {
         srv.name_spoiling(at, held, inv)
         srv.commit_inventory(at, move inv, requester, false)
+        // New stacks already carry their description in the add. An existing replacement needs
+        // a full item update as well as its changed quantity.
+        for i in 0..updated.len() { if held.find_by_id(updated[i]).is_some() { srv.tell_item_anew(at, updated[i], requester) } }
     }
 }
 

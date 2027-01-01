@@ -371,7 +371,7 @@ fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<C
                 let (start, _) = srv.craft_sounds_at(at, job.repair.is_some())
                 srv.tell_spent(at, used.spent, true)
                 srv.tell_drained(at, used.drained)
-                for k in 0..used.gave.len() { srv.tell_item_added(at, used.gave[k]) }
+                for k in 0..used.gave.len() { srv.tell_item_added(at, used.gave[k], .None) }
                 if next { srv.tell_recipe(at, job, true) }
                 srv.viewers_sound(viewers, start, job.repair.is_none(), false)
                 if !next { srv.tell_recipe(at, job, true) }
@@ -407,7 +407,7 @@ priv fn ArkServer.colour_made(mut srv: ArkServer, at: InventoryRef, made: CraftR
 /// the hotbar slot they gave its class.
 /// @derived ShooterGameServer.pdb UPrimalItem::AddNewItem (0x007b2790), UPrimalItem::AddToInventory AShooterPlayerState::DefaultItemSlotClasses
 priv fn ArkServer.tell_made(mut srv: ArkServer, at: InventoryRef, job: CraftJob, made: CraftResult) {
-    if job.repair.is_some() { srv.tell_item_anew(at, made.crafted_id); return }
+    if job.repair.is_some() { srv.tell_item_anew(at, made.crafted_id, .None); return }
     let guid = srv.inventory_guid(at)
     let viewers = srv.inventory_viewers(guid)
     let .Some(inv) = srv.copy_inventory(at) else { return }

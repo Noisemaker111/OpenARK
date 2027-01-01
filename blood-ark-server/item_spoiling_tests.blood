@@ -3,6 +3,196 @@
 namespace blood_ark_server
 
 @tag("game-files")
+@timeout(ms: 120000)
+test "iced water containers load their real replacements and retain their water as they spoil" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let srv = ArkServer.new("Spoil classes", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
+        srv.dino_registry.roots = roots.clone()
+        srv.spoil_book = load_spoil_book(roots)
+        let mods = WorkshopModState.empty()
+        for (name, package, target, seconds) in [
+            ("PrimalItemConsumable_IcedCanteen_C", "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_IcedCanteen", "PrimalItemConsumable_CanteenRefill_C", 480.0f64),
+            ("PrimalItemConsumable_IcedWaterJar_C", "/Game/PrimalEarth/CoreBlueprints/Items/Consumables/PrimalItemConsumable_IcedWaterJar", "PrimalItemConsumable_WaterJarRefill_C", 240.0f64),
+        ] {
+            srv.dino_registry.note(name, package)
+            let kind = srv.load_item_class(name)
+            assert kind > MAX_ITEM_KIND
+            let replacement = srv.item_guids.kind_of_class(target)
+            assert replacement > MAX_ITEM_KIND && srv.spoil_book.rules[kind.to_u64()].into == replacement
+            assert srv.spoil_book.rules[kind.to_u64()].copy_durability
+            let inv = ActorInventory.new(1u64, NetworkGuid.invalid(), 100.0f32)
+            let id = inv.add_item_modded(kind, 1u32, -1i32, srv.workshop_mods).0
+            let at = inv.find_by_id(id) ?? 0u64
+            inv.items[at].durability = 37.0f32
+            assert inv.refresh_spoiling(srv.spoil_book, SpoilProfile.none(), true, 1000.0, mods).is_some()
+            assert inv.refresh_spoiling(srv.spoil_book, SpoilProfile.none(), true, 1000.0 + seconds, mods).is_none()
+            assert inv.refresh_spoiling(srv.spoil_book, SpoilProfile.none(), true, 1001.0 + seconds, mods).is_some()
+            assert inv.count_kind(kind) == 0u32 && inv.count_kind(replacement) == 1u32
+            let out = for i in 0..inv.items.len() { if inv.items[i].kind == replacement { break inv.items[i].durability } } else { -1.0f32 }
+            assert out == 37.0f32
+        }
+        // Ordinary raw meat still becomes spoiled meat on its cooked timer.
+        let meat = ActorInventory.new(2u64, NetworkGuid.invalid(), 100.0f32)
+        let _ = meat.add_item(ITEM_RAW_MEAT, 1u32, -1i32)
+        assert meat.refresh_spoiling(srv.spoil_book, SpoilProfile.none(), true, 1000.0, mods).is_some()
+        assert meat.refresh_spoiling(srv.spoil_book, SpoilProfile.none(), true, 1601.0, mods).is_some()
+        assert meat.count_kind(ITEM_RAW_MEAT) == 0u32 && meat.count_kind(ITEM_SPOILED_MEAT) == 1u32
+
+        // The supplied Ultra Stacks raw meat inherits its stock spoil product but sets its own time.
+        let mod_path = "/Game/Mods/UltraStacks/Consumables/PrimalItemConsumable_RawMeat_US"
+        srv.dino_registry.note("PrimalItemConsumable_RawMeat_US_C", mod_path)
+        let mod_meat = srv.load_item_class("PrimalItemConsumable_RawMeat_US_C")
+        assert mod_meat > MAX_ITEM_KIND
+        assert srv.spoil_book.rules[mod_meat.to_u64()].seconds == 1200.0f32
+        assert srv.spoil_book.rules[mod_meat.to_u64()].into == ITEM_SPOILED_MEAT
+        let mod_bag = ActorInventory.new(4u64, NetworkGuid.invalid(), 100.0f32)
+        let _ = mod_bag.add_item_modded(mod_meat, 1u32, -1i32, srv.workshop_mods)
+        assert mod_bag.refresh_spoiling(srv.spoil_book, SpoilProfile.none(), true, 1000.0, srv.workshop_mods).is_some()
+        assert mod_bag.refresh_spoiling(srv.spoil_book, SpoilProfile.none(), true, 2201.0, srv.workshop_mods).is_some()
+        assert mod_bag.count_kind(mod_meat) == 0u32 && mod_bag.count_kind(ITEM_SPOILED_MEAT) == 1u32
+
+        // The stock bonus item becomes Bonus2 and keeps its player's custom description.
+        let bonus_path = "/Game/PrimalEarth/CoreBlueprints/Items/Artifacts/PrimalItem_Bonus"
+        srv.dino_registry.note("PrimalItem_Bonus_C", bonus_path)
+        let bonus = srv.load_item_class("PrimalItem_Bonus_C")
+        let replacement = srv.item_guids.kind_of_class("PrimalItem_Bonus2_C")
+        assert bonus > MAX_ITEM_KIND && replacement > MAX_ITEM_KIND
+        assert srv.spoil_book.rules[bonus.to_u64()].copy_description
+        let inv = ActorInventory.new(3u64, NetworkGuid.invalid(), 100.0f32)
+        let id = inv.add_item_modded(bonus, 1u32, -1i32, srv.workshop_mods).0
+        let second = inv.add_item_modded(bonus, 1u32, -1i32, srv.workshop_mods).0
+        assert id != second
+        srv.item_guids.extras.insert(id, ItemExtras { custom_id: 0i32, description: "A player's note", data: Vec.new<CustomRecord>(), craft_queue: 0u32, craft_done: 0.0 })
+        srv.item_guids.extras.insert(second, ItemExtras { custom_id: 0i32, description: "A second note", data: Vec.new<CustomRecord>(), craft_queue: 0u32, craft_done: 0.0 })
+        srv.world_time_offset = 1000.0
+        assert srv.refresh_copy(.Actor { i: 0u64 }, mut inv).is_some()
+        srv.world_time_offset += 14401.0
+        assert srv.refresh_copy(.Actor { i: 0u64 }, mut inv).is_some()
+        assert inv.count_kind(bonus) == 0u32 && inv.count_kind(replacement) == 2u32
+        assert inv.items.len() == 2u64
+        let .Some(first) = srv.item_guids.extras.lookup(inv.items[0].id) else { assert false; return }
+        let .Some(last) = srv.item_guids.extras.lookup(inv.items[1].id) else { assert false; return }
+        assert first.description == "A second note" && last.description == "A player's note"
+        // The replacement's real save properties survive serialization and the rejoin reader.
+        let save = create_empty_ark_save("TheIsland")
+        let idx = SavePatchIndex.from_save(save)
+        idx.loaded_items = srv.item_guids.loaded_class_paths()
+        idx.item_descriptions = srv.item_guids.item_descriptions()
+        let _ = upsert_item_save_object(mut save, mut idx, -1i32, inv.items[0])
+        let bytes = write_ark_save(save)
+        let parsed: Option<ArkSave> = try { .Some(parse_ark_save(bytes.view_of())?) } catch { SaveError { .. } => .None }
+        let .Some(parsed) = parsed else { assert false; return }
+        let _ = srv.item_guids.extras.remove(inv.items[0].id)
+        srv.load_save_items(parsed)
+        let .Some(restored) = srv.item_guids.extras.lookup(inv.items[0].id) else { assert false; return }
+        assert restored.description == "A second note"
+    }
+}
+
+@tag("game-files")
+@timeout(ms: 300000)
+test "a new player stack reports overdue spoilage and includes its replacement" {
+    provide { std.sys.Host } {
+        let ok = try { check_grant_spoiling_updates()?; true } catch { std.sys.IoError { .. } => false }
+        assert ok
+    }
+}
+
+fn check_grant_spoiling_updates() needs { std.sys.Net, std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let local = std.sys.SocketAddr.V4 { ip, port: 0u16 }
+    let qfd = std.sys.bind_udp(local)?
+    defer std.sys.Net.close_quiet(move qfd)
+    let gfd = std.sys.bind_udp(local)?
+    defer std.sys.Net.close_quiet(move gfd)
+    let cfd = std.sys.bind_udp(local)?
+    defer std.sys.Net.close_quiet(move cfd)
+    std.sys.Net.set_nonblocking(qfd, true)?
+    std.sys.Net.set_nonblocking(gfd, true)?
+    std.sys.Net.set_nonblocking(cfd, true)?
+    let port = std.sys.Net.local_port(gfd)?
+    let game = std.sys.SocketAddr.V4 { ip, port }
+    let roots = find_ark_content_roots("").remembering()
+    defer roots.forget()
+    let srv = ArkServer.new("Spoil updates", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+    srv.on_fixture = true
+    srv.dino_registry.roots = roots.clone()
+    srv.spoil_book = load_spoil_book(roots)
+    let (conn, pm, cache, pc, _, _) = connect_cluster_udp_client(cfd, mut srv, qfd, gfd, game, "Keeper", "76561198000000243", true)?
+    let ai = srv.peers[0].player_actor_idx ?? 0u64
+    let own = srv.peers[0].inv_comp_guid
+    srv.peers[0].blood_compat = false
+    srv.grant_player_item_and_replicate(0u64, ai, ITEM_RAW_MEAT, 2u32)
+    srv.world_time_offset += 1201.0
+    srv.grant_player_item_and_replicate(0u64, ai, ITEM_SPOILED_MEAT, 1u32)
+    assert srv.inventories[ai].count_kind(ITEM_RAW_MEAT) == 0u32
+    assert srv.inventories[ai].count_kind(ITEM_SPOILED_MEAT) == 3u32
+    let made = for i in 0..srv.inventories[ai].items.len() { if srv.inventories[ai].items[i].kind == ITEM_SPOILED_MEAT { break srv.inventories[ai].items[i].id } } else { ItemNetId.zero() }
+    srv.replicate_tick(gfd)
+    let (named, announced) = spoil_grant_updates(cfd, mut conn, own, pc, made, mut pm, mut cache)
+    assert named == 2u64 && announced
+
+    // Checkpoint the actual resulting inventory and hydrate it through the normal world loader.
+    let at = srv.inventories[ai].find_by_id(made) ?? 0u64
+    let deadline = srv.inventories[ai].items[at].next_spoil
+    let period = srv.inventories[ai].items[at].last_spoil
+    let tmp = std.r#test.TempDir.with_prefix("openark_spoil_rejoin")?
+    defer std.r#test.TempDir.close_quiet(move tmp)
+    let path = std.path.join(tmp.path(), "TheIsland.ark")
+    srv.attach_world_save(path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+    assert srv.checkpoint_world_atomic()?.is_some()
+    let restored = ArkServer.new("Spoil rejoin", "TheIsland", port, WorldActor.SoA.with_capacity(0u64))
+    restored.dino_registry.roots = roots.clone()
+    restored.spoil_book = srv.spoil_book.clone()
+    let loaded = try { restored.load_world_from_save_file(path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+    assert loaded
+    let found = false
+    for i in 0..restored.inventories.len() {
+        if restored.inventories[i].find_by_id(made) is .Some(slot) {
+            let item = restored.inventories[i].items[slot]
+            assert item.kind == ITEM_SPOILED_MEAT && item.quantity == 3u32
+            assert item.next_spoil == deadline && item.last_spoil == period
+            found = true
+        }
+    }
+    assert found
+}
+
+/// Reads the actual server RPCs for the inventory and player controller from the same packets.
+fn spoil_grant_updates(cfd: std.os.Fd, mut conn: NetConnection, own: NetworkGuid, pc: NetworkGuid, made: ItemNetId, mut pm: PackageMapClient, mut cache: NetGuidCache) -> (u64, bool) needs { std.sys.Net } {
+    let named = 0u64
+    let announced = false
+    let rx = std.bytes.Bytes.with_capacity(4096u64)
+    loop () {
+        rx.clear()
+        let got: Option<std.sys.DatagramInfo> = try { .Some(std.sys.Net.recv_from(cfd, mut rx, 4096u64)?) } catch { std.sys.IoError { .. } => .None }
+        if got.is_none() { break }
+        let packet: Option<PacketReceiveResult> = try { .Some(conn.received_packet(rx.view_of())?) } catch { NetError { .. } => .None }
+        let .Some(packet) = packet else { continue }
+        for i in 0..packet.delivered_bunches.len() {
+            let bunch = packet.delivered_bunches[i].dup()
+            let is_pc = bunch.ch_index == CH_IDX_PLAYER_CONTROLLER
+            if !is_pc && bunch.ch_index != CH_IDX_SHOOTER_CHARACTER { continue }
+            let layout = if is_pc { build_player_controller_layout() } else { build_shooter_character_layout() }
+            let nc = if is_pc { build_player_controller_net_cache() } else { build_inventory_component_net_cache() }
+            let props = layout.default_values()
+            let decoded: Option<DecodedActorBunch> = try { .Some(process_actor_bunch(bunch, if is_pc { pc } else { own }, false, layout, nc, nc, mut props, mut pm, mut cache)?) } catch { NetError { .. } => .None }
+            let .Some(decoded) = decoded else { continue }
+            for j in 0..decoded.blocks.len() {
+                if decoded.blocks[j] is .Rpc { rpc, .. } {
+                    if rpc.function_name == "SetNextItemSpoilingID" { named += 1u64 }
+                    if rpc.function_name == "ClientAddActorItem" && rpc.args.len() > 1u64 && rpc.args[1] is .Struct { fields } && fields.len() > 3u64 {
+                        if fields[1] == (.UInt32 { v: made.item_id1 }) && fields[2] == (.UInt32 { v: made.item_id2 }) && fields[3] == (.UInt32 { v: 3u32 }) { announced = true }
+                    }
+                }
+            }
+        }
+    }
+    (named, announced)
+}
+
+@tag("game-files")
 test "cooked spoil times, products and container multipliers come from the read-only assets" {
     provide { std.sys.Host } {
         let roots = find_ark_content_roots("")
@@ -32,14 +222,14 @@ test "cooked spoil times, products and container multipliers come from the read-
         let inv = ActorInventory.new(1u64, NetworkGuid.invalid(), 100.0f32)
         let (id, _, _) = inv.add_item(ITEM_RAW_MEAT, 5u32, -1i32)
         let mods = WorkshopModState.empty()
-        assert inv.refresh_spoiling(book, SpoilProfile.none(), true, 1000.0, mods)
-        assert !inv.refresh_spoiling(book, SpoilProfile.none(), true, 1600.0, mods)
-        assert inv.refresh_spoiling(book, SpoilProfile.none(), true, 2801.0, mods)
+        assert inv.refresh_spoiling(book, SpoilProfile.none(), true, 1000.0, mods).is_some()
+        assert inv.refresh_spoiling(book, SpoilProfile.none(), true, 1600.0, mods).is_none()
+        assert inv.refresh_spoiling(book, SpoilProfile.none(), true, 2801.0, mods).is_some()
         assert inv.count_kind(ITEM_RAW_MEAT) == 2u32 && inv.count_kind(ITEM_SPOILED_MEAT) == 3u32
         let .Some(at) = inv.find_by_id(id) else { assert false; return }
         assert inv.items[at].next_spoil == 3400.0
         // Spoiled meat has its own 900 s and then vanishes.
-        assert inv.refresh_spoiling(book, SpoilProfile.none(), true, 10_000.0, mods)
+        assert inv.refresh_spoiling(book, SpoilProfile.none(), true, 10_000.0, mods).is_some()
         assert inv.count_kind(ITEM_RAW_MEAT) == 0u32
     }
 }
@@ -184,7 +374,7 @@ test "food keeps spoiling while uploaded and never comes back fresh" {
         let mods = WorkshopModState.empty()
         let src = ActorInventory.new(1u64, NetworkGuid.invalid(), 100.0f32)
         let _ = src.add_item(ITEM_RAW_MEAT, 5u32, -1i32)
-        assert src.refresh_spoiling(book, SpoilProfile.none(), true, 1000.0, mods)
+        assert src.refresh_spoiling(book, SpoilProfile.none(), true, 1000.0, mods).is_some()
         // 400 of the 600 s period left, uploaded at UTC 50000.
         let sent = snapshot_inventory_for_cluster(src, Vec.new<FertilizedEggActor>(), 1200.0, 50_000.0)
         assert sent[0].spoil_utc == 50_400.0 && sent[0].spoil_period == 600.0
@@ -197,7 +387,7 @@ test "food keeps spoiling while uploaded and never comes back fresh" {
         // 1000 s later two units have turned, exactly as if it had stayed.
         let late = ActorInventory.new(3u64, NetworkGuid.invalid(), 100.0f32)
         restore_inventory_from_cluster(mut late, sent, 9000.0, 51_001.0)
-        assert late.refresh_spoiling(book, SpoilProfile.none(), true, 9000.0, mods)
+        assert late.refresh_spoiling(book, SpoilProfile.none(), true, 9000.0, mods).is_some()
         assert late.count_kind(ITEM_RAW_MEAT) == 3u32 && late.count_kind(ITEM_SPOILED_MEAT) == 2u32
     }
 }

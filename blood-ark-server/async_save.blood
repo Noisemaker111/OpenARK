@@ -77,6 +77,7 @@ pub struct WorldSnapshot {
     pub depleted_nodes: Vec<DepletedNode>
     pub stood_foliage: Vec<StoodInstance>
     pub loaded_items: Vec<str>
+    pub item_descriptions: Map<ItemNetId, str>
     pub crates: Vec<SupplyCrate>
     pub eggs: Vec<FertilizedEggActor>
     pub profiles: Vec<PendingProfileWrite>
@@ -540,6 +541,7 @@ pub fn capture_world_snapshot(
         depleted_nodes: srv.foliage.depleted_nodes(),
         stood_foliage: srv.respawns.stood.clone(),
         loaded_items: srv.item_guids.loaded_class_paths(),
+        item_descriptions: srv.item_guids.item_descriptions(),
         crates: move crates,
         eggs: move eggs,
         pods: srv.pod_texts(),
@@ -712,6 +714,7 @@ pub fn run_async_save_worker_loop(
 
                     let patch_idx = SavePatchIndex.from_save(base_save)
                     patch_idx.loaded_items = snap.loaded_items.clone()
+                    patch_idx.item_descriptions = snap.item_descriptions.clone()
                     let (actors_synced, items_synced) = sync_live_world_into_save_indexed(
                         mut base_save,
                         mut patch_idx,

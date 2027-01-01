@@ -64,6 +64,8 @@ pub struct SavePatchIndex {
     priv real_items: Map<ItemNetId, u64>
     /// Class path of each item kind past the catalog, which a save must name in full.
     pub loaded_items: Vec<str>
+    /// Descriptions belonging to the live items in this checkpoint.
+    pub item_descriptions: Map<ItemNetId, str>
 }
 
 /// @derived ShooterGameServer.pdb UObject::GetClass: a saved object names its class
@@ -121,7 +123,7 @@ pub fn SavePatchIndex.from_save(save: ArkSave) -> SavePatchIndex {
             }
         }
     }
-    SavePatchIndex { names: move names, items: move items, real_items: move real_items, loaded_items: Vec.new<str>() }
+    SavePatchIndex { names: move names, items: move items, real_items: move real_items, loaded_items: Vec.new<str>(), item_descriptions: Map.new<ItemNetId, str>() }
 }
 
 fn ws_intern_name_idx(mut save: ArkSave, mut idx: SavePatchIndex, name: str) -> NameRef {
@@ -537,6 +539,9 @@ fn upsert_item_save_object(
             ws_set_f64(mut save, mut idx, oi, "NextSpoilingTime", it.next_spoil)
             ws_set_f64(mut save, mut idx, oi, "LastSpoilingTime", it.last_spoil)
             ws_set_f64(mut save, mut idx, oi, "CreationTime", it.created)
+            if idx.item_descriptions.lookup(it.id) is .Some(description) && (ws_read_str(save, save.objects[oi], "CustomItemDescription", 0i32) ?? "") != description {
+                ws_set_str(mut save, mut idx, oi, "CustomItemDescription", 0i32, description)
+            }
             return oi.to_i32()
         }
     }
@@ -578,6 +583,9 @@ fn upsert_item_save_object(
     ws_set_f64(mut save, mut idx, new_idx, "NextSpoilingTime", it.next_spoil)
     ws_set_f64(mut save, mut idx, new_idx, "LastSpoilingTime", it.last_spoil)
     ws_set_f64(mut save, mut idx, new_idx, "CreationTime", it.created)
+    if idx.item_descriptions.lookup(it.id) is .Some(description) && !description.is_empty() {
+        ws_set_str(mut save, mut idx, new_idx, "CustomItemDescription", 0i32, description)
+    }
     new_idx.to_i32()
 }
 
