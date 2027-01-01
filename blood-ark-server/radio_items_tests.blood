@@ -25,6 +25,16 @@ test "radio slot and edit queue authoritative item updates without sockets" {
         let slot = srv.inventories[0].find_by_id(id) ?? 0u64
         assert srv.inventories[0].items[slot].slot_index == 3i32
         assert srv.inventories[0].items[slot].clip.rounds == 123456u32
+        if std.sys.Env.var("OPENARK_RADIO_ITEM_BITS") is .Some(path) {
+            let pm = PackageMapClient.new()
+            pm.use_stock_item_net_info = true
+            let w = BitWriter.new()
+            let prop = srv.inventories[0].to_stock_item_net_info_prop(slot, srv.item_guids)
+            assert try { write_prop_value(mut w, .Struct { kind: .ItemNetInfo }, prop, mut pm, srv.guid_cache)?; true } catch { NetError { .. } => false }
+            let _ = dbg(prop)
+            let _ = dbg(w.num_bits)
+            assert try { std.sys.Fs.write_atomic(path, w.buf.view_of())?; true } catch { std.sys.IoError { .. } => false }
+        }
         let save = create_empty_ark_save("TheIsland")
         let idx = SavePatchIndex.from_save(save)
         idx.loaded_items = srv.item_guids.loaded_class_paths()
