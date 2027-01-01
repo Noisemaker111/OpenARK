@@ -1365,6 +1365,37 @@ def component_packages(cooked, package):
     return sorted({part["from"] for part in cooked.parts(package).values() if part.get("from")})
 
 
+def construction_assets(cooked):
+    """Find assets used by spawned components and nested assets such as a behavior tree's blackboard."""
+    def paths(value):
+        if isinstance(value, str):
+            kind = value.partition("'")[0]
+            if kind in FROM_FILE and kind not in ANIMATIONS:
+                if package := class_package(value):
+                    yield package
+        elif isinstance(value, (list, dict)):
+            for item in value.values() if isinstance(value, dict) else value:
+                yield from paths(item)
+
+    seen, missing = set(), set()
+    while pending := cooked.packages.keys() - seen:
+        seen.update(pending)
+        needed = set()
+        for package in pending:
+            data = cooked.packages[package]
+            if not data:
+                continue
+            for export in data["exports"]:
+                kind = export["class"]
+                if export["default"] or "Component" in kind or kind in FROM_FILE or kind.startswith("BT"):
+                    for prop in export["props"]:
+                        needed.update(paths(prop["value"]))
+        fresh = sorted(needed - cooked.packages.keys())
+        cooked.read(fresh)
+        missing.update(p for p in fresh if cooked.packages[p] is None)
+    return missing
+
+
 def missing(classes):
     """The cooked files these classes need and this machine lacks: their own, their parents' and those of the classes
     their scripts name."""
@@ -1415,6 +1446,7 @@ def missing(classes):
     cooked.read(sorted(components))
     for package in sorted(components):
         here(package)
+    lacks.update(construction_assets(cooked))
     return sorted(f"ShooterGame/Content/{p[6:]}{'.umap' if p in levels else '.uasset'}" for p in lacks) + ([] if text_library.here() else [text_library.FILES])
 
 

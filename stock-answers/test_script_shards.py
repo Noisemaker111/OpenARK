@@ -63,6 +63,18 @@ class ScriptShards(unittest.TestCase):
             keys = array(field(curve, "UCurveFloat", "FloatCurve"), "FRichCurve", "Keys", 2)
             self.assertEqual(ark.get(keys, "FRichCurveKey", "Value"), float(i))
 
+    def test_nested_behavior_tree_discovers_its_blackboard(self):
+        from cooked import Cooked, package_file
+        tree = "/Game/Aberration/Boss/Rockwell/AI/Dino_BT_Rockwell"
+        board = "/Game/PrimalEarth/CoreAI/Dino_BB"
+        if not package_file(tree).is_file():
+            self.skipTest("Cooked Rockwell behavior tree required")
+        cooked = Cooked()
+        cooked.read([tree])
+        missing = q.construction_assets(cooked)
+        self.assertIn(board, cooked.packages)
+        self.assertEqual(board in missing, not package_file(board).is_file())
+
     def test_spawned_class_inherits_cooked_component_packages(self):
         from cooked import Cooked, package_file
         package = "/Game/Mods/Shiny/Items/Loot/SupplyCrate_Shiny"
