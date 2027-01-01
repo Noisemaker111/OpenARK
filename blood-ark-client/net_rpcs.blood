@@ -320,14 +320,14 @@ pub fn decode_server_client_rpc_block_with_cache(
             let inventory = h.word("forInventory")
             if events.is_remote(inventory) {
                 upsert_replicated_inventory_item(mut events.remote_inventory_items, id1, id2, class, qty, slot, worn, name)
-                set_replicated_item_flags(mut events.remote_inventory_items, id1, id2, worn, blueprint, engram, hidden, allow_removal)
-                let _ = set_replicated_item_details(mut events.remote_inventory_items, id1, id2, .Some(worn), ammo, .Some(slot))
+                set_replicated_item_flags(mut events.remote_inventory_items, id1, id2, blueprint, engram, hidden, allow_removal)
+                let _ = set_replicated_item_details(mut events.remote_inventory_items, id1, id2, ammo, .Some(slot))
             } else {
                 let inv_guid = inventory.n.to_u32()
                 events.note_own_inventory(inv_guid)
                 upsert_replicated_inventory_item(mut events.inventory_items, id1, id2, class, qty, slot, worn, name)
-                set_replicated_item_flags(mut events.inventory_items, id1, id2, worn, blueprint, engram, hidden, allow_removal)
-                let _ = set_replicated_item_details(mut events.inventory_items, id1, id2, .Some(worn), ammo, .Some(slot))
+                set_replicated_item_flags(mut events.inventory_items, id1, id2, blueprint, engram, hidden, allow_removal)
+                let _ = set_replicated_item_details(mut events.inventory_items, id1, id2, ammo, .Some(slot))
             }
         }
         "ClientUpdateItemQuantity" => {
@@ -354,9 +354,9 @@ pub fn decode_server_client_rpc_block_with_cache(
             if id1 == 0u32 && id2 == 0u32 { return 1u64 }
             let ammo = h.word("ammo").n.to_u32()
             let changed = if events.is_remote(inventory) {
-                set_replicated_item_details(mut events.remote_inventory_items, id1, id2, .None, ammo, .None)
+                set_replicated_item_details(mut events.remote_inventory_items, id1, id2, ammo, .None)
             } else {
-                set_replicated_item_details(mut events.inventory_items, id1, id2, .None, ammo, .None)
+                set_replicated_item_details(mut events.inventory_items, id1, id2, ammo, .None)
             }
             if changed { events.items_received += 1u64 }
         }

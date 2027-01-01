@@ -10,8 +10,6 @@ pub struct ItemPresentation {
     pub icon: str
     /// UPrimalItem::GetEngramRequirementLevel's no-level fallback (`NoLevelEngramSortingPriority`).
     pub no_level_engram_sorting_priority: i32 = 0i32
-    /// UPrimalItem::GetItemWeight's cooked per-item weight (`BaseItemWeight`), when present.
-    pub base_item_weight: Option<f32> = .None
 }
 
 /// Reads the exact class and its Blueprint parents, including mounted mod packages.
@@ -44,36 +42,20 @@ pub fn item_presentation(content_root: str, class_path: str) -> Result<ItemPrese
     let icon = drop_ref_package(drop_ref(drop_class_value(chain, "ItemIcon")))
     let priority_value = drop_class_value(chain, "NoLevelEngramSortingPriority")
     let priority = drop_num(priority_value, 0.0f32).to_i32()
-    let weight_value = drop_class_value(chain, "BaseItemWeight")
-    let has_weight = weight_value.is_some()
-    let weight = drop_num(weight_value, 0.0f32)
     let unavailable = ""
-    if name.is_empty() || icon.is_empty() || priority_value.is_none() || !has_weight {
+    if name.is_empty() || icon.is_empty() || priority_value.is_none() {
         match drop_chain(content, package) {
             .Ok(parents) => {
                 if name.is_empty() { name = drop_text(drop_class_value(parents, "DescriptiveNameBase")) }
                 if icon.is_empty() { icon = drop_ref_package(drop_ref(drop_class_value(parents, "ItemIcon"))) }
                 if priority_value.is_none() { priority = drop_num(drop_class_value(parents, "NoLevelEngramSortingPriority"), 0.0f32).to_i32() }
-                if !has_weight {
-                    let parent_weight = drop_class_value(parents, "BaseItemWeight")
-                    if parent_weight.is_some() {
-                        has_weight = true
-                        weight = drop_num(parent_weight, 0.0f32)
-                    }
-                }
             }
             .Err(reason) => { if name.is_empty() || icon.is_empty() { unavailable = reason.clone() } }
         }
     }
     if icon.is_empty() { return .Err("$class_path has no resolved cooked ItemIcon") }
     if name.is_empty() && unavailable.is_empty() { unavailable = "$class_path has no cooked DescriptiveNameBase" }
-    .Ok(ItemPresentation {
-        name: if name.is_empty() { .None } else { .Some(move name) },
-        name_unavailable: move unavailable,
-        icon,
-        no_level_engram_sorting_priority: priority,
-        base_item_weight: if has_weight { .Some(weight) } else { .None },
-    })
+    .Ok(ItemPresentation { name: if name.is_empty() { .None } else { .Some(move name) }, name_unavailable: move unavailable, icon, no_level_engram_sorting_priority: priority })
 }
 
 /// Resolves newly received item classes before projecting them into the HUD.
@@ -82,7 +64,7 @@ pub fn resolve_item_presentations(content_root: str, mut items: Vec<ReplicatedIn
     let checked: Map<str, Result<ItemPresentation, str>> = Map.new()
     let errors = Vec.new<str>()
     for i in 0..items.len() {
-        if items[i].presentation.is_some() { continue }
+        if items[i].presentation.is_some() || items[i].quantity == 0u32 { continue }
         let class = items[i].class_name.clone()
         let result = if checked.lookup(class) is .Some(found) {
             found.clone()

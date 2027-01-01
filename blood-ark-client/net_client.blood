@@ -1007,12 +1007,19 @@ priv fn upsert_replicated_inventory_item(
     class_name: str,
 ) {
     for i in 0..items.len() {
-        if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 && items[i].equipped == equipped && (item_id1 != 0u32 || item_id2 != 0u32) {
-            // A duplicate ItemNetId in the same equipped/bag group updates the existing object in
-            // place; the original InitFromNetInfo path preserves its existing class and presentation.
+        if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 && (item_id1 != 0u32 || item_id2 != 0u32) {
             items[i].quantity = quantity
+            if archetype_guid != 0u32 && items[i].archetype_guid != archetype_guid {
+                items[i].archetype_guid = archetype_guid
+                items[i].class_name = ""
+                items[i].presentation = .None
+            }
             if slot_index >= 0i32 { items[i].slot_index = slot_index }
             if equipped { items[i].equipped = true }
+            if !class_name.is_empty() && items[i].class_name != class_name {
+                items[i].class_name = class_name.clone()
+                items[i].presentation = .None
+            }
             return
         }
     }
@@ -1042,31 +1049,28 @@ priv fn set_replicated_item_flags(
     mut items: Vec<ReplicatedInventoryItem>,
     item_id1: u32,
     item_id2: u32,
-    equipped: bool,
     is_blueprint: bool,
     is_engram: bool,
     hide_from_inventory_display: bool,
     allow_removal_from_inventory: bool,
 ) {
     for i in 0..items.len() {
-        if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 && items[i].equipped == equipped && (item_id1 != 0u32 || item_id2 != 0u32) {
-            // Receiving an engram normalizes it to blueprint=true and allow_removal=false.
-            items[i].is_blueprint = is_blueprint || is_engram
+        if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 && (item_id1 != 0u32 || item_id2 != 0u32) {
+            items[i].is_blueprint = is_blueprint
             items[i].is_engram = is_engram
             items[i].hide_from_inventory_display = hide_from_inventory_display
-            items[i].allow_removal_from_inventory = if is_engram { false } else { allow_removal_from_inventory }
+            items[i].allow_removal_from_inventory = allow_removal_from_inventory
             return
         }
     }
 }
 
 /// Changes item details on an existing entry, without creating an item for an ammo-only update.
-priv fn set_replicated_item_details(mut items: Vec<ReplicatedInventoryItem>, item_id1: u32, item_id2: u32, equipped: Option<bool>, ammo: u32, slot: Option<i32>) -> bool {
+priv fn set_replicated_item_details(mut items: Vec<ReplicatedInventoryItem>, item_id1: u32, item_id2: u32, ammo: u32, slot: Option<i32>) -> bool {
     let i = items.len()
     while i > 0u64 {
         i -= 1u64
         if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 {
-            if equipped is .Some(group) && items[i].equipped != group { continue }
             items[i].weapon_clip_ammo = .Some(ammo)
             if slot is .Some(value) { items[i].slot_index = value }
             return true
