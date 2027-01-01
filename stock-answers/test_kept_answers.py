@@ -204,6 +204,37 @@ class KeptAnswersTest(unittest.TestCase):
             {"/Game/A/Child", "/Game/A/Parent", "/Game/B/Only", "/Game/C/Made", "/Game/C/Also"},
         )
 
+    def test_packages_in_includes_every_game_asset_row(self):
+        lines = [
+            "package\t/Game/Classes/Caller\tAActor\t/Game/Classes/Caller|/Game/Classes/Base\n",
+            "makes\t/Game/Library/Functions|/Game/Buffs/Emitter\n",
+            "object\tasset /Game/Curves/FloatCurve.FloatCurve\tUCurveFloat\t\n",
+            "object\tasset /Game/Curves/VectorCurve.VectorCurve\tUCurveVector\t\n",
+            "object\tasset /Game/Curves/LinearCurve.LinearCurve\tUCurveLinearColor\t\n",
+            "object\tasset /Game/Anims/Montage.Montage\tUAnimMontage\t\n",
+            "object\tasset /Game/Anims/Sequence.Sequence\tUAnimSequence\t\n",
+            "object\tasset /Game/Materials/MPC_VolcanoCaveCollection.MPC_VolcanoCaveCollection\tUMaterialParameterCollection\t\n",
+            "object\tasset /Game/Materials/MI_Thing.MI_Thing\tUMaterialInstanceConstant\t\n",
+            "object\tasset /Game/Effects/Particles/P_Hit.P_Hit\tUParticleSystem\t\n",
+            "object\tasset /Game/Sounds/Cue.Cue\tUSoundCue\t\n",
+            "object\tasset /Game/Sounds/Wave.Wave\tUSoundWave\t\n",
+            "object\tasset /Game/Textures/T_Icon.T_Icon\tUTexture2D\t\n",
+            "object\tasset /Game/Objects/NoTrailingTab.NoTrailingTab\tUMaterialParameterCollection\n",
+            "object\tasset /Engine/EngineMaterials/DefaultMaterial.DefaultMaterial\tUMaterial\t\n",
+            "object\tother.SomeClass\tAActor\t/Game/Objects/Chain\n",
+            "object\tself\tAActor\t\n",
+            "animation\t/Game/Anims/Run.Run\n",
+        ]
+        self.assertEqual(ka.packages_in(lines), {
+            "/Game/Classes/Caller", "/Game/Classes/Base", "/Game/Library/Functions", "/Game/Buffs/Emitter",
+            "/Game/Curves/FloatCurve", "/Game/Curves/VectorCurve", "/Game/Curves/LinearCurve",
+            "/Game/Anims/Montage", "/Game/Anims/Sequence",
+            "/Game/Materials/MPC_VolcanoCaveCollection", "/Game/Materials/MI_Thing",
+            "/Game/Effects/Particles/P_Hit", "/Game/Sounds/Cue", "/Game/Sounds/Wave",
+            "/Game/Textures/T_Icon", "/Game/Objects/NoTrailingTab", "/Game/Objects/Chain",
+            "/Game/Anims/Run",
+        })
+
     def test_replay_checks_recorded_dependencies_before_comparing(self):
         content = self.dir / "Content"
         lines = [
@@ -227,6 +258,36 @@ class KeptAnswersTest(unittest.TestCase):
         self.assertEqual(list(ka.missing_packages(content, lines)), [])
         with self.assertRaisesRegex(SystemExit, "invalid replay package"):
             list(ka.missing_packages(content, ["makes\t/Game/../outside\n"]))
+
+    def test_replay_requires_material_parameter_collection_asset(self):
+        content = self.dir / "Content"
+        lines = [
+            "package\t/Game/EndGame/Dinos/Drone/EndDrone_Character_BP\tAPrimalDinoCharacter\t"
+            "/Game/EndGame/Dinos/Drone/EndDrone_Character_BP|/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP\n",
+            "line\t/Game/EndGame/CoreBlueprints/EndBoss_FunctionObject|UObject\n",
+            "makes\t/Game/EndGame/CoreBlueprints/EndBoss_FunctionObject\n",
+            "object\tasset /Game/PrimalEarth/Environment/VolcanoCave/Materials/MPC_VolcanoCaveCollection.MPC_VolcanoCaveCollection\tUMaterialParameterCollection\t\n",
+            "object\tasset /Game/EndGame/Effects/Particles/EndBoss/Minions/P_Endboss_Drone_HitFX.P_Endboss_Drone_HitFX\tUParticleSystem\t\n",
+            "object\tasset /Game/EndGame/Dinos/Drone/Animations/Drone-Hurt_Montage.Drone-Hurt_Montage\tUAnimMontage\t\n",
+        ]
+        for rel in ("EndGame/Dinos/Drone/EndDrone_Character_BP.uasset",
+                    "PrimalEarth/CoreBlueprints/Dino_Character_BP.uasset",
+                    "EndGame/CoreBlueprints/EndBoss_FunctionObject.uasset"):
+            path = content / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.assertEqual(list(ka.missing_packages(content, lines)), [
+            "EndGame/Dinos/Drone/Animations/Drone-Hurt_Montage",
+            "EndGame/Effects/Particles/EndBoss/Minions/P_Endboss_Drone_HitFX",
+            "PrimalEarth/Environment/VolcanoCave/Materials/MPC_VolcanoCaveCollection",
+        ])
+        for rel in ("EndGame/Dinos/Drone/Animations/Drone-Hurt_Montage.uasset",
+                    "EndGame/Effects/Particles/EndBoss/Minions/P_Endboss_Drone_HitFX.uasset",
+                    "PrimalEarth/Environment/VolcanoCave/Materials/MPC_VolcanoCaveCollection.uasset"):
+            path = content / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.touch()
+        self.assertEqual(list(ka.missing_packages(content, lines)), [])
 
     def test_reach_modes(self):
         v = self.dir / "last.tsv"

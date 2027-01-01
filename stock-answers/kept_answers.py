@@ -270,10 +270,11 @@ def packages_in(lines):
             pkgs.update(p for p in c[3].split("|") if p.startswith("/Game/"))
         elif c[0] == "makes" and len(c) >= 2:
             pkgs.update(p for p in c[1].split("|") if p.startswith("/Game/"))
-        elif c[0] == "object" and len(c) >= 4:
-            if c[3]:
+        elif c[0] == "object" and len(c) >= 3:
+            if len(c) >= 4 and c[3]:
                 pkgs.update(p for p in c[3].split("|") if p.startswith("/Game/"))
-            if c[1].startswith("asset /Game/") and c[2] in ("UCurveFloat", "UCurveVector", "UCurveLinearColor", "UAnimMontage"):
+            # Every `/Game/...` asset row is file-backed for our interpreter, whatever its class.
+            if c[1].startswith("asset /Game/"):
                 pkgs.add(c[1][6:].split(".")[0])
         elif c[0] == "animation" and len(c) >= 2:
             pkg = c[1].split(".")[0]
