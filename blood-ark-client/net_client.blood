@@ -505,6 +505,9 @@ pub struct ReplicatedPlayerStatus {
     pub spawn_ue_x: f32
     pub spawn_ue_y: f32
     pub spawn_ue_z: f32
+    /// `ReplicatedCurrentStatusValues[11]` and `AdditionalStatusValues[11]` (`EPrimalCharacterStatusValue::CraftingSkill`).
+    pub current_status_crafting: f32 = 0.0f32
+    pub additional_status_crafting: f32 = 0.0f32
 }
 
 /// A new survivor before the server's values arrive: every status at its maximum, weight at zero.
@@ -537,6 +540,8 @@ pub fn ReplicatedPlayerStatus.default_empty() -> ReplicatedPlayerStatus {
         spawn_ue_x: 0.0f32,
         spawn_ue_y: 0.0f32,
         spawn_ue_z: 0.0f32,
+        current_status_crafting: 0.0f32,
+        additional_status_crafting: 0.0f32,
     }
 }
 
@@ -973,15 +978,21 @@ pub struct ReplicatedInventoryItem {
     /// Craft progress fields carried by the full item update (`FItemNetInfo::CraftQueue` / `NextCraftCompletionTime`).
     pub craft_queue: u16 = 0u16
     pub next_craft_completion_time: f64 = 0.0f64
+    /// Native `UPrimalItem` craft timings plus cooked Blueprint overrides for this item's class.
+    pub craft_metadata: Option<ItemCraftMetadata> = .None
 }
 
-/// One `FItemCraftQueueEntry` on the server's craft queue (`ItemID`, waiting `Quantity`, `bIsRepair`).
+/// One `FItemCraftQueueEntry` on the server's craft queue (`ItemID`, waiting `Quantity`, `bIsRepair`,
+/// `bIgnoreInventoryRequirement`, `RepairPercentage`, `RepairSpeedMultiplier`).
 @derive(Eq, Show)
 pub struct ReplicatedCraftQueueEntry {
     pub item_id1: u32
     pub item_id2: u32
     pub quantity: u32
     pub is_repair: bool
+    pub ignore_inventory_requirement: bool = false
+    pub repair_percentage: f32 = 0.0f32
+    pub repair_speed_multiplier: f32 = 0.0f32
 }
 
 @derive(Copy, Eq, Show)

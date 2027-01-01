@@ -103,8 +103,11 @@ fn ReplicatedPlayerStatus.hear_status(mut st: ReplicatedPlayerStatus, news: Vec<
                 4u32 => st.current_food = x
                 5u32 => st.current_water = x
                 7u32 => st.current_weight = x
+                11u32 => st.current_status_crafting = x
                 _ => {}
             }
+        } else if n.name == "AdditionalStatusValues" {
+            if n.which == 11u32 { st.additional_status_crafting = x }
         } else if n.name == "BaseCharacterLevel" { st.base_level = n.v.i32()
         } else if n.name == "ExtraCharacterLevel" { st.extra_level = n.v.n.to_u16()
         } else if n.name == "ReplicatedExperiencePoints" { st.experience_points = x }
@@ -225,13 +228,15 @@ fn ReplicatedStructureState.hear(mut st: ReplicatedStructureState, news: Vec<Wir
     }
 }
 
-/// @derived ShooterGame.pdb AShooterGameState::ServerFramerate, AShooterGameState::DayNumber, AShooterGameState::DayTime
+/// @derived ShooterGame.pdb AShooterGameState::ServerFramerate, DayNumber, DayTime, NetworkTime, bUseSingleplayerSettings
 fn LiveRpcEvents.hear_game(mut ev: LiveRpcEvents, news: Vec<WireNews>, mut day_time: Option<f32>) {
     for n in news {
         match n.name {
             "ServerFramerate" => ev.server_fps = n.v.f32()
             "DayNumber" => ev.server_day_number = n.v.i32()
             "DayTime" => day_time = .Some(n.v.f32())
+            "NetworkTime" => ev.network_time = std.f64.from_bits(n.v.n)
+            "bUseSingleplayerSettings" => ev.use_singleplayer_settings = n.v.n != 0u64
             _ => {}
         }
     }

@@ -160,7 +160,7 @@ pub fn wire_struct_words(name: str) -> str {
         "InstancedFoligeData" => "-Component:o@0 FoliageType:o@8"
         "InterpGroupActorInfo" => "-GroupName:N@0 ObjectName:N@8 Actors:[o]@16"
         "InventoryComponentDefaultItemsAppend" => "-InventoryComponentClasses:[c]@0 AddItems:[c]@16 RemoveItems:[c]@32 bAddToForceAllowCrafting:b@48"
-        "ItemCraftQueueEntry" => "-ItemID:{ItemNetID}@0 Quantity:i32@8 bIsRepair:b@12"
+        "ItemCraftQueueEntry" => "-ItemID:{ItemNetID}@0 Quantity:i32@8 bIsRepair:b@12 bIgnoreInventoryRequirement:b@13 RepairPercentage:f@16 RepairSpeedMultiplier:f@20"
         "ItemCraftingCostOverride" => "-ItemClass:c@0 BaseCraftingResourceRequirements:[{CraftingResourceRequirement}]@8"
         "ItemMaxItemQuantityOverride" => "-ItemClass:c@0 Quantity:{MaxItemQuantityOverride}@8"
         "ItemNetID" => "-ItemID1:u32@0 ItemID2:u32@4"

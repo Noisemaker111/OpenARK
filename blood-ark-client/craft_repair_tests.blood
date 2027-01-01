@@ -1,0 +1,336 @@
+/// Repair tests for client paid crafting: synchronized world-time progress, real UMG queue/tile
+/// binding, stale own-GUID fencing and original `FItemCraftQueueEntry` fields.
+namespace blood_ark_client
+
+/// Builds one synthetic minimal document with the three real inventory panel scope paths.
+/// This is not the cooked `Hub_C`/`InventoryMenu2_C` document; it isolates client binding behavior.
+priv fn rep_synth_doc() -> UmgDocument {
+    let root = mk_test_node(0u64, "Root", "CanvasPanel", .None, UmgSlotData.default_panel(UMG_SLOT_NONE))
+    let inv_dl = mk_test_node(1u64, "InventoryDataList", "DataListPanel", .Some(0u64), UmgSlotData.default_panel(UMG_SLOT_NONE))
+    inv_dl.scope_path = "playerinventorypanel/inventorydatalist"
+    let craft_dl = mk_test_node(2u64, "CraftingDataList", "DataListPanel", .Some(0u64), UmgSlotData.default_panel(UMG_SLOT_NONE))
+    craft_dl.scope_path = "playerinventorypanel/craftingdatalist"
+    let q_slots = mk_test_node(3u64, "CraftingQueueSlots", "DataListPanel", .Some(0u64), UmgSlotData.default_panel(UMG_SLOT_NONE))
+    q_slots.scope_path = "playerinventorypanel/craftingqueueslots"
+    root.children = [1u64, 2u64, 3u64]
+    UmgDocument {
+        virtual_path: "/Game/Test/CraftRepairInventory"
+        widget_tree_name: "WidgetTree"
+        root_id: .Some(0u64)
+        nodes: [move root, move inv_dl, move craft_dl, move q_slots]
+        referenced_fonts: []
+        ue4_version: 384i32
+    }
+}
+
+fn rep_abs_close(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.0005f32 }
+
+test "craft queue wire round trip preserves all five ItemCraftQueueEntry fields and UI row values" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    ev.note_own_inventory(7689u32)
+    let call = match wire_class("AShooterPlayerController").call("ClientUpdateInventoryCraftQueue") {
+        .Some(c) => c.clone()
+        .None => { assert false; return }
+    }
+    let et = wire_type("{ItemCraftQueueEntry}")
+    assert et.parts.len() == 6u64
+    assert et.at("ItemID") == 0u64 && et.parts[0u64].place == 0u32
+    assert et.at("Quantity") == 1u64 && et.parts[1u64].place == 8u32
+    assert et.at("bIsRepair") == 2u64 && et.parts[2u64].place == 12u32
+    assert et.at("bIgnoreInventoryRequirement") == 3u64 && et.parts[3u64].place == 13u32
+    assert et.at("RepairPercentage") == 4u64 && et.parts[4u64].place == 16u32
+    assert et.at("RepairSpeedMultiplier") == 5u64 && et.parts[5u64].place == 20u32
+    let entry = et.nothing()
+    entry.parts[et.at("ItemID")] = wire_pair(65537u32, 9u32)
+    entry.parts[et.at("Quantity")] = wire_whole(3i32)
+    entry.parts[et.at("bIsRepair")] = wire_bit(true)
+    entry.parts[et.at("bIgnoreInventoryRequirement")] = wire_bit(true)
+    entry.parts[et.at("RepairPercentage")] = wire_float(0.625f32)
+    entry.parts[et.at("RepairSpeedMultiplier")] = wire_float(2.5f32)
+    let params = ClientBitWriter.new()
+    call.write(mut params, [wire_object(7689u32), wire_group([entry])], WireItems.none())?
+    let rpc = ClientBitWriter.new()
+    rpc.write_int_wrapped(call.field, PC_CLASS_NET_CACHE_MAX_INDEX)
+    rpc.write_int_packed(params.num_bits.to_u32())
+    rpc.write_bits(params.buf.view_of(), params.num_bits)
+    let r = ClientBitReader.new(rpc.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut r, rpc.buf.view_of(), cache, mut ev)? == 1u64
+    assert ev.craft_queue_entries.len() == 1u64
+    let e = ev.craft_queue_entries[0]
+    assert e.item_id1 == 65537u32 && e.item_id2 == 9u32 && e.quantity == 3u32 && e.is_repair
+    assert e.ignore_inventory_requirement && rep_abs_close(e.repair_percentage, 0.625f32)
+    assert rep_abs_close(e.repair_speed_multiplier, 2.5f32)
+    let ui = build_inventory_ui_state(
+        "Survivor", "TheIsland", true, ReplicatedPlayerStatus.default_empty(), ev,
+        [], 1u32, 0u64, .None, "", 12.0f32,
+    )
+    assert ui.craft_queue.len() == 1u64
+    let row = ui.craft_queue[0]
+    assert row.is_repair && row.ignore_inventory_requirement && row.waiting == 3u32
+    assert rep_abs_close(row.repair_percentage, 0.625f32) && rep_abs_close(row.repair_speed_multiplier, 2.5f32)
+}
+
+test "synchronized world time and status crafting speed drive original get_crafting_percent progress" {
+    let status = ReplicatedPlayerStatus.default_empty()
+    let pick_class = "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.PrimalItem_WeaponStonePick_C"
+    let meta = ItemCraftMetadata.ark_default()
+    assert rep_abs_close(meta.blueprint_time_to_craft, 5.0f32)
+    assert rep_abs_close(meta.min_blueprint_time_to_craft, 0.1f32)
+    assert meta.crafting_min_level_requirement == 0i32
+    let item = ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 5u32, archetype_guid: 323u32, quantity: 1u32,
+        slot_index: -1i32, equipped: false, class_name: pick_class, is_blueprint: true,
+        craft_queue: 1u16, next_craft_completion_time: 1005.0f64, craft_metadata: .Some(meta),
+    }
+    let entries: [ReplicatedCraftQueueEntry; 1] = [
+        ReplicatedCraftQueueEntry { item_id1: 65537u32, item_id2: 5u32, quantity: 0u32, is_repair: false },
+    ]
+    let r0 = CraftProgressRuntime.from_status(status, 1000.0f64, false)
+    assert rep_abs_close(craft_progress_percent(item, r0), 0.0f32)
+    let r1 = CraftProgressRuntime.from_status(status, 1001.0f64, false)
+    assert rep_abs_close(craft_progress_percent(item, r1), 0.2f32)
+    let r_done = CraftProgressRuntime.from_status(status, 1005.0f64, false)
+    assert rep_abs_close(craft_progress_percent(item, r_done), 1.0f32)
+    let r_after = CraftProgressRuntime.from_status(status, 1006.0f64, false)
+    assert rep_abs_close(craft_progress_percent(item, r_after), 1.0f32)
+
+    let q = CraftQueueState.empty()
+    q.sync_from_replicated_at(entries, [item.clone()], r0)
+    assert q.queued == 1u32 && q.active && q.next_completion_time == 1005.0f64
+    assert rep_abs_close(q.item_duration_s, 5.0f32) && rep_abs_close(q.craft_percent, 0.0f32)
+    q.sync_from_replicated_at(entries, [item], r1)
+    assert rep_abs_close(q.item_duration_s, 5.0f32) && rep_abs_close(q.craft_percent, 0.2f32)
+    assert q.banner_text().contains("| 20%)")
+    assert q.step(10.0f32) == 0u32 && q.queued == 1u32
+
+    // SmithyPlus speed: server status carries ReplicatedCurrentStatusValues[11] = skill multiplier - 1 = 3.0.
+    let boosted = ReplicatedPlayerStatus.default_empty()
+    boosted.current_status_crafting = 3.0f32
+    let smithy_item = ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 9u32, archetype_guid: 7701u32, quantity: 1u32,
+        slot_index: -1i32, equipped: false,
+        class_name: "/Game/Mods/StructuresPlusMod/Crafting/Smithy/PrimalItemStructure_SmithyPlus.PrimalItemStructure_SmithyPlus_C",
+        is_blueprint: true, craft_queue: 1u16, next_craft_completion_time: 1001.25f64,
+        craft_metadata: .Some(meta),
+    }
+    let smithy_entries: [ReplicatedCraftQueueEntry; 1] = [
+        ReplicatedCraftQueueEntry { item_id1: 65537u32, item_id2: 9u32, quantity: 0u32, is_repair: false },
+    ]
+    let sr = CraftProgressRuntime.from_status(boosted, 1000.0f64, false)
+    assert rep_abs_close(sr.status_speed_modifier, 4.0f32)
+    assert rep_abs_close(craft_duration_seconds(meta, sr), 1.25f32)
+    let sm_q = CraftQueueState.empty()
+    sm_q.sync_from_replicated_at(smithy_entries, [smithy_item.clone()], sr)
+    assert sm_q.queued == 1u32 && sm_q.active && rep_abs_close(sm_q.item_duration_s, 1.25f32)
+    let sr_quarter = CraftProgressRuntime.from_status(boosted, 1000.25f64, false)
+    sm_q.sync_from_replicated_at(smithy_entries, [smithy_item], sr_quarter)
+    assert rep_abs_close(sm_q.craft_percent, 0.2f32) && sm_q.banner_text().contains("| 20%)")
+}
+
+test "network time, singleplayer setting and status crafting values decode from replicated values" {
+    // AShooterGameState::NetworkTime and bUseSingleplayerSettings.
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let ev = LiveRpcEvents.empty()
+    let day: Option<f32> = .None
+    let said = values_said_by_server("AShooterGameState", [
+        ("NetworkTime", 0u32, wire_number(std.f64.to_bits(1000.5f64))),
+        ("bUseSingleplayerSettings", 0u32, wire_bit(true)),
+    ])
+    heard_on_channel(CLIENT_CH_GAME_STATE, 400u32, said, mut structures, mut actors, mut ev, mut day)?
+    assert ev.network_time == 1000.5f64 && ev.use_singleplayer_settings
+
+    // UPrimalCharacterStatusComponent status index 11 current and additional crafting skill.
+    let guid_cache = ClientNetGuidCache.new()
+    guid_cache.paths.insert(20u32, "PlayerCharacterStatus")
+    guid_cache.outers.insert(20u32, 10u32)
+    let ch_actors = Map.new<u32, u32>()
+    ch_actors.insert(CLIENT_CH_SHOOTER_CHARACTER, 10u32)
+    let status = ReplicatedPlayerStatus.default_empty()
+    let actors0 = Map.new<u32, ReplicatedActorState>()
+    let structures0 = Map.new<u32, ReplicatedStructureState>()
+    let day_t: Option<f32> = .None
+    let sub = values_said_by_server("UPrimalCharacterStatusComponent", [
+        ("ReplicatedCurrentStatusValues", 11u32, wire_float(3.0f32)),
+        ("AdditionalStatusValues", 11u32, wire_float(0.5f32)),
+    ])
+    let body = ClientBitWriter.new()
+    body.write_bit(true)
+    body.write_bit(false)
+    body.write_u32(20u32)
+    body.write_bit(true)
+    body.write_bit(false)
+    write_packed_u32_test(mut body, sub.num_bits.to_u32())
+    body.write_bits(sub.buf.view_of(), sub.num_bits)
+    let bunch = ClientBunch {
+        ch_index: CLIENT_CH_SHOOTER_CHARACTER, ch_type: NET_CH_ACTOR, open: false, close: false,
+        has_guids: false, has_must_be_mapped_guids: false,
+        num_bits: body.num_bits, data: move body.buf,
+    }
+    let _ = decode_actor_channel_bunch_with_structures_into(
+        bunch, mut guid_cache, mut ch_actors, mut status, mut actors0, mut structures0, mut day_t,
+    )?
+    assert rep_abs_close(status.current_status_crafting, 3.0f32)
+    assert rep_abs_close(status.additional_status_crafting, 0.5f32)
+    let runtime = CraftProgressRuntime.from_status(status, 1000.0f64, false)
+    assert rep_abs_close(runtime.status_speed_modifier, 4.5f32)
+}
+
+test "craft queue rows and item tiles bind original progress into UMG queue slots and percent bars" {
+    let status = ReplicatedPlayerStatus.default_empty()
+    let meta = ItemCraftMetadata.ark_default()
+    let ev = LiveRpcEvents.empty()
+    ev.note_own_inventory(7689u32)
+    ev.network_time = 1001.0f64
+    ev.inventory_items.push(ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 5u32, archetype_guid: 323u32, quantity: 1u32,
+        slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C",
+        is_blueprint: true, allow_removal_from_inventory: true,
+        craft_queue: 1u16, next_craft_completion_time: 1005.0f64, craft_metadata: .Some(meta),
+    })
+    ev.craft_queue_entries.push(ReplicatedCraftQueueEntry {
+        item_id1: 65537u32, item_id2: 5u32, quantity: 0u32, is_repair: false,
+    })
+    let state = build_inventory_ui_state(
+        "Survivor", "TheIsland", true, status, ev, [], 1u32, 0u64, .None, "", 12.0f32,
+    )
+    assert state.items.len() == 1u64 && state.craft_queue.len() == 1u64
+    assert rep_abs_close(state.items[0].craft_percent, 0.2f32) && state.items[0].craft_bar_visible
+    assert rep_abs_close(state.craft_queue[0].craft_percent, 0.2f32) && state.craft_queue[0].craft_bar_visible
+    let bound = bind_real_ark_inventory_tree(rep_synth_doc(), state)
+    let qid = match bound.find_node_by_suffix("playerinventorypanel/craftingqueueslots") {
+        .Some(id) => id
+        .None => { assert false; 0u64 }
+    }
+    let inv_dl = match bound.find_node_by_suffix("playerinventorypanel/inventorydatalist") {
+        .Some(id) => id
+        .None => { assert false; 0u64 }
+    }
+    assert bound.children_count(qid) == 1i32
+    let q_tile_id = bound.nodes[qid].children[0u64]
+    let q_tile = bound.nodes[q_tile_id]
+    assert q_tile.class_name == "DataListEntryButton_PrimalItem"
+    assert rep_abs_close(q_tile.percent, 0.2f32) && q_tile.item_craft_bar
+    let inv_tile_id = bound.nodes[inv_dl].children[0u64]
+    let inv_tile = bound.nodes[inv_tile_id]
+    assert inv_tile.class_name == "DataListEntryButton_PrimalItem"
+    assert inv_tile.action_tag == "inv_slot:0"
+    assert rep_abs_close(inv_tile.percent, 0.2f32) && inv_tile.item_craft_bar
+}
+
+@tag("game-files")
+test "frozen rejoin snapshot keeps new own GUID against stale old-GUID item updates" {
+    provide { std.sys.Host } {
+        let dir = std.sys.Env.var("OPENARK_CRAFT_WIRE_DIR") ?? ""
+        if dir.is_empty() { return }
+        let cache = craft_guid_cache()
+        let rejoin = craft_client_new()
+        assert craft_client_feed(mut rejoin, dir, "craft-notify-52e73ab41-stone-pick-rejoin-join", 5u64)
+        assert craft_client_feed(mut rejoin, dir, "craft-notify-52e73ab41-stone-pick-rejoin-snapshot", 5u64)
+        assert rejoin.events.own_inventory_guid == 7693u32 && rejoin.events.inventory_items.len() == 9u64
+        let rev_before = rejoin.events.inventory_revision
+        let rx_before = rejoin.events.items_received
+        let qty_before = rejoin.events.item_qty_updates
+        let queue_before = rejoin.events.craft_queue_updates
+
+        // Synthetic stale old-GUID queue, quantity, remove, add and ammo packets after the real rejoin.
+        let stale_entries: [ReplicatedCraftQueueEntry; 1] = [
+            ReplicatedCraftQueueEntry { item_id1: 65537u32, item_id2: 5u32, quantity: 0u32, is_repair: false },
+        ]
+        let stale_q = craft_queue_payload(7689u32, stale_entries)?
+        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, stale_q)? == 1u64
+        let stale_qty = craft_rpc_payload("ClientUpdateItemQuantity", [wire_object(7689u32), wire_pair(65537u32, 6u32), wire_whole(1i32)], WireItems.none())?
+        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, stale_qty)? == 1u64
+        let stale_rm = craft_rpc_payload("ClientRemoveActorItem", [wire_object(7689u32), wire_pair(65537u32, 9u32), wire_bit(false)], WireItems.none())?
+        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, stale_rm)? == 1u64
+        let stale_add = craft_add_item_payload(7689u32, 65537u32, 5u32, 323u32, 0i32, 0i32, true, false, false, true, false)?
+        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, stale_add)? == 1u64
+        let stale_ammo = craft_rpc_payload("ClientUpdateItemWeaponClipAmmo", [wire_object(7689u32), wire_pair(65537u32, 9u32), wire_whole(-1i32)], WireItems.none())?
+        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, stale_ammo)? == 1u64
+
+        assert rejoin.events.own_inventory_guid == 7693u32
+        assert rejoin.events.inventory_items.len() == 9u64
+        assert rejoin.events.craft_queue_entries.is_empty()
+        assert rejoin.events.inventory_revision == rev_before
+        assert rejoin.events.items_received == rx_before
+        assert rejoin.events.item_qty_updates == qty_before
+        assert rejoin.events.craft_queue_updates == queue_before
+
+        // A genuinely higher new component GUID is still adopted normally.
+        let new_add = craft_add_item_payload(7777u32, 65537u32, 20u32, 323u32, 0i32, 0i32, false, false, false, true, false)?
+        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, new_add)? == 1u64
+        assert rejoin.events.own_inventory_guid == 7777u32 && rejoin.events.inventory_items.len() == 1u64
+        assert rejoin.events.inventory_items[0].item_id2 == 20u32
+    }
+}
+
+@tag("game-files")
+test "frozen legacy three-field queue packets decode and live item metadata resolves from cooked client data" {
+    provide { std.sys.Host } {
+        let dir = std.sys.Env.var("OPENARK_CRAFT_WIRE_DIR") ?? ""
+        let client = std.sys.Env.var("OPENARK_ITEM_CLIENT_CONTENT") ?? ""
+        if dir.is_empty() || client.is_empty() { return }
+        let craft = craft_client_new()
+        assert craft_client_feed(mut craft, dir, "craft-notify-52e73ab41-stone-pick-join", 5u64)
+        assert craft_client_feed(mut craft, dir, "craft-notify-52e73ab41-stone-pick-queue", 3u64)
+        assert craft.events.craft_queue_entries.len() == 1u64
+        let e = craft.events.craft_queue_entries[0]
+        assert e.item_id2 == 5u32 && e.quantity == 0u32 && !e.is_repair
+        assert !e.ignore_inventory_requirement && e.repair_percentage == 0.0f32 && e.repair_speed_multiplier == 0.0f32
+        resolve_item_craft_metadata(client, mut craft.events.inventory_items)
+        assert craft.events.inventory_items.len() == 1u64
+        let meta = match craft.events.inventory_items[0].craft_metadata {
+            .Some(m) => m
+            .None => { assert false; ItemCraftMetadata.ark_default() }
+        }
+        assert rep_abs_close(meta.blueprint_time_to_craft, 5.0f32)
+        assert rep_abs_close(meta.min_blueprint_time_to_craft, 0.1f32)
+        assert meta.crafting_min_level_requirement <= 1i32
+
+        // A server-only mod class with no mounted client package keeps native defaults.
+        let mod_item = ReplicatedInventoryItem {
+            item_id1: 65537u32, item_id2: 9u32, archetype_guid: 7701u32, quantity: 1u32,
+            slot_index: -1i32, equipped: false,
+            class_name: "/Game/Mods/StructuresPlusMod/Crafting/Smithy/PrimalItemStructure_SmithyPlus.PrimalItemStructure_SmithyPlus_C",
+            is_blueprint: true, craft_queue: 1u16, next_craft_completion_time: 1001.25f64,
+        }
+        let mod_items = Vec.new<ReplicatedInventoryItem>()
+        mod_items.push(mod_item)
+        resolve_item_craft_metadata(client, mut mod_items)
+        let mod_meta = match mod_items[0].craft_metadata {
+            .Some(m) => m
+            .None => { assert false; ItemCraftMetadata.ark_default() }
+        }
+        assert rep_abs_close(mod_meta.blueprint_time_to_craft, 5.0f32)
+        assert rep_abs_close(mod_meta.min_blueprint_time_to_craft, 0.1f32)
+
+        // Real frozen SmithyPlus queue packets carry the boosted status and mod class progress.
+        let smithy = craft_client_new()
+        assert craft_client_feed(mut smithy, dir, "craft-notify-52e73ab41-smithy-plus-join", 5u64)
+        assert craft_client_feed(mut smithy, dir, "craft-notify-52e73ab41-smithy-plus-queue", 3u64)
+        assert smithy.events.craft_queue_entries.len() == 1u64
+        // The frozen fixture records the 1.25 s completion at world time 0 after setting the
+        // server's crafting skill multiplier to 4.0; status index 11 carries that multiplier - 1.
+        let boost_status = ReplicatedPlayerStatus.default_empty()
+        boost_status.current_status_crafting = 3.0f32
+        let smithy_runtime = CraftProgressRuntime.from_status(
+            boost_status, 0.25f64, smithy.events.use_singleplayer_settings,
+        )
+        assert rep_abs_close(smithy_runtime.status_speed_modifier, 4.0f32)
+        resolve_item_craft_metadata(client, mut smithy.events.inventory_items)
+        assert smithy.events.inventory_items.len() == 1u64
+        let smithy_probe = smithy.events.inventory_items[0]
+        assert rep_abs_close(craft_duration_seconds(smithy_probe.craft_metadata ?? ItemCraftMetadata.ark_default(), smithy_runtime), 1.25f32)
+        assert rep_abs_close(craft_progress_percent(smithy_probe, smithy_runtime), 0.2f32)
+        let smithy_q = CraftQueueState.empty()
+        smithy_q.sync_from_replicated_at(
+            smithy.events.craft_queue_entries.view_of(),
+            smithy.events.inventory_items.view_of(),
+            smithy_runtime,
+        )
+        assert smithy_q.queued == 1u32 && smithy_q.active
+        assert rep_abs_close(smithy_q.item_duration_s, 1.25f32)
+        assert rep_abs_close(smithy_q.craft_percent, 0.2f32) && smithy_q.banner_text().contains("| 20%)")
+    }
+}

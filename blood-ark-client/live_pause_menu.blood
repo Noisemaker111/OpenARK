@@ -261,9 +261,15 @@ pub fn handle_pause_and_craft_progress(
     // Server-replicated crafting queue/progress & open Campfire/Forge cooking/smelting state
     let banner = ""
     if live_sess_opt is .Some(ls) {
-        umg_hud.hud_state.craft_queue.sync_from_replicated(
+        let craft_runtime = CraftProgressRuntime.from_status(
+            ls.player_status,
+            ls.rpc_events.network_time,
+            ls.rpc_events.use_singleplayer_settings,
+        )
+        umg_hud.hud_state.craft_queue.sync_from_replicated_at(
             ls.rpc_events.craft_queue_entries.view_of(),
             ls.rpc_events.inventory_items.view_of(),
+            craft_runtime,
         )
         let _done_n = umg_hud.hud_state.craft_queue.step(dt)
         let q_banner = umg_hud.hud_state.craft_queue.banner_text()
@@ -1075,10 +1081,15 @@ pub struct CraftQueueState {
     pub active_item_id1: u32 = 0u32
     pub active_item_id2: u32 = 0u32
     pub is_repair: bool = false
+    pub ignore_inventory_requirement: bool = false
+    pub repair_percentage: f32 = 0.0f32
+    pub repair_speed_multiplier: f32 = 0.0f32
     pub next_completion_time: f64 = 0.0f64
     pub item_duration_s: f32 = 1.0f32
     pub elapsed_s: f32 = 0.0f32
     pub completed: u32 = 0u32
+    pub craft_percent: f32 = 0.0f32
+    pub has_runtime_progress: bool = false
 }
 
 pub fn CraftQueueState.empty() -> CraftQueueState {
@@ -1097,6 +1108,9 @@ pub fn CraftQueueState.sync_from_replicated(
     let head_id1 = 0u32
     let head_id2 = 0u32
     let head_repair = false
+    let head_ignore = false
+    let head_repair_percentage = 0.0f32
+    let head_repair_speed_multiplier = 0.0f32
     let head_craft_queue = 0u16
     let next_time = 0.0f64
     let duration = 0.0f32
@@ -1106,6 +1120,9 @@ pub fn CraftQueueState.sync_from_replicated(
             head_id1 = e.item_id1
             head_id2 = e.item_id2
             head_repair = e.is_repair
+            head_ignore = e.ignore_inventory_requirement
+            head_repair_percentage = e.repair_percentage
+            head_repair_speed_multiplier = e.repair_speed_multiplier
             let rep_progress = false
             for j in 0..items.len() {
                 let it = items[j]
@@ -1143,9 +1160,14 @@ pub fn CraftQueueState.sync_from_replicated(
         q.active_item_id1 = 0u32
         q.active_item_id2 = 0u32
         q.is_repair = false
+        q.ignore_inventory_requirement = false
+        q.repair_percentage = 0.0f32
+        q.repair_speed_multiplier = 0.0f32
         q.next_completion_time = 0.0f64
         q.item_duration_s = 0.0f32
         q.elapsed_s = 0.0f32
+        q.craft_percent = 0.0f32
+        q.has_runtime_progress = false
     } else {
         if q.queued == 0u32 || q.active_item_id1 != head_id1 || q.active_item_id2 != head_id2
             || q.next_completion_time != next_time || q.item_duration_s != duration {
@@ -1157,10 +1179,111 @@ pub fn CraftQueueState.sync_from_replicated(
         q.active_item_id1 = head_id1
         q.active_item_id2 = head_id2
         q.is_repair = head_repair
+        q.ignore_inventory_requirement = head_ignore
+        q.repair_percentage = head_repair_percentage
+        q.repair_speed_multiplier = head_repair_speed_multiplier
         q.next_completion_time = next_time
         q.item_duration_s = duration
+        q.craft_percent = 0.0f32
+        q.has_runtime_progress = false
     }
     q.server_driven = true
+}
+
+/// Synchronizes the HUD queue with synchronized world time, survivor crafting speed and item metadata.
+/// Unlike the two-argument legacy helper, `NextCraftCompletionTime` is an absolute world time and
+/// duration comes from `BlueprintTimeToCraft`, speed and class overrides as in `UPrimalItem::GetCraftingPercent`.
+pub fn CraftQueueState.sync_from_replicated_at(
+    mut q: CraftQueueState,
+    entries: [ReplicatedCraftQueueEntry],
+    items: [ReplicatedInventoryItem],
+    runtime: CraftProgressRuntime,
+) {
+    let total = 0u32
+    let waiting_total = 0u32
+    let active = false
+    let head_id1 = 0u32
+    let head_id2 = 0u32
+    let head_repair = false
+    let head_ignore = false
+    let head_repair_percentage = 0.0f32
+    let head_repair_speed_multiplier = 0.0f32
+    let head_craft_queue = 0u16
+    let next_time = 0.0f64
+    let duration = 0.0f32
+    let percent = 0.0f32
+    for i in 0..entries.len() {
+        let e = entries[i]
+        if i == 0u64 {
+            head_id1 = e.item_id1
+            head_id2 = e.item_id2
+            head_repair = e.is_repair
+            head_ignore = e.ignore_inventory_requirement
+            head_repair_percentage = e.repair_percentage
+            head_repair_speed_multiplier = e.repair_speed_multiplier
+            let rep_progress = false
+            for j in 0..items.len() {
+                let it = items[j]
+                if it.item_id1 == e.item_id1 && it.item_id2 == e.item_id2 {
+                    head_craft_queue = it.craft_queue
+                    if it.next_craft_completion_time > 0.0f64 {
+                        next_time = it.next_craft_completion_time
+                        rep_progress = true
+                    }
+                    if it.craft_queue > 0u16 { rep_progress = true }
+                    if rep_progress {
+                        let meta = it.craft_metadata ?? ItemCraftMetadata.ark_default()
+                        duration = craft_duration_seconds(meta, runtime)
+                        percent = craft_progress_percent(it, runtime)
+                    }
+                    break
+                }
+            }
+            if rep_progress || e.quantity == 0u32 { active = true }
+            let head_total = if head_craft_queue > 0u16 {
+                std.num.max(head_craft_queue.to_u32(), e.quantity)
+            } else if active {
+                e.quantity + 1u32
+            } else {
+                e.quantity
+            }
+            total += head_total
+        } else {
+            total += e.quantity
+        }
+        waiting_total += e.quantity
+    }
+    if total == 0u32 {
+        q.queued = 0u32
+        q.waiting = 0u32
+        q.active = false
+        q.active_item_id1 = 0u32
+        q.active_item_id2 = 0u32
+        q.is_repair = false
+        q.ignore_inventory_requirement = false
+        q.repair_percentage = 0.0f32
+        q.repair_speed_multiplier = 0.0f32
+        q.next_completion_time = 0.0f64
+        q.item_duration_s = 0.0f32
+        q.elapsed_s = 0.0f32
+        q.craft_percent = 0.0f32
+    } else {
+        q.queued = total
+        q.waiting = waiting_total
+        q.active = active
+        q.active_item_id1 = head_id1
+        q.active_item_id2 = head_id2
+        q.is_repair = head_repair
+        q.ignore_inventory_requirement = head_ignore
+        q.repair_percentage = head_repair_percentage
+        q.repair_speed_multiplier = head_repair_speed_multiplier
+        q.next_completion_time = next_time
+        q.item_duration_s = duration
+        q.elapsed_s = std.f32.clamp(percent, 0.0f32, 1.0f32) * duration
+        q.craft_percent = percent
+    }
+    q.server_driven = true
+    q.has_runtime_progress = true
 }
 
 pub fn CraftQueueState.enqueue(mut q: CraftQueueState, count: u32, duration_s: f32) {
@@ -1204,6 +1327,11 @@ pub fn CraftQueueState.step(mut q: CraftQueueState, dt: f32) -> u32 {
 /// Formats the HUD crafting banner text (empty when idle).
 pub fn CraftQueueState.banner_text(q: CraftQueueState) -> str {
     if q.queued == 0u32 || q.item_duration_s <= 0.0f32 { return "" }
-    let pct = std.f32.round(std.f32.clamp(q.elapsed_s / q.item_duration_s, 0.0f32, 1.0f32) * 100.0f32).to_i32()
+    let frac = if q.has_runtime_progress {
+        q.craft_percent
+    } else {
+        q.elapsed_s / q.item_duration_s
+    }
+    let pct = std.f32.round(std.f32.clamp(frac, 0.0f32, 1.0f32) * 100.0f32).to_i32()
     "Crafting (${q.queued} left | ${pct}%) [C Cancel]"
 }

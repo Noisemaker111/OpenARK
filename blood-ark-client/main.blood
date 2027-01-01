@@ -1631,6 +1631,8 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                     }
                     for issue in resolve_item_presentations(dirs.content_root, mut sess.rpc_events.inventory_items) { write_line("item_presentation: $issue") }
                     for issue in resolve_item_presentations(dirs.content_root, mut sess.rpc_events.remote_inventory_items) { write_line("item_presentation: $issue") }
+                    resolve_item_craft_metadata(dirs.content_root, mut sess.rpc_events.inventory_items)
+                    resolve_item_craft_metadata(dirs.content_root, mut sess.rpc_events.remote_inventory_items)
                     let hst = sess.player_status.to_hud_stats()
                     if sess.player_status.received_subobject {
                         let _ = sync_hud_from_live_session(mut umg_hud, sess.player_status, sess.rpc_events.inventory_items.view_of())
@@ -2145,10 +2147,19 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                             mmode,
                         )
                     }
+                    let craft_clock_before = sess.rpc_events.network_time
                     let updated = sess.poll(32u64)
                     sess.learn_class(dirs.content_root)
                     if sess.screen_frame(mut umg_inv, umg_hud, hud_icons_loaded > 0u32, inv_ui_on, pst, cur_w, cur_h, dt, live_chat.seen_rx) {
                         inv_ui_dirty = true
+                    }
+                    if sess.rpc_events.network_time != craft_clock_before {
+                        let craft_active = !sess.rpc_events.craft_queue_entries.is_empty() || for ci in 0..sess.rpc_events.inventory_items.len() {
+                            if sess.rpc_events.inventory_items[ci].craft_queue > 0u16 { break true }
+                        } else {
+                            false
+                        }
+                        if craft_active { inv_ui_dirty = true }
                     }
                     let (cam_x, cam_y, cam_z, cam_yaw_rad, cam_pitch_rad) = if flyer_ctrl.mounted {
                         (flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z, flyer_ctrl.yaw_rad, flyer_ctrl.pitch_rad)
@@ -2195,6 +2206,8 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                             prev_inventory_revision = sess.rpc_events.inventory_revision
                             for issue in resolve_item_presentations(dirs.content_root, mut sess.rpc_events.inventory_items) { write_line("item_presentation: $issue") }
                             for issue in resolve_item_presentations(dirs.content_root, mut sess.rpc_events.remote_inventory_items) { write_line("item_presentation: $issue") }
+                            resolve_item_craft_metadata(dirs.content_root, mut sess.rpc_events.inventory_items)
+                            resolve_item_craft_metadata(dirs.content_root, mut sess.rpc_events.remote_inventory_items)
                             let inv_log = ""
                             for li in 0..sess.rpc_events.inventory_items.len() {
                                 let lit = sess.rpc_events.inventory_items[li]

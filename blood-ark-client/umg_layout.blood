@@ -499,6 +499,30 @@ priv fn umg_emit_primal_item_slot_overlay(
             )
         }
     }
+    if n.item_craft_bar {
+        let prog = std.f32.clamp(n.percent, 0.0f32, 1.0f32)
+        let inner = rect.inset(pad_m)
+        let bar_h = 3.0f32 * ui_scale
+        if s.durability_bar_bg.a > 0.002f32 {
+            umg_push_quad_clipped(
+                mut quads, z, bank.white_tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32,
+                inner.x, inner.y + inner.h - bar_h,
+                inner.x + inner.w, inner.y + inner.h,
+                0.0f32, 0.0f32, 1.0f32, 1.0f32,
+                UmgColor.mul(umg_primal_fcolor_linear(s.durability_bar_bg), node_tint), clip,
+            )
+        }
+        let bar_w = inner.w * prog
+        if bar_w > 1.0f32 {
+            umg_push_quad_clipped(
+                mut quads, z, bank.white_tex_slot, 0u32, 0.0f32, 0.5f32, 0.0f32, 0.0f32,
+                inner.x, inner.y + inner.h - bar_h,
+                inner.x + bar_w, inner.y + inner.h,
+                0.0f32, 0.0f32, 1.0f32, 1.0f32,
+                UmgColor.mul(umg_primal_fcolor_linear(s.durability_bar_fg), node_tint), clip,
+            )
+        }
+    }
 }
 
 /// What an element keeps free around its content, beside what the content's own place keeps. A button has one padding for when
