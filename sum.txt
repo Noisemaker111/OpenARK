@@ -1,4 +1,4 @@
-31523 scripts: 29201 exact, 1010 partly, 905 differs, 4 missing, 403 unasked
+31523 scripts: 29199 exact, 1012 partly, 905 differs, 4 missing, 403 unasked
 409	differs	StaticAddBuff	/Game/Aberration/CoreBlueprints/AberrationDayCycle ShooterCharacterPossessed ShooterCharacterPossessed: ARK runs UserConstructionScript, ours goes to 84
 96	differs	FinishSpawningActor	/Game/Aberration/Boss/Rockwell/BP_RockwellSpawnPoint ReceiveBeginPlay SpawnRockwell: ARK runs UserConstructionScript, ours goes to 179
 52	differs	BeginSpawningActorFromClass	/Game/Aberration/Structures/GasCollector/GasVein_Base_BP NetBurst ExecuteUbergraph_GasVein_Base_BP:610: ARK @;, ours @GasVeinExplosionEmitter_C_166 of GasVeinExplosionEmitter_C;
@@ -18,11 +18,11 @@
 11	partly	RunMissionModule: access of 0x38 by UObject::CallFunction+0x1e4	/Game/Genesis2/Missions/ModularMission/Assault/MissionModule_zSubmodule_Assault RemoveIndicator 
 10	partly	SpawnActorInWorld: read of class /Game/Aberration/CoreBlueprints/Buffs/Buff_ChargeEmitter.Timelines+0x8, which nothing filled, by UBlueprintGeneratedClass::CreateComponentsForActor+0x45	/Game/Aberration/Structures/PowerNode/PrimalStructurePowerNode BPUnstasis 
 10	partly	its own K2Node_DynamicCast2_CastSuccess is never true	/Game/Extinction/Dinos/DesertKaiju/AI/Task_DKaijuRoll ReceiveExecute 
-10	unasked	AddActorToGroup: read of asset InterpData'/Game/PrimalEarth/Test/InterpDataTest.InterpDataTest'.0x38, which nothing filled, by AMatineeActor::AddActorToGroup+0x57	/Game/Mods/Valguero/Assets/SupplyCrates/Val_SupplyCrate_Level35_Double ReceiveBeginPlay 
 9	partly	StaticDropNewItem: read of UStaticMeshComponent.Bounds, which nothing filled, by TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::AddElementToNode+0x6a	/Game/Aberration/Structures/GasCollector/GasVein_Base_BP DoBurst 
 9	differs	ApplyDamage	/Game/Abyss/Dinos/Fractalis/Crystals/Proj_FractalisCrystal_Fire TraceAndDealDamage ExecuteUbergraph_Proj_FractalisCrystal_Fire: ARK runs UserConstructionScript, ours goes to 7337
 9	differs	FindLookAtRotation	/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP GetDesiredTurretRotation GetDesiredTurretRotation:630: at Pitch ours is Value.Float { 0: -1.6508958 }; ARK (Rotator Pitch=fbfd3508f,Yaw=f41213f51,Roll=f32e52ee0), ours Value.Rotator { 0: Rotator { pitch: -1.6508958, yaw: 10.077958, roll: 2.6680425e-8 } }
 9	differs	Multiply_FloatFloat	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Small/Shapeshifter_Small_Character_BP BPServerHandleNetExecCommand BPServerHandleNetExecCommand:1890: ARK f43300000, ours Value.Float { 0: 0.0 }
+9	unasked	AddActorToGroup: read of asset InterpData'/Game/PrimalEarth/Test/InterpDataTest.InterpDataTest'.0x38, which nothing filled, by AMatineeActor::AddActorToGroup+0x57	/Game/Mods/Valguero/Assets/SupplyCrates/Val_SupplyCrate_Level35_Double ReceiveBeginPlay 
 8	unasked	BeginSpawningActorFromClass: access of 0xc8 by UWorld::SpawnActor+0xe7	/Game/Extinction/Dinos/ForestKaiju/ForestKaiju_Character_BP DestroyLeftNode 
 8	partly	its own CallFunc_IsDedicatedServer_ReturnValue is never false	/Game/Fjordur/Effect/VfxManager_FjordurPostMassTeleport begin local client events 
 8	unasked	GetEnumeratorUserFriendlyName: read of enum /Script/Engine.EngineTypes.EMovementMode.CppForm, which nothing filled, by UEnum::GetEnumName+0x37	/Game/Genesis/Dinos/Shapeshifter/Shapeshifter_Large/Shapeshifter_Large_Character_BP GetDebugString 

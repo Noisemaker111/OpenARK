@@ -34,7 +34,7 @@
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BPSentKilledNotification	exact	10	10	5		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BPTimerServer	exact	19	19	4		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BP_OnSetDeath	exact	30	30	4		
-/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BigReveal	partly	78	93	7	Array_Length: still going when its time was up	
+/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BigReveal	partly	87	93	8	its own CallFunc_UpdateElementPoolTargetZ_success is never true	
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BlueprintAnimNotifyCustomEvent	exact	28	28	8		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BlueprintCanAttack	exact	124	124	25		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	CanRockwellAttack	exact	15	15	3		
@@ -1852,7 +1852,7 @@
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	PlacementInitialization	differs	31	31	3	BPRTransform	PlacementInitialization:369: at Yaw ours is Value.Float { 0: -90.00001 }; ARK (Rotator Pitch=f00000000,Yaw=fc2b40000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: -90.00001, roll: 0.0 } }
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ReceiveBeginPlay	partly	13	42	4	SpawnActorInWorld: read of class /Game/Aberration/CoreBlueprints/Buffs/Buff_ChargeEmitter.Timelines+0x8, which nothing filled, by UBlueprintGeneratedClass::CreateComponentsForActor+0x45	
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ReceiveDestroyed	exact	7	7	1		
-/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Charge Variable Interface	exact	121	121	18		
+/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Charge Variable Interface	exact	121	121	17		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Light Mode	exact	42	42	8		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ShouldLanternDeactivate	exact	16	16	4		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	StartPlacement_Multicast	exact	27	27	5		
@@ -2455,7 +2455,7 @@
 /Game/Abyss/CoreBlueprints/ItemLootSets/VolcanoLoot/SupplyCrate_Volcano_BaseBP	PlayCameraShake	exact	43	43	5		
 /Game/Abyss/CoreBlueprints/ItemLootSets/VolcanoLoot/SupplyCrate_Volcano_BaseBP	PulseFallDamage	exact	10	10	1		
 /Game/Abyss/CoreBlueprints/ItemLootSets/VolcanoLoot/SupplyCrate_Volcano_BaseBP	PushAllDinosOutward	exact	35	35	3		
-/Game/Abyss/CoreBlueprints/ItemLootSets/VolcanoLoot/SupplyCrate_Volcano_BaseBP	ReceiveBeginPlay	partly	63	135	5	AddActorToGroup: read of asset InterpData'/Game/Extinction/CoreBlueprints/HordeCrates/CrateInterpData.CrateInterpData'.0x38, which nothing filled, by AMatineeActor::AddActorToGroup+0x57	
+/Game/Abyss/CoreBlueprints/ItemLootSets/VolcanoLoot/SupplyCrate_Volcano_BaseBP	ReceiveBeginPlay	partly	75	135	8	AddActorToGroup: read of asset InterpData'/Game/Extinction/CoreBlueprints/HordeCrates/CrateInterpData.CrateInterpData'.0x38, which nothing filled, by AMatineeActor::AddActorToGroup+0x57	
 /Game/Abyss/CoreBlueprints/ItemLootSets/VolcanoLoot/SupplyCrate_Volcano_BaseBP	ReceiveDestroyed	exact	20	20	4	K2_DestroyActor: access of an address by UFunction::Invoke+0xc, with no stack left	
 /Game/Abyss/CoreBlueprints/ItemLootSets/VolcanoLoot/SupplyCrate_Volcano_BaseBP	RunLandSequence	exact	34	34	4		
 /Game/Abyss/CoreBlueprints/ItemLootSets/VolcanoLoot/SupplyCrate_Volcano_BaseBP	SelfDestruct	exact	5	5	1		
@@ -3807,7 +3807,7 @@
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Ascension	Scale Point Light	exact	9	9	4		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Ascension	Scale Spot Light	exact	9	9	4		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Ascension	UserConstructionScript	exact	72	72	5	CreateDynamicMaterialInstance: read of asset Material'/Game/EndGame/Environment/DeadEarth/MM_PlanetAtmosphere.MM_PlanetAtmosphere'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
-/Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	BndEvt__MyBounds_K2Node_ComponentBoundEvent_150_ComponentBeginOverlapSignature__DelegateSignature	exact	91	91	16		
+/Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	BndEvt__MyBounds_K2Node_ComponentBoundEvent_150_ComponentBeginOverlapSignature__DelegateSignature	partly	67	91	11	Subtract_IntInt: more steps than are followed	
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	BndEvt__MyBounds_K2Node_ComponentBoundEvent_383_ComponentEndOverlapSignature__DelegateSignature	partly	18	30	4	Conv_IntToString: more steps than are followed	
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	CheckHelmet	exact	67	67	12		
 /Game/EndGame/CoreBlueprints/Enviroment/BP_OverseerText	ConstructionProcess	unasked	0	71	0	CreateDynamicMaterialInstance: read of asset Material'/Game/EndGame/Environment/OverseerTextDisplay/M_ImplantIcon.M_ImplantIcon'.0x50, which nothing filled, by UAnimSequenceBase::GetMaxCurrentTime	
@@ -4329,7 +4329,7 @@
 /Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde	OverrideDestroyedMeshTextures	exact	5	5	2		
 /Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde	ROC_ColorizeForHarvest	exact	22	22	6		
 /Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde	ROC_StartInitiatedEmiiter	exact	17	17	6		
-/Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde	ReceiveBeginPlay	partly	22	118	6	AddActorToGroup: read of asset InterpData'/Game/Extinction/CoreBlueprints/HordeCrates/NodeInterpData.NodeInterpData'.0x38, which nothing filled, by AMatineeActor::AddActorToGroup+0x57	
+/Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde	ReceiveBeginPlay	unasked	0	118	0	AddActorToGroup: read of asset InterpData'/Game/Extinction/CoreBlueprints/HordeCrates/NodeInterpData.NodeInterpData'.0x38, which nothing filled, by AMatineeActor::AddActorToGroup+0x57	
 /Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde	ReceiveDestroyed	exact	21	21	4	Array_Length: more steps than are followed	
 /Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde	ReceiveTick	exact	3	3	4		
 /Game/Extinction/CoreBlueprints/HordeCrates/ElementNode_Base_Horde	RunLandSequence	exact	25	25	5		
@@ -4514,7 +4514,7 @@
 /Game/Extinction/CoreBlueprints/ItemLootSets/DinoDropInventoryComponent_Corrupted_Huge	BPAllowUseInInventory	exact	5	5	4		
 /Game/Extinction/CoreBlueprints/ItemLootSets/DinoDropInventoryComponent_Corrupted_Huge	BPRemoteInventoryAllowRemoveItems	exact	5	5	4		
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	BPCanUse	exact	102	102	8		
-/Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	BlueprintUsed	partly	58	72	4	Array_Get: still going when its time was up	
+/Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	BlueprintUsed	partly	58	72	4	Conv_IntToByte: still going when its time was up	
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	CopyDinoStatsFromDino	unasked	0	108	0	IsRunningOnServer: access of 0x0 by UKismetSystemLibrary::execIsRunningOnServer+0x12d	
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	DoesClientHaveStatData	exact	17	17	5		
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	GetDinoColorizationData	exact	36	36	6		
@@ -4545,7 +4545,7 @@
 /Game/Extinction/CoreBlueprints/Tribute/BossArenaManager_Snow	SpawnedBoss	exact	12	12	6		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	BPClientHandleNetExecCommand	exact	36	36	7		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	BndEvt__TitanInfoVolume_K2Node_ComponentBoundEvent_349_ComponentBeginOverlapSignature__DelegateSignature	exact	32	32	6		
-/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	Call Event Kaiju Despawned	exact	54	54	7		
+/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	Call Event Kaiju Despawned	exact	54	54	8		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	CallEvent_PlayKaijuSecondPhaseMusic	exact	16	16	4		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	CheckForActivePlayers	exact	40	40	6		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	DidTeleport	exact	10	10	5		
@@ -4558,7 +4558,7 @@
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	KillMinions	exact	50	50	6		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	PlayStartingAscensionMatinee	exact	6	6	1		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	ReceiveBeginPlay	exact	26	26	7		
-/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	ReceiveTick	exact	64	64	10		
+/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	ReceiveTick	exact	64	64	9		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	SFXBack to Home	exact	30	30	3		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	SendAscension	exact	29	29	3		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	SendAscensionPreload	exact	23	23	3		
@@ -4849,7 +4849,7 @@
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	IsTamedAndPassive	exact	17	17	6		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	MaybeSummonFlocks	exact	28	28	8		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveActivation	exact	37	37	6		
-/Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveTick	differs	173	173	14	StaticAddBuff	ExecuteUbergraph_Service_DKaijuEvalTargets: ARK runs UserConstructionScript, ours goes to 2174
+/Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveTick	differs	173	173	13	StaticAddBuff	ExecuteUbergraph_Service_DKaijuEvalTargets: ARK runs UserConstructionScript, ours goes to 2174
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	SetFlockTargets	exact	147	147	10		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	SummonLightningGroundTargets	differs	68	68	5	StaticAddBuff	SummonLightningGroundTargets: ARK runs UserConstructionScript, ours goes to 1155
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuFlock_CheckIfTargetStillValid	ReceiveActivation	exact	23	23	5		
@@ -5902,7 +5902,7 @@
 /Game/Extinction/Dinos/IceKaiju/AI/AIKaiju_EvaluateTarget_SRV	MaybeAcquireClusterTarget	exact	65	65	11		
 /Game/Extinction/Dinos/IceKaiju/AI/AIKaiju_EvaluateTarget_SRV	MaybeShakePlayersOff	exact	13	13	2		
 /Game/Extinction/Dinos/IceKaiju/AI/AIKaiju_EvaluateTarget_SRV	ReceiveActivation	exact	27	27	5		
-/Game/Extinction/Dinos/IceKaiju/AI/AIKaiju_EvaluateTarget_SRV	ReceiveTick	partly	216	218	28	its own bIsDead is never true	
+/Game/Extinction/Dinos/IceKaiju/AI/AIKaiju_EvaluateTarget_SRV	ReceiveTick	partly	216	218	26	its own bIsDead is never true	
 /Game/Extinction/Dinos/IceKaiju/AI/AIKaiju_EvaluateTarget_SRV	TargetAcquire	exact	126	126	18		
 /Game/Extinction/Dinos/IceKaiju/AI/Deco_IsAttacking	ReceiveConditionCheck	exact	21	21	5		
 /Game/Extinction/Dinos/IceKaiju/AI/Deco_IsTooFarFromSpawnLoc	ReceiveConditionCheck	exact	46	46	6		
@@ -7008,7 +7008,7 @@
 /Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor_Fragment	UserConstructionScript	exact	3	3	1		
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_Shields/Meteor_Shield_Base	UserConstructionScript	exact	7	7	2		
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	ReceiveBeginPlay	exact	89	89	14		
-/Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	ReceiveTick	partly	113	179	13	FinishSpawningActor: read of class /Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor.DynamicBindingObjects+0x8, which nothing filled, by UBlueprintGeneratedClass::BindDynamicDelegates+0x42	
+/Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	ReceiveTick	partly	117	179	15	FinishSpawningActor: read of class /Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor.DynamicBindingObjects+0x8, which nothing filled, by UBlueprintGeneratedClass::BindDynamicDelegates+0x42	
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	Shoot	unasked	0	44	0	FinishSpawningActor: read of class /Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor.DynamicBindingObjects+0x8, which nothing filled, by UBlueprintGeneratedClass::BindDynamicDelegates+0x42	
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	UserConstructionScript	exact	46	46	4		
 /Game/Extinction/Environment/Greybox/TMP_BP/River/River_Spline	UserConstructionScript	differs	38	38	1	SetStaticMesh	UserConstructionScript:170: ARK T, ours Value.Bool { 0: false }
@@ -7652,7 +7652,7 @@
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_ScaledJump	exact	16	16	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetDesiredTurnIndex	exact	16	16	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetRepAimRot	exact	15	15	4		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetShouldUnderwaterSink	exact	33	33	6		
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetShouldUnderwaterSink	exact	33	33	5		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_ToggleTurret	exact	64	64	11		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_UpdateSliding	exact	43	43	6		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	SetCameraTurretVisibility	exact	6	6	3		
@@ -8199,7 +8199,7 @@
 /Game/Fjordur/Items/Mjolnir/PrimalItem_WeaponTekSword_Mjolnir	BPPreventWeaponEquip	exact	28	28	1		
 /Game/Genesis/CoreAI/DK_BogSpider_IsStuckToWall	ReceiveConditionCheck	exact	17	17	5		
 /Game/Genesis/CoreAI/Decorator_IsAtMissionPathDestination	ReceiveConditionCheck	exact	24	24	6		
-/Game/Genesis/CoreAI/Decorator_IsValidObjectKey	ReceiveConditionCheck	exact	30	30	6		
+/Game/Genesis/CoreAI/Decorator_IsValidObjectKey	ReceiveConditionCheck	exact	30	30	5		
 /Game/Genesis/CoreAI/Service_MissionFollowPath	ReceiveTick	exact	56	56	10		
 /Game/Genesis/CoreAI/Service_MissionFollowPath_EelBoss	ReceiveTick	exact	71	71	11		
 /Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Arctic	BPOverrideCharacterNewFallVelocity	exact	9	9	4		
@@ -8510,7 +8510,7 @@
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	Kill All Occupants	exact	63	63	6		
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	ReceiveBeginPlay	exact	9	9	1		
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	Teleport Back to Home	exact	65	65	5		
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	AsyncAssetLoadedDelegate__ExplorerNoteAudio	partly	70	123	7	Array_Get: still going when its time was up	
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	AsyncAssetLoadedDelegate__ExplorerNoteAudio	partly	53	123	6	Array_Get: still going when its time was up	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPAnimNotifyCustomEvent	partly	14	18	4	AsyncLoadAssetFromPath: read of global LastLoadRequest, which nothing set, by TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation+0x14	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPClientDoMultiUse	partly	137	260	23	SaveSettings: read of an address, which nothing filled, by FConfigCacheIni::Flush+0x99	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPDeactivated	exact	20	20	7		
@@ -10924,7 +10924,7 @@
 /Game/Genesis/Missions/Escort/MissionType_Escort_Arctic_Procop	TryIncrementCheckpoint	exact	12	12	5		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPGetExtraLocalMissionIndicators	exact	136	136	8		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPIsPhaseComplete	exact	23	23	4		
-/Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionComplete	exact	68	68	10		
+/Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionComplete	exact	68	68	9		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionDeactivated	exact	15	15	1		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionPlayerRespawned	exact	5	5	4		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionServerSetup	exact	61	61	5		
@@ -18170,7 +18170,7 @@
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	ReceiveDestroyed	exact	38	38	5		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	ReceiveTick	exact	50	50	8	GetCameraStyle: access of 0x4b8 by AController::IsInState	
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	SecondaryAction	exact	15	15	1		
-/Game/Genesis2/Weapons/MiniGun/WeapMinigun	Server_SetIsAttemptingToFire	exact	48	48	7		
+/Game/Genesis2/Weapons/MiniGun/WeapMinigun	Server_SetIsAttemptingToFire	exact	48	48	6		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	SetAnimIsFiring	exact	24	24	4		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	SetTPVFireAnim	exact	24	24	4		
 /Game/Genesis2/Weapons/MiniGun/WeapMinigun	StartReload	exact	25	25	4		
@@ -22663,7 +22663,7 @@
 /Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	BPTryMultiUse	exact	83	83	13		
 /Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	ConvertDinoVisualsEvent	differs	30	30	5	BeginSpawningActorFromClass	ExecuteUbergraph_BP_Transmutator:494: ARK @;, ours @TekClonedEmitter_C_170 of TekClonedEmitter_C;
 /Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	GetConversionCost	exact	11	11	4		
-/Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	GetConvertedDinoClass	exact	69	69	12		
+/Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	GetConvertedDinoClass	partly	54	69	8	Array_Get: still going when its time was up	
 /Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	GetCurrentMode	exact	6	6	4		
 /Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	GetDinoBasePoints	exact	29	29	4		
 /Game/Mods/StructuresPlusMod/Misc/Transmutator/BP_Transmutator	GetMaterialColor	exact	23	23	5		
@@ -25866,7 +25866,7 @@
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	KillMinions	exact	50	50	6		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	ManageArenaEnableBuffsForCharacter	exact	25	25	6		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	ReceiveBeginPlay	exact	21	21	6		
-/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	ReceiveTick	exact	88	88	12		
+/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	ReceiveTick	exact	88	88	11		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	SFXBack to Home	exact	30	30	3		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	SFXTeleportToHome	exact	11	11	1		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager	SpawnedBoss	exact	3	3	1		
@@ -25902,7 +25902,7 @@
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_ThreeBosses	EventTeleportToHome	exact	16	16	2		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_ThreeBosses	KillAllOccupants	exact	63	63	7		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_ThreeBosses	ReceiveBeginPlay	exact	19	19	3		
-/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_ThreeBosses	ReceiveTick	partly	133	136	13	ClientUnlockAchievement: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
+/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_ThreeBosses	ReceiveTick	partly	133	136	14	ClientUnlockAchievement: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_ThreeBosses	StartBoss	exact	82	82	5		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	EventTeleportToHome	exact	16	16	2		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	KillAllOccupants	exact	63	63	7		
@@ -28962,7 +28962,7 @@
 /Game/PrimalEarth/Dinos/Pachyrhinosaurus/PachyRhinoAnimBlueprint		carries	0			/Game/PrimalEarth/CoreBlueprints/BaseAnimBlueprints/DinoBlueprintBase_RootBoneName	GroundBones
 /Game/PrimalEarth/Dinos/Pachyrhinosaurus/Pachyrhino_AIController_BP	BPOnFleeEvent	exact	12	12	5		
 /Game/PrimalEarth/Dinos/Pachyrhinosaurus/Pachyrhino_AIController_BP	ClearAggroAfterTime	exact	25	25	6		
-/Game/PrimalEarth/Dinos/Pachyrhinosaurus/Pachyrhino_Character_BP	BPDoAttack	differs	89	89	7	FinishSpawningActor	ExecuteUbergraph_Pachyrhino_Character_BP: ARK runs UserConstructionScript, ours goes to 1603
+/Game/PrimalEarth/Dinos/Pachyrhinosaurus/Pachyrhino_Character_BP	BPDoAttack	differs	72	89	7	FinishSpawningActor	ExecuteUbergraph_Pachyrhino_Character_BP: ARK runs UserConstructionScript, ours goes to 1603
 /Game/PrimalEarth/Dinos/Pachyrhinosaurus/Pachyrhino_Character_BP	BlueprintAdjustOutputDamage	exact	25	25	6		
 /Game/PrimalEarth/Dinos/Pachyrhinosaurus/Pachyrhino_Character_BP	BlueprintAnimNotifyCustomEvent	differs	80	80	6	FinishSpawningActor	ExecuteUbergraph_Pachyrhino_Character_BP: ARK runs UserConstructionScript, ours goes to 1603
 /Game/PrimalEarth/Dinos/Pachyrhinosaurus/Pachyrhino_Character_BP	BlueprintCanAttack	exact	30	30	7		
@@ -29041,7 +29041,7 @@
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	OnJumped	exact	26	26	6		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayCombinedHolding	partly	53	58	9	its own CallFunc_BPIsTamed_ReturnValue2 is never true	
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayHoldingForTime	exact	30	30	6		
-/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayHoldingImmediate	differs	47	47	7	a step without a call	ExecuteUbergraph_Pegomastax_Character_BP:691: at Pitch ours is Value.Float { 0: 1000.0 }; ARK (Rotator Pitch=f00000000,Yaw=f00000000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 1000.0, yaw: -500.0, roll: 250.5 } }
+/Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PlayHoldingImmediate	differs	47	47	7	a step without a call	ExecuteUbergraph_Pegomastax_Character_BP:691: at Pitch ours is Value.Float { 0: 1.0 }; ARK (Rotator Pitch=f00000000,Yaw=f00000000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 1.0, yaw: 2.0, roll: 3.0 } }
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	PostAttackActions	exact	54	54	10		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	ProcessUsedItem	exact	57	57	10		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	ReceiveAnyDamage	exact	54	54	12		
@@ -30691,7 +30691,7 @@
 /Game/PrimalEarth/Structures/BuildingBases/SupplyCrateBaseBP	OnCompletedSpawning	exact	9	9	1		
 /Game/PrimalEarth/Structures/BuildingBases/SupplyCrateBaseBP	OnRep_bFinishedSpawn	exact	10	10	2		
 /Game/PrimalEarth/Structures/BuildingBases/SupplyCrateBaseBP	OnSpawningIn	exact	9	9	1		
-/Game/PrimalEarth/Structures/BuildingBases/SupplyCrateBaseBP	ReceiveBeginPlay	unasked	0	112	0	AddActorToGroup: read of asset InterpData'/Game/PrimalEarth/Test/InterpDataTest.InterpDataTest'.0x38, which nothing filled, by AMatineeActor::AddActorToGroup+0x57	
+/Game/PrimalEarth/Structures/BuildingBases/SupplyCrateBaseBP	ReceiveBeginPlay	partly	26	112	5	AddActorToGroup: read of asset InterpData'/Game/PrimalEarth/Test/InterpDataTest.InterpDataTest'.0x38, which nothing filled, by AMatineeActor::AddActorToGroup+0x57	
 /Game/PrimalEarth/Structures/BuildingBases/SupplyCrateBaseBP	ReceiveDestroyed	exact	17	17	4		
 /Game/PrimalEarth/Structures/BuildingBases/SupplyCrateBaseBP	UserConstructionScript	exact	3	3	1		
 /Game/PrimalEarth/Structures/BuildingBases/SupplyCrateBaseBP_Instantaneous	UserConstructionScript	exact	3	3	1		
