@@ -963,7 +963,9 @@ pub fn ArkNativeHost.rescale_most(mut host: ArkNativeHost, who: ObjectId, stat: 
     if st.level_max.is_empty() { st.level_max = st.max_values.clone() }
     let level = st.level_max[stat]
     st.max_values[stat] = if !share { to } else if shown_as_share { level + (to - 1.0f32) * (level + 1.0f32) } else { to * level }
+    let was = st.current_values[stat]
     if stat != STAT_WEIGHT && (shown_as_share || st.current_values[stat] > st.max_values[stat]) { st.current_values[stat] = st.max_values[stat] }
+    if stat == STAT_HEALTH { st.max_clamp_health += st.current_values[stat] - was }
     host.statuses.insert(who.id, move st)
 }
 

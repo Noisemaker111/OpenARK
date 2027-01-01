@@ -17,6 +17,7 @@ pub struct ScriptBody {
     pub shown: u64
     /// Its values and experience as last taken from it or shown to it; what is different since then a script did.
     pub told: Vec<f32>
+    pub told_max: Vec<f32>
     pub told_xp: f32
     /// How its buffs last knew it: its movement mode, asleep, dead.
     pub mode: u8
@@ -86,6 +87,7 @@ fn ArkServer.script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64) ->
     if srv.creature_scripts.bodies[at].shown != srv.tick_count || srv.creature_scripts.bodies[at].row != i {
         srv.creature_scripts.bodies[at].row = i
         srv.creature_scripts.bodies[at].shown = srv.tick_count
+        if srv.is_changed(rt, at) { srv.take_body_changes(mut rt, at) }
         srv.show_creature(mut rt, at)
         // @derived ShooterGameServer.pdb APrimalCharacter::BeginPlay (0x004b8690); a creature begins as it is first shown
         if srv.actors.kind[i] == KIND_PLAYER { let _ = rt.host.begin_life(srv.creature_scripts.bodies[at].object) }
@@ -116,8 +118,11 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
         .Some(at) => srv.creature_scripts.bodies[at].controller
         .None => rt.host.memory.spawn_object("Controller_$key", mind)
     }
-    rt.host.controllers.insert(object.id, controller)
-    rt.host.pawns.insert(controller.id, object)
+    if srv.actors.kind[i] != KIND_PLAYER || !srv.is_sleeper(i) {
+        rt.host.possess(controller, object)
+        rt.host.keep(object, "Controller", .Object(.Some(controller)))
+        rt.host.keep(controller, "Pawn", .Object(.Some(object)))
+    }
     let _ = rt.host.memory.try_set_property(object, "MyCharacterStatusComponent", .Object(.Some(object)))
     let looks = if srv.actors.kind[i] == KIND_PLAYER { srv.creature_scripts.survivor_looks.again() } else { match srv.creature_scripts.species.get_view(slot) { .Some(kind) => kind.looks.again(), .None => BodyLooks.none() } }
     rt.host.give_animated_body(object, looks.animated_by, looks.mesh)
@@ -125,7 +130,7 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
         for k in 0..saved.len() { let _ = rt.host.memory.try_set_property(object, saved[k].0, saved[k].1.clone()) }
     }
     let at = replacing ?? srv.creature_scripts.bodies.len()
-    let body = ScriptBody { row: i, key, object, controller, started: false, waited: 0.0f32, shown: std.u64.MAX, told: Vec.new<f32>(), told_xp: 0.0f32, mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8, mood: srv.mood_of(i), felled: .None }
+    let body = ScriptBody { row: i, key, object, controller, started: false, waited: 0.0f32, shown: std.u64.MAX, told: Vec.new<f32>(), told_max: Vec.new<f32>(), told_xp: 0.0f32, mode: srv.actors.mode[i], asleep: srv.gameplay.unconscious[i] != 0u8, dead: srv.gameplay.is_dead[i] != 0u8, mood: srv.mood_of(i), felled: .None }
     if replacing.is_some() { srv.creature_scripts.bodies[at] = move body } else { srv.creature_scripts.bodies.push(move body) }
     srv.creature_scripts.by_key.insert(key, at)
     srv.creature_scripts.by_object.insert(object.id, at)
@@ -137,33 +142,37 @@ priv fn ArkServer.make_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, 
 fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
     let (ai, object, controller) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object, srv.creature_scripts.bodies[at].controller)
     let felt = srv.values_felt(ai)
-    let gp = srv.gameplay
     let here = srv.dino_replicated_pos(ai)
-    let base = srv.species_stats.get_stats(gp.species_id[ai])
+    let base = srv.species_stats.get_stats(srv.gameplay.species_id[ai])
     rt.host.set_actor_location(object, blood_ark_bpvm.Vec3.new(here.x, here.y, here.z))
     let st = rt.host.take_or_init_status(object)
     st.current_values[blood_ark_bpvm.STAT_HEALTH] = srv.actors.health[ai]
     st.max_values[blood_ark_bpvm.STAT_HEALTH] = srv.actors.max_health[ai]
     st.base_values[blood_ark_bpvm.STAT_HEALTH] = base.max_health
-    st.current_values[blood_ark_bpvm.STAT_FOOD] = gp.food[ai]
-    st.max_values[blood_ark_bpvm.STAT_FOOD] = gp.max_food[ai]
+    st.current_values[blood_ark_bpvm.STAT_FOOD] = srv.gameplay.food[ai]
+    st.max_values[blood_ark_bpvm.STAT_FOOD] = srv.gameplay.max_food[ai]
     st.base_values[blood_ark_bpvm.STAT_FOOD] = base.max_food
-    st.current_values[blood_ark_bpvm.STAT_TORPIDITY] = gp.torpor[ai]
-    st.max_values[blood_ark_bpvm.STAT_TORPIDITY] = gp.max_torpor[ai]
+    st.current_values[blood_ark_bpvm.STAT_TORPIDITY] = srv.gameplay.torpor[ai]
+    st.max_values[blood_ark_bpvm.STAT_TORPIDITY] = srv.gameplay.max_torpor[ai]
     st.current_values[blood_ark_bpvm.STAT_STAMINA] = srv.actors.stamina[ai]
     st.max_values[blood_ark_bpvm.STAT_STAMINA] = srv.actors.max_stamina[ai]
-    st.current_values[blood_ark_bpvm.STAT_OXYGEN] = gp.oxygen[ai]
-    st.max_values[blood_ark_bpvm.STAT_OXYGEN] = gp.max_oxygen[ai]
-    st.current_values[blood_ark_bpvm.STAT_WATER] = gp.water[ai]
-    st.max_values[blood_ark_bpvm.STAT_WATER] = gp.max_water[ai]
-    st.current_values[blood_ark_bpvm.STAT_WEIGHT] = gp.weight[ai]
-    st.max_values[blood_ark_bpvm.STAT_WEIGHT] = gp.max_weight[ai]
-    st.current_values[blood_ark_bpvm.STAT_MELEE_DAMAGE] = gp.melee_damage_mult[ai] - 1.0f32
-    st.current_values[blood_ark_bpvm.STAT_SPEED] = gp.speed_mult[ai] - 1.0f32
+    st.current_values[blood_ark_bpvm.STAT_OXYGEN] = srv.gameplay.oxygen[ai]
+    st.max_values[blood_ark_bpvm.STAT_OXYGEN] = srv.gameplay.max_oxygen[ai]
+    st.current_values[blood_ark_bpvm.STAT_WATER] = srv.gameplay.water[ai]
+    st.max_values[blood_ark_bpvm.STAT_WATER] = srv.gameplay.max_water[ai]
+    st.current_values[blood_ark_bpvm.STAT_WEIGHT] = srv.gameplay.weight[ai]
+    st.max_values[blood_ark_bpvm.STAT_WEIGHT] = srv.gameplay.max_weight[ai]
+    st.current_values[blood_ark_bpvm.STAT_MELEE_DAMAGE] = srv.gameplay.melee_damage_mult[ai] - 1.0f32
+    st.current_values[blood_ark_bpvm.STAT_SPEED] = srv.gameplay.speed_mult[ai] - 1.0f32
+    let previous = srv.creature_scripts.bodies[at].told_max
+    if previous.len() == st.max_values.len() && st.level_max.len() == st.max_values.len() {
+        for k in 0..previous.len() { st.level_max[k] += st.max_values[k] - previous[k] }
+    }
     let told = st.current_values.clone()
+    let told_max = st.max_values.clone()
     let told_xp = st.experience_points
-    st.is_tamed = gp.is_tamed[ai] != 0u8
-    st.unconscious = gp.unconscious[ai] != 0u8
+    st.is_tamed = srv.gameplay.is_tamed[ai] != 0u8
+    st.unconscious = srv.gameplay.unconscious[ai] != 0u8
     st.felt = move felt
     rt.host.statuses.insert(object.id, move st)
     let moves = rt.host.take_or_init_movement(object)
@@ -171,14 +180,14 @@ fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64)
     moves.immersion = srv.immersion(ai)
     rt.host.movement.insert(object.id, move moves)
     let mind = blood_ark_bpvm.AiControllerState.new()
-    let hunted = gp.target_actor_idx[ai]
-    mind.flees = gp.ai_state[ai] == AI_STATE_FLEE
+    let hunted = srv.gameplay.target_actor_idx[ai]
+    mind.flees = srv.gameplay.ai_state[ai] == AI_STATE_FLEE
     if hunted >= 0i32 && hunted.to_u64() < srv.actors.len() {
         let prey = srv.script_body(mut rt, hunted.to_u64())
         mind.target = .Some(srv.creature_scripts.bodies[prey].object)
     }
     for k in 0..AGGRO_SLOTS {
-        let e = gp.aggro[ai].entries[k]
+        let e = srv.gameplay.aggro[ai].entries[k]
         if e.who < 0i32 || e.who.to_u64() >= srv.actors.len() { continue }
         let attacker = srv.script_body(mut rt, e.who.to_u64())
         mind.aggro.push((srv.creature_scripts.bodies[attacker].object.id, e.factor))
@@ -186,27 +195,28 @@ fn ArkServer.show_creature(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64)
     rt.host.ai_controllers.insert(controller.id, move mind)
     // Whom it follows, as a script asks it.
     // @derived ShooterGameServer.pdb APrimalDinoCharacter::SetTamedFollowTarget
-    let follows = gp.follow_target_idx[ai]
-    let followed: Option<blood_ark_bpvm.ObjectId> = if gp.is_tamed[ai] != 0u8 && gp.ai_state[ai] == AI_STATE_TAMED_FOLLOW && follows >= 0i32 && follows.to_u64() < srv.actors.len() { let led = srv.script_body(mut rt, follows.to_u64()); .Some(srv.creature_scripts.bodies[led].object) } else { .None }
+    let follows = srv.gameplay.follow_target_idx[ai]
+    let followed: Option<blood_ark_bpvm.ObjectId> = if srv.gameplay.is_tamed[ai] != 0u8 && srv.gameplay.ai_state[ai] == AI_STATE_TAMED_FOLLOW && follows >= 0i32 && follows.to_u64() < srv.actors.len() { let led = srv.script_body(mut rt, follows.to_u64()); .Some(srv.creature_scripts.bodies[led].object) } else { .None }
     let _ = rt.host.memory.try_set_property(object, "TamedFollowTarget", .Object(followed))
     let facts: [(str, blood_ark_bpvm.Value); 9] = [
-        ("TargetingTeam", .Int(gp.targeting_team[ai])),
-        ("bHasRider", .Bool(gp.rider_actor_idx[ai] >= 0i32)),
-        ("bIsFemale", .Bool(gp.is_female[ai] != 0u8)),
-        ("bIsBaby", .Bool(gp.is_baby[ai] != 0u8)),
-        ("bIsDead", .Bool(gp.is_dead[ai] != 0u8)),
-        ("bIsSleeping", .Bool(gp.unconscious[ai] != 0u8)),
+        ("TargetingTeam", .Int(srv.gameplay.targeting_team[ai])),
+        ("bHasRider", .Bool(srv.gameplay.rider_actor_idx[ai] >= 0i32)),
+        ("bIsFemale", .Bool(srv.gameplay.is_female[ai] != 0u8)),
+        ("bIsBaby", .Bool(srv.gameplay.is_baby[ai] != 0u8)),
+        ("bIsDead", .Bool(srv.gameplay.is_dead[ai] != 0u8)),
+        ("bIsSleeping", .Bool(srv.gameplay.unconscious[ai] != 0u8)),
         ("bIsFlying", .Bool(srv.actors.mode[ai] == MODE_FLYING)),
-        ("LastTookDamageTime", .Double(rt.host.world_time - gp.since_hurt[ai].to_f64())),
-        ("CurrentTameAffinity", .Float(gp.taming_affinity[ai])),
+        ("LastTookDamageTime", .Double(rt.host.world_time - srv.gameplay.since_hurt[ai].to_f64())),
+        ("CurrentTameAffinity", .Float(srv.gameplay.taming_affinity[ai])),
     ]
     for k in 0..facts.len() { let _ = rt.host.memory.try_set_property(object, facts[k].0, facts[k].1.clone()) }
     // Given this very moment, only its script object knows of it yet.
     if ai < srv.metadata.len() && srv.metadata[ai].care.mutagen { let _ = rt.host.memory.try_set_property(object, "MutagenApplied", .Bool(true)) }
     // Only taming tells a controller its creature's team; a wild one keeps what its class says.
     // @derived ShooterGameServer.pdb APrimalDinoCharacter::ChangeActorTeam (0x00677c90)
-    if gp.is_tamed[ai] != 0u8 { let _ = rt.host.memory.try_set_property(controller, "TargetingTeam", .Int(gp.targeting_team[ai])) }
+    if srv.gameplay.is_tamed[ai] != 0u8 { let _ = rt.host.memory.try_set_property(controller, "TargetingTeam", .Int(srv.gameplay.targeting_team[ai])) }
     srv.creature_scripts.bodies[at].told = move told
+    srv.creature_scripts.bodies[at].told_max = move told_max
     srv.creature_scripts.bodies[at].told_xp = told_xp
 }
 
@@ -278,7 +288,7 @@ fn ArkServer.drop_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
             .Some(row) => {
                 by_key.insert(b.key, kept.len())
                 by_object.insert(b.object.id, kept.len())
-                kept.push(ScriptBody { row, key: b.key, object: b.object, controller: b.controller, started: b.started, waited: b.waited, shown: b.shown, told: b.told.clone(), told_xp: b.told_xp, mode: b.mode, asleep: b.asleep, dead: b.dead, mood: b.mood, felled: move felled })
+                kept.push(ScriptBody { row, key: b.key, object: b.object, controller: b.controller, started: b.started, waited: b.waited, shown: b.shown, told: b.told.clone(), told_max: b.told_max.clone(), told_xp: b.told_xp, mode: b.mode, asleep: b.asleep, dead: b.dead, mood: b.mood, felled: move felled })
             }
             .None => {
                 for slot in 0u64..256u64 {

@@ -1,6 +1,119 @@
 namespace blood_ark_server
 
 @tag("game-files")
+test "a buff's maximum status changes reach the survivor" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("Lamprey")
+        srv.actors.max_health[0] = 100.0f32
+        srv.actors.health[0] = 50.0f32
+        srv.actors.max_stamina[0] = 110.0f32
+        srv.actors.stamina[0] = 51.0f32
+        let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip, port: 50001u16 })
+        srv.peers[pi].handshake.state = .Joined
+        srv.peers[pi].handshake.steam_id = 76561198000000043u64
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        let .Some(buff) = srv.buff_of_class("/Game/Aberration/CoreBlueprints/Buffs/Buff_Lamprey_Poison") else { assert false; return }
+        srv.give_buff(0u64, buff, .None)
+        srv.step_script_buffs(0.5f32)
+        assert f32_abs(srv.actors.max_health[0] - 95.0f32) < 0.001f32
+        assert f32_abs(srv.actors.max_stamina[0] - 104.5f32) < 0.001f32
+        let .Some(body) = srv.known_body(0u64) else { assert false; return }
+        srv.disconnect_peer(pi)
+        if srv.creature_scripts.rt is .Some(rt) { assert rt.host.get_controller_of(body).is_none() && rt.host.held(body, "Controller").as_object().is_none() } else { assert false }
+        assert srv.script_buff_packages(0u64).len() == 1u64
+        srv.peers[pi].handshake.state = .Joined
+        srv.peers[pi].handshake.steam_id = 76561198000000043u64
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        srv.wake_survivor(0u64)
+        if srv.creature_scripts.rt is .Some(rt) { assert rt.host.get_controller_of(body).is_some() && rt.host.held(body, "Controller").as_object().is_some() } else { assert false }
+        assert f32_abs(srv.actors.max_health[0] - 95.0f32) < 0.001f32
+        assert srv.apply_player_level(0u64, 0u8)
+        srv.step_script_buffs(0.5f32)
+        assert f32_abs(srv.actors.max_health[0] - 104.5f32) < 0.001f32
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let worn = rt.host.active_buff_actors(body)
+        assert worn.len() == 1u64
+        rt.host.end_buff(worn[0])
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.step_script_buffs(0.5f32)
+        assert f32_abs(srv.actors.max_health[0] - 110.0f32) < 0.001f32
+        assert f32_abs(srv.actors.max_stamina[0] - 110.0f32) < 0.001f32
+        srv.disconnect_peer(pi)
+        if srv.creature_scripts.rt is .Some(r) { assert r.host.get_controller_of(body).is_none() } else { assert false }
+        srv.peers[pi].handshake.state = .Joined
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        srv.wake_survivor(0u64)
+        if srv.creature_scripts.rt is .Some(r) { assert r.host.get_controller_of(body).is_some() } else { assert false }
+        let .Some(radiation) = srv.buff_of_class("/Game/Aberration/CoreBlueprints/Buffs/Buff_Radiation_Sickness") else { assert false; return }
+        srv.give_buff(0u64, radiation, .None)
+        srv.step_script_buffs(0.5f32)
+        assert f32_abs(srv.actors.max_stamina[0] - 82.5f32) < 0.001f32
+        for _ in 0u64..180u64 {
+            srv.tick_count += 1u64
+            srv.run_creature_scripts(1.0f32 / 30.0f32)
+            srv.step_script_buffs(1.0f32 / 30.0f32)
+        }
+        assert srv.script_buff_packages(0u64).is_empty()
+        assert f32_abs(srv.actors.max_stamina[0] - 110.0f32) < 0.001f32
+        srv.actors.health[0] = srv.actors.max_health[0]
+        let hurt = srv.gameplay.hurt[0]
+        srv.give_buff(0u64, buff, .None)
+        srv.step_script_buffs(0.5f32)
+        assert f32_abs(srv.actors.health[0] - 104.5f32) < 0.001f32
+        assert srv.gameplay.hurt[0] == hurt
+        let (_, lamprey_water) = srv.buff_needs(0u64)
+        assert f32_abs(lamprey_water - 0.5f32) < 0.0001f32
+        let .Some(shiny) = srv.buff_of_class("/Game/Mods/Shiny/Buffs/ShoulderPets/_PlayerBuffs/Buff_ShinyPlayerHydrating") else { assert false; return }
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let lamprey = rt.host.active_buff_actors(body)
+        assert lamprey.len() == 1u64
+        let lamprey_object = lamprey[0]
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.give_buff(0u64, shiny, .None)
+        let (_, together) = srv.buff_needs(0u64)
+        assert f32_abs(together - lamprey_water * 0.666f32) < 0.0001f32
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        rt.host.end_buff(lamprey_object)
+        srv.creature_scripts.rt = .Some(move rt)
+        let (_, shiny_water) = srv.buff_needs(0u64)
+        assert f32_abs(shiny_water - 0.666f32) < 0.0001f32
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let remaining = rt.host.active_buff_actors(body)
+        assert remaining.len() == 1u64
+        rt.host.end_buff(remaining[0])
+        assert f32_abs(rt.host.held(body, "ExtraWaterConsumptionMultiplier").as_f32() - 1.0f32) < 0.0001f32
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.step_script_buffs(0.1f32)
+        assert srv.script_buff_packages(0u64).is_empty()
+        assert f32_abs(srv.actors.max_health[0] - 110.0f32) < 0.001f32
+        srv.give_buff(0u64, shiny, .None)
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let shiny_on = rt.host.active_buff_actors(body)
+        assert shiny_on.len() == 1u64
+        let shiny_object = shiny_on[0]
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.give_buff(0u64, buff, .None)
+        let (_, reversed) = srv.buff_needs(0u64)
+        assert f32_abs(reversed - 0.666f32 * lamprey_water) < 0.0001f32
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        rt.host.end_buff(shiny_object)
+        srv.creature_scripts.rt = .Some(move rt)
+        let (_, still_lamprey) = srv.buff_needs(0u64)
+        assert f32_abs(still_lamprey - lamprey_water) < 0.0001f32
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let last = rt.host.active_buff_actors(body)
+        assert last.len() == 1u64
+        rt.host.end_buff(last[0])
+        assert f32_abs(rt.host.held(body, "ExtraWaterConsumptionMultiplier").as_f32() - 1.0f32) < 0.0001f32
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.step_script_buffs(0.1f32)
+        assert srv.script_buff_packages(0u64).is_empty()
+        assert f32_abs(srv.actors.max_health[0] - 110.0f32) < 0.001f32
+    }
+}
+
+@tag("game-files")
 test "ARK's own fire buff burns a creature by a fifth of its health, and ends" {
     provide { std.sys.Host } {
         let srv = ArkServer.new("Buffs", "TheIsland", 7777u16, spawn_dino_herd(1u64))
@@ -16,6 +129,24 @@ test "ARK's own fire buff burns a creature by a fifth of its health, and ends" {
         for _ in 0u64..600u64 { srv.tick_count += 1u64; srv.run_creature_scripts(1.0f32 / 30.0f32); srv.step_script_buffs(1.0f32 / 30.0f32) }
         assert srv.script_buff_packages(dodo).is_empty()
         assert srv.actors.health[dodo] > 790.0f32 && srv.actors.health[dodo] < 810.0f32
+        let again = srv.spawn_wild_dino(kind, Vec3.new(6000.0f32, 0.0f32, 0.0f32), -1.0e9f32, 10i32, 0.0f32)
+        srv.actors.max_health[again] = 1000.0f32
+        srv.actors.health[again] = 1000.0f32
+        srv.give_buff(again, fire, .None)
+        let .Some(body) = srv.known_body(again) else { assert false; return }
+        let .Some(rt) = srv.creature_scripts.rt else { assert false; return }
+        let initial = rt.host.active_buff_actors(body)
+        assert initial.len() == 1u64
+        let original = initial[0]
+        for _ in 0u64..150u64 { srv.tick_count += 1u64; srv.run_creature_scripts(1.0f32 / 30.0f32); srv.step_script_buffs(1.0f32 / 30.0f32) }
+        srv.give_buff(again, fire, .None)
+        let .Some(rt) = srv.creature_scripts.rt else { assert false; return }
+        let reset = rt.host.active_buff_actors(body)
+        assert reset.len() == 1u64 && reset[0] == original
+        for _ in 0u64..180u64 { srv.tick_count += 1u64; srv.run_creature_scripts(1.0f32 / 30.0f32); srv.step_script_buffs(1.0f32 / 30.0f32) }
+        assert srv.script_buff_packages(again).len() == 1u64
+        for _ in 0u64..180u64 { srv.tick_count += 1u64; srv.run_creature_scripts(1.0f32 / 30.0f32); srv.step_script_buffs(1.0f32 / 30.0f32) }
+        assert srv.script_buff_packages(again).is_empty()
     }
 }
 

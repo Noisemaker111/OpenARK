@@ -110,7 +110,7 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
         let (row, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
         let has = !rt.host.active_buff_actors(object).is_empty()
         if row >= srv.actors.len() || srv.script_key(row) != srv.creature_scripts.bodies[at].key { continue }
-        if !has && !rt.host.status_extras.contains(object.id) && !srv.falls_by_script(row) { continue }
+        if !has && !rt.host.status_extras.contains(object.id) && !srv.falls_by_script(row) && !srv.is_changed(rt, at) { continue }
         // What another's buff did to it comes first; showing it anew would undo that.
         srv.take_body_changes(mut rt, at)
         srv.show_creature(mut rt, at)
@@ -188,19 +188,38 @@ fn ArkServer.held_in_saddle(mut srv: ArkServer, ai: u64) -> bool {
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent CurrentStatusValues, APrimalCharacter::GetMaxSpeedModifier (0x004faa10) ExtraMaxSpeedModifier, bIsImmobilized
 fn ArkServer.take_body_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at: u64) {
     let (ai, object) = (srv.creature_scripts.bodies[at].row, srv.creature_scripts.bodies[at].object)
-    let .Some(st) = rt.host.statuses.get_view(object.id) else { return }
+    let .Some(st) = rt.host.statuses.remove(object.id) else { return }
     let now = st.current_values.clone()
+    let clamp_health = st.max_clamp_health
+    st.max_clamp_health = 0.0f32
     let was = std.mem.replace(mut srv.creature_scripts.bodies[at].told, now.clone())
+    let most = st.max_values.clone()
+    let old_most = std.mem.replace(mut srv.creature_scripts.bodies[at].told_max, most.clone())
     let xp = st.experience_points - srv.creature_scripts.bodies[at].told_xp
     srv.creature_scripts.bodies[at].told_xp = st.experience_points
+    rt.host.statuses.insert(object.id, move st)
     let added = match rt.host.status_extras.get_view(object.id) { .Some(e) => e.additional.clone(), .None => Vec.new<f32>() }
+    if old_most.len() == most.len() {
+        if old_most[blood_ark_bpvm.STAT_HEALTH] != most[blood_ark_bpvm.STAT_HEALTH] { srv.actors.max_health[ai] = most[blood_ark_bpvm.STAT_HEALTH] }
+        if old_most[blood_ark_bpvm.STAT_STAMINA] != most[blood_ark_bpvm.STAT_STAMINA] { srv.actors.max_stamina[ai] = most[blood_ark_bpvm.STAT_STAMINA] }
+        if old_most[blood_ark_bpvm.STAT_TORPIDITY] != most[blood_ark_bpvm.STAT_TORPIDITY] { srv.gameplay.max_torpor[ai] = most[blood_ark_bpvm.STAT_TORPIDITY] }
+        if old_most[blood_ark_bpvm.STAT_OXYGEN] != most[blood_ark_bpvm.STAT_OXYGEN] { srv.gameplay.max_oxygen[ai] = most[blood_ark_bpvm.STAT_OXYGEN] }
+        if old_most[blood_ark_bpvm.STAT_FOOD] != most[blood_ark_bpvm.STAT_FOOD] { srv.gameplay.max_food[ai] = most[blood_ark_bpvm.STAT_FOOD] }
+        if old_most[blood_ark_bpvm.STAT_WATER] != most[blood_ark_bpvm.STAT_WATER] { srv.gameplay.max_water[ai] = most[blood_ark_bpvm.STAT_WATER] }
+        if old_most[blood_ark_bpvm.STAT_WEIGHT] != most[blood_ark_bpvm.STAT_WEIGHT] {
+            srv.gameplay.max_weight[ai] = most[blood_ark_bpvm.STAT_WEIGHT]
+            if ai < srv.inventories.len() { srv.inventories[ai].max_weight = most[blood_ark_bpvm.STAT_WEIGHT] }
+        }
+    }
     if was.len() == now.len() && srv.gameplay.is_dead[ai] == 0u8 {
         let by = Vec.new<f32>()
         for k in 0..now.len() { by.push(now[k] - was[k]) }
-        if by[blood_ark_bpvm.STAT_HEALTH] < 0.0f32 {
-            let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, -1i32, -by[blood_ark_bpvm.STAT_HEALTH], 0.0f32)
-        } else if by[blood_ark_bpvm.STAT_HEALTH] > 0.0f32 {
-            srv.actors.health[ai] = std.f32.min(srv.actors.health[ai] + by[blood_ark_bpvm.STAT_HEALTH], srv.actors.max_health[ai])
+        srv.actors.health[ai] += clamp_health
+        let health = by[blood_ark_bpvm.STAT_HEALTH] - clamp_health
+        if health < 0.0f32 {
+            let _ = apply_final_damage(mut srv.actors, mut srv.gameplay, ai, -1i32, -health, 0.0f32)
+        } else if health > 0.0f32 {
+            srv.actors.health[ai] = std.f32.min(srv.actors.health[ai] + health, srv.actors.max_health[ai])
         }
         srv.actors.stamina[ai] += by[blood_ark_bpvm.STAT_STAMINA]
         if srv.gameplay.tame[ai].body.can_be_torpid { srv.gameplay.torpor[ai] += by[blood_ark_bpvm.STAT_TORPIDITY] }
@@ -224,9 +243,13 @@ fn ArkServer.take_body_changes(mut srv: ArkServer, mut rt: ServerBpRuntime, at: 
 /// Whether a script changed the values of a body since they were last taken from it.
 fn ArkServer.is_changed(srv: ArkServer, rt: ServerBpRuntime, at: u64) -> bool {
     let .Some(st) = rt.host.statuses.get_view(srv.creature_scripts.bodies[at].object.id) else { return false }
+    if st.max_clamp_health != 0.0f32 { return true }
+    if st.experience_points != srv.creature_scripts.bodies[at].told_xp { return true }
     let told = srv.creature_scripts.bodies[at].told
     if told.len() != st.current_values.len() { return false }
     for k in 0..told.len() { if told[k] != st.current_values[k] { return true } }
+    let most = srv.creature_scripts.bodies[at].told_max
+    if most.len() == st.max_values.len() { for k in 0..most.len() { if most[k] != st.max_values[k] { return true } } }
     false
 }
 
