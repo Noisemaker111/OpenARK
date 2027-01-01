@@ -158,6 +158,44 @@ pub fn build_server_multi_use_rpc_bunch(for_object_guid: u32, use_index: i32) ->
     wire_send("AShooterPlayerController", "ServerMultiUse", [wire_object(for_object_guid), wire_whole(use_index)])
 }
 
+/// One `FBPNetExecParams` value in the order its ten members travel.
+/// @derived ShooterGameServer.pdb FBPNetExecParams
+pub fn wire_net_exec_params(
+    int_param1: i32,
+    int_param2: i32,
+    int_param3: i32,
+    float_param1: f32,
+    float_param2: f32,
+    float_param3: f32,
+    obj_param1: u32,
+    obj_param2: u32,
+    obj_param3: u32,
+    string_param1: str,
+) -> WireValue {
+    wire_group([
+        wire_whole(int_param1), wire_whole(int_param2), wire_whole(int_param3),
+        wire_float(float_param1), wire_float(float_param2), wire_float(float_param3),
+        wire_object(obj_param1), wire_object(obj_param2), wire_object(obj_param3),
+        wire_text(string_param1),
+    ])
+}
+
+/// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerProcessNetExecCommand` (RPC 96),
+/// or its unreliable twin (RPC 97), with `BPNetExecParams` as a Blueprint script sends them.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerProcessNetExecCommand_Implementation
+pub fn build_server_process_net_exec_command_rpc_bunch(
+    for_actor_guid: u32,
+    command_name: str,
+    exec_params: WireValue,
+    reliable: bool,
+) -> ClientBitWriter {
+    wire_send(
+        "AShooterPlayerController",
+        if reliable { "ServerProcessNetExecCommand" } else { "ServerProcessNetExecCommandUnreliable" },
+        [wire_object(for_actor_guid), wire_name(command_name), exec_params.clone()],
+    )
+}
+
 /// Encodes wire-exact Client -> Server `PrimalDinoCharacter::ServerClearRider` (RPC 214) on the dino's
 /// actor channel to dismount cleanly from a mounted dino.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerClearRider_Implementation
