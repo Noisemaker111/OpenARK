@@ -29,8 +29,8 @@ pub fn route_ark_ext3(
         // @derived ShooterGameServer.pdb UVictoryCore::BPRTransform (0x1289670)
         "bprtransform" => {
             let (x, y, z) = rotator_axes(arg_at(args, 0).as_rotator())
-            let (bx, by, bz) = rotator_axes(arg_at(args, 1).as_rotator())
-            .Some(.Rotator(axes_to_rotator(matrix_product_row(x, bx, by, bz), matrix_product_row(y, bx, by, bz), matrix_product_row(z, bx, by, bz))))
+            let basis = arg_at(args, 1).as_rotator()
+            .Some(.Rotator(axes_to_rotator(rotate_vector_by_rotator(x, basis), rotate_vector_by_rotator(y, basis), rotate_vector_by_rotator(z, basis))))
         }
         // @derived ShooterGameServer.pdb UVictoryCore::JoinStringArrayWithNewlines (0x12a1670)
         "joinstringarraywithnewlines" => {

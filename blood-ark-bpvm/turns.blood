@@ -269,16 +269,6 @@ fn quat_by_axes(r: Rotator) -> Quat {
     Quat.new(out[0], out[1], out[2], (m[j][k] - m[k][j]) * half)
 }
 
-/// One row of `FMatrix(A) * FMatrix(B)`: stock multiplies and adds rows in forward order, with the
-/// homogeneous row contribution last.
-pub fn matrix_product_row(v: Vec3, x: Vec3, y: Vec3, z: Vec3) -> Vec3 {
-    Vec3.new(
-        ((v.x * x.x + v.y * y.x) + v.z * z.x) + 0.0f32,
-        ((v.x * x.y + v.y * y.y) + v.z * z.y) + 0.0f32,
-        ((v.x * x.z + v.y * y.z) + v.z * z.z) + 0.0f32,
-    )
-}
-
 pub fn rotate_vector_by_rotator(v: Vec3, r: Rotator) -> Vec3 {
     let (x, y, z) = rotator_axes(r)
     Vec3.new(0.0f32 + v.z * z.x + v.y * y.x + v.x * x.x, 0.0f32 + v.z * z.y + v.y * y.y + v.x * x.y, 0.0f32 + v.z * z.z + v.y * y.z + v.x * x.z)
