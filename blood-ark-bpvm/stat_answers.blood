@@ -181,6 +181,16 @@ priv fn ArkNativeHost.move_stat(mut host: ArkNativeHost, part: ObjectId, stat: i
         if left == 0.0f32 { let _ = host.put_row(part, "LastDepletedStatusValuesTimes", stat, when.clone()) }
         else if left == most { let _ = host.put_row(part, "LastMaxedStatusValuesTimes", stat, when.clone()) }
     }
+    // Knocked-out torpidity changes the character's status state; the status component asks the character to sleep.
+    if stat == 2i32 && left > 0.0f32 && left >= most && now < most {
+        let who: Option<ObjectId> = match host.held(part, "CachedOwner").as_object() {
+            .Some(w) => .Some(w)
+            .None => host.get_owner(part)
+        }
+        if who is .Some(w) && !host.held_flag(w, "bIsSleeping") {
+            let _ = host.try_native(w, "SetSleeping", [.Bool(true), .Bool(false)])
+        }
+    }
     // @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue Stamina -> Food/Water -> Poop
     if delta != 0.0f32 {
         if stat == 1i32 && !manual {

@@ -1,0 +1,277 @@
+/// Focused offline controls for actor, buff and projectile construction lifecycles.
+namespace blood_ark_bpvm
+
+priv fn life_call(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    cls: Option<str>,
+    func: str,
+    args: Vec<Value>,
+) -> (Option<Value>, Vec<Value>) fails { VmError } {
+    let buf = args.clone()
+    let res = host.call_native(target, cls, func, mut buf)?
+    (move res, move buf)
+}
+
+/// Adds a blueprint script that appends one decimal digit to the object's `Stage` counter.
+priv fn add_stage_script(mut host: ArkNativeHost, class: str, event: str, digit: u32) fails { ScriptError } {
+    let tbl = make_syms([
+        (1i32, SymbolRef.named("Stage")),
+        (2i32, SymbolRef.with_owner("Add_IntInt", "KismetMathLibrary")),
+        (3i32, SymbolRef.with_owner("Multiply_IntInt", "KismetMathLibrary")),
+    ], [])
+    let script = roundtrip_and_compile(
+        event,
+        class,
+        [],
+        [],
+        [
+            ex(OP_LET, [
+                ex_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+                ex_arg(OP_FINAL_FUNCTION, [
+                    .Obj(2i32),
+                    .Exprs([
+                        ex(OP_FINAL_FUNCTION, [
+                            .Obj(3i32),
+                            .Exprs([
+                                ex(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+                                ex(OP_INT_CONST, [.U32(10u32)]),
+                                ex(OP_END_FUNCTION_PARMS, []),
+                            ]),
+                        ]),
+                        ex(OP_INT_CONST, [.U32(digit)]),
+                        ex(OP_END_FUNCTION_PARMS, []),
+                    ]),
+                ]),
+            ]),
+            ex(OP_RETURN, [ex_arg(OP_NOTHING, [])]),
+        ],
+        tbl,
+    )?
+    let _ = host.memory.add_blueprint_function(class, move script)
+}
+
+/// Registers a class whose lifecycle scripts write `12345` into `Stage`, in the order ARK runs them.
+/// `pre` and `post` gate BPPreInitializeComponents/BPPostInitializeComponents; `activated` enables BPActivated.
+priv fn add_ordered_class(
+    mut host: ArkNativeHost,
+    class: str,
+    parent: Option<str>,
+    pre: bool,
+    post: bool,
+    activated: bool,
+) fails { ScriptError } {
+    let def = ClassDef.new(class, parent)
+    def.defaults.push(PropertyEntry { name: "Stage", val: .Int(0i32) })
+    def.defaults.push(PropertyEntry { name: "bBPPreInitializeComponents", val: .Bool(pre) })
+    def.defaults.push(PropertyEntry { name: "bBPPostInitializeComponents", val: .Bool(post) })
+    if activated { def.defaults.push(PropertyEntry { name: "bUseBPActivated", val: .Bool(true) }) }
+    host.memory.register_class(move def)
+    add_stage_script(mut host, class, "UserConstructionScript", 1u32)?
+    add_stage_script(mut host, class, "BPPreInitializeComponents", 2u32)?
+    add_stage_script(mut host, class, "BPPostInitializeComponents", 3u32)?
+    add_stage_script(mut host, class, "ReceiveBeginPlay", 4u32)?
+    add_stage_script(mut host, class, "BPActivated", 5u32)?
+}
+
+priv fn stage(host: ArkNativeHost, id: ObjectId) -> i32 {
+    try { host.get_property(id, "Stage")?.as_i32() } catch { _ => -1i32 }
+}
+
+test "actor construction and begin play run once in ARK order even while answering one script" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    add_ordered_class(mut host, "Order_Actor_C", .Some("Actor"), true, true, false)?
+    let actor = host.spawn_actor_settled("Order_Actor_C", Transform.identity(), .None, false)
+    assert stage(host, actor) == 0i32
+    let _ = host.begin_life(actor)
+    assert stage(host, actor) == 1234i32
+    assert host.has_run("Order_Actor_C", "UserConstructionScript")
+    assert host.has_run("Order_Actor_C", "BPPreInitializeComponents")
+    assert host.has_run("Order_Actor_C", "BPPostInitializeComponents")
+    assert host.has_run("Order_Actor_C", "ReceiveBeginPlay")
+    assert !host.has_run("Order_Actor_C", "BPActivated")
+    let _ = host.begin_life(actor)
+    assert stage(host, actor) == 1234i32
+}
+
+test "construction flags gate the pre and post initialize scripts" {
+    let host = ArkNativeHost.new()
+    add_ordered_class(mut host, "Order_Plain_C", .Some("Actor"), false, false, false)?
+    let actor = host.spawn_actor_at("Order_Plain_C", Vec3.zero(), .None)
+    let _ = host.begin_life(actor)
+    assert stage(host, actor) == 14i32
+    assert host.has_run("Order_Plain_C", "UserConstructionScript")
+    assert !host.has_run("Order_Plain_C", "BPPreInitializeComponents")
+    assert !host.has_run("Order_Plain_C", "BPPostInitializeComponents")
+    assert host.has_run("Order_Plain_C", "ReceiveBeginPlay")
+}
+
+test "a buff constructs runs BeginPlay and activates in order both on the server and while answering one script" {
+    for lists_nobody in [false, true] {
+        let host = ArkNativeHost.new()
+        host.lists_nobody = lists_nobody
+        add_ordered_class(mut host, "Buff_Order_C", .Some("PrimalBuff"), true, true, true)?
+        let who = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+        let .Some(buff) = host.add_buff("Buff_Order_C", who, .None, .None) else { assert false; continue }
+        assert stage(host, buff) == 12345i32
+        assert host.active_buff_actors(who) == [buff]
+        assert host.has_run("Buff_Order_C", "UserConstructionScript")
+        assert host.has_run("Buff_Order_C", "BPPreInitializeComponents")
+        assert host.has_run("Buff_Order_C", "BPPostInitializeComponents")
+        assert host.has_run("Buff_Order_C", "ReceiveBeginPlay")
+        assert host.has_run("Buff_Order_C", "BPActivated")
+    }
+}
+
+test "begin_life on a PrimalBuff routes to buff BeginPlay and sets it up on its wearer" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    add_ordered_class(mut host, "Buff_Route_C", .Some("PrimalBuff"), true, true, true)?
+    let who = host.spawn_actor_at("ShooterCharacter", Vec3.zero(), .None)
+    let buff = host.spawn_actor_at("Buff_Route_C", Vec3.zero(), .Some(who))
+    host.keep(buff, "Instigator", .Object(.Some(who)))
+    assert stage(host, buff) == 0i32
+    let _ = host.begin_life(buff)
+    assert stage(host, buff) == 1234i32
+    assert host.active_buff_actors(who) == [buff]
+    assert host.has_run("Buff_Route_C", "ReceiveBeginPlay")
+    assert !host.has_run("Buff_Route_C", "BPActivated")
+}
+
+test "finishing a deferred buff spawn runs its construction and BeginPlay once" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    add_ordered_class(mut host, "Buff_Deferred_C", .Some("PrimalBuff"), true, true, true)?
+    let world_id = host.singleton_world
+    let (spawned, _) = life_call(
+        mut host,
+        .None,
+        .Some("GameplayStatics"),
+        "BeginSpawningActorFromClass",
+        [
+            .Object(.Some(world_id)),
+            .Class(.Some("Buff_Deferred_C")),
+            .Transform(Transform.identity()),
+            .Bool(true),
+        ],
+    )?
+    let .Some(sv) = spawned else { assert false; return }
+    let .Some(buff) = sv.as_object() else { assert false; return }
+    assert stage(host, buff) == 0i32
+    assert !host.has_run("Buff_Deferred_C", "UserConstructionScript")
+    let (finished, _) = life_call(mut host, .None, .Some("GameplayStatics"), "FinishSpawningActor", [.Object(.Some(buff)), .Transform(Transform.identity())])?
+    assert finished == .Some(.Object(.Some(buff)))
+    assert stage(host, buff) == 1234i32
+    assert host.has_run("Buff_Deferred_C", "UserConstructionScript")
+    assert host.has_run("Buff_Deferred_C", "BPPreInitializeComponents")
+    assert host.has_run("Buff_Deferred_C", "BPPostInitializeComponents")
+    assert host.has_run("Buff_Deferred_C", "ReceiveBeginPlay")
+    let _ = life_call(mut host, .None, .Some("GameplayStatics"), "FinishSpawningActor", [.Object(.Some(buff)), .Transform(Transform.identity())])?
+    assert stage(host, buff) == 1234i32
+}
+
+test "a projectile gets its native parts and its movement component initializes speed and facing" {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("Proj_Test_C", .Some("ShooterProjectile")))
+    let shot = host.spawn_actor_at("Proj_Test_C", Vec3.zero(), .None)
+    let .Some(cc) = host.held(shot, "CollisionComp").as_object() else { assert false; return }
+    let .Some(mc) = host.held(shot, "MovementComp").as_object() else { assert false; return }
+    let .Some(pc) = host.held(shot, "ParticleComp").as_object() else { assert false; return }
+    let .Some(sm) = host.held(shot, "StaticMeshComp").as_object() else { assert false; return }
+    assert host.is_a(cc, "SphereComponent") && host.is_a(mc, "ProjectileMovementComponent")
+    assert host.is_a(pc, "ParticleSystemComponent") && host.is_a(sm, "StaticMeshComponent")
+    assert host.held(shot, "RootComponent").as_object() == .Some(cc)
+    assert host.owners.lookup(cc.id) == .Some(shot) && host.owners.lookup(mc.id) == .Some(shot)
+    assert host.held_num(cc, "SphereRadius") == 5.0f32
+    assert host.held_num(mc, "InitialSpeed") == 2000.0f32 && host.held_num(mc, "MaxSpeed") == 2000.0f32
+    assert host.held_flag(mc, "bRotationFollowsVelocity")
+    assert host.held(mc, "UpdatedComponent").as_object() == .Some(cc)
+    assert host.held(pc, "AttachParent").as_object() == .Some(cc)
+    assert host.held(sm, "AttachParent").as_object() == .Some(cc)
+    host.give_parts(shot, "Proj_Test_C")
+    assert host.held(shot, "CollisionComp").as_object() == .Some(cc)
+    assert host.held(shot, "MovementComp").as_object() == .Some(mc)
+
+    host.keep(mc, "Velocity", .Vector(Vec3.new(0.0f32, 1200.0f32, 1600.0f32)))
+    host.init_projectile_movement(shot)
+    let speed = host.held(mc, "Velocity").as_vector()
+    assert speed.x == 0.0f32
+    assert std.f32.abs(speed.y - 1200.0f32) < 1.0e-3f32 && std.f32.abs(speed.z - 1600.0f32) < 1.0e-3f32
+    let want = rotator_to_quat(vec_to_rotator(Vec3.new(0.0f32, 1200.0f32, 1600.0f32)))
+    let got = host.get_actor_transform(shot).rotation
+    assert got.x.to_bits() == want.x.to_bits() && got.y.to_bits() == want.y.to_bits()
+    assert got.z.to_bits() == want.z.to_bits() && got.w.to_bits() == want.w.to_bits()
+    assert host.held(cc, "ComponentVelocity").as_vector() == speed
+}
+
+test "projectile movement keeps a spawn facing within tolerance and leaves a still projectile alone" {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("Proj_Aim_C", .Some("ShooterProjectile")))
+    let spawn_tf = Transform {
+        rotation: rotator_to_quat(Rotator.new(0.0f32, 90.0f32, 0.0f32)),
+        translation: Vec3.zero(),
+        scale3d: Vec3.one(),
+    }
+    let shot = host.spawn_actor_settled("Proj_Aim_C", spawn_tf, .None, true)
+    let .Some(mc) = host.held(shot, "MovementComp").as_object() else { assert false; return }
+    let before = host.get_actor_transform(shot).rotation
+    let wanted = rotator_to_quat(vec_to_rotator(Vec3.new(0.0f32, 2000.0f32, 0.0f32)))
+    assert std.f32.abs(wanted.x - before.x) < 0.0001f32 && std.f32.abs(wanted.y - before.y) < 0.0001f32
+    assert std.f32.abs(wanted.z - before.z) < 0.0001f32 && std.f32.abs(wanted.w - before.w) < 0.0001f32
+    assert !(wanted.x.to_bits() == before.x.to_bits() && wanted.y.to_bits() == before.y.to_bits()
+        && wanted.z.to_bits() == before.z.to_bits() && wanted.w.to_bits() == before.w.to_bits())
+    host.keep(mc, "Velocity", .Vector(Vec3.new(0.0f32, 2000.0f32, 0.0f32)))
+    host.init_projectile_movement(shot)
+    let after = host.get_actor_transform(shot).rotation
+    assert after.x.to_bits() == before.x.to_bits() && after.y.to_bits() == before.y.to_bits()
+    assert after.z.to_bits() == before.z.to_bits() && after.w.to_bits() == before.w.to_bits()
+
+    let still_tf = Transform {
+        rotation: rotator_to_quat(Rotator.new(0.0f32, 45.0f32, 0.0f32)),
+        translation: Vec3.zero(),
+        scale3d: Vec3.one(),
+    }
+    let still = host.spawn_actor_settled("Proj_Aim_C", still_tf, .None, true)
+    let .Some(mc_still) = host.held(still, "MovementComp").as_object() else { assert false; return }
+    host.keep(mc_still, "Velocity", .Vector(Vec3.zero()))
+    let facing = host.get_actor_transform(still).rotation
+    host.init_projectile_movement(still)
+    let kept = host.get_actor_transform(still).rotation
+    assert kept.x.to_bits() == facing.x.to_bits() && kept.y.to_bits() == facing.y.to_bits()
+    assert kept.z.to_bits() == facing.z.to_bits() && kept.w.to_bits() == facing.w.to_bits()
+}
+
+test "a sleeping or unstasised authority dino constructs its default controller once" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    add_ordered_class(mut host, "Life_AI_C", .Some("AIController"), false, false, false)?
+    let dino = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(dino, "Role", .Byte(3u8))
+    host.keep(dino, "AIControllerClass", .Class(.Some("Life_AI_C")))
+    let _ = life_call(mut host, .Some(dino), .None, "SetSleeping", [.Bool(true), .Bool(false)])?
+    let .Some(mind) = host.held(dino, "Controller").as_object() else { assert false; return }
+    assert host.is_a(mind, "Life_AI_C")
+    assert stage(host, mind) == 14i32
+    assert host.get_controller_of(dino) == .Some(mind)
+
+    let again = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(again, "Role", .Byte(3u8))
+    host.keep(again, "AIControllerClass", .Class(.Some("Life_AI_C")))
+    host.keep(again, "bIsSleeping", .Bool(false))
+    let _ = life_call(mut host, .Some(again), .None, "SetSleeping", [.Bool(false), .Bool(false)])?
+    assert host.held(again, "Controller").as_object().is_none()
+
+    let waking = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(waking, "Role", .Byte(3u8))
+    host.keep(waking, "AIControllerClass", .Class(.Some("Life_AI_C")))
+    host.keep(waking, "bIsSleeping", .Bool(true))
+    let _ = life_call(mut host, .Some(waking), .None, "SetSleeping", [.Bool(false), .Bool(false)])?
+    assert host.held(waking, "Controller").as_object().is_some()
+
+    let resting = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(resting, "Role", .Byte(3u8))
+    host.keep(resting, "AIControllerClass", .Class(.Some("Life_AI_C")))
+    let _ = life_call(mut host, .Some(resting), .None, "Unstasis", [])?
+    assert host.held(resting, "Controller").as_object().is_some()
+}

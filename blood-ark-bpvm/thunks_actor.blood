@@ -519,7 +519,15 @@ pub fn route_actor(
         "bptrymultiuse" => .Some(.Bool(target.is_some()))
         "getcharactercontroller" => .Some(.Object(match target { .Some(id) => host.get_controller_of(id), .None => .None }))
         "unstasis" => {
-            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bPendingUnstasis", .Bool(false)) }
+            if target is .Some(id) {
+                host_set_prop_quiet(mut host, id, "bPendingUnstasis", .Bool(false))
+                if host.is_a(id, "PrimalDinoCharacter") && host.held(id, "Controller").as_object().is_none() && !host.held_flag(id, "bIsDead") {
+                    let cls = class_arg_name(host.held(id, "AIControllerClass"))
+                    if !cls.is_empty() && !eq_ignore_ascii_case(cls, "None") {
+                        let _ = host.try_native(id, "SpawnDefaultController", [])
+                    }
+                }
+            }
             .None
         }
         "getcomponentsbyclass" => {

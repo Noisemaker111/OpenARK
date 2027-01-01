@@ -180,7 +180,7 @@ pub fn route_primal(
             .Some(.Bool(running))
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::ForceClearRider (0x627070)
-        // @runs APrimalDinoCharacter::BP_PreventUnmounting APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPOnClearMountedDino
+        // @runs APrimalDinoCharacter::BP_PreventUnmounting APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPOnClearMountedDino APawn::SpawnDefaultController
         "forceclearrider" => {
             if target is .Some(id) {
                 let allow = !host.held_flag(id, "bPreventForceClearRider")
@@ -205,6 +205,9 @@ pub fn route_primal(
                     }
                     if prev is .Some(_) || had {
                         let _ = host.raise(id, "BPNotifyClearRider", [.Object(prev)])
+                        if host.held(id, "Role").as_u8() == 3u8 {
+                            let _ = host.try_native(id, "SpawnDefaultController", [])
+                        }
                     }
                 }
             }
@@ -1001,7 +1004,7 @@ pub fn route_primal(
                 scale3d: if sc.len_sq() > 0.0f32 { sc } else { Vec3.one() },
             }
             let owner: Option<ObjectId> = match arg_at(args, 4).as_object() { .Some(o) => .Some(o), .None => target }
-            let spawned = host.spawn_actor_with_transform(cls, tf, owner)
+            let spawned = host.spawn_actor_settled(cls, tf, owner, false)
             if arg_at(args, 5).as_object() is .Some(inst) {
                 host_set_prop_quiet(mut host, spawned, "Instigator", .Object(.Some(inst)))
             }

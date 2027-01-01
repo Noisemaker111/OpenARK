@@ -369,9 +369,20 @@ priv fn call_ark_ext4_dino_status_item(
             }
             .Some(.Bool(fl))
         }
+        // SetSleeping returns when the state is unchanged; a change unstasises and gives authority's wild body its controller.
         "setsleeping" => {
             if target is .Some(id) {
-                let _ = host.memory.try_set_property(id, "bIsSleeping", .Bool(arg_at(args, 0).as_bool()))
+                let sleeping = arg_at(args, 0).as_bool()
+                let was = host.held_flag(id, "bIsSleeping")
+                if host.held(id, "Role").as_u8() == 3u8 && was == sleeping { return .Some(.None) }
+                let _ = host.try_native(id, "Unstasis", [])
+                let _ = host.memory.try_set_property(id, "bIsSleeping", .Bool(sleeping))
+                if host.held(id, "Role").as_u8() == 3u8 && host.held(id, "Controller").as_object().is_none() {
+                    let cls = class_arg_name(host.held(id, "AIControllerClass"))
+                    if !cls.is_empty() && !eq_ignore_ascii_case(cls, "None") {
+                        let _ = host.try_native(id, "SpawnDefaultController", [])
+                    }
+                }
             }
             .None
         }
@@ -407,7 +418,7 @@ priv fn call_ark_ext4_world_math_ui(
             let loc = arg_at(args, 2).as_vector()
             let rot = arg_at(args, 3).as_rotator()
             let id = host.spawn_actor_at(if cls.is_empty() { "Actor" } else { cls }, loc, .None)
-            host.set_actor_rotation(id, rot)
+            host.set_spawn_rotation(id, rot)
             let _ = host.begin_life(id)
             .Some(.Object(.Some(id)))
         }

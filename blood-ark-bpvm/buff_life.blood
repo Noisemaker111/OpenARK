@@ -472,7 +472,7 @@ pub fn ArkNativeHost.add_buff(mut host: ArkNativeHost, class: str, who: ObjectId
     }
     let most = host.held(own, "AddBuffMaxNumStacks").as_i32()
     if most > 0i32 && most <= same { return .None }
-    let buff = host.spawn_actor_with_transform(class, host.get_actor_transform(who), .Some(who))
+    let buff = host.spawn_actor_settled(class, host.get_actor_transform(who), .Some(who), true)
     host.keep(buff, "DamageCauser", .Object(causer))
     if causer is .Some(by) {
         if host.is_a(by, "MissionType") {
@@ -508,25 +508,31 @@ fn ArkNativeHost.with_item(mut host: ArkNativeHost, buff: ObjectId, item: Option
 }
 
 /// A new buff's first moment: its construction and start scripts, then what it does to its wearer.
-/// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, APrimalBuff::BeginPlay (0x0042c2d0), UpdateBuffPersistentData, BPOverrideIsNetRelevantFor (0x01394440), PreventBlockingWithShield (0x01395d60), BPOnOwnerMassTeleportEvent (0x01393fb0), BP_OnOwnerTeleported (0x01391ed0), BPResetBuffStart (0x01394e70), BPCharacterDetach (0x01392a00), BPPreSerializeForInstigator (0x013946e0), APrimalCharacter::BPOnMassTeleportEvent (0x0139ddc0), OnMassTeleportEvent (0x00548eb0), APrimalCharacter::BPCharacterDetach (0x01392a00), APrimalCharacter::BPPreSerializeSaveGame (0x0139e460)
+/// @derived ShooterGameServer.pdb AActor::ExecuteConstruction, UpdateBuffPersistentData, BPOverrideIsNetRelevantFor (0x01394440), PreventBlockingWithShield (0x01395d60), BPOnOwnerMassTeleportEvent (0x01393fb0), BP_OnOwnerTeleported (0x01391ed0), BPResetBuffStart (0x01394e70), BPCharacterDetach (0x01392a00), BPPreSerializeForInstigator (0x013946e0), APrimalCharacter::BPOnMassTeleportEvent (0x0139ddc0), OnMassTeleportEvent (0x00548eb0), APrimalCharacter::BPCharacterDetach (0x01392a00), APrimalCharacter::BPPreSerializeSaveGame (0x0139e460)
 /// @runs APrimalBuff::UpdateBuffPersistentData APrimalBuff::BPOverrideIsNetRelevantFor APrimalBuff::PreventBlockingWithShield APrimalBuff::BPOnOwnerMassTeleportEvent APrimalBuff::BP_OnOwnerTeleported APrimalBuff::BPResetBuffStart APrimalBuff::BPCharacterDetach APrimalBuff::BPPreSerializeForInstigator APrimalCharacter::BPOnMassTeleportEvent APrimalCharacter::OnMassTeleportEvent APrimalCharacter::BPCharacterDetach APrimalCharacter::BPPreSerializeSaveGame
 pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
-    // Asked about one script, what a buff it gives does by itself is another's.
-    if host.lists_nobody { return }
-    let _ = host.raise(buff, "BPOverrideIsNetRelevantFor", [.Object(.None), .Object(.None), .Vector(host.get_actor_location(buff))])
-    let _ = host.raise(buff, "PreventBlockingWithShield", [])
-    let _ = host.raise(buff, "BP_OnOwnerTeleported", [])
-    let _ = host.raise(buff, "BPResetBuffStart", [])
-    let _ = host.raise(buff, "BPCharacterDetach", [])
-    let _ = host.raise(buff, "BPPreSerializeForInstigator", [.Bool(false)])
-    if host.wearer(buff) is .Some(w) {
-        let _ = host.raise(buff, "BPOnOwnerMassTeleportEvent", [.Byte(0u8), .Object(.Some(w))])
-        let _ = host.raise(w, "BPOnMassTeleportEvent", [.Byte(0u8), .Object(.Some(w))])
-        let _ = host.raise(w, "OnMassTeleportEvent", [.Byte(0u8), .Object(.Some(w))])
-        let _ = host.raise(w, "BPCharacterDetach", [])
-        let _ = host.raise(w, "BPPreSerializeSaveGame", [])
+    if !host.lists_nobody {
+        let _ = host.raise(buff, "BPOverrideIsNetRelevantFor", [.Object(.None), .Object(.None), .Vector(host.get_actor_location(buff))])
+        let _ = host.raise(buff, "PreventBlockingWithShield", [])
+        let _ = host.raise(buff, "BP_OnOwnerTeleported", [])
+        let _ = host.raise(buff, "BPResetBuffStart", [])
+        let _ = host.raise(buff, "BPCharacterDetach", [])
+        let _ = host.raise(buff, "BPPreSerializeForInstigator", [.Bool(false)])
+        if host.wearer(buff) is .Some(w) {
+            let _ = host.raise(buff, "BPOnOwnerMassTeleportEvent", [.Byte(0u8), .Object(.Some(w))])
+            let _ = host.raise(w, "BPOnMassTeleportEvent", [.Byte(0u8), .Object(.Some(w))])
+            let _ = host.raise(w, "OnMassTeleportEvent", [.Byte(0u8), .Object(.Some(w))])
+            let _ = host.raise(w, "BPCharacterDetach", [])
+            let _ = host.raise(w, "BPPreSerializeSaveGame", [])
+        }
     }
-    let _ = host.raise(buff, "UserConstructionScript", [])
+    host.construct_actor(buff)
+    let _ = host.buff_begins_play(buff)
+}
+
+/// The native start of a buff after its construction: its start script, setup on its wearer and its tick clocks.
+/// @derived ShooterGameServer.pdb APrimalBuff::BeginPlay (0x0042c2d0)
+pub fn ArkNativeHost.buff_begins_play(mut host: ArkNativeHost, buff: ObjectId) -> bool {
     host.joins_slow_ticks(buff)
     let _ = host.raise(buff, "ReceiveBeginPlay", [])
     if host.held_flag(buff, "bIsBuffPersistent") && host.held(buff, "MyBuffPersistentData").as_object().is_none() {
@@ -542,7 +548,7 @@ pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
     if !host.is_loading_save { host.keep(buff, "BuffStartTime", .Double(host.network_time_seconds())) }
     host.keep(buff, "FNameInt", .Int(host.name_number(buff)))
     host.set_up_buff(buff)
-    if !host.is_valid_object(buff) { return }
+    if !host.is_valid_object(buff) { return false }
     host.thin_out_buffs(buff)
     if host.held_flag(buff, "bUseBuffTickClient") { host.plan_client_tick(buff) }
     if host.held_flag(buff, "bUseBuffTickServer") { host.plan_buff_tick(buff) }
@@ -561,6 +567,7 @@ pub fn ArkNativeHost.begin_buff(mut host: ArkNativeHost, buff: ObjectId) {
             host.add_grapple_tether(buff, pending, host.wearer(buff))
         }
     }
+    host.is_valid_object(buff)
 }
 
 /// A number that is the same for every buff of a class, as ARK's name index is; what each of its changes is told apart by.
@@ -1110,7 +1117,17 @@ pub fn ArkNativeHost.move_value(mut host: ArkNativeHost, who: ObjectId, stat: u6
         .ByShareOfMost => clamp_f32_safe(now + amount * most, 0.0f32, most)
         .ByShareOfNow => clamp_f32_safe(now + amount * now, 0.0f32, most)
     }
+    let after = st.current_values[stat]
     host.statuses.insert(who.id, move st)
+    if stat == 2u64 && after > 0.0f32 && after >= most && now < most {
+        let who_actor: Option<ObjectId> = match host.held(who, "CachedOwner").as_object() {
+            .Some(w) => .Some(w)
+            .None => host.get_owner(who)
+        }
+        if who_actor is .Some(w) && !host.held_flag(w, "bIsSleeping") {
+            let _ = host.try_native(w, "SetSleeping", [.Bool(true), .Bool(false)])
+        }
+    }
 }
 
 /// One tick of a buff, `dt` seconds after the last.
