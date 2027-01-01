@@ -99,14 +99,16 @@ pub fn handle_live_chat(
         let total = ls.rpc_events.chat_messages.len()
         while chat.seen_rx < total {
             let cm = ls.rpc_events.chat_messages[chat.seen_rx]
-            write_line("chat_rx: [${cm.sender_name}] ${cm.message}")
-            umg_hud.hud_state.chat_lines.push("[${cm.sender_name}] ${cm.message}")
-            if umg_hud.hud_state.chat_lines.len() > 6u64 {
-                let trimmed = Vec.new<str>()
-                for ci in 1u64..umg_hud.hud_state.chat_lines.len() {
-                    trimmed.push(umg_hud.hud_state.chat_lines[ci].clone())
+            if cm.kind == .Player {
+                write_line("chat_rx: [${cm.sender_name}] ${cm.message}")
+                umg_hud.hud_state.chat_lines.push("[${cm.sender_name}] ${cm.message}")
+                if umg_hud.hud_state.chat_lines.len() > 6u64 {
+                    let trimmed = Vec.new<str>()
+                    for ci in 1u64..umg_hud.hud_state.chat_lines.len() {
+                        trimmed.push(umg_hud.hud_state.chat_lines[ci].clone())
+                    }
+                    umg_hud.hud_state.chat_lines = move trimmed
                 }
-                umg_hud.hud_state.chat_lines = move trimmed
             }
             chat.seen_rx += 1u64
             changed = true

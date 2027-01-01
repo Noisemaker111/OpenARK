@@ -925,13 +925,28 @@ pub struct ReplicatedInventoryItem {
     pub class_name: str
 }
 
-/// One live `ClientChatMessage` (`FChatMessage`) decoded from `blood-ark-server` over UDP.
+@derive(Copy, Eq, Show)
+pub enum ReceivedChatKind { Player, Server, ServerDirect }
+
+/// One ordered chat event decoded from a server RPC.
 @derive(Eq, Show)
 pub struct ReceivedChatMessage {
     pub sender_name: str
+    pub sender_steam_name: str = ""
     pub sender_tribe_name: str
+    pub sender_id: u32 = 0u32
     pub message: str
+    pub receiver: str = ""
+    pub sender_team_index: i32 = 0i32
+    pub received_time_bits: u64 = 0u64
     pub send_mode: u8
+    pub radio_frequency: u32 = 0u32
+    pub chat_type: u8 = 0u8
+    pub sender_icon: WireValue = wire_object(0u32)
+    pub user_id: str = ""
+    pub kind: ReceivedChatKind = .Player
+    pub color_bits: [u32; 4] = [0u32, 0u32, 0u32, 0u32]
+    pub bold: bool = false
 }
 
 priv fn upsert_replicated_inventory_item(

@@ -364,6 +364,12 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut cr, cm_rpc.buf.view_of(), empty_cache, mut ev)? == 1u64
     assert ev.chat_messages.len() == 1u64
     assert ev.chat_messages[0].sender_name == "BloodExplorer"
+    assert ev.chat_messages[0].sender_steam_name == "BloodExplorer"
+    assert ev.chat_messages[0].sender_tribe_name == "Tribe of Blood"
+    assert ev.chat_messages[0].sender_id == 7u32
+    assert ev.chat_messages[0].sender_team_index == 1001i32
+    assert ev.chat_messages[0].radio_frequency == 0xffffffffu32
+    assert ev.chat_messages[0].kind == .Player
     assert ev.chat_messages[0].message == "Torch lit at dusk!"
     assert ev.chat_messages[0].send_mode == CHAT_MODE_GLOBAL
 
@@ -419,6 +425,86 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     assert ev.inventory_items.len() == 1u64
     assert ev.inventory_items[0].quantity == 5u32
     assert ev.item_qty_updates == 1u64
+}
+
+test "stock chat payloads reach ordered full-field client history" {
+    // Parameter bits produced by the original client FRepLayout from stock server recipient outputs.
+    let cases = [
+        ("13000000a6eae4ecd2ecdee400000000000000000000000000f0ffffff9700c801e600ca0040007ab001bc010000000000420d0300000000000000000000000000000000000000000000", 0u8, 0u8),
+        ("13000000a6eae4ecd2ecdee400000000000000000000000000f0ffffff9700c801e600ca0040007ab001bc010000000000420d0300000000000000000000000000000000000000000000", 0u8, 0u8),
+        ("13000000a6eae4ecd2ecdee400000000000000000000000000f0ffffff9700c801e600ca0040007ab001bc010000000000420d0300000000000000000002000000300000000000000000", 1u8, 3u8),
+        ("13000000a6eae4ecd2ecdee400000000000000000000000000f0ffffff9700c801e600ca0040007ab001bc010000000000420d0300000000000000000004000000100000000000000000", 2u8, 1u8),
+    ]
+    let events = LiveRpcEvents.empty()
+    let cache = ClientNetGuidCache.new()
+    for (hex, mode, chat_type) in cases {
+        let payload = std.enc.hex_decode_vec(hex)?
+        let rpc = ClientBitWriter.new()
+        rpc.write_int_wrapped(wire_number_of("AShooterPlayerController", "ClientChatMessage"), PC_CLASS_NET_CACHE_MAX_INDEX)
+        rpc.write_int_packed(591u32)
+        rpc.write_bits(payload.view_of(), 591u64)
+        let reader = ClientBitReader.new(rpc.num_bits)
+        assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut reader, rpc.buf.view_of(), cache, mut events)? == 1u64
+        let received = events.chat_messages[events.chat_messages.len() - 1u64]
+        assert received.kind == .Player && received.sender_name == "Survivor" && received.message == "Käse 😀"
+        assert received.sender_steam_name == "" && received.sender_tribe_name == "" && received.receiver == "" && received.user_id == ""
+        assert received.sender_id == 0u32 && received.sender_team_index == 100001i32 && received.received_time_bits == 0u64
+        assert received.send_mode == mode && received.chat_type == chat_type && received.radio_frequency == 0u32 && received.sender_icon.n == 0u64
+        if mode == 1u8 {
+            let body = wire_send("AShooterPlayerController", "ClientServerChatMessage", [wire_text("Notice"), wire_group([wire_float(1.0f32), wire_float(0.5f32), wire_float(0.25f32), wire_float(1.0f32)]), wire_bit(true)])
+            let server_reader = ClientBitReader.new(body.num_bits)
+            let bytes = body.buf.view_of()
+            assert !server_reader.read_bit(bytes)? && server_reader.read_bit(bytes)?
+            let _ = server_reader.read_int_packed(bytes)?
+            assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut server_reader, bytes, cache, mut events)? == 1u64
+        }
+    }
+    assert events.chat_messages.len() == 5u64
+    assert events.chat_messages[0].send_mode == 0u8 && events.chat_messages[1].send_mode == 0u8 && events.chat_messages[2].send_mode == 1u8
+    assert events.chat_messages[3].kind == .Server && events.chat_messages[3].message == "Notice"
+    assert events.chat_messages[4].send_mode == 2u8
+}
+
+test "chat RPC adapter retains ordered server message text, color and weight" {
+    let ev = LiveRpcEvents.empty()
+    let cache = ClientNetGuidCache.new()
+    for name in ["ClientServerChatMessage", "ClientServerChatDirectMessage"] {
+        let body = wire_send("AShooterPlayerController", name, [wire_text("Grüße 😀"), wire_group([wire_float(0.25f32), wire_float(0.5f32), wire_float(0.75f32), wire_float(1.0f32)]), wire_bit(true)])
+        let r = ClientBitReader.new(body.num_bits)
+        let bytes = body.buf.view_of()
+        assert !r.read_bit(bytes)? && r.read_bit(bytes)?
+        let _ = r.read_int_packed(bytes)?
+        assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut r, bytes, cache, mut ev)? == 1u64
+    }
+    assert ev.chat_messages.len() == 2u64
+    assert ev.chat_messages[0].kind == .Server && ev.chat_messages[1].kind == .ServerDirect
+    assert ev.chat_messages[0].message == "Grüße 😀" && ev.chat_messages[1].message == "Grüße 😀"
+    assert ev.chat_messages[0].bold && ev.chat_messages[1].bold
+    assert ev.chat_messages[0].color_bits == [0x3e800000u32, 0x3f000000u32, 0x3f400000u32, 0x3f800000u32]
+}
+
+test "chat decoder retains populated sender identity and object references" {
+    let icon = wire_object_in("SenderIcon", wire_object_in("/Game/Test", wire_object(0u32)))
+    let stamp = WireValue { n: std.f64.to_bits(23.5f64), text: "", parts: [] }
+    let chat = wire_group([
+        wire_text("Mara"), wire_text("Account"), wire_text("Team"), wire_object(42u32),
+        wire_text("Hi 😀"), wire_text("Recipient"), wire_whole(-123i32), move stamp,
+        wire_object(3u32), wire_object(12345u32), wire_object(4u32), icon.clone(), wire_text("user-id"),
+    ])
+    let body = wire_send("AShooterPlayerController", "ClientChatMessage", [move chat])
+    let r = ClientBitReader.new(body.num_bits)
+    let bytes = body.buf.view_of()
+    assert !r.read_bit(bytes)? && r.read_bit(bytes)?
+    let _ = r.read_int_packed(bytes)?
+    let events = LiveRpcEvents.empty()
+    let cache = ClientNetGuidCache.new()
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut r, bytes, cache, mut events)? == 1u64
+    assert events.chat_messages.len() == 1u64
+    let got = events.chat_messages[0]
+    assert got.sender_name == "Mara" && got.sender_steam_name == "Account" && got.sender_tribe_name == "Team" && got.sender_id == 42u32
+    assert got.message == "Hi 😀" && got.receiver == "Recipient" && got.user_id == "user-id"
+    assert got.sender_team_index == -123i32 && got.received_time_bits == std.f64.to_bits(23.5f64)
+    assert got.send_mode == 3u8 && got.radio_frequency == 12345u32 && got.chat_type == 4u8 && got.sender_icon == icon
 }
 
 test "ServerMove, ClientAckGoodMove, ClientAdjustPosition, ServerStartWeaponFire, and clean disconnect round-trip" {

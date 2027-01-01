@@ -37,6 +37,7 @@ pub struct WirePart {
 
 /// A value of any of those: a number in its bits, a text, or the values inside it. A name has its number beside its text, and an
 /// object is the number both sides know it by.
+@derive(Eq, Show)
 pub struct WireValue {
     pub n: u64
     pub text: str

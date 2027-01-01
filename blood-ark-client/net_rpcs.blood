@@ -166,7 +166,7 @@ pub fn build_clear_rider_rpc_bunch(override_exit_side: i32) -> ClientBitWriter {
 }
 
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerSendChatMessage` (RPC 333)
-/// for Global (`0`), Local (`1`), or Tribe (`2`) chat round-trip against `blood-ark-server`.
+/// using the stock `EChatSendMode` value.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerSendChatMessage_Implementation
 pub fn build_send_chat_message_rpc_bunch(message: str, send_mode: u8) -> ClientBitWriter {
     wire_send("AShooterPlayerController", "ServerSendChatMessage", [wire_text(message), wire_whole(send_mode.to_i32())])
@@ -253,9 +253,27 @@ pub fn decode_server_client_rpc_block_with_cache(
             let said = h.word("Chat")
             events.chat_messages.push(ReceivedChatMessage {
                 sender_name: said.parts[t.at("SenderName")].text.clone(),
+                sender_steam_name: said.parts[t.at("SenderSteamName")].text.clone(),
                 sender_tribe_name: said.parts[t.at("SenderTribeName")].text.clone(),
+                sender_id: said.parts[t.at("SenderId")].n.to_u32(),
                 message: said.parts[t.at("Message")].text.clone(),
+                receiver: said.parts[t.at("Receiver")].text.clone(),
+                sender_team_index: said.parts[t.at("SenderTeamIndex")].i32(),
+                received_time_bits: said.parts[t.at("ReceivedTime")].n,
                 send_mode: said.parts[t.at("SendMode")].n.to_u8(),
+                radio_frequency: said.parts[t.at("RadioFrequency")].n.to_u32(),
+                chat_type: said.parts[t.at("ChatType")].n.to_u8(),
+                sender_icon: said.parts[t.at("SenderIcon")].clone(),
+                user_id: said.parts[t.at("UserId")].text.clone(),
+            })
+        }
+        "ClientServerChatMessage" | "ClientServerChatDirectMessage" => {
+            let color = h.word("MessageColor")
+            events.chat_messages.push(ReceivedChatMessage {
+                sender_name: "", sender_tribe_name: "", message: h.word("MessageText").text.clone(), send_mode: 0u8,
+                kind: if h.call.name == "ClientServerChatDirectMessage" { .ServerDirect } else { .Server },
+                color_bits: [color.parts[0u64].n.to_u32(), color.parts[1u64].n.to_u32(), color.parts[2u64].n.to_u32(), color.parts[3u64].n.to_u32()],
+                bold: h.word("bIsBold").n != 0u64,
             })
         }
         _ => { if !client_command(h.call.name) { return 0u64 } }
