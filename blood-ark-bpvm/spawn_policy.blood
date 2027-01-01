@@ -1,0 +1,410 @@
+/// UWorld::SpawnActor's pre-construction checks and each actor class's ARK TemplateAllowActorSpawn policy.
+/// @derived ShooterGameServer.pdb UWorld::SpawnActor (0x25c9220), UObject::NeedsLoadForServer (0x1b65f0),
+/// ABrush::NeedsLoadForServer (0x204210), AMatineeActorCameraAnim::NeedsLoadForServer (0x1b5330),
+/// AActor::TemplateAllowActorSpawn (0x1b65f0), APrimalEmitterSpawnable::TemplateAllowActorSpawn (0x71f490),
+/// APrimalBuff::TemplateAllowActorSpawn (0x42a300), APrimalBuff_MissionData::TemplateAllowActorSpawn (0x496ab0),
+/// UWorld::GetNetMode (0x1d15d0), UWorld::IsGameWorld (0x2754ff0)
+namespace blood_ark_bpvm
+
+const CLASS_ABSTRACT: u32 = 0x0000_0001u32
+const CLASS_DEPRECATED: u32 = 0x0200_0000u32
+
+/// A transient cosmetic made by a shallow emitter refusing an actor spawn.
+@derive(Eq, Show)
+pub struct ShallowEffect {
+    pub kind: str,
+    pub asset: str,
+    pub component: Option<ObjectId>,
+    pub location: Vec3,
+    pub rotation: Rotator,
+    pub attached: bool = false,
+    pub looping: bool = false,
+    pub dont_spawn_out_of_view: bool = false,
+    pub check_radius: f32 = 0.0f32,
+    pub override_seconds: f32 = 0.0f32,
+    pub life_span: f32 = 0.0f32,
+    pub decal_size: f32 = 0.0f32,
+    pub decal_depth: f32 = 0.0f32,
+    pub impact_normal_offset: f32 = 0.0f32,
+    pub random_angle_range: f32 = 0.0f32,
+    pub high_priority: bool = false,
+}
+
+fn ArkNativeHost.class_cooked_flags(host: ArkNativeHost, class_name: str) -> u32 {
+    match host.memory.classes.get_view(ascii_lower(class_name)) {
+        .Some(def) => def.class_flags,
+        .None => 0u32,
+    }
+}
+
+fn ArkNativeHost.class_default_bool(host: ArkNativeHost, class_name: str, prop: str) -> bool {
+    match host.memory.class_default_value(class_name, prop) {
+        .Some(v) => v.as_bool(),
+        .None => false,
+    }
+}
+
+fn ArkNativeHost.class_default_f32(host: ArkNativeHost, class_name: str, prop: str) -> f32 {
+    match host.memory.class_default_value(class_name, prop) {
+        .Some(v) => v.as_f32(),
+        .None => 0.0f32,
+    }
+}
+
+/// UWorld::GetNetMode on the dedicated server build and client implementation.
+/// Dedicated (1), listen server (2), or client (3). A missing world is 0.
+pub fn ArkNativeHost.world_net_mode(host: ArkNativeHost, world: Option<ObjectId>) -> u8 {
+    match world {
+        .Some(id) => if !host.is_valid_object(id) { 0u8 } else if host.is_dedicated_server { 1u8 } else if host.is_server { 2u8 } else { 3u8 },
+        .None => 0u8,
+    }
+}
+
+/// UWorld::IsGameWorld: world's type is Game (1) or PIE (3).
+pub fn ArkNativeHost.spawn_world_is_game(host: ArkNativeHost, world: Option<ObjectId>) -> bool {
+    match world {
+        .Some(id) => host.is_valid_object(id) && host.world_is_game,
+        .None => false,
+    }
+}
+
+/// UObject::IsTemplate / RF_ClassDefaultObject for a world context object.
+fn ArkNativeHost.is_class_default_object(host: ArkNativeHost, id: ObjectId) -> bool {
+    if (host.held(id, "ObjectFlags").as_i32() & 16i32) != 0i32 { return true }
+    let name = host.memory.get_object_name(id) ?? ""
+    name.starts_with("Default__") || name.starts_with("default ")
+}
+
+/// The world UObject::GetWorld returns for the Blueprint WorldContextObject.
+/// @derived ShooterGameServer.pdb UGameplayStatics::BeginSpawningActorFromClass (0x25459a0), AActor::GetWorld (0x24684e0)
+pub fn ArkNativeHost.spawn_context_world(host: ArkNativeHost, context: Option<ObjectId>) -> Option<ObjectId> {
+    let .Some(id) = context else { return .None }
+    if host.singleton_world.id == 0u64 || !host.is_valid_object(id) { return .None }
+    if host.is_class_default_object(id) { return .None }
+    .Some(host.singleton_world)
+}
+
+/// UObject/AActor/ABrush/AMatineeActorCameraAnim NeedsLoadForServer overrides.
+fn ArkNativeHost.needs_load_for_server(host: ArkNativeHost, class_name: str) -> bool {
+    if host.class_is_child_of(class_name, "MatineeActorCameraAnim") { return false }
+    if host.class_is_child_of(class_name, "Brush") {
+        return !host.class_default_bool(class_name, "bNotForClientOrServer")
+    }
+    true
+}
+
+/// UWorld::SpawnActor checks before it constructs or calls TemplateAllowActorSpawn.
+fn ArkNativeHost.spawn_class_ok(host: ArkNativeHost, class_name: str, world: Option<ObjectId>) -> bool {
+    if class_name.is_empty() { return false }
+    let flags = host.class_cooked_flags(class_name)
+    if (flags & CLASS_DEPRECATED) != 0u32 { return false }
+    if (flags & CLASS_ABSTRACT) != 0u32 { return false }
+    if !host.class_is_child_of(class_name, "Actor") { return false }
+    match world {
+        .Some(id) => if !host.is_valid_object(id) { return false },
+        .None => return false,
+    }
+    if !host.needs_load_for_server(class_name) { return false }
+    true
+}
+
+/// APrimalBuff::TemplateAllowActorSpawn: replicated buffs owned by this client are refused; all others spawn.
+fn ArkNativeHost.buff_template_allows(host: ArkNativeHost, class_name: str, world: Option<ObjectId>, remote_owned: bool) -> bool {
+    if !host.class_default_bool(class_name, "bReplicates") { return true }
+    if remote_owned { return true }
+    host.world_net_mode(world) != 3u8
+}
+
+/// One component template a class's cooked defaults make, by its property name.
+struct ShallowPart {
+    class: str,
+    set: Vec<PropertyEntry>
+}
+
+/// Finds a component template part, most derived class first, from the cooked class files.
+fn ArkNativeHost.spawn_part(host: ArkNativeHost, class_name: str, prop: str) -> Option<ShallowPart> {
+    let cur: Option<str> = .Some(ascii_lower(class_name))
+    for _ in 0..64u64 {
+        let .Some(c) = cur else { break }
+        if host.memory.parts.get_view(c) is .Some(parts) {
+            for i in 0..parts.len() {
+                if eq_ignore_ascii_case(parts[i].name, prop) {
+                    return .Some(ShallowPart { class: parts[i].class.clone(), set: parts[i].set.clone() })
+                }
+            }
+        }
+        if host.memory.templates.get_view(c) is .Some(parts) {
+            for i in 0..parts.len() {
+                if eq_ignore_ascii_case(parts[i].name, prop) {
+                    return .Some(ShallowPart { class: parts[i].class.clone(), set: parts[i].set.clone() })
+                }
+            }
+        }
+        let next = class_super_lower(host.memory, c)
+        cur = match next {
+            .Some(s) => .Some(s),
+            .None => match native_super_class(c) { .Some(s) => .Some(ascii_lower(s)), .None => .None },
+        }
+    }
+    .None
+}
+
+fn shallow_part_value(part: ShallowPart, prop: str) -> Option<Value> {
+    for i in 0..part.set.len() {
+        if eq_ignore_ascii_case(part.set[i].name, prop) { return .Some(part.set[i].val.clone()) }
+    }
+    .None
+}
+
+fn shallow_part_object(host: ArkNativeHost, part: ShallowPart, prop: str) -> Option<ObjectId> {
+    let value = shallow_part_value(part, prop) ?? return .None
+    match value {
+        .Object(Some(id)) => if id.id != 0u64 && host.memory.has_object(id) { .Some(id) } else { .None },
+        .WeakObject(Some(id)) => if id.id != 0u64 && host.memory.has_object(id) { .Some(id) } else { .None },
+        _ => .None,
+    }
+}
+
+fn ArkNativeHost.spawn_transient_effect(
+    mut host: ArkNativeHost,
+    kind: str,
+    asset_name: str,
+    component_class: str,
+    asset_prop: str,
+    asset: Option<ObjectId>,
+    transform: Transform,
+    effect: ShallowEffect,
+) -> ObjectId {
+    let n = host.memory.objects.len() + 1u64
+    let id = host.memory.spawn_object("Shallow_${kind}_$n", component_class)
+    host.transforms.insert(id.id, transform)
+    if asset is .Some(asset_id) { host.keep(id, asset_prop, .Object(.Some(asset_id))) }
+    host.shallow_effects.push(ShallowEffect {
+        kind: effect.kind.clone(),
+        asset: asset_name.clone(),
+        component: .Some(id),
+        location: effect.location,
+        rotation: effect.rotation,
+        attached: effect.attached,
+        looping: effect.looping,
+        dont_spawn_out_of_view: effect.dont_spawn_out_of_view,
+        check_radius: effect.check_radius,
+        override_seconds: effect.override_seconds,
+        life_span: effect.life_span,
+        decal_size: effect.decal_size,
+        decal_depth: effect.decal_depth,
+        impact_normal_offset: effect.impact_normal_offset,
+        random_angle_range: effect.random_angle_range,
+        high_priority: effect.high_priority,
+    })
+    id
+}
+
+/// The effects APrimalEmitterSpawnable::TemplateAllowActorSpawn runs before it refuses the actor.
+fn ArkNativeHost.run_emitter_camera_shake(mut host: ArkNativeHost, class_name: str, transform: Transform) {
+    let value = host.memory.class_default_value(class_name, "CameraShake") ?? .None
+    let asset_name = match value {
+        .Class(Some(c)) => if c.is_empty() || eq_ignore_ascii_case(c, "None") { "" } else { c.clone() },
+        _ => "",
+    }
+    if asset_name.is_empty() { return }
+    if !host.class_is_child_of(asset_name, "CameraShake") { return }
+    host.shallow_effects.push(ShallowEffect {
+        kind: "camera_shake",
+        asset: asset_name,
+        component: .None,
+        location: transform.translation,
+        rotation: quat_to_rotator(transform.rotation),
+        attached: false,
+        looping: false,
+        dont_spawn_out_of_view: false,
+        check_radius: 0.0f32,
+        override_seconds: 0.0f32,
+        life_span: 0.0f32,
+        decal_size: 0.0f32,
+        decal_depth: 0.0f32,
+        impact_normal_offset: 0.0f32,
+        random_angle_range: 0.0f32,
+        high_priority: false,
+    })
+}
+
+fn ArkNativeHost.run_shallow_emitter_effects(mut host: ArkNativeHost, class_name: str, spawn_tf: Transform) {
+    let spawn_loc = spawn_tf.translation
+    let spawn_rot = quat_to_rotator(spawn_tf.rotation)
+    let max_distance = host.class_default_f32(class_name, "ShallowEmitterSpawnableMaxDistance")
+    let dont_spawn_out_of_view = host.class_default_bool(class_name, "bShallowEmitterDontSpawnOutOfView")
+    let allow_looping = host.class_default_bool(class_name, "bAllowLoopingEmitter")
+    let force_no_rotation = host.class_default_bool(class_name, "bForceNoRotation")
+    let high_priority = host.class_default_bool(class_name, "bHighPrioritySound")
+    let check_radius = host.class_default_f32(class_name, "ShallowEmitterDontSpawnOutOfViewCheckRadius")
+    let override_seconds = host.class_default_f32(class_name, "ShallowEmitterOverrideSecondsBeforeInactive")
+
+    // Particle component template and its relative placement within the emitter.
+    let particle_part = host.spawn_part(class_name, "ParticleSystemComponent")
+    let template: Option<ObjectId> = match particle_part {
+        .Some(part) => shallow_part_object(host, part.clone(), "Template"),
+        .None => .None,
+    }
+    // 0x71f6a5: no particle template jumps straight to the sound section, skipping the range check.
+    if template is .Some(template_id) {
+        let rel_loc = match particle_part {
+            .Some(part) => match shallow_part_value(part.clone(), "RelativeLocation") { .Some(.Vector(v)) => v, _ => Vec3.zero() },
+            .None => Vec3.zero(),
+        }
+        let loc = if rel_loc == Vec3.zero() { spawn_loc } else {
+            let turned = rotate_vector_by_rotator(rel_loc, spawn_rot)
+            Vec3.new(spawn_loc.x + turned.x, spawn_loc.y + turned.y, spawn_loc.z + turned.z)
+        }
+        let rel_rot = match particle_part {
+            .Some(part) => match shallow_part_value(part, "RelativeRotation") { .Some(.Rotator(r)) => r, _ => Rotator.zero() },
+            .None => Rotator.zero(),
+        }
+        let rot = if force_no_rotation { Rotator.zero() } else if rel_rot == Rotator.zero() { spawn_rot } else {
+            quat_to_rotator(quat_mul(rotator_to_quat(spawn_rot), rotator_to_quat(rel_rot)))
+        }
+        // 0x7201d9: a positive max distance checks the first local player's view; out of range returns false
+        // before any particle, sound or decal is made.
+        if max_distance > 0.0f32 {
+            if host.local_view_location is .Some(view) {
+                let dx = loc.x - view.x
+                let dy = loc.y - view.y
+                let dz = loc.z - view.z
+                if std.f32.sqrt(dx * dx + dy * dy + dz * dz) > max_distance { return }
+            }
+        }
+        let asset_name = host.memory.get_object_name(template_id) ?? ""
+        let fx_transform = Transform { rotation: rotator_to_quat(rot), translation: loc, scale3d: Vec3.one() }
+        let _ = host.spawn_transient_effect(
+            "particle",
+            asset_name,
+            "ParticleSystemComponent",
+            "Template",
+            .Some(template_id),
+            fx_transform,
+            ShallowEffect {
+                kind: "particle", asset: "", component: .None, location: loc, rotation: rot,
+                attached: false, looping: allow_looping, dont_spawn_out_of_view,
+                check_radius, override_seconds, high_priority,
+            },
+        )
+    }
+
+    // 0x7209a5: sound uses the original spawn location.
+    let sound_part = host.spawn_part(class_name, "SoundToPlay")
+    let sound: Option<ObjectId> = match sound_part {
+        .Some(part) => shallow_part_object(host, part, "Sound"),
+        .None => .None,
+    }
+    if sound is .Some(sound_id) {
+        let asset_name = host.memory.get_object_name(sound_id) ?? ""
+        let fx_transform = Transform { rotation: spawn_tf.rotation, translation: spawn_loc, scale3d: Vec3.one() }
+        let _ = host.spawn_transient_effect(
+            "sound",
+            asset_name,
+            "AudioComponent",
+            "Sound",
+            .Some(sound_id),
+            fx_transform,
+            ShallowEffect {
+                kind: "sound", asset: "", component: .None, location: spawn_loc, rotation: spawn_rot,
+                attached: false, looping: false, dont_spawn_out_of_view: false,
+                check_radius: 0.0f32, override_seconds: 0.0f32, high_priority,
+            },
+        )
+    }
+
+    // 0x720b85: decal from DecalToSpawn, offset backwards along the spawn forward vector.
+    if host.memory.class_default_value(class_name, "DecalToSpawn") is .Some(decal) {
+        let material = decal.get_struct_field("DecalMaterial").as_object()
+        if material is .Some(mat) && mat.id != 0u64 {
+            let size = decal.get_struct_field("DecalSize").as_f32()
+            let depth = decal.get_struct_field("DecalDepth").as_f32()
+            let offset = decal.get_struct_field("DecalImpactNormalOffset").as_f32()
+            let span = decal.get_struct_field("LifeSpan").as_f32()
+            let angle_range = decal.get_struct_field("RandomAngleRange").as_f32()
+            let forward = rotate_vector_by_rotator(Vec3.new(1.0f32, 0.0f32, 0.0f32), spawn_rot)
+            let loc = Vec3.new(spawn_loc.x - forward.x * offset, spawn_loc.y - forward.y * offset, spawn_loc.z - forward.z * offset)
+            // The decal faces along the impact direction; the random roll around it is cosmetic.
+            let face = vec_to_rotator(Vec3.new(-forward.x, -forward.y, -forward.z))
+            let asset_name = host.memory.get_object_name(mat) ?? ""
+            let fx_transform = Transform { rotation: rotator_to_quat(face), translation: loc, scale3d: Vec3.one() }
+            let component = host.spawn_transient_effect(
+                "decal",
+                asset_name,
+                "DecalComponent",
+                "DecalMaterial",
+                .Some(mat),
+                fx_transform,
+                ShallowEffect {
+                    kind: "decal", asset: "", component: .None, location: loc, rotation: face,
+                    attached: false, looping: false, dont_spawn_out_of_view: false,
+                    check_radius: 0.0f32, override_seconds: 0.0f32, life_span: span,
+                    decal_size: size, decal_depth: depth, impact_normal_offset: offset,
+                    random_angle_range: angle_range,
+                },
+            )
+            host.keep(component, "DecalSize", .Float(size))
+            host.keep(component, "DecalDepth", .Float(depth))
+            host.keep(component, "DecalImpactNormalOffset", .Float(offset))
+            host.keep(component, "LifeSpan", .Float(span))
+            host.keep(component, "RandomAngleRange", .Float(angle_range))
+        }
+    }
+}
+
+/// APrimalEmitterSpawnable::TemplateAllowActorSpawn's decision and, for a shallow client/listen
+/// emitter, its transient particle/sound/decal effects.
+fn ArkNativeHost.emitter_template_allows(mut host: ArkNativeHost, class_name: str, world: Option<ObjectId>, transform: Transform) -> bool {
+    match world {
+        .Some(id) => if !host.is_valid_object(id) { return false },
+        .None => return false,
+    }
+    if host.world_net_mode(world) == 1u8 { return false }
+    let game = host.spawn_world_is_game(world)
+    if game { host.run_emitter_camera_shake(class_name, transform) }
+    let shallow = host.class_default_bool(class_name, "bShallowEmitterSpawnable")
+    if !shallow || !game { return true }
+    host.run_shallow_emitter_effects(class_name, transform)
+    false
+}
+
+/// Calls the most derived TemplateAllowActorSpawn override for an actor class.
+pub fn ArkNativeHost.template_allow_actor_spawn(
+    mut host: ArkNativeHost,
+    class_name: str,
+    world: Option<ObjectId>,
+    transform: Transform,
+    remote_owned: bool,
+) -> bool {
+    if host.class_is_child_of(class_name, "PrimalBuff_MissionData") {
+        if !host.buff_template_allows(class_name, world, remote_owned) { return false }
+        match world {
+            .Some(id) => if !host.is_valid_object(id) { return false },
+            .None => return false,
+        }
+        let ws = host.singleton_world_settings
+        if ws.id == 0u64 || !host.memory.has_object(ws) { return false }
+        return host.held(ws, "bUseMissions").as_bool()
+    }
+    if host.class_is_child_of(class_name, "PrimalBuff") {
+        return host.buff_template_allows(class_name, world, remote_owned)
+    }
+    if host.class_is_child_of(class_name, "PrimalEmitterSpawnable") {
+        return host.emitter_template_allows(class_name, world, transform)
+    }
+    // AActor base; APrimalStructure and AShooterCharacter overrides return true too.
+    true
+}
+
+/// UWorld::SpawnActor's full decision for a blueprint class spawn, before constructing anything.
+pub fn ArkNativeHost.allow_actor_spawn(
+    mut host: ArkNativeHost,
+    class_name: str,
+    world: Option<ObjectId>,
+    transform: Transform,
+    remote_owned: bool,
+) -> bool {
+    if !host.spawn_class_ok(class_name, world) { return false }
+    host.template_allow_actor_spawn(class_name, world, transform, remote_owned)
+}

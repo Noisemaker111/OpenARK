@@ -231,6 +231,8 @@ struct ParsedPkg {
     exports: Vec<PkgExport>
     /// Whether an object a value names is given by its place in this file, for whoever puts it in the world.
     keeps_places: bool = false
+    /// Whether an object value naming another object in this file keeps that file-local place.
+    keeps_local_exports: bool = true
     /// The object that stands for each cooked file its values name, by its place among the imports (from -1), and for each object
     /// of its own (from 1) when those are made with it.
     stands_for: Map<i32, ObjectId> = Map.new<i32, ObjectId>()
@@ -580,7 +582,7 @@ priv fn push_tagged_prop(mut props: Vec<PropertyEntry>, prop_name: str, arr_idx:
 /// @derived UE4.5 FPackageIndex: an export's number from 1
 priv fn placed_object(pkg: ParsedPkg, idx: i32) -> Value {
     if pkg.stands_for.lookup(idx) is .Some(id) { return .Object(.Some(id)) }
-    .Object(if pkg.keeps_places && idx > 0i32 { .Some(ObjectId { id: idx.to_u64() }) } else { .None })
+    .Object(if pkg.keeps_places && pkg.keeps_local_exports && idx > 0i32 { .Some(ObjectId { id: idx.to_u64() }) } else { .None })
 }
 
 /// Whether an import is a cooked file of the game that is no class: an animation, a sound, a mesh, a texture.
@@ -1774,6 +1776,7 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                     super_class: move super_class,
                     interfaces: move ifaces,
                     defaults: move defaults,
+                    class_flags: df.func_flags,
                     object_fields: move object_fields,
                     functions: move fn_map,
                     replicated: net_properties(pkg, fields, df.children), net_functions,

@@ -237,9 +237,16 @@ pub fn route_gameplay_statics(
                 return .Some(.Some(.Object(.None)))
             }
             let tf = arg_at(args, 2).as_transform()
+            let ctx = arg_at(args, 0).as_object()
+            let world = host.spawn_context_world(ctx)
+            // UGameplayStatics::BeginSpawningActorFromClass and SpawnActor always pass bRemoteOwned=false.
+            // A refused class/world/buff/emitter returns null before any actor, parts, or deferred work is made.
+            if !host.allow_actor_spawn(cls_name, world, tf, false) {
+                return .Some(.Some(.Object(.None)))
+            }
             let owner: Option<ObjectId> = if args.len() > 4 { args[4].as_object() } else { .None }
             let spawned = host.spawn_actor_settled(cls_name, tf, owner, true)
-            if arg_at(args, 0).as_object() is .Some(ctx_id) {
+            if ctx is .Some(ctx_id) {
                 let inst_opt: Option<ObjectId> = if host.is_a(ctx_id, "Pawn") {
                     .Some(ctx_id)
                 } else {

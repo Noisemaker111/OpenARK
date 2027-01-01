@@ -588,6 +588,12 @@ pub struct ArkNativeHost {
     pub thunks_enabled: bool
     pub is_dedicated_server: bool
     pub is_server: bool
+    /// UWorld+0xac4 is EWldType::Game (1) or PIE (3); a valid world defaults to game.
+    pub world_is_game: bool = true
+    /// The local player's LastViewLocation for shallow emitter range checks.
+    pub local_view_location: Option<Vec3> = .None
+    /// Cosmetics emitted by a shallow emitter's TemplateAllowActorSpawn refusal.
+    pub shallow_effects: Vec<ShallowEffect> = []
     pub is_loading_save: bool
     pub is_pve: bool
     pub map_name: str
@@ -763,6 +769,7 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         thunks_enabled: true,
         is_dedicated_server: true,
         is_server: true,
+        world_is_game: true,
         is_loading_save: false,
         is_pve: false,
         map_name: "TheIsland",
@@ -833,6 +840,7 @@ pub fn ArkNativeHost.mem_only(move mem: MemoryHost) -> ArkNativeHost {
         thunks_enabled: false,
         is_dedicated_server: true,
         is_server: true,
+        world_is_game: true,
         is_loading_save: false,
         is_pve: false,
         map_name: "TheIsland",

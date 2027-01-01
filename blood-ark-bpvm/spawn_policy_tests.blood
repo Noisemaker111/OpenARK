@@ -1,0 +1,419 @@
+/// Focused offline checks for UWorld::SpawnActor template policy and shallow emitter client effects.
+namespace blood_ark_bpvm
+
+priv fn sp_call(
+    mut host: ArkNativeHost,
+    cls: Option<str>,
+    func: str,
+    args: Vec<Value>,
+) -> (Option<Value>, Vec<Value>) fails { VmError } {
+    let buf = args.clone()
+    let res = host.call_native(.None, cls, func, mut buf)?
+    (move res, move buf)
+}
+
+priv fn sp_class(mut host: ArkNativeHost, name: str, parent: Option<str>, move defaults: Vec<PropertyEntry>) {
+    let def = ClassDef.new(name, parent)
+    def.defaults = defaults
+    host.memory.register_class(move def)
+}
+
+priv fn sp_emitter_parts(mut host: ArkNativeHost, class_name: str, particle: Option<ObjectId>, relative_location: Vec3, relative_rotation: Rotator, sound: Option<ObjectId>) {
+    let parts: Vec<MadePart> = []
+    if particle is .Some(p) {
+        parts.push(MadePart {
+            name: "ParticleSystemComponent",
+            class: "ParticleSystemComponent",
+            set: [
+                PropertyEntry { name: "Template", val: .Object(.Some(p)) },
+                PropertyEntry { name: "RelativeLocation", val: .Vector(relative_location) },
+                PropertyEntry { name: "RelativeRotation", val: .Rotator(relative_rotation) },
+            ],
+        })
+    }
+    if sound is .Some(s) {
+        parts.push(MadePart {
+            name: "SoundToPlay",
+            class: "AudioComponent",
+            set: [PropertyEntry { name: "Sound", val: .Object(.Some(s)) }],
+        })
+    }
+    host.memory.parts.insert(ascii_lower(class_name), move parts)
+}
+
+priv fn sp_decal_value(material: Option<ObjectId>) -> Value {
+    let fields: Vec<StructFieldEntry> = []
+    if material is .Some(m) { fields.push(StructFieldEntry { name: "DecalMaterial", val: .Object(.Some(m)) }) }
+    fields.push(StructFieldEntry { name: "DecalSize", val: .Float(40.0f32) })
+    fields.push(StructFieldEntry { name: "DecalDepth", val: .Float(8.0f32) })
+    fields.push(StructFieldEntry { name: "DecalImpactNormalOffset", val: .Float(3.0f32) })
+    fields.push(StructFieldEntry { name: "LifeSpan", val: .Float(7.0f32) })
+    fields.push(StructFieldEntry { name: "RandomAngleRange", val: .Float(1.5f32) })
+    .Struct { type_name: "DecalData", fields: move fields }
+}
+
+priv fn sp_close(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.001f32 }
+
+test "dedicated emitter classes are refused before effects and actors are made" {
+    let host = ArkNativeHost.new()
+    host.is_server = true
+    host.is_dedicated_server = true
+    sp_class(mut host, "TestEmitter_C", .Some("PrimalEmitterSpawnable"), [])
+    sp_class(mut host, "TestShake_C", .Some("CameraShake"), [])
+    let p = host.memory.asset("/Game/Test/P.P", "ParticleSystem")
+    let s = host.memory.asset("/Game/Test/S.S", "SoundCue")
+    sp_emitter_parts(mut host, "TestEmitter_C", .Some(p), Vec3.zero(), Rotator.zero(), .Some(s))
+    let tf = Transform { rotation: Quat.identity(), translation: Vec3.new(10.0f32, 20.0f32, 30.0f32), scale3d: Vec3.one() }
+    assert !host.allow_actor_spawn("TestEmitter_C", .Some(host.singleton_world), tf, false)
+    assert host.shallow_effects.is_empty()
+    let before = host.memory.objects.len()
+    let (out, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
+        .Object(.Some(host.singleton_world)), .Class(.Some("TestEmitter_C")), .Transform(tf), .Bool(true),
+    ])?
+    assert out == .Some(.Object(.None))
+    assert host.memory.objects.len() == before
+    assert host.pending_deferred_spawns.is_empty()
+}
+
+test "client and listen shallow emitters refuse the actor and record camera, particle, sound, decal in order" {
+    for listen in [false, true] {
+        let host = ArkNativeHost.new()
+        host.is_server = listen
+        host.is_dedicated_server = false
+        sp_class(mut host, "TestShake_C", .Some("CameraShake"), [])
+        let p = host.memory.asset("/Game/Test/P_Shock.P_Shock", "ParticleSystem")
+        let s = host.memory.asset("/Game/Test/S_Shock.S_Shock", "SoundCue")
+        let m = host.memory.asset("/Game/Test/M_Shock.M_Shock", "MaterialInterface")
+        let shake = host.memory.asset("/Game/Test/CamShake.CamShake", "Class")
+        sp_class(mut host, "TestEmitter_C", .Some("PrimalEmitterSpawnable"), [
+            PropertyEntry { name: "CameraShake", val: .Class(.Some("TestShake_C")) },
+            PropertyEntry { name: "DecalToSpawn", val: sp_decal_value(.Some(m)) },
+            PropertyEntry { name: "bShallowEmitterDontSpawnOutOfView", val: .Bool(true) },
+            PropertyEntry { name: "bAllowLoopingEmitter", val: .Bool(true) },
+            PropertyEntry { name: "bHighPrioritySound", val: .Bool(true) },
+            PropertyEntry { name: "ShallowEmitterDontSpawnOutOfViewCheckRadius", val: .Float(550.0f32) },
+            PropertyEntry { name: "ShallowEmitterOverrideSecondsBeforeInactive", val: .Float(2.5f32) },
+            PropertyEntry { name: "ShallowEmitterSpawnableMaxDistance", val: .Float(0.0f32) },
+        ])
+        sp_emitter_parts(mut host, "TestEmitter_C", .Some(p), Vec3.new(10.0f32, 0.0f32, 0.0f32), Rotator.zero(), .Some(s))
+        let tf = Transform {
+            rotation: rotator_to_quat(Rotator.new(0.0f32, 90.0f32, 0.0f32)),
+            translation: Vec3.new(100.0f32, 200.0f32, 300.0f32),
+            scale3d: Vec3.one(),
+        }
+        assert !host.allow_actor_spawn("TestEmitter_C", .Some(host.singleton_world), tf, false)
+        assert host.shallow_effects.len() == 4u64
+        let fx = host.shallow_effects
+        assert fx[0].kind == "camera_shake" && fx[0].asset == "TestShake_C"
+        assert fx[0].location == tf.translation && fx[0].component == .None
+        assert fx[1].kind == "particle" && fx[1].asset == "P_Shock"
+        assert fx[1].location == Vec3.new(100.0f32, 210.0f32, 300.0f32)
+        assert sp_close(fx[1].rotation.yaw, 90.0f32)
+        assert fx[1].looping && fx[1].dont_spawn_out_of_view
+        assert sp_close(fx[1].check_radius, 550.0f32) && sp_close(fx[1].override_seconds, 2.5f32)
+        assert fx[2].kind == "sound" && fx[2].asset == "S_Shock"
+        assert fx[2].location == tf.translation && fx[2].high_priority
+        assert fx[3].kind == "decal" && fx[3].asset == "M_Shock"
+        assert fx[3].location == Vec3.new(100.0f32, 197.0f32, 300.0f32)
+        assert sp_close(fx[3].decal_size, 40.0f32) && sp_close(fx[3].decal_depth, 8.0f32)
+        assert sp_close(fx[3].impact_normal_offset, 3.0f32) && sp_close(fx[3].life_span, 7.0f32)
+        assert sp_close(fx[3].random_angle_range, 1.5f32)
+        // The returned transient components carry the cooked asset reference, not a spawned actor.
+        let decal = fx[3].component ?? ObjectId { id: 0 }
+        assert host.held(decal, "DecalMaterial").as_object() == .Some(m)
+        let particle = fx[1].component ?? ObjectId { id: 0 }
+        assert host.held(particle, "Template").as_object() == .Some(p)
+        let sound = fx[2].component ?? ObjectId { id: 0 }
+        assert host.held(sound, "Sound").as_object() == .Some(s)
+        assert !host.is_a(particle, "PrimalEmitterSpawnable")
+    }
+}
+
+test "shallow emitter force-no-rotation zeroes particle rotation and composes relative rotation otherwise" {
+    let host = ArkNativeHost.new()
+    host.is_dedicated_server = false
+    host.is_server = false
+    let p = host.memory.asset("/Game/Test/P.P", "ParticleSystem")
+    sp_class(mut host, "TestEmitter_C", .Some("PrimalEmitterSpawnable"), [])
+    sp_emitter_parts(mut host, "TestEmitter_C", .Some(p), Vec3.new(10.0f32, 0.0f32, 0.0f32), Rotator.new(0.0f32, 90.0f32, 0.0f32), .None)
+    let tf = Transform {
+        rotation: rotator_to_quat(Rotator.new(0.0f32, 90.0f32, 0.0f32)),
+        translation: Vec3.new(0.0f32, 0.0f32, 0.0f32),
+        scale3d: Vec3.one(),
+    }
+    assert !host.allow_actor_spawn("TestEmitter_C", .Some(host.singleton_world), tf, false)
+    assert host.shallow_effects.len() == 1u64
+    assert sp_close(host.shallow_effects[0].rotation.yaw, 180.0f32)
+    let at0 = host.shallow_effects[0].location
+    assert sp_close(at0.x, 0.0f32) && sp_close(at0.y, 10.0f32) && sp_close(at0.z, 0.0f32)
+
+    sp_class(mut host, "NoRotEmitter_C", .Some("PrimalEmitterSpawnable"), [
+        PropertyEntry { name: "bForceNoRotation", val: .Bool(true) },
+    ])
+    sp_emitter_parts(mut host, "NoRotEmitter_C", .Some(p), Vec3.new(10.0f32, 0.0f32, 0.0f32), Rotator.new(0.0f32, 90.0f32, 0.0f32), .None)
+    assert !host.allow_actor_spawn("NoRotEmitter_C", .Some(host.singleton_world), tf, false)
+    let last = host.shallow_effects[host.shallow_effects.len() - 1u64]
+    assert last.rotation == Rotator.zero()
+    let at1 = last.location
+    assert sp_close(at1.x, 0.0f32) && sp_close(at1.y, 10.0f32) && sp_close(at1.z, 0.0f32)
+}
+
+test "shallow emitter out-of-view range stops particle, sound and decal; missing particle skips the check" {
+    let host = ArkNativeHost.new()
+    host.is_dedicated_server = false
+    host.is_server = false
+    let p = host.memory.asset("/Game/Test/P.P", "ParticleSystem")
+    let s = host.memory.asset("/Game/Test/S.S", "SoundCue")
+    let m = host.memory.asset("/Game/Test/M.M", "MaterialInterface")
+    sp_class(mut host, "TestEmitter_C", .Some("PrimalEmitterSpawnable"), [
+        PropertyEntry { name: "ShallowEmitterSpawnableMaxDistance", val: .Float(100.0f32) },
+        PropertyEntry { name: "DecalToSpawn", val: sp_decal_value(.Some(m)) },
+    ])
+    sp_emitter_parts(mut host, "TestEmitter_C", .Some(p), Vec3.zero(), Rotator.zero(), .Some(s))
+    let tf = Transform { rotation: Quat.identity(), translation: Vec3.zero(), scale3d: Vec3.one() }
+    host.local_view_location = .Some(Vec3.new(200.0f32, 0.0f32, 0.0f32))
+    assert !host.allow_actor_spawn("TestEmitter_C", .Some(host.singleton_world), tf, false)
+    assert host.shallow_effects.is_empty()
+    host.local_view_location = .Some(Vec3.new(50.0f32, 0.0f32, 0.0f32))
+    assert !host.allow_actor_spawn("TestEmitter_C", .Some(host.singleton_world), tf, false)
+    assert host.shallow_effects.len() == 3u64
+
+    // No particle template jumps straight to sound: the range check is not hit.
+    let host2 = ArkNativeHost.new()
+    host2.is_dedicated_server = false
+    host2.is_server = false
+    let p2 = host2.memory.asset("/Game/Test/P.P", "ParticleSystem")
+    let s2 = host2.memory.asset("/Game/Test/S.S", "SoundCue")
+    let m2 = host2.memory.asset("/Game/Test/M.M", "MaterialInterface")
+    sp_class(mut host2, "TestEmitter_C", .Some("PrimalEmitterSpawnable"), [
+        PropertyEntry { name: "ShallowEmitterSpawnableMaxDistance", val: .Float(100.0f32) },
+        PropertyEntry { name: "DecalToSpawn", val: sp_decal_value(.Some(m2)) },
+    ])
+    sp_emitter_parts(mut host2, "TestEmitter_C", .None, Vec3.zero(), Rotator.zero(), .Some(s2))
+    host2.local_view_location = .Some(Vec3.new(9999.0f32, 0.0f32, 0.0f32))
+    assert !host2.allow_actor_spawn("TestEmitter_C", .Some(host2.singleton_world), Transform.identity(), false)
+    assert host2.shallow_effects.len() == 2u64
+    assert host2.shallow_effects[0].kind == "sound" && host2.shallow_effects[1].kind == "decal"
+}
+
+test "non-shallow, non-game and null worlds follow the emitter spawn policy" {
+    let host = ArkNativeHost.new()
+    host.is_dedicated_server = false
+    host.is_server = false
+    sp_class(mut host, "TestShake_C", .Some("CameraShake"), [])
+    sp_class(mut host, "SolidEmitter_C", .Some("PrimalEmitterSpawnable"), [
+        PropertyEntry { name: "bShallowEmitterSpawnable", val: .Bool(false) },
+        PropertyEntry { name: "CameraShake", val: .Class(.Some("TestShake_C")) },
+    ])
+    let tf = Transform.identity()
+    assert host.allow_actor_spawn("SolidEmitter_C", .Some(host.singleton_world), tf, false)
+    assert host.shallow_effects.len() == 1u64 && host.shallow_effects[0].kind == "camera_shake"
+
+    sp_class(mut host, "GameEmitter_C", .Some("PrimalEmitterSpawnable"), [
+        PropertyEntry { name: "CameraShake", val: .Class(.Some("TestShake_C")) },
+    ])
+    host.shallow_effects = []
+    host.world_is_game = false
+    assert host.allow_actor_spawn("GameEmitter_C", .Some(host.singleton_world), tf, false)
+    assert host.shallow_effects.is_empty()
+
+    host.world_is_game = true
+    assert !host.allow_actor_spawn("GameEmitter_C", .None, tf, false)
+    assert !host.allow_actor_spawn("GameEmitter_C", .Some(ObjectId { id: 0u64 }), tf, false)
+    assert host.shallow_effects.is_empty()
+
+    // Non-shallow emitter still refuses on a dedicated world.
+    host.is_dedicated_server = true
+    host.is_server = true
+    assert !host.allow_actor_spawn("SolidEmitter_C", .Some(host.singleton_world), tf, false)
+    assert host.shallow_effects.is_empty()
+}
+
+test "buff and mission-data TemplateAllowActorSpawn role and world-settings matrix" {
+    let host = ArkNativeHost.new()
+    sp_class(mut host, "Buff_Rep_C", .Some("PrimalBuff"), [
+        PropertyEntry { name: "bReplicates", val: .Bool(true) },
+    ])
+    sp_class(mut host, "Buff_Local_C", .Some("PrimalBuff"), [
+        PropertyEntry { name: "bReplicates", val: .Bool(false) },
+    ])
+    let world = host.singleton_world
+    let tf = Transform.identity()
+
+    host.is_dedicated_server = true
+    host.is_server = true
+    assert host.allow_actor_spawn("Buff_Rep_C", .Some(world), tf, false)
+    assert host.allow_actor_spawn("Buff_Rep_C", .Some(world), tf, true)
+    assert host.allow_actor_spawn("Buff_Local_C", .Some(world), tf, false)
+
+    host.is_dedicated_server = false
+    host.is_server = true
+    assert host.allow_actor_spawn("Buff_Rep_C", .Some(world), tf, false)
+
+    host.is_dedicated_server = false
+    host.is_server = false
+    assert !host.allow_actor_spawn("Buff_Rep_C", .Some(world), tf, false)
+    assert host.allow_actor_spawn("Buff_Rep_C", .Some(world), tf, true)
+    assert host.allow_actor_spawn("Buff_Local_C", .Some(world), tf, false)
+
+    sp_class(mut host, "Buff_Mission_C", .Some("PrimalBuff_MissionData"), [])
+    let ws = host.singleton_world_settings
+    host.is_dedicated_server = true
+    host.is_server = true
+    assert !host.allow_actor_spawn("Buff_Mission_C", .Some(world), tf, false)
+    host.keep(ws, "bUseMissions", .Bool(true))
+    assert host.allow_actor_spawn("Buff_Mission_C", .Some(world), tf, false)
+    assert !host.allow_actor_spawn("Buff_Mission_C", .None, tf, false)
+    let saved_ws = host.singleton_world_settings
+    host.singleton_world_settings = ObjectId { id: 0u64 }
+    assert !host.allow_actor_spawn("Buff_Mission_C", .Some(world), tf, false)
+    host.singleton_world_settings = saved_ws
+    host.is_dedicated_server = false
+    host.is_server = false
+    assert !host.allow_actor_spawn("Buff_Mission_C", .Some(world), tf, false)
+    assert host.allow_actor_spawn("Buff_Mission_C", .Some(world), tf, true)
+}
+
+test "SpawnActor class flags, actor ancestry, NeedsLoadForServer and positive structure spawn control" {
+    let host = ArkNativeHost.new()
+    let world = host.singleton_world
+    let tf = Transform { rotation: Quat.identity(), translation: Vec3.new(1.0f32, 2.0f32, 3.0f32), scale3d: Vec3.one() }
+
+    let def = ClassDef.new("Abstract_C", .Some("Actor"))
+    def.class_flags = CLASS_ABSTRACT
+    host.memory.register_class(move def)
+    assert !host.allow_actor_spawn("Abstract_C", .Some(world), tf, false)
+
+    let def2 = ClassDef.new("Deprecated_C", .Some("Actor"))
+    def2.class_flags = CLASS_DEPRECATED
+    host.memory.register_class(move def2)
+    assert !host.allow_actor_spawn("Deprecated_C", .Some(world), tf, false)
+
+    sp_class(mut host, "NotActor_C", .Some("Object"), [])
+    assert !host.allow_actor_spawn("NotActor_C", .Some(world), tf, false)
+    assert !host.allow_actor_spawn("MissingEmitter_C", .Some(world), tf, false)
+
+    sp_class(mut host, "CameraAnim_C", .Some("MatineeActorCameraAnim"), [])
+    assert !host.allow_actor_spawn("CameraAnim_C", .Some(world), tf, false)
+
+    sp_class(mut host, "Brush_C", .Some("Brush"), [
+        PropertyEntry { name: "bNotForClientOrServer", val: .Bool(true) },
+    ])
+    assert !host.allow_actor_spawn("Brush_C", .Some(world), tf, false)
+    sp_class(mut host, "BrushVisible_C", .Some("Brush"), [
+        PropertyEntry { name: "bNotForClientOrServer", val: .Bool(false) },
+    ])
+    assert host.allow_actor_spawn("BrushVisible_C", .Some(world), tf, false)
+
+    // A legitimate non-emitter spawn still constructs and finishes.
+    let before = host.memory.objects.len()
+    let (out, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
+        .Object(.Some(world)), .Class(.Some("PrimalStructure")), .Transform(tf), .Bool(true),
+    ])?
+    let .Some(.Object(.Some(spawned))) = out else { assert false; return }
+    assert host.memory.objects.len() > before
+    assert host.pending_deferred_spawns.contains(spawned.id)
+    let (finished, _) = sp_call(mut host, .Some("GameplayStatics"), "FinishSpawningActor", [
+        .Object(.Some(spawned)), .Transform(Transform.identity()),
+    ])?
+    assert finished == .Some(.Object(.Some(spawned)))
+    assert !host.pending_deferred_spawns.contains(spawned.id)
+    assert host.get_actor_transform(spawned).translation == tf.translation
+}
+
+test "world context world resolution rejects missing, pending-kill and class-default objects" {
+    let host = ArkNativeHost.new()
+    let world = host.singleton_world
+    let actor = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+    assert host.spawn_context_world(.Some(actor)) == .Some(world)
+    assert host.spawn_context_world(.None) == .None
+    assert host.spawn_context_world(.Some(ObjectId { id: 0u64 })) == .None
+    let cdo = host.memory.spawn_object("Default__Actor_C", "Actor")
+    assert host.spawn_context_world(.Some(cdo)) == .None
+    let flagged = host.memory.spawn_object("SomeTemplate", "Actor")
+    host.keep(flagged, "ObjectFlags", .Int(16i32))
+    assert host.spawn_context_world(.Some(flagged)) == .None
+    host.destroy_actor(actor)
+    assert host.spawn_context_world(.Some(actor)) == .None
+}
+
+@tag("game-files")
+test "cooked emitter packages load component assets and refuse dedicated spawns while client effects use them" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let host = ArkNativeHost.new()
+        let path = "/Game/Fjordur/Effect/Emitters/MjolnirImpactEmitter"
+        let raw = std.sys.Fs.read("$root/Fjordur/Effect/Emitters/MjolnirImpactEmitter.uasset") catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = load_classes_of(raw.view_of(), path, mut host.memory) catch { LoaderError { .. } => { assert false; return } }
+        let cls = "MjolnirImpactEmitter_C"
+        assert host.memory.classes.contains("mjolnirimpactemitter_c")
+        let parts: Vec<MadePart> = match host.memory.parts.get_view("mjolnirimpactemitter_c") { .Some(l) => l.to_owned(), .None => { assert false; return } }
+        assert !parts.is_empty()
+        assert host.class_is_child_of(cls, "PrimalEmitterSpawnable")
+
+        let tf = Transform { rotation: Quat.identity(), translation: Vec3.new(50.0f32, 60.0f32, 70.0f32), scale3d: Vec3.one() }
+        // Dedicated server: null, no effects.
+        host.is_dedicated_server = true
+        host.is_server = true
+        assert !host.allow_actor_spawn(cls, .Some(host.singleton_world), tf, false)
+        assert host.shallow_effects.is_empty()
+        // Client: null actor, but the cooked shallow effects are emitted.
+        host.is_dedicated_server = false
+        host.is_server = false
+        assert !host.allow_actor_spawn(cls, .Some(host.singleton_world), tf, false)
+        assert !host.shallow_effects.is_empty()
+        let found_particle = false
+        for i in 0..host.shallow_effects.len() {
+            if host.shallow_effects[i].kind == "particle" && host.shallow_effects[i].asset == "P_Mjolnir_HitImpact" { found_particle = true }
+        }
+        assert found_particle
+    }
+}
+
+@tag("game-files")
+test "cooked ElectricShockEmitter loads parent parts, refuses dedicated and still spawns on client" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let host = ArkNativeHost.new()
+        let raw = std.sys.Fs.read("$root/PrimalEarth/General/ElectricShockEmitter.uasset") catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = load_classes_of(raw.view_of(), "/Game/PrimalEarth/General/ElectricShockEmitter", mut host.memory) catch { LoaderError { .. } => { assert false; return } }
+        let parent_raw = std.sys.Fs.read("$root/PrimalEarth/General/ExplosionEmitter.uasset") catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = load_classes_of(parent_raw.view_of(), "/Game/PrimalEarth/General/ExplosionEmitter", mut host.memory) catch { LoaderError { .. } => { assert false; return } }
+        let cls = "ElectricShockEmitter_C"
+        assert host.memory.classes.contains("electricshockemitter_c")
+        assert host.class_is_child_of(cls, "PrimalEmitterSpawnable")
+
+        let parts: Vec<MadePart> = match host.memory.parts.get_view("electricshockemitter_c") { .Some(l) => l.to_owned(), .None => { assert false; return } }
+        let found_particle = false
+        let found_sound = false
+        for i in 0..parts.len() {
+            for k in 0..parts[i].set.len() {
+                let val = parts[i].set[k].val.clone()
+                let name = match val {
+                    .Object(.Some(id)) => host.memory.get_object_name(id) ?? "",
+                    _ => "",
+                }
+                if name == "P_ShockProd_Impact" { found_particle = true }
+                if name == "PW_amb_electrical_dissipate_Large_Cue" { found_sound = true }
+            }
+        }
+        assert found_particle && found_sound
+
+        let tf = Transform { rotation: Quat.identity(), translation: Vec3.new(10.0f32, 20.0f32, 30.0f32), scale3d: Vec3.one() }
+        // Its cooked bShallowEmitterSpawnable is false, so only the dedicated rule refuses it.
+        host.is_dedicated_server = true
+        host.is_server = true
+        assert !host.allow_actor_spawn(cls, .Some(host.singleton_world), tf, false)
+        assert host.shallow_effects.is_empty()
+
+        host.is_dedicated_server = false
+        host.is_server = false
+        assert host.allow_actor_spawn(cls, .Some(host.singleton_world), tf, false)
+        assert host.shallow_effects.is_empty()
+        let (out, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
+            .Object(.Some(host.singleton_world)), .Class(.Some(cls.clone())), .Transform(tf), .Bool(true),
+        ])?
+        let .Some(.Object(.Some(spawned))) = out else { assert false; return }
+        assert host.is_a(spawned, cls)
+    }
+}

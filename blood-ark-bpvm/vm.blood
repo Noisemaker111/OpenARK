@@ -736,6 +736,8 @@ pub struct ClassDef {
     pub super_class: Option<str>
     pub interfaces: Vec<str>
     pub defaults: Vec<PropertyEntry>
+    /// Cooked UClass class_flags (CLASS_Abstract bit 0, CLASS_Deprecated bit 25).
+    pub class_flags: u32 = 0u32
     /// Object properties declared by this class, excluding inherited fields.
     pub object_fields: Vec<str> = []
     /// Maps lowercased function name -> index in `MemoryHost.functions`.
@@ -1109,6 +1111,14 @@ priv fn widget_remap(value: Value, ids: Map<u64, ObjectId>) -> Value {
         }
         other => other.clone()
     }
+}
+
+/// The value a class default object starts a property at, without constructing an object.
+/// @derived UE4.5 UClass::GetDefaultObject, UObject::GetArchetypeFromRequiredInfo
+pub fn MemoryHost.class_default_value(host: MemoryHost, class_name: str, prop: str) -> Option<Value> {
+    let key = ascii_lower(class_name)
+    let props = starts_with(host, key)
+    get_prop_in_vec(props, prop)
 }
 
 /// FindField walks the generated class and its parents.

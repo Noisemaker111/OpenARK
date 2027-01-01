@@ -1427,7 +1427,7 @@ priv fn call_ark_ext4_world_math_ui(
             let ok = match target { .Some(id) => !host.held_flag(id, "bDisablePurchase"), .None => false }
             .Some(.Bool(ok))
         }
-        "isgameworld" => .Some(.Bool(host.singleton_world.id != 0u64))
+        "isgameworld" => .Some(.Bool(host.singleton_world.id != 0u64 && host.world_is_game))
         "bpremoteinventoryallowadditem" | "allowequipitem" | "canteleport" | "sp_issuitablepulltarget"
         | "isallowedtotransfer" | "meetrepairingrequirements" | "canrepair" => {
             let ok = match target { .Some(id) => host.is_valid_object(id) && !host.held_flag(id, "bBlocked"), .None => false }
