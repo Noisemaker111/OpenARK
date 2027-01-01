@@ -322,8 +322,6 @@ priv fn build_craft_queue_items(
                 next_craft = rep.next_craft_completion_time
                 bar_vis = craft_bar_visible(rep.craft_queue)
                 if rep.craft_queue > 0u16 {
-                    let meta = rep.craft_metadata ?? ItemCraftMetadata.ark_default()
-                    craft_duration_s = craft_duration_seconds(meta, runtime)
                     craft_percent = craft_progress_percent(rep, runtime)
                 }
                 matched = true
@@ -366,8 +364,7 @@ priv fn apply_craft_progress_to_grid(
             let rep = src[j]
             if rep.item_id1 == items[i].item_id1 && rep.item_id2 == items[i].item_id2 {
                 items[i].craft_bar_visible = craft_bar_visible(rep.craft_queue)
-                let meta = rep.craft_metadata ?? ItemCraftMetadata.ark_default()
-                items[i].craft_duration_s = craft_duration_seconds(meta, runtime)
+                items[i].craft_duration_s = 0.0f32
                 items[i].craft_percent = craft_progress_percent(rep, runtime)
                 break
             }

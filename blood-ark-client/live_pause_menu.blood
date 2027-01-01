@@ -1232,8 +1232,6 @@ pub fn CraftQueueState.sync_from_replicated_at(
                     }
                     if it.craft_queue > 0u16 { rep_progress = true }
                     if rep_progress {
-                        let meta = it.craft_metadata ?? ItemCraftMetadata.ark_default()
-                        duration = craft_duration_seconds(meta, runtime)
                         percent = craft_progress_percent(it, runtime)
                     }
                     break
@@ -1326,7 +1324,7 @@ pub fn CraftQueueState.step(mut q: CraftQueueState, dt: f32) -> u32 {
 
 /// Formats the HUD crafting banner text (empty when idle).
 pub fn CraftQueueState.banner_text(q: CraftQueueState) -> str {
-    if q.queued == 0u32 || q.item_duration_s <= 0.0f32 { return "" }
+    if q.queued == 0u32 || (!q.has_runtime_progress && q.item_duration_s <= 0.0f32) { return "" }
     let frac = if q.has_runtime_progress {
         q.craft_percent
     } else {

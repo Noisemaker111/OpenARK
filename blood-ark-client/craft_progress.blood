@@ -1,4 +1,4 @@
-/// Client crafting timings and progress from replicated items, native UPrimalItem defaults,
+/// Client crafting timings and progress from replicated items, native client UPrimalItem defaults,
 /// cooked client Blueprint overrides, synchronized world time and the survivor's crafting speed.
 namespace blood_ark_client
 
@@ -13,31 +13,27 @@ pub struct ItemCraftMetadata {
     pub divide_time_to_craft_by_global_crop_growth_speed: bool = false
 }
 
-/// Native constructor defaults for `UPrimalItem`, parsed from the generated native defaults table.
-/// @derived UPrimalItem constructor (ShooterGameServer.pdb)
-pub fn ItemCraftMetadata.ark_default() -> ItemCraftMetadata {
-    let m = ItemCraftMetadata {}
-    for p in blood_ark_bpvm.native_constructor_defaults("PrimalItem") {
-        match p.name {
-            "BlueprintTimeToCraft" => m.blueprint_time_to_craft = p.val.as_f32()
-            "MinBlueprintTimeToCraft" => m.min_blueprint_time_to_craft = p.val.as_f32()
-            "SinglePlayerCraftingSpeedMultiplier" => m.single_player_crafting_speed_multiplier = p.val.as_f32()
-            "CraftingMinLevelRequirement" => m.crafting_min_level_requirement = p.val.as_i32()
-            "bDivideTimeToCraftByGlobalCropGrowthSpeed" => m.divide_time_to_craft_by_global_crop_growth_speed = p.val.as_bool()
-            _ => {}
-        }
+/// Native constructor defaults for `UPrimalItem` verified in client `ShooterGame.exe`
+/// (`UPrimalItem::UPrimalItem` @ `0x8acaa0`: `+0x444 = 5.0`, `+0x448 = 0.1`, `+0x9f4 = 1.0`;
+/// `CraftingMinLevelRequirement` `+0x1f8` and `bDivideTimeToCraftByGlobalCropGrowthSpeed` `+0x64.11`
+/// are zero-initialized).
+/// @derived ShooterGame.exe UPrimalItem::UPrimalItem (0x8acaa0)
+pub fn ItemCraftMetadata.client_default() -> ItemCraftMetadata {
+    ItemCraftMetadata {
+        blueprint_time_to_craft: 5.0f32,
+        min_blueprint_time_to_craft: 0.1f32,
+        single_player_crafting_speed_multiplier: 1.0f32,
+        crafting_min_level_requirement: 0i32,
+        divide_time_to_craft_by_global_crop_growth_speed: false,
     }
-    m
 }
 
-/// Native constructor default for `UPrimalInventoryComponent::CraftingItemSpeed`.
-/// @derived UPrimalInventoryComponent constructor (ShooterGameServer.pdb)
+/// Native constructor default for `UPrimalInventoryComponent::CraftingItemSpeed` verified in
+/// client `ShooterGame.exe` (`UPrimalInventoryComponent::UPrimalInventoryComponent` @ `0x83b750`,
+/// `+0x194 = 1.0`).
+/// @derived ShooterGame.exe UPrimalInventoryComponent::UPrimalInventoryComponent (0x83b750)
 pub fn inventory_crafting_item_speed_default() -> f32 {
-    let speed = 1.0f32
-    for p in blood_ark_bpvm.native_constructor_defaults("PrimalInventoryComponent") {
-        if p.name == "CraftingItemSpeed" { speed = p.val.as_f32() }
-    }
-    speed
+    1.0f32
 }
 
 fn drop_bool_value(v: Option<DropValue>, fallback: bool) -> bool {
@@ -47,23 +43,22 @@ fn drop_bool_value(v: Option<DropValue>, fallback: bool) -> bool {
     lower == "true" || lower == "1"
 }
 
-fn craft_metadata_from_class(content_root: str, class_path: str) -> ItemCraftMetadata needs { std.sys.Fs } {
-    let meta = ItemCraftMetadata.ark_default()
+fn craft_metadata_from_class(content_root: str, class_path: str) -> Option<ItemCraftMetadata> needs { std.sys.Fs } {
     let path = class_path.clone()
     if path.contains("'") {
         let quoted = path.split("'")
-        if quoted.len() < 2u64 { return meta }
+        if quoted.len() < 2u64 { return .None }
         path = quoted[1].clone()
     }
-    if !path.starts_with("/Game/") { return meta }
+    if !path.starts_with("/Game/") { return .None }
     let last = path.split("/")
     let parts = last[last.len() - 1u64].split(".")
-    if parts.len() != 2u64 || !parts[1].ends_with("_C") { return meta }
+    if parts.len() != 2u64 || !parts[1].ends_with("_C") { return .None }
     let package = drop_object_path(path)
     let content = drop_content(content_root)
     let first = match drop_dump(content, package) {
         .Ok(value) => value.clone()
-        .Err(_) => return meta
+        .Err(_) => return .None
     }
     let chain = match drop_chain(content, package) {
         .Ok(parents) => parents
@@ -73,6 +68,7 @@ fn craft_metadata_from_class(content_root: str, class_path: str) -> ItemCraftMet
             move own
         }
     }
+    let meta = ItemCraftMetadata.client_default()
     let time_value = drop_class_value(chain.clone(), "BlueprintTimeToCraft")
     if time_value.is_some() { meta.blueprint_time_to_craft = drop_num(time_value, meta.blueprint_time_to_craft) }
     let min_value = drop_class_value(chain.clone(), "MinBlueprintTimeToCraft")
@@ -85,31 +81,36 @@ fn craft_metadata_from_class(content_root: str, class_path: str) -> ItemCraftMet
         drop_class_value(chain, "bDivideTimeToCraftByGlobalCropGrowthSpeed"),
         meta.divide_time_to_craft_by_global_crop_growth_speed,
     )
-    meta
+    .Some(meta)
 }
 
-/// Resolves each replicated item's craft timings from native defaults and its cooked client class.
-/// A class without a mounted client package (for example a server-only mod class) keeps native defaults.
+/// Resolves each replicated item's craft timings from client native defaults and its cooked client
+/// class. A class without a mounted client package (for example a server-only mod class) stays
+/// `.None` so missing metadata is preserved explicitly rather than fabricated.
 pub fn resolve_item_craft_metadata(content_root: str, mut items: Vec<ReplicatedInventoryItem>) needs { std.sys.Fs } {
-    let checked: Map<str, ItemCraftMetadata> = Map.new()
+    let checked: Map<str, Option<ItemCraftMetadata>> = Map.new()
     for i in 0..items.len() {
         if items[i].craft_metadata.is_some() { continue }
         let class = items[i].class_name.clone()
         if checked.lookup(class) is .Some(found) {
-            items[i].craft_metadata = .Some(found)
+            items[i].craft_metadata = found
         } else {
             let found = craft_metadata_from_class(content_root, class.clone())
             checked.insert(class, found)
-            items[i].craft_metadata = .Some(found)
+            items[i].craft_metadata = found
         }
     }
 }
 
-/// Runtime inputs for the original client's `UPrimalItem::GetCraftingPercent` calculation.
+/// Runtime inputs for the generated `blood_ark_functions.UPrimalItem.get_crafting_percent` call.
 /// @derived UPrimalItem::GetCraftingPercent (ShooterGame.exe)
 @derive(Copy, Eq, Show)
 pub struct CraftProgressRuntime {
     pub network_time: f64 = 0.0f64
+    /// `UPrimalCharacterStatusComponent::CurrentStatusValues[11]`.
+    pub current_status_crafting: f32 = 0.0f32
+    /// `UPrimalCharacterStatusComponent::AdditionalStatusValues[11]`.
+    pub additional_status_crafting: f32 = 0.0f32
     /// `UPrimalCharacterStatusComponent::GetCraftingSpeedModifier`.
     pub status_speed_modifier: f32 = 1.0f32
     /// `UPrimalInventoryComponent::CraftingItemSpeed`.
@@ -134,6 +135,8 @@ pub fn CraftProgressRuntime.from_status(
     }
     CraftProgressRuntime {
         network_time,
+        current_status_crafting: status.current_status_crafting,
+        additional_status_crafting: status.additional_status_crafting,
         status_speed_modifier: comp.get_crafting_speed_modifier(),
         inventory_crafting_speed: inventory_crafting_item_speed_default(),
         owner_is_character: true,
@@ -149,41 +152,96 @@ pub fn CraftProgressRuntime.for_structure_owner(r: CraftProgressRuntime) -> Craf
     out
 }
 
-/// Effective crafting duration in seconds for one item class, following `UPrimalItem::GetCraftingPercent`.
-pub fn craft_duration_seconds(meta: ItemCraftMetadata, runtime: CraftProgressRuntime) -> f32 {
-    let speed = if runtime.owner_is_character {
-        runtime.inventory_crafting_speed * runtime.status_speed_modifier
-    } else {
-        runtime.inventory_crafting_speed
-    }
-    let crop = if meta.divide_time_to_craft_by_global_crop_growth_speed && runtime.crop_growth_speed_multiplier != 0.0f32 {
-        runtime.crop_growth_speed_multiplier
-    } else {
-        1.0f32
-    }
-    let sp = if runtime.use_singleplayer_settings {
-        meta.single_player_crafting_speed_multiplier
-    } else {
-        1.0f32
-    }
-    let denom = speed * crop * sp
-    let duration = if denom != 0.0f32 { meta.blueprint_time_to_craft / denom } else { meta.blueprint_time_to_craft }
-    if meta.crafting_min_level_requirement <= 1i32 && duration < meta.min_blueprint_time_to_craft {
-        duration = meta.min_blueprint_time_to_craft
-    }
-    if runtime.free_crafting_mode && duration > 0.25f32 { duration = 0.25f32 }
-    duration
-}
+/// Class table index for `APrimalCharacter` in generated `blood_ark_functions.ark_classes()`
+/// (`things.blood:678`, also used by `player.blood:56633` via `ark_place(5, 16)`).
+const GENERATED_CLASS_APRIMAL_CHARACTER: i64 = 16i64
 
-/// Matches the generated `UPrimalItem::get_crafting_percent` calculation with real runtime inputs:
-/// zero when not crafting, otherwise `clamp(1 - (NextCraftCompletionTime - NetworkTime) / duration, 0, 1)`.
+/// Evaluates crafting progress by calling the original generated
+/// `blood_ark_functions.UPrimalItem.get_crafting_percent` directly with the item's cooked metadata
+/// and runtime world/owner/status relationships. Returns `0.0` when item metadata is absent
+/// (unmounted class package) instead of fabricating defaults.
+/// @derived ShooterGame.exe UPrimalItem::GetCraftingPercent
 pub fn craft_progress_percent(item: ReplicatedInventoryItem, runtime: CraftProgressRuntime) -> f32 {
-    if item.craft_queue == 0u16 { return 0.0f32 }
-    let meta = item.craft_metadata ?? ItemCraftMetadata.ark_default()
-    let duration = craft_duration_seconds(meta, runtime)
-    if !(duration > 0.0f32) { return 0.0f32 }
-    let value = 1.0f64 - (item.next_craft_completion_time - runtime.network_time) / duration.to_f64()
-    if value <= 0.0f64 { 0.0f32 } else if value >= 1.0f64 { 1.0f32 } else { value.to_f32() }
+    let meta = match item.craft_metadata {
+        .Some(m) => m
+        .None => return 0.0f32
+    }
+    let fu_slot = 16u64
+    let inv_id = 1u64
+    let world_id = 2u64
+    let gs_id = 3u64
+    let gm_id = 4u64
+    let owner_id = 5u64
+    let status_id = 6u64
+    let this = blood_ark_functions.UPrimalItem {
+        b_divide_time_to_craft_by_global_crop_growth_speed: meta.divide_time_to_craft_by_global_crop_growth_speed,
+        crafting_min_level_requirement: meta.crafting_min_level_requirement,
+        craft_queue: item.craft_queue,
+        next_craft_completion_time: item.next_craft_completion_time,
+        owner_inventory_object_index: 0i32,
+        owner_inventory_object_serial_number: 1i32,
+        blueprint_time_to_craft: meta.blueprint_time_to_craft,
+        min_blueprint_time_to_craft: meta.min_blueprint_time_to_craft,
+        single_player_crafting_speed_multiplier: meta.single_player_crafting_speed_multiplier,
+    }
+    let every_a_actor: Map<u64, blood_ark_functions.AActor> = Map.new()
+    let every_a_game_mode: Map<u64, blood_ark_functions.AShooterGameMode> = Map.new()
+    let every_a_game_state: Map<u64, blood_ark_functions.AShooterGameState> = Map.new()
+    let every_a_primal_character: Map<u64, blood_ark_functions.APrimalCharacter> = Map.new()
+    let every_a_shooter_game_state: Map<u64, blood_ark_functions.AShooterGameState> = Map.new()
+    let every_fu_object_item: Map<u64, blood_ark_functions.FUObjectItem> = Map.new()
+    let every_u_level: Map<u64, blood_ark_functions.ULevel> = Map.new()
+    let every_u_object: Map<u64, blood_ark_functions.UObject> = Map.new()
+    let every_u_primal_character_status_component: Map<u64, blood_ark_functions.UPrimalCharacterStatusComponent> = Map.new()
+    let every_u_primal_inventory_component: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
+    let every_u_world: Map<u64, blood_ark_functions.UWorld> = Map.new()
+
+    every_fu_object_item.insert(fu_slot, blood_ark_functions.FUObjectItem { object: inv_id, serial_number: 1i32 })
+    every_u_world.insert(world_id, blood_ark_functions.UWorld { game_state: gs_id, authority_game_mode: gm_id })
+    every_a_shooter_game_state.insert(gs_id, blood_ark_functions.AShooterGameState { network_time: runtime.network_time })
+    every_a_game_state.insert(gs_id, blood_ark_functions.AShooterGameState { b_use_singleplayer_settings: runtime.use_singleplayer_settings })
+    every_a_game_mode.insert(gm_id, blood_ark_functions.AShooterGameMode { crop_growth_speed_multiplier: runtime.crop_growth_speed_multiplier })
+    every_u_primal_inventory_component.insert(inv_id, blood_ark_functions.UPrimalInventoryComponent {
+        b_has_cached_owner: true,
+        cached_owner: if runtime.owner_is_character { owner_id } else { 0u64 },
+        world: world_id,
+        b_free_crafting_mode: runtime.free_crafting_mode,
+        crafting_item_speed: runtime.inventory_crafting_speed,
+    })
+    if runtime.owner_is_character {
+        every_a_actor.insert(owner_id, blood_ark_functions.AActor {
+            class: blood_ark_functions.ark_place(5u64, GENERATED_CLASS_APRIMAL_CHARACTER),
+        })
+        every_a_primal_character.insert(owner_id, blood_ark_functions.APrimalCharacter {
+            my_character_status_component: status_id,
+        })
+        every_u_primal_character_status_component.insert(status_id, blood_ark_functions.UPrimalCharacterStatusComponent {
+            current_status_values_11: runtime.current_status_crafting,
+            additional_status_values_11: runtime.additional_status_crafting,
+        })
+    }
+    let chunks: Vec<u64> = [fu_slot]
+    let program = blood_ark_functions.ArkProgram {
+        gu_object_array_obj_objects_objects: chunks,
+        gu_object_array_obj_objects_num_elements: 1i32,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.UPrimalItem.get_crafting_percent(
+        this,
+        every_a_actor,
+        every_a_game_mode,
+        every_a_game_state,
+        every_a_primal_character,
+        every_a_shooter_game_state,
+        every_fu_object_item,
+        every_u_level,
+        every_u_object,
+        every_u_primal_character_status_component,
+        mut every_u_primal_inventory_component,
+        every_u_world,
+        program,
+        mut heard,
+    )
 }
 
 /// Reuses the generated `UDataListEntryButton_PrimalItem::IsCraftingBarVisible` predicate.
