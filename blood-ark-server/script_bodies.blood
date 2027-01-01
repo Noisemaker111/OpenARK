@@ -235,6 +235,20 @@ fn ArkServer.known_body(srv: ArkServer, i: u64) -> Option<blood_ark_bpvm.ObjectI
     .Some(srv.creature_scripts.bodies[at].object)
 }
 
+/// Puts one actor where it stands, making its script object if it has none yet.
+fn ArkServer.place_script_body(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64) {
+    if i >= srv.actors.len() || i >= srv.gameplay.is_dead.len() || srv.gameplay.stasis[i] != 0u8 { return }
+    let object = match srv.known_body(i) {
+        .Some(object) => object
+        .None => {
+            let at = srv.script_body(mut rt, i)
+            srv.creature_scripts.bodies[at].object
+        }
+    }
+    let here = srv.dino_replicated_pos(i)
+    rt.host.set_actor_location(object, blood_ark_bpvm.Vec3.new(here.x, here.y, here.z))
+}
+
 /// Puts everyone awake where they stand this tick, for scripts that look around, and tells the time of day.
 /// @derived ShooterGameServer.pdb UWorld::OverlapMultiInternalOctree, ADayCycleManager CurrentTime
 fn ArkServer.place_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
@@ -248,9 +262,8 @@ fn ArkServer.place_script_bodies(mut srv: ArkServer, mut rt: ServerBpRuntime) {
     let _ = rt.host.memory.try_set_property(clock, "DayTimeEnd", .Float(srv.day_clock.day_end))
     for i in 0..srv.actors.len() {
         if i >= srv.gameplay.is_dead.len() || srv.gameplay.stasis[i] != 0u8 { continue }
-        if srv.known_body(i) is .Some(object) {
-            let here = srv.dino_replicated_pos(i)
-            rt.host.set_actor_location(object, blood_ark_bpvm.Vec3.new(here.x, here.y, here.z))
+        if srv.known_body(i) is .Some(_) {
+            srv.place_script_body(mut rt, i)
         } else {
             let _ = srv.script_body(mut rt, i)
         }

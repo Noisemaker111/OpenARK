@@ -11,6 +11,10 @@ const ASKS_TARGET: str = "BPGetTargetingDesire"
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0) calls BPGetTargetingDesire when bUseBPTargetingDesire, before distance counts
 fn ArkServer.script_desire(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, j: u64) -> f32 {
     srv.place_script_bodies(mut rt)
+    // A target question may follow another in the same tick after positions changed. Both sides must stand where they
+    // really are when a controller's script measures the distance between them.
+    srv.place_script_body(mut rt, i)
+    srv.place_script_body(mut rt, j)
     let target = srv.creature_scripts.bodies[srv.script_body(mut rt, j)].object
     let own = srv.script_body(mut rt, i)
     let (hunter, mind) = (srv.creature_scripts.bodies[own].object, srv.creature_scripts.bodies[own].controller)
@@ -96,9 +100,11 @@ fn ArkServer.pick_script_target(mut srv: ArkServer, mut rt: ServerBpRuntime, i: 
     if best < 0i32 {
         if fighting {
             srv.gameplay.ai_state[i] = if srv.gameplay.is_tamed[i] != 0u8 { AI_STATE_TAMED_FOLLOW } else { AI_STATE_IDLE }
-            srv.gameplay.target_actor_idx[i] = -1i32
             srv.gameplay.ai_state_timer[i] = 1.5f32
         }
+        // Stock clears a target that is no longer chosen whenever the caller lets FindTarget set it, whether or not
+        // the creature was fighting.
+        srv.gameplay.target_actor_idx[i] = -1i32
         return best
     }
     if fighting { if best != srv.gameplay.target_actor_idx[i] { switch_target(mut srv.gameplay, i, best, 12.0f32) } }
@@ -110,7 +116,13 @@ fn ArkServer.pick_script_target(mut srv: ArkServer, mut rt: ServerBpRuntime, i: 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) bUseBPUpdateBestTarget, APrimalDinoAIController::BPUpdateBestTarget dontSetIn, dontSetOut
 priv fn ArkServer.best_by_script(mut srv: ArkServer, mut rt: ServerBpRuntime, i: u64, best: i32, dont_set: bool) -> (i32, bool) {
     let found: ToldClass = if best >= 0i32 { .Body { i: best.to_u64() } } else { .It { v: .Object(.None) } }
-    let .Some(said) = srv.class_says_in(mut rt, i, "bUseBPUpdateBestTarget", "BPUpdateBestTarget", [found, .It { v: .Bool(dont_set) }, .It { v: .Bool(dont_set) }]) else { return (best, dont_set) }
+    let own = srv.script_body(mut rt, i)
+    let mind = srv.creature_scripts.bodies[own].controller
+    // The controller flag asks the event even when no Blueprint implements it. Its native placeholder answers null and
+    // leaves dontSetOut as handed in.
+    if !rt.host.held(mind, "bUseBPUpdateBestTarget").as_bool() { return (best, dont_set) }
+    if !srv.creature_hears(i, "BPUpdateBestTarget") { return (-1i32, dont_set) }
+    let .Some(said) = srv.class_says_in(mut rt, i, "", "BPUpdateBestTarget", [found, .It { v: .Bool(dont_set) }, .It { v: .Bool(dont_set) }]) else { return (-1i32, dont_set) }
     let only_told = match said.out_params.lookup("dontSetOut") { .Some(v) => v.as_bool(), .None => dont_set }
     let .Some(who) = said.return_value.as_object() else { return (-1i32, only_told) }
     match srv.creature_scripts.by_object.lookup(who.id) { .Some(at) => (srv.creature_scripts.bodies[at].row.to_i32(), only_told), .None => (best, only_told) }

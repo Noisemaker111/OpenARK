@@ -169,27 +169,145 @@ test "a hunter weighs a scripted prey when choosing between angered targets" {
         assert chosen == slug.to_i32() && srv.gameplay.target_actor_idx[scout] == slug.to_i32()
         srv.creature_scripts.rt = .Some(move rt)
 
-        // This cooked controller enables the hook but has no available script implementation.
+        // No chosen target clears the old target when the caller lets FindTarget set it, and leaves it when not.
+        srv.collision = CollisionWorld.empty()
+        for i in 0..srv.actors.len() {
+            srv.actors.px[i] = 1.0e6f32
+            srv.actors.py[i] = 0.0f32
+            srv.actors.pz[i] = 0.0f32
+            srv.actors.floor_z[i] = 0.0f32
+        }
+        srv.actors.px[hunter] = 0.0f32
+        srv.gameplay.aggro[hunter] = AggroList.empty()
+        srv.gameplay.ai_state[hunter] = AI_STATE_WANDER
+        srv.gameplay.target_actor_idx[hunter] = slug.to_i32()
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        assert srv.pick_script_target(mut rt, hunter, srv.actors.len(), true) == -1i32
+        assert srv.gameplay.target_actor_idx[hunter] == slug.to_i32()
+        assert srv.pick_script_target(mut rt, hunter, srv.actors.len(), false) == -1i32
+        assert srv.gameplay.target_actor_idx[hunter] == -1i32
+        let zero = AggroList.empty()
+        zero.entries[0] = AggroEntry { who: slug.to_i32(), factor: 0.0f32, last_hit: 0.0 }
+        srv.gameplay.aggro[hunter] = zero
+        srv.gameplay.target_actor_idx[hunter] = slug.to_i32()
+        assert srv.pick_script_target(mut rt, hunter, srv.actors.len(), false) == -1i32
+        assert srv.gameplay.target_actor_idx[hunter] == -1i32
+        srv.creature_scripts.rt = .Some(move rt)
+
+        // Hyaenodon's real controller desire script weighs a Dodo at zero desire and still chooses it. Moving the
+        // bodies again within the same tick must be seen by the script.
+        let hyaenodon_path = "/Game/PrimalEarth/Dinos/Hyaenodon/Hyaenodon_Character_BP"
+        srv.dino_registry.note("Hyaenodon_Character_BP_C", hyaenodon_path)
+        let .Some(hyaenodon_kind) = srv.ensure_dino_species("Hyaenodon_Character_BP_C") else { assert false; return }
+        let hyaenodon = srv.spawn_wild_dino(hyaenodon_kind, Vec3.zero(), -1.0e9f32, 1i32, 0.0f32)
+        if srv.dino_ai[hyaenodon_kind.to_u64()] is .Some(ai) { ai.apply(mut srv.actors, mut srv.gameplay, hyaenodon) }
+        srv.start_creature_script(hyaenodon)
+        for i in 0..srv.actors.len() {
+            srv.actors.px[i] = 1.0e6f32
+            srv.actors.py[i] = 0.0f32
+            srv.actors.pz[i] = 0.0f32
+            srv.actors.floor_z[i] = 0.0f32
+        }
+        srv.actors.px[hyaenodon] = 0.0f32
+        srv.actors.px[dodo] = 400.0f32
+        srv.gameplay.aggro[hyaenodon] = AggroList.empty()
+        srv.gameplay.ai_state[hyaenodon] = AI_STATE_WANDER
+        srv.gameplay.target_actor_idx[hyaenodon] = -1i32
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        assert std.f32.abs(srv.script_desire(mut rt, hyaenodon, dodo)) < 0.0001f32
+        srv.actors.px[hyaenodon] = 600000.0f32
+        assert srv.script_desire(mut rt, hyaenodon, dodo) == -1.0f32
+        srv.actors.px[hyaenodon] = 0.0f32
+        assert std.f32.abs(srv.script_desire(mut rt, hyaenodon, dodo)) < 0.0001f32
+        assert srv.pick_script_target(mut rt, hyaenodon, srv.actors.len(), true) == dodo.to_i32()
+        assert srv.gameplay.target_actor_idx[hyaenodon] == -1i32
+        assert srv.pick_script_target(mut rt, hyaenodon, srv.actors.len(), false) == dodo.to_i32()
+        assert srv.gameplay.target_actor_idx[hyaenodon] == dodo.to_i32()
+        srv.creature_scripts.rt = .Some(move rt)
+
+        // NoFollow's real controller returns no target and clears a current one when allowed to set it.
+        let nofollow_path = "/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/EndDrone_Character_BP_WhaleRescue_NoFollow"
+        srv.dino_registry.note("EndDrone_Character_BP_WhaleRescue_NoFollow_C", nofollow_path)
+        let .Some(nofollow_kind) = srv.ensure_dino_species("EndDrone_Character_BP_WhaleRescue_NoFollow_C") else { assert false; return }
+        let nofollow = srv.spawn_wild_dino(nofollow_kind, Vec3.zero(), -1.0e9f32, 1i32, 0.0f32)
+        if srv.dino_ai[nofollow_kind.to_u64()] is .Some(ai) { ai.apply(mut srv.actors, mut srv.gameplay, nofollow) }
+        srv.start_creature_script(nofollow)
+        for i in 0..srv.actors.len() {
+            srv.actors.px[i] = 1.0e6f32
+            srv.actors.py[i] = 0.0f32
+            srv.actors.pz[i] = 0.0f32
+            srv.actors.floor_z[i] = 0.0f32
+        }
+        srv.actors.px[nofollow] = 0.0f32
+        srv.actors.px[dodo] = 400.0f32
+        srv.gameplay.aggro[nofollow] = AggroList.empty()
+        srv.gameplay.ai_state[nofollow] = AI_STATE_WANDER
+        srv.gameplay.target_actor_idx[nofollow] = dodo.to_i32()
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        assert srv.pick_script_target(mut rt, nofollow, srv.actors.len(), true) == -1i32
+        assert srv.gameplay.target_actor_idx[nofollow] == dodo.to_i32()
+        assert srv.pick_script_target(mut rt, nofollow, srv.actors.len(), false) == -1i32
+        assert srv.gameplay.target_actor_idx[nofollow] == -1i32
+        srv.creature_scripts.rt = .Some(move rt)
+
+        // This cooked controller enables the hook but has no available script implementation. The event answers null
+        // and leaves dontSetOut as handed in; with the flag off the hook is not called and the chosen target stands.
         let corrupt_path = "/Game/Extinction/Dinos/Corrupt/Arthropluera/Arthro_Character_BP_Corrupt"
         srv.dino_registry.note("Arthro_Character_BP_Corrupt_C", corrupt_path)
         let .Some(corrupt_kind) = srv.ensure_dino_species("Arthro_Character_BP_Corrupt_C") else { assert false; return }
-        let corrupt = srv.spawn_wild_dino(corrupt_kind, Vec3.new(500000.0f32, 0.0f32, 0.0f32), -1.0e9f32, 10i32, 0.0f32)
+        let corrupt = srv.spawn_wild_dino(corrupt_kind, Vec3.zero(), -1.0e9f32, 10i32, 0.0f32)
         if srv.dino_ai[corrupt_kind.to_u64()] is .Some(ai) { ai.apply(mut srv.actors, mut srv.gameplay, corrupt) }
         srv.start_creature_script(corrupt)
         assert srv.gameplay.ai[corrupt].asks_script
+        for aggro_on in [false, true] {
+            for cur_mode in 0i32..2i32 {
+                let cur = if cur_mode == 0i32 { -1i32 } else { dodo.to_i32() }
+                for dont_flag in [true, false] {
+                    for i in 0..srv.actors.len() {
+                        srv.actors.px[i] = 1.0e6f32
+                        srv.actors.py[i] = 0.0f32
+                        srv.actors.pz[i] = 0.0f32
+                        srv.actors.floor_z[i] = 0.0f32
+                    }
+                    srv.actors.px[corrupt] = 0.0f32
+                    srv.actors.px[dodo] = 400.0f32
+                    let anger = AggroList.empty()
+                    if aggro_on { anger.entries[0] = AggroEntry { who: dodo.to_i32(), factor: 3.0f32, last_hit: 0.0 } }
+                    srv.gameplay.aggro[corrupt] = anger
+                    srv.gameplay.ai_state[corrupt] = AI_STATE_WANDER
+                    srv.gameplay.target_actor_idx[corrupt] = cur
+                    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+                    let ci = srv.script_body(mut rt, corrupt)
+                    let cm = srv.creature_scripts.bodies[ci].controller
+                    assert !srv.creature_hears(corrupt, "BPUpdateBestTarget")
+                    assert rt.host.held(cm, "bUseBPUpdateBestTarget").as_bool()
+                    assert srv.pick_script_target(mut rt, corrupt, srv.actors.len(), dont_flag) == -1i32
+                    assert srv.gameplay.target_actor_idx[corrupt] == if dont_flag { cur } else { -1i32 }
+                    srv.tell_script_faults(mut rt)
+                    assert !rt.host.has_run("Arthro_AIController_BP_Corrupt_C", "BPUpdateBestTarget")
+                    srv.creature_scripts.rt = .Some(move rt)
+                }
+            }
+        }
+        for i in 0..srv.actors.len() {
+            srv.actors.px[i] = 1.0e6f32
+            srv.actors.py[i] = 0.0f32
+            srv.actors.pz[i] = 0.0f32
+            srv.actors.floor_z[i] = 0.0f32
+        }
+        srv.actors.px[corrupt] = 0.0f32
+        srv.actors.px[dodo] = 400.0f32
         let anger = AggroList.empty()
-        anger.entries[0] = AggroEntry { who: slug.to_i32(), factor: 3.0f32, last_hit: 0.0 }
+        anger.entries[0] = AggroEntry { who: dodo.to_i32(), factor: 3.0f32, last_hit: 0.0 }
         srv.gameplay.aggro[corrupt] = anger
-        srv.gameplay.ai_state[corrupt] = AI_STATE_AGGRO_CHASE
-        srv.gameplay.target_actor_idx[corrupt] = slug.to_i32()
+        srv.gameplay.ai_state[corrupt] = AI_STATE_WANDER
+        srv.gameplay.target_actor_idx[corrupt] = -1i32
         let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
         let ci = srv.script_body(mut rt, corrupt)
         let cm = srv.creature_scripts.bodies[ci].controller
-        assert !srv.creature_hears(corrupt, "BPUpdateBestTarget")
-        assert rt.host.held(cm, "bUseBPUpdateBestTarget").as_bool()
-        assert srv.pick_script_target(mut rt, corrupt, srv.actors.len(), true) == slug.to_i32()
-        srv.tell_script_faults(mut rt)
-        assert !rt.host.has_run("Arthro_AIController_BP_Corrupt_C", "BPUpdateBestTarget")
+        rt.host.keep(cm, "bUseBPUpdateBestTarget", .Bool(false))
+        assert srv.pick_script_target(mut rt, corrupt, srv.actors.len(), false) == dodo.to_i32()
+        assert srv.gameplay.target_actor_idx[corrupt] == dodo.to_i32()
         srv.creature_scripts.rt = .Some(move rt)
         for line in srv.net_log { assert !line.contains("BPUpdateBestTarget") }
     }
