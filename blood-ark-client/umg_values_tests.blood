@@ -107,6 +107,49 @@ test "a font keeps its style name, outline flag and an explicitly empty font obj
     umg_overlay_font_info(mut info, fp)
     assert info.file == "Open Sans Regular" && info.outline_and_glow
     assert !info.has_font_obj && info.object_none && info.font_path.is_empty()
+    let block = UmgFontInfo.text_block_style()
+    assert block.file == "Slate/Fonts/DefaultFont.ttf" && block.has_font_obj
+    assert block.font_path == "/Engine/EngineFonts/Roboto51SlateFont"
+}
+
+test "a cooked text default face, a rich default face and an explicit face stay distinct" {
+    let null_face = UmgProps { entries: [UmgPropEntry { name: "FontObject", slot: 0u32, value: UmgPropVal.Obj { v: .None } }] }
+    let size16 = UmgProps { entries: [UmgPropEntry { name: "Size", slot: 0u32, value: UmgPropVal.Int { v: 16i64 } }] }
+    let block_style = UmgProps { entries: [UmgPropEntry { name: "Font", slot: 0u32, value: UmgPropVal.Struct { props: null_face } }] }
+    let block = uv_node("TextBlock", [
+        ("WidgetStyle", UmgPropVal.Struct { props: block_style }),
+        ("Font", UmgPropVal.Struct { props: size16 }),
+    ])
+    assert !block.font.has_font_obj && block.font.object_none && block.font.size == 16i32
+    assert block.font.file == "Slate/Fonts/DefaultFont.ttf"
+    let explicit_face = UmgProps { entries: [
+        UmgPropEntry { name: "FontObject", slot: 0u32, value: UmgPropVal.Obj { v: .None } },
+        UmgPropEntry { name: "FontName", slot: 0u32, value: UmgPropVal.Str { v: "Slate/Fonts/Roboto-Bold.ttf" } },
+    ] }
+    let explicit_block = uv_node("TextBlock", [
+        ("WidgetStyle", UmgPropVal.Struct { props: UmgProps { entries: [UmgPropEntry { name: "Font", slot: 0u32, value: UmgPropVal.Struct { props: explicit_face } }] } }),
+    ])
+    assert !explicit_block.font.has_font_obj && explicit_block.font.file == "Slate/Fonts/Roboto-Bold.ttf"
+    let rich_font = UmgProps { entries: [
+        UmgPropEntry { name: "Size", slot: 0u32, value: UmgPropVal.Int { v: 14i64 } },
+        UmgPropEntry { name: "FontDrawScalar", slot: 0u32, value: UmgPropVal.Float { v: 0.525f32 } },
+    ] }
+    let rich_style = UmgProps { entries: [UmgPropEntry { name: "Font", slot: 0u32, value: UmgPropVal.Struct { props: rich_font } }] }
+    let rich = uv_node("PrimalRichTextBlock", [
+        ("WidgetStyle", UmgPropVal.Struct { props: rich_style }),
+    ])
+    assert rich.font.has_font_obj && !rich.font.object_none && rich.font.size == 14i32
+    assert rich.font.font_path == "/Engine/EngineFonts/Roboto51SlateFont"
+    assert rich.font.file == "Slate/Fonts/Roboto-Regular.ttf" && rich.font.draw_scalar == 0.525f32
+    let face_obj = UmgProps { entries: [
+        UmgPropEntry { name: "FontObject", slot: 0u32, value: UmgPropVal.Obj { v: .Some(UmgObjRef { name: "Face", package: "/Game/Test/Face", class_name: "Font", export_idx: 0u64 }) } },
+        UmgPropEntry { name: "FontName", slot: 0u32, value: UmgPropVal.Str { v: "Open Sans Regular" } },
+    ] }
+    let object_block = uv_node("TextBlock", [
+        ("WidgetStyle", UmgPropVal.Struct { props: UmgProps { entries: [UmgPropEntry { name: "Font", slot: 0u32, value: UmgPropVal.Struct { props: face_obj } }] } }),
+    ])
+    assert object_block.font.has_font_obj && object_block.font.font_path == "/Game/Test/Face"
+    assert object_block.font.font_name == "Face" && object_block.font.file == "Open Sans Regular"
 }
 
 test "an item slot decodes its cooked states, colours, fonts and bars for painting" {
@@ -613,6 +656,8 @@ test "a rich text block decodes and uses its cooked text and image style rows" {
     let look = slate_rich_image(n, runs[1])
     assert look.brush.image_w == 64.0f32 && look.brush.image_h == 24.0f32 && look.baseline == 2.0f32
     assert look.brush.tint.g == 0.5f32
+    // The cooked row carries no resource, so the markup path does not turn it into one.
+    assert look.brush.resource_path.is_empty() && look.brush.resource_name.is_empty()
     let named = slate_parse_rich_runs("<Chat.Me>Survivor:</> Käse 😀", n.rich_text_styles.view_of())
     assert named.len() == 2u64 && named[0].text == "Survivor:" && named[1].text == " Käse 😀"
     assert named[0].text_style.is_some() && named[1].text_style.is_none()
@@ -715,6 +760,36 @@ test "a rich image run keeps a missing resource empty and takes its own line hei
     assert p.drawn[2u64].brush.image_type == "NoImage" && p.drawn[2u64].brush.resource_name_text == "None"
     assert p.drawn[3u64].layer == 2i32 && p.drawn[3u64].at.x == 40.0f32 && p.drawn[3u64].at.y == 15.0f32
     assert p.drawn[4u64].layer == 3i32 && p.drawn[4u64].at.x == 39.0f32 && p.drawn[4u64].at.y == 14.0f32
+}
+
+test "a rich image style keeps a present resource and a fallback picture takes its path" {
+    let present = UmgProps { entries: [
+        UmgPropEntry { name: "DrawAs", slot: 0u32, value: UmgPropVal.Name { v: "ESlateBrushDrawType::Image" } },
+        UmgPropEntry { name: "ImageSize", slot: 0u32, value: UmgPropVal.Vec { x: 28.0f32, y: 28.0f32, z: 0.0f32 } },
+        UmgPropEntry { name: "ResourceObject", slot: 0u32, value: UmgPropVal.Obj { v: .Some(UmgObjRef { name: "Emoji", package: "/Game/Test/Emoji", class_name: "Texture2D", export_idx: 0u64 }) } },
+    ] }
+    let rows = UmgPropVal.Array { items: [
+        UmgPropVal.Struct { props: UmgProps { entries: [
+            UmgPropEntry { name: "StyleName", slot: 0u32, value: UmgPropVal.Name { v: "Chat.Image" } },
+            UmgPropEntry { name: "ImageStyle", slot: 0u32, value: UmgPropVal.Struct { props: UmgProps { entries: [
+                UmgPropEntry { name: "Image", slot: 0u32, value: UmgPropVal.Struct { props: present } },
+            ] } } },
+        ] } },
+    ] }
+    let n = uv_node("PrimalRichTextBlock", [
+        ("Text", UmgPropVal.Str { v: "A<img src=\"Chat.Image\" path=\"/Game/Missing/Emo.Emo\"/>B<img src=\"ImageStyle.Default\" path=\"/Game/PrimalEarth/UI/GamePadElements/button_start.button_start\"/>" }),
+        ("ImageStyles", rows),
+    ])
+    let runs = slate_parse_rich_runs(n.text, n.rich_text_styles.view_of())
+    assert runs.len() == 4u64 && runs[1].image_style == "Chat.Image" && runs[3].image_style == "ImageStyle.Default"
+    let styled = slate_rich_image(n, runs[1])
+    assert styled.brush.resource_path == "/Game/Test/Emoji" && styled.brush.resource_name == "Emoji"
+    assert styled.brush.image_w == 28.0f32 && styled.brush.image_h == 28.0f32
+    let fallback = slate_rich_image(n, runs[3])
+    assert fallback.brush.present && fallback.brush.draw_as == .Image
+    assert fallback.brush.image_w == 32.0f32 && fallback.brush.image_h == 32.0f32
+    assert fallback.brush.resource_path == "/Game/PrimalEarth/UI/GamePadElements/button_start"
+    assert fallback.brush.resource_name == "button_start"
 }
 
 test "a preview widget keeps its cooked camera, mesh, lighting and pan properties" {

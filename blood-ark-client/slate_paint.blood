@@ -858,14 +858,23 @@ fn slate_rich_image(n: UmgWidgetNode, r: SlateRichRun) -> SlateRichImage {
                 b.image_h = h
                 b.present = true
                 b.draw_as = .Image
+                // The cooked style row keeps its own resource: a NoImage row with ResourceName None stays empty.
                 return SlateRichImage { brush: move b, baseline: row.baseline }
             }
         }
     }
-    SlateRichImage {
-        brush: UmgBrush { present: true, draw_as: .Image, image_w: 32.0f32, image_h: 32.0f32, ..UmgBrush.empty() }
-        baseline: 0.0f32
+    // With no cooked style row, the markup's path names the inline picture itself.
+    let b = UmgBrush { present: true, draw_as: .Image, image_w: 32.0f32, image_h: 32.0f32, ..UmgBrush.empty() }
+    if !r.image_path.is_empty() {
+        let dot = r.image_path.find(".") catch { NotFound => r.image_path.len() }
+        if dot < r.image_path.len() {
+            b.resource_path = r.image_path[0u64..dot].clone()
+            b.resource_name = r.image_path[dot + 1u64..r.image_path.len()].clone()
+        } else {
+            b.resource_path = r.image_path.clone()
+        }
     }
+    SlateRichImage { brush: move b, baseline: 0.0f32 }
 }
 
 /// Parses UE4 `FDefaultRichTextMarkupParser` tags (`<RichColor Color="r,g,b,a">...</>` and `<img ... path="..."/>`).

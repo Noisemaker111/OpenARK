@@ -1102,8 +1102,23 @@ pub fn UmgFontInfo.default_ark() -> UmgFontInfo {
     }
 }
 
-/// The font of a text whose asset names none, in the style it is drawn with.
-/// @derived UTextBlock::UTextBlock, UPrimalRichTextBlock::UPrimalRichTextBlock (ShooterGame.pdb)
+/// The font of a text block whose asset names none, in the style it is drawn with.
+/// @derived UTextBlock::UTextBlock (ShooterGame.pdb)
+pub fn UmgFontInfo.text_block_style() -> UmgFontInfo {
+    UmgFontInfo {
+        font_path: "/Engine/EngineFonts/Roboto51SlateFont"
+        font_name: "Roboto51SlateFont"
+        file: "Slate/Fonts/DefaultFont.ttf"
+        has_font_obj: true
+        size: 24i32
+        has_size: false
+        draw_scalar: 0.7f32
+        has_draw_scalar: false
+    }
+}
+
+/// The font of a rich text block whose asset names none, in the style it is drawn with.
+/// @derived UPrimalRichTextBlock::UPrimalRichTextBlock (ShooterGame.pdb)
 pub fn UmgFontInfo.text_style() -> UmgFontInfo {
     UmgFontInfo {
         font_path: "/Engine/EngineFonts/Roboto51SlateFont"
@@ -1148,8 +1163,13 @@ pub struct UmgTextBlockStyle {
 
 /// The style a text block has before its asset writes any of it.
 pub fn UmgTextBlockStyle.plain() -> UmgTextBlockStyle {
+    UmgTextBlockStyle.plain_with_font(UmgFontInfo.text_style())
+}
+
+/// The plain text style starting from a widget class's own default font.
+fn UmgTextBlockStyle.plain_with_font(font: UmgFontInfo) -> UmgTextBlockStyle {
     UmgTextBlockStyle {
-        font: UmgFontInfo.text_style()
+        font: font.clone()
         color_and_opacity: UmgColor.white()
         use_foreground_color: false
         shadow_off_x: 0.0f32
@@ -1924,7 +1944,12 @@ priv fn umg_decode_slate_brush(bp: UmgProps, before: UmgBrush) -> UmgBrush {
 
 /// Reads a cooked `FTextBlockStyle` struct.
 pub fn umg_text_block_style(props: UmgProps) -> UmgTextBlockStyle {
-    let s = UmgTextBlockStyle.plain()
+    umg_text_block_style_with_font(props, UmgFontInfo.text_style())
+}
+
+/// Reads a cooked `FTextBlockStyle` struct on top of the widget class's default font.
+fn umg_text_block_style_with_font(props: UmgProps, base: UmgFontInfo) -> UmgTextBlockStyle {
+    let s = UmgTextBlockStyle.plain_with_font(base)
     if props.get_idx("Font") is .Some(fi) {
         if props.entries[fi].value is .Struct { props: fp } {
             umg_overlay_font_info(mut s.font, fp)
@@ -2605,12 +2630,13 @@ priv fn umg_build_widget_node_from_props(
         let rich = cls == "PrimalRichTextBlock"
         text = props.text_opt("Text") ?? (if rich { "Rich Text Block" } else { "Text Block" })
         shadow_color = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 0.0f32)
-        font = UmgFontInfo.text_style()
-        style_font = UmgFontInfo.text_style()
-        text_style = .Some(UmgTextBlockStyle.plain())
+        let base_font = if rich { UmgFontInfo.text_style() } else { UmgFontInfo.text_block_style() }
+        font = base_font.clone()
+        style_font = base_font.clone()
+        text_style = .Some(UmgTextBlockStyle.plain_with_font(base_font.clone()))
         if props.get_idx("WidgetStyle") is .Some(wsi) {
             if props.entries[wsi].value is .Struct { props: ws } {
-                let ts = umg_text_block_style(ws)
+                let ts = if rich { umg_text_block_style(ws) } else { umg_text_block_style_with_font(ws, base_font.clone()) }
                 text_style = .Some(ts.clone())
                 style_font = ts.font.clone()
                 font = ts.font.clone()
