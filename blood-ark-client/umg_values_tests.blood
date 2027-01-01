@@ -103,6 +103,7 @@ test "a font keeps its style name, outline flag and an explicitly empty font obj
         UmgPropEntry { name: "EnableOutlineAndGlowInShader", slot: 0u32, value: UmgPropVal.Bool { v: true } },
     ] }
     let info = UmgFontInfo.text_style()
+    assert info.file == "Slate/Fonts/Roboto-Regular.ttf"
     umg_overlay_font_info(mut info, fp)
     assert info.file == "Open Sans Regular" && info.outline_and_glow
     assert !info.has_font_obj && info.object_none && info.font_path.is_empty()
@@ -617,6 +618,103 @@ test "a rich text block decodes and uses its cooked text and image style rows" {
     assert named[0].text_style.is_some() && named[1].text_style.is_none()
     let .Some(named_style) = named[0].text_style else { assert(false); return }
     assert named_style.color_and_opacity.g == n.rich_text_styles[0].style.color_and_opacity.g
+}
+
+test "rich text lays styled runs out with per-run shadows, heights and layers" {
+    let chars = Vec.new<UmgFontChar>()
+    for _ in 0u64..128u64 {
+        chars.push(UmgFontChar { start_u: 0i32, start_v: 0i32, u_size: 10i32, v_size: 13i32, texture_index: 0u8, vertical_offset: 0i32 })
+    }
+    let face = UmgFont {
+        name: "Test", virtual_path: "/Test", font_face_name: "", em_scale: 13.0f32, ascent: 0.0f32, descent: 0.0f32, leading: 0.0f32,
+        kerning: -2i32, scaling_factor: 1.0f32, import_height: 13.0f32, x_padding: 0i32, y_padding: 0i32,
+        is_distance_field: false, is_remapped: false, characters: move chars, char_remap: Map.new(), pages: [],
+    }
+    let bank = UmgAssetBank.new()
+    bank.fonts.push(face)
+    bank.font_index.insert(umg_ascii_lower("/Test"), 0u64)
+    let font = UmgFontInfo {
+        font_path: "/Test", font_name: "Test", file: "", has_font_obj: true,
+        size: 13i32, has_size: true, draw_scalar: 1.0f32, has_draw_scalar: true,
+    }
+    let black = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 1.0f32)
+    let cyan = UmgColor.rgba(0.0f32, 1.0f32, 1.0f32, 1.0f32)
+    let margin = UmgProps { entries: [UmgPropEntry { name: "Bottom", slot: 0u32, value: UmgPropVal.Float { v: 6.0f32 } }] }
+    let n = uv_node("PrimalRichTextBlock", [("Text", UmgPropVal.Str { v: "<Chat.Style>AB</> CD" }), ("Margin", UmgPropVal.Struct { props: margin })])
+    n.font = font.clone(); n.style_font = font.clone()
+    n.auto_wrap = false; n.line_height_pct = 0.7f32
+    n.shadow_off_x = 1.0f32; n.shadow_off_y = 1.0f32; n.shadow_color = black.clone()
+    n.color_and_opacity = UmgColor.white()
+    let style = UmgTextBlockStyle.plain()
+    style.font = font.clone(); style.color_and_opacity = cyan.clone()
+    style.shadow_off_x = 0.0f32; style.shadow_off_y = 0.0f32; style.shadow_color = black.clone()
+    n.rich_text_styles.push(UmgRichTextRow { style_name: "Chat.Style", style })
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [n], referenced_fonts: [], ue4_version: 0i32 }
+    let rect = UmgRect.new(0.0f32, 0.0f32, 400.0f32, 100.0f32)
+    let p = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    assert std.f32.abs(p.want[0u64].0 - 45.0f32) < 0.0001f32
+    assert std.f32.abs(p.want[0u64].1 - 15.8f32) < 0.0001f32
+    assert p.drawn.len() == 3u64
+    assert p.drawn[0u64].kind == .Text && p.drawn[0u64].layer == 2i32 && p.drawn[0u64].text == "AB"
+    assert p.drawn[0u64].at.x == 0.0f32 && p.drawn[0u64].at.y == 1.0f32
+    assert p.drawn[0u64].at.w == 18.0f32 && p.drawn[0u64].at.h == 13.0f32
+    assert p.drawn[1u64].layer == 2i32 && p.drawn[1u64].text == " CD"
+    assert p.drawn[1u64].at.x == 19.0f32 && p.drawn[1u64].at.y == 1.0f32
+    assert p.drawn[2u64].layer == 3i32 && p.drawn[2u64].text == " CD"
+    assert p.drawn[2u64].at.x == 18.0f32 && p.drawn[2u64].at.y == 0.0f32
+    assert p.drawn[2u64].at.w == 27.0f32 && p.drawn[2u64].at.h == 14.0f32
+    assert p.drawn[0u64].tint.g == 1.0f32 && p.drawn[1u64].tint.r == 0.0f32 && p.drawn[2u64].tint.r == 1.0f32
+}
+
+test "a rich image run keeps a missing resource empty and takes its own line height" {
+    let chars = Vec.new<UmgFontChar>()
+    for _ in 0u64..128u64 {
+        chars.push(UmgFontChar { start_u: 0i32, start_v: 0i32, u_size: 10i32, v_size: 13i32, texture_index: 0u8, vertical_offset: 0i32 })
+    }
+    let face = UmgFont {
+        name: "Test", virtual_path: "/Test", font_face_name: "", em_scale: 13.0f32, ascent: 0.0f32, descent: 0.0f32, leading: 0.0f32,
+        kerning: -2i32, scaling_factor: 1.0f32, import_height: 13.0f32, x_padding: 0i32, y_padding: 0i32,
+        is_distance_field: false, is_remapped: false, characters: move chars, char_remap: Map.new(), pages: [],
+    }
+    let bank = UmgAssetBank.new()
+    bank.fonts.push(face)
+    bank.font_index.insert(umg_ascii_lower("/Test"), 0u64)
+    let font = UmgFontInfo {
+        font_path: "/Test", font_name: "Test", file: "", has_font_obj: true,
+        size: 13i32, has_size: true, draw_scalar: 1.0f32, has_draw_scalar: true,
+    }
+    let margin = UmgProps { entries: [UmgPropEntry { name: "Bottom", slot: 0u32, value: UmgPropVal.Float { v: 6.0f32 } }] }
+    let n = uv_node("PrimalRichTextBlock", [("Text", UmgPropVal.Str { v: "A<img src=\"Chat.Image\" path=\"/Game/PrimalEarth/Emo/Emo_Smile.Emo_Smile\"/>B" }), ("Margin", UmgPropVal.Struct { props: margin })])
+    n.font = font.clone(); n.style_font = font.clone()
+    n.auto_wrap = false; n.line_height_pct = 0.7f32
+    n.shadow_off_x = 1.0f32; n.shadow_off_y = 1.0f32; n.shadow_color = UmgColor.rgba(0.0f32, 0.0f32, 0.0f32, 1.0f32)
+    n.color_and_opacity = UmgColor.white()
+    let brush = UmgBrush.empty()
+    brush.present = true; brush.draw_as = .Image; brush.image_w = 28.0f32; brush.image_h = 28.0f32
+    brush.image_type = "NoImage"; brush.resource_name_text = "None"; brush.has_tint = true
+    n.rich_image_styles.push(UmgRichImageRow { style_name: "Chat.Image", image: brush, baseline: 0.0f32 })
+    let runs = slate_parse_rich_runs(n.text, n.rich_text_styles.view_of())
+    assert runs.len() == 3u64 && runs[1u64].image_style == "Chat.Image"
+    let mark = slate_codes(runs[1u64].text)
+    assert mark.len() == 1u64 && mark[0u64] == 0x200Bu32
+    let look = slate_rich_image(n, runs[1u64])
+    assert look.brush.present && look.brush.draw_as == .Image && look.brush.image_type == "NoImage"
+    assert look.brush.resource_path.is_empty() && look.brush.resource_name.is_empty() && look.brush.resource_name_text == "None"
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [n], referenced_fonts: [], ue4_version: 0i32 }
+    let rect = UmgRect.new(0.0f32, 0.0f32, 400.0f32, 100.0f32)
+    let p = slate_paint(doc, 0u64, rect, rect, 1.0f32, UmgColor.white(), 0i32, bank)
+    assert std.f32.abs(p.want[0u64].0 - 48.0f32) < 0.0001f32
+    assert std.f32.abs(p.want[0u64].1 - 25.6f32) < 0.0001f32
+    assert p.drawn.len() == 5u64
+    assert p.drawn[0u64].kind == .Text && p.drawn[0u64].layer == 2i32 && p.drawn[0u64].at.y == 15.0f32
+    assert p.drawn[1u64].kind == .Text && p.drawn[1u64].layer == 3i32 && p.drawn[1u64].at.y == 14.0f32
+    assert p.drawn[2u64].kind == .Box && p.drawn[2u64].layer == 2i32
+    assert p.drawn[2u64].at.x == 11.0f32 && p.drawn[2u64].at.y == 0.0f32
+    assert p.drawn[2u64].at.w == 28.0f32 && p.drawn[2u64].at.h == 28.0f32
+    assert p.drawn[2u64].brush.resource_path.is_empty() && p.drawn[2u64].brush.resource_name.is_empty()
+    assert p.drawn[2u64].brush.image_type == "NoImage" && p.drawn[2u64].brush.resource_name_text == "None"
+    assert p.drawn[3u64].layer == 2i32 && p.drawn[3u64].at.x == 40.0f32 && p.drawn[3u64].at.y == 15.0f32
+    assert p.drawn[4u64].layer == 3i32 && p.drawn[4u64].at.x == 39.0f32 && p.drawn[4u64].at.y == 14.0f32
 }
 
 test "a preview widget keeps its cooked camera, mesh, lighting and pan properties" {

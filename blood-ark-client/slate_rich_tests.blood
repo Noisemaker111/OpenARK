@@ -1,0 +1,91 @@
+namespace blood_ark_client
+
+/// Lays one cooked `PrimalChatTextBlock` node out on its own at `width`.
+fn srt_paint(base: UmgWidgetNode, text: str, width: f32, root: str, mut bank: UmgAssetBank) -> SlatePaint needs { std.sys.Fs } {
+    let n = base.clone()
+    n.text = text.clone()
+    let doc = UmgDocument {
+        virtual_path: "UI/RichProbe.uasset", widget_tree_name: "", root_id: .Some(0u64),
+        nodes: [n], referenced_fonts: [], ue4_version: 0i32,
+    }
+    let rect = UmgRect.new(0.0f32, 0.0f32, width, 600.0f32)
+    umg_layout_paint(doc, 0u64, rect, UmgColor.white(), 1.0f32, root, mut bank)
+}
+
+fn srt_close(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.001f32 }
+
+@tag("game-files")
+test "rich chat styles wrap by ICU rules and paint reference geometry" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? return
+        let files = drop_content(root)
+        let .Ok(chat_raw) = drop_read(files, "/Game/PrimalEarth/UI/ChatMessage") else { assert(false); return }
+        let chat_doc = decode_umg_blueprint(chat_raw.view_of(), "/Game/PrimalEarth/UI/ChatMessage")?
+        let .Some(chat_text) = chat_doc.find_node("PrimalChatTextBlock") else { assert(false); return }
+        let base = chat_doc.nodes[chat_text].clone()
+        let bank = UmgAssetBank.new()
+        let .Some(_) = bank.get_or_load_font(root, "/Engine/EngineFonts/Roboto51SlateFont") else { assert(false); return }
+        let all_rules = bank.line_rules is .Some(_)
+        assert all_rules
+        // Styled sender run and regular message run: bold and regular fonts, per-run shadow, and a wrap inside the message.
+        let same = "<ChatRichText.SameTeam>Survivor:</> Käse 😀"
+        let p = srt_paint(base, same, 800.0f32, root, mut bank)
+        assert srt_close(p.want[0u64].0, 152.14999389648438f32) && srt_close(p.want[0u64].1, 23.5f32)
+        assert p.drawn.len() == 4u64 && p.drawn[0u64].layer == 2i32 && p.drawn[1u64].layer == 3i32
+        assert p.drawn[0u64].text == "Survivor:" && p.drawn[1u64].text == "Survivor:"
+        assert p.drawn[2u64].text == " Käse 😀" && p.drawn[3u64].text == " Käse 😀"
+        assert p.drawn[1u64].font.file == "../../../Engine/Content/Slate/Fonts/Roboto-Bold.ttf"
+        assert p.drawn[3u64].font.file == "Slate/Fonts/Roboto-Regular.ttf"
+        assert srt_close(p.drawn[0u64].at.x, 1.0f32) && srt_close(p.drawn[0u64].at.y, 1.0f32)
+        assert srt_close(p.drawn[3u64].at.x, 75.02499389648438f32) && srt_close(p.drawn[3u64].at.y, 0.0f32)
+        assert srt_close(p.drawn[3u64].at.w, 77.12499237060547f32) && srt_close(p.drawn[3u64].at.h, 25.0f32)
+        assert srt_close(p.drawn[1u64].tint.g, 0.85f32) && srt_close(p.drawn[0u64].tint.r, 0.0f32)
+        let narrow = srt_paint(base, same, 120.0f32, root, mut bank)
+        assert srt_close(narrow.want[0u64].0, 84.99999237060547f32) && srt_close(narrow.want[0u64].1, 41.0f32)
+        assert narrow.drawn.len() == 6u64
+        let texts = ["Survivor:", "Survivor:", " ", " ", "Käse 😀", "Käse 😀"]
+        for i in 0u64..6u64 { assert narrow.drawn[i].text == texts[i] }
+        assert srt_close(narrow.drawn[5u64].at.y, 17.5f32) && srt_close(narrow.drawn[3u64].at.w, 9.97499942779541f32)
+        // RichColor runs wrap the model at ICU breaks and keep each run's colour.
+        let colored = "plain <RichColor Color=\"1, 0, 0, 1\">Red words</><RichColor Color=\"0, 0.5, 1, 1\">Blue words</> tail"
+        let wide = srt_paint(base, colored, 800.0f32, root, mut bank)
+        assert srt_close(wide.want[0u64].0, 267.0249938964844f32) && srt_close(wide.want[0u64].1, 23.5f32)
+        assert wide.drawn.len() == 8u64 && wide.drawn[3u64].text == "Red words" && wide.drawn[5u64].text == "Blue words"
+        assert srt_close(wide.drawn[1u64].tint.r, 1.0f32) && srt_close(wide.drawn[3u64].tint.g, 0.0f32)
+        assert srt_close(wide.drawn[5u64].tint.b, 1.0f32) && srt_close(wide.drawn[7u64].tint.r, 1.0f32)
+        let wrapped = srt_paint(base, colored, 120.0f32, root, mut bank)
+        assert srt_close(wrapped.want[0u64].0, 93.92498779296875f32) && srt_close(wrapped.want[0u64].1, 58.5f32)
+        assert wrapped.drawn.len() == 12u64
+        let wrapped_texts = ["plain ", "plain ", "Red ", "Red ", "words", "words", "Blue ", "Blue ", "words", "words", " tail", " tail"]
+        for i in 0u64..12u64 { assert wrapped.drawn[i].text == wrapped_texts[i] }
+        assert srt_close(wrapped.drawn[10u64].at.y, 36.0f32) && srt_close(wrapped.drawn[11u64].at.y, 35.0f32)
+        // The missing image is no resource: an empty brush on the shadow layer, with its own 28-unit line height.
+        let image = "image markup <img src=\"Chat.Image\" path=\"/Game/PrimalEarth/Emo/Emo_Smile.Emo_Smile\"/> tail"
+        let image_wide = srt_paint(base, image, 800.0f32, root, mut bank)
+        assert srt_close(image_wide.want[0u64].0, 195.89999389648438f32) && srt_close(image_wide.want[0u64].1, 25.600000381469727f32)
+        assert image_wide.drawn.len() == 5u64 && image_wide.drawn[2u64].kind == .Box && image_wide.drawn[2u64].layer == 2i32
+        assert srt_close(image_wide.drawn[2u64].at.x, 132.25f32) && srt_close(image_wide.drawn[2u64].at.y, 0.0f32)
+        assert srt_close(image_wide.drawn[2u64].at.w, 28.0f32) && srt_close(image_wide.drawn[2u64].at.h, 28.0f32)
+        let box_brush = image_wide.drawn[2u64].brush
+        assert box_brush.present && box_brush.draw_as == .Image && box_brush.image_type == "NoImage"
+        assert box_brush.resource_path.is_empty() && box_brush.resource_name.is_empty() && box_brush.resource_name_text == "None"
+        assert srt_close(image_wide.drawn[0u64].at.y, 4.0f32) && srt_close(image_wide.drawn[1u64].at.y, 3.0f32)
+        let image_narrow = srt_paint(base, image, 120.0f32, root, mut bank)
+        assert srt_close(image_narrow.want[0u64].0, 107.75f32) && srt_close(image_narrow.want[0u64].1, 60.599998474121094f32)
+        assert image_narrow.drawn.len() == 9u64 && image_narrow.drawn[4u64].kind == .Box
+        assert srt_close(image_narrow.drawn[4u64].at.x, 69.7750015258789f32) && srt_close(image_narrow.drawn[4u64].at.y, 17.5f32)
+        assert srt_close(image_narrow.drawn[7u64].at.y, 38.099998474121094f32) && srt_close(image_narrow.drawn[8u64].at.y, 37.099998474121094f32)
+        // A styled run with no shadow sits one unit down and paints its main element on layer 2.
+        let alliance = "<ChatRichText.SameAllianceTeam>Survivor:</> Käse 😀"
+        let a_wide = srt_paint(base, alliance, 800.0f32, root, mut bank)
+        assert srt_close(a_wide.want[0u64].0, 151.14999389648438f32) && srt_close(a_wide.want[0u64].1, 23.5f32)
+        assert a_wide.drawn.len() == 3u64 && a_wide.drawn[0u64].layer == 2i32 && a_wide.drawn[0u64].text == "Survivor:"
+        assert srt_close(a_wide.drawn[0u64].at.x, 0.0f32) && srt_close(a_wide.drawn[0u64].at.y, 1.0f32)
+        assert srt_close(a_wide.drawn[0u64].at.w, 74.02499389648438f32) && srt_close(a_wide.drawn[0u64].at.h, 24.0f32)
+        assert a_wide.drawn[1u64].layer == 2i32 && a_wide.drawn[2u64].layer == 3i32
+        assert srt_close(a_wide.drawn[1u64].at.x, 75.02499389648438f32) && srt_close(a_wide.drawn[2u64].at.x, 74.02499389648438f32)
+        let a_narrow = srt_paint(base, alliance, 120.0f32, root, mut bank)
+        assert srt_close(a_narrow.want[0u64].0, 83.99999237060547f32) && srt_close(a_narrow.want[0u64].1, 41.0f32)
+        assert a_narrow.drawn.len() == 5u64 && a_narrow.drawn[2u64].text == " " && a_narrow.drawn[4u64].text == "Käse 😀"
+    }
+}

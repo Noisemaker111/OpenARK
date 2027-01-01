@@ -1,0 +1,287 @@
+/// Rich text layout: style runs measured over their UTF-16 model, broken by the same ICU rules as a plain text, and placed
+/// line by line with the height and offsets ARK's text layout gives each run.
+namespace blood_ark_client
+
+/// A rich text run resolved for measuring: its model range, its font, shadow and picture.
+struct SlateRichMetric {
+    start: u64
+    end: u64
+    is_image: bool
+    font: UmgFontInfo
+    shadow_x: f32
+    shadow_y: f32
+    shadow_color: UmgColor
+    image: UmgBrush
+    baseline: f32
+}
+
+/// One run's part of one line: where it lies in the model and on the line, and how large it is.
+struct SlateRichBlock {
+    run: u64
+    is_image: bool
+    from: u64
+    to: u64
+    x: f32
+    y: f32
+    w: f32
+    h: f32
+    text: str
+}
+
+/// One line of rich text, with its runs placed from the line's top left.
+struct SlateRichLine {
+    from: u64
+    to: u64
+    w: f32
+    max_h: f32
+    view_h: f32
+    offset_y: f32
+    blocks: Vec<SlateRichBlock>
+}
+
+/// The whole layout of a rich text block.
+struct SlateRichLayout {
+    wide: f32
+    high: f32
+    lines: Vec<SlateRichLine>
+    metrics: Vec<SlateRichMetric>
+    model: Vec<u32>
+}
+
+fn slate_rich_font_index(bank: UmgAssetBank, info: UmgFontInfo) -> u64 {
+    bank.font_index.lookup(umg_ascii_lower(info.font_path)) ?? 0u64
+}
+
+/// Builds the UTF-16 model and resolved metrics of a rich text's runs.
+/// @derived FTextLayout::AddLine, FDefaultRichTextMarkupParser::Process (ShooterGame.pdb)
+fn slate_rich_metrics(n: UmgWidgetNode, runs: [SlateRichRun], bank: UmgAssetBank, scale: f32) -> (Vec<SlateRichMetric>, Vec<u32>) {
+    let metrics = Vec.new<SlateRichMetric>()
+    let model = Vec.new<u32>()
+    for ri in 0u64..runs.len() {
+        let run = runs[ri]
+        let start = model.len()
+        if !run.image_path.is_empty() {
+            let look = slate_rich_image(n, run.clone())
+            metrics.push(SlateRichMetric {
+                start, end: start + 1u64, is_image: true,
+                font: UmgFontInfo.default_ark(), shadow_x: 0.0f32, shadow_y: 0.0f32,
+                shadow_color: UmgColor.white(), image: look.brush, baseline: look.baseline,
+            })
+            model.push(0x200Bu32)
+            continue
+        }
+        let font = if run.text_style is .Some(s) { s.font.clone() } else { n.font.clone() }
+        let shadow_x = if run.text_style is .Some(s) { s.shadow_off_x } else { n.shadow_off_x }
+        let shadow_y = if run.text_style is .Some(s) { s.shadow_off_y } else { n.shadow_off_y }
+        let shadow_color = if run.text_style is .Some(s) { s.shadow_color } else { n.shadow_color }
+        for code in run.text.chars() {
+            let c: u32 = code
+            if c > 0xFFFFu32 {
+                let v = c - 0x10000u32
+                model.push(0xD800u32 + (v >> 10u32))
+                model.push(0xDC00u32 + (v & 0x3FFu32))
+            } else {
+                model.push(c)
+            }
+        }
+        let end = model.len()
+        metrics.push(SlateRichMetric {
+            start, end, is_image: false, font, shadow_x, shadow_y, shadow_color,
+            image: UmgBrush.empty(), baseline: 0.0f32,
+        })
+    }
+    (metrics, model)
+}
+
+/// How wide one run's model range is at a scale: its glyph advances, with the font's kerning after the paragraph's first
+/// unit, and the shadow sticking out only when the range reaches the run's own end.
+/// @derived FSlateTextRun::Measure, FSlateFontMeasure::MeasureStringInternal (ShooterGame.pdb)
+fn slate_rich_run_width(bank: UmgAssetBank, m: SlateRichMetric, codes: [u32], from: u64, to: u64, paragraph_start: u64, scale: f32) -> f32 {
+    if to <= from { return 0.0f32 }
+    if m.is_image { return m.image.image_w * scale }
+    let face = bank.fonts[slate_rich_font_index(bank, m.font)]
+    let fs = umg_compute_font_scale(face, m.font, scale)
+    let wide = 0.0f32
+    for i in from..to {
+        if face.glyph_for_char(codes[i]) is .Some(g) {
+            wide += face.letter_advance(g, codes[i], i == paragraph_start) * fs
+        }
+    }
+    let wide = std.f32.max(wide, 0.0f32)
+    if to == m.end { std.f32.abs(m.shadow_x * scale) + wide } else { wide }
+}
+
+/// How wide a range of the rich model is, across as many runs as it spans.
+/// @derived FSlateTextRun::Measure (ShooterGame.pdb)
+fn slate_rich_width(bank: UmgAssetBank, metrics: [SlateRichMetric], codes: [u32], from: u64, to: u64, paragraph_start: u64, scale: f32) -> f32 {
+    let wide = 0.0f32
+    for ri in 0u64..metrics.len() {
+        let m = metrics[ri]
+        let a = std.num.max(from, m.start)
+        let b = std.num.min(to, m.end)
+        if b <= a { continue }
+        wide += slate_rich_run_width(bank, m, codes, a, b, paragraph_start, scale)
+    }
+    wide
+}
+
+/// How high one run's block is: the font's line height cut to whole pixels plus its shadow, or the picture's height.
+/// @derived FSlateTextRun::GetMaxHeight, FSlateImageRun::GetMaxHeight (ShooterGame.pdb)
+fn slate_rich_run_height(bank: UmgAssetBank, m: SlateRichMetric, scale: f32) -> f32 {
+    if m.is_image { return m.image.image_h * scale }
+    let shadow_y = m.shadow_y * scale
+    let file_height = if m.font.has_font_obj { 0.0f32 } else { bank.file_font_height(m.font, scale) }
+    if file_height > 0.0f32 { return file_height + std.f32.abs(shadow_y) }
+    if bank.fonts.is_empty() { return file_height + std.f32.abs(shadow_y) }
+    let face = bank.fonts[slate_rich_font_index(bank, m.font)]
+    let fs = umg_compute_font_scale(face, m.font, scale)
+    std.f32.trunc(face.native_line_height() * fs) + std.f32.abs(shadow_y)
+}
+
+/// The letters of a slice of a run's text, counted in UTF-16 units as the model counts them.
+fn slate_rich_slice(text: str, from: u64, to: u64) -> str {
+    let out = ""
+    let at = 0u64
+    for code in text.chars() {
+        let c: u32 = code
+        let units = if c > 0xFFFFu32 { 2u64 } else { 1u64 }
+        let next = at + units
+        if at >= from && next <= to { out.push_char(code) }
+        at = next
+    }
+    out
+}
+
+/// How wide a run's block is: each break candidate's piece measured on its own and added up, as ARK places the pieces
+/// along the line one after another.
+/// @derived FTextLayout::CreateLineViewBlocks, FTextLayout::CreateBreakCandidate (ShooterGame.pdb)
+fn slate_rich_block_width(
+    bank: UmgAssetBank, m: SlateRichMetric, codes: [u32], from: u64, to: u64,
+    paragraph_start: u64, scale: f32, breaks: [u64],
+) -> f32 {
+    let w = 0.0f32
+    let at = from
+    for i in 0u64..breaks.len() {
+        let br = breaks[i]
+        if br <= at || br >= to { continue }
+        w += slate_rich_run_width(bank, m, codes, at, br, paragraph_start, scale)
+        at = br
+    }
+    w += slate_rich_run_width(bank, m, codes, at, to, paragraph_start, scale)
+    w
+}
+
+/// Lays one line of rich text out, splitting it into blocks where runs cross it.
+/// @derived FTextLayout::CreateLineViewBlocks, FTextLayout::CreateBreakCandidate (ShooterGame.pdb)
+fn slate_rich_make_line(
+    n: UmgWidgetNode, bank: UmgAssetBank, runs: [SlateRichRun], metrics: [SlateRichMetric], codes: [u32],
+    breaks: [u64], from: u64, to: u64, paragraph_start: u64, scale: f32,
+) -> SlateRichLine {
+    let blocks = Vec.new<SlateRichBlock>()
+    let xcur = 0.0f32
+    let max_h = 0.0f32
+    for ri in 0u64..metrics.len() {
+        let m = metrics[ri]
+        let a = std.num.max(from, m.start)
+        let b = std.num.min(to, m.end)
+        if b <= a { continue }
+        let w = slate_rich_block_width(bank, m, codes, a, b, paragraph_start, scale, breaks)
+        let h = slate_rich_run_height(bank, m, scale)
+        let text = if m.is_image { "" } else { slate_rich_slice(runs[ri].text, a - m.start, b - m.start) }
+        blocks.push(SlateRichBlock {
+            run: ri, is_image: m.is_image, from: a, to: b, x: xcur, y: 0.0f32, w, h, text,
+        })
+        xcur += w
+        if h > max_h { max_h = h }
+    }
+    for bi in 0u64..blocks.len() { blocks[bi].y = max_h - blocks[bi].h }
+    SlateRichLine {
+        from, to, w: xcur, max_h, view_h: max_h * n.line_height_pct, offset_y: 0.0f32, blocks,
+    }
+}
+
+/// Lays a rich text block out in `wide` units at `scale`, breaking its model at the ICU rule file's positions.
+/// @derived FTextBlockLayout::ComputeDesiredSize, FTextLayout::FlowLayout, FTextLayout::CreateLineWrappingCache (ShooterGame.pdb)
+fn slate_rich_layout(n: UmgWidgetNode, bank: UmgAssetBank, runs: [SlateRichRun], scale: f32, wide: f32) -> SlateRichLayout {
+    let (metrics, model) = slate_rich_metrics(n, runs, bank, scale)
+    let wrap_wide = if n.wrap_text_at is .Some(wr) && wr > 0.0f32 { wr } else { wide }
+    let room = if n.auto_wrap && wrap_wide > 0.0f32 { std.f32.max(wrap_wide * scale, 0.01f32) } else { 0.0f32 }
+    let breaks: Vec<u64> = if room > 0.0f32 && bank.line_rules is .Some(r) { r.breaks(model.view_of()) } else { Vec.new<u64>() }
+    let ranges = Vec.new<(u64, u64, u64)>()
+    let next = 0u64
+    let pstart = 0u64
+    while pstart <= model.len() {
+        let pend = pstart
+        while pend < model.len() && model[pend] != 10u32 { pend += 1u64 }
+        let parts = Vec.new<(u64, f32, f32)>()
+        let from = pstart
+        while next < breaks.len() && breaks[next] <= pend {
+            let to = breaks[next]
+            next += 1u64
+            if to <= from { continue }
+            let trimmed = to
+            while trimmed > from && flow_is_blank(model[trimmed - 1u64]) { trimmed -= 1u64 }
+            let text = if trimmed > from { slate_rich_width(bank, metrics.view_of(), model.view_of(), from, trimmed, pstart, scale) } else { 0.0f32 }
+            let all = if trimmed < to { text + slate_rich_width(bank, metrics.view_of(), model.view_of(), trimmed, to, pstart, scale) } else { text }
+            parts.push((to, text, all))
+            from = to
+        }
+        if room <= 0.0f32 || parts.is_empty() {
+            ranges.push((pstart, pend, pstart))
+        } else {
+            let first = pstart
+            let wide_so_far = 0.0f32
+            let i = 0u64
+            while i < parts.len() {
+                let more = wide_so_far + parts[i].2
+                if room < more || i + 1u64 == parts.len() {
+                    if i != 0u64 && wide_so_far != 0.0f32 && room < wide_so_far + parts[i].1 {
+                        i -= 1u64
+                        more = wide_so_far
+                    }
+                    ranges.push((first, parts[i].0, pstart))
+                    first = parts[i].0
+                    more = 0.0f32
+                }
+                wide_so_far = more
+                i += 1u64
+            }
+        }
+        pstart = pend + 1u64
+    }
+    let lines = Vec.new<SlateRichLine>()
+    let wide_max = 0.0f32
+    let high = 0.0f32
+    let offset_y = 0.0f32
+    for ri in 0u64..ranges.len() {
+        let (lf, lt, ps) = ranges[ri]
+        let line = slate_rich_make_line(n, bank, runs, metrics.view_of(), model.view_of(), breaks.view_of(), lf, lt, ps, scale)
+        line.offset_y = offset_y
+        offset_y += line.view_h
+        high += line.view_h
+        if line.w > wide_max { wide_max = line.w }
+        lines.push(line)
+    }
+    SlateRichLayout { wide: wide_max, high, lines, metrics, model }
+}
+
+/// The runs of a rich text block that actually style or picture part of it, if it has any.
+fn slate_rich_runs_of(n: UmgWidgetNode) -> Option<Vec<SlateRichRun>> {
+    if n.class_name != "PrimalRichTextBlock" || !n.text.contains("<") { return .None }
+    let runs = slate_parse_rich_runs(n.text, n.rich_text_styles.view_of())
+    if runs.len() > 1u64 || (runs.len() == 1u64 && (runs[0u64].color.is_some() || runs[0u64].text_style.is_some() || !runs[0u64].image_path.is_empty())) {
+        return .Some(move runs)
+    }
+    .None
+}
+
+/// The plain flow shape of a rich layout, for the desired size's text measurement.
+fn slate_rich_flow(layout: SlateRichLayout) -> UmgTextFlow {
+    let lines = Vec.new<(u64, u64)>()
+    let wides = Vec.new<f32>()
+    for i in 0u64..layout.lines.len() {
+        lines.push((layout.lines[i].from, layout.lines[i].to))
+        wides.push(layout.lines[i].w)
+    }
+    UmgTextFlow { wide: layout.wide, high: layout.high, lines, wides }
+}
