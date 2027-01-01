@@ -1561,6 +1561,10 @@ pub fn LiveUdpSession.poll(mut sess: LiveUdpSession, max_packets: u64) -> u64 ne
                                     std.sys.IoError { .. } => 0u64
                                 }
                                 sess.stage = 4u8
+                                if std.mem.replace(mut sess.scripts, .None) is .Some(sc) {
+                                    sc.sync_net_driver(true)
+                                    sess.scripts = .Some(move sc)
+                                }
                             }
                         }
                         _ => {}
@@ -2022,6 +2026,11 @@ pub fn LiveUdpSession.disconnect_clean(move sess: LiveUdpSession) needs { std.sy
         let _ = std.sys.Net.send_to(sess.fd, sess.game_addr, close_pkt.view_of()) catch {
             std.sys.IoError { .. } => 0u64
         }
+    }
+    sess.stage = 0u8
+    if std.mem.replace(mut sess.scripts, .None) is .Some(sc) {
+        sc.sync_net_driver(false)
+        sess.scripts = .Some(move sc)
     }
     std.sys.Net.close_quiet(move sess.fd)
 }

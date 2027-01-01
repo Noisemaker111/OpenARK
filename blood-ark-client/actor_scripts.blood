@@ -48,10 +48,18 @@ fn ClientScripts.new(level: str) -> ClientScripts {
     let host = blood_ark_bpvm.ArkNativeHost.new()
     host.is_server = false
     host.is_dedicated_server = false
+    host.detach_net_driver()
     host.memory.compiles_when_called = true
     structure_defaults(mut host.memory)
     if !level.is_empty() { host.map_name = level.clone() }
     ClientScripts { host: move host, actors: Map.new(), loaded: Set.new() }
+}
+
+/// Aligns `World.NetDriver` and `UNetDriver.ServerConnection` with the client session's
+/// networking lifecycle: detached (`NM_Standalone`) when disconnected, attached (`NM_Client`)
+/// once joined.
+fn ClientScripts.sync_net_driver(mut s: ClientScripts, connected: bool) {
+    if connected { s.host.attach_client_net_driver() } else { s.host.detach_net_driver() }
 }
 
 /// A name from the connection must stay within a mounted package. Never treat it as a file path.
@@ -444,6 +452,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, facts: bl
     for w in sess.guid_cache.waiting { if w.event is .Some(_) { let _ = pending.insert(w.made.clone()) } }
     for made in pending.items_view() { sess.resolve_class(content, made) }
     let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
+    s.sync_net_driver(sess.stage >= 4u8)
     let dt = facts.delta_seconds
     if sess.files is .None { sess.files = .Some(drop_content(content)) }
     if sess.files is .Some(files) {

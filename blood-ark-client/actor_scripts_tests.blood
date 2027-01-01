@@ -936,3 +936,62 @@ test "projectile messages preserve hits, overrides and friendly fire without app
         }
     }
 }
+
+test "client scripts start standalone, switch to connected on join, back on disconnect, and connected on rejoin" {
+    let s = ClientScripts.new("")
+    let world = s.host.singleton_world
+    let tf = blood_ark_bpvm.Transform.identity()
+
+    let buff_def = blood_ark_bpvm.ClassDef.new("ClientBuff_Rep_C", .Some("PrimalBuff"))
+    buff_def.defaults = [blood_ark_bpvm.PropertyEntry { name: "bReplicates", val: .Bool(true) }]
+    s.host.memory.register_class(move buff_def)
+
+    let actor_def = blood_ark_bpvm.ClassDef.new("ClientActor_Rep_C", .Some("Actor"))
+    actor_def.defaults = [blood_ark_bpvm.PropertyEntry { name: "bReplicates", val: .Bool(true) }]
+    s.host.memory.register_class(move actor_def)
+
+    let emit_def = blood_ark_bpvm.ClassDef.new("ClientEmitter_Rep_C", .Some("PrimalEmitterSpawnable"))
+    emit_def.defaults = [
+        blood_ark_bpvm.PropertyEntry { name: "bReplicates", val: .Bool(true) },
+        blood_ark_bpvm.PropertyEntry { name: "bShallowEmitterSpawnable", val: .Bool(true) },
+    ]
+    s.host.memory.register_class(move emit_def)
+    let p = s.host.memory.asset("/Game/Test/P_ClientLife.P_ClientLife", "ParticleSystem")
+    s.host.memory.parts.insert("clientemitter_rep_c", [blood_ark_bpvm.MadePart {
+        name: "ParticleSystemComponent",
+        class: "ParticleSystemComponent",
+        set: [blood_ark_bpvm.PropertyEntry { name: "Template", val: .Object(.Some(p)) }],
+    }])
+
+    // 1. Fresh ClientScripts with no connection: NM_Standalone (0), allows replicated buff/actor and emitter effects.
+    assert(s.host.world_net_mode(.Some(world)) == 0u8)
+    assert(s.host.allow_actor_spawn("ClientBuff_Rep_C", .Some(world), tf, false))
+    assert(s.host.allow_actor_spawn("ClientActor_Rep_C", .Some(world), tf, false))
+    assert(!s.host.allow_actor_spawn("ClientEmitter_Rep_C", .Some(world), tf, false))
+    assert(s.host.shallow_effects.len() == 1u64)
+
+    // 2. Joined session: NM_Client (3), refuses replicated non-remote buff/actor/emitter (zero effects), allows remote-owned.
+    s.host.shallow_effects = []
+    s.sync_net_driver(true)
+    assert(s.host.world_net_mode(.Some(world)) == 3u8)
+    assert(!s.host.allow_actor_spawn("ClientBuff_Rep_C", .Some(world), tf, false))
+    assert(!s.host.allow_actor_spawn("ClientActor_Rep_C", .Some(world), tf, false))
+    assert(!s.host.allow_actor_spawn("ClientEmitter_Rep_C", .Some(world), tf, false))
+    assert(s.host.shallow_effects.is_empty())
+    assert(s.host.allow_actor_spawn("ClientBuff_Rep_C", .Some(world), tf, true))
+    assert(s.host.allow_actor_spawn("ClientActor_Rep_C", .Some(world), tf, true))
+    assert(!s.host.allow_actor_spawn("ClientEmitter_Rep_C", .Some(world), tf, true))
+    assert(s.host.shallow_effects.len() == 1u64)
+
+    // 3. Disconnect: back to NM_Standalone (0), replicated buff/actor allowed again.
+    s.sync_net_driver(false)
+    assert(s.host.world_net_mode(.Some(world)) == 0u8)
+    assert(s.host.allow_actor_spawn("ClientBuff_Rep_C", .Some(world), tf, false))
+    assert(s.host.allow_actor_spawn("ClientActor_Rep_C", .Some(world), tf, false))
+
+    // 4. Rejoin: back to NM_Client (3), refuses replicated non-remote again.
+    s.sync_net_driver(true)
+    assert(s.host.world_net_mode(.Some(world)) == 3u8)
+    assert(!s.host.allow_actor_spawn("ClientBuff_Rep_C", .Some(world), tf, false))
+    assert(!s.host.allow_actor_spawn("ClientActor_Rep_C", .Some(world), tf, false))
+}

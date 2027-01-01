@@ -248,10 +248,12 @@ test "buff and mission-data TemplateAllowActorSpawn role and world-settings matr
 
     host.is_dedicated_server = false
     host.is_server = true
+    host.world_has_net_driver = true
     assert host.allow_actor_spawn("Buff_Rep_C", .Some(world), tf, false)
 
     host.is_dedicated_server = false
     host.is_server = false
+    host.attach_client_net_driver()
     assert !host.allow_actor_spawn("Buff_Rep_C", .Some(world), tf, false)
     assert host.allow_actor_spawn("Buff_Rep_C", .Some(world), tf, true)
     assert host.allow_actor_spawn("Buff_Local_C", .Some(world), tf, false)
@@ -270,8 +272,21 @@ test "buff and mission-data TemplateAllowActorSpawn role and world-settings matr
     host.singleton_world_settings = saved_ws
     host.is_dedicated_server = false
     host.is_server = false
+    host.attach_client_net_driver()
     assert !host.allow_actor_spawn("Buff_Mission_C", .Some(world), tf, false)
     assert host.allow_actor_spawn("Buff_Mission_C", .Some(world), tf, true)
+}
+
+test "dedicated server invariant holds regardless of is_server flag" {
+    let host = ArkNativeHost.new()
+    let world = host.singleton_world
+    host.is_dedicated_server = true
+    host.is_server = true
+    assert host.world_net_mode(.Some(world)) == 1u8
+    host.is_server = false
+    assert host.world_net_mode(.Some(world)) == 1u8
+    host.attach_client_net_driver()
+    assert host.world_net_mode(.Some(world)) == 1u8
 }
 
 test "standalone world without NetDriver allows replicated buffs and actors while connected client refuses them" {
@@ -297,7 +312,6 @@ test "standalone world without NetDriver allows replicated buffs and actors whil
     // Standalone client world (no NetDriver): net mode 0 allows replicated buffs, actors and emitter effects.
     host.is_dedicated_server = false
     host.is_server = false
-    host.world_has_net_driver = false
     assert host.world_net_mode(.Some(world)) == 0u8
     let before_buff = host.memory.objects.len()
     let (buff_out, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
@@ -316,7 +330,7 @@ test "standalone world without NetDriver allows replicated buffs and actors whil
     assert host.shallow_effects.len() == 1u64
 
     // Connected client (NetDriver present, not server): net mode 3 refuses replicated non-remote actors and emitters before effects.
-    host.world_has_net_driver = true
+    host.attach_client_net_driver()
     host.shallow_effects = []
     assert host.world_net_mode(.Some(world)) == 3u8
     let before_actor = host.memory.objects.len()
@@ -331,6 +345,14 @@ test "standalone world without NetDriver allows replicated buffs and actors whil
     assert host.shallow_effects.is_empty()
     assert !host.allow_actor_spawn("Emitter_Rep_C", .Some(world), tf, true)
     assert host.shallow_effects.len() == 1u64
+
+    // Disconnect returns to standalone (net mode 0), rejoin attaches again (net mode 3).
+    host.detach_net_driver()
+    assert host.world_net_mode(.Some(world)) == 0u8
+    assert host.allow_actor_spawn("Buff_Rep_C", .Some(world), tf, false)
+    host.attach_client_net_driver()
+    assert host.world_net_mode(.Some(world)) == 3u8
+    assert !host.allow_actor_spawn("Actor_Rep_C", .Some(world), tf, false)
 
     // Explicit World.NetDriver and UNetDriver.ServerConnection override host fallback flags.
     let driver = host.memory.spawn_object("IpNetDriver_0", "NetDriver")
@@ -515,7 +537,6 @@ test "cooked Buff_AlphaBase and Dodo_Character_BP match standalone and connected
         // Gap 1: standalone (no NetDriver) allows replicated Buff_AlphaBase_C and finishes once.
         host.is_dedicated_server = false
         host.is_server = false
-        host.world_has_net_driver = false
         assert host.world_net_mode(.Some(world)) == 0u8
         let (buff_sp, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
             .Object(.Some(ctx)), .Class(.Some("Buff_AlphaBase_C")), .Transform(tf), .Bool(true),
@@ -530,7 +551,7 @@ test "cooked Buff_AlphaBase and Dodo_Character_BP match standalone and connected
         assert !host.pending_deferred_spawns.contains(buff_id.id)
 
         // Gap 2: connected client refuses replicated Dodo_Character_BP_C and Buff_AlphaBase_C before construction.
-        host.world_has_net_driver = true
+        host.attach_client_net_driver()
         assert host.world_net_mode(.Some(world)) == 3u8
         let before = host.memory.objects.len()
         let (dodo_ref, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
@@ -543,8 +564,8 @@ test "cooked Buff_AlphaBase and Dodo_Character_BP match standalone and connected
         assert buff_ref == .Some(.Object(.None))
         assert host.memory.objects.len() == before
 
-        // Standalone allows Dodo_Character_BP_C as well.
-        host.world_has_net_driver = false
+        // Standalone (disconnected) allows Dodo_Character_BP_C as well.
+        host.detach_net_driver()
         let (dodo_ok, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
             .Object(.Some(ctx)), .Class(.Some("Dodo_Character_BP_C")), .Transform(tf), .Bool(true),
         ])?

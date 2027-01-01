@@ -114,6 +114,34 @@ fn ArkNativeHost.world_net_driver_is_server(host: ArkNativeHost, world_id: Objec
     }
 }
 
+/// Attaches a client `UNetDriver` with a non-null `ServerConnection` to `singleton_world`.
+/// Idempotent while already attached with a valid non-null server connection.
+pub fn ArkNativeHost.attach_client_net_driver(mut host: ArkNativeHost) {
+    let world = host.singleton_world
+    if world.id == 0u64 || !host.memory.has_object(world) { return }
+    if host.world_net_driver_id(world) is .Some(.Some(driver)) {
+        if !host.world_net_driver_is_server(world) && driver.id != 0u64 {
+            host.world_has_net_driver = true
+            return
+        }
+    }
+    let n = host.memory.objects.len() + 1u64
+    let driver = host.memory.spawn_object("IpNetDriver_$n", "NetDriver")
+    let conn = host.memory.spawn_object("IpConnection_${n + 1u64}", "NetConnection")
+    host.keep(driver, "ServerConnection", .Object(.Some(conn)))
+    host.keep(world, "NetDriver", .Object(.Some(driver)))
+    host.world_has_net_driver = true
+}
+
+/// Clears `World.NetDriver` on `singleton_world` so the world reports `NM_Standalone` (0).
+pub fn ArkNativeHost.detach_net_driver(mut host: ArkNativeHost) {
+    let world = host.singleton_world
+    if world.id != 0u64 && host.memory.has_object(world) {
+        host.keep(world, "NetDriver", .Object(.None))
+    }
+    host.world_has_net_driver = false
+}
+
 /// UWorld::GetNetMode on the dedicated server build and client implementation.
 /// A missing/invalid world is 0. The dedicated server build is constant 1. On a client,
 /// a null NetDriver is Standalone (0), a non-server driver is Client (3), and a server driver
@@ -123,7 +151,7 @@ pub fn ArkNativeHost.world_net_mode(host: ArkNativeHost, world: Option<ObjectId>
     match world {
         .Some(id) => {
             if !host.is_valid_object(id) { return 0u8 }
-            if host.is_dedicated_server && host.is_server { return 1u8 }
+            if host.is_dedicated_server { return 1u8 }
             if !host.world_has_net_driver_for(id) { return 0u8 }
             if !host.world_net_driver_is_server(id) { return 3u8 }
             2u8

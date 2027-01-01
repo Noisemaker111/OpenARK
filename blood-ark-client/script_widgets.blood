@@ -1145,6 +1145,7 @@ fn LiveUdpSession.screen_frame(mut sess: LiveUdpSession, mut ui: UmgInventoryUi,
     if sess.files is .None { sess.files = .Some(drop_content(ui.content_root)) }
     let .Some(files) = sess.files else { return previous_chat.is_some() }
     let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
+    s.sync_net_driver(sess.stage >= 4u8)
     let changed = false
     let pc = s.actors.lookup(sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32)
     if show_hud && hud.base_doc is .Some(doc) {
