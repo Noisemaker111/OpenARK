@@ -1,0 +1,72 @@
+namespace blood_ark_server
+
+fn weapon_settings_world() -> (ArkServer, u64) needs { std.sys.Env } {
+        let srv = ArkServer.new("Fuel settings", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
+        let roots = ArkMapRoots.empty()
+        roots.content_root = std.sys.Env.var("ARK_CONTENT") ?? ""
+        srv.dino_registry.roots = roots
+        let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+        srv.actors.push(WorldActor {
+            actor_id: 1u32, px: 500.0f32, py: 600.0f32, pz: 9000.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+            ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 90.0f32, stamina: pst.max_stamina, max_stamina: pst.max_stamina,
+            health: pst.max_health, max_health: pst.max_health, max_walk_speed: MAX_WALK_SPEED, floor_z: 9000.0f32, water_z: -200.0f32,
+            ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+        })
+        srv.gameplay.push(make_actor_gameplay_row(pst, 500.0f32, 600.0f32, 9000.0f32, 1i32, true, 1u32))
+        srv.inventories.push(ActorInventory.new(0u64, NetworkGuid.invalid(), pst.max_weight))
+        srv.metadata.push(ActorMetadata.player("User", 76561198000000043u64, "Tribe of User"))
+        let peer = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+        srv.peers[peer].player_actor_idx = .Some(0u64)
+        (move srv, peer)
+}
+
+@tag("game-files")
+test "an infinite ammo weapon accepts a shot with an empty clip" {
+    provide { std.sys.Host } {
+        let (srv, peer) = weapon_settings_world()
+        assert !srv.dino_registry.roots.content_root.is_empty()
+        srv.peers[peer].blood_compat = true
+        let rifle = item_kind_from_blueprint_name("PrimalItem_WeaponAdminBlinkRifle_C")
+        assert rifle != ITEM_NONE
+        let (rifle_id, _, _) = srv.inventories[0].add_item(rifle, 1u32, -1i32)
+        let _ = srv.inventories[0].equip_item(rifle_id)
+        let .Some(rifle_slot) = srv.inventories[0].find_by_id(rifle_id) else { assert false; return }
+        assert srv.inventories[0].items[rifle_slot].clip.rounds == 0u16
+        let shot = DecodedRpc { function_name: "ServerNotifyShot", field_net_index: 57u32, reliable: true,
+            args: [RepPropValue.Array { items: Vec.new<RepPropValue>() }, RepPropValue.Array { items: Vec.new<RepPropValue>() }].to_vec() }
+        assert srv.handle_ranged_weapon_rpc(peer, shot)
+        let .Some(after_shot) = srv.ranged.shooters.lookup(peer) else { assert false; return }
+        assert after_shot.ready_at > 0.0 && after_shot.loaded_at < 0.0
+        assert srv.inventories[0].items[rifle_slot].clip.rounds == 0u16
+    }
+}
+
+@tag("game-files")
+test "cooked fuel weapons refill one full clip and spend one round" {
+    provide { std.sys.Host } {
+        let (srv, peer) = weapon_settings_world()
+        assert !srv.dino_registry.roots.content_root.is_empty()
+        let saw: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST { if is_chainsaw(k) { break k } } else { ITEM_NONE }
+        let flame: u16 = for k in ITEM_COOKED_GEAR_FIRST..=ITEM_COOKED_GEAR_LAST { if is_flamethrower(k) { break k } } else { ITEM_NONE }
+        let fuel = item_kind_for_package("/Game/ScorchedEarth/WeaponFlamethrower/PrimalItemAmmo_Flamethrower")
+        assert saw != ITEM_NONE && flame != ITEM_NONE && fuel != ITEM_NONE
+        for (kind, ammo) in [(saw, ITEM_GASOLINE), (flame, fuel)] {
+            let (id, _, _) = srv.inventories[0].add_item(kind, 1u32, -1i32)
+            let _ = srv.inventories[0].add_item(ammo, 2u32, -1i32)
+            let _ = srv.inventories[0].equip_item(id)
+            let .Some(slot) = srv.inventories[0].find_by_id(id) else { assert false; return }
+            let .Some(p) = srv.ranged_profile(kind, ITEM_NONE) else { assert false; return }
+            let full = srv.ranged.profiles[p].stats.clip_size
+            assert full > 1u16 && srv.ranged.profiles[p].stats.full_reload_single
+            srv.reload_held_weapon(peer)
+            srv.tick_count += 600u64
+            srv.step_held_weapons()
+            assert srv.inventories[0].items[slot].clip.rounds == full
+            assert srv.inventories[0].count_kind(ammo) == 1u32
+            srv.tick_count += 600u64
+            assert srv.spend_round(peer, 0u64).is_some()
+            assert srv.inventories[0].items[slot].clip.rounds == full - 1u16
+            assert srv.inventories[0].count_kind(ammo) == 1u32
+        }
+    }
+}
