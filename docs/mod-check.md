@@ -15,8 +15,8 @@ It ends with 0 only when every action is accounted for. The list of actions cann
 map's folder (a setting, a request from the panel) must be asked for by a case, or stand under `not_asked` with the
 reason, which is printed each time. An action that changes nothing shows that it ran by what the server `answers` or
 the file it `leaves`. The check itself takes a few seconds. Nobody has to ask for
-it: every push that reaches a mod runs it (`checks.yml`, so a failing mod never gets to main, and only main is
-released), `openark mod check` ends with it, and Mod Studio says its result by itself each time a mod is saved
+it: `bash tools/mod-check.sh` runs it on the repository's mods before landing one, `openark mod check` ends with
+it, and Mod Studio says its result by itself each time a mod is saved
 (`openark mod pack watch`), built, cooked, tested, inspected (`validate-mod`) or packed (`openark-cli mod-pack`). None
 of those makes a mod while it fails.
 

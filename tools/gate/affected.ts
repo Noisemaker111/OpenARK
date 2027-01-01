@@ -1,5 +1,5 @@
 // gate/affected.ts — real TypeScript module graph plus cross-process/config references,
-// used by check.ts --pre-push to run only the tests a change can actually affect.
+// used by check.ts and the result cache to identify each test's exact input closure.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 

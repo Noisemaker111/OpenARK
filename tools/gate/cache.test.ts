@@ -1,18 +1,16 @@
-// gate/prepush.test.ts — affected-test dependency graph and exact result-cache semantics.
+// gate/cache.test.ts — affected-test dependency graph and exact result-cache semantics.
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { indexRepoGraph, scanTsSource } from "./affected.ts";
 import { createCacheContext, readCachedResult, readStaticCache, repoStateFingerprint, staticCacheKey, suiteCacheKey, writeCachedResult, writeStaticCache } from "./cache.ts";
-import { changedBetween, cleanCheckoutAt } from "./plan.ts";
-import { relevantStaticSuites } from "../check.ts";
 import type { Suite, SuiteResult } from "./run.ts";
 
 const repo = path.resolve(import.meta.dir, "../..");
 
 function tempRepo(build: (root: string) => void): string {
-  const root = mkdtempSync(path.join(os.tmpdir(), "openark-prepush-"));
+  const root = mkdtempSync(path.join(os.tmpdir(), "openark-gate-cache-"));
   write(root, "package.json", '{"name":"fixture","private":true}\n');
   write(root, "tsconfig.json", "{}\n");
   write(root, "bun.lock", "{}\n");
@@ -102,26 +100,6 @@ describe("affected TypeScript tests", () => {
     expect(scan.literals.map((l) => l.value)).toContain("./shared");
     expect(scan.code).not.toContain("unterminated");
   });
-
-  test("static lint selection matches relevant config and skips unrelated lints", () => {
-    const mk = (name: string): Suite => ({ name, cmd: ["x"], cwd: repo, timeoutMs: 1000 });
-    const suites = [
-      "lint hygiene-check", "lint tsc (root)", "lint tsc (ark-render)",
-      "lint prologues", "lint symbols", "lint repo-check", "lint portmap (stock tags)",
-    ].map(mk);
-    expect(relevantStaticSuites(suites, ["tools/server-mcp.ts"]).map((s) => s.name)).toEqual([
-      "lint tsc (root)", "lint repo-check",
-    ]);
-    expect(relevantStaticSuites(suites, ["ark-render/tools/vps.ts"]).map((s) => s.name)).toEqual([
-      "lint tsc (ark-render)", "lint repo-check",
-    ]);
-    expect(relevantStaticSuites(suites, ["ark-render/crates/ark-render/src/lib.rs"]).map((s) => s.name)).toEqual([
-      "lint prologues", "lint symbols", "lint repo-check", "lint portmap (stock tags)",
-    ]);
-    expect(relevantStaticSuites(suites, ["README.md"]).map((s) => s.name)).toEqual([
-      "lint repo-check",
-    ]);
-  });
 });
 
 describe("exact successful result cache", () => {
@@ -153,7 +131,7 @@ describe("exact successful result cache", () => {
     timedOut: false,
   });
 
-  test("reuses an exact pass across manual/land paths, and misses on input, env, or tool changes", () => {
+  test("reuses an exact pass across runs, and misses on input, env, or tool changes", () => {
     const root = fixture();
     try {
       const env = testEnv({ PATH: process.env.PATH ?? "", OPENARK_CHECK_CACHE_DIR: path.join(root, "cache") });
@@ -164,7 +142,7 @@ describe("exact successful result cache", () => {
       expect(k1).toBeString();
       expect(writeCachedResult(c1, k1, s1, passing())).toBe(true);
 
-      // Different sandbox/junit path (the land invocation) reuses the exact result.
+      // Different sandbox/junit path reuses the exact result.
       const c2 = createCacheContext(root, g1, { env: { ...env } });
       const s2 = suiteFor(root, "/tmp/run-two/out.xml");
       const k2 = suiteCacheKey(c2, s2, { kind: "test", testFile: "tests/a.test.ts" })!;
@@ -244,30 +222,6 @@ describe("exact successful result cache", () => {
       const r: SuiteResult = { name: suite.name, ok: true, ms: 1, output: "", timedOut: false };
       expect(writeCachedResult(createCacheContext(root, indexRepoGraph(root), { env }), k2, suite, r)).toBe(true);
       expect(readCachedResult(createCacheContext(root, indexRepoGraph(root), { env }), k2, suite)?.cached).toBe(true);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-});
-
-describe("explicit base/head validation", () => {
-  test("changedBetween diffs two commits and fails closed on invalid or unrelated revisions", () => {
-    const root = tempRepo((r) => write(r, "a.txt", "a\n"));
-    try {
-      initGit(root);
-      git(root, ["add", "-A"]);
-      git(root, ["commit", "-qm", "A"]);
-      const a = git(root, ["rev-parse", "HEAD"]).out.trim();
-      writeFileSync(path.join(root, "b.txt"), "b\n");
-      git(root, ["add", "-A"]);
-      git(root, ["commit", "-qm", "B"]);
-      const b = git(root, ["rev-parse", "HEAD"]).out.trim();
-      expect(changedBetween(root, a, b)).toEqual(["b.txt"]);
-      expect(changedBetween(root, b, b)).toEqual([]);
-      expect(() => changedBetween(root, "deadbeef", b)).toThrow();
-      expect(cleanCheckoutAt(root, b)).toEqual({ ok: true });
-      writeFileSync(path.join(root, "b.txt"), "dirty\n");
-      expect(cleanCheckoutAt(root, b).ok).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

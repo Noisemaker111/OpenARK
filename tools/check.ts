@@ -1,14 +1,11 @@
 // 4thwall check: this PC
-// check.ts - every test in the repo. Pull requests run it in parts (.github/workflows/checks.yml).
+// check.ts - every test in the repo. Async trunk CI runs it in parts (.github/workflows/trunk.yml).
 //
 //   bun tools/check.ts [--list] [--rust | --rust-only [--changed=<commit>] | --no-rust]
-//   bun tools/check.ts --pre-push <base-sha> <head-sha> [--list] [--no-cache]
 //
-// `--pre-push` (run by `land`, or by hand before push) derives affected TS tests from the real
-// module/cross-process graph and runs only relevant TS lints; `land` owns repository hygiene.
 // Successful suite results (and `openark hygiene-check` itself) are reused from
 // target/openark-check-cache only for exact input/environment/tool matches; failures never cache.
-// Trunk/PR CI keep independent full coverage: full `--no-rust` TS/lints, hygiene, Native CLI
+// Async trunk CI is the independent broad gate: full `--no-rust` TS/lints, hygiene, Native CLI
 // integration, and path-selected Blood packages/builds/game-files/GPU (see AGENTS.md).
 //
 // Runs, all in one pool of parallel processes (one per suite, per-suite time printed as each ends):
@@ -29,7 +26,7 @@ import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { cargoTestArgs, cargoWorkspaces, changedBetween, changedSince, cleanCheckoutAt, onlyReached, gateOs, linuxCrates, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
+import { cargoTestArgs, cargoWorkspaces, changedSince, onlyReached, gateOs, linuxCrates, runnableDocExamples, tsTestFiles, type CargoWorkspace } from "./gate/plan.ts";
 import { indexRepoGraph, type RepoGraph } from "./gate/affected.ts";
 import { createCacheContext, readCachedResult, suiteCacheKey, tsTestFileOf, writeCachedResult, type CacheContext, type CacheKeySpec } from "./gate/cache.ts";
 import { recordBuilds } from "./command-perf.ts";
@@ -267,33 +264,6 @@ export function suiteLine(r: SuiteResult): string {
   return clue ? line + "  " + clue[0].slice(0, 240) : line;
 }
 
-/** Static suites relevant to the changed files (mirrors door.json lint/typecheck `when` rules). */
-export function relevantStaticSuites(suites: Suite[], changed: string[]): Suite[] {
-  const files = changed.map((f) => f.replaceAll("\\", "/").replace(/^\.\//, ""));
-  const any = (re: RegExp) => files.some((f) => re.test(f));
-  return suites.filter((s) => {
-    switch (s.name) {
-      case "lint hygiene-check":
-        // land/door runs the repository hygiene gate itself before fast checks; pre-push must
-        // not repeat it (and cache reuse should cover the tests/typecheck it owns).
-        return false;
-      case "lint tsc (root)":
-        return files.some((f) => !f.startsWith("ark-render/") && (/\.[tj]sx?$/.test(f) || f === "tsconfig.json" || f === "package.json" || f === "bun.lock"));
-      case "lint tsc (ark-render)":
-        return files.some((f) => f.startsWith("ark-render/") && (/\.[tj]sx?$/.test(f) || f === "ark-render/tsconfig.json" || f === "ark-render/package.json" || f === "ark-render/bun.lock"));
-      case "lint prologues":
-      case "lint symbols":
-        return any(/^ark-render\/.*\.rs$/) || any(/^ark-render\/tools\/(?:prologues|symbols)[^/]*\.ts$/);
-      case "lint repo-check":
-        return any(/\.(?:ts|tsx|mts|cts|js|mjs|cjs|rs|blood|md|json|toml|yml|yaml|sh)$/);
-      case "lint portmap (stock tags)":
-        return any(/\.rs$|Cargo\.(?:toml|lock)$/);
-      default:
-        return true;
-    }
-  });
-}
-
 function cacheSpecFor(suite: Suite): CacheKeySpec | null {
   if (suite.name.startsWith("ts ")) {
     const testFile = tsTestFileOf(suite);
@@ -355,90 +325,11 @@ export function saveSuiteCache(prepared: PreparedSuiteCache, suites: Suite[], re
   }
 }
 
-async function runPrePush(root: string, rawArgv: string[]): Promise<number> {
-  const idx = rawArgv.indexOf("--pre-push");
-  const after = rawArgv.slice(idx + 1);
-  const extra: string[] = [...rawArgv.slice(0, idx)];
-  const [base, head, ...tail] = after;
-  if (!base || !head || base.startsWith("-") || head.startsWith("-")) {
-    console.error("check: --pre-push needs <base-sha> <head-sha>");
-    return 2;
-  }
-  const flags = [...extra, ...tail];
-  const allowed = new Set(["--list", "--no-cache"]);
-  const unknown = flags.filter((f) => !allowed.has(f));
-  if (unknown.length) {
-    console.error(`check: unknown option(s) for --pre-push: ${unknown.join(" ")}`);
-    return 2;
-  }
-  const listOnly = flags.includes("--list");
-  const noCache = flags.includes("--no-cache");
-  const checkout = cleanCheckoutAt(root, head);
-  if (!checkout.ok) {
-    console.error(`check: --pre-push requires the checked-out clean head: ${checkout.detail}`);
-    return 2;
-  }
-  let changed: string[];
-  try {
-    changed = changedBetween(root, base, head);
-  } catch (e) {
-    console.error(`check: --pre-push: ${(e as Error).message}`);
-    return 2;
-  }
-  const graph = indexRepoGraph(root);
-  const affectedTests = graph.affected(changed);
-  const run = new Date().toISOString().replace(/[:.]/g, "-");
-  const { env, dir: sandbox } = sandboxEnv(run);
-  const junitDir = path.join(sandbox, "junit");
-  mkdirSync(junitDir, { recursive: true });
-  const tsSuitesAll = tsSuites(root, env, junitDir);
-  const affectedSet = new Set(affectedTests);
-  const tsSelected = tsSuitesAll.filter((s) => {
-    const f = tsTestFileOf(s);
-    return Boolean(f && affectedSet.has(f));
-  });
-  const staticSelected = relevantStaticSuites(staticSuites(root, false), changed);
-  const suites = [...staticSelected, ...tsSelected];
-  const os = gateOs();
-  console.log(`check: pre-push ${changed.length} changed file(s) -> ${affectedTests.length} affected TS test file(s), ${staticSelected.length} lint(s) on ${os}`);
-  for (const f of changed) console.log(`  changed ${f}`);
-  if (listOnly) {
-    for (const s of suites) console.log(`${s.name}: ${s.cmd.join(" ")}  (cwd ${path.relative(root, s.cwd) || "."})`);
-    return 0;
-  }
-  if (!suites.length) {
-    console.log("[pre-push] nothing affected; ok");
-    rmSync(sandbox, { recursive: true, force: true });
-    return 0;
-  }
-  const t0 = performance.now();
-  const print = (r: SuiteResult) => console.log(suiteLine(r));
-  const cache = prepareSuiteCache(root, graph, suites, { enabled: !noCache });
-  for (const hit of cache.hits) print(hit);
-  const pool = new Pool(Math.max(4, Math.min(12, Math.floor(availableParallelism() / 2))), print);
-  pool.results.push(...cache.hits);
-  pool.push(...cache.queued);
-  await pool.drained();
-  saveSuiteCache(cache, suites, pool.results);
-  const wall = (performance.now() - t0) / 1000;
-  const results = pool.results;
-  const failed = results.filter((r) => !r.ok);
-  for (const f of failed) console.log(`\n---- ${f.name} ----\n${f.output.trim().split("\n").slice(-80).join("\n")}`);
-  const pass = results.reduce((a, r) => a + (r.counts?.pass ?? 0), 0);
-  const hits = results.filter((r) => r.cached).length;
-  console.log(`[pre-push] ${failed.length ? `FAILED ${failed.length}/${results.length}` : `all ${results.length} suites ok`} (${hits} cached) in ${wall.toFixed(1)} s wall; ${pass} tests passed`);
-  if (!failed.length) rmSync(sandbox, { recursive: true, force: true });
-  return failed.length ? 1 : 0;
-}
-
 if (import.meta.main) {
   for (const dir of missingDeps(cwd)) {
     console.log(`check: ${dir}/node_modules missing (new worktree); bun install --frozen-lockfile`);
     const code = await Bun.spawn([process.execPath, "install", "--frozen-lockfile"], { cwd: path.join(cwd, dir), stdout: "inherit", stderr: "inherit" }).exited;
     if (code !== 0) process.exit(code);
-  }
-  if (process.argv.includes("--pre-push")) {
-    process.exit(await runPrePush(cwd, process.argv.slice(2)));
   }
   const os = gateOs();
   const rustOnly = process.argv.includes("--rust-only");
@@ -468,7 +359,7 @@ if (import.meta.main) {
   // worker threads, so spawning `availableParallelism()` binaries at once oversubscribes by ~10-20x
   // and starves real-time latency tests like `full_parity_20_clients` and loopback WinHTTP benches).
   const pool = new Pool(Math.max(4, Math.min(12, Math.floor(availableParallelism() / 2))), print);
-  // Reuse exact successful results for unchanged inputs (manual runs and land pre-push).
+  // Reuse exact successful results for unchanged inputs.
   const cacheable = [...lints, ...ts];
   const cache = prepareSuiteCache(cwd, indexRepoGraph(cwd), cacheable, { enabled: !process.argv.includes("--no-cache") });
   for (const hit of cache.hits) print(hit);

@@ -3,9 +3,10 @@
 // bypasses stale installed `openark-cli` binaries, matches Bun fallback for `symbols`/`files`/`search`,
 // and preserves `mod-pack` arguments and exit codes.
 // Intentionally named `*.integration.ts` (not `*.test.ts`) so `bun tools/check.ts --no-rust` does
-// not require Blood on docs-only or unrelated TS PRs; `.github/workflows/checks.yml` runs this file
-// with Blood installed whenever `tools/openark.ts`, `tools/openark-native*.ts`, `blood/cli/`,
-// `blood-ark-core/`, `workspace.blood`, `package.lock`, or `checks.yml` changes.
+// not require Blood on docs-only or unrelated TS changes; async trunk CI
+// (`.github/workflows/trunk.yml`) runs this file with Blood installed whenever `tools/openark.ts`,
+// `tools/openark-native*.ts`, `blood/cli/`, `blood-ark-core/`, `workspace.blood`, or `package.lock`
+// changes.
 import { describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";

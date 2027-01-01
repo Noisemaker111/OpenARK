@@ -1,7 +1,7 @@
 # Desktop app: what stands between it and release v0.1.20
 
 The Blood app (`openark-blood-ui/`) replaces `OpenARK.exe` v0.1.20 once every row here is closed. Publishing is Jon's call and is not on the list.
-The list comes from reading `git show v0.1.20:installer/src/` against trunk. Remove a row in the pull request that closes it.
+The list comes from reading `git show v0.1.20:installer/src/` against trunk. Remove a row in the landing that closes it.
 
 ## Mod Studio
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # `bash tools/mod-check.sh`: every mod in this repo, and everything OpenARK's own can be asked to do, done in a small real
 # world and compared with how it was before (docs/mod-check.md). Fails when a mod loses, changes or copies something it does
-# not say, or when an action could not be checked. checks.yml runs it on a push that reaches a mod; packing a mod and
+# not say, or when an action could not be checked. Run it on the repository's mods before landing one; packing a mod and
 # `openark mod check` run it too.
 # `--library <file>` checks our mods as one already built; `--mod <folder>` checks the mod in that folder, whatever it is made of.
 set -euo pipefail
