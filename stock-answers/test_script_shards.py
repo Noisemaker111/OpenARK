@@ -1,5 +1,6 @@
 """Check script partitioning and, with the original inputs, the world each shard asks."""
 import gzip
+import io
 import os
 from pathlib import Path
 import sys
@@ -12,6 +13,20 @@ import script_questions as q
 
 
 class ScriptShards(unittest.TestCase):
+    def test_new_controller_components_resolve_their_outer(self):
+        from cooked import package_file
+        from engine_calls import class_of
+        from world import GAME_DATA
+        if not q.PROGRAM.is_file() or not package_file(GAME_DATA).is_file():
+            self.skipTest("Original executable and cooked game data required")
+        asker = q.Asker(io.StringIO())
+        ark = asker.a
+        controller = asker.w.made("AAIController", {})
+        for kind in ("UBlackboardComponent", "UBehaviorTreeComponent"):
+            with self.subTest(kind=kind):
+                component = ark.call("StaticConstructObject", class_of(ark, kind), controller)
+                self.assertEqual(ark.call("UActorComponent::GetOwner", component), controller)
+
     def test_primary_map_comes_from_the_world_package(self):
         from cooked import package_file
         from engine_calls import name_bytes

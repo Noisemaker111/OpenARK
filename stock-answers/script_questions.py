@@ -880,7 +880,9 @@ class Asker:
             self.embody(at, kind, package)
         if kind[0] == "U" and "CachedOwner" in a.layouts.of(kind)[1] and not (self.t.filled(at + a.layouts.field(kind, "CachedOwner")[0], 8) and a.get(at, kind, "CachedOwner")):
             owner = self.another(self.w.blueprint_class(DODO)) if name == "self" else 0
-            for field, value in (("Outer", owner), ("CachedOwner", owner), ("bHasCachedOwner", 1), ("World", self.w.world)):
+            # StaticConstructObject supplies the actual outer after furnishing a new component.
+            # Caching a null owner here prevents native GetOwner from following that outer.
+            for field, value in (("Outer", owner), ("CachedOwner", owner), ("bHasCachedOwner", bool(owner)), ("World", self.w.world)):
                 a.set(at, kind, field, value)
 
     def begin_stats(self, part, native):
