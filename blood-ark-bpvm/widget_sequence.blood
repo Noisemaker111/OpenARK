@@ -6,6 +6,7 @@ pub const WIDGET_TEXT_CHANGED: u32 = 2u32
 pub const WIDGET_COLOR_CHANGED: u32 = 4u32
 pub const WIDGET_CHILDREN_CHANGED: u32 = 8u32
 pub const WIDGET_SCROLL_CHANGED: u32 = 16u32
+pub const WIDGET_FONT_CHANGED: u32 = 32u32
 
 pub fn ArkNativeHost.mark_widget_change(mut host: ArkNativeHost, id: ObjectId, change: u32) {
     host.widget_changes.insert(id.id, (host.widget_changes.lookup(id.id) ?? 0u32) | change)

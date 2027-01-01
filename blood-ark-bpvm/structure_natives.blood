@@ -29,8 +29,14 @@ fn route_structure(mut host: ArkNativeHost, target: Option<ObjectId>, lower_name
         "istribeadmin" => .Some(.Bool(match target { .Some(id) => host.tribe_admins.contains(id.id), .None => false }))
         // @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowViewing (0x00765650)
         "remoteinventoryallowviewing" => .Some(.Bool(match (target, first.as_object()) { (.Some(bag), .Some(player)) => host.let_in.lookup((bag.id << 32u32) | player.id) ?? false, _ => false }))
-        // @derived ShooterGameServer.pdb UTextRenderComponent::SetFont (0x026fcdf0)
-        "setfont" => { if target is .Some(id) { host.keep(id, "Font", first) }; .None }
+        // @derived ShooterGameServer.pdb UTextRenderComponent::SetFont (0x026fcdf0), UTextBlock::SetFont (0x02872ac0)
+        "setfont" => {
+            if target is .Some(id) {
+                host.keep(id, "Font", first)
+                if host.is_a(id, "Widget") { host.mark_widget_change(id, WIDGET_FONT_CHANGED) }
+            }
+            .None
+        }
         _ => return .None
     }
     .Some(ans)

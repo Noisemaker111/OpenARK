@@ -100,12 +100,31 @@ fn widget_tree_template(pkg: ParsedPkg, data: [u8], package: str, tree_index: u6
     WidgetTreeTemplate { tree_index, objects: move objects }
 }
 
+/// The native `FSlateFontInfo` constructor `UUI_ServerBroadcastMessage` uses for its two fonts.
+/// @derived ShooterGame.pdb FSlateFontInfo::FSlateFontInfo(FString,ushort,EFontHinting) (0x023923b0)
+priv fn widget_slate_font(name: str) -> Value {
+    .Struct { type_name: "SlateFontInfo", fields: [
+        StructFieldEntry { name: "FontObject", val: .Object(.None) },
+        StructFieldEntry { name: "FontDrawScalar", val: .Float(1.0f32) },
+        StructFieldEntry { name: "EnableOutlineAndGlowInShader", val: .Bool(true) },
+        StructFieldEntry { name: "FontName", val: .Name(name.clone()) },
+        StructFieldEntry { name: "Size", val: .Int(14i32) },
+        StructFieldEntry { name: "Hinting", val: .Byte(0u8) },
+    ] }
+}
+
 /// @derived ShooterGame.exe UUserWidget::PostEditImport, UWidgetBlueprintGeneratedClass::InitializeWidget, UWidgetTree::GetChildWidgets
 pub fn ArkNativeHost.initialize_widget_components(mut host: ArkNativeHost, widget: ObjectId) {
     if host.held(widget, "bInitialized").as_bool() { return }
     if host.is_a(widget, "UI_ChatBox") {
         if host.held(widget, "ScrollOffset") is .None { host.keep(widget, "ScrollOffset", .Float(50.0f32)) }
         if host.held(widget, "ChatHistoryLimit") is .None { host.keep(widget, "ChatHistoryLimit", .Int(100i32)) }
+        if host.held(widget, "ServerSenderText") is .None { host.keep(widget, "ServerSenderText", .Str("(SERVER)")) }
+    }
+    if host.is_a(widget, "UI_ServerBroadcastMessage") {
+        if host.held(widget, "MessageTextBlockName") is .None { host.keep(widget, "MessageTextBlockName", .Str("")) }
+        if host.held(widget, "BoldFont") is .None { host.keep(widget, "BoldFont", widget_slate_font("Slate/Fonts/Roboto-Bold.ttf")) }
+        if host.held(widget, "RegularFont") is .None { host.keep(widget, "RegularFont", widget_slate_font("Slate/Fonts/Roboto-Regular.ttf")) }
     }
     if host.is_a(widget, "UI_ChatMessage") {
         for (field, value) in [("SameTeamStyle", "<ChatRichText.SameTeam>"), ("DifferentTeamStyle", "<ChatRichText.DifferentTeam>"),

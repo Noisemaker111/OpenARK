@@ -237,6 +237,12 @@ pub fn UmgDocument.set_font_scalar(mut doc: UmgDocument, id: u64, v: f32) {
     doc.nodes[id].font.has_draw_scalar = true
 }
 
+/// @derived UTextBlock::SetFont (ShooterGame.pdb, 0x02872ac0)
+pub fn UmgDocument.set_font(mut doc: UmgDocument, id: u64, font: UmgFontInfo) {
+    doc.nodes[id].font = font.clone()
+    doc.nodes[id].own_font = font.clone()
+}
+
 /// @derived UTextBlock::SetShadowOffset (ShooterGame.pdb)
 pub fn UmgDocument.set_shadow_offset(mut doc: UmgDocument, id: u64, x: f32, y: f32) {
     doc.nodes[id].shadow_off_x = x
