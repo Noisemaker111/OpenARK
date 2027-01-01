@@ -1,0 +1,796 @@
+/// In-memory stock-protocol capture of crafting notifications and the inventory snapshot a
+/// rejoining survivor receives. No sockets: packets come from `NetConnection.flush_net()` and are
+/// decoded by a fresh stock client `NetConnection` + `PackageMapClient` + `NetGuidCache`.
+namespace blood_ark_server
+
+struct CraftWireRpc {
+    channel: str
+    rpc: DecodedRpc
+}
+
+struct CraftWireDecoder {
+    conn: NetConnection
+    pm: PackageMapClient
+    cache: NetGuidCache
+    pc_guid: NetworkGuid
+    char_guid: NetworkGuid
+    inv_guid: NetworkGuid
+    pc_layout: RepLayout
+    ps_layout: RepLayout
+    char_layout: RepLayout
+    pc_nc: ClassNetCache
+    ps_nc: ClassNetCache
+    mv_nc: ClassNetCache
+    char_nc: ClassNetCache
+    inv_nc: ClassNetCache
+    pc_props: Vec<RepPropValue>
+    ps_props: Vec<RepPropValue>
+    char_props: Vec<RepPropValue>
+    subs: Vec<SubobjectDecodeTarget>
+    rpcs: Vec<CraftWireRpc>
+    events: Vec<str>
+    skipped: Vec<str>
+    packet_count: u64
+}
+
+fn craft_wire_decoder(srv: ArkServer) -> CraftWireDecoder {
+    let pm = PackageMapClient.new()
+    pm.use_stock_item_net_info = true
+    for k in 1u16..=MAX_ITEM_KIND {
+        let path = srv.item_guids.class_path_of(k)
+        if path.is_empty() { continue }
+        let full = srv.item_guids.full_durability(k, ItemRoll.none())
+        let def = if full > 0.0f32 { full } else { -1.0f32 }
+        pm.item_layouts.insert(path, (srv.item_guids.sends_stats(k), def))
+    }
+    for i in 0..srv.item_guids.loaded.len() {
+        let k = MAX_ITEM_KIND + 1u16 + i.to_u32().to_u16()
+        let path = srv.item_guids.loaded[i].class_path.clone()
+        if path.is_empty() { continue }
+        let full = srv.item_guids.full_durability(k, ItemRoll.none())
+        let def = if full > 0.0f32 { full } else { -1.0f32 }
+        pm.item_layouts.insert(path, (srv.item_guids.sends_stats(k), def))
+    }
+    let subs = Vec.with_capacity<SubobjectDecodeTarget>(3u64)
+    let status_layout = build_player_status_component_layout()
+    subs.push(SubobjectDecodeTarget { guid: NetworkGuid.invalid(), name_hint: "PlayerCharacterStatus", layout: status_layout.clone(), props: status_layout.default_values() })
+    let inv_layout = build_inventory_component_layout()
+    subs.push(SubobjectDecodeTarget { guid: NetworkGuid.invalid(), name_hint: "PrimalInventory1", layout: inv_layout.clone(), props: inv_layout.default_values() })
+    let move_layout = build_character_movement_layout()
+    subs.push(SubobjectDecodeTarget { guid: NetworkGuid.invalid(), name_hint: "CharMoveComp", layout: move_layout.clone(), props: move_layout.default_values() })
+    CraftWireDecoder {
+        conn: NetConnection.new_ark_client(),
+        pm: move pm,
+        cache: NetGuidCache.new(),
+        pc_guid: NetworkGuid.invalid(),
+        char_guid: NetworkGuid.invalid(),
+        inv_guid: NetworkGuid.invalid(),
+        pc_layout: srv.layout_pc.clone(),
+        ps_layout: srv.layout_ps.clone(),
+        char_layout: srv.layout_char.clone(),
+        pc_nc: srv.pc_net_cache.clone(),
+        ps_nc: srv.ps_net_cache.clone(),
+        mv_nc: srv.mv_net_cache.clone(),
+        char_nc: srv.char_net_cache.clone(),
+        inv_nc: srv.inv_net_cache.clone(),
+        pc_props: srv.layout_pc.default_values(),
+        ps_props: srv.layout_ps.default_values(),
+        char_props: srv.layout_char.default_values(),
+        subs: move subs,
+        rpcs: Vec.new<CraftWireRpc>(),
+        events: Vec.new<str>(),
+        skipped: Vec.new<str>(),
+        packet_count: 0u64,
+    }
+}
+
+fn craft_wire_id_text(args: Vec<RepPropValue>, at: u64) -> str {
+    if at >= args.len() { return "missing" }
+    match parse_item_net_id(args[at].dup()) {
+        .Some(id) => "${id.item_id1}:${id.item_id2}",
+        .None => "not-id",
+    }
+}
+
+fn craft_wire_id(id: ItemNetId) -> str {
+    "${id.item_id1}:${id.item_id2}"
+}
+
+fn craft_wire_arg_guid(args: Vec<RepPropValue>, at: u64) -> str {
+    if at >= args.len() { return "missing" }
+    match args[at] {
+        .Object { v } => "${v.val}",
+        _ => "not-object",
+    }
+}
+
+fn craft_wire_item_text(fields: Vec<RepPropValue>) -> str {
+    if fields.len() < 6u64 { return "item-fields=${fields.len()}" }
+    let arch = match fields[0] { .Object { v } => "${v.val}", _ => "?" }
+    let id1 = match fields[1] { .UInt32 { v } => "$v", _ => "?" }
+    let id2 = match fields[2] { .UInt32 { v } => "$v", _ => "?" }
+    let qty = match fields[3] { .UInt32 { v } => "$v", _ => "?" }
+    let custom = match fields[4] { .Int32 { v } => "$v", _ => "?" }
+    let slot = match fields[5] { .Int32 { v } => "$v", _ => "?" }
+    if fields.len() < 14u64 {
+        return "arch=${arch} id=${id1}:${id2} qty=${qty} custom=${custom} slot=${slot} extra=${fields.len()}"
+    }
+    let bp = match fields[6] { .Bool { v } => "$v", _ => "?" }
+    let engram = match fields[7] { .Bool { v } => "$v", _ => "?" }
+    let allow = match fields[8] { .Bool { v } => "$v", _ => "?" }
+    let hide = match fields[9] { .Bool { v } => "$v", _ => "?" }
+    let dur = match fields[10] { .Float { v } => "$v", _ => "?" }
+    let dur_bits = match fields[10] { .Float { v } => "${v.to_bits()}", _ => "?" }
+    "arch=${arch} id=${id1}:${id2} qty=${qty} custom=${custom} slot=${slot} bp=${bp} engram=${engram} allow=${allow} hide=${hide} dur=${dur} dur_bits=${dur_bits}"
+}
+
+fn craft_wire_event_text(rpc: DecodedRpc) -> str {
+    if rpc.function_name == "ClientAddActorItem" {
+        let item = if rpc.args.len() >= 2u64 {
+            match rpc.args[1].clone() {
+                .Struct { fields } => craft_wire_item_text(fields),
+                _ => "item-not-struct",
+            }
+        } else { "missing-item" }
+        let equip = if rpc.args.len() >= 3u64 { match rpc.args[2] { .Bool { v } => "$v", _ => "?" } } else { "?" }
+        let hud = if rpc.args.len() >= 4u64 { match rpc.args[3] { .Bool { v } => "$v", _ => "?" } } else { "?" }
+        return "ClientAddActorItem inv=${craft_wire_arg_guid(rpc.args, 0u64)} $item equip=${equip} hud=${hud}"
+    }
+    if rpc.function_name == "ClientUpdateInventoryCraftQueue" {
+        let listing = if rpc.args.len() >= 2u64 {
+            match rpc.args[1].clone() {
+                .Array { items } => {
+                    let text = ""
+                    for i in 0..items.len() {
+                        let entry = match items[i].clone() {
+                            .Struct { fields } => {
+                                if fields.len() >= 3u64 {
+                                    let id = craft_wire_id_text(fields, 0u64)
+                                    let waiting = match fields[1] { .Int32 { v } => "$v", _ => "?" }
+                                    let repair = match fields[2] { .Bool { v } => "$v", _ => "?" }
+                                    "${id}:wait=${waiting}:repair=${repair}"
+                                } else { "entry-malformed" }
+                            }
+                            _ => "entry-not-struct",
+                        }
+                        text = if text.is_empty() { entry } else { "$text,$entry" }
+                    }
+                    text
+                }
+                _ => "not-array",
+            }
+        } else { "missing-entries" }
+        return "ClientUpdateInventoryCraftQueue inv=${craft_wire_arg_guid(rpc.args, 0u64)} entries=[${listing}]"
+    }
+    if rpc.function_name == "ClientUpdateItemQuantity" {
+        let qty = if rpc.args.len() >= 3u64 { match rpc.args[2] { .Int32 { v } => "$v", _ => "?" } } else { "?" }
+        return "ClientUpdateItemQuantity inv=${craft_wire_arg_guid(rpc.args, 0u64)} id=${craft_wire_id_text(rpc.args, 1u64)} qty=${qty}"
+    }
+    if rpc.function_name == "ClientRemoveActorItem" {
+        let hud = if rpc.args.len() >= 3u64 { match rpc.args[2] { .Bool { v } => "$v", _ => "?" } } else { "?" }
+        return "ClientRemoveActorItem inv=${craft_wire_arg_guid(rpc.args, 0u64)} id=${craft_wire_id_text(rpc.args, 1u64)} hud=${hud}"
+    }
+    if rpc.function_name == "ClientStartReceivingActorItems" || rpc.function_name == "ClientFinishedReceivingActorItems" {
+        let eq = if rpc.args.len() >= 2u64 { match rpc.args[1] { .Bool { v } => "$v", _ => "?" } } else { "?" }
+        return "${rpc.function_name} inv=${craft_wire_arg_guid(rpc.args, 0u64)} equipped=${eq}"
+    }
+    if rpc.function_name == "ClientSendFolderData" {
+        let count = if rpc.args.len() >= 2u64 { match rpc.args[1] { .Array { items } => "${items.len()}", _ => "?" } } else { "?" }
+        return "ClientSendFolderData inv=${craft_wire_arg_guid(rpc.args, 0u64)} folders=${count}"
+    }
+    if rpc.function_name == "ClientPlayLocalSound" || rpc.function_name == "ClientStopLocalSound" {
+        let attach = if rpc.function_name == "ClientPlayLocalSound" && rpc.args.len() >= 2u64 { match rpc.args[1] { .Bool { v } => "$v", _ => "?" } } else { "-" }
+        return "${rpc.function_name} sound=${craft_wire_arg_guid(rpc.args, 0u64)} attach=${attach}"
+    }
+    if rpc.function_name == "SetNextItemConsumptionID" {
+        return "SetNextItemConsumptionID id=${craft_wire_id_text(rpc.args, 0u64)}"
+    }
+    if rpc.function_name == "ClientItemMessageNotification" {
+        let msg = if rpc.args.len() >= 2u64 { match rpc.args[1] { .Byte { v } => "$v", _ => "?" } } else { "?" }
+        return "ClientItemMessageNotification id=${craft_wire_id_text(rpc.args, 0u64)} msg=${msg}"
+    }
+    if rpc.function_name == "ClientUpdateItemDurability" {
+        let dur = if rpc.args.len() >= 3u64 { match rpc.args[2] { .Float { v } => "$v", _ => "?" } } else { "?" }
+        return "ClientUpdateItemDurability inv=${craft_wire_arg_guid(rpc.args, 0u64)} id=${craft_wire_id_text(rpc.args, 1u64)} dur=${dur}"
+    }
+    "${rpc.function_name} args=${rpc.args.len()}"
+}
+
+fn craft_wire_track_guids(mut d: CraftWireDecoder, guids: Vec<NetworkGuid>) {
+    for i in 0..guids.len() {
+        let g = guids[i]
+        if d.cache.get_cloned(g) is .Some(e) {
+            if e.path_name == "PrimalInventory1" && e.outer == d.char_guid && g.is_valid() {
+                d.inv_guid = g
+            }
+        }
+    }
+}
+
+fn craft_wire_record_blocks(mut d: CraftWireDecoder, blocks: Vec<ActorBunchBlock>, channel: str) {
+    for i in 0..blocks.len() {
+        if blocks[i] is .Rpc { rpc, .. } {
+            let text = craft_wire_event_text(rpc.clone())
+            let at = d.events.len()
+            let rpc_copy = rpc.clone()
+            d.events.push("${at} ${channel} ${text}")
+            d.rpcs.push(CraftWireRpc { channel: channel.clone(), rpc: move rpc_copy })
+        }
+    }
+}
+
+fn craft_wire_feed_bunch(mut d: CraftWireDecoder, b: Bunch) -> bool {
+    if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_PLAYER_CONTROLLER {
+        let hint = d.pc_guid
+        let dec = process_actor_bunch(b, hint, false, d.pc_layout.clone(), d.pc_nc.clone(), d.mv_nc.clone(), mut d.pc_props, mut d.pm, mut d.cache) catch { NetError { detail } => { d.skipped.push("pc: $detail"); return false } }
+        if dec.spawn is .Some(sp) { d.pc_guid = sp.actor_guid }
+        craft_wire_track_guids(mut d, dec.exported_guids.clone())
+        for i in 0..dec.skipped.len() { d.skipped.push("pc: ${dec.skipped[i]}") }
+        craft_wire_record_blocks(mut d, dec.blocks, "pc")
+        return true
+    }
+    if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_PLAYER_STATE {
+        let dec = process_actor_bunch(b, NetworkGuid.invalid(), false, d.ps_layout.clone(), d.ps_nc.clone(), d.mv_nc.clone(), mut d.ps_props, mut d.pm, mut d.cache) catch { NetError { detail } => { d.skipped.push("ps: $detail"); return false } }
+        craft_wire_track_guids(mut d, dec.exported_guids.clone())
+        for i in 0..dec.skipped.len() { d.skipped.push("ps: ${dec.skipped[i]}") }
+        craft_wire_record_blocks(mut d, dec.blocks, "ps")
+        return true
+    }
+    if b.ch_type == CH_TYPE_ACTOR && b.ch_index == CH_IDX_SHOOTER_CHARACTER {
+        let char_hint = d.char_guid
+        let inv_hint = d.inv_guid
+        let dec = process_character_channel_bunch(b, char_hint, NetworkGuid.invalid(), inv_hint, false, d.char_layout.clone(), d.char_nc.clone(), d.mv_nc.clone(), d.inv_nc.clone(), mut d.char_props, mut d.subs, mut d.pm, mut d.cache) catch { NetError { detail } => { d.skipped.push("char: $detail"); return false } }
+        if dec.spawn is .Some(sp) { d.char_guid = sp.actor_guid }
+        craft_wire_track_guids(mut d, dec.exported_guids.clone())
+        for i in 0..dec.skipped.len() { d.skipped.push("char: ${dec.skipped[i]}") }
+        craft_wire_record_blocks(mut d, dec.blocks, "char")
+        return true
+    }
+    if b.has_guids {
+        let r = BitReader.new(b.data.len(), b.num_bits) catch { NetError { detail } => { d.skipped.push("export: $detail"); return false } }
+        let exported = d.pm.read_export_block(mut r, b.data.view_of(), mut d.cache) catch { NetError { detail } => { d.skipped.push("export: $detail"); return false } }
+        craft_wire_track_guids(mut d, exported)
+    }
+    true
+}
+
+fn craft_wire_feed_packets(mut d: CraftWireDecoder, packets: Vec<FramedPacket>) -> bool {
+    for i in 0..packets.len() {
+        d.packet_count += 1u64
+        let pkt = d.conn.received_packet(packets[i].bytes.view_of()) catch { NetError { detail } => { d.skipped.push("packet: $detail"); return false } }
+        for j in 0..pkt.delivered_bunches.len() {
+            let b = pkt.delivered_bunches[j].dup()
+            if !craft_wire_feed_bunch(mut d, b) { return false }
+        }
+    }
+    true
+}
+
+fn craft_wire_tail_is(d: CraftWireDecoder, from: u64, expected: Vec<str>) -> bool {
+    if from > d.events.len() || d.events.len() - from != expected.len() { return false }
+    for i in 0..expected.len() {
+        if d.events[from + i] != expected[i] { return false }
+    }
+    true
+}
+
+fn craft_wire_section(title: str, events: Vec<str>) -> str {
+    let lines = Vec.with_capacity<str>(events.len() + 1u64)
+    lines.push("== ${title} ==")
+    for i in 0..events.len() { lines.push(events[i].clone()) }
+    std.text.join(lines, "\n")
+}
+
+fn craft_wire_save_packets(prefix: str, name: str, packets: Vec<FramedPacket>) -> bool needs { std.sys.Fs } {
+    for i in 0..packets.len() {
+        let path = "$prefix-$name-$i.bin"
+        let ok = try { std.sys.Fs.write_atomic(path, packets[i].bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
+        if !ok { return false }
+    }
+    true
+}
+
+fn craft_wire_save_request(prefix: str, name: str, b: Bunch) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.write_atomic("$prefix-$name.bin", b.data.view_of())?; true } catch { std.sys.IoError { .. } => false }
+}
+
+fn craft_wire_save_text(prefix: str, name: str, text: str) -> bool needs { std.sys.Fs } {
+    let bytes = std.bytes.of_str(text)
+    try { std.sys.Fs.write_atomic("$prefix-$name", bytes.view_of())?; true } catch { std.sys.IoError { .. } => false }
+}
+
+fn craft_wire_joined_survivor(name: str) -> (ArkServer, u64) needs { std.sys.Env, std.sys.Fs } {
+    let srv = lone_survivor(name.clone())
+    let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0u32), port: 0u16 })
+    srv.peers[pi].player_actor_idx = .Some(0u64)
+    srv.peers[pi].handshake.state = .Joined
+    srv.peers[pi].handshake.steam_id = srv.metadata[0].steam_id
+    srv.peers[pi].handshake.player_name = "User"
+    srv.peers[pi].blood_compat = false
+    srv.spawn_initial_channels(pi, 0u64, "User", 1u64, false)
+    (move srv, pi)
+}
+
+fn craft_wire_named_inventory_request(
+    pc_nc: ClassNetCache,
+    pc_guid: NetworkGuid,
+    char_guid: NetworkGuid,
+    inventory_items: bool,
+    first_spawn: bool,
+) -> Bunch {
+    let params = BitWriter.new()
+    params.write_bit(true)
+    params.write_u32(NETWORK_GUID_DEFAULT)
+    params.write_u32(char_guid.val)
+    params.write_fstring("PrimalInventory1")
+    params.write_bit(inventory_items)
+    params.write_bit(first_spawn)
+    let rpc_bits = BitWriter.with_bit_capacity(160u64 + params.num_bits)
+    let idx = pc_nc.index_of("ServerRequestActorItems") ?? 0u32
+    rpc_bits.write_int_wrapped(idx, pc_nc.max_index())
+    rpc_bits.write_int_packed(params.num_bits.to_u32())
+    rpc_bits.write_bitwriter(params)
+    let body = BitWriter.with_bit_capacity(160u64 + rpc_bits.num_bits)
+    let tmp_pm = PackageMapClient.new()
+    let tmp_cache = NetGuidCache.new()
+    ContentBlockHeader.actor(false, pc_guid).write_to_server(mut body, mut tmp_pm, tmp_cache)
+    body.write_int_packed(rpc_bits.num_bits.to_u32())
+    body.write_bitwriter(rpc_bits)
+    let b = Bunch.new(CH_IDX_PLAYER_CONTROLLER, CH_TYPE_ACTOR, true, move body)
+    b
+}
+
+fn craft_wire_server_handle_items_request(mut srv: ArkServer, pi: u64, request: Bunch) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let pc_guid = srv.peers[pi].pc_guid
+    let props = srv.layout_pc.default_values()
+    let dec = process_actor_bunch(request, pc_guid, true, srv.layout_pc.clone(), srv.pc_net_cache.clone(), srv.mv_net_cache.clone(), mut props, mut srv.peers[pi].package_map, mut srv.guid_cache) catch { NetError { detail } => { srv.log_net("[craft-wire] request decode failed: $detail"); return false } }
+    for i in 0..dec.skipped.len() { srv.log_net("[craft-wire] request skipped: ${dec.skipped[i]}") }
+    for i in 0..dec.blocks.len() {
+        if dec.blocks[i] is .Rpc { rpc, .. } {
+            if rpc.function_name == "ServerRequestActorItems" {
+                let resolved = srv.with_named_components(pi, rpc)
+                srv.handle_pc_rpc(pi, resolved)
+                return true
+            }
+        }
+    }
+    false
+}
+
+@tag("game-files")
+@timeout(ms: 300000)
+test "crafted stone pick notifications and rejoin snapshot use stock wire fields" {
+    provide { std.sys.Host } {
+        let (srv, peer) = craft_wire_joined_survivor("CraftWireStonePick")
+        srv.give_survivor_items(0u64)
+        let blueprint = srv.inventories[0].add_item(ITEM_STONE_PICK, 1u32, -1i32).0
+        let bp_slot = srv.inventories[0].find_by_id(blueprint) ?? 0u64
+        srv.inventories[0].items[bp_slot].is_blueprint = true
+        let stone_id = srv.inventories[0].add_item(ITEM_STONE, 2u32, -1i32).0
+        let wood_id = srv.inventories[0].add_item(ITEM_WOOD, 2u32, -1i32).0
+        let thatch_id = srv.inventories[0].add_item(ITEM_THATCH, 20u32, -1i32).0
+        assert blueprint == ItemNetId { item_id1: 65537u32, item_id2: 5u32 }
+        assert stone_id == ItemNetId { item_id1: 65537u32, item_id2: 6u32 }
+        assert wood_id == ItemNetId { item_id1: 65537u32, item_id2: 7u32 }
+        assert thatch_id == ItemNetId { item_id1: 65537u32, item_id2: 8u32 }
+        let pc_guid = srv.peers[peer].pc_guid
+        let char_guid = srv.peers[peer].char_guid
+        let inv_guid = srv.peers[peer].inv_comp_guid
+        assert pc_guid.val == 6u32 && char_guid.val == 10u32 && inv_guid.val == 7689u32
+        let pick_guid = srv.item_guids.guid_for(ITEM_STONE_PICK)
+        assert pick_guid.val == 323u32
+        let queue_sound = srv.craft_sounds.queue
+        let start_sound = srv.craft_sounds.start
+        let finish_sound = srv.craft_sounds.finish
+        assert queue_sound.val == 7459u32 && start_sound.val == 7463u32 && finish_sound.val == 7467u32
+        let xp_before = srv.gameplay.xp[0]
+        let dec = craft_wire_decoder(srv)
+        let join_pkts = srv.peers[peer].conn.flush_net()
+        assert craft_wire_feed_packets(mut dec, join_pkts)
+        assert dec.skipped.is_empty()
+        assert dec.pc_guid == pc_guid && dec.char_guid == char_guid && !dec.inv_guid.is_valid()
+        assert dec.events.len() == 9u64
+        srv.queue_player_craft(peer, 0u64, 0u64, ITEM_STONE_PICK, blueprint)
+        assert srv.inventories[0].craft_queue.len() == 1u64 && srv.inventories[0].craft_queue[0].paid
+        assert srv.inventories[0].craft_queue[0].blueprint == .Some(blueprint)
+        assert std.f64.abs(srv.inventories[0].craft_queue[0].remaining - 5.0) < 0.0001
+        assert srv.inventories[0].count_kind(ITEM_STONE) == 1u32
+        assert srv.inventories[0].count_kind(ITEM_WOOD) == 1u32
+        assert srv.inventories[0].count_kind(ITEM_THATCH) == 10u32
+        let q_pkts = srv.peers[peer].conn.flush_net()
+        assert craft_wire_feed_packets(mut dec, q_pkts)
+        assert dec.skipped.is_empty()
+        assert dec.inv_guid == inv_guid
+        let bp = craft_wire_id(blueprint)
+        let stone = craft_wire_id(stone_id)
+        let wood = craft_wire_id(wood_id)
+        let thatch = craft_wire_id(thatch_id)
+        let dur_bits = std.f32.to_bits(40.0f32)
+        let queue_events = [
+            "9 pc ClientPlayLocalSound sound=${queue_sound.val} attach=false",
+            "10 pc ClientUpdateInventoryCraftQueue inv=${inv_guid.val} entries=[${bp}:wait=1:repair=false]",
+            "11 char SetNextItemConsumptionID id=${stone}",
+            "12 pc ClientUpdateItemQuantity inv=${inv_guid.val} id=${stone} qty=1",
+            "13 char SetNextItemConsumptionID id=${wood}",
+            "14 pc ClientUpdateItemQuantity inv=${inv_guid.val} id=${wood} qty=1",
+            "15 char SetNextItemConsumptionID id=${thatch}",
+            "16 pc ClientUpdateItemQuantity inv=${inv_guid.val} id=${thatch} qty=10",
+            "17 pc ClientPlayLocalSound sound=${start_sound.val} attach=true",
+            "18 pc ClientAddActorItem inv=${inv_guid.val} arch=${pick_guid.val} id=${bp} qty=1 custom=0 slot=-1 bp=true engram=false allow=true hide=false dur=40.0 dur_bits=${dur_bits} equip=false hud=true",
+            "19 pc ClientUpdateInventoryCraftQueue inv=${inv_guid.val} entries=[${bp}:wait=0:repair=false]",
+        ].to_vec()
+        assert craft_wire_tail_is(dec, 9u64, queue_events)
+        let secs = craft_seconds(srv.recipes, ITEM_STONE_PICK, 1.0f32)
+        assert std.f64.abs(secs - 5.0) < 0.0001
+        srv.step_craft_queues(secs + 0.1)
+        assert srv.inventories[0].craft_queue.is_empty()
+        assert srv.inventories[0].find_by_id(blueprint).is_some()
+        let made_id = ItemNetId.zero()
+        let made_durability = 0.0f32
+        let made_count = 0u64
+        for it in srv.inventories[0].items {
+            if it.kind == ITEM_STONE_PICK && !it.is_blueprint {
+                made_id = it.id
+                made_durability = it.durability
+                made_count += 1u64
+            }
+        }
+        assert made_count == 1u64
+        assert made_id == ItemNetId { item_id1: 65537u32, item_id2: 9u32 }
+        assert made_durability == 40.0f32 && std.f32.to_bits(made_durability) == 1109393408u32
+        let xp_after = srv.gameplay.xp[0]
+        assert xp_after > xp_before && srv.peers[peer].profile_xp == xp_after
+        let c_pkts = srv.peers[peer].conn.flush_net()
+        assert craft_wire_feed_packets(mut dec, c_pkts)
+        assert dec.skipped.is_empty()
+        let made = craft_wire_id(made_id)
+        let complete_events = [
+            "20 pc ClientAddActorItem inv=${inv_guid.val} arch=${pick_guid.val} id=${made} qty=1 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=40.0 dur_bits=${dur_bits} equip=false hud=true",
+            "21 pc ClientAddActorItem inv=${inv_guid.val} arch=${pick_guid.val} id=${made} qty=1 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=40.0 dur_bits=${dur_bits} equip=false hud=false",
+            "22 pc ClientStopLocalSound sound=${start_sound.val} attach=-",
+            "23 pc ClientPlayLocalSound sound=${finish_sound.val} attach=false",
+            "24 pc ClientAddActorItem inv=${inv_guid.val} arch=${pick_guid.val} id=${bp} qty=1 custom=0 slot=-1 bp=true engram=false allow=true hide=false dur=40.0 dur_bits=${dur_bits} equip=false hud=true",
+            "25 pc ClientUpdateInventoryCraftQueue inv=${inv_guid.val} entries=[]",
+        ].to_vec()
+        assert craft_wire_tail_is(dec, 20u64, complete_events)
+        assert dec.events.len() == 26u64
+        let tmp = std.r#test.TempDir.with_prefix("openark-craft-wire")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = "${tmp.path()}/TheIsland.ark"
+        srv.attach_world_save(path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+        assert srv.checkpoint_world_atomic()?.is_some()
+        let steam = srv.metadata[0].steam_id
+        let back = ArkServer.new("CraftWireRejoin", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        back.load_cooked_content("")
+        let extra = "/Game/Mods/UltraStacks/Consumables/PrimalItemConsumable_RawMeat_US"
+        back.dino_registry.note("PrimalItemConsumable_RawMeat_US_C", extra)
+        assert back.load_item_class("PrimalItemConsumable_RawMeat_US_C") > MAX_ITEM_KIND
+        let _ = back.guid_cache.assign_dynamic(NetworkGuid.invalid(), "EarlierWildActor")
+        let loaded = try { back.load_world_from_save_file(path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+        assert loaded
+        let found = back.find_saved_player_actor(steam, "User")
+        assert found is .Some(_)
+        let p_idx = found ?? 0u64
+        assert back.gameplay.xp[p_idx] == xp_after
+        let restored_pick = back.inventories[p_idx].find_by_id(made_id)
+        assert restored_pick is .Some(_)
+        let restored_slot = restored_pick ?? 0u64
+        assert back.inventories[p_idx].items[restored_slot].kind == ITEM_STONE_PICK
+        assert back.inventories[p_idx].items[restored_slot].durability == 40.0f32
+        assert back.inventories[p_idx].find_by_id(blueprint) is .Some(_)
+        let pi2 = back.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0u32), port: 0u16 })
+        back.peers[pi2].player_actor_idx = .Some(p_idx)
+        back.peers[pi2].handshake.state = .Joined
+        back.peers[pi2].handshake.steam_id = steam
+        back.peers[pi2].handshake.player_name = "User"
+        back.peers[pi2].blood_compat = false
+        back.settle_arrival(pi2, p_idx, false, steam)
+        back.give_survivor_items(p_idx)
+        back.spawn_initial_channels(pi2, p_idx, "User", 1u64, true)
+        let new_pc = back.peers[pi2].pc_guid
+        let new_char = back.peers[pi2].char_guid
+        let new_inv = back.peers[pi2].inv_comp_guid
+        assert new_pc.val == 8u32 && new_char.val == 12u32 && new_inv.val == 7693u32
+        assert new_pc.val != pc_guid.val && new_char.val != char_guid.val && new_inv.val != inv_guid.val
+        let d2 = craft_wire_decoder(back)
+        let join2 = back.peers[pi2].conn.flush_net()
+        assert craft_wire_feed_packets(mut d2, join2)
+        assert d2.skipped.is_empty()
+        assert d2.pc_guid == new_pc && d2.char_guid == new_char
+        assert d2.events.len() == 10u64
+        let req = craft_wire_named_inventory_request(back.pc_net_cache, new_pc, new_char, true, false)
+        assert craft_wire_server_handle_items_request(mut back, pi2, req)
+        let resp = back.peers[pi2].conn.flush_net()
+        assert craft_wire_feed_packets(mut d2, resp)
+        assert d2.skipped.is_empty()
+        assert d2.inv_guid == new_inv
+        assert back.peers[pi2].post_join.initial_items_sent
+        let rejoin_events = [
+            "10 pc ClientStartReceivingActorItems inv=${new_inv.val} equipped=false",
+            "11 pc ClientAddActorItem inv=${new_inv.val} arch=543 id=65537:1 qty=1 custom=0 slot=-1 bp=true engram=true allow=false hide=false dur=40.0 dur_bits=${dur_bits} equip=false hud=true",
+            "12 pc ClientAddActorItem inv=${new_inv.val} arch=323 id=65537:2 qty=1 custom=0 slot=-1 bp=true engram=true allow=false hide=false dur=40.0 dur_bits=${dur_bits} equip=false hud=true",
+            "13 pc ClientAddActorItem inv=${new_inv.val} arch=1723 id=65537:3 qty=1 custom=0 slot=-1 bp=true engram=true allow=false hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "14 pc ClientAddActorItem inv=${new_inv.val} arch=539 id=65537:4 qty=1 custom=0 slot=-1 bp=false engram=false allow=false hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "15 pc ClientAddActorItem inv=${new_inv.val} arch=323 id=65537:5 qty=1 custom=0 slot=-1 bp=true engram=false allow=true hide=false dur=40.0 dur_bits=${dur_bits} equip=false hud=true",
+            "16 pc ClientAddActorItem inv=${new_inv.val} arch=287 id=65537:6 qty=1 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "17 pc ClientAddActorItem inv=${new_inv.val} arch=283 id=65537:7 qty=1 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "18 pc ClientAddActorItem inv=${new_inv.val} arch=279 id=65537:8 qty=10 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "19 pc ClientAddActorItem inv=${new_inv.val} arch=323 id=65537:9 qty=1 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=40.0 dur_bits=${dur_bits} equip=false hud=true",
+            "20 pc ClientSendFolderData inv=${new_inv.val} folders=0",
+            "21 pc ClientFinishedReceivingActorItems inv=${new_inv.val} equipped=false",
+        ].to_vec()
+        assert craft_wire_tail_is(d2, 10u64, rejoin_events)
+        assert d2.events.len() == 22u64
+        if std.sys.Env.var("OPENARK_CRAFT_WIRE_PREFIX") is .Some(prefix) {
+            assert craft_wire_save_packets(prefix.clone(), "stone-pick-join", join_pkts)
+            assert craft_wire_save_packets(prefix.clone(), "stone-pick-queue", q_pkts)
+            assert craft_wire_save_packets(prefix.clone(), "stone-pick-complete", c_pkts)
+            assert craft_wire_save_packets(prefix.clone(), "stone-pick-rejoin-join", join2)
+            assert craft_wire_save_packets(prefix.clone(), "stone-pick-rejoin-snapshot", resp)
+            assert craft_wire_save_request(prefix.clone(), "stone-pick-rejoin-request", req)
+            let facts = "${std.text.join([
+                "scenario=stone-pick",
+                "craft_pc_guid=${pc_guid.val}",
+                "craft_char_guid=${char_guid.val}",
+                "craft_inv_guid=${inv_guid.val}",
+                "blueprint_id=${bp}",
+                "stone_id=${stone}",
+                "wood_id=${wood}",
+                "thatch_id=${thatch}",
+                "made_id=${made}",
+                "made_class_guid=${pick_guid.val}",
+                "made_durability=40.0",
+                "made_durability_bits=${std.f32.to_bits(made_durability)}",
+                "xp_before=${xp_before}",
+                "xp_after=${xp_after}",
+                "rejoin_pc_guid=${new_pc.val}",
+                "rejoin_char_guid=${new_char.val}",
+                "rejoin_inv_guid=${new_inv.val}",
+                "rejoin_initial_items_sent=${back.peers[pi2].post_join.initial_items_sent}",
+                "rejoin_request_bits=${req.num_bits}",
+                "rejoin_request_ch_index=${req.ch_index}",
+                "rejoin_request_ch_type=${req.ch_type}",
+                "rejoin_request_reliable=${req.reliable}",
+                "join_packets=${join_pkts.len()}",
+                "queue_packets=${q_pkts.len()}",
+                "complete_packets=${c_pkts.len()}",
+                "rejoin_join_packets=${join2.len()}",
+                "rejoin_snapshot_packets=${resp.len()}",
+            ].to_vec(), "\n")}\n"
+            assert craft_wire_save_text(prefix.clone(), "stone-pick.facts.txt", facts)
+            let events = "${craft_wire_section("craft", dec.events.clone())}\n${craft_wire_section("rejoin", d2.events.clone())}\n"
+            assert craft_wire_save_text(prefix.clone(), "stone-pick.events.txt", events)
+        }
+    }
+}
+
+@tag("game-files")
+@timeout(ms: 300000)
+test "crafted mod blueprint notifications and checkpoint rejoin keep its class and ID" {
+    provide { std.sys.Host } {
+        let (srv, peer) = craft_wire_joined_survivor("CraftWireSmithyPlus")
+        srv.give_survivor_items(0u64)
+        let roots = srv.dino_registry.roots.clone()
+        let package = "/Game/Mods/StructuresPlusMod/Crafting/Smithy/PrimalItemStructure_SmithyPlus"
+        let name = "PrimalItemStructure_SmithyPlus_C"
+        srv.dino_registry.note(name, package)
+        let kind = srv.load_item_class(name)
+        assert kind > MAX_ITEM_KIND
+        let .Some(recipe) = read_cooked_recipe_of(roots, mut srv.class_book, kind, srv.item_guids.class_path_of(kind)) else { assert false; return }
+        assert recipe.ingredients.len() == 4u64
+        let recipe_copy = recipe.clone()
+        let ingredient_ids = Vec.with_capacity<ItemNetId>(recipe_copy.ingredients.len())
+        for ing in recipe_copy.ingredients {
+            let ingredient = if ing.kind != ITEM_NONE { ing.kind } else if !ing.subkinds.is_empty() { ing.subkinds[0] } else { ITEM_NONE }
+            assert ingredient != ITEM_NONE
+            let (id, _, _) = srv.inventories[0].add_item_modded(ingredient, ing.qty * 2u32, -1i32, srv.workshop_mods)
+            ingredient_ids.push(id)
+        }
+        srv.recipes.recipes.push(recipe)
+        let blueprint = srv.inventories[0].add_item_modded(kind, 1u32, -1i32, srv.workshop_mods).0
+        let at = srv.inventories[0].find_by_id(blueprint) ?? 0u64
+        srv.inventories[0].items[at].is_blueprint = true
+        assert blueprint == ItemNetId { item_id1: 65537u32, item_id2: 9u32 }
+        assert ingredient_ids[0] == ItemNetId { item_id1: 65537u32, item_id2: 5u32 }
+        assert ingredient_ids[1] == ItemNetId { item_id1: 65537u32, item_id2: 6u32 }
+        assert ingredient_ids[2] == ItemNetId { item_id1: 65537u32, item_id2: 7u32 }
+        assert ingredient_ids[3] == ItemNetId { item_id1: 65537u32, item_id2: 8u32 }
+        let pc_guid = srv.peers[peer].pc_guid
+        let char_guid = srv.peers[peer].char_guid
+        let inv_guid = srv.peers[peer].inv_comp_guid
+        assert pc_guid.val == 6u32 && char_guid.val == 10u32 && inv_guid.val == 7689u32
+        let kind_guid = srv.item_guids.guid_for(kind)
+        let queue_sound = srv.craft_sounds.queue
+        let start_sound = srv.craft_sounds.start
+        let finish_sound = srv.craft_sounds.finish
+        let xp_before = srv.gameplay.xp[0]
+        srv.gameplay.crafting_skill_mult[0] = 4.0f32
+        let dec = craft_wire_decoder(srv)
+        let join_pkts = srv.peers[peer].conn.flush_net()
+        assert craft_wire_feed_packets(mut dec, join_pkts)
+        assert dec.skipped.is_empty()
+        assert dec.events.len() == 9u64
+        srv.queue_player_craft(peer, 0u64, 0u64, kind, blueprint)
+        assert srv.inventories[0].craft_queue.len() == 1u64 && srv.inventories[0].craft_queue[0].paid
+        assert srv.inventories[0].craft_queue[0].blueprint == .Some(blueprint)
+        let remaining = srv.inventories[0].craft_queue[0].remaining
+        assert std.f64.abs(remaining - 1.25) < 0.0001
+        assert srv.inventories[0].count_kind(70u16) == 5u32
+        assert srv.inventories[0].count_kind(ITEM_STONE) == 50u32
+        assert srv.inventories[0].count_kind(ITEM_WOOD) == 30u32
+        assert srv.inventories[0].count_kind(ITEM_HIDE) == 20u32
+        let q_pkts = srv.peers[peer].conn.flush_net()
+        assert craft_wire_feed_packets(mut dec, q_pkts)
+        assert dec.skipped.is_empty()
+        assert dec.inv_guid == inv_guid
+        let bp = craft_wire_id(blueprint)
+        let ing0 = craft_wire_id(ingredient_ids[0])
+        let ing1 = craft_wire_id(ingredient_ids[1])
+        let ing2 = craft_wire_id(ingredient_ids[2])
+        let ing3 = craft_wire_id(ingredient_ids[3])
+        let queue_events = [
+            "9 pc ClientPlayLocalSound sound=${queue_sound.val} attach=false",
+            "10 pc ClientUpdateInventoryCraftQueue inv=${inv_guid.val} entries=[${bp}:wait=1:repair=false]",
+            "11 char SetNextItemConsumptionID id=${ing0}",
+            "12 pc ClientUpdateItemQuantity inv=${inv_guid.val} id=${ing0} qty=5",
+            "13 char SetNextItemConsumptionID id=${ing1}",
+            "14 pc ClientUpdateItemQuantity inv=${inv_guid.val} id=${ing1} qty=50",
+            "15 char SetNextItemConsumptionID id=${ing2}",
+            "16 pc ClientUpdateItemQuantity inv=${inv_guid.val} id=${ing2} qty=30",
+            "17 char SetNextItemConsumptionID id=${ing3}",
+            "18 pc ClientUpdateItemQuantity inv=${inv_guid.val} id=${ing3} qty=20",
+            "19 pc ClientPlayLocalSound sound=${start_sound.val} attach=true",
+            "20 pc ClientAddActorItem inv=${inv_guid.val} arch=${kind_guid.val} id=${bp} qty=1 custom=0 slot=-1 bp=true engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "21 pc ClientUpdateInventoryCraftQueue inv=${inv_guid.val} entries=[${bp}:wait=0:repair=false]",
+        ].to_vec()
+        assert craft_wire_tail_is(dec, 9u64, queue_events)
+        let secs = craft_seconds(srv.recipes, kind, 4.0f32)
+        assert std.f64.abs(secs - 1.25) < 0.0001
+        srv.step_craft_queues(secs + 0.1)
+        assert srv.inventories[0].craft_queue.is_empty()
+        assert srv.inventories[0].find_by_id(blueprint).is_some()
+        let made_id = ItemNetId.zero()
+        let made_count = 0u64
+        for it in srv.inventories[0].items {
+            if it.kind == kind && !it.is_blueprint {
+                made_id = it.id
+                made_count += 1u64
+            }
+        }
+        assert made_count == 1u64
+        assert made_id == ItemNetId { item_id1: 65537u32, item_id2: 10u32 }
+        let xp_after = srv.gameplay.xp[0]
+        assert xp_after > xp_before && srv.peers[peer].profile_xp == xp_after
+        let c_pkts = srv.peers[peer].conn.flush_net()
+        assert craft_wire_feed_packets(mut dec, c_pkts)
+        assert dec.skipped.is_empty()
+        let made = craft_wire_id(made_id)
+        let complete_events = [
+            "22 pc ClientAddActorItem inv=${inv_guid.val} arch=${kind_guid.val} id=${made} qty=1 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "23 pc ClientAddActorItem inv=${inv_guid.val} arch=${kind_guid.val} id=${made} qty=1 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=false",
+            "24 pc ClientStopLocalSound sound=${start_sound.val} attach=-",
+            "25 pc ClientPlayLocalSound sound=${finish_sound.val} attach=false",
+            "26 ps ClientNotifyLevelUpAvailable args=0",
+            "27 pc ClientAddActorItem inv=${inv_guid.val} arch=${kind_guid.val} id=${bp} qty=1 custom=0 slot=-1 bp=true engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "28 pc ClientUpdateInventoryCraftQueue inv=${inv_guid.val} entries=[]",
+        ].to_vec()
+        assert craft_wire_tail_is(dec, 22u64, complete_events)
+        assert dec.events.len() == 29u64
+        let tmp = std.r#test.TempDir.with_prefix("openark-craft-wire-mod")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let path = "${tmp.path()}/TheIsland.ark"
+        srv.attach_world_save(path, .Some(create_empty_ark_save("TheIsland")), 0u64)
+        assert srv.checkpoint_world_atomic()?.is_some()
+        let steam = srv.metadata[0].steam_id
+        let back = ArkServer.new("CraftWireModRejoin", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        back.load_cooked_content("")
+        let other = "/Game/Mods/UltraStacks/Consumables/PrimalItemConsumable_RawMeat_US"
+        back.dino_registry.note("PrimalItemConsumable_RawMeat_US_C", other)
+        assert back.load_item_class("PrimalItemConsumable_RawMeat_US_C") > MAX_ITEM_KIND
+        back.dino_registry.note(name, package)
+        let _ = back.guid_cache.assign_dynamic(NetworkGuid.invalid(), "EarlierWildActor")
+        let loaded = try { back.load_world_from_save_file(path, 0u64, 0u64)?.is_some() } catch { SaveError { .. } => false }
+        assert loaded
+        let restored_kind = back.item_guids.kind_of_class(name)
+        assert restored_kind > MAX_ITEM_KIND && restored_kind != kind
+        let restored_guid = back.item_guids.guid_for(restored_kind)
+        assert restored_guid.is_valid() && restored_guid != kind_guid
+        assert back.gameplay.xp[0] == xp_after
+        let found = back.find_saved_player_actor(steam, "User")
+        assert found is .Some(_)
+        let p_idx = found ?? 0u64
+        assert back.inventories[p_idx].find_by_id(blueprint) is .Some(_)
+        let restored_bp = back.inventories[p_idx].find_by_id(blueprint) ?? 0u64
+        assert back.inventories[p_idx].items[restored_bp].kind == restored_kind
+        assert back.inventories[p_idx].items[restored_bp].is_blueprint
+        let restored_made = back.inventories[p_idx].find_by_id(made_id) ?? 0u64
+        assert back.inventories[p_idx].items[restored_made].kind == restored_kind
+        assert !back.inventories[p_idx].items[restored_made].is_blueprint
+        assert back.inventories[p_idx].items[restored_made].quantity == 1u32
+        let pi2 = back.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0u32), port: 0u16 })
+        back.peers[pi2].player_actor_idx = .Some(p_idx)
+        back.peers[pi2].handshake.state = .Joined
+        back.peers[pi2].handshake.steam_id = steam
+        back.peers[pi2].handshake.player_name = "User"
+        back.peers[pi2].blood_compat = false
+        back.settle_arrival(pi2, p_idx, false, steam)
+        back.give_survivor_items(p_idx)
+        back.spawn_initial_channels(pi2, p_idx, "User", 1u64, true)
+        let new_pc = back.peers[pi2].pc_guid
+        let new_char = back.peers[pi2].char_guid
+        let new_inv = back.peers[pi2].inv_comp_guid
+        assert new_pc.val != pc_guid.val && new_char.val != char_guid.val && new_inv.val != inv_guid.val
+        let d2 = craft_wire_decoder(back)
+        let join2 = back.peers[pi2].conn.flush_net()
+        assert craft_wire_feed_packets(mut d2, join2)
+        assert d2.skipped.is_empty()
+        assert d2.pc_guid == new_pc && d2.char_guid == new_char
+        assert d2.events.len() == 10u64
+        let req = craft_wire_named_inventory_request(back.pc_net_cache, new_pc, new_char, true, false)
+        assert craft_wire_server_handle_items_request(mut back, pi2, req)
+        let resp = back.peers[pi2].conn.flush_net()
+        assert craft_wire_feed_packets(mut d2, resp)
+        assert d2.skipped.is_empty()
+        assert d2.inv_guid == new_inv
+        assert back.peers[pi2].post_join.initial_items_sent
+        let dur_bits = std.f32.to_bits(40.0f32)
+        let rejoin_events = [
+            "10 pc ClientStartReceivingActorItems inv=${new_inv.val} equipped=false",
+            "11 pc ClientAddActorItem inv=${new_inv.val} arch=543 id=65537:1 qty=1 custom=0 slot=-1 bp=true engram=true allow=false hide=false dur=40.0 dur_bits=${dur_bits} equip=false hud=true",
+            "12 pc ClientAddActorItem inv=${new_inv.val} arch=323 id=65537:2 qty=1 custom=0 slot=-1 bp=true engram=true allow=false hide=false dur=40.0 dur_bits=${dur_bits} equip=false hud=true",
+            "13 pc ClientAddActorItem inv=${new_inv.val} arch=1723 id=65537:3 qty=1 custom=0 slot=-1 bp=true engram=true allow=false hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "14 pc ClientAddActorItem inv=${new_inv.val} arch=539 id=65537:4 qty=1 custom=0 slot=-1 bp=false engram=false allow=false hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "15 pc ClientAddActorItem inv=${new_inv.val} arch=555 id=65537:5 qty=5 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "16 pc ClientAddActorItem inv=${new_inv.val} arch=287 id=65537:6 qty=50 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "17 pc ClientAddActorItem inv=${new_inv.val} arch=283 id=65537:7 qty=30 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "18 pc ClientAddActorItem inv=${new_inv.val} arch=299 id=65537:8 qty=20 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "19 pc ClientAddActorItem inv=${new_inv.val} arch=${restored_guid.val} id=65537:9 qty=1 custom=0 slot=-1 bp=true engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "20 pc ClientAddActorItem inv=${new_inv.val} arch=${restored_guid.val} id=65537:10 qty=1 custom=0 slot=-1 bp=false engram=false allow=true hide=false dur=0.0 dur_bits=0 equip=false hud=true",
+            "21 pc ClientSendFolderData inv=${new_inv.val} folders=0",
+            "22 pc ClientFinishedReceivingActorItems inv=${new_inv.val} equipped=false",
+        ].to_vec()
+        assert craft_wire_tail_is(d2, 10u64, rejoin_events)
+        assert d2.events.len() == 23u64
+        if std.sys.Env.var("OPENARK_CRAFT_WIRE_PREFIX") is .Some(prefix) {
+            assert craft_wire_save_packets(prefix.clone(), "smithy-plus-join", join_pkts)
+            assert craft_wire_save_packets(prefix.clone(), "smithy-plus-queue", q_pkts)
+            assert craft_wire_save_packets(prefix.clone(), "smithy-plus-complete", c_pkts)
+            assert craft_wire_save_packets(prefix.clone(), "smithy-plus-rejoin-join", join2)
+            assert craft_wire_save_packets(prefix.clone(), "smithy-plus-rejoin-snapshot", resp)
+            assert craft_wire_save_request(prefix.clone(), "smithy-plus-rejoin-request", req)
+            let facts = "${std.text.join([
+                "scenario=smithy-plus",
+                "mod_package=${package}",
+                "mod_class=${name}",
+                "craft_kind=${kind}",
+                "craft_class_guid=${kind_guid.val}",
+                "restored_kind=${restored_kind}",
+                "restored_class_guid=${restored_guid.val}",
+                "craft_pc_guid=${pc_guid.val}",
+                "craft_char_guid=${char_guid.val}",
+                "craft_inv_guid=${inv_guid.val}",
+                "blueprint_id=${bp}",
+                "made_id=${made}",
+                "made_quantity=1",
+                "xp_before=${xp_before}",
+                "xp_after=${xp_after}",
+                "rejoin_pc_guid=${new_pc.val}",
+                "rejoin_char_guid=${new_char.val}",
+                "rejoin_inv_guid=${new_inv.val}",
+                "rejoin_initial_items_sent=${back.peers[pi2].post_join.initial_items_sent}",
+                "rejoin_request_bits=${req.num_bits}",
+                "rejoin_request_ch_index=${req.ch_index}",
+                "rejoin_request_ch_type=${req.ch_type}",
+                "rejoin_request_reliable=${req.reliable}",
+                "join_packets=${join_pkts.len()}",
+                "queue_packets=${q_pkts.len()}",
+                "complete_packets=${c_pkts.len()}",
+                "rejoin_join_packets=${join2.len()}",
+                "rejoin_snapshot_packets=${resp.len()}",
+            ].to_vec(), "\n")}\n"
+            assert craft_wire_save_text(prefix.clone(), "smithy-plus.facts.txt", facts)
+            let events = "${craft_wire_section("craft", dec.events.clone())}\n${craft_wire_section("rejoin", d2.events.clone())}\n"
+            assert craft_wire_save_text(prefix.clone(), "smithy-plus.events.txt", events)
+        }
+    }
+}
