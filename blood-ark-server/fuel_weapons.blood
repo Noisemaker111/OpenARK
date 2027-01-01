@@ -75,7 +75,7 @@ priv fn ArkServer.chainsaw_swing(mut srv: ArkServer, pi: u64, ai: u64, kind: u16
             }
         }
     }
-    srv.after_shot(pi, ai)
+    srv.after_shot(pi, ai, p)
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage through UDamageType armor effectiveness
@@ -110,7 +110,7 @@ priv fn ArkServer.flame_tick(mut srv: ArkServer, pi: u64, ai: u64) needs { std.s
         if srv.structure_on_segment(eye, delta, k).is_some() { srv.ranged_hit_structure(ai, k, p) }
     }
     srv.show_weapon_fx(pi, "TickShootFX")
-    srv.after_shot(pi, ai)
+    srv.after_shot(pi, ai, p)
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_FlameThrower::BeginShootFX, StopShootFX, TickShootFX

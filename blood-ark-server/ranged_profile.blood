@@ -14,6 +14,9 @@ pub struct RangedStats {
     pub durability_per_shot: f32
     pub consume_on_reload: bool
     pub consume_on_use: bool
+    pub never_reload: bool
+    pub free_reload: bool
+    pub infinite_ammo: bool
     pub damage: f32
     /// Torpor added at once, per point of damage.
     pub torpor_now: f32
@@ -98,7 +101,7 @@ pub fn RangedProfile.unusable(key: u32) -> RangedProfile {
         usable: false,
         stats: RangedStats {
             ammo_kind: ITEM_NONE, projectile: false, clip_size: 0u16, per_shot: 1u16, time_between: 0.0f32, reload_secs: 0.0f32,
-            durability_per_shot: 0.0f32, consume_on_reload: true, consume_on_use: false, damage: 0.0f32,
+            durability_per_shot: 0.0f32, consume_on_reload: true, consume_on_use: false, never_reload: false, free_reload: false, infinite_ammo: false, damage: 0.0f32,
             torpor_now: 0.0f32, range: 0.0f32, leeway: 0.0f32,
             view_dot: 0.0f32, speed_min: 0.0f32, speed_max: 0.0f32, pull_secs: 0.0f32, gravity_scale: 1.0f32,
             life_secs: 0.0f32, origin_error: 0.0f32, hit_marker: false, armor: ArmorFacts.native(),
@@ -265,12 +268,18 @@ pub fn load_ranged_profile(roots: ArkMapRoots, key: u32, item_package: str, ammo
     let .Number { v: reload } = config.field("NoAnimReloadDuration") else { return none }
     let .Number { v: wear } = config.field("ItemDurabilityToConsumePerShot") else { return none }
     let .Flag { v: full } = config.field("bFullReloadFromSingleItem") else { return none }
+    let .Flag { v: never_reload } = config.field("bNeverReload") else { return none }
+    let .Flag { v: free_reload } = config.field("bDontTakeAmmoOnReload") else { return none }
+    let .Flag { v: infinite_ammo } = config.field("bInfiniteAmmo") else { return none }
     s.clip_size = std.num.clamp(clip, 0i32, 65535i32).to_u32().to_u16()
     s.per_shot = std.num.clamp(cost, 1i32, 65535i32).to_u32().to_u16()
     s.time_between = between
     s.reload_secs = reload
     s.durability_per_shot = wear
     s.full_reload_single = full
+    s.never_reload = never_reload
+    s.free_reload = free_reload
+    s.infinite_ammo = infinite_ammo
     s.consume_on_reload = read_cooked_class_bool(roots, weapon_package.clone(), "bConsumeAmmoItemOnReload") ?? true
     s.consume_on_use = read_cooked_class_bool(roots, weapon_package.clone(), "bConsumeAmmoOnUseAmmo") ?? false
     // A thrown weapon is its own ammunition: the throw spends it, loading it only readies it.

@@ -269,31 +269,33 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
     let s = srv.ranged.profiles[p].stats
     let now = srv.world_time_secs()
     let state = srv.ranged.shooters.lookup(pi) ?? ShooterState.idle()
-    if item.clip.rounds == 0u16 || now < state.ready_at || state.loaded_at >= 0.0 { return .None }
+    if (!s.infinite_ammo && item.clip.rounds == 0u16) || now < state.ready_at || state.loaded_at >= 0.0 { return .None }
     if item_uses_stats(item.kind) && item.durability <= 0.0f32 { return .None }
     let .Some(takes) = srv.weapon_grants_shot(pi, ai, s.per_shot) else { return .None }
-    if item.clip.rounds < takes { return .None }
+    if !s.infinite_ammo && item.clip.rounds < takes { return .None }
     state.ready_at = now + s.time_between.to_f64()
     state.current_spread = next_firing_spread(state.current_spread, s.spread, s.spread_inc, s.spread_max)
     srv.ranged.shooters.insert(pi, state)
-    let rounds = item.clip.rounds - takes
+    let rounds = if s.infinite_ammo { item.clip.rounds } else { item.clip.rounds - takes }
     srv.inventories[ai].items[slot].clip.rounds = rounds
     let _ = srv.send_char_rpc(pi, "NetSimulatedForceUpdateAimedActors", [RepPropValue.Float { v: 0.0f32 }])
     if item_uses_stats(item.kind) {
         let _ = srv.wear_item(ai, item.id, -s.durability_per_shot)
     }
-    if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, takes.to_u32()) }
-    srv.send_clip(pi, rounds, true)
-    srv.replicate_ammo(pi, ai)
+    if !s.infinite_ammo {
+        if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, takes.to_u32()) }
+        srv.send_clip(pi, rounds, true)
+        srv.replicate_ammo(pi, ai)
+    }
     srv.tell_weapon(pi, ai, .Fired)
     .Some(p)
 }
 
 /// A thrown-away stack leaves the survivor bare-handed. The stock client asks for its own reload.
 /// @derived ShooterGameServer.pdb AShooterWeapon::HandleFiring (0x00f4bf20) StartReload, SetAutoReload only when IsLocallyControlled
-fn ArkServer.after_shot(mut srv: ArkServer, pi: u64, ai: u64) needs { std.sys.Fs } {
+fn ArkServer.after_shot(mut srv: ArkServer, pi: u64, ai: u64, p: u64) needs { std.sys.Fs } {
     if srv.held_slot(ai) is .Some(slot) {
-        if srv.peers[pi].blood_compat && srv.inventories[ai].items[slot].clip.rounds == 0u16 { srv.reload_held_weapon(pi) }
+        if !srv.ranged.profiles[p].stats.infinite_ammo && srv.peers[pi].blood_compat && srv.inventories[ai].items[slot].clip.rounds == 0u16 { srv.reload_held_weapon(pi) }
     } else {
         srv.inventories[ai].equipped_item_id = .None
         srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
@@ -455,7 +457,7 @@ priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepProp
         a.pulled_at = -1.0
         srv.ranged.shooters.insert(pi, a)
     }
-    srv.after_shot(pi, ai)
+    srv.after_shot(pi, ai, p)
 }
 
 /// The client reports what its trace hit; the server checks range, aim, cover and the target.
@@ -478,7 +480,7 @@ priv fn ArkServer.notify_shot(mut srv: ArkServer, pi: u64, impacts: RepPropValue
             }
         }
     }
-    srv.after_shot(pi, ai)
+    srv.after_shot(pi, ai, p)
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_Instant::ProcessInstantHit_Confirmed (0x00fa5180), ClientSideHitLeeway

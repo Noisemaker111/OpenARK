@@ -1,0 +1,66 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "cooked weapon reload and infinite ammunition settings reach the ranged profile" {
+    provide { std.sys.Host } {
+        let roots = ArkMapRoots.empty()
+        roots.content_root = std.sys.Env.var("ARK_CONTENT") ?? ""
+        assert !roots.content_root.is_empty()
+        let trident = item_kind_from_blueprint_name("PrimalItem_WeaponTekTrident_C")
+        assert trident != ITEM_NONE
+        let profile = load_ranged_profile(roots, trident.to_u32() * 65536u32, package_of_class_path(item_spec(trident).blueprint_path), ITEM_NONE)
+        assert profile.usable && profile.stats.free_reload && !profile.stats.never_reload
+        assert profile.stats.rounds_to_load(0u32, 0u32) == 1u32
+        assert profile.stats.rounds_to_load(1u32, 0u32) == 0u32
+
+        let bow = load_ranged_profile(roots, ITEM_BOW.to_u32() * 65536u32, package_of_class_path(item_spec(ITEM_BOW).blueprint_path), ITEM_NONE)
+        assert bow.usable && !bow.stats.free_reload && !bow.stats.never_reload && !bow.stats.infinite_ammo
+        assert bow.stats.rounds_to_load(0u32, 0u32) == 0u32
+
+        let rifle = item_kind_from_blueprint_name("PrimalItem_WeaponAdminBlinkRifle_C")
+        assert rifle != ITEM_NONE
+        let admin = load_ranged_profile(roots, rifle.to_u32() * 65536u32, package_of_class_path(item_spec(rifle).blueprint_path), ITEM_NONE)
+        assert admin.usable && admin.stats.never_reload && admin.stats.infinite_ammo
+    }
+}
+
+@tag("game-files")
+test "held weapons honor cooked reload permission" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Reload settings", "TheIsland", 17797u16, WorldActor.SoA.with_capacity(0u64))
+        let roots = ArkMapRoots.empty()
+        roots.content_root = std.sys.Env.var("ARK_CONTENT") ?? ""
+        assert !roots.content_root.is_empty()
+        srv.dino_registry.roots = roots
+        let pst = srv.species_stats.get_stats(SPECIES_PLAYER)
+        srv.actors.push(WorldActor {
+            actor_id: 1u32, px: 500.0f32, py: 600.0f32, pz: 9000.0f32, vx: 0.0f32, vy: 0.0f32, vz: 0.0f32,
+            ax: 0.0f32, ay: 0.0f32, az: 0.0f32, yaw: 90.0f32, stamina: pst.max_stamina, max_stamina: pst.max_stamina,
+            health: pst.max_health, max_health: pst.max_health, max_walk_speed: MAX_WALK_SPEED, floor_z: 9000.0f32, water_z: -200.0f32,
+            ai_phase: 0u32, mode: MODE_WALKING, flags: FLAG_NONE, exhausted: 0u8, kind: KIND_PLAYER,
+        })
+        srv.gameplay.push(make_actor_gameplay_row(pst, 500.0f32, 600.0f32, 9000.0f32, 1i32, true, 1u32))
+        srv.inventories.push(ActorInventory.new(0u64, NetworkGuid.invalid(), pst.max_weight))
+        srv.metadata.push(ActorMetadata.player("User", 76561198000000043u64, "Tribe of User"))
+        let peer = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 9u16 })
+        srv.peers[peer].player_actor_idx = .Some(0u64)
+        let rifle = item_kind_from_blueprint_name("PrimalItem_WeaponAdminBlinkRifle_C")
+        let item = given(mut srv, rifle, 1u32)
+        let _ = srv.inventories[0].equip_item(item.id)
+        let .Some(p) = srv.ranged_profile(rifle, ITEM_NONE) else { assert false; return }
+        assert srv.ranged.profiles[p].stats.never_reload
+        srv.reload_held_weapon(peer)
+        assert srv.ranged.shooters.lookup(peer).is_none()
+        let .Some(slot) = srv.inventories[0].find_by_id(item.id) else { assert false; return }
+        assert srv.inventories[0].items[slot].clip.rounds == 0u16
+        assert srv.spend_round(peer, 0u64).is_some()
+        assert srv.inventories[0].items[slot].clip.rounds == 0u16
+
+        let bow = given(mut srv, ITEM_BOW, 1u32)
+        let _ = given(mut srv, ITEM_STONE_ARROW, 2u32)
+        let _ = srv.inventories[0].equip_item(bow.id)
+        srv.reload_held_weapon(peer)
+        let .Some(state) = srv.ranged.shooters.lookup(peer) else { assert false; return }
+        assert state.loaded_at >= 0.0
+    }
+}
