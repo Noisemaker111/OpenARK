@@ -333,6 +333,8 @@ test "client scripts select the attack and target from the creature's channel" {
     let .Some(h) = read_actor_message(wire_class("APrimalDinoCharacter"), bits, payload.view_of())? else { assert false; return }
     let s = ClientScripts.new("")
     let who = s.host.memory.spawn_object("Animal", "PrimalDinoCharacter")
+    assert(s.host.held(who, "Role").as_i32() == 3i32)
+    s.host.keep(who, "Role", .Byte(1u8))
     let target = s.host.memory.spawn_object("Prey", "PrimalDinoCharacter")
     s.actors.insert(14u32, target)
     let first = s.host.memory.spawn_object("First", "AnimMontage")
@@ -567,6 +569,7 @@ test "client scripts attach a buff to its wearer and deactivate once on the mult
         let a = sample_spawn("/Game/Parent.Default__Parent_C")
         open_worn_buff(mut s, a, "Parent", who)
         let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+        assert(s.host.held(id, "Role").as_i32() == 1i32)
         assert(s.host.held(id, "BPPreSetupForInstigator").as_i32() == 44i32)
         assert(s.host.held(id, "BPSetupForInstigator").as_i32() == 44i32)
         assert(s.host.active_buff_actors(who) == [id])
@@ -883,6 +886,16 @@ test "an initial replicated death starts the cooked handler before the character
     }
 }
 
+test "a replicated actor opens on the client as a simulated proxy" {
+    let s = ClientScripts.new("")
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("Actor")))
+    let a = sample_spawn("/Game/Parent.Default__Parent_C")
+    s.open_actor(a, "Parent", WireSaid.new(), [])
+    let .Some(id) = s.actors.lookup(a.guid) else { assert false; return }
+    assert(s.host.held(id, "Role") == blood_ark_bpvm.Value.Byte(1u8))
+    assert(s.host.held(id, "RemoteRole") == blood_ark_bpvm.Value.Byte(3u8))
+}
+
 test "projectile messages preserve hits, overrides and friendly fire without applying damage" {
     provide { std.sys.Host } {
         let layout = wire_class("AShooterProjectile")
@@ -901,6 +914,8 @@ test "projectile messages preserve hits, overrides and friendly fire without app
             let shot = s.host.memory.spawn_object("Shot", "Parent")
             let target = s.host.memory.spawn_object("Animal", "PrimalDinoCharacter")
             s.actors.insert(22u32, target)
+            assert(s.host.held(shot, "bDestroyOnExplode").as_bool())
+            s.host.keep(shot, "bDestroyOnExplode", .Bool(false))
             s.host.keep(shot, "bStopOnExplode", .Bool(true))
             s.host.keep(shot, "bForceIgnoreFriendlyFire", .Bool(true))
             s.host.keep(shot, "TargetingTeam", .Int(5i32))

@@ -297,6 +297,9 @@ fn ClientScripts.open_actor(mut s: ClientScripts, actor: ClientSpawn, class: str
     if s.actors.lookup(actor.guid) is .Some(id) { s.apply(id, said, news); return }
     let transform = blood_ark_bpvm.Transform { translation: actor.location, rotation: blood_ark_bpvm.rotator_to_quat(actor.rotation), scale3d: blood_ark_bpvm.Vec3.one() }
     let id = s.host.spawn_actor_with_transform(class, transform, .None)
+    // A replicated actor arrives at a client as a simulated proxy until a replicated role says otherwise.
+    s.host.keep(id, "Role", .Byte(1u8))
+    s.host.keep(id, "RemoteRole", .Byte(3u8))
     s.actors.insert(actor.guid, id)
     let movement = blood_ark_bpvm.CharacterMovementState.at(actor.location)
     movement.rotation = actor.rotation
