@@ -1,0 +1,148 @@
+/// Regression tests for gameplay-statics deferred spawn transform handling (`thunks_gameplay_statics.blood`).
+/// Real inputs come from the stock `ShipAbility_Scan_BP ProcessHitResults` trace and ARK's
+/// `UGameplayStatics::FinishSpawningActor` / `AActor::FinishSpawning` behavior.
+namespace blood_ark_bpvm
+
+test "finishing an already spawned actor keeps its exact transform" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    // ShipAbility_Scan_BP: Dodo stands at (1500,-3000,600), turned a quarter right by the fixture.
+    let dodo = host.spawn_actor_at("PrimalDinoCharacter", Vec3.new(1500.0f32, -3000.0f32, 600.0f32), .None)
+    host.set_actor_rotation(dodo, Rotator.new(0.0f32, 90.0f32, 0.0f32))
+    let _ = host.begin_life(dodo)
+    let before_tf = host.get_actor_transform(dodo)
+    let before_rot = host.get_actor_rotation(dodo)
+    assert before_rot.pitch.to_bits() == 0x00000000u32
+    assert before_rot.yaw.to_bits() == 0x42b3ffffu32
+    assert before_rot.roll.to_bits() == 0x80000000u32
+
+    // ShipAbility_Scan_BP:3071 MakeTransform returns this exact transform from stock values.
+    let (made, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("KismetMathLibrary"),
+        "MakeTransform",
+        [
+            .Vector(Vec3.new(std.f32.from_bits(0x44bb8000u32), std.f32.from_bits(0xc53b8000u32), std.f32.from_bits(0x44160000u32))),
+            .Rotator(before_rot),
+            .Vector(Vec3.one()),
+        ],
+    )?
+    let .Some(tf_value) = made else { assert false; return }
+    let finish_tf = tf_value.as_transform()
+    assert finish_tf.rotation.x.to_bits() == 0x00000000u32
+    assert finish_tf.rotation.y.to_bits() == 0x00000000u32
+    assert finish_tf.rotation.z.to_bits() == 0x3f3504f2u32
+    assert finish_tf.rotation.w.to_bits() == 0x3f3504f4u32
+
+    // ShipAbility_Scan_BP:3748 FinishSpawningActor(Dodo, transform) returns Dodo without changing it.
+    let (finished, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("GameplayStatics"),
+        "FinishSpawningActor",
+        [.Object(.Some(dodo)), .Transform(finish_tf)],
+    )?
+    assert finished == .Some(.Object(.Some(dodo)))
+    let after_tf = host.get_actor_transform(dodo)
+    let after_rot = host.get_actor_rotation(dodo)
+    assert after_tf.rotation.x.to_bits() == before_tf.rotation.x.to_bits()
+    assert after_tf.rotation.y.to_bits() == before_tf.rotation.y.to_bits()
+    assert after_tf.rotation.z.to_bits() == before_tf.rotation.z.to_bits()
+    assert after_tf.rotation.w.to_bits() == before_tf.rotation.w.to_bits()
+    assert after_tf.translation == before_tf.translation
+    assert after_tf.scale3d == before_tf.scale3d
+    assert after_rot.pitch.to_bits() == 0x00000000u32
+    assert after_rot.yaw.to_bits() == 0x42b3ffffu32
+    assert after_rot.roll.to_bits() == 0x80000000u32
+}
+
+test "finishing a deferred spawn keeps the spawn transform and clears pending state" {
+    let host = ArkNativeHost.new()
+    let world_id = host.singleton_world
+    let spawn_tf = Transform {
+        rotation: rotator_to_quat(Rotator.new(0.0f32, 90.0f32, 0.0f32)),
+        translation: Vec3.new(10.0f32, 20.0f32, 30.0f32),
+        scale3d: Vec3.new(2.0f32, 2.0f32, 2.0f32),
+    }
+    let (spawned, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("GameplayStatics"),
+        "BeginSpawningActorFromClass",
+        [
+            .Object(.Some(world_id)),
+            .Class(.Some("PrimalStructure")),
+            .Transform(spawn_tf),
+            .Bool(true),
+        ],
+    )?
+    let .Some(sv) = spawned else { assert false; return }
+    let .Some(actor_id) = sv.as_object() else { assert false; return }
+    assert host.pending_deferred_spawns.contains(actor_id.id)
+
+    // Finishing with another transform must not overwrite the transform applied when the actor spawned.
+    let finish_tf = Transform {
+        rotation: rotator_to_quat(Rotator.new(0.0f32, 45.0f32, 0.0f32)),
+        translation: Vec3.new(99.0f32, 88.0f32, 77.0f32),
+        scale3d: Vec3.new(3.0f32, 3.0f32, 3.0f32),
+    }
+    let (finished, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("GameplayStatics"),
+        "FinishSpawningActor",
+        [.Object(.Some(actor_id)), .Transform(finish_tf)],
+    )?
+    assert finished == .Some(.Object(.Some(actor_id)))
+    assert !host.pending_deferred_spawns.contains(actor_id.id)
+    let tf = host.get_actor_transform(actor_id)
+    assert tf.rotation.x.to_bits() == spawn_tf.rotation.x.to_bits()
+    assert tf.rotation.y.to_bits() == spawn_tf.rotation.y.to_bits()
+    assert tf.rotation.z.to_bits() == spawn_tf.rotation.z.to_bits()
+    assert tf.rotation.w.to_bits() == spawn_tf.rotation.w.to_bits()
+    assert tf.translation == spawn_tf.translation
+    assert tf.scale3d == spawn_tf.scale3d
+    assert host.is_a(actor_id, "PrimalStructure")
+}
+
+test "finishing nothing returns nothing and leaves pending spawns alone" {
+    let host = ArkNativeHost.new()
+    let world_id = host.singleton_world
+    let spawn_tf = Transform {
+        rotation: rotator_to_quat(Rotator.new(0.0f32, 30.0f32, 0.0f32)),
+        translation: Vec3.new(4.0f32, 5.0f32, 6.0f32),
+        scale3d: Vec3.one(),
+    }
+    let (spawned, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("GameplayStatics"),
+        "BeginSpawningActorFromClass",
+        [
+            .Object(.Some(world_id)),
+            .Class(.Some("PrimalStructure")),
+            .Transform(spawn_tf),
+            .Bool(true),
+        ],
+    )?
+    let .Some(sv) = spawned else { assert false; return }
+    let .Some(actor_id) = sv.as_object() else { assert false; return }
+    assert host.pending_deferred_spawns.contains(actor_id.id)
+
+    let (missing, _) = call_thunk(
+        mut host,
+        .None,
+        .Some("GameplayStatics"),
+        "FinishSpawningActor",
+        [.Object(.None), .Transform(Transform.identity())],
+    )?
+    assert missing == .Some(.Object(.None))
+    assert host.pending_deferred_spawns.contains(actor_id.id)
+    let tf = host.get_actor_transform(actor_id)
+    assert tf.translation == spawn_tf.translation
+    assert tf.rotation.x.to_bits() == spawn_tf.rotation.x.to_bits()
+    assert tf.rotation.y.to_bits() == spawn_tf.rotation.y.to_bits()
+    assert tf.rotation.z.to_bits() == spawn_tf.rotation.z.to_bits()
+    assert tf.rotation.w.to_bits() == spawn_tf.rotation.w.to_bits()
+}

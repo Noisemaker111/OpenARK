@@ -255,11 +255,14 @@ pub fn route_gameplay_statics(
         }
         "finishspawningactor" => {
             let actor = arg_at(args, 0).as_object()
-            let tf = if args.len() >= 2 { arg_at(args, 1).as_transform() } else { Transform.identity() }
             if actor is .Some(id) {
                 if host.is_valid_object(id) {
+                    // Source: ShooterGameServer.pdb UGameplayStatics::FinishSpawningActor (0x2545b10),
+                    // AActor::FinishSpawning (0x246f560), AActor::PostSpawnInitialize (0x246f2d0).
+                    // Finishing runs construction and post-construction once for a deferred spawn. It applies the
+                    // spawn transform only through construction and never overwrites an actor's established transform;
+                    // an actor that already finished spawning is left alone.
                     let _ = host.pending_deferred_spawns.remove(id.id)
-                    host.set_actor_transform(id, tf)
                     let _ = host.begin_life(id)
                 }
             }
