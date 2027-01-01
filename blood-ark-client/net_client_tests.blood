@@ -390,12 +390,14 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
 
     let gcache = ClientNetGuidCache.new()
     gcache.paths.insert(777u32, "PrimalItem_WeaponStonePick_C")
+    gcache.outers.insert(777u32, 0u32)
     let add = wire_class("AShooterPlayerController").call("ClientAddActorItem") ?? return
     let t = add.words[1].ty.clone()
     let item = t.nothing()
     item.parts[0] = wire_object(777u32)
     item.parts[t.at("ItemID")] = wire_pair(42u32, 1u32)
     item.parts[t.at("ItemQuantity")] = wire_whole(0i32) // wire offset: quantity 1 is sent as 0
+    item.parts[t.at("WeaponClipAmmo")] = wire_whole(12345i32)
     item.parts[t.at("ItemRating")] = wire_float(1.5f32)
     item.parts[t.at("ItemStatValues") + 2u64] = wire_whole(300i32)
     let add_p = ClientBitWriter.new()
@@ -410,6 +412,7 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     assert ev.inventory_items.len() == 1u64
     assert ev.inventory_items[0].class_name == "PrimalItem_WeaponStonePick_C"
     assert ev.inventory_items[0].quantity == 1u32 && ev.inventory_items[0].slot_index == -1i32 && ev.inventory_items[0].equipped
+    assert ev.inventory_items[0].weapon_clip_ammo == .Some(12345u32)
     assert ev.items_known.known.len() == 1u64 && ev.items_known.known[0].scores
 
     let qty_p = ClientBitWriter.new()
@@ -424,7 +427,33 @@ test "harvest, mount/dismount, and chat RPC builders & Server->Client decoders r
     assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut qr, qty_rpc.buf.view_of(), gcache, mut ev)? == 1u64
     assert ev.inventory_items.len() == 1u64
     assert ev.inventory_items[0].quantity == 5u32
+    assert ev.inventory_items[0].weapon_clip_ammo == .Some(12345u32)
     assert ev.item_qty_updates == 1u64
+
+    let ammo_body = wire_send("AShooterPlayerController", "ClientUpdateItemWeaponClipAmmo", [wire_object(901u32), wire_pair(42u32, 1u32), wire_whole(-1i32)])
+    let ammo_reader = ClientBitReader.new(ammo_body.num_bits)
+    let ammo_bytes = ammo_body.buf.view_of()
+    assert !ammo_reader.read_bit(ammo_bytes)? && ammo_reader.read_bit(ammo_bytes)?
+    let _ = ammo_reader.read_int_packed(ammo_bytes)?
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut ammo_reader, ammo_bytes, gcache, mut ev)? == 1u64
+    assert ev.inventory_items[0].weapon_clip_ammo == .Some(0xffffffffu32) && ev.inventory_items[0].quantity == 5u32
+}
+
+test "a returned radio item retains its full frequency in client inventory state" {
+    // Actual server ClientAddActorItem RPC captured after editing the cooked radio to 123456.
+    let raw = std.enc.hex_decode_vec("7aab02a30f0000ce460000040004000400000090000000a040c0c0440710")?
+    let reader = ClientBitReader.new(237u64)
+    let cache = ClientNetGuidCache.new()
+    cache.paths.insert(4531u32, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemRadio.PrimalItemRadio_C")
+    let events = LiveRpcEvents.empty()
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut reader, raw.view_of(), cache, mut events)? == 1u64
+    assert events.inventory_items.len() == 1u64
+    let item = events.inventory_items[0]
+    assert item.item_id1 == 65537u32 && item.item_id2 == 1u32 && item.archetype_guid == 4531u32
+    assert item.quantity == 1u32
+    assert item.slot_index == 3i32
+    assert !item.equipped
+    assert item.weapon_clip_ammo == .Some(123456u32)
 }
 
 test "stock chat payloads reach ordered full-field client history" {

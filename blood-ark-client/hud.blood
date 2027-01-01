@@ -283,8 +283,8 @@ pub fn sync_hud_from_live_session(
         let rep = inv_items[ri]
         if rep.quantity == 0u32 { continue }
         if rep.slot_index >= 0i32 && rep.slot_index < HOTBAR_SLOT_COUNT.to_i32() {
-            if resolve_cooked_primal_item_icon(rep.class_name) is .Some((_, rel)) {
-                if hud.hud_state.set_hotbar_slot_rel(rep.slot_index.to_u32(), rel, rep.quantity) {
+            if rep.presentation is .Some(presentation) {
+                if hud.hud_state.set_hotbar_slot_rel(rep.slot_index.to_u32(), presentation.icon, rep.quantity) {
                     loaded += 1u32
                 }
             }

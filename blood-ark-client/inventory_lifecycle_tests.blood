@@ -1,0 +1,85 @@
+namespace blood_ark_client
+
+test "late class outers resolve existing item without disturbing its identity" {
+    let cache = ClientNetGuidCache.new()
+    let events = LiveRpcEvents.empty()
+    events.inventory_items.push(ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 1u32, archetype_guid: 4531u32, quantity: 1u32,
+        slot_index: 3i32, equipped: false, class_name: "", weapon_clip_ammo: .Some(123456u32),
+    })
+    // The class identity and item fields are from the independently verified radio v3 handoff.
+    // The split outer arrival and GUID 99 are synthetic controls for an incomplete export graph.
+    cache.paths.insert(4531u32, "PrimalItemRadio_C")
+    cache.outers.insert(4531u32, 99u32)
+    resolve_inventory_item_classes(cache, mut events)
+    assert events.inventory_items[0u64].class_name.is_empty() && events.inventory_revision == 0u64
+    cache.paths.insert(99u32, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemRadio")
+    cache.outers.insert(99u32, 0u32)
+    resolve_inventory_item_classes(cache, mut events)
+    assert events.inventory_items[0u64].class_name == "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemRadio.PrimalItemRadio_C"
+    assert events.inventory_items[0u64].item_id1 == 65537u32 && events.inventory_items[0u64].weapon_clip_ammo == .Some(123456u32)
+    assert events.inventory_revision == 1u64
+    resolve_inventory_item_classes(cache, mut events)
+    assert events.inventory_revision == 1u64
+}
+
+test "refresh removes only requested inventory group and keeps order" {
+    let items: Vec<ReplicatedInventoryItem> = [
+        ReplicatedInventoryItem { item_id1: 1u32, item_id2: 1u32, archetype_guid: 1u32, quantity: 1u32, slot_index: 3i32, equipped: false, class_name: "" },
+        ReplicatedInventoryItem { item_id1: 2u32, item_id2: 1u32, archetype_guid: 2u32, quantity: 1u32, slot_index: -1i32, equipped: true, class_name: "" },
+        ReplicatedInventoryItem { item_id1: 3u32, item_id2: 1u32, archetype_guid: 3u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "" },
+    ]
+    assert clear_received_item_group(mut items, false)
+    assert items.len() == 1u64 && items[0u64].item_id1 == 2u32
+    assert !clear_received_item_group(mut items, false)
+    assert clear_received_item_group(mut items, true) && items.is_empty()
+    assert !clear_received_item_group(mut items, true)
+}
+
+test "remote refresh announces only actual changes for the selected inventory" {
+    let ev = LiveRpcEvents.empty()
+    ev.remote_inventory_guid = 2001u32
+    ev.remote_inventory_items.push(ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 1u32, archetype_guid: 4531u32, quantity: 1u32, slot_index: 3i32, equipped: false, class_name: "" })
+    ev.remote_inventory_items.push(ReplicatedInventoryItem { item_id1: 8u32, item_id2: 1u32, archetype_guid: 8u32, quantity: 1u32, slot_index: -1i32, equipped: true, class_name: "" })
+    start_remote_items(mut ev, 2002u32, false)
+    assert ev.remote_inventory_items.len() == 2u64 && ev.inventory_revision == 0u64
+    start_remote_items(mut ev, 2001u32, false)
+    assert ev.remote_inventory_items.len() == 1u64 && ev.remote_inventory_items[0u64].item_id1 == 8u32
+    assert ev.inventory_revision == 1u64
+    start_remote_items(mut ev, 2001u32, false)
+    assert ev.inventory_revision == 1u64
+    start_remote_items(mut ev, 2001u32, true)
+    assert ev.remote_inventory_items.is_empty() && ev.inventory_revision == 2u64
+}
+
+test "changed archetype drops stale item class and presentation" {
+    let items: Vec<ReplicatedInventoryItem> = [ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 1u32, archetype_guid: 4531u32, quantity: 1u32,
+        slot_index: 3i32, equipped: false, class_name: "old",
+        presentation: .Some(ItemPresentation { name: .None, name_unavailable: "", icon: "old" }),
+    }]
+    upsert_replicated_inventory_item(mut items, 65537u32, 1u32, 4532u32, 1u32, 3i32, false, "")
+    assert items[0u64].archetype_guid == 4532u32 && items[0u64].class_name.is_empty() && items[0u64].presentation.is_none()
+}
+
+@tag("game-files")
+test "complete exported class resolves the supplied client cooked item" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_ITEM_CLIENT_CONTENT") ?? ""
+        assert !root.is_empty()
+        let cache = ClientNetGuidCache.new()
+        cache.paths.insert(7u32, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.PrimalItem_WeaponStonePick_C")
+        cache.outers.insert(7u32, 0u32)
+        let ev = LiveRpcEvents.empty()
+        ev.inventory_items.push(ReplicatedInventoryItem {
+            item_id1: 65537u32, item_id2: 1u32, archetype_guid: 7u32, quantity: 1u32,
+            slot_index: 3i32, equipped: false, class_name: "",
+        })
+        resolve_inventory_item_classes(cache, mut ev)
+        assert ev.inventory_items[0u64].class_name == cache.complete_item_path(7u32)
+        let issues = resolve_item_presentations(root, mut ev.inventory_items)
+        assert issues.is_empty()
+        assert ev.inventory_items[0u64].presentation is .Some(_)
+        if ev.inventory_items[0u64].presentation is .Some(p) { assert p.name == .Some("Stone Pick") }
+    }
+}
