@@ -11,14 +11,14 @@ fn ArkNativeHost.near_of(host: ArkNativeHost, at: Vec3, reach: f32, class: str) 
 
 
 /// One actor's place in a GameState semaphore: a weak actor handle and the priority it took the place with.
-/// @derived ShooterGameServer.pdb FSemaphoreEntry (RVA 0x254bf20/0x254c420)
+/// Source: ShooterGameServer.pdb FSemaphoreEntry (RVA 0x254bf20/0x254c420).
 struct SemaphoreEntryState {
     object: Option<ObjectId>
     priority: f32
 }
 
 /// One named semaphore's priority list, as AGameState::SemaphoreStorage holds it.
-/// @derived ShooterGameServer.pdb AGameState::SemaphoreStorage
+/// Source: ShooterGameServer.pdb AGameState::SemaphoreStorage.
 struct SemaphoreBucketState {
     name: str
     entries: Vec<SemaphoreEntryState>
@@ -70,7 +70,7 @@ fn semaphore_bucket_of(mut buckets: Vec<SemaphoreBucketState>, name: str) -> u64
 }
 
 /// ARK's FSemaphorePrioritySort: ascending PriorityWeight, moving the highest remaining entry to the end.
-/// @derived ShooterGameServer.pdb `AGameState::Semaphore_TryGrab'::`2'::FSemaphorePrioritySort, SortInternal
+/// Source: ShooterGameServer.pdb AGameState::Semaphore_TryGrab internal FSemaphorePrioritySort / SortInternal.
 fn semaphore_sort_by_priority(mut entries: Vec<SemaphoreEntryState>) {
     let end = entries.len()
     while end > 1u64 {
@@ -91,7 +91,7 @@ fn semaphore_sort_by_priority(mut entries: Vec<SemaphoreEntryState>) {
 
 /// AGameState::Semaphore_TryGrab: prune dead entries, update a holder's priority, preempt the lowest priority
 /// holder when this priority is strictly higher, then append while under MaxToAllocate.
-/// @derived ShooterGameServer.pdb AGameState::Semaphore_TryGrab (0x254bf20)
+/// Source: ShooterGameServer.pdb AGameState::Semaphore_TryGrab (RVA 0x254bf20).
 pub fn ArkNativeHost.semaphore_try_grab(
     mut host: ArkNativeHost,
     state: Option<ObjectId>,
@@ -148,7 +148,7 @@ pub fn ArkNativeHost.semaphore_try_grab(
 }
 
 /// AGameState::Semaphore_Release: prune dead entries and remove every entry held by the actor under this name.
-/// @derived ShooterGameServer.pdb AGameState::Semaphore_Release (0x254c420)
+/// Source: ShooterGameServer.pdb AGameState::Semaphore_Release (RVA 0x254c420).
 pub fn ArkNativeHost.semaphore_release_holder(
     mut host: ArkNativeHost,
     state: Option<ObjectId>,
