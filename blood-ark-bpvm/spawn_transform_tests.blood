@@ -80,6 +80,26 @@ test "finishing a deferred spawn keeps the spawn transform and clears pending st
     let .Some(sv) = spawned else { assert false; return }
     let .Some(actor_id) = sv.as_object() else { assert false; return }
     assert host.pending_deferred_spawns.contains(actor_id.id)
+    // Fixed input quaternion bits from the supplied stock FRotator::Quaternion(0,90,0) call.
+    assert spawn_tf.rotation.x.to_bits() == 0x00000000u32
+    assert spawn_tf.rotation.y.to_bits() == 0x80000000u32
+    assert spawn_tf.rotation.z.to_bits() == 0x3f3504f3u32
+    assert spawn_tf.rotation.w.to_bits() == 0x3f3504f2u32
+
+    // Fixed original state after BeginSpawningActorFromClass, from the isolated stock probe case
+    // `deferred_finishspawningactor`: root quaternion bits f00000000,f00000000,f3f3504f1,f3f3504f5
+    // and FQuat::Rotator bits f00000000,f42b3fffd,f80000000 (Roll signed negative zero).
+    let before_tf = host.get_actor_transform(actor_id)
+    assert before_tf.rotation.x.to_bits() == 0x00000000u32
+    assert before_tf.rotation.y.to_bits() == 0x00000000u32
+    assert before_tf.rotation.z.to_bits() == 0x3f3504f1u32
+    assert before_tf.rotation.w.to_bits() == 0x3f3504f5u32
+    assert before_tf.translation == spawn_tf.translation
+    assert before_tf.scale3d == spawn_tf.scale3d
+    let before_rot = quat_to_rotator(before_tf.rotation)
+    assert before_rot.pitch.to_bits() == 0x00000000u32
+    assert before_rot.yaw.to_bits() == 0x42b3fffdu32
+    assert before_rot.roll.to_bits() == 0x80000000u32
 
     // Finishing with another transform must not overwrite the transform applied when the actor spawned.
     let finish_tf = Transform {
@@ -96,15 +116,25 @@ test "finishing a deferred spawn keeps the spawn transform and clears pending st
     )?
     assert finished == .Some(.Object(.Some(actor_id)))
     assert !host.pending_deferred_spawns.contains(actor_id.id)
-    // ARK reads the transform quaternion as a rotator and registers the root from that rotator again.
-    let want = spawn_transform_rotation(spawn_tf.rotation)
-    let tf = host.get_actor_transform(actor_id)
-    assert tf.rotation.x.to_bits() == want.x.to_bits()
-    assert tf.rotation.y.to_bits() == want.y.to_bits()
-    assert tf.rotation.z.to_bits() == want.z.to_bits()
-    assert tf.rotation.w.to_bits() == want.w.to_bits()
-    assert tf.translation == spawn_tf.translation
-    assert tf.scale3d == spawn_tf.scale3d
+    // Stock `deferred_finishspawningactor` leaves the root ComponentToWorld unchanged across finish,
+    // including signed zero on the root rotator.
+    let after_tf = host.get_actor_transform(actor_id)
+    assert after_tf.rotation.x.to_bits() == 0x00000000u32
+    assert after_tf.rotation.y.to_bits() == 0x00000000u32
+    assert after_tf.rotation.z.to_bits() == 0x3f3504f1u32
+    assert after_tf.rotation.w.to_bits() == 0x3f3504f5u32
+    assert after_tf.rotation.x.to_bits() == before_tf.rotation.x.to_bits()
+    assert after_tf.rotation.y.to_bits() == before_tf.rotation.y.to_bits()
+    assert after_tf.rotation.z.to_bits() == before_tf.rotation.z.to_bits()
+    assert after_tf.rotation.w.to_bits() == before_tf.rotation.w.to_bits()
+    assert after_tf.translation == before_tf.translation
+    assert after_tf.scale3d == before_tf.scale3d
+    assert after_tf.translation == spawn_tf.translation
+    assert after_tf.scale3d == spawn_tf.scale3d
+    let after_rot = quat_to_rotator(after_tf.rotation)
+    assert after_rot.pitch.to_bits() == 0x00000000u32
+    assert after_rot.yaw.to_bits() == 0x42b3fffdu32
+    assert after_rot.roll.to_bits() == 0x80000000u32
     assert host.is_a(actor_id, "PrimalStructure")
 }
 
@@ -131,6 +161,26 @@ test "finishing nothing returns nothing and leaves pending spawns alone" {
     let .Some(sv) = spawned else { assert false; return }
     let .Some(actor_id) = sv.as_object() else { assert false; return }
     assert host.pending_deferred_spawns.contains(actor_id.id)
+    // Fixed input quaternion bits from the supplied stock FRotator::Quaternion(0,30,0) call.
+    assert spawn_tf.rotation.x.to_bits() == 0x00000000u32
+    assert spawn_tf.rotation.y.to_bits() == 0x80000000u32
+    assert spawn_tf.rotation.z.to_bits() == 0x3e8483eeu32
+    assert spawn_tf.rotation.w.to_bits() == 0x3f7746eau32
+
+    // Fixed original state after BeginSpawningActorFromClass, from the isolated stock probe case
+    // `deferred_30_null_finish`: root quaternion bits f00000000,f00000000,f3e8483ee,f3f7746ea
+    // and FQuat::Rotator bits f00000000,f41f00000,f80000000 (Roll signed negative zero).
+    let before_tf = host.get_actor_transform(actor_id)
+    assert before_tf.rotation.x.to_bits() == 0x00000000u32
+    assert before_tf.rotation.y.to_bits() == 0x00000000u32
+    assert before_tf.rotation.z.to_bits() == 0x3e8483eeu32
+    assert before_tf.rotation.w.to_bits() == 0x3f7746eau32
+    assert before_tf.translation == spawn_tf.translation
+    assert before_tf.scale3d == spawn_tf.scale3d
+    let before_rot = quat_to_rotator(before_tf.rotation)
+    assert before_rot.pitch.to_bits() == 0x00000000u32
+    assert before_rot.yaw.to_bits() == 0x41f00000u32
+    assert before_rot.roll.to_bits() == 0x80000000u32
 
     let (missing, _) = call_thunk(
         mut host,
@@ -141,11 +191,21 @@ test "finishing nothing returns nothing and leaves pending spawns alone" {
     )?
     assert missing == .Some(.Object(.None))
     assert host.pending_deferred_spawns.contains(actor_id.id)
-    let want = spawn_transform_rotation(spawn_tf.rotation)
-    let tf = host.get_actor_transform(actor_id)
-    assert tf.translation == spawn_tf.translation
-    assert tf.rotation.x.to_bits() == want.x.to_bits()
-    assert tf.rotation.y.to_bits() == want.y.to_bits()
-    assert tf.rotation.z.to_bits() == want.z.to_bits()
-    assert tf.rotation.w.to_bits() == want.w.to_bits()
+    assert !host.begun.contains(actor_id.id)
+    // The stock null finish makes zero calls and leaves the pending actor's fixed bits unchanged.
+    let after_tf = host.get_actor_transform(actor_id)
+    assert after_tf.rotation.x.to_bits() == 0x00000000u32
+    assert after_tf.rotation.y.to_bits() == 0x00000000u32
+    assert after_tf.rotation.z.to_bits() == 0x3e8483eeu32
+    assert after_tf.rotation.w.to_bits() == 0x3f7746eau32
+    assert after_tf.rotation.x.to_bits() == before_tf.rotation.x.to_bits()
+    assert after_tf.rotation.y.to_bits() == before_tf.rotation.y.to_bits()
+    assert after_tf.rotation.z.to_bits() == before_tf.rotation.z.to_bits()
+    assert after_tf.rotation.w.to_bits() == before_tf.rotation.w.to_bits()
+    assert after_tf.translation == before_tf.translation
+    assert after_tf.scale3d == before_tf.scale3d
+    let after_rot = quat_to_rotator(after_tf.rotation)
+    assert after_rot.pitch.to_bits() == 0x00000000u32
+    assert after_rot.yaw.to_bits() == 0x41f00000u32
+    assert after_rot.roll.to_bits() == 0x80000000u32
 }
