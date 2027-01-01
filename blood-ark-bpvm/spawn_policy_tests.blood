@@ -274,6 +274,82 @@ test "buff and mission-data TemplateAllowActorSpawn role and world-settings matr
     assert host.allow_actor_spawn("Buff_Mission_C", .Some(world), tf, true)
 }
 
+test "standalone world without NetDriver allows replicated buffs and actors while connected client refuses them" {
+    let host = ArkNativeHost.new()
+    let world = host.singleton_world
+    let tf = Transform.identity()
+    sp_class(mut host, "Buff_Rep_C", .Some("PrimalBuff"), [
+        PropertyEntry { name: "bReplicates", val: .Bool(true) },
+    ])
+    sp_class(mut host, "Actor_Rep_C", .Some("Actor"), [
+        PropertyEntry { name: "bReplicates", val: .Bool(true) },
+    ])
+    sp_class(mut host, "Actor_Local_C", .Some("Actor"), [
+        PropertyEntry { name: "bReplicates", val: .Bool(false) },
+    ])
+    sp_class(mut host, "Emitter_Rep_C", .Some("PrimalEmitterSpawnable"), [
+        PropertyEntry { name: "bReplicates", val: .Bool(true) },
+        PropertyEntry { name: "bShallowEmitterSpawnable", val: .Bool(true) },
+    ])
+    let p = host.memory.asset("/Game/Test/P_Rep.P_Rep", "ParticleSystem")
+    sp_emitter_parts(mut host, "Emitter_Rep_C", .Some(p), Vec3.zero(), Rotator.zero(), .None)
+
+    // Standalone client world (no NetDriver): net mode 0 allows replicated buffs, actors and emitter effects.
+    host.is_dedicated_server = false
+    host.is_server = false
+    host.world_has_net_driver = false
+    assert host.world_net_mode(.Some(world)) == 0u8
+    let before_buff = host.memory.objects.len()
+    let (buff_out, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
+        .Object(.Some(world)), .Class(.Some("Buff_Rep_C")), .Transform(tf), .Bool(true),
+    ])?
+    let .Some(.Object(.Some(buff_id))) = buff_out else { assert false; return }
+    assert host.memory.objects.len() > before_buff
+    assert host.pending_deferred_spawns.contains(buff_id.id)
+    let (buff_fin, _) = sp_call(mut host, .Some("GameplayStatics"), "FinishSpawningActor", [
+        .Object(.Some(buff_id)), .Transform(tf),
+    ])?
+    assert buff_fin == .Some(.Object(.Some(buff_id)))
+    assert !host.pending_deferred_spawns.contains(buff_id.id)
+    assert host.allow_actor_spawn("Actor_Rep_C", .Some(world), tf, false)
+    assert !host.allow_actor_spawn("Emitter_Rep_C", .Some(world), tf, false)
+    assert host.shallow_effects.len() == 1u64
+
+    // Connected client (NetDriver present, not server): net mode 3 refuses replicated non-remote actors and emitters before effects.
+    host.world_has_net_driver = true
+    host.shallow_effects = []
+    assert host.world_net_mode(.Some(world)) == 3u8
+    let before_actor = host.memory.objects.len()
+    let (actor_out, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
+        .Object(.Some(world)), .Class(.Some("Actor_Rep_C")), .Transform(tf), .Bool(true),
+    ])?
+    assert actor_out == .Some(.Object(.None))
+    assert host.memory.objects.len() == before_actor
+    assert host.allow_actor_spawn("Actor_Rep_C", .Some(world), tf, true)
+    assert host.allow_actor_spawn("Actor_Local_C", .Some(world), tf, false)
+    assert !host.allow_actor_spawn("Emitter_Rep_C", .Some(world), tf, false)
+    assert host.shallow_effects.is_empty()
+    assert !host.allow_actor_spawn("Emitter_Rep_C", .Some(world), tf, true)
+    assert host.shallow_effects.len() == 1u64
+
+    // Explicit World.NetDriver and UNetDriver.ServerConnection override host fallback flags.
+    let driver = host.memory.spawn_object("IpNetDriver_0", "NetDriver")
+    let conn = host.memory.spawn_object("IpConnection_0", "NetConnection")
+    host.world_has_net_driver = false
+    host.keep(world, "NetDriver", .Object(.Some(driver)))
+    host.keep(driver, "ServerConnection", .Object(.Some(conn)))
+    assert host.world_net_mode(.Some(world)) == 3u8
+    assert !host.allow_actor_spawn("Actor_Rep_C", .Some(world), tf, false)
+    host.keep(driver, "ServerConnection", .Object(.None))
+    assert host.world_net_mode(.Some(world)) == 2u8
+    assert host.allow_actor_spawn("Actor_Rep_C", .Some(world), tf, false)
+    host.world_has_net_driver = true
+    host.keep(world, "NetDriver", .Object(.None))
+    assert host.world_net_mode(.Some(world)) == 0u8
+    assert host.allow_actor_spawn("Buff_Rep_C", .Some(world), tf, false)
+    assert host.allow_actor_spawn("Actor_Rep_C", .Some(world), tf, false)
+}
+
 test "SpawnActor class flags, actor ancestry, NeedsLoadForServer and positive structure spawn control" {
     let host = ArkNativeHost.new()
     let world = host.singleton_world
@@ -415,5 +491,64 @@ test "cooked ElectricShockEmitter loads parent parts, refuses dedicated and stil
         ])?
         let .Some(.Object(.Some(spawned))) = out else { assert false; return }
         assert host.is_a(spawned, cls)
+    }
+}
+
+@tag("game-files")
+test "cooked Buff_AlphaBase and Dodo_Character_BP match standalone and connected-client policy" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let host = ArkNativeHost.new()
+        let buff_raw = std.sys.Fs.read("$root/PrimalEarth/CoreBlueprints/Buffs/Buff_AlphaBase.uasset") catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = load_classes_of(buff_raw.view_of(), "/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_AlphaBase", mut host.memory) catch { LoaderError { .. } => { assert false; return } }
+        let dino_parent_raw = std.sys.Fs.read("$root/PrimalEarth/CoreBlueprints/Dino_Character_BP.uasset") catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = load_classes_of(dino_parent_raw.view_of(), "/Game/PrimalEarth/CoreBlueprints/Dino_Character_BP", mut host.memory) catch { LoaderError { .. } => { assert false; return } }
+        let dodo_raw = std.sys.Fs.read("$root/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.uasset") catch { std.sys.IoError { .. } => { assert false; return } }
+        let _ = load_classes_of(dodo_raw.view_of(), "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP", mut host.memory) catch { LoaderError { .. } => { assert false; return } }
+
+        let world = host.singleton_world
+        let ctx = host.spawn_actor_at("Actor", Vec3.zero(), .None)
+        let tf = Transform.identity()
+        assert host.class_default_bool("Buff_AlphaBase_C", "bReplicates")
+        assert host.class_default_bool("Dodo_Character_BP_C", "bReplicates")
+
+        // Gap 1: standalone (no NetDriver) allows replicated Buff_AlphaBase_C and finishes once.
+        host.is_dedicated_server = false
+        host.is_server = false
+        host.world_has_net_driver = false
+        assert host.world_net_mode(.Some(world)) == 0u8
+        let (buff_sp, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
+            .Object(.Some(ctx)), .Class(.Some("Buff_AlphaBase_C")), .Transform(tf), .Bool(true),
+        ])?
+        let .Some(.Object(.Some(buff_id))) = buff_sp else { assert false; return }
+        assert host.is_a(buff_id, "Buff_AlphaBase_C")
+        assert host.pending_deferred_spawns.contains(buff_id.id)
+        let (buff_fin, _) = sp_call(mut host, .Some("GameplayStatics"), "FinishSpawningActor", [
+            .Object(.Some(buff_id)), .Transform(tf),
+        ])?
+        assert buff_fin == .Some(.Object(.Some(buff_id)))
+        assert !host.pending_deferred_spawns.contains(buff_id.id)
+
+        // Gap 2: connected client refuses replicated Dodo_Character_BP_C and Buff_AlphaBase_C before construction.
+        host.world_has_net_driver = true
+        assert host.world_net_mode(.Some(world)) == 3u8
+        let before = host.memory.objects.len()
+        let (dodo_ref, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
+            .Object(.Some(ctx)), .Class(.Some("Dodo_Character_BP_C")), .Transform(tf), .Bool(true),
+        ])?
+        assert dodo_ref == .Some(.Object(.None))
+        let (buff_ref, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
+            .Object(.Some(ctx)), .Class(.Some("Buff_AlphaBase_C")), .Transform(tf), .Bool(true),
+        ])?
+        assert buff_ref == .Some(.Object(.None))
+        assert host.memory.objects.len() == before
+
+        // Standalone allows Dodo_Character_BP_C as well.
+        host.world_has_net_driver = false
+        let (dodo_ok, _) = sp_call(mut host, .Some("GameplayStatics"), "BeginSpawningActorFromClass", [
+            .Object(.Some(ctx)), .Class(.Some("Dodo_Character_BP_C")), .Transform(tf), .Bool(true),
+        ])?
+        let .Some(.Object(.Some(dodo_id))) = dodo_ok else { assert false; return }
+        assert host.is_a(dodo_id, "Dodo_Character_BP_C")
     }
 }

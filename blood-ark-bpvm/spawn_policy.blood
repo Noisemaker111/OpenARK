@@ -4,6 +4,9 @@
 /// AActor::TemplateAllowActorSpawn (0x1b65f0), APrimalEmitterSpawnable::TemplateAllowActorSpawn (0x71f490),
 /// APrimalBuff::TemplateAllowActorSpawn (0x42a300), APrimalBuff_MissionData::TemplateAllowActorSpawn (0x496ab0),
 /// UWorld::GetNetMode (0x1d15d0), UWorld::IsGameWorld (0x2754ff0)
+/// @derived ShooterGame.pdb AActor::TemplateAllowActorSpawn (0x29b32d0), APrimalEmitterSpawnable::TemplateAllowActorSpawn (0x7f4020),
+/// APrimalBuff::TemplateAllowActorSpawn (0x411ba0), APrimalBuff_MissionData::TemplateAllowActorSpawn (0x497e90),
+/// UWorld::GetNetMode (0x2db1e30), UNetDriver::IsServer ServerConnection == 0, UWorld::IsGameWorld (0x2db10f0)
 namespace blood_ark_bpvm
 
 const CLASS_ABSTRACT: u32 = 0x0000_0001u32
@@ -51,11 +54,80 @@ fn ArkNativeHost.class_default_f32(host: ArkNativeHost, class_name: str, prop: s
     }
 }
 
+/// A property written on this object itself, not inherited from its class defaults.
+fn ArkNativeHost.own_prop(host: ArkNativeHost, id: ObjectId, prop: str) -> Option<Value> {
+    match host.memory.objects.get_view(id.id) {
+        .Some(inst) => {
+            for i in 0..inst.properties.len() {
+                if eq_ignore_ascii_case(inst.properties[i].name, prop) {
+                    return .Some(inst.properties[i].val.clone())
+                }
+            }
+            .None
+        }
+        .None => .None,
+    }
+}
+
+/// The runtime `World->NetDriver` pointer: an explicit property when the world carries one,
+/// otherwise the host's world state (true for connected client/listen/dedicated hosts).
+fn ArkNativeHost.world_net_driver_id(host: ArkNativeHost, world_id: ObjectId) -> Option<Option<ObjectId>> {
+    match host.own_prop(world_id, "NetDriver") {
+        .Some(.Object(o)) => match o {
+            .Some(driver) => if driver.id != 0u64 && host.memory.has_object(driver) { .Some(.Some(driver)) } else { .Some(.None) },
+            .None => .Some(.None),
+        },
+        .Some(.WeakObject(o)) => match o {
+            .Some(driver) => if driver.id != 0u64 && host.memory.has_object(driver) { .Some(.Some(driver)) } else { .Some(.None) },
+            .None => .Some(.None),
+        },
+        .Some(.None) => .Some(.None),
+        _ => .None,
+    }
+}
+
+fn ArkNativeHost.world_has_net_driver_for(host: ArkNativeHost, world_id: ObjectId) -> bool {
+    match host.world_net_driver_id(world_id) {
+        .Some(.Some(_)) => true,
+        .Some(.None) => false,
+        .None => host.world_has_net_driver,
+    }
+}
+
+/// `UNetDriver::IsServer`: a driver is a server when its `ServerConnection` is null.
+fn ArkNativeHost.world_net_driver_is_server(host: ArkNativeHost, world_id: ObjectId) -> bool {
+    match host.world_net_driver_id(world_id) {
+        .Some(.Some(driver)) => {
+            match host.own_prop(driver, "ServerConnection") {
+                .Some(.None) => return true,
+                .Some(.Object(o)) => return match o { .Some(conn) => conn.id == 0u64, .None => true },
+                .Some(.WeakObject(o)) => return match o { .Some(conn) => conn.id == 0u64, .None => true },
+                _ => {}
+            }
+            match host.own_prop(driver, "bIsServer") {
+                .Some(v) => return v.as_bool(),
+                .None => {}
+            }
+            host.is_server
+        }
+        _ => host.is_server,
+    }
+}
+
 /// UWorld::GetNetMode on the dedicated server build and client implementation.
-/// Dedicated (1), listen server (2), or client (3). A missing world is 0.
+/// A missing/invalid world is 0. The dedicated server build is constant 1. On a client,
+/// a null NetDriver is Standalone (0), a non-server driver is Client (3), and a server driver
+/// is Listen (2). The host role supplies GIsClient/IsServer when the world has no explicit
+/// NetDriver/ServerConnection values.
 pub fn ArkNativeHost.world_net_mode(host: ArkNativeHost, world: Option<ObjectId>) -> u8 {
     match world {
-        .Some(id) => if !host.is_valid_object(id) { 0u8 } else if host.is_dedicated_server { 1u8 } else if host.is_server { 2u8 } else { 3u8 },
+        .Some(id) => {
+            if !host.is_valid_object(id) { return 0u8 }
+            if host.is_dedicated_server && host.is_server { return 1u8 }
+            if !host.world_has_net_driver_for(id) { return 0u8 }
+            if !host.world_net_driver_is_server(id) { return 3u8 }
+            2u8
+        }
         .None => 0u8,
     }
 }
@@ -106,6 +178,15 @@ fn ArkNativeHost.spawn_class_ok(host: ArkNativeHost, class_name: str, world: Opt
     }
     if !host.needs_load_for_server(class_name) { return false }
     true
+}
+
+/// AActor::TemplateAllowActorSpawn: a replicated actor whose spawn is not remote-owned is refused
+/// on a connected client (a non-null NetDriver that is not the server). Standalone worlds with no
+/// driver, remote-owned spawns, unreplicated classes and server worlds allow it.
+fn ArkNativeHost.base_actor_template_allows(host: ArkNativeHost, class_name: str, world: Option<ObjectId>, remote_owned: bool) -> bool {
+    if !host.class_default_bool(class_name, "bReplicates") { return true }
+    if remote_owned { return true }
+    host.world_net_mode(world) != 3u8
 }
 
 /// APrimalBuff::TemplateAllowActorSpawn: replicated buffs owned by this client are refused; all others spawn.
@@ -354,8 +435,10 @@ fn ArkNativeHost.run_shallow_emitter_effects(mut host: ArkNativeHost, class_name
 }
 
 /// APrimalEmitterSpawnable::TemplateAllowActorSpawn's decision and, for a shallow client/listen
-/// emitter, its transient particle/sound/decal effects.
-fn ArkNativeHost.emitter_template_allows(mut host: ArkNativeHost, class_name: str, world: Option<ObjectId>, transform: Transform) -> bool {
+/// emitter, its transient particle/sound/decal effects. The base actor refusal runs before any
+/// world check or effect, so a replicated client emitter leaves no effects behind.
+fn ArkNativeHost.emitter_template_allows(mut host: ArkNativeHost, class_name: str, world: Option<ObjectId>, transform: Transform, remote_owned: bool) -> bool {
+    if !host.base_actor_template_allows(class_name, world, remote_owned) { return false }
     match world {
         .Some(id) => if !host.is_valid_object(id) { return false },
         .None => return false,
@@ -369,7 +452,7 @@ fn ArkNativeHost.emitter_template_allows(mut host: ArkNativeHost, class_name: st
     false
 }
 
-/// Calls the most derived TemplateAllowActorSpawn override for an actor class.
+/// Calls the replicated base-actor rule and then the most derived TemplateAllowActorSpawn override for an actor class.
 pub fn ArkNativeHost.template_allow_actor_spawn(
     mut host: ArkNativeHost,
     class_name: str,
@@ -377,6 +460,7 @@ pub fn ArkNativeHost.template_allow_actor_spawn(
     transform: Transform,
     remote_owned: bool,
 ) -> bool {
+    if !host.base_actor_template_allows(class_name, world, remote_owned) { return false }
     if host.class_is_child_of(class_name, "PrimalBuff_MissionData") {
         if !host.buff_template_allows(class_name, world, remote_owned) { return false }
         match world {
@@ -391,7 +475,7 @@ pub fn ArkNativeHost.template_allow_actor_spawn(
         return host.buff_template_allows(class_name, world, remote_owned)
     }
     if host.class_is_child_of(class_name, "PrimalEmitterSpawnable") {
-        return host.emitter_template_allows(class_name, world, transform)
+        return host.emitter_template_allows(class_name, world, transform, remote_owned)
     }
     // AActor base; APrimalStructure and AShooterCharacter overrides return true too.
     true

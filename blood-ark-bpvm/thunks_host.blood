@@ -590,6 +590,9 @@ pub struct ArkNativeHost {
     pub is_server: bool
     /// UWorld+0xac4 is EWldType::Game (1) or PIE (3); a valid world defaults to game.
     pub world_is_game: bool = true
+    /// Whether the runtime world has a `NetDriver` (true for connected client, listen and dedicated hosts;
+    /// false for an offline/standalone world). An explicit `World.NetDriver` property takes precedence.
+    pub world_has_net_driver: bool = true
     /// The local player's LastViewLocation for shallow emitter range checks.
     pub local_view_location: Option<Vec3> = .None
     /// Cosmetics emitted by a shallow emitter's TemplateAllowActorSpawn refusal.
@@ -770,6 +773,7 @@ pub fn ArkNativeHost.new() -> ArkNativeHost {
         is_dedicated_server: true,
         is_server: true,
         world_is_game: true,
+        world_has_net_driver: true,
         is_loading_save: false,
         is_pve: false,
         map_name: "TheIsland",
