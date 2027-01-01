@@ -2,6 +2,699 @@
 /// even when many siblings use the same cooked class.
 namespace blood_ark_client
 
+struct ViewportReceiver {
+    id: blood_ark_bpvm.ObjectId
+    scope: str
+    package: str
+    class: str
+    animations: Vec<DecodedWidgetAnimation>
+}
+
+struct ScriptViewportWidget {
+    id: blood_ark_bpvm.ObjectId
+    package: str
+    class: str
+    screen: UmgLiveScreen
+    animations: Vec<DecodedWidgetAnimation>
+    nested: Vec<ViewportReceiver> = []
+    runtime_children: Map<u64, str> = Map.new()
+    /// Slate's geometry and desired sizes remain at their last prepass until the next paint.
+    layout_current: bool = true
+    /// SScrollBox::GetScrollMax for the last prepass, indexed by the actual scroll-box object.
+    scroll_max: Map<u64, f32> = Map.new()
+    visibility: Option<UmgVisibility> = .None
+}
+
+fn viewport_field_float(value: blood_ark_bpvm.Value, name: str, before: f32) -> f32 {
+    let found = value.get_struct_field(name)
+    if found is .None { before } else { found.as_f32() }
+}
+
+/// A runtime slot uses the same defaults and properties as a cooked slot.
+fn viewport_runtime_slot(host: blood_ark_bpvm.ArkNativeHost, slot: blood_ark_bpvm.ObjectId) -> Option<UmgSlotData> {
+    let class = host.memory.get_class_name(slot) ?? return .None
+    let kind = match class {
+        "CanvasPanelSlot" => UMG_SLOT_CANVAS, "BorderSlot" => UMG_SLOT_BORDER,
+        "ButtonSlot" => UMG_SLOT_BUTTON, "VerticalBoxSlot" => UMG_SLOT_VBOX,
+        "HorizontalBoxSlot" => UMG_SLOT_HBOX, "GridSlot" | "UniformGridSlot" => UMG_SLOT_GRID,
+        "OverlaySlot" => UMG_SLOT_OVERLAY, "SizeBoxSlot" => UMG_SLOT_SIZEBOX,
+        "ScaleBoxSlot" => UMG_SLOT_SCALEBOX, "ScrollBoxSlot" => UMG_SLOT_SCROLLBOX,
+        "WidgetSwitcherSlot" => UMG_SLOT_SWITCHER, _ => return .None,
+    }
+    let data = if kind == UMG_SLOT_CANVAS { UmgSlotData.default_canvas() } else { UmgSlotData.default_panel(kind) }
+    let padding = host.held(slot, "Padding")
+    if padding is .Struct { .. } {
+        data.padding = UmgMargin { left: viewport_field_float(padding, "Left", data.padding.left), top: viewport_field_float(padding, "Top", data.padding.top),
+            right: viewport_field_float(padding, "Right", data.padding.right), bottom: viewport_field_float(padding, "Bottom", data.padding.bottom) }
+    }
+    let h = host.held(slot, "HorizontalAlignment")
+    if !(h is .None) { data.h_align = match h.as_u8() { 1u8 => .Left, 2u8 => .Center, 3u8 => .Right, _ => .Fill } }
+    let v = host.held(slot, "VerticalAlignment")
+    if !(v is .None) { data.v_align = match v.as_u8() { 1u8 => .Top, 2u8 => .Center, 3u8 => .Bottom, _ => .Fill } }
+    let row = host.held(slot, "Row"); if !(row is .None) { data.grid_row = row.as_i32() }
+    let col = host.held(slot, "Column"); if !(col is .None) { data.grid_col = col.as_i32() }
+    let rs = host.held(slot, "RowSpan"); if !(rs is .None) { data.grid_row_span = rs.as_i32() }
+    let cs = host.held(slot, "ColumnSpan"); if !(cs is .None) { data.grid_col_span = cs.as_i32() }
+    let size = host.held(slot, "Size")
+    if size is .Struct { .. } {
+        data.size_value = viewport_field_float(size, "Value", data.size_value)
+        let rule = size.get_struct_field("SizeRule")
+        if !(rule is .None) { data.size_rule = if rule.as_u8() != 0u8 { .Fill } else { .Auto } }
+    }
+    let layout = host.held(slot, "LayoutData")
+    if kind == UMG_SLOT_CANVAS && layout is .Struct { .. } {
+        let off = layout.get_struct_field("Offsets")
+        let anchors = layout.get_struct_field("Anchors")
+        let min = anchors.get_struct_field("Minimum"); let max = anchors.get_struct_field("Maximum")
+        let align = layout.get_struct_field("Alignment")
+        if off is .Struct { .. } { data.off_left = viewport_field_float(off, "Left", data.off_left); data.off_top = viewport_field_float(off, "Top", data.off_top); data.off_right = viewport_field_float(off, "Right", data.off_right); data.off_bottom = viewport_field_float(off, "Bottom", data.off_bottom) }
+        if min is .Struct { .. } { data.anchor_min_x = viewport_field_float(min, "X", data.anchor_min_x); data.anchor_min_y = viewport_field_float(min, "Y", data.anchor_min_y) }
+        if max is .Struct { .. } { data.anchor_max_x = viewport_field_float(max, "X", data.anchor_max_x); data.anchor_max_y = viewport_field_float(max, "Y", data.anchor_max_y) }
+        if align is .Struct { .. } { data.align_x = viewport_field_float(align, "X", data.align_x); data.align_y = viewport_field_float(align, "Y", data.align_y) }
+    }
+    let auto = host.held(slot, "bAutoSize"); if !(auto is .None) { data.auto_size = auto.as_bool() }
+    let z = host.held(slot, "ZOrder"); if !(z is .None) { data.z_order = z.as_i32() }
+    .Some(move data)
+}
+
+fn viewport_color(value: blood_ark_bpvm.Value) -> Option<UmgColor> {
+    let color = if value is .Struct { type_name, .. } && type_name == "SlateColor" { value.get_struct_field("SpecifiedColor") } else { value.clone() }
+    let .Struct { type_name, .. } = color else { return .None }
+    if type_name != "LinearColor" { return .None }
+    .Some(UmgColor.rgba(color.get_struct_field("R").as_f32(), color.get_struct_field("G").as_f32(),
+                        color.get_struct_field("B").as_f32(), color.get_struct_field("A").as_f32()))
+}
+
+fn viewport_receiver_node(doc: UmgDocument, host: blood_ark_bpvm.ArkNativeHost, receiver: ViewportReceiver) -> Option<u64> {
+    for i in 0u64..doc.nodes.len() { if doc.nodes[i].scope_path == receiver.scope { return .Some(i) } }
+    let tree = host.held(receiver.id, "WidgetTree").as_object() ?? return .None
+    let root = host.held(tree, "RootWidget").as_object() ?? return .None
+    let name = host.memory.get_object_name(root) ?? return .None
+    let parts = name.split(":")
+    viewport_animation_target(doc, receiver.scope, parts[parts.len() - 1u64])
+}
+
+/// Copy script setter effects to the same nodes used for paint and hit testing.
+fn viewport_sync(mut widget: ScriptViewportWidget, mut host: blood_ark_bpvm.ArkNativeHost) -> bool {
+    let changed = false
+    if host.widget_changes.remove(widget.id.id) is .Some(flags) {
+        if (flags & blood_ark_bpvm.WIDGET_VISIBILITY_CHANGED) != 0u32 {
+            widget.visibility = .Some(UmgVisibility.of_number(host.held(widget.id, "Visibility").as_u8().to_u32()))
+            changed = true
+        }
+        if (flags & blood_ark_bpvm.WIDGET_COLOR_CHANGED) != 0u32 {
+            if viewport_color(host.held(widget.id, "ColorAndOpacity")) is .Some(color) {
+                widget.screen.tint = color
+                changed = true
+            }
+        }
+    }
+    if viewport_sync_members(mut widget.screen.doc, mut host, widget.id, "") { changed = true }
+    let nested = std.mem.take(mut widget.nested)
+    for receiver in nested {
+        if host.widget_changes.remove(receiver.id.id) is .Some(flags) {
+            if (flags & blood_ark_bpvm.WIDGET_CHILDREN_CHANGED) != 0u32 { host.mark_widget_change(receiver.id, blood_ark_bpvm.WIDGET_CHILDREN_CHANGED) }
+            if viewport_receiver_node(widget.screen.doc, host, receiver) is .Some(i) {
+                if (flags & blood_ark_bpvm.WIDGET_VISIBILITY_CHANGED) != 0u32 {
+                    widget.screen.doc.set_visibility(i, UmgVisibility.of_number(host.held(receiver.id, "Visibility").as_u8().to_u32()))
+                }
+                if (flags & blood_ark_bpvm.WIDGET_COLOR_CHANGED) != 0u32 {
+                    if viewport_color(host.held(receiver.id, "ColorAndOpacity")) is .Some(color) { widget.screen.doc.set_content_color(i, color) }
+                }
+                changed = true
+            }
+        }
+        if viewport_sync_members(mut widget.screen.doc, mut host, receiver.id, receiver.scope) { changed = true }
+    }
+    widget.nested = move nested
+    changed
+}
+
+fn viewport_sync_members(mut doc: UmgDocument, mut host: blood_ark_bpvm.ArkNativeHost,
+                         owner: blood_ark_bpvm.ObjectId, scope: str) -> bool {
+    let members = host.memory.widget_members.lookup(owner.id) ?? return false
+    let changed = false
+    for i in 0u64..doc.nodes.len() {
+        let path = doc.nodes[i].scope_path.clone()
+        let parts = doc.nodes[i].name.split("/")
+        let name = parts[parts.len() - 1u64].clone()
+        let class = doc.nodes[i].class_name.clone()
+        let at = path.rfind("/") ?? path.len()
+        let parent = if at == path.len() { "" } else { path[0u64..at].clone() }
+        if parent != scope { continue }
+        let .Some(id) = members.lookup(name.lower()) else { continue }
+        let .Some(flags) = host.widget_changes.remove(id.id) else { continue }
+        // A panel's child mutation must remain pending until its live subtree is reconciled.
+        if (flags & blood_ark_bpvm.WIDGET_CHILDREN_CHANGED) != 0u32 {
+            host.mark_widget_change(id, blood_ark_bpvm.WIDGET_CHILDREN_CHANGED)
+        }
+        if (flags & blood_ark_bpvm.WIDGET_VISIBILITY_CHANGED) != 0u32 {
+            doc.set_visibility(i, UmgVisibility.of_number(host.held(id, "Visibility").as_u8().to_u32()))
+        }
+        if (flags & blood_ark_bpvm.WIDGET_TEXT_CHANGED) != 0u32 {
+            doc.set_text(i, host.held(id, "Text").as_str_value())
+        }
+        if (flags & blood_ark_bpvm.WIDGET_COLOR_CHANGED) != 0u32 {
+            if viewport_color(host.held(id, "ColorAndOpacity")) is .Some(color) {
+                if class == "CanvasPanel" { doc.set_content_color(i, color) }
+                else { doc.set_color(i, color) }
+            }
+        }
+        if (flags & blood_ark_bpvm.WIDGET_SCROLL_CHANGED) != 0u32 && doc.nodes[i].scroll.is_some() {
+            doc.scroll_to(i, host.held(id, "DesiredScrollOffset").as_f32())
+        }
+        if (flags & (blood_ark_bpvm.WIDGET_VISIBILITY_CHANGED | blood_ark_bpvm.WIDGET_TEXT_CHANGED | blood_ark_bpvm.WIDGET_COLOR_CHANGED | blood_ark_bpvm.WIDGET_SCROLL_CHANGED)) != 0u32 { changed = true }
+    }
+    changed
+}
+
+/// Find a target in this widget's own tree, rather than in one of its nested user widgets.
+fn viewport_animation_target(doc: UmgDocument, scope: str, name: str) -> Option<u64> {
+    let key = name.lower()
+    for i in 0u64..doc.nodes.len() {
+        let path = doc.nodes[i].scope_path
+        let at = path.rfind("/") ?? path.len()
+        let parent = if at == path.len() { "" } else { path[0u64..at].clone() }
+        if parent != scope { continue }
+        let parts = doc.nodes[i].name.split("/")
+        if parts[parts.len() - 1u64].lower() == key { return .Some(i) }
+    }
+    .None
+}
+
+/// Discard detached subtrees and remap the pointer through the same live rebind as a data refresh.
+fn viewport_compact(mut screen: UmgLiveScreen) {
+    let .Some(root) = screen.doc.root_id else { return }
+    let old = screen.doc.clone()
+    let reachable = Set.new<u64>()
+    let todo: Vec<u64> = [root]
+    while !todo.is_empty() {
+        let id = todo.pop() catch { NotFound => break }
+        if id >= old.nodes.len() || !reachable.insert(id) { continue }
+        for child in old.nodes[id].children { todo.push(child) }
+    }
+    let ids = Map.new<u64, u64>()
+    let nodes = Vec.new<UmgWidgetNode>()
+    for i in 0u64..old.nodes.len() {
+        if reachable.contains(i) { ids.insert(i, nodes.len()); nodes.push(old.nodes[i].clone()) }
+    }
+    for node in mut nodes {
+        node.id = ids.lookup(node.id) ?? 0u64
+        if node.parent_id is .Some(p) { node.parent_id = ids.lookup(p) }
+        let children = Vec.new<u64>()
+        for c in node.children { if ids.lookup(c) is .Some(id) { children.push(id) } }
+        node.children = move children
+    }
+    let fresh = UmgDocument { virtual_path: old.virtual_path.clone(), widget_tree_name: old.widget_tree_name.clone(),
+        root_id: ids.lookup(root), nodes: move nodes, referenced_fonts: old.referenced_fonts.clone(), ue4_version: old.ue4_version }
+    let (w, h, z) = (screen.width, screen.height, screen.base_z)
+    screen.rebind(move fresh, w, h, z)
+}
+
+/// Preserve each live scroll box's last Slate prepass before the document is changed.
+fn viewport_capture_scroll(mut widget: ScriptViewportWidget, host: blood_ark_bpvm.ArkNativeHost) {
+    if !widget.layout_current || widget.screen.doc.nodes.len() != widget.screen.painted.want.len() { return }
+    let owners: Vec<(blood_ark_bpvm.ObjectId, str)> = [(widget.id, "")]
+    for receiver in widget.nested { owners.push((receiver.id, receiver.scope.clone())) }
+    for (owner, scope) in owners {
+        let members = host.memory.widget_members.lookup(owner.id) ?? continue
+        for i in 0u64..widget.screen.doc.nodes.len() {
+            let node = widget.screen.doc.nodes[i]
+            let .Some(scroll) = node.scroll else { continue }
+            let cut = node.scope_path.rfind("/") ?? node.scope_path.len()
+            let parent = if cut == node.scope_path.len() { "" } else { node.scope_path[0u64..cut].clone() }
+            if parent != scope || i >= widget.screen.painted.places.len() { continue }
+            let .Some(geo) = widget.screen.painted.places[i] else { continue }
+            let parts = node.name.split("/")
+            let .Some(id) = members.lookup(parts[parts.len() - 1u64].lower()) else { continue }
+            let (cw, ch) = widget.screen.doc.scroll_content(i, widget.screen.painted)
+            let maximum = if scroll.sideways { cw - (geo.w - UMG_SCROLL_UNDER) } else { ch - (geo.h - UMG_SCROLL_UNDER) }
+            widget.scroll_max.insert(id.id, maximum)
+        }
+    }
+}
+
+/// Reconcile the real panel slots with the document that owns their Slate children.
+fn ClientScripts.viewport_children(mut scripts: ClientScripts, mut widget: ScriptViewportWidget, files: DropContent) -> bool needs { std.sys.Fs } {
+    let owners: Vec<(blood_ark_bpvm.ObjectId, str)> = [(widget.id, "")]
+    for receiver in widget.nested { owners.push((receiver.id, receiver.scope.clone())) }
+    let changed = false
+    let captured = false
+    for (owner, scope) in owners {
+        let members = scripts.host.memory.widget_members.lookup(owner.id) ?? continue
+        let panels: Vec<(u64, blood_ark_bpvm.ObjectId)> = []
+        for i in 0u64..widget.screen.doc.nodes.len() {
+            let node = widget.screen.doc.nodes[i]
+            let at = node.scope_path.rfind("/") ?? node.scope_path.len()
+            let parent = if at == node.scope_path.len() { "" } else { node.scope_path[0u64..at].clone() }
+            if parent != scope { continue }
+            let parts = node.name.split("/")
+            let .Some(id) = members.lookup(parts[parts.len() - 1u64].lower()) else { continue }
+            if ((scripts.host.widget_changes.lookup(id.id) ?? 0u32) & blood_ark_bpvm.WIDGET_CHILDREN_CHANGED) != 0u32 { panels.push((i, id)) }
+        }
+        for (panel_node, panel) in panels {
+            if !captured && widget.layout_current { viewport_capture_scroll(mut widget, scripts.host); captured = true }
+            let slots = match scripts.host.held(panel, "Slots") { .Array(a) => a.clone(), _ => [] }
+            let before_doc = widget.screen.doc.clone()
+            let before_nested = widget.nested.clone()
+            let before_runtime = widget.runtime_children.clone()
+            let created = Vec.new<(blood_ark_bpvm.ObjectId, Vec<blood_ark_bpvm.ObjectId>)>()
+            let next = Vec.new<u64>()
+            let complete = true
+            for entry in slots {
+                let .Some(slot) = entry.as_object() else { complete = false; break }
+                let .Some(child) = scripts.host.held(slot, "Content").as_object() else { complete = false; break }
+                let .Some(place) = viewport_runtime_slot(scripts.host, slot) else { complete = false; break }
+                let child_scope = widget.runtime_children.lookup(child.id) ?? ""
+                let existing: Option<u64> = .None
+                if !child_scope.is_empty() {
+                    for i in 0u64..widget.screen.doc.nodes.len() {
+                        if widget.screen.doc.nodes[i].scope_path == child_scope { existing = .Some(i); break }
+                    }
+                } else if scripts.host.memory.get_object_name(child) is .Some(object_name) {
+                    let parts = object_name.split(":")
+                    existing = viewport_animation_target(widget.screen.doc, scope, parts[parts.len() - 1u64])
+                }
+                if existing is .Some(id) {
+                    widget.screen.doc.nodes[id].parent_id = .Some(panel_node)
+                    widget.screen.doc.nodes[id].slot = place
+                    next.push(id)
+                    continue
+                }
+                if !scripts.host.is_a(child, "UserWidget") { complete = false; break }
+                let .Some(class) = scripts.host.memory.get_class_name(child) else { complete = false; break }
+                let .Some(def) = scripts.host.memory.classes.get_view(class.lower()) else { complete = false; break }
+                let package = def.path.split(".")[0].clone()
+                let .Ok(raw) = drop_read(files, package) else { complete = false; break }
+                let inner = decode_umg_blueprint(raw.view_of(), package) catch { Ue4Error { .. } => { complete = false; break } }
+                let .Some(root) = inner.root_id else { complete = false; break }
+                let animations = decode_widget_animations(raw.view_of()) catch { Ue4Error { .. } => { complete = false; break } }
+                umg_open_inner_screens(files.root, mut inner)
+                let nested = scripts.viewport_nested(files, inner, child)
+                let child_scope = if scope.is_empty() { "__runtime_${child.id}" } else { "$scope/__runtime_${child.id}" }
+                let wrapper_id = widget.screen.doc.nodes.len()
+                let name = scripts.host.memory.get_object_name(child) ?? class.clone()
+                let wrapper = umg_build_widget_node_from_props(wrapper_id, 0u64, name, child_scope, class, .Some(panel_node), place,
+                    UmgProps.empty(), mut widget.screen.doc.referenced_fonts)
+                let visibility = scripts.host.held(child, "Visibility")
+                if !(visibility is .None) { wrapper.visibility = UmgVisibility.of_number(visibility.as_u8().to_u32()) }
+                if viewport_color(scripts.host.held(child, "ColorAndOpacity")) is .Some(color) { wrapper.child_tint = color }
+                let opacity = scripts.host.held(child, "RenderOpacity")
+                if !(opacity is .None) { wrapper.render_opacity = opacity.as_f32() }
+                let transform = scripts.host.held(child, "RenderTransform")
+                let translate = transform.get_struct_field("Translation")
+                let scale = transform.get_struct_field("Scale")
+                let shear = transform.get_struct_field("Shear")
+                wrapper.render_tx = viewport_field_float(translate, "X", wrapper.render_tx)
+                wrapper.render_ty = viewport_field_float(translate, "Y", wrapper.render_ty)
+                wrapper.render_sx = viewport_field_float(scale, "X", wrapper.render_sx)
+                wrapper.render_sy = viewport_field_float(scale, "Y", wrapper.render_sy)
+                wrapper.render_shear_x = viewport_field_float(shear, "X", wrapper.render_shear_x)
+                wrapper.render_shear_y = viewport_field_float(shear, "Y", wrapper.render_shear_y)
+                wrapper.render_angle = viewport_field_float(transform, "Angle", wrapper.render_angle)
+                let pivot = scripts.host.held(child, "RenderTransformPivot")
+                wrapper.render_pivot_x = viewport_field_float(pivot, "X", wrapper.render_pivot_x)
+                wrapper.render_pivot_y = viewport_field_float(pivot, "Y", wrapper.render_pivot_y)
+                let base = wrapper_id + 1u64
+                wrapper.children.push(base + root)
+                widget.screen.doc.nodes.push(move wrapper)
+                for n in inner.nodes {
+                    let copy = n.clone()
+                    copy.id = base + n.id
+                    copy.scope_path = "$child_scope/${n.scope_path}"
+                    copy.parent_id = if n.parent_id is .Some(p) { .Some(base + p) } else { .Some(wrapper_id) }
+                    for k in 0u64..copy.children.len() { copy.children[k] += base }
+                    widget.screen.doc.nodes.push(move copy)
+                }
+                for font in inner.referenced_fonts { umg_push_unique_str(mut widget.screen.doc.referenced_fonts, font) }
+                widget.runtime_children.insert(child.id, child_scope.clone())
+                widget.nested.push(ViewportReceiver { id: child, scope: child_scope.clone(), package, class, animations })
+                for receiver in move nested {
+                    receiver.scope = "$child_scope/${receiver.scope}"
+                    widget.nested.push(move receiver)
+                }
+                let projected_members = Vec.new<blood_ark_bpvm.ObjectId>()
+                if scripts.host.memory.widget_members.lookup(child.id) is .Some(child_members) {
+                    for n in inner.nodes {
+                        let parts = n.name.split("/")
+                        let .Some(member) = child_members.lookup(parts[parts.len() - 1u64].lower()) else { continue }
+                        projected_members.push(member)
+                    }
+                }
+                created.push((child, move projected_members))
+                next.push(wrapper_id)
+            }
+            if complete {
+                widget.screen.doc.nodes[panel_node].children = move next
+                let flags = scripts.host.widget_changes.remove(panel.id) ?? 0u32
+                let rest = flags & ~blood_ark_bpvm.WIDGET_CHILDREN_CHANGED
+                if rest != 0u32 { scripts.host.mark_widget_change(panel, rest) }
+                for (child, members) in created {
+                    scripts.host.construct_widget(child)
+                    for member in members {
+                        let flags = 0u32
+                        if !(scripts.host.held(member, "Text") is .None) { flags = flags | blood_ark_bpvm.WIDGET_TEXT_CHANGED }
+                        if !(scripts.host.held(member, "Visibility") is .None) { flags = flags | blood_ark_bpvm.WIDGET_VISIBILITY_CHANGED }
+                        if !(scripts.host.held(member, "ColorAndOpacity") is .None) { flags = flags | blood_ark_bpvm.WIDGET_COLOR_CHANGED }
+                        if !(scripts.host.held(member, "DesiredScrollOffset") is .None) { flags = flags | blood_ark_bpvm.WIDGET_SCROLL_CHANGED }
+                        if flags != 0u32 { scripts.host.mark_widget_change(member, flags) }
+                    }
+                }
+                changed = true
+            } else {
+                widget.screen.doc = move before_doc
+                widget.nested = move before_nested
+                widget.runtime_children = move before_runtime
+                let key = "runtime-panel:${panel.id}"
+                if scripts.faults.insert(key) { scripts.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: scope.clone(), detail: "cannot project runtime panel child" }) }
+            }
+        }
+    }
+    if changed {
+        viewport_compact(mut widget.screen)
+        widget.layout_current = false
+        let still = Vec.new<ViewportReceiver>()
+        for receiver in move std.mem.take(mut widget.nested) {
+            let present = false
+            for node in widget.screen.doc.nodes {
+                if node.scope_path == receiver.scope || node.scope_path.starts_with("${receiver.scope}/") { present = true; break }
+            }
+            if present { still.push(move receiver) }
+            else {
+                if scripts.host.memory.widget_members.lookup(receiver.id.id) is .Some(members) {
+                    for (_, member) in members.entries() { let _ = widget.scroll_max.remove(member.id) }
+                }
+                let _ = widget.runtime_children.remove(receiver.id.id)
+            }
+        }
+        widget.nested = move still
+    }
+    changed
+}
+
+fn ClientScripts.viewport_reconcile(mut scripts: ClientScripts, mut widget: ScriptViewportWidget, files: DropContent) -> bool needs { std.sys.Fs } {
+    let changed = false
+    for _ in 0u32..UMG_NEST_DEPTH {
+        if !scripts.viewport_children(mut widget, files) { break }
+        changed = true
+    }
+    changed
+}
+
+fn viewport_linear(c: UmgColor) -> blood_ark_bpvm.Value {
+    .Struct { type_name: "LinearColor", fields: [
+        blood_ark_bpvm.StructFieldEntry { name: "R", val: .Float(c.r) }, blood_ark_bpvm.StructFieldEntry { name: "G", val: .Float(c.g) },
+        blood_ark_bpvm.StructFieldEntry { name: "B", val: .Float(c.b) }, blood_ark_bpvm.StructFieldEntry { name: "A", val: .Float(c.a) },
+    ] }
+}
+
+fn viewport_vector(x: f32, y: f32) -> blood_ark_bpvm.Value {
+    .Struct { type_name: "Vector2D", fields: [blood_ark_bpvm.StructFieldEntry { name: "X", val: .Float(x) },
+                                               blood_ark_bpvm.StructFieldEntry { name: "Y", val: .Float(y) }] }
+}
+
+fn viewport_margin(left: f32, top: f32, right: f32, bottom: f32) -> blood_ark_bpvm.Value {
+    .Struct { type_name: "Margin", fields: [
+        blood_ark_bpvm.StructFieldEntry { name: "Left", val: .Float(left) }, blood_ark_bpvm.StructFieldEntry { name: "Top", val: .Float(top) },
+        blood_ark_bpvm.StructFieldEntry { name: "Right", val: .Float(right) }, blood_ark_bpvm.StructFieldEntry { name: "Bottom", val: .Float(bottom) },
+    ] }
+}
+
+/// Keep the Blueprint object and the painted node in agreement after the track's setter.
+fn viewport_store_track(doc: UmgDocument, owner: blood_ark_bpvm.ObjectId, mut host: blood_ark_bpvm.ArkNativeHost,
+                        node: u64, slot: bool, tr: MovieSceneTrack) {
+    let members = host.memory.widget_members.get_view(owner.id) ?? return
+    let n = doc.nodes[node]
+    let parts = n.name.split("/")
+    let .Some(child) = members.lookup(parts[parts.len() - 1u64].lower()) else { return }
+    if tr.kind == "MovieSceneColorTrack" && !slot {
+        let color = if n.class_name == "CanvasPanel" || n.class_name.ends_with("_C") { n.child_tint } else { n.color_and_opacity }
+        let old = host.held(child, "ColorAndOpacity")
+        if old is .Struct { type_name, .. } && type_name == "SlateColor" {
+            host.keep(child, "ColorAndOpacity", old.with_struct_field("SpecifiedColor", viewport_linear(color)))
+        } else { host.keep(child, "ColorAndOpacity", viewport_linear(color)) }
+    } else if tr.kind == "MovieScene2DTransformTrack" && !slot {
+        host.keep(child, "RenderTransform", .Struct { type_name: "WidgetTransform", fields: [
+            blood_ark_bpvm.StructFieldEntry { name: "Translation", val: viewport_vector(n.render_tx, n.render_ty) },
+            blood_ark_bpvm.StructFieldEntry { name: "Scale", val: viewport_vector(n.render_sx, n.render_sy) },
+            blood_ark_bpvm.StructFieldEntry { name: "Shear", val: viewport_vector(n.render_shear_x, n.render_shear_y) },
+            blood_ark_bpvm.StructFieldEntry { name: "Angle", val: .Float(n.render_angle) },
+        ] })
+    } else if tr.kind == "MovieSceneMarginTrack" && slot {
+        let .Some(id) = host.held(child, "Slot").as_object() else { return }
+        let s = n.slot
+        if tr.property_path == "LayoutData.Offsets" {
+            let layout = host.held(id, "LayoutData")
+            host.keep(id, "LayoutData", layout.with_struct_field("Offsets", viewport_margin(s.off_left, s.off_top, s.off_right, s.off_bottom)))
+        } else if tr.property_path == "Padding" {
+            host.keep(id, "Padding", viewport_margin(s.padding.left, s.padding.top, s.padding.right, s.padding.bottom))
+        }
+    }
+}
+
+/// Apply a track to the live document, using its current value for unkeyed channels.
+fn viewport_animation_track(mut doc: UmgDocument, node: u64, slot: bool, tr: MovieSceneTrack, t: f32) -> bool {
+    if tr.kind == "MovieSceneColorTrack" && !slot && tr.property_path == "ColorAndOpacity" {
+        let panel = doc.nodes[node].class_name == "CanvasPanel" || doc.nodes[node].class_name.ends_with("_C")
+        let c = if panel { doc.nodes[node].child_tint } else { doc.nodes[node].color_and_opacity }
+        let value = tr.eval_color(t, MovieSceneColorEval { r: c.r, g: c.g, b: c.b, a: c.a })
+        let color = UmgColor.rgba(value.r, value.g, value.b, value.a)
+        if panel { doc.set_content_color(node, color) } else { doc.set_color(node, color) }
+        return true
+    }
+    if tr.kind == "MovieSceneMarginTrack" && slot {
+        let s = doc.nodes[node].slot
+        let canvas = tr.property_path == "LayoutData.Offsets" && s.kind_code == UMG_SLOT_CANVAS
+        let padding = tr.property_path == "Padding" && s.kind_code != UMG_SLOT_NONE
+        if !canvas && !padding { return false }
+        let base = if canvas { MovieSceneMarginEval { left: s.off_left, top: s.off_top, right: s.off_right, bottom: s.off_bottom } }
+            else { MovieSceneMarginEval { left: s.padding.left, top: s.padding.top, right: s.padding.right, bottom: s.padding.bottom } }
+        let value = tr.eval_margin(t, base)
+        if canvas {
+            doc.nodes[node].slot.off_left = value.left
+            doc.nodes[node].slot.off_top = value.top
+            doc.nodes[node].slot.off_right = value.right
+            doc.nodes[node].slot.off_bottom = value.bottom
+        } else {
+            doc.nodes[node].slot.padding = UmgMargin { left: value.left, top: value.top, right: value.right, bottom: value.bottom }
+        }
+        return true
+    }
+    if tr.kind == "MovieScene2DTransformTrack" && !slot && tr.property_path == "RenderTransform" {
+        let n = doc.nodes[node]
+        let value = tr.eval_2d_transform(t, MovieScene2DTransformEval {
+            tx: n.render_tx, ty: n.render_ty, sx: n.render_sx, sy: n.render_sy,
+            shear_x: n.render_shear_x, shear_y: n.render_shear_y, angle: n.render_angle,
+        })
+        doc.set_render_translation(node, value.tx, value.ty)
+        doc.set_render_scale(node, value.sx, value.sy)
+        doc.set_render_shear(node, value.shear_x, value.shear_y)
+        doc.set_render_angle(node, value.angle)
+        return true
+    }
+    false
+}
+
+/// Resolve nested user widgets to the objects duplicated into their parent's real tree.
+fn ClientScripts.viewport_nested(mut scripts: ClientScripts, files: DropContent, doc: UmgDocument,
+                                 root: blood_ark_bpvm.ObjectId) -> Vec<ViewportReceiver> needs { std.sys.Fs } {
+    let out = Vec.new<ViewportReceiver>()
+    let owners: Vec<(blood_ark_bpvm.ObjectId, str)> = [(root, "")]
+    let seen = Set.new<u64>()
+    seen.insert(root.id)
+    let at = 0u64
+    while at < owners.len() {
+        let (owner, scope) = owners[at].clone()
+        at += 1u64
+        let members = scripts.host.memory.widget_members.lookup(owner.id) ?? continue
+        for node in doc.nodes {
+            if !mounted_blueprint(node.screen_package) { continue }
+            let split = node.scope_path.rfind("/") ?? node.scope_path.len()
+            let parent = if split == node.scope_path.len() { "" } else { node.scope_path[0u64..split].clone() }
+            if parent != scope { continue }
+            let parts = node.name.split("/")
+            let .Some(id) = members.lookup(parts[parts.len() - 1u64].lower()) else { continue }
+            if !seen.insert(id.id) { continue }
+            let class = scripts.host.memory.get_class_name(id) ?? continue
+            let .Ok(raw) = drop_read(files, node.screen_package) else {
+                scripts.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: node.screen_package.clone(), detail: "cannot read nested widget package" })
+                continue
+            }
+            let animations = decode_widget_animations(raw.view_of()) catch {
+                Ue4Error { detail } => {
+                    scripts.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: node.screen_package.clone(), detail: detail.clone() })
+                    continue
+                }
+            }
+            owners.push((id, node.scope_path.clone()))
+            out.push(ViewportReceiver { id, scope: node.scope_path.clone(), package: node.screen_package.clone(), class, animations: move animations })
+        }
+    }
+    out
+}
+
+/// Advance the sequence players of one mounted widget before its NativeTick cleanup.
+fn ClientScripts.viewport_tick(mut scripts: ClientScripts, mut widget: ScriptViewportWidget, dt: f32) -> bool {
+    let changed = viewport_sync(mut widget, mut scripts.host)
+    let animations = std.mem.take(mut widget.animations)
+    if scripts.viewport_tick_screen(mut widget.screen, widget.id, "", widget.package, widget.class, animations.view_of(), dt) { changed = true }
+    widget.animations = move animations
+    changed
+}
+
+/// NativeTick drops the players that have reported completion before it raises Blueprint Tick.
+fn ClientScripts.viewport_finish(mut scripts: ClientScripts, owner: blood_ark_bpvm.ObjectId) {
+    scripts.host.widget_sequences = scripts.host.widget_sequences.filter { player => !(player.owner == owner && player.finished) }
+}
+
+fn ClientScripts.viewport_tick_screen(mut scripts: ClientScripts, mut screen: UmgLiveScreen, owner: blood_ark_bpvm.ObjectId,
+                                      scope: str, package: str, class: str, animations: [DecodedWidgetAnimation], dt: f32) -> bool {
+    let animated = std.mem.take(mut screen.animated)
+    let changed = scripts.viewport_tick_owner(mut screen.doc, mut animated, owner, scope, package, class, animations, dt)
+    screen.animated = move animated
+    changed
+}
+
+fn viewport_geometry(screen: UmgLiveScreen, node: u64) -> Option<blood_ark_bpvm.Value> {
+    if node >= screen.painted.places.len() { return .None }
+    let .Some(g) = screen.painted.places[node] else { return .None }
+    let (x, y) = (0.0f32, 0.0f32)
+    if screen.doc.nodes[node].parent_id is .Some(parent) && parent < screen.painted.places.len() {
+        if screen.painted.places[parent] is .Some(p) && p.scale != 0.0f32 {
+            x = (g.x - p.x) / p.scale
+            y = (g.y - p.y) / p.scale
+        }
+    }
+    let matrix = blood_ark_bpvm.Value.Struct { type_name: "Matrix2x2", fields: [
+        blood_ark_bpvm.StructFieldEntry { name: "M", val: .Array([.Array([.Float(g.m00), .Float(g.m01)]), .Array([.Float(g.m10), .Float(g.m11)])]) },
+    ] }
+    let render = blood_ark_bpvm.Value.Struct { type_name: "Transform2D", fields: [
+        blood_ark_bpvm.StructFieldEntry { name: "M", val: move matrix },
+        blood_ark_bpvm.StructFieldEntry { name: "Trans", val: viewport_vector(g.tx, g.ty) },
+    ] }
+    .Some(.Struct { type_name: "Geometry", fields: [
+        blood_ark_bpvm.StructFieldEntry { name: "Size", val: viewport_vector(g.w, g.h) },
+        blood_ark_bpvm.StructFieldEntry { name: "Scale", val: .Float(g.scale) },
+        blood_ark_bpvm.StructFieldEntry { name: "AbsolutePosition", val: viewport_vector(g.x, g.y) },
+        blood_ark_bpvm.StructFieldEntry { name: "Position", val: viewport_vector(x, y) },
+        blood_ark_bpvm.StructFieldEntry { name: "AccumulatedRenderTransform", val: move render },
+    ] })
+}
+
+fn ClientScripts.viewport_tick_owner(mut scripts: ClientScripts, mut doc: UmgDocument, mut animated: Map<str, u32>, owner: blood_ark_bpvm.ObjectId,
+                                     scope: str, package: str, class: str, animations: [DecodedWidgetAnimation], dt: f32) -> bool {
+    let changed = false
+    for i in 0u64..scripts.host.widget_sequences.len() {
+        let player = scripts.host.widget_sequences[i]
+        if player.owner != owner || !player.playing { continue }
+        let path = scripts.host.memory.asset_paths.get_view(player.animation.id) ?? continue
+        for animation in animations {
+            let expected = "$package.$class:${animation.asset_name}"
+            if path.lower() != expected.lower() { continue }
+            let now = player.cursor + dt.to_f64()
+            scripts.host.widget_sequences[i].cursor = now
+            for binding in animation.bindings {
+                let .Some(node) = viewport_animation_target(doc, scope, binding.target_widget) else { continue }
+                let slot = !binding.slot_widget.is_empty() && doc.nodes[node].slot.kind_code != UMG_SLOT_NONE
+                for tr in binding.tracks {
+                    if tr.section_at(now.to_f32()).is_none() { continue }
+                    if viewport_animation_track(mut doc, node, slot, tr, now.to_f32()) {
+                        viewport_store_track(doc, owner, mut scripts.host, node, slot, tr)
+                        let mask = if tr.kind == "MovieSceneColorTrack" { 1u32 }
+                            else if tr.kind == "MovieScene2DTransformTrack" { 2u32 }
+                            else if tr.property_path == "LayoutData.Offsets" { 4u32 } else { 8u32 }
+                        let key = umg_live_key(doc.nodes[node])
+                        animated.insert(key.clone(), (animated.lookup(key) ?? 0u32) | mask)
+                    } else {
+                        let key = "${expected.lower()}:${tr.property_path.lower()}"
+                        if scripts.faults.insert(key) {
+                            scripts.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: expected.clone(), detail: "unsupported animated property ${tr.property_path}" })
+                        }
+                    }
+                }
+            }
+            if now >= animation.end_time.to_f64() {
+                scripts.host.widget_sequences[i].playing = false
+                scripts.host.widget_sequences[i].finished = true
+            }
+            changed = true
+            break
+        }
+    }
+    changed
+}
+
+/// Reconcile actual AddToViewport calls and advance each owner's sequence players.
+fn ClientScripts.viewport_frame(mut scripts: ClientScripts, mut ui: UmgInventoryUi, files: DropContent,
+                                excluded: [blood_ark_bpvm.ObjectId], width: u32, height: u32, dt: f32) -> bool needs { std.sys.Fs } {
+    let changed = false
+    let keep = Vec.new<ScriptViewportWidget>()
+    for widget in move std.mem.take(mut ui.dynamic_widgets) {
+        if scripts.host.viewport_widgets.contains(widget.id) && scripts.host.is_valid_object(widget.id) { keep.push(move widget) }
+        else { let _ = widget.screen.release(); changed = true }
+    }
+    ui.dynamic_widgets = move keep
+    let viewport_ids = scripts.host.viewport_widgets.clone()
+    for id in viewport_ids {
+        let is_fixed = false
+        for fixed in excluded { if fixed == id { is_fixed = true; break } }
+        if is_fixed { continue }
+        let found = false
+        for widget in ui.dynamic_widgets { if widget.id == id { found = true; break } }
+        if found || !scripts.host.is_valid_object(id) { continue }
+        let class = scripts.host.memory.get_class_name(id) ?? continue
+        let def = scripts.host.memory.classes.get_view(class.lower()) ?? continue
+        let package = def.path.split(".")[0].clone()
+        let .Ok(raw) = drop_read(files, package) else {
+            scripts.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: package.clone(), detail: "cannot read viewport widget package" })
+            continue
+        }
+        let doc = decode_umg_blueprint(raw.view_of(), package) catch {
+            Ue4Error { detail } => {
+                scripts.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: package.clone(), detail: detail.clone() })
+                continue
+            }
+        }
+        let animations = decode_widget_animations(raw.view_of()) catch {
+            Ue4Error { detail } => {
+                scripts.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: package.clone(), detail: detail.clone() })
+                continue
+            }
+        }
+        umg_open_inner_screens(ui.content_root, mut doc)
+        let nested = scripts.viewport_nested(files, doc, id)
+        let z = scripts.host.held(id, "SceneStackPriority").as_i32()
+        let screen = UmgLiveScreen.mount(move doc, ui.content_root, width, height, z, mut ui.bank)
+        ui.dynamic_widgets.push(ScriptViewportWidget { id, package: move package, class: move class, screen: move screen, animations: move animations, nested: move nested })
+        changed = true
+    }
+    for widget in mut ui.dynamic_widgets {
+        if scripts.viewport_reconcile(mut widget, files) { changed = true }
+        if scripts.viewport_tick(mut widget, dt) { changed = true }
+        scripts.viewport_finish(widget.id)
+        if widget.screen.doc.root_id is .Some(root) {
+            if viewport_geometry(widget.screen, root) is .Some(geometry) {
+                let _ = scripts.host.raise(widget.id, "Tick", [move geometry, .Float(dt)])
+            }
+        }
+        let nested = std.mem.take(mut widget.nested)
+        for receiver in nested {
+            if viewport_sync_members(mut widget.screen.doc, mut scripts.host, receiver.id, receiver.scope) { changed = true }
+            if scripts.viewport_tick_screen(mut widget.screen, receiver.id, receiver.scope, receiver.package, receiver.class, receiver.animations.view_of(), dt) { changed = true }
+            scripts.viewport_finish(receiver.id)
+            if viewport_receiver_node(widget.screen.doc, scripts.host, receiver) is .Some(i) {
+                if viewport_geometry(widget.screen, i) is .Some(geometry) {
+                    let _ = scripts.host.raise(receiver.id, "Tick", [move geometry, .Float(dt)])
+                }
+            }
+        }
+        widget.nested = move nested
+        if scripts.viewport_reconcile(mut widget, files) { changed = true }
+        if viewport_sync(mut widget, mut scripts.host) { changed = true }
+    }
+    changed
+}
+
 struct ScreenStart {
     package: str
     scope: str
@@ -13,6 +706,8 @@ struct ScreenMember {
     id: blood_ark_bpvm.ObjectId
     scope: str
     package: str
+    class: str = ""
+    animations: Vec<DecodedWidgetAnimation> = []
 }
 
 struct ScreenSlot {
@@ -122,28 +817,50 @@ fn ScreenTree.open(mut tree: ScreenTree, mut scripts: ClientScripts, files: Drop
     let starts = screen_classes(files, hud, .Some(doc.clone()))
     for row in starts {
         let class = scripts.load_class(files, row.package) ?? continue
-        let id = scripts.host.memory.spawn_object(row.scope, class)
+        let id = if owners.lookup(row.parent) is .Some(parent) {
+            let .Some(existing) = scripts.host.held(parent, row.field).as_object() else {
+                scripts.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: row.package.clone(), detail: "nested widget missing from its owner's cooked tree" })
+                continue
+            }
+            existing
+        } else { scripts.host.memory.spawn_object(row.scope, class) }
         if pc is .Some(owner) { scripts.host.set_owner(id, owner) }
         owners.insert(row.scope.clone(), id)
-        if owners.lookup(row.parent) is .Some(parent) { scripts.host.keep(parent, row.field, .Object(.Some(id))) }
-        tree.members.push(ScreenMember { id, package: row.package.clone(), scope: row.scope.clone() })
+        let animations = match drop_read(files, row.package) {
+            .Ok(raw) => decode_widget_animations(raw.view_of()) catch {
+                Ue4Error { detail } => {
+                    scripts.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: row.package.clone(), detail: detail.clone() })
+                    []
+                }
+            }
+            .Err(detail) => {
+                scripts.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: row.package.clone(), detail: detail.clone() })
+                []
+            }
+        }
+        tree.members.push(ScreenMember { id, package: row.package.clone(), scope: row.scope.clone(), class: class.clone(), animations: move animations })
     }
     for member in tree.members {
+        scripts.host.initialize_widget_components(member.id)
         let delegates = screen_delegates(files, member.package)
         for node in doc.nodes {
             let end = node.scope_path.rfind("/") catch { NotFound => continue }
             if node.scope_path[0u64..end] != member.scope || owners.contains(node.scope_path) { continue }
-            let id = scripts.host.memory.spawn_object(node.scope_path, node.class_name)
+            let parts = node.name.split("/")
+            let name = parts[parts.len() - 1u64]
+            let members = scripts.host.memory.widget_members.lookup(member.id.id) ?? continue
+            let .Some(id) = members.lookup(name.lower()) else { continue }
             scripts.host.set_owner(id, member.id)
-            scripts.host.keep(member.id, node.name, .Object(.Some(id)))
-            scripts.host.keep(id, "Text", .Text(blood_ark_bpvm.FText.from_string(node.text)))
             scripts.host.keep(id, "bIsEnabled", .Bool(!node.is_disabled))
-            if delegates.clicks.lookup(node.name) is .Some(method) { tree.clicks.insert(node.id, method.clone()) }
-            if delegates.value_changes.lookup(node.name) is .Some(method) { tree.value_changes.insert(node.id, method.clone()) }
-            if delegates.selections.lookup(node.name) is .Some(method) { tree.selections.insert(node.id, method.clone()) }
-            if delegates.check_changes.lookup(node.name) is .Some(method) { tree.check_changes.insert(node.id, method.clone()) }
-            if delegates.text_changes.lookup(node.name) is .Some(method) { tree.text_changes.insert(node.id, method.clone()) }
-            if delegates.text_commits.lookup(node.name) is .Some(method) { tree.text_commits.insert(node.id, method.clone()) }
+            if node.class_name == "TextBlock" || node.class_name == "EditableText" || node.class_name == "EditableTextBox" {
+                scripts.host.keep(id, "Text", .Text(blood_ark_bpvm.FText.from_string(node.text)))
+            }
+            if delegates.clicks.lookup(name) is .Some(method) { tree.clicks.insert(node.id, method.clone()) }
+            if delegates.value_changes.lookup(name) is .Some(method) { tree.value_changes.insert(node.id, method.clone()) }
+            if delegates.selections.lookup(name) is .Some(method) { tree.selections.insert(node.id, method.clone()) }
+            if delegates.check_changes.lookup(name) is .Some(method) { tree.check_changes.insert(node.id, method.clone()) }
+            if delegates.text_changes.lookup(name) is .Some(method) { tree.text_changes.insert(node.id, method.clone()) }
+            if delegates.text_commits.lookup(name) is .Some(method) { tree.text_commits.insert(node.id, method.clone()) }
             if scripts.host.is_a(id, "PrimalItem") { let _ = item_widget_overlay(mut scripts.host, id) }
             tree.slots.push(ScreenSlot { id, node: node.id, owner: member.id })
         }
@@ -180,13 +897,32 @@ fn ScreenTree.close(mut tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost
 /// Tick each mounted widget in the active HUD or inventory screen.
 /// @derived ShooterGame.pdb UUserWidget::NativeTick, UUserWidget::Tick
 /// @runs UUserWidget::Tick
-fn ScreenTree.tick(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, dt: f32) {
-    if !tree.opened { return }
+fn ScreenTree.tick(tree: ScreenTree, mut scripts: ClientScripts, mut screen: UmgLiveScreen, dt: f32) -> bool {
+    if !tree.opened { return false }
+    let changed = false
     for member in tree.members {
-        if !host.is_valid_object(member.id) { continue }
-        let geo = blood_ark_bpvm.Value.Struct { type_name: "Geometry", fields: [] }
-        let _ = host.raise(member.id, "Tick", [move geo, .Float(dt)])
+        if !scripts.host.is_valid_object(member.id) { continue }
+        if viewport_sync_members(mut screen.doc, mut scripts.host, member.id, member.scope) { changed = true }
+        if scripts.viewport_tick_screen(mut screen, member.id, member.scope, member.package, member.class, member.animations.view_of(), dt) { changed = true }
+        scripts.viewport_finish(member.id)
+        let node: Option<u64> = .None
+        for i in 0u64..screen.doc.nodes.len() {
+            if screen.doc.nodes[i].scope_path == member.scope { node = .Some(i); break }
+        }
+        if node.is_none() && scripts.host.held(member.id, "WidgetTree").as_object() is .Some(tree_id) {
+            if scripts.host.held(tree_id, "RootWidget").as_object() is .Some(root_id) {
+                if scripts.host.memory.get_object_name(root_id) is .Some(name) {
+                    let parts = name.split(":")
+                    node = viewport_animation_target(screen.doc, member.scope, parts[parts.len() - 1u64])
+                }
+            }
+        }
+        if node is .Some(i) && viewport_geometry(screen, i) is .Some(geo) {
+            let _ = scripts.host.raise(member.id, "Tick", [move geo, .Float(dt)])
+        }
+        if viewport_sync_members(mut screen.doc, mut scripts.host, member.id, member.scope) { changed = true }
     }
+    changed
 }
 
 /// Dispatch the live UMG pointer/edit events that the mounted document heard to the bound widgets.
@@ -353,11 +1089,14 @@ fn ScreenTree.key_up(tree: ScreenTree, mut host: blood_ark_bpvm.ArkNativeHost, k
 }
 
 /// The screen owns its script objects for as long as it stays in the viewport.
-fn LiveUdpSession.screen_frame(mut sess: LiveUdpSession, ui: UmgInventoryUi, hud: UmgHudUi, show_hud: bool, inventory: bool,
-                               input: WindowPollState, dt: f32) needs { std.sys.Fs } {
+fn LiveUdpSession.screen_frame(mut sess: LiveUdpSession, mut ui: UmgInventoryUi, hud: UmgHudUi, show_hud: bool, inventory: bool,
+                               input: WindowPollState, width: u32, height: u32, dt: f32, legacy_chat_seen: u64) -> bool needs { std.sys.Fs } {
+    let previous_chat = ui.legacy_chat_pending
+    ui.legacy_chat_pending = .None
     if sess.files is .None { sess.files = .Some(drop_content(ui.content_root)) }
-    let .Some(files) = sess.files else { return }
+    let .Some(files) = sess.files else { return previous_chat.is_some() }
     let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
+    let changed = false
     let pc = s.actors.lookup(sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? 0u32)
     if show_hud && hud.base_doc is .Some(doc) {
         if !sess.hud_scripts.opened {
@@ -366,7 +1105,10 @@ fn LiveUdpSession.screen_frame(mut sess: LiveUdpSession, ui: UmgInventoryUi, hud
                 let _ = s.host.raise(pawn, "BPNotifyToggleHUD", [.Bool(true)])
             }
         }
-        sess.hud_scripts.tick(mut s.host, dt)
+        if std.mem.replace(mut ui.live_hud, .None) is .Some(screen) {
+            if sess.hud_scripts.tick(mut s, mut screen, dt) { changed = true }
+            ui.live_hud = .Some(move screen)
+        }
     } else {
         if sess.hud_scripts.opened {
             if s.live_pawn(sess.controlled_guid()) is .Some(pawn) && s.host.is_a(pawn, "PrimalCharacter") {
@@ -380,9 +1122,32 @@ fn LiveUdpSession.screen_frame(mut sess: LiveUdpSession, ui: UmgInventoryUi, hud
         sess.menu_scripts.input_frame(mut s.host, input, ui.last_menu_events.view_of())
         if (input.key_mask & WIN_KEY_E) != 0u32 { sess.menu_scripts.key_down(mut s.host, "E") }
         else { sess.menu_scripts.key_up(mut s.host, "E") }
-        sess.menu_scripts.tick(mut s.host, dt)
+        if std.mem.replace(mut ui.live_menu, .None) is .Some(screen) {
+            if sess.menu_scripts.tick(mut s, mut screen, dt) { changed = true }
+            ui.live_menu = .Some(move screen)
+        }
     } else { sess.menu_scripts.close(mut s.host) }
+    let fixed = Vec.new<blood_ark_bpvm.ObjectId>()
+    for member in sess.hud_scripts.members { fixed.push(member.id) }
+    for member in sess.menu_scripts.members { fixed.push(member.id) }
+    if s.viewport_frame(mut ui, files, fixed.view_of(), width, height, dt) { changed = true }
+    let active_chat: Option<blood_ark_bpvm.ObjectId> = .None
+    if pc is .Some(controller) {
+        for widget in mut ui.dynamic_widgets {
+            if !s.host.is_a(widget.id, "UI_ChatBox") || s.host.get_owner(widget.id) != .Some(controller) { continue }
+            active_chat = .Some(widget.id)
+            if s.chat_widget != active_chat { s.chat_seen = 0u64 }
+            if s.present_chat_history(mut widget, files, controller, sess.rpc_events.chat_messages.view_of()) { changed = true }
+            if s.chat_document_ready(widget) {
+                ui.legacy_chat_pending = .Some(chat_pending_lines(sess.rpc_events.chat_messages.view_of(), s.chat_seen, legacy_chat_seen))
+            }
+            break
+        }
+    }
+    s.chat_widget = active_chat
+    if previous_chat != ui.legacy_chat_pending { changed = true }
     sess.scripts = .Some(move s)
+    changed
 }
 
 /// Walk the same mounted roots and typed child imports as the viewport, without constructing any object.

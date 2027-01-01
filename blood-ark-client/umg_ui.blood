@@ -1501,6 +1501,8 @@ pub struct UmgWidgetNode {
     pub render_ty: f32
     pub render_sx: f32
     pub render_sy: f32
+    pub render_shear_x: f32 = 0.0f32
+    pub render_shear_y: f32 = 0.0f32
     /// Degrees, clockwise on the screen, around the pivot.
     /// @derived UWidget::UpdateRenderTransform (ShooterGame.pdb)
     pub render_angle: f32
@@ -2357,6 +2359,8 @@ priv fn umg_build_widget_node_from_props(
     let render_ty = 0.0f32
     let render_sx = 1.0f32
     let render_sy = 1.0f32
+    let render_shear_x = 0.0f32
+    let render_shear_y = 0.0f32
     let render_angle = 0.0f32
     let render_pivot_x = 0.5f32
     let render_pivot_y = 0.5f32
@@ -2369,6 +2373,10 @@ priv fn umg_build_widget_node_from_props(
             if rt.vec_opt("Scale") is .Some((sx, sy, _)) {
                 render_sx = sx
                 render_sy = sy
+            }
+            if rt.vec_opt("Shear") is .Some((sx, sy, _)) {
+                render_shear_x = sx
+                render_shear_y = sy
             }
             render_angle = rt.float_opt("Angle") ?? 0.0f32
         }
@@ -2889,6 +2897,9 @@ priv fn umg_build_widget_node_from_props(
         if !font.font_path.is_empty() {
             umg_push_unique_str(mut doc_fonts, font.font_path)
         }
+        for row in rich_text_styles {
+            if !row.style.font.font_path.is_empty() { umg_push_unique_str(mut doc_fonts, row.style.font.font_path) }
+        }
     }
 
     UmgWidgetNode {
@@ -2906,6 +2917,8 @@ priv fn umg_build_widget_node_from_props(
         render_ty
         render_sx
         render_sy
+        render_shear_x
+        render_shear_y
         render_angle
         render_pivot_x
         render_pivot_y
@@ -3095,6 +3108,7 @@ pub fn UmgDocument.build(mut doc: UmgDocument) {
         doc.nodes[i].render_opacity = 1.0f32
         doc.set_render_translation(i, 0.0f32, 0.0f32)
         doc.set_render_scale(i, 1.0f32, 1.0f32)
+        doc.set_render_shear(i, 0.0f32, 0.0f32)
         doc.set_render_angle(i, 0.0f32)
     }
 }

@@ -1,6 +1,315 @@
 namespace blood_ark_client
 
 @tag("game-files")
+test "mounted chat consumes the saved recipient histories in order" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? return
+        let reference = std.sys.Env.var("OPENARK_CHAT_INPUT") ?? return
+        let source = std.sys.Fs.read_text(reference)?
+        let files = drop_content(root)
+        for recipient in [1i32, 2i32] {
+            let scripts = ClientScripts.new("")
+            let .Some(class) = scripts.load_class(files, "/Game/PrimalEarth/UI/ChatBoxUI") else { assert(false); return }
+            let pc = scripts.host.memory.spawn_object("PC", "ShooterPlayerController")
+            let state = scripts.host.memory.spawn_object("PlayerState", "ShooterPlayerState")
+            scripts.host.keep(pc, "PlayerState", .Object(.Some(state)))
+            scripts.host.keep(pc, "TargetingTeam", .Int(if recipient == 1i32 { 100001i32 } else { 100002i32 }))
+            let lib = scripts.host.memory.spawn_object("Default__WidgetBlueprintLibrary", "WidgetBlueprintLibrary")
+            let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(scripts.host.singleton_world)), .Class(.Some(class)), .Object(.Some(pc))]
+            let .Some(.Object(.Some(box))) = scripts.host.call_native(.Some(lib), .None, "Create", mut args)? else { assert(false); return }
+            let add: Vec<blood_ark_bpvm.Value> = []
+            let _ = scripts.host.call_native(.Some(box), .None, "AddToViewport", mut add)?
+            let .Some(panel) = scripts.host.held(box, "ChatMessagesScrollBox").as_object() else { assert(false); return }
+            let ui = UmgInventoryUi { content_root: root.clone(), base_doc: .None, bank: UmgAssetBank.new(), recipes: [], last_hits: [],
+                last_preview_rect: .None, preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 },
+                panel_bg_uploaded: false, minimap: .None }
+            let _ = scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32)
+            assert(ui.dynamic_widgets.len() == 1u64)
+            // A real child may be added and removed between Slate prepasses before chat arrives.
+            let row_class = scripts.host.held(box, "ChatMessageUITemplate")
+            let temp_args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(scripts.host.singleton_world)), row_class, .Object(.Some(pc))]
+            let .Some(.Object(.Some(temp))) = scripts.host.call_native(.Some(lib), .None, "Create", mut temp_args)? else { assert(false); return }
+            assert(scripts.host.panel_add(panel, temp).is_some())
+            assert(scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32))
+            assert(!ui.dynamic_widgets[0].layout_current && ui.dynamic_widgets[0].scroll_max.lookup(panel.id).is_some())
+            assert(scripts.host.panel_remove_at(panel, 0i32))
+            assert(scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32))
+            let messages = Vec.new<ReceivedChatMessage>()
+            for line in source.split("\n") {
+                if line.is_empty() { continue }
+                let json = std.json.Cursor.new(std.bytes.of_str(line).view_of())
+                if json.field("proximity")?.as_i64()? == 0i64 && json.field("mode")?.as_i64()? == 3i64 { continue }
+                let rows = json.field("results")?
+                while rows.next_elem()? is .Some(row) {
+                    if row.field("recipient")?.as_i64()?.to_i32() != recipient { continue }
+                    let item = ReceivedChatMessage {
+                        sender_name: row.field("SenderName")?.as_str()?, sender_steam_name: row.field("SenderSteamName")?.as_str()?,
+                        sender_tribe_name: row.field("SenderTribeName")?.as_str()?, sender_id: row.field("SenderId")?.as_u64()?.to_u32(),
+                        message: row.field("Message")?.as_str()?, sender_team_index: row.field("SenderTeamIndex")?.as_i64()?.to_i32(),
+                        send_mode: row.field("SendMode")?.as_u64()?.to_u8(), chat_type: row.field("ChatType")?.as_u64()?.to_u8(),
+                    }
+                    messages.push(move item)
+                }
+            }
+            let count = if recipient == 1i32 { 5i32 } else { 4i32 }
+            assert(messages.len() == count.to_u64())
+            let hud = HudUiState.new(SurvivorStats.healthy_default(), true, true, 99u32)
+            hud.chat_open = true
+            hud.chat_draft = "unsent draft"
+            for message in messages { hud.chat_lines.push("[${message.sender_name}] ${message.message}") }
+            assert(hud_chat_projection(hud, .None).chat_lines.len() == messages.len())
+            assert(chat_pending_lines(messages.view_of(), 1u64, messages.len()) == messages.len() - 1u64)
+            assert(chat_pending_lines(messages.view_of(), 2u64, 1u64) == 0u64)
+            let projected = hud_chat_projection(hud, .Some(1u64))
+            assert(projected.chat_lines.len() == 1u64 && projected.chat_lines[0] == hud.chat_lines[hud.chat_lines.len() - 1u64])
+            assert(projected.chat_open && projected.chat_draft == "unsent draft")
+            let team = scripts.host.held(pc, "TargetingTeam")
+            scripts.host.keep(pc, "TargetingTeam", .None)
+            assert(!scripts.present_chat_history(mut ui.dynamic_widgets[0], files, pc, messages.view_of()))
+            assert(scripts.chat_seen == 0u64 && scripts.host.panel_count(panel) == 0i32)
+            scripts.host.keep(pc, "TargetingTeam", team)
+            for n in 1u64..=messages.len() {
+                let _ = scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32)
+                assert(scripts.present_chat_history(mut ui.dynamic_widgets[0], files, pc, messages.view_of()[0u64..n]))
+                assert(scripts.chat_seen == n && scripts.host.panel_count(panel) == n.to_i32())
+                assert(scripts.chat_document_ready(ui.dynamic_widgets[0]))
+                assert(hud_chat_projection(hud, .Some(chat_pending_lines(messages.view_of(), n, n))).chat_lines.is_empty())
+                let .Some(at) = ui.dynamic_widgets[0].screen.doc.find_node("ChatMessageScrollBox") else { assert(false); return }
+                assert(ui.dynamic_widgets[0].screen.doc.nodes[at].children.len() == n)
+                assert(ui.dynamic_widgets[0].screen.doc.nodes[at].live.scrolled == n.to_f32() * 50.0f32)
+            }
+            assert(!scripts.present_chat_history(mut ui.dynamic_widgets[0], files, pc, messages.view_of()))
+            assert(scripts.host.panel_count(panel) == count)
+            let .Some(node) = ui.dynamic_widgets[0].screen.doc.find_node("ChatMessageScrollBox") else { assert(false); return }
+            assert(ui.dynamic_widgets[0].screen.doc.nodes[node].children.len() == count.to_u64())
+            assert(ui.dynamic_widgets[0].screen.doc.nodes[node].live.scrolled == count.to_f32() * 50.0f32)
+            ui.dynamic_widgets[0].visibility = .Some(.Collapsed)
+            assert(!scripts.chat_document_ready(ui.dynamic_widgets[0]))
+            ui.dynamic_widgets[0].visibility = .None
+            scripts.host.mark_widget_change(panel, blood_ark_bpvm.WIDGET_CHILDREN_CHANGED)
+            assert(!scripts.chat_document_ready(ui.dynamic_widgets[0]))
+            let _ = scripts.viewport_reconcile(mut ui.dynamic_widgets[0], files)
+            assert(scripts.chat_document_ready(ui.dynamic_widgets[0]))
+            let pending = messages.clone()
+            let unsupported = messages[0].clone()
+            unsupported.chat_type = 2u8
+            pending.push(move unsupported)
+            assert(!scripts.present_chat_history(mut ui.dynamic_widgets[0], files, pc, pending.view_of()))
+            assert(scripts.chat_seen == messages.len())
+            assert(chat_pending_lines(pending.view_of(), scripts.chat_seen, pending.len()) == 1u64)
+            for child in ui.dynamic_widgets[0].screen.doc.nodes[node].children {
+                let inner = ui.dynamic_widgets[0].screen.doc.nodes[child].children[0]
+                assert(!ui.dynamic_widgets[0].screen.doc.nodes[inner].text.is_empty())
+            }
+            let first_wrapper = ui.dynamic_widgets[0].screen.doc.nodes[node].children[0]
+            let first = ui.dynamic_widgets[0].screen.doc.nodes[first_wrapper].children[0]
+            let prefix = if recipient == 1i32 { "<ChatRichText.SameTeam>" } else { "<ChatRichText.DifferentTeam>" }
+            assert(ui.dynamic_widgets[0].screen.doc.nodes[first].text == "${prefix}Survivor:</> Käse 😀")
+        }
+    }
+}
+
+@tag("game-files")
+test "cooked chat panel owns its runtime child through a real scroll slot" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? return
+        let files = drop_content(root)
+        let scripts = ClientScripts.new("")
+        let .Some(box_class) = scripts.load_class(files, "/Game/PrimalEarth/UI/ChatBoxUI") else { assert(false); return }
+        // Native UI methods create the cooked entry classes held in the chat box defaults.
+        // Loading the owning class must also load those generated widget classes.
+        let row_class = scripts.host.memory.class_of_package("/Game/PrimalEarth/UI/ChatMessage")
+        assert(scripts.host.memory.classes.contains(row_class.lower()))
+        let server_class = scripts.host.memory.class_of_package("/Game/PrimalEarth/UI/ServerChatMessage")
+        assert(scripts.host.memory.classes.contains(server_class.lower()))
+        let library = scripts.host.memory.spawn_object("Default__WidgetBlueprintLibrary", "WidgetBlueprintLibrary")
+        let box_args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(scripts.host.singleton_world)), .Class(.Some(box_class)), .Object(.None)]
+        let row_args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(scripts.host.singleton_world)), .Class(.Some(row_class.clone())), .Object(.None)]
+        let .Some(.Object(.Some(box))) = scripts.host.call_native(.Some(library), .None, "Create", mut box_args)? else { assert(false); return }
+        let .Some(.Object(.Some(row))) = scripts.host.call_native(.Some(library), .None, "Create", mut row_args)? else { assert(false); return }
+        let .Some(text_block) = scripts.host.widget_handle(row, "PrimalChatTextBlock") else { assert(false); return }
+        assert(scripts.host.memory.get_class_name(text_block) == .Some("PrimalRichTextBlock"))
+        let .Ok(chat_raw) = drop_read(files, "/Game/PrimalEarth/UI/ChatMessage") else { assert(false); return }
+        let chat_doc = decode_umg_blueprint(chat_raw.view_of(), "/Game/PrimalEarth/UI/ChatMessage")?
+        let .Some(chat_text) = chat_doc.find_node("PrimalChatTextBlock") else { assert(false); return }
+        let text_node = chat_doc.nodes[chat_text]
+        let same = slate_parse_rich_runs("<ChatRichText.SameTeam>Survivor:</> Käse 😀", text_node.rich_text_styles.view_of())
+        let different = slate_parse_rich_runs("<ChatRichText.DifferentTeam>Survivor:</> Käse 😀", text_node.rich_text_styles.view_of())
+        assert(same.len() == 2u64 && different.len() == 2u64)
+        assert(same[0].text == "Survivor:" && same[1].text == " Käse 😀")
+        let .Some(same_style) = same[0].text_style else { assert(false); return }
+        let .Some(different_style) = different[0].text_style else { assert(false); return }
+        assert(same_style.color_and_opacity.g > same_style.color_and_opacity.r)
+        assert(different_style.color_and_opacity.r > different_style.color_and_opacity.b)
+        let members = scripts.host.memory.widget_members.lookup(box.id) ?? return
+        let .Some(panel) = members.lookup("chatmessagescrollbox") else { assert(false); return }
+        assert(scripts.host.widget_handle(box, "chatmessagescrollbox") == .Some(panel))
+        let .Array(components) = scripts.host.held(box, "Components") else { assert(false); return }
+        assert(components.len() == 11u64)
+        let add_to_viewport: Vec<blood_ark_bpvm.Value> = []
+        let _ = scripts.host.call_native(.Some(box), .None, "AddToViewport", mut add_to_viewport)?
+        let ui = UmgInventoryUi {
+            content_root: root.clone(), base_doc: .None, bank: UmgAssetBank.new(), recipes: [], last_hits: [],
+            last_preview_rect: .None, preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 },
+            panel_bg_uploaded: false, minimap: .None,
+        }
+        let _ = scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32)
+        assert(ui.dynamic_widgets.len() == 1u64)
+        let offset_args: Vec<blood_ark_bpvm.Value> = [.Float(50.0f32)]
+        let _ = scripts.host.call_native(.Some(panel), .None, "SetScrollOffset", mut offset_args)?
+        assert(scripts.host.held(panel, "DesiredScrollOffset") == .Float(50.0f32))
+        assert(scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32))
+        let .Some(panel_node) = ui.dynamic_widgets[0].screen.doc.find_node("ChatMessageScrollBox") else { assert(false); return }
+        assert(ui.dynamic_widgets[0].screen.doc.nodes[panel_node].live.scrolled == 50.0f32)
+        let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(row))]
+        let text_args: Vec<blood_ark_bpvm.Value> = [.Text(blood_ark_bpvm.FText.from_string("First"))]
+        let _ = scripts.host.call_native(.Some(text_block), .None, "SetText", mut text_args)?
+        let .Some(.Object(.Some(slot))) = scripts.host.call_native(.Some(panel), .None, "AddChild", mut args)? else { assert(false); return }
+        assert(scripts.host.memory.get_class_name(slot) == .Some("ScrollBoxSlot"))
+        assert(scripts.host.held(slot, "Parent").as_object() == .Some(panel))
+        assert(scripts.host.held(slot, "Content").as_object() == .Some(row))
+        assert(scripts.host.held(row, "Slot").as_object() == .Some(slot))
+        assert(scripts.host.panel_children(panel) == [row])
+        assert(scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32))
+        let .Some(mounted_panel) = ui.dynamic_widgets[0].screen.doc.find_node("ChatMessageScrollBox") else { assert(false); return }
+        assert(ui.dynamic_widgets[0].screen.doc.nodes[mounted_panel].children.len() == 1u64)
+        let first_wrapper = ui.dynamic_widgets[0].screen.doc.nodes[mounted_panel].children[0]
+        let first_node = ui.dynamic_widgets[0].screen.doc.nodes[first_wrapper].children[0]
+        assert(ui.dynamic_widgets[0].screen.doc.nodes[first_node].text == "First")
+        let next_row_args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(scripts.host.singleton_world)), .Class(.Some(row_class)), .Object(.None)]
+        let .Some(.Object(.Some(second))) = scripts.host.call_native(.Some(library), .None, "Create", mut next_row_args)? else { assert(false); return }
+        let second_args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(second))]
+        let .Some(.Object(.Some(second_slot))) = scripts.host.call_native(.Some(panel), .None, "AddChild", mut second_args)? else { assert(false); return }
+        assert(scripts.host.panel_children(panel) == [row, second])
+        assert(scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32))
+        let .Some(two_panel) = ui.dynamic_widgets[0].screen.doc.find_node("ChatMessageScrollBox") else { assert(false); return }
+        assert(ui.dynamic_widgets[0].screen.doc.nodes[two_panel].children.len() == 2u64)
+        let first_wrapper = ui.dynamic_widgets[0].screen.doc.nodes[two_panel].children[0]
+        assert(ui.dynamic_widgets[0].screen.doc.nodes[ui.dynamic_widgets[0].screen.doc.nodes[first_wrapper].children[0]].text == "First")
+        let count_args: Vec<blood_ark_bpvm.Value> = []
+        assert(scripts.host.call_native(.Some(panel), .None, "GetChildrenCount", mut count_args)? == .Some(.Int(2i32)))
+        let first_arg: Vec<blood_ark_bpvm.Value> = [.Int(0i32)]
+        let next_arg: Vec<blood_ark_bpvm.Value> = [.Int(1i32)]
+        assert(scripts.host.call_native(.Some(panel), .None, "GetChildAt", mut first_arg)? == .Some(.Object(.Some(row))))
+        assert(scripts.host.call_native(.Some(panel), .None, "GetChildAt", mut next_arg)? == .Some(.Object(.Some(second))))
+        let remove: Vec<blood_ark_bpvm.Value> = [.Int(0i32)]
+        let _ = scripts.host.call_native(.Some(panel), .None, "RemoveChildAt", mut remove)?
+        assert(scripts.host.panel_children(panel) == [second])
+        assert(scripts.host.held(row, "Slot").as_object().is_none())
+        assert(scripts.host.held(slot, "Parent").as_object().is_none())
+        assert(scripts.host.held(slot, "Content").as_object() == .Some(row))
+        assert(scripts.host.held(second, "Slot").as_object() == .Some(second_slot))
+        assert(scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32))
+        let .Some(remaining_panel) = ui.dynamic_widgets[0].screen.doc.find_node("ChatMessageScrollBox") else { assert(false); return }
+        assert(ui.dynamic_widgets[0].screen.doc.nodes[remaining_panel].children.len() == 1u64)
+        assert(ui.dynamic_widgets[0].runtime_children.lookup(row.id).is_none())
+        assert(ui.dynamic_widgets[0].runtime_children.lookup(second.id).is_some())
+        let remaining_arg: Vec<blood_ark_bpvm.Value> = [.Int(0i32)]
+        assert(scripts.host.call_native(.Some(panel), .None, "GetChildAt", mut remaining_arg)? == .Some(.Object(.Some(second))))
+        let again: Vec<blood_ark_bpvm.Value> = [.Object(.Some(row))]
+        let _ = scripts.host.call_native(.Some(panel), .None, "AddChild", mut again)?
+        assert(scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32))
+        let .Some(readded_panel) = ui.dynamic_widgets[0].screen.doc.find_node("ChatMessageScrollBox") else { assert(false); return }
+        let children = ui.dynamic_widgets[0].screen.doc.nodes[readded_panel].children
+        assert(children.len() == 2u64)
+        assert(ui.dynamic_widgets[0].screen.doc.nodes[ui.dynamic_widgets[0].screen.doc.nodes[children[1]].children[0]].text == "First")
+    }
+}
+
+@tag("game-files")
+test "cooked widget class supplies animation objects to each instance" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_CONTENT") ?? "/srv/ark/server/ShooterGame/Content"
+        let files = drop_content(root)
+        let scripts = ClientScripts.new("")
+        let loaded = scripts.load_class(files, "/Game/Fjordur/Dinos/Desmodus/DesmodusHUD")
+        assert(loaded.is_some())
+        let .Some(class) = loaded else { return }
+        let library = scripts.host.memory.spawn_object("Default__WidgetBlueprintLibrary", "WidgetBlueprintLibrary")
+        let create_first: Vec<blood_ark_bpvm.Value> = [.Object(.Some(scripts.host.singleton_world)), .Class(.Some(class.clone())), .Object(.None)]
+        let create_second: Vec<blood_ark_bpvm.Value> = [.Object(.Some(scripts.host.singleton_world)), .Class(.Some(class.clone())), .Object(.None)]
+        let first_value = scripts.host.call_native(.Some(library), .None, "Create", mut create_first)?
+        let second_value = scripts.host.call_native(.Some(library), .None, "Create", mut create_second)?
+        assert(first_value.is_some() && second_value.is_some())
+        let .Some(.Object(.Some(first))) = first_value else { assert(false); return }
+        let .Some(.Object(.Some(second))) = second_value else { assert(false); return }
+        let defaults = scripts.host.memory.spawn_object("Default__DesmodusHUD_C", class)
+        let first_panel = scripts.host.held(first, "MainPanel").as_object()
+        let second_panel = scripts.host.held(second, "MainPanel").as_object()
+        assert(first_panel.is_some() && second_panel.is_some() && first_panel != second_panel)
+        assert(scripts.host.held(first, "TextBlock").as_object().is_some())
+        let .Some(panel) = first_panel else { assert(false); return }
+        let initial_color = scripts.host.held(panel, "ColorAndOpacity")
+        assert(initial_color.get_struct_field("R").as_f32() == 1.0f32)
+        assert(initial_color.get_struct_field("G").as_f32() == 1.0f32)
+        assert(initial_color.get_struct_field("B").as_f32() == 1.0f32)
+        assert(initial_color.get_struct_field("A").as_f32() == 1.0f32)
+        let .Some(text_panel) = scripts.host.held(first, "TextPanel").as_object() else { assert(false); return }
+        let .Some(slot) = scripts.host.held(text_panel, "Slot").as_object() else { assert(false); return }
+        assert(scripts.host.held(slot, "Parent").as_object() == .Some(panel))
+        assert(scripts.host.held(slot, "Content").as_object() == .Some(text_panel))
+        assert(scripts.host.held(defaults, "MainPanel").as_object().is_none())
+        let fade = scripts.host.held(first, "FadeIn").as_object()
+        assert(fade.is_some())
+        assert(scripts.host.held(second, "FadeIn").as_object() == fade)
+        assert(scripts.host.held(first, "FadeOut").as_object().is_some())
+        assert(scripts.host.held(first, "FadeOut").as_object() != fade)
+        assert(scripts.host.held(defaults, "FadeIn").as_object().is_none())
+        let .Some(animation) = fade else { return }
+        // This is the cooked widget's own Initialize HUD Widget bytecode, including its
+        // explicit PlayAnimation call; each receiver owns its own sequence player.
+        let _ = scripts.host.raise(first, "Initialize HUD Widget", [])
+        let _ = scripts.host.raise(second, "Initialize HUD Widget", [])
+        assert(scripts.host.widget_sequences.len() == 2u64)
+        assert(scripts.host.widget_sequences[0].owner == first && scripts.host.widget_sequences[0].animation == animation)
+        assert(scripts.host.widget_sequences[1].owner == second && scripts.host.widget_sequences[1].animation == animation)
+        assert(scripts.host.viewport_widgets.contains(first) && scripts.host.viewport_widgets.contains(second))
+        let ui = UmgInventoryUi {
+            content_root: root.clone(), base_doc: .None, bank: UmgAssetBank.new(), recipes: [], last_hits: [],
+            last_preview_rect: .None, preview_mesh: SurvivorPreviewMesh { loaded: false, body_slot: 0u32, head_slot: 0u32, yaw_rad: 0.0f32 },
+            panel_bg_uploaded: false, minimap: .None,
+        }
+        assert(scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.25f32))
+        assert(ui.dynamic_widgets.len() == 2u64)
+        let first_node = viewport_animation_target(ui.dynamic_widgets[0].screen.doc, "", "MainPanel") ?? 999999u64
+        assert(first_node < ui.dynamic_widgets[0].screen.doc.nodes.len())
+        let halfway = ui.dynamic_widgets[0].screen.doc.nodes[first_node].child_tint.a
+        assert(halfway > 0.49f32 && halfway < 0.52f32)
+        assert(scripts.host.held(panel, "ColorAndOpacity").get_struct_field("A").as_f32() == halfway)
+        let .Ok(raw) = drop_read(files, "/Game/Fjordur/Dinos/Desmodus/DesmodusHUD") else { assert(false); return }
+        let fresh = decode_umg_blueprint(raw.view_of(), "/Game/Fjordur/Dinos/Desmodus/DesmodusHUD")?
+        ui.dynamic_widgets[0].screen.rebind(move fresh, 1920u32, 1080u32, 0i32)
+        let rebound = viewport_animation_target(ui.dynamic_widgets[0].screen.doc, "", "MainPanel") ?? 999999u64
+        assert(rebound < ui.dynamic_widgets[0].screen.doc.nodes.len())
+        assert(ui.dynamic_widgets[0].screen.doc.nodes[rebound].child_tint.a == halfway)
+        // The fixed-screen tick uses the same owning object and real cooked sequence.
+        let tree = ScreenTree { opened: true }
+        tree.members.push(ScreenMember { id: first, scope: "", package: "/Game/Fjordur/Dinos/Desmodus/DesmodusHUD",
+            class: class.clone(), animations: decode_widget_animations(raw.view_of())? })
+        // Exercise event dispatch on the mounted cooked tree as well as sequence evaluation.
+        make_bp_event(mut scripts, class, "Tick")
+        assert(tree.tick(mut scripts, mut ui.dynamic_widgets[0].screen, 0.1f32))
+        assert(scripts.host.has_run(class, "Tick"))
+        let stopped_at = ui.dynamic_widgets[0].screen.doc.nodes[rebound].child_tint.a
+        assert(stopped_at > halfway && scripts.host.held(panel, "ColorAndOpacity").get_struct_field("A").as_f32() == stopped_at)
+        let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(animation))]
+        let _ = scripts.host.call_native(.Some(first), .None, "StopAnimation", mut args)?
+        let _ = scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.1f32)
+        assert(ui.dynamic_widgets[0].screen.doc.nodes[rebound].child_tint.a == stopped_at)
+        assert(scripts.host.held(panel, "ColorAndOpacity").get_struct_field("A").as_f32() == stopped_at)
+        assert(ui.dynamic_widgets[1].screen.doc.nodes[first_node].child_tint.a > halfway)
+        let set_color: Vec<blood_ark_bpvm.Value> = [initial_color.clone()]
+        let _ = scripts.host.call_native(.Some(panel), .None, "SetColorAndOpacity", mut set_color)?
+        let _ = scripts.viewport_frame(mut ui, files, [], 1920u32, 1080u32, 0.0f32)
+        let fresh_again = decode_umg_blueprint(raw.view_of(), "/Game/Fjordur/Dinos/Desmodus/DesmodusHUD")?
+        ui.dynamic_widgets[0].screen.rebind(move fresh_again, 1920u32, 1080u32, 0i32)
+        let reset_node = viewport_animation_target(ui.dynamic_widgets[0].screen.doc, "", "MainPanel") ?? 999999u64
+        assert(reset_node < ui.dynamic_widgets[0].screen.doc.nodes.len())
+        assert(ui.dynamic_widgets[0].screen.doc.nodes[reset_node].child_tint.a == initial_color.get_struct_field("A").as_f32())
+    }
+}
+
+@tag("game-files")
 test "widget scripts construct the actual Player HUD and release it with its controls" {
     provide { std.sys.Host } {
         let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return

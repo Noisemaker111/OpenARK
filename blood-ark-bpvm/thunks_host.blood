@@ -491,6 +491,12 @@ pub layer ArkBpHost.Standalone(): ArkBpHost {
 /// `ark-server-diag/v1` missing-thunk telemetry.
 pub struct ArkNativeHost {
     pub memory: MemoryHost
+    /// Active UMG sequence players, scoped to their owning widget and animation object.
+    pub widget_sequences: Vec<WidgetSequence> = []
+    /// User widgets added to the local viewport, in attachment order.
+    pub viewport_widgets: Vec<ObjectId> = []
+    /// Widget properties written by script since the client last synchronized its live tree.
+    pub widget_changes: Map<u64, u32> = Map.new()
     pub physics: Option<PhysicsScene>
     pub transforms: Map<u64, Transform>
     pub movement: Map<u64, CharacterMovementState>
@@ -1132,8 +1138,21 @@ pub fn ArkNativeHost.flush_pending_kill(mut host: ArkNativeHost) -> u64 {
         ids.push(items_v[i])
     }
     host.pending_kill = Set.new()
+    let seen: Set<u64> = Set.new()
+    for id in ids { seen.insert(id) }
+    let at = 0u64
+    while at < ids.len() {
+        if host.memory.widget_objects.remove(ids[at]) is .Some(children) {
+            for child in children { if seen.insert(child.id) { ids.push(child.id) } }
+        }
+        at += 1u64
+    }
     for i in 0..ids.len() {
         let id = ids[i]
+        let _ = host.memory.widget_members.remove(id)
+        host.viewport_widgets = host.viewport_widgets.filter { widget => widget.id != id }
+        host.widget_sequences = host.widget_sequences.filter { player => player.owner.id != id && player.animation.id != id }
+        let _ = host.widget_changes.remove(id)
         let _ = host.transforms.remove(id)
         let _ = host.begun.remove(id)
         let _ = host.owners.remove(id)

@@ -1,0 +1,194 @@
+/// Cooked UWidgetTree templates and the objects duplicated with them.
+namespace blood_ark_bpvm
+
+priv const WIDGET_EXPORT: u64 = 0x8000000000000000u64
+
+priv fn widget_export(value: Value) -> Option<u64> {
+    let .Object(.Some(id)) = value else { return .None }
+    if (id.id & WIDGET_EXPORT) == 0u64 { return .None }
+    .Some(id.id & 0x7fffffffffffffffu64)
+}
+
+/// Resolve references outside the duplicated tree to the corresponding cooked object.
+priv fn widget_shared_value(pkg: ParsedPkg, data: [u8], package: str, value: Value, local: Set<u64>,
+                           mut host: MemoryHost, mut shared: Map<u64, ObjectId>) -> Value fails { LoaderError } {
+    match value {
+        .Object(.Some(id)) => {
+            if (id.id & WIDGET_EXPORT) == 0u64 { return .Object(.Some(id)) }
+            let index = id.id & 0x7fffffffffffffffu64
+            if local.contains(index) { return .Object(.Some(id)) }
+            if shared.lookup(index) is .Some(known) { return .Object(.Some(known)) }
+            if index == 0u64 || index > pkg.exports.len() { fail lerr("widget object reference outside $package") }
+            let ex = pkg.exports[index - 1u64]
+            let path = "$package:${pkg_full_path(pkg, index.to_i32())}"
+            let object = host.asset(path, pkg_class_of(pkg, ex))
+            shared.insert(index, object)
+            let props = placed_props(pkg, data, index - 1u64)?
+            for prop in props {
+                let v = widget_shared_value(pkg, data, package, prop.val, local, mut host, mut shared)?
+                let _ = host.try_set_property(object, prop.name, move v)
+            }
+            .Object(.Some(object))
+        }
+        .Array(items) => {
+            let out = Vec.new<Value>()
+            for item in items { out.push(widget_shared_value(pkg, data, package, item, local, mut host, mut shared)?) }
+            .Array(move out)
+        }
+        .Struct { type_name, fields } => {
+            let out = Vec.new<StructFieldEntry>()
+            for field in fields {
+                out.push(StructFieldEntry { name: field.name.clone(), val: widget_shared_value(pkg, data, package, field.val, local, mut host, mut shared)? })
+            }
+            .Struct { type_name: type_name.clone(), fields: move out }
+        }
+        other => other.clone()
+    }
+}
+
+/// Build the exact objects owned by the generated class's tree; its children are duplicated per widget.
+/// @derived ShooterGame.pdb UWidgetBlueprintGeneratedClass::InitializeWidget, UWidgetTree::GetChildWidgets
+fn widget_tree_template(pkg: ParsedPkg, data: [u8], package: str, tree_index: u64,
+                        mut host: MemoryHost, mut shared: Map<u64, ObjectId>) -> WidgetTreeTemplate fails { LoaderError } {
+    let local = Set.new<u64>()
+    local.insert(tree_index)
+    for i in 0u64..pkg.exports.len() {
+        let outer = pkg.exports[i].outer
+        for _ in 0u64..64u64 {
+            if outer <= 0i32 || outer.to_u64() > pkg.exports.len() { break }
+            if outer.to_u64() == tree_index { local.insert(i + 1u64); break }
+            outer = pkg.exports[(outer - 1i32).to_u64()].outer
+        }
+    }
+    let tree_props = placed_props(pkg, data, tree_index - 1u64)?
+    let widgets = Set.new<u64>()
+    if value_of(tree_props, "AllWidgets") is .Array(list) {
+        for item in list { if widget_export(item) is .Some(index) { widgets.insert(index) } }
+    }
+    let reachable = Set.new<u64>()
+    let pending = Vec.new<u64>()
+    if widget_export(value_of(tree_props, "RootWidget")) is .Some(root) { pending.push(root) }
+    while !pending.is_empty() {
+        let index = pending.pop() catch { NotFound => break }
+        if !local.contains(index) || !reachable.insert(index) { continue }
+        let props = placed_props(pkg, data, index - 1u64)?
+        if value_of(props, "Slots") is .Array(slots) {
+            for slot in slots {
+                let .Some(slot_index) = widget_export(slot) else { continue }
+                if !local.contains(slot_index) { continue }
+                let slot_props = placed_props(pkg, data, slot_index - 1u64)?
+                if widget_export(value_of(slot_props, "Content")) is .Some(child) { pending.push(child) }
+            }
+        }
+    }
+    let objects = Vec.new<WidgetTemplateObject>()
+    for i in 0u64..pkg.exports.len() {
+        let index = i + 1u64
+        if !local.contains(index) { continue }
+        let ex = pkg.exports[i]
+        let props = placed_props(pkg, data, i)?
+        let resolved = Vec.new<PropertyEntry>()
+        for prop in props {
+            resolved.push(PropertyEntry { name: prop.name.clone(), val: widget_shared_value(pkg, data, package, prop.val, local, mut host, mut shared)? })
+        }
+        let class = pkg_class_of(pkg, ex)
+        let home = if ex.class_idx < 0i32 { import_root_game_pkg(pkg, ex.class_idx) ?? "" } else { package.clone() }
+        let class_name = if home.is_empty() { class } else { name_apart(host.class_homes, class, home) }
+        objects.push(WidgetTemplateObject { export_index: index, name: pkg_name(pkg, ex.object_name), class_name,
+            properties: move resolved, is_widget: widgets.contains(index) || reachable.contains(index), is_bound: reachable.contains(index) })
+    }
+    WidgetTreeTemplate { tree_index, objects: move objects }
+}
+
+/// @derived ShooterGame.exe UUserWidget::PostEditImport, UWidgetBlueprintGeneratedClass::InitializeWidget, UWidgetTree::GetChildWidgets
+pub fn ArkNativeHost.initialize_widget_components(mut host: ArkNativeHost, widget: ObjectId) {
+    if host.held(widget, "bInitialized").as_bool() { return }
+    if host.is_a(widget, "UI_ChatBox") {
+        if host.held(widget, "ScrollOffset") is .None { host.keep(widget, "ScrollOffset", .Float(50.0f32)) }
+        if host.held(widget, "ChatHistoryLimit") is .None { host.keep(widget, "ChatHistoryLimit", .Int(100i32)) }
+    }
+    if host.is_a(widget, "UI_ChatMessage") {
+        for (field, value) in [("SameTeamStyle", "<ChatRichText.SameTeam>"), ("DifferentTeamStyle", "<ChatRichText.DifferentTeam>"),
+            ("MyMessageStyle", "<ChatRichText.Me>"), ("NormalMessageStyle", "<ChatRichText.Text>"),
+            ("SameAllianceTeamStyle", "<ChatRichText.SameAllianceTeam>")] {
+            if host.held(widget, field) is .None { host.keep(widget, field, .Str(value.clone())) }
+        }
+    }
+    host.keep(widget, "bInitialized", .Bool(true))
+    if host.held(widget, "WidgetTree").as_object() is .Some(tree) {
+        if host.held(tree, "RootWidget").as_object() is .Some(root) {
+            // InitializeWidget builds Components from the root and its panel descendants.
+            let components = Vec.new<Value>()
+            let pending: Vec<ObjectId> = [root]
+            while !pending.is_empty() {
+                let node = pending.pop() catch { NotFound => break }
+                components.push(.Object(.Some(node)))
+                if host.is_a(node, "PanelWidget") && host.held(node, "Slots") is .Array(slots) {
+                    let i = slots.len()
+                    while i > 0u64 {
+                        i -= 1u64
+                        if slots[i].as_object() is .Some(slot) && host.held(slot, "Content").as_object() is .Some(child) { pending.push(child) }
+                    }
+                }
+            }
+            host.keep(widget, "Components", .Array(move components))
+        }
+    }
+}
+
+/// Rebuilding a user widget takes the child widgets first, then raises its own Construct.
+/// @derived ShooterGame.pdb UUserWidget::RebuildWidget, UUserWidget::NativeConstruct
+pub fn ArkNativeHost.construct_widget(mut host: ArkNativeHost, widget: ObjectId) {
+    let owner = host.get_owner(widget)
+    host.initialize_widget_components(widget)
+    if host.held(widget, "WidgetTree").as_object() is .Some(tree) {
+        if host.held(tree, "RootWidget").as_object() is .Some(root) { host.construct_widget_node(root, owner) }
+    }
+    let _ = host.raise(widget, "Construct", [])
+}
+
+/// Bind the native chat box's named members after its generated tree has been built.
+pub fn ArkNativeHost.bind_widget_viewport(mut host: ArkNativeHost, widget: ObjectId) {
+    if !host.is_a(widget, "UI_ChatBox") { return }
+    for (property, name_property, class) in [("ChatMessagesScrollBox", "ChatBoxName", "ScrollBox"),
+        ("ChatEditableBox", "EditTextBoxName", "EditableTextBox"), ("SendModeLabel", "SendingModelLabelName", "TextBlock"),
+        ("DisplayModeLabel", "DisplayModeLabelName", "TextBlock"), ("PanelContainer", "CanavasPanelName", "CanvasPanel")] {
+        let name = host.held(widget, name_property).as_str_value()
+        let found = host.widget_handle(widget, name)
+        let id: Option<ObjectId> = if found is .Some(value) && host.is_a(value, class) { .Some(value) } else { .None }
+        host.keep(widget, property, .Object(id))
+    }
+    for (property, name) in [("ChatMarkerDEFAULT", "ChatMarkerDEFAULT"), ("ChatMarkerINVENTORY", "ChatMarkerINVENTORY")] {
+        let found = host.widget_handle(widget, name)
+        let id: Option<ObjectId> = if found is .Some(value) && host.is_a(value, "CanvasPanel") { .Some(value) } else { .None }
+        host.keep(widget, property, .Object(id))
+    }
+}
+
+/// @derived ShooterGame.exe UUserWidget::GetHandleFromName, UUserWidget::GetHandleFromFName
+pub fn ArkNativeHost.widget_handle(host: ArkNativeHost, widget: ObjectId, name: str) -> Option<ObjectId> {
+    if host.held(widget, "Components") is .Array(components) {
+        for entry in components {
+            let .Some(id) = entry.as_object() else { continue }
+            let .Some(object_name) = host.memory.get_object_name(id) else { continue }
+            let parts = object_name.split(":")
+            if eq_ignore_ascii_case(parts[parts.len() - 1u64], name) { return .Some(id) }
+        }
+    }
+    .None
+}
+
+priv fn ArkNativeHost.construct_widget_node(mut host: ArkNativeHost, node: ObjectId, owner: Option<ObjectId>) {
+    if host.is_a(node, "UserWidget") {
+        if owner is .Some(pc) { host.set_owner(node, pc) }
+        host.construct_widget(node)
+        return
+    }
+    if host.held(node, "Slots") is .Array(slots) {
+        for slot in slots {
+            if slot.as_object() is .Some(id) {
+                if host.held(id, "Content").as_object() is .Some(child) { host.construct_widget_node(child, owner) }
+            }
+        }
+    }
+}

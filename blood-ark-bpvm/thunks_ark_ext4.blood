@@ -655,7 +655,7 @@ priv fn call_ark_ext4_world_math_ui(
         }
         // @derived ShooterGame.pdb UUserWidget::StopAnimation
         "stopanimation" => {
-            if target is .Some(id) { host.keep(id, "bAnimationPlaying", .Bool(false)) }
+            if target is .Some(id) { host.stop_widget_animation(id, arg_at(args, 0).as_object()) }
             .None
         }
         // @derived ShooterGame.pdb APawn::AddControllerPitchInput

@@ -1,0 +1,48 @@
+/// The sequence players belonging to UUserWidget instances.
+namespace blood_ark_bpvm
+
+pub const WIDGET_VISIBILITY_CHANGED: u32 = 1u32
+pub const WIDGET_TEXT_CHANGED: u32 = 2u32
+pub const WIDGET_COLOR_CHANGED: u32 = 4u32
+pub const WIDGET_CHILDREN_CHANGED: u32 = 8u32
+pub const WIDGET_SCROLL_CHANGED: u32 = 16u32
+
+pub fn ArkNativeHost.mark_widget_change(mut host: ArkNativeHost, id: ObjectId, change: u32) {
+    host.widget_changes.insert(id.id, (host.widget_changes.lookup(id.id) ?? 0u32) | change)
+}
+
+@derive(Copy)
+pub struct WidgetSequence {
+    pub owner: ObjectId
+    pub animation: ObjectId
+    pub cursor: f64 = 0.0f64
+    pub playing: bool = true
+    /// OnSequenceFinishedPlaying defers removal until NativeTick.
+    pub finished: bool = false
+}
+
+/// @derived ShooterGame.pdb UUserWidget::PlayAnimation, UUMGSequencePlayer::Play
+pub fn ArkNativeHost.play_widget_animation(mut host: ArkNativeHost, owner: ObjectId, animation: Option<ObjectId>) {
+    let .Some(anim) = animation else { return }
+    for sequence in mut host.widget_sequences {
+        if sequence.owner == owner && sequence.animation == anim {
+            sequence.cursor = 0.0f64
+            sequence.playing = true
+            return
+        }
+    }
+    host.widget_sequences.push(WidgetSequence { owner, animation: anim })
+}
+
+/// @derived ShooterGame.pdb UUserWidget::StopAnimation, UUserWidget::OnAnimationFinishedPlaying
+pub fn ArkNativeHost.stop_widget_animation(mut host: ArkNativeHost, owner: ObjectId, animation: Option<ObjectId>) {
+    let .Some(anim) = animation else { return }
+    for sequence in mut host.widget_sequences {
+        if sequence.owner == owner && sequence.animation == anim {
+            sequence.playing = false
+            sequence.finished = true
+            sequence.cursor = 0.0f64
+            return
+        }
+    }
+}

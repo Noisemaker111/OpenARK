@@ -38,6 +38,8 @@ struct ClientScripts {
     last_frame_outcomes: ClientFrameOutcomes = ClientFrameOutcomes.default()
     loaded: Set<str>
     faults: Set<str> = Set.new<str>()
+    chat_seen: u64 = 0u64
+    chat_widget: Option<blood_ark_bpvm.ObjectId> = .None
 }
 
 fn ClientScripts.new(level: str) -> ClientScripts {

@@ -847,7 +847,12 @@ pub fn route_actor(
             .None
         }
         "setvisibility" => {
-            if target is .Some(id) { host_set_prop_quiet(mut host, id, "bVisible", .Bool(arg_at(args, 0).as_bool())) }
+            if target is .Some(id) {
+                if host.is_a(id, "Widget") {
+                    host.keep(id, "Visibility", .Byte(arg_at(args, 0).as_u8()))
+                    host.mark_widget_change(id, WIDGET_VISIBILITY_CHANGED)
+                } else { host_set_prop_quiet(mut host, id, "bVisible", .Bool(arg_at(args, 0).as_bool())) }
+            }
             .None
         }
         "isvisible" => {
@@ -997,6 +1002,7 @@ pub fn route_actor(
         // @runs UPrimalUI::RemovedFromViewport
         "removefromviewport" => {
             if target is .Some(id) {
+                host.viewport_widgets = host.viewport_widgets.filter { widget => widget != id }
                 host_set_prop_quiet(mut host, id, "bRemovedFromViewport", .Bool(true))
                 let _ = host.raise(id, "RemovedFromViewport", [])
             }
@@ -1008,15 +1014,37 @@ pub fn route_actor(
         // @runs UPrimalUI::AddedToViewport
         "addtoviewport" | "bpprocesssplitscreenandaddtoviewport" => {
             if target is .Some(id) {
-                let _ = host.raise(id, "Construct", [])
-                if host.is_a(id, "PrimalUI") { let _ = host.raise(id, "AddedToViewport", []) }
+                if !host.viewport_widgets.contains(id) {
+                    host.viewport_widgets.push(id)
+                    host.construct_widget(id)
+                    if host.is_a(id, "PrimalUI") { let _ = host.raise(id, "AddedToViewport", []) }
+                    host.bind_widget_viewport(id)
+                }
             }
             .None
         }
-        "construct" | "setcolorandopacity" | "setbrushfromtexture" | "setbrushfrommaterial"
+        "playanimation" => {
+            if target is .Some(id) { host.play_widget_animation(id, arg_at(args, 0).as_object()) }
+            .None
+        }
+        "setcolorandopacity" => {
+            if target is .Some(id) {
+                host.keep(id, "ColorAndOpacity", arg_at(args, 0))
+                if host.is_a(id, "Widget") { host.mark_widget_change(id, WIDGET_COLOR_CHANGED) }
+            }
+            .None
+        }
+        "setscrolloffset" => {
+            if target is .Some(id) && host.is_a(id, "ScrollBox") {
+                host.keep(id, "DesiredScrollOffset", .Float(arg_at(args, 0).as_f32()))
+                host.mark_widget_change(id, WIDGET_SCROLL_CHANGED)
+            }
+            .None
+        }
+        "construct" | "setbrushfromtexture" | "setbrushfrommaterial"
         | "setbrushcolor" | "removefromparent" | "setfocustogameviewport"
-        | "setposition_canvas" | "playanimation" | "setpercent" | "setselectedoption"
-        | "setselectedindex" | "addoption" | "setscrolloffset" | "setanchors" | "setzorder"
+        | "setposition_canvas" | "setpercent" | "setselectedoption"
+        | "setselectedindex" | "addoption" | "setanchors" | "setzorder"
         | "setalignment" | "setkeyboardfocus" | "setverticalalignment" | "sethorizontalalignment"
         | "setinputmode_gameonly" | "setinputmode_uionly" | "setinputmode_gameandui"
         | "setsliderbarcolor" | "drawtext" | "setmorphtarget" => .None
@@ -1091,6 +1119,7 @@ pub fn route_actor(
         "setstring" | "settext" => {
             if target is .Some(id) {
                 host_set_prop_quiet(mut host, id, "Text", .Text(FText.from_string(arg_at(args, 0).as_str_value())))
+                if host.is_a(id, "Widget") { host.mark_widget_change(id, WIDGET_TEXT_CHANGED) }
             }
             .None
         }
@@ -1169,25 +1198,33 @@ pub fn route_actor(
             let idx = if raw < 0i32 { 0u64 } else { raw.to_u64() }
             let child: Option<ObjectId> = match target {
                 .Some(id) => {
-                    let kids = host.children_of(id)
-                    if idx < kids.len() { .Some(kids[idx]) } else { .None }
+                    if host.is_a(id, "PanelWidget") { host.panel_child_at(id, raw) }
+                    else { let kids = host.children_of(id); if idx < kids.len() { .Some(kids[idx]) } else { .None } }
                 }
                 .None => .None
             }
             .Some(.Object(child))
         }
         "getchildrencount" => {
-            let cnt = match target { .Some(id) => host.children_of(id).len().to_i32(), .None => 0i32 }
+            let cnt = match target { .Some(id) => if host.is_a(id, "PanelWidget") { host.panel_count(id) } else { host.children_of(id).len().to_i32() }, .None => 0i32 }
             .Some(.Int(cnt))
         }
         "addchild" => {
             if target is .Some(panel) {
+                if host.is_a(panel, "PanelWidget") {
+                    let slot: Option<ObjectId> = if arg_at(args, 0).as_object() is .Some(child) { host.panel_add(panel, child) } else { .None }
+                    return .Some(.Some(.Object(slot)))
+                }
                 if arg_at(args, 0).as_object() is .Some(child) { host.set_owner(child, panel) }
             }
             .Some(.Object(target))
         }
         "clearchildren" => {
             if target is .Some(panel) {
+                if host.is_a(panel, "PanelWidget") {
+                    while host.panel_count(panel) > 0i32 { let _ = host.panel_remove_at(panel, 0i32) }
+                    return .Some(.None)
+                }
                 let kids = host.children_of(panel)
                 for i in 0..kids.len() { let _ = host.owners.remove(kids[i].id) }
             }
@@ -1201,6 +1238,7 @@ pub fn route_actor(
             let .Some(cls) = cls_opt else { return .Some(.Some(.Object(.None))) }
             let owner = arg_at(args, 2).as_object()
             let widget = host.spawn_actor_at(cls, Vec3.zero(), owner)
+            if host.is_a(widget, "UserWidget") { host.initialize_widget_components(widget) }
             .Some(.Object(.Some(widget)))
         }
         // @derived ShooterGameServer.pdb UUI_OptionsMenu::OnGraphicsPresetValueChanged (0x11d6fa0)

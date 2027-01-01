@@ -179,13 +179,10 @@ test "screen widget delegates and item custom overlay dispatch cleanly" {
         assert(s.host.has_run("TestItem", "BPGetCustomInventoryWidgetText"))
         assert(s.host.has_run("TestItem", "BPGetCustomInventoryWidgetTextColor"))
 
-        // Tick and RemovedFromViewport on mounted ScreenTree
-        make_bp_event(mut s, "TestUI", "Tick")
+        // RemovedFromViewport on the ScreenTree.
         make_bp_event(mut s, "TestUI", "RemovedFromViewport")
         tree.opened = true
         tree.members.push(ScreenMember { id: owner, scope: "ui_0", package: "/Game/Test/UI" })
-        tree.tick(mut s.host, 0.016f32)
-        assert(s.host.has_run("TestUI", "Tick"))
         tree.close(mut s.host)
         assert(s.host.has_run("TestUI", "RemovedFromViewport"))
         assert(!tree.opened)

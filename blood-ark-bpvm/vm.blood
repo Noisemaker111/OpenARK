@@ -736,6 +736,8 @@ pub struct ClassDef {
     pub super_class: Option<str>
     pub interfaces: Vec<str>
     pub defaults: Vec<PropertyEntry>
+    /// Object properties declared by this class, excluding inherited fields.
+    pub object_fields: Vec<str> = []
     /// Maps lowercased function name -> index in `MemoryHost.functions`.
     pub functions: Map<str, u64>
 }
@@ -757,6 +759,21 @@ pub struct ObjectInstance {
     pub properties: Vec<PropertyEntry>
 }
 
+/// Cooked exports duplicated with a generated widget's UWidgetTree.
+pub struct WidgetTemplateObject {
+    pub export_index: u64
+    pub name: str
+    pub class_name: str
+    pub properties: Vec<PropertyEntry>
+    pub is_widget: bool
+    pub is_bound: bool
+}
+
+pub struct WidgetTreeTemplate {
+    pub tree_index: u64
+    pub objects: Vec<WidgetTemplateObject>
+}
+
 pub struct TraceEntry {
     pub func: str
     pub offset: u32
@@ -770,6 +787,13 @@ pub struct MemoryHost {
     pub classes: Map<str, ClassDef>
     /// What a new object of a class starts with, its bases' values first. Only `register_class` changes a class's own.
     starts: Map<str, Vec<PropertyEntry>>
+    /// Animation references assigned when a generated widget is initialized, keyed by class.
+    widget_animations: Map<str, Vec<PropertyEntry>> = Map.new()
+    widget_trees: Map<str, WidgetTreeTemplate> = Map.new()
+    /// Runtime objects within each widget's duplicated tree, by cooked widget name.
+    pub widget_members: Map<u64, Map<str, ObjectId>> = Map.new()
+    /// All runtime objects duplicated into each widget's tree.
+    pub widget_objects: Map<u64, Vec<ObjectId>> = Map.new()
     pub objects: Map<u64, ObjectInstance>
     pub named_objects: Map<str, ObjectId>
     /// Where the cooked file is that an object stands for.
@@ -932,7 +956,8 @@ priv fn starts_with(host: MemoryHost, key: str) -> Vec<PropertyEntry> {
             let next_c = class_super_lower(host, c)
             cur = move next_c
         } else {
-            break
+            chain.push(c.clone())
+            cur = native_super_class(c)
         }
     }
 
@@ -940,6 +965,11 @@ priv fn starts_with(host: MemoryHost, key: str) -> Vec<PropertyEntry> {
     let idx = chain.len()
     while idx > 0 {
         idx -= 1
+        // UCanvasPanel's native constructor initializes its tint before cooked overrides.
+        // ShooterGame.exe UCanvasPanel::UCanvasPanel assigns FLinearColor::White.
+        if chain[idx] == "canvaspanel" {
+            set_prop_in_vec(mut props, "ColorAndOpacity", schema_linear_color_white())
+        }
         if host.classes.get_view(chain[idx]) is .Some(def) {
             for j in 0..def.defaults.len() {
                 let d = def.defaults[j]
@@ -994,6 +1024,13 @@ pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str)
     let key = ascii_lower(class_name)
     if !host.starts.contains(key) { host.starts.insert(key.clone(), starts_with(host, key)) }
     let props = host.starts.lookup(key) ?? []
+    if !ascii_lower(name).starts_with("default__") {
+        if host.widget_animations.get_view(key) is .Some(animations) {
+            for animation in animations {
+                if host.has_object_field(key, animation.name) { set_prop_in_vec(mut props, animation.name, animation.val.clone()) }
+            }
+        }
+    }
 
     host.named_objects.insert(ascii_lower(name), oid)
     host.objects.insert(oid.id, ObjectInstance {
@@ -1002,7 +1039,77 @@ pub fn MemoryHost.spawn_object(mut host: MemoryHost, name: str, class_name: str)
         class_name: class_name.clone(),
         properties: move props,
     })
+    if !ascii_lower(name).starts_with("default__") {
+        if host.widget_trees.lookup(key) is .Some(tree) {
+            let ids = Map.new<u64, ObjectId>()
+            let objects = Vec.new<ObjectId>()
+            for object in tree.objects {
+                let child = host.spawn_object("${oid.id}:${object.name}", object.class_name)
+                ids.insert(object.export_index, child)
+                objects.push(child)
+            }
+            let members = Map.new<str, ObjectId>()
+            for object in tree.objects {
+                let .Some(child) = ids.lookup(object.export_index) else { continue }
+                for property in object.properties {
+                    let value = widget_remap(property.val, ids)
+                    let combined = if host.objects.get_view(child.id) is .Some(instance) {
+                        match get_prop_in_vec(instance.properties, property.name) {
+                            .Some(under) => laid_over(under, value)
+                            .None => value
+                        }
+                    } else { value }
+                    let _ = host.try_set_property(child, property.name, combined)
+                }
+                if object.is_widget {
+                    members.insert(ascii_lower(object.name), child)
+                    if object.is_bound && host.has_object_field(key, object.name) {
+                        let _ = host.try_set_property(oid, object.name, .Object(.Some(child)))
+                    }
+                }
+            }
+            if ids.lookup(tree.tree_index) is .Some(root) {
+                let _ = host.try_set_property(oid, "WidgetTree", .Object(.Some(root)))
+            }
+            host.widget_members.insert(oid.id, move members)
+            host.widget_objects.insert(oid.id, move objects)
+        }
+    }
     oid
+}
+
+/// Replace package-local template references with their duplicated runtime objects.
+priv fn widget_remap(value: Value, ids: Map<u64, ObjectId>) -> Value {
+    match value {
+        .Object(.Some(id)) => {
+            if (id.id & 0x8000000000000000u64) != 0u64 {
+                if ids.lookup(id.id & 0x7fffffffffffffffu64) is .Some(found) { return .Object(.Some(found)) }
+            }
+            .Object(.Some(id))
+        }
+        .Array(items) => {
+            let out = Vec.new<Value>()
+            for item in items { out.push(widget_remap(item, ids)) }
+            .Array(move out)
+        }
+        .Struct { type_name, fields } => {
+            let out = Vec.new<StructFieldEntry>()
+            for field in fields { out.push(StructFieldEntry { name: field.name.clone(), val: widget_remap(field.val, ids) }) }
+            .Struct { type_name: type_name.clone(), fields: move out }
+        }
+        other => other.clone()
+    }
+}
+
+/// FindField walks the generated class and its parents.
+priv fn MemoryHost.has_object_field(host: MemoryHost, class: str, name: str) -> bool {
+    let cur = class.clone()
+    for _ in 0u64..64u64 {
+        let .Some(def) = host.classes.get_view(cur) else { return false }
+        for field in def.object_fields { if eq_ignore_ascii_case(field, name) { return true } }
+        cur = class_super_lower(host, cur) ?? return false
+    }
+    false
 }
 
 /// Makes an object one of `class_name`: what it was given itself stays, the rest is as a new one of that class has it.

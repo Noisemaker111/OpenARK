@@ -34,6 +34,10 @@ pub struct UmgLiveScreen {
     pub height: u32
     pub base_z: i32
     pub ui_scale: f32
+    /// Tint supplied by the owning UUserWidget.
+    pub tint: UmgColor = UmgColor.white()
+    /// Properties changed by this mounted widget's sequence players, keyed across data rebinds.
+    pub animated: Map<str, u32> = Map.new()
     pub prev_lmb_down: bool = false
     pub held_clicks: u32 = 0u32
 }
@@ -79,6 +83,23 @@ pub fn UmgLiveScreen.rebind(
         let .Some(oid) = old_by_key.lookup(key) else { continue }
         let on = old.nodes[oid]
         let cls = next.nodes[i].class_name.clone()
+        let animated = m.animated.lookup(key) ?? 0u32
+        if (animated & 1u32) != 0u32 {
+            next.nodes[i].color_and_opacity = on.color_and_opacity
+            next.nodes[i].has_color_and_opacity = on.has_color_and_opacity
+            next.nodes[i].child_tint = on.child_tint
+        }
+        if (animated & 2u32) != 0u32 {
+            next.nodes[i].render_tx = on.render_tx; next.nodes[i].render_ty = on.render_ty
+            next.nodes[i].render_sx = on.render_sx; next.nodes[i].render_sy = on.render_sy
+            next.nodes[i].render_shear_x = on.render_shear_x; next.nodes[i].render_shear_y = on.render_shear_y
+            next.nodes[i].render_angle = on.render_angle
+        }
+        if (animated & 4u32) != 0u32 {
+            next.nodes[i].slot.off_left = on.slot.off_left; next.nodes[i].slot.off_top = on.slot.off_top
+            next.nodes[i].slot.off_right = on.slot.off_right; next.nodes[i].slot.off_bottom = on.slot.off_bottom
+        }
+        if (animated & 8u32) != 0u32 { next.nodes[i].slot.padding = on.slot.padding }
         if on.is_hovered && next.is_visible_with_all_around(i) { next.nodes[i].is_hovered = true }
         if on.is_pressed && old_held == .Some(oid) && next.is_enabled_with_all_around(i) { next.nodes[i].is_pressed = true }
         if cls == "EditableTextBox" || cls == "EditableText" || cls == "MultiLineEditableTextBox" || cls == "MultiLineEditableText" {
@@ -116,6 +137,7 @@ pub fn UmgLiveScreen.rebind(
     }
     if m.pointer.typed_in is .Some(old_id) {
         m.pointer.typed_in = if old_id < old.nodes.len() { new_by_key.lookup(umg_live_key(old.nodes[old_id])) } else { .None }
+        if m.pointer.typed_in.is_none() { m.pointer.pending_high_surrogate = .None }
     }
     if m.pointer.bar_drag is .Some(d) {
         if d.node < old.nodes.len() && new_by_key.lookup(umg_live_key(old.nodes[d.node])) is .Some(nid) {
@@ -145,7 +167,7 @@ pub fn UmgLiveScreen.emit(
     let .Some(rid) = m.doc.root_id else { return widget_count }
     let viewport = UmgRect.new(0.0f32, 0.0f32, m.width.to_f32(), m.height.to_f32())
     m.painted = umg_layout_and_emit_with_hits(
-        m.doc, rid, viewport, UmgColor.white(), m.base_z, m.ui_scale, content_root,
+        m.doc, rid, viewport, m.tint, m.base_z, m.ui_scale, content_root,
         mut bank, mut quads, mut out_rects, mut hits,
     )
     widget_count

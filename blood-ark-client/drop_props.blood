@@ -10,6 +10,8 @@ priv enum DropValue {
     Text { v: str }
     /// `Class'/Game/Package.Object'` for an import, `Name (Class)` for an export of the same package.
     Ref { v: str }
+    /// The four serialized words of an FGuid, in package byte order.
+    Guid { a: u32, b: u32, c: u32, d: u32 }
     Null
     Struct { fields: Vec<DropProp> }
     Array { items: Vec<DropValue> }
@@ -26,6 +28,7 @@ priv struct DropExport {
     priv name: str
     priv class_name: str
     priv outer: str
+    priv outer_index: i32 = 0i32
     priv is_default: bool
     priv props: Vec<DropProp>
     /// Package of the parent class when it is a Blueprint (`/Game/...`), else empty.
@@ -194,6 +197,9 @@ priv fn drop_read_stream(pkg: Ue4Package, data: [u8], mut r: Reader) -> Vec<Drop
             DropValue.Text { v: drop_read_name(pkg, data, mut v)? }
         } else if ty == "ByteProperty" && size == 1u64 {
             DropValue.Num { text: "${data[at]}" }
+        } else if ty == "StructProperty" && detail == "Guid" && size == 16u64 {
+            DropValue.Guid { a: std.bytes.load_u32_le(data, at), b: std.bytes.load_u32_le(data, at + 4u64),
+                c: std.bytes.load_u32_le(data, at + 8u64), d: std.bytes.load_u32_le(data, at + 12u64) }
         } else if ty == "StructProperty" && detail == "Vector" && size == 12u64 {
             drop_vector_value(data, at, "X", "Y", "Z")
         } else if ty == "StructProperty" && detail == "Rotator" && size == 12u64 {
@@ -218,7 +224,7 @@ priv fn drop_read_stream(pkg: Ue4Package, data: [u8], mut r: Reader) -> Vec<Drop
 /// has its state machines in such a stream before the rest.
 /// @derived UObject::Serialize (ShooterGame.pdb)
 priv fn drop_is_type_export(class_name: str) -> bool {
-    class_name.ends_with("GeneratedClass") && class_name != "AnimBlueprintGeneratedClass" || class_name.ends_with("Function") || class_name.ends_with("Property")
+    class_name.ends_with("GeneratedClass") && class_name != "AnimBlueprintGeneratedClass" && class_name != "WidgetBlueprintGeneratedClass" || class_name.ends_with("Function") || class_name.ends_with("Property")
 }
 
 /// @derived ULinkerLoad::Preload (ShooterGame.pdb)
@@ -243,6 +249,7 @@ priv fn drop_dump_package(data: [u8]) -> DropDump fails { Ue4Error } {
             name: ex.object_name.clone(),
             class_name,
             outer: pkg.resolve_object_name(ex.outer),
+            outer_index: ex.outer,
             is_default: (ex.object_flags & RF_CLASS_DEFAULT_OBJECT) != 0u32,
             props,
             super_package,

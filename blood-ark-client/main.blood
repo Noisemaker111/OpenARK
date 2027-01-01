@@ -2142,7 +2142,9 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                     }
                     let updated = sess.poll(32u64)
                     sess.learn_class(dirs.content_root)
-                    sess.screen_frame(umg_inv, umg_hud, hud_icons_loaded > 0u32, inv_ui_on, pst, dt)
+                    if sess.screen_frame(mut umg_inv, umg_hud, hud_icons_loaded > 0u32, inv_ui_on, pst, cur_w, cur_h, dt, live_chat.seen_rx) {
+                        inv_ui_dirty = true
+                    }
                     let (cam_x, cam_y, cam_z, cam_yaw_rad, cam_pitch_rad) = if flyer_ctrl.mounted {
                         (flyer_ctrl.x, flyer_ctrl.y, flyer_ctrl.z, flyer_ctrl.yaw_rad, flyer_ctrl.pitch_rad)
                     } else if cfg.fly_camera || cfg.aerial_cam {
@@ -2237,7 +2239,10 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                     }
                     close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
                 }
-                .None => {}
+                .None => {
+                    if umg_inv.legacy_chat_pending.is_some() { umg_inv.legacy_chat_pending = .None; inv_ui_dirty = true }
+                    for widget in move std.mem.take(mut umg_inv.dynamic_widgets) { let _ = widget.screen.release(); inv_ui_dirty = true }
+                }
             }
             // The minimap follows the survivor: the server's spawn anchors world units once joined.
             let map_yaw = std.f32.atan2(std.f32.cos(surv.yaw_rad), -std.f32.sin(surv.yaw_rad)) * (180.0f32 / std.f32.PI)

@@ -521,6 +521,9 @@ pub fn umg_preload_fonts(doc: UmgDocument, content_root: str, mut bank: UmgAsset
     for i in 0u64..doc.nodes.len() {
         let n = doc.nodes[i]
         if n.class_name.contains("Editable") || !n.font.has_font_obj { bank.load_font_file(content_root, n.font.file) }
+        for row in n.rich_text_styles {
+            if !row.style.font.has_font_obj { bank.load_font_file(content_root, row.style.font.file) }
+        }
     }
     for i in 0..doc.referenced_fonts.len() {
         let _ = bank.get_or_load_font(content_root, doc.referenced_fonts[i])

@@ -107,6 +107,8 @@ pub struct UmgPointer {
     pub held: Option<u64>,
     /// The text box that is typed in.
     pub typed_in: Option<u64>,
+    /// First UTF-16 code unit of a character awaiting its second WM_CHAR.
+    pending_high_surrogate: Option<u32> = .None,
     /// A scroll bar being dragged, and where the mouse last was.
     pub bar_drag: Option<UmgBarDrag>,
     pub at_x: f32,
@@ -132,6 +134,7 @@ pub fn UmgPointer.capture_lost(mut m: UmgPointer, mut doc: UmgDocument) {
 /// @derived SEditableText::OnKeyboardFocusLost (ShooterGame.pdb)
 pub fn UmgPointer.focus_lost(mut m: UmgPointer, mut doc: UmgDocument) -> Vec<(UmgHeard, u64)> {
     let heard: Vec<(UmgHeard, u64)> = []
+    m.pending_high_surrogate = .None
     let .Some(id) = m.typed_in else { return heard }
     m.typed_in = .None
     if id < doc.nodes.len() { doc.nodes[id].live.typed_in = false }
@@ -358,6 +361,7 @@ priv fn UmgPointer.press_on(mut m: UmgPointer, mut doc: UmgDocument, painted: Sl
     let cls = doc.nodes[id].class_name.clone()
     if umg_typed_in(cls) {
         if doc.nodes[id].live.is_read_only { return heard }
+        if m.typed_in != .Some(id) { m.pending_high_surrogate = .None }
         if painted.edit_caret(id, x, m.at_y) is .Some(caret) {
             doc.nodes[id].live.typed_at = caret
         } else if m.typed_in != .Some(id) {
@@ -460,14 +464,19 @@ priv fn line_column(text: str, start: u64, end: u64, column: u64) -> u64 {
     std.num.min(at, end)
 }
 
-/// A letter by its number. The keyboard gives none past the first 65,536.
+/// A Unicode scalar encoded as UTF-8.
 priv fn letter_of(code: u32) -> str {
     let out = std.bytes.Bytes.new()
     if code < 0x80u32 { out.push_byte(code.to_u8()) } else if code < 0x800u32 {
         out.push_byte((0xC0u32 | (code >> 6u32)).to_u8())
         out.push_byte((0x80u32 | (code & 63u32)).to_u8())
-    } else {
+    } else if code < 0x10000u32 {
         out.push_byte((0xE0u32 | (code >> 12u32)).to_u8())
+        out.push_byte((0x80u32 | ((code >> 6u32) & 63u32)).to_u8())
+        out.push_byte((0x80u32 | (code & 63u32)).to_u8())
+    } else {
+        out.push_byte((0xF0u32 | (code >> 18u32)).to_u8())
+        out.push_byte((0x80u32 | ((code >> 12u32) & 63u32)).to_u8())
         out.push_byte((0x80u32 | ((code >> 6u32) & 63u32)).to_u8())
         out.push_byte((0x80u32 | (code & 63u32)).to_u8())
     }
@@ -487,6 +496,15 @@ pub fn UmgPointer.letter(mut m: UmgPointer, mut doc: UmgDocument, code: u32) -> 
     let heard: Vec<(UmgHeard, u64)> = []
     let .Some(id) = m.typed_in else { return heard }
     if doc.nodes[id].live.is_read_only { return heard }
+    if code >= 0xD800u32 && code <= 0xDBFFu32 {
+        m.pending_high_surrogate = .Some(code)
+        return heard
+    }
+    let high = std.mem.replace(mut m.pending_high_surrogate, .None)
+    let scalar = if code >= 0xDC00u32 && code <= 0xDFFFu32 {
+        let .Some(first) = high else { return heard }
+        0x10000u32 + ((first - 0xD800u32) << 10u32) + (code - 0xDC00u32)
+    } else { code }
     let text = doc.nodes[id].text.clone()
     let at = std.num.min(doc.nodes[id].live.typed_at, text.len())
     doc.nodes[id].live.typed_at = at
@@ -494,8 +512,8 @@ pub fn UmgPointer.letter(mut m: UmgPointer, mut doc: UmgDocument, code: u32) -> 
         if at == 0u64 { return heard }
         doc.write_in(id, letter_before(text, at), at, "")
     } else {
-        if code < 32u32 { return heard }
-        doc.write_in(id, at, at, letter_of(code))
+        if scalar < 32u32 || scalar > 0x10FFFFu32 { return heard }
+        doc.write_in(id, at, at, letter_of(scalar))
     }
     heard.push((.Changed, id))
     heard
@@ -504,6 +522,7 @@ pub fn UmgPointer.letter(mut m: UmgPointer, mut doc: UmgDocument, code: u32) -> 
 /// @derived FSlateApplication::OnKeyDown, SEditableText::OnKeyDown, FTextEditHelper::OnKeyDown, SMultiLineEditableText::OnKeyDown (ShooterGame.pdb)
 pub fn UmgPointer.key(mut m: UmgPointer, mut doc: UmgDocument, key: u32) -> Vec<(UmgHeard, u64)> {
     let heard: Vec<(UmgHeard, u64)> = []
+    m.pending_high_surrogate = .None
     let .Some(id) = m.typed_in else { return heard }
     if key == KEY_ESCAPE {
         if !doc.nodes[id].live.should_handle_escape { return heard }

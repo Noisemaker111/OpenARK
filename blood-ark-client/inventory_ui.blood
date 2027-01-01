@@ -576,6 +576,10 @@ pub struct UmgInventoryUi {
     /// The mounted inventory/menu screen and the mounted HUD screen, kept live across frames.
     pub live_menu: Option<UmgLiveScreen> = .None
     pub live_hud: Option<UmgLiveScreen> = .None
+    /// Widgets mounted by Blueprint calls to AddToViewport.
+    dynamic_widgets: Vec<ScriptViewportWidget> = []
+    /// Legacy lines still awaiting presentation by the mounted chat widget.
+    legacy_chat_pending: Option<u64> = .None
     pub last_menu_events: Vec<UmgWidgetEvent> = []
 }
 
@@ -1416,7 +1420,8 @@ pub fn UmgInventoryUi.sync_gpu_ui(
     let preview_rect: Option<UmgRect> = .None
 
     if hud_enabled && hud.base_doc is .Some(hud_base) && width > 0u32 && height > 0u32 {
-        let bound = bind_real_ark_hud_tree(hud_base, hud.hud_state, hud.bars.view_of())
+        let state = hud_chat_projection(hud.hud_state, ui.legacy_chat_pending)
+        let bound = bind_real_ark_hud_tree(hud_base, state, hud.bars.view_of())
         let existing = std.mem.replace(mut ui.live_hud, .None)
         match existing {
             .Some(old) => {
@@ -1466,6 +1471,19 @@ pub fn UmgInventoryUi.sync_gpu_ui(
         match std.mem.replace(mut ui.live_menu, .None) {
             .Some(old) => { let _ = old.release() }
             .None => {}
+        }
+    }
+    for widget in mut ui.dynamic_widgets {
+        if widget.visibility is .Some(visibility) && !visibility.is_drawn() { continue }
+        widget.screen.width = width
+        widget.screen.height = height
+        widget.screen.ui_scale = umg_dpi_scale_for_viewport(width, height)
+        let rects = Map.new<str, UmgRect>()
+        let widget_hits = Vec.new<UmgHitEntry>()
+        widget_count += widget.screen.emit(ui.content_root, mut ui.bank, mut quads, mut rects, mut widget_hits)
+        if widget.screen.width != 0u32 && widget.screen.height != 0u32 && widget.screen.doc.root_id.is_some() { widget.layout_current = true }
+        if !(widget.visibility is .Some(.HitTestInvisible)) {
+            for hit in move widget_hits { combined_hits.push(hit) }
         }
     }
     let hit_count = combined_hits.len()

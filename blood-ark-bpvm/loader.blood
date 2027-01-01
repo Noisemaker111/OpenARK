@@ -1737,6 +1737,15 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                     if !n.is_empty() { ifaces.push(move n) }
                 }
                 let defaults = cdo_defaults.remove(df.default_object) ?? []
+                let object_fields = Vec.new<str>()
+                let child = df.children
+                let guard = 0u64
+                while child > 0i32 && guard < 1024u64 {
+                    let .Some(field) = fields.get_view(child) else { break }
+                    if eq_ignore_ascii_case(field.prop_class, "ObjectProperty") { object_fields.push(field.name.clone()) }
+                    child = field.next
+                    guard += 1u64
+                }
                 let fn_map: Map<str, u64> = Map.new()
                 if funcs_by_owner.remove(idx) is .Some(list) {
                     for j in 0..list.len() {
@@ -1764,6 +1773,7 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
                     super_class: move super_class,
                     interfaces: move ifaces,
                     defaults: move defaults,
+                    object_fields: move object_fields,
                     functions: move fn_map,
                     replicated: net_properties(pkg, fields, df.children), net_functions,
                 })
@@ -1771,6 +1781,50 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
             }
         }
     }
+
+    // Widget animation properties point to the generated class's animation objects. The
+    // names come from their MovieScenes, and only an actual object field receives one.
+    // @derived ShooterGame.pdb UWidgetBlueprintGeneratedClass::InitializeWidget
+    pkg.keeps_places = true
+    let widget_trees = Vec.new<(str, u64)>()
+    let widget_shared = Map.new<u64, ObjectId>()
+    for i in 0..pkg.exports.len() {
+        let e = pkg.exports[i]
+        if pkg_class_of(pkg, e) != "WidgetBlueprintGeneratedClass" { continue }
+        let .Some(df) = fields.get_view(i.to_i32() + 1i32) else { continue }
+        let props = placed_props(pkg, data, i)?
+        let .Some(tree) = object_at(value_of(props, "WidgetTree")) else { continue }
+        widget_trees.push((df.name.clone(), tree + 1u64))
+        let .Array(animations) = value_of(props, "Animations") else { continue }
+        let class_name = df.name.clone()
+        let refs = Vec.new<PropertyEntry>()
+        for animation in animations {
+            let .Some(at) = object_at(animation) else { continue }
+            if at >= pkg.exports.len() || pkg_class_of(pkg, pkg.exports[at]) != "WidgetAnimation" { continue }
+            let anim_props = placed_props(pkg, data, at)?
+            let .Some(scene) = object_at(value_of(anim_props, "MovieScene")) else { continue }
+            if scene >= pkg.exports.len() { continue }
+            let field_name = pkg_name(pkg, pkg.exports[scene].object_name)
+            let path = "$package.$class_name:${pkg_name(pkg, pkg.exports[at].object_name)}"
+            let id = host.asset(path, "WidgetAnimation")
+            widget_shared.insert(at + 1u64, id)
+            set_prop_in_vec(mut refs, field_name, .Object(.Some(id)))
+        }
+        host.widget_animations.insert(ascii_lower(class_name), move refs)
+    }
+    let saved_refs = pkg.stands_for.clone()
+    for i in 0u64..pkg.exports.len() {
+        pkg.stands_for.insert((i + 1u64).to_i32(), ObjectId { id: 0x8000000000000000u64 | (i + 1u64) })
+    }
+    for item in widget_trees {
+        let tree = widget_tree_template(pkg, data, package, item.1, mut host, mut widget_shared)?
+        for object in tree.objects {
+            if object.is_widget { component_classes.insert(pkg.exports[object.export_index - 1u64].class_idx) }
+        }
+        host.widget_trees.insert(ascii_lower(item.0), move tree)
+    }
+    pkg.stands_for = move saved_refs
+    pkg.keeps_places = false
 
     // 5. Register any standalone functions whose owner wasn't a Class export in this package
     let rem_owners = funcs_by_owner.keys_view()
@@ -1834,7 +1888,7 @@ pub fn load_classes_of(data: [u8], package: str, mut host: MemoryHost) -> Loaded
             let low_gp = ascii_lower(gp)
             // A constructed component needs its class hierarchy even when bytecode
             // only accesses it through a native field on the owning actor.
-            if (component_classes.contains(imp_idx) || cn == "function" || cn == "userdefinedstruct" || cn == "userdefinedenum" || cn == "scriptstruct"
+            if (component_classes.contains(imp_idx) || cn == "widgetblueprintgeneratedclass" || cn == "function" || cn == "userdefinedstruct" || cn == "userdefinedenum" || cn == "scriptstruct"
                 || ascii_lower(pkg_name(pkg, imp.object_name)).starts_with("default__")) && script_deps.insert(low_gp.clone()) {
                 summary.script_packages.push(gp.clone())
             }

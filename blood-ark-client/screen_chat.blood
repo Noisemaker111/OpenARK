@@ -1,0 +1,151 @@
+/// The client chat widget consumes the ordered RPC history once it is mounted.
+namespace blood_ark_client
+
+/// Keep the editor and only the legacy lines not yet displayed by the mounted widget.
+fn hud_chat_projection(state: HudUiState, pending: Option<u64>) -> HudUiState {
+    let out = state.clone()
+    if pending is .Some(count) {
+        let keep = if count < out.chat_lines.len() { count } else { out.chat_lines.len() }
+        let lines = Vec.new<str>()
+        for i in (out.chat_lines.len() - keep)..out.chat_lines.len() { lines.push(out.chat_lines[i].clone()) }
+        out.chat_lines = move lines
+    }
+    out
+}
+
+fn chat_pending_lines(messages: [ReceivedChatMessage], presented: u64, legacy_seen: u64) -> u64 {
+    let end = if legacy_seen < messages.len() { legacy_seen } else { messages.len() }
+    let start = if presented < end { presented } else { end }
+    let count = 0u64
+    for i in start..end { if messages[i].kind == .Player { count += 1u64 } }
+    count
+}
+
+/// Only suppress the overlay when the real panel is reconciled and drawn.
+fn ClientScripts.chat_document_ready(scripts: ClientScripts, widget: ScriptViewportWidget) -> bool {
+    if widget.visibility is .Some(v) && !v.is_drawn() { return false }
+    let .Some(panel) = scripts.host.held(widget.id, "ChatMessagesScrollBox").as_object() else { return false }
+    if ((scripts.host.widget_changes.lookup(panel.id) ?? 0u32) & blood_ark_bpvm.WIDGET_CHILDREN_CHANGED) != 0u32 { return false }
+    let .Some(node) = viewport_animation_target(widget.screen.doc, "", scripts.host.held(widget.id, "ChatBoxName").as_str_value()) else { return false }
+    if widget.screen.doc.nodes[node].children.len() != scripts.host.panel_count(panel).to_u64() { return false }
+    let current: Option<u64> = .Some(node)
+    while current is .Some(i) {
+        if !widget.screen.doc.nodes[i].visibility.is_drawn() { return false }
+        current = widget.screen.doc.nodes[i].parent_id
+    }
+    true
+}
+
+fn chat_replace(text: str, needle: str, value: str) -> str {
+    let lower = umg_ascii_lower(text)
+    let find = umg_ascii_lower(needle)
+    let out = ""
+    let start = 0u64
+    while start < text.len() {
+        let pos = lower.find_from(find, start) catch { NotFound => break }
+        out.push(text[start..pos])
+        out.push(value)
+        start = pos + needle.len()
+    }
+    out.push(text[start..text.len()])
+    out
+}
+
+/// UPrimalRichTextBlock::ParseString applies these native replacements in order.
+fn chat_parse_text(text: str) -> str {
+    let out = chat_replace(text, "\\n", "\n")
+    for (token, icon) in [(">:-)", "Evil"), (">:)", "Evil"), (":)", "Smile"), (":-)", "Smile"),
+        (":D", "Laugh"), (":-D", "Laugh"), (":(", "Sad"), (":-(", "Sad"), (":P", "Tongue"),
+        (":-P", "Tongue"), (":O", "Eyes"), (":-O", "Eyes"), (";)", "Wink"), (";-)", "Wink"),
+        (":|", "Blank"), (":-|", "Blank")] {
+        let path = "<img src=\"Chat.Image\" path=\"/Game/PrimalEarth/Emo/Emo_$icon.Emo_$icon\"/>"
+        out = chat_replace(out, token, path)
+    }
+    out
+}
+
+/// UUI_ChatBox::ReceivedNewChatMessage, through the already mounted widget and its real owner.
+fn ClientScripts.chat_receive(mut scripts: ClientScripts, mut widget: ScriptViewportWidget,
+                              pc: blood_ark_bpvm.ObjectId, message: ReceivedChatMessage) -> bool {
+    if message.kind != .Player || message.chat_type == 2u8 || message.sender_icon.n != 0u64 || !message.sender_icon.text.is_empty() { return false }
+    let .Some(player_state) = scripts.host.held(pc, "PlayerState").as_object() else { return false }
+    if !scripts.host.is_a(player_state, "ShooterPlayerState") { return false }
+    let own = false
+    if scripts.host.get_controlled_pawn(pc) is .Some(pawn) {
+        let linked = scripts.host.held(pawn, "LinkedPlayerDataID")
+        if linked is .None { return false }
+        own = linked.as_i64() == message.sender_id.to_i64()
+    }
+    let team = scripts.host.held(pc, "TargetingTeam")
+    if !own && message.chat_type != 4u8 && team is .None { return false }
+    let .Some(panel) = scripts.host.held(widget.id, "ChatMessagesScrollBox").as_object() else { return false }
+    let .Class(.Some(class)) = scripts.host.held(widget.id, "ChatMessageUITemplate") else { return false }
+    let .Some(panel_node) = viewport_animation_target(widget.screen.doc, "", scripts.host.held(widget.id, "ChatBoxName").as_str_value()) else { return false }
+    let maximum = if widget.layout_current && widget.screen.doc.nodes.len() == widget.screen.painted.want.len() && panel_node < widget.screen.painted.places.len() {
+        let .Some(geo) = widget.screen.painted.places[panel_node] else { return false }
+        let (cw, ch) = widget.screen.doc.scroll_content(panel_node, widget.screen.painted)
+        let sideways = if widget.screen.doc.nodes[panel_node].scroll is .Some(st) { st.sideways } else { false }
+        let value = if sideways { cw - (geo.w - UMG_SCROLL_UNDER) } else { ch - (geo.h - UMG_SCROLL_UNDER) }
+        widget.scroll_max.insert(panel.id, value)
+        value
+    } else { widget.scroll_max.lookup(panel.id) ?? return false }
+    let step = scripts.host.held(widget.id, "ScrollOffset").as_f32()
+    let pending = scripts.host.widget_changes.lookup(panel.id) ?? 0u32
+    let offset = if (pending & blood_ark_bpvm.WIDGET_SCROLL_CHANGED) != 0u32 { scripts.host.held(panel, "DesiredScrollOffset").as_f32() }
+        else { widget.screen.doc.nodes[panel_node].live.scrolled }
+    let follow = maximum - step <= offset
+    let library = scripts.host.memory.named_objects.lookup("default__widgetblueprintlibrary") ??
+        scripts.host.memory.spawn_object("Default__WidgetBlueprintLibrary", "WidgetBlueprintLibrary")
+    let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(scripts.host.singleton_world)), .Class(.Some(class.clone())), .Object(.Some(pc))]
+    let created = scripts.host.call_native(.Some(library), .None, "Create", mut args) catch { _ => return false }
+    let .Some(.Object(.Some(row))) = created else { return false }
+    if !scripts.host.is_a(row, "UI_ChatMessage") { return false }
+    let block_name = scripts.host.held(row, "ChatBlockName").as_str_value()
+    let .Some(block) = scripts.host.widget_handle(row, block_name) else { return false }
+    if !scripts.host.is_a(block, "PrimalRichTextBlock") { return false }
+    scripts.host.keep(row, "ChatBlock", .Object(.Some(block)))
+    let sender = message.sender_name.clone()
+    let settings = scripts.host.singleton_user_settings
+    if scripts.host.held(settings, "bChatShowSteamName").as_bool() && !message.sender_steam_name.is_empty() { sender.push(" (${message.sender_steam_name})") }
+    if scripts.host.held(settings, "bChatShowTribeName").as_bool() && !message.sender_tribe_name.is_empty() { sender.push(" [${message.sender_tribe_name}]") }
+    if message.send_mode == 1u8 { sender.push("(TRIBE)") }
+    else if message.send_mode == 3u8 { sender.push("(ALLY)") }
+    else if message.chat_type == 1u8 { sender.push("(LOCAL)") }
+    sender = sender.replace("<", "&lt;").replace(">", "&gt;")
+    let field = if own { "MyMessageStyle" } else if message.chat_type == 4u8 { "SameAllianceTeamStyle" }
+        else if team.as_i32() == message.sender_team_index { "SameTeamStyle" } else { "DifferentTeamStyle" }
+    let style = scripts.host.held(row, field).as_str_value()
+    let body = chat_parse_text(message.message)
+    let text = if style.is_empty() { "$sender:</> $body" } else { "$style$sender:</> $body" }
+    scripts.host.keep(block, "Text", .Text(blood_ark_bpvm.FText.from_string(text)))
+    scripts.host.mark_widget_change(block, blood_ark_bpvm.WIDGET_TEXT_CHANGED)
+    let limit = scripts.host.held(widget.id, "ChatHistoryLimit").as_i32()
+    if scripts.host.panel_count(panel) >= limit { let _ = scripts.host.panel_remove_at(panel, 0i32) }
+    if scripts.host.panel_add(panel, row).is_none() { return false }
+    if follow {
+        scripts.host.keep(panel, "DesiredScrollOffset", .Float(scripts.host.panel_count(panel).to_f32() * step))
+        scripts.host.mark_widget_change(panel, blood_ark_bpvm.WIDGET_SCROLL_CHANGED)
+    }
+    true
+}
+
+/// Deliver the connection's ordered history to its mounted chat widget.
+fn ClientScripts.present_chat_history(mut scripts: ClientScripts, mut widget: ScriptViewportWidget, files: DropContent,
+                                      pc: blood_ark_bpvm.ObjectId, messages: [ReceivedChatMessage]) -> bool needs { std.sys.Fs } {
+    let delivered = false
+    while scripts.chat_seen < messages.len() {
+        // ClientServerChatMessage goes to AShooterHUD::ShowTutorial, not the chat box.
+        if messages[scripts.chat_seen].kind == .Server { scripts.chat_seen += 1u64; continue }
+        if !scripts.chat_receive(mut widget, pc, messages[scripts.chat_seen]) {
+            if scripts.faults.insert("chat-present") { scripts.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: widget.package.clone(), detail: "cannot present chat event with current widget state" }) }
+            break
+        }
+        scripts.chat_seen += 1u64
+        delivered = true
+    }
+    if delivered {
+        let _ = scripts.viewport_reconcile(mut widget, files)
+        let _ = viewport_sync(mut widget, mut scripts.host)
+    }
+    delivered
+}

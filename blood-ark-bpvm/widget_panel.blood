@@ -1,0 +1,80 @@
+/// Runtime children of a UMG panel, as UPanelSlot objects rather than actor ownership.
+namespace blood_ark_bpvm
+
+/// @derived ShooterGame.exe UPanelWidget::GetSlotClass and concrete panel GetSlotClass overrides
+fn ArkNativeHost.panel_slot_class(host: ArkNativeHost, panel: ObjectId) -> str {
+    for (class, slot) in [("Button", "ButtonSlot"), ("Border", "BorderSlot"), ("ScaleBox", "ScaleBoxSlot"),
+                          ("SizeBox", "SizeBoxSlot"), ("CanvasPanel", "CanvasPanelSlot"), ("GridPanel", "GridSlot"),
+                          ("HorizontalBox", "HorizontalBoxSlot"), ("VerticalBox", "VerticalBoxSlot"),
+                          ("Overlay", "OverlaySlot"), ("ScrollBox", "ScrollBoxSlot"),
+                          ("UniformGridPanel", "UniformGridSlot"), ("WidgetSwitcher", "WidgetSwitcherSlot")] {
+        if host.is_a(panel, class) { return slot.clone() }
+    }
+    "PanelSlot"
+}
+
+pub fn ArkNativeHost.panel_children(host: ArkNativeHost, panel: ObjectId) -> Vec<ObjectId> {
+    let children = Vec.new<ObjectId>()
+    if host.held(panel, "Slots") is .Array(slots) {
+        for value in slots {
+            if value.as_object() is .Some(slot) && host.held(slot, "Content").as_object() is .Some(child) { children.push(child) }
+        }
+    }
+    children
+}
+
+pub fn ArkNativeHost.panel_count(host: ArkNativeHost, panel: ObjectId) -> i32 {
+    match host.held(panel, "Slots") { .Array(slots) => slots.len().to_i32(), _ => 0i32 }
+}
+
+pub fn ArkNativeHost.panel_child_at(host: ArkNativeHost, panel: ObjectId, index: i32) -> Option<ObjectId> {
+    let .Array(slots) = host.held(panel, "Slots") else { return .None }
+    if index < 0i32 || index.to_u64() >= slots.len() { return .None }
+    let .Some(slot) = slots[index.to_u64()].as_object() else { return .None }
+    host.held(slot, "Content").as_object()
+}
+
+/// @derived ShooterGame.exe UPanelWidget::RemoveChildAt
+pub fn ArkNativeHost.panel_remove_at(mut host: ArkNativeHost, panel: ObjectId, index: i32) -> bool {
+    let .Array(slots) = host.held(panel, "Slots") else { return false }
+    if index < 0i32 || index.to_u64() >= slots.len() { return false }
+    let removed = slots[index.to_u64()].as_object()
+    let rest = Vec.new<Value>()
+    for i in 0u64..slots.len() { if i != index.to_u64() { rest.push(slots[i].clone()) } }
+    if removed is .Some(slot) {
+        if host.held(slot, "Content").as_object() is .Some(child) { host.keep(child, "Slot", .Object(.None)) }
+        host.keep(slot, "Parent", .Object(.None))
+    }
+    host.keep(panel, "Slots", .Array(move rest))
+    host.mark_widget_change(panel, WIDGET_CHILDREN_CHANGED)
+    true
+}
+
+/// @derived ShooterGame.exe UPanelWidget::AddChild
+pub fn ArkNativeHost.panel_add(mut host: ArkNativeHost, panel: ObjectId, child: ObjectId) -> Option<ObjectId> {
+    let slots = match host.held(panel, "Slots") { .Array(items) => items.clone(), _ => [] }
+    // These concrete panel constructors set this flag; the UObject's zero initialization is false.
+    let multiple = match host.held(panel, "bCanHaveMultipleChildren") {
+        .Bool(value) => value
+        _ => host.is_a(panel, "CanvasPanel") || host.is_a(panel, "GridPanel") || host.is_a(panel, "HorizontalBox")
+            || host.is_a(panel, "VerticalBox") || host.is_a(panel, "Overlay") || host.is_a(panel, "ScrollBox")
+            || host.is_a(panel, "UniformGridPanel") || host.is_a(panel, "WidgetSwitcher")
+    }
+    if !multiple && !slots.is_empty() { return .None }
+    if host.held(child, "Slot").as_object() is .Some(old_slot) && host.held(old_slot, "Parent").as_object() is .Some(old_parent) {
+        let count = host.panel_count(old_parent)
+        for i in 0i32..count {
+            if host.panel_child_at(old_parent, i) == .Some(child) { let _ = host.panel_remove_at(old_parent, i); break }
+        }
+    }
+    let slot_class = host.panel_slot_class(panel)
+    let slot = host.memory.spawn_object("${panel.id}:slot:${child.id}", slot_class)
+    host.keep(slot, "Parent", .Object(.Some(panel)))
+    host.keep(slot, "Content", .Object(.Some(child)))
+    host.keep(child, "Slot", .Object(.Some(slot)))
+    let next = match host.held(panel, "Slots") { .Array(items) => items.clone(), _ => [] }
+    next.push(.Object(.Some(slot)))
+    host.keep(panel, "Slots", .Array(move next))
+    host.mark_widget_change(panel, WIDGET_CHILDREN_CHANGED)
+    .Some(slot)
+}

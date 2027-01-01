@@ -607,11 +607,16 @@ test "a rich text block decodes and uses its cooked text and image style rows" {
     assert n.rich_text_styles[0].style.shadow_off_y == 2.0f32
     assert n.rich_image_styles.len() == 1u64 && n.rich_image_styles[0].image.image_w == 64.0f32
     assert n.rich_image_styles[0].baseline == 2.0f32 && n.text_margin.bottom == 6.0f32
-    let runs = slate_parse_rich_runs(n.text)
+    let runs = slate_parse_rich_runs(n.text, n.rich_text_styles.view_of())
     assert runs.len() == 2u64 && runs[1].image_style == "ImageStyle.Test" && runs[1].image_path == "/Game/Test/Pic"
     let look = slate_rich_image(n, runs[1])
     assert look.brush.image_w == 64.0f32 && look.brush.image_h == 24.0f32 && look.baseline == 2.0f32
     assert look.brush.tint.g == 0.5f32
+    let named = slate_parse_rich_runs("<Chat.Me>Survivor:</> Käse 😀", n.rich_text_styles.view_of())
+    assert named.len() == 2u64 && named[0].text == "Survivor:" && named[1].text == " Käse 😀"
+    assert named[0].text_style.is_some() && named[1].text_style.is_none()
+    let .Some(named_style) = named[0].text_style else { assert(false); return }
+    assert named_style.color_and_opacity.g == n.rich_text_styles[0].style.color_and_opacity.g
 }
 
 test "a preview widget keeps its cooked camera, mesh, lighting and pan properties" {
@@ -918,6 +923,28 @@ test "keyboard editing respects UTF-8, line joins, read-only boxes and a stale c
     assert doc.nodes[0].text == before && pointer.typed_in == .Some(0u64)
 }
 
+test "keyboard editing joins a Windows UTF-16 pair and deletes the whole character" {
+    let doc = UmgDocument { virtual_path: "", widget_tree_name: "", root_id: .Some(0u64), nodes: [], referenced_fonts: [], ue4_version: 0i32 }
+    uv_add(mut doc, "Text", "EditableText", .None)
+    let pointer = UmgPointer.new()
+    pointer.typed_in = .Some(0u64)
+    let _ = pointer.letter(mut doc, 65u32)
+    assert pointer.letter(mut doc, 0xD83Du32).is_empty()
+    assert doc.nodes[0].text == "A"
+    let changed = pointer.letter(mut doc, 0xDE00u32)
+    assert changed.len() == 1u64 && changed[0].0 == .Changed
+    assert doc.nodes[0].text == "A😀" && doc.nodes[0].live.typed_at == 5u64
+    let _ = pointer.letter(mut doc, 66u32)
+    let _ = pointer.key(mut doc, 37u32)
+    let _ = pointer.letter(mut doc, 8u32)
+    assert doc.nodes[0].text == "AB" && doc.nodes[0].live.typed_at == 1u64
+    let _ = pointer.letter(mut doc, 0xD83Du32)
+    let _ = pointer.focus_lost(mut doc)
+    pointer.typed_in = .Some(0u64)
+    assert pointer.letter(mut doc, 0xDE00u32).is_empty()
+    assert doc.nodes[0].text == "AB"
+}
+
 test "a file font wraps and measures by the same flow as a cooked font of the same metrics" {
     let wide = Map.new<u32, f32>()
     for code in 32u32..127u32 { wide.insert(code, 500.0f32) }
@@ -1212,6 +1239,9 @@ test "a mounted live screen takes decoded window clicks, typing, editing keys, r
 test "same-poll Windows key and char events keep order and edit exactly once" {
     provide { std.sys.MemFs } {
         let doc = uv_two_boxes()
+        doc.nodes[0].scope_path = "root"
+        doc.nodes[1].scope_path = "first"
+        doc.nodes[2].scope_path = "second"
         let screen = UmgLiveScreen.mount(move doc, "", 1920u32, 1080u32, 0i32, mut UmgAssetBank.new())
         let bank = UmgAssetBank.new()
         let none: [u32] = []
@@ -1249,5 +1279,16 @@ test "same-poll Windows key and char events keep order and edit exactly once" {
         let backspace: [u32] = [8u32]
         let _ = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), backspace, 0.016f32, bank)
         assert screen.doc.nodes[1].text == "A"
+
+        // A supplementary character may span polls and a live data rebind.
+        let high: [u32] = [WIN_EVENT_CHAR | 0xD83Du32]
+        let first = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), high, 0.016f32, bank)
+        assert first.events.is_empty() && screen.doc.nodes[1].text == "A"
+        let fresh = screen.doc.clone()
+        screen.rebind(move fresh, 1920u32, 1080u32, 0i32)
+        let low: [u32] = [WIN_EVENT_CHAR | 0xDE00u32]
+        let second = screen.step_input(uv_live_poll(20i32, 15i32, 0u32, 0i32, 0i32), low, 0.016f32, bank)
+        assert second.events.len() == 1u64 && second.events[0].heard == .Changed
+        assert screen.doc.nodes[1].text == "A😀"
     }
 }

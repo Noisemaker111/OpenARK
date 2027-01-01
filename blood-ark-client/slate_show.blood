@@ -44,6 +44,12 @@ pub fn umg_layout_paint(
             let n = doc.nodes[i]
             if !slate_is_text(n.class_name) && !n.class_name.contains("Editable") { continue }
             if n.class_name.contains("Editable") || !n.font.has_font_obj { bank.load_font_file(content_root, n.font.file) }
+            for row in n.rich_text_styles {
+                if !row.style.font.has_font_obj { bank.load_font_file(content_root, row.style.font.file) }
+                if row.style.font.has_font_obj && !row.style.font.font_path.is_empty() {
+                    let _ = bank.get_or_load_font(content_root, row.style.font.font_path)
+                }
+            }
             let key = umg_ascii_lower(n.font.font_path)
             if bank.font_index.lookup(key) is .Some(_) { continue }
             if bank.get_or_load_font(content_root, n.font.font_path) is .Some(fi) { bank.font_index.insert(key, fi) }

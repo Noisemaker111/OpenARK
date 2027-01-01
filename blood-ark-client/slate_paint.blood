@@ -43,15 +43,18 @@ fn SlateGeo.child(g: SlateGeo, n: UmgWidgetNode, x: f32, y: f32, w: f32, h: f32,
         w, h, scale: s * g.scale, x: x * g.scale + g.x, y: y * g.scale + g.y, m00: s * g.m00, m01: s * g.m01, m10: s * g.m10, m11: s * g.m11,
         tx: x * g.m00 + y * g.m10 + g.tx, ty: x * g.m01 + y * g.m11 + g.ty,
     }
-    if n.render_sx == 1.0f32 && n.render_sy == 1.0f32 && n.render_angle == 0.0f32 && n.render_tx == 0.0f32 && n.render_ty == 0.0f32 { return out }
+    if n.render_sx == 1.0f32 && n.render_sy == 1.0f32 && n.render_shear_x == 0.0f32 && n.render_shear_y == 0.0f32 && n.render_angle == 0.0f32 && n.render_tx == 0.0f32 && n.render_ty == 0.0f32 { return out }
     // One that is all zeroes, the size too, is none.
     // @derived UWidget::UpdateRenderTransform (ShooterGame.pdb)
-    if n.render_sx == 0.0f32 && n.render_sy == 0.0f32 && n.render_angle == 0.0f32 && n.render_tx == 0.0f32 && n.render_ty == 0.0f32 { return out }
+    if n.render_sx == 0.0f32 && n.render_sy == 0.0f32 && n.render_shear_x == 0.0f32 && n.render_shear_y == 0.0f32 && n.render_angle == 0.0f32 && n.render_tx == 0.0f32 && n.render_ty == 0.0f32 { return out }
     let a = n.render_angle * std.f32.PI / 180.0f32
     let (c, i) = (std.f32.cos(a), std.f32.sin(a))
     let (px, py) = (w * n.render_pivot_x, h * n.render_pivot_y)
     // Around the pivot: back to it, stretched, turned, moved, and out again.
-    let (r00, r01, r10, r11) = (n.render_sx * c, n.render_sx * i, -(n.render_sy * i), n.render_sy * c)
+    let sx = slate_shear_factor(n.render_shear_x)
+    let sy = slate_shear_factor(n.render_shear_y)
+    let (a00, a01, a10, a11) = (n.render_sx, n.render_sx * sy, n.render_sy * sx, n.render_sy)
+    let (r00, r01, r10, r11) = (-i * a01 + a00 * c, a00 * i + a01 * c, -i * a11 + a10 * c, a10 * i + a11 * c)
     let mx = -px * r00 + -py * r10 + n.render_tx + px
     let my = -px * r01 + -py * r11 + n.render_ty + py
     SlateGeo {
@@ -59,6 +62,13 @@ fn SlateGeo.child(g: SlateGeo, n: UmgWidgetNode, x: f32, y: f32, w: f32, h: f32,
         m00: r00 * out.m00 + r01 * out.m10, m01: r00 * out.m01 + r01 * out.m11, m10: r10 * out.m00 + r11 * out.m10, m11: r10 * out.m01 + r11 * out.m11,
         tx: mx * out.m00 + my * out.m10 + out.tx, ty: mx * out.m01 + my * out.m11 + out.ty,
     }
+}
+
+/// Convert a shear angle to its matrix factor, as in FShear2D::FromShearAngles.
+fn slate_shear_factor(angle: f32) -> f32 {
+    if angle == 0.0f32 { return 0.0f32 }
+    let limited = std.f32.clamp(angle, -89.0f32, 89.0f32)
+    1.0f32 / std.f32.tan((90.0f32 - limited) * 0.017453292f32)
 }
 
 /// The four edges of a clip, in pixels.
@@ -823,6 +833,7 @@ struct SlateRichRun {
     image_path: str
     image_style: str
     color: Option<UmgColor>
+    text_style: Option<UmgTextBlockStyle> = .None
 }
 
 /// The cooked image style row a rich text run asks for, or a plain 32-unit picture.
@@ -856,9 +867,10 @@ fn slate_rich_image(n: UmgWidgetNode, r: SlateRichRun) -> SlateRichImage {
 
 /// Parses UE4 `FDefaultRichTextMarkupParser` tags (`<RichColor Color="r,g,b,a">...</>` and `<img ... path="..."/>`).
 /// @derived ShooterGame.pdb FDefaultRichTextMarkupParser::Process, UPrimalRichTextBlock::RebuildWidget
-fn slate_parse_rich_runs(text: str) -> Vec<SlateRichRun> {
+fn slate_parse_rich_runs(text: str, styles: [UmgRichTextRow]) -> Vec<SlateRichRun> {
     let runs = Vec.new<SlateRichRun>()
     let cur_color: Option<UmgColor> = .None
+    let cur_style: Option<UmgTextBlockStyle> = .None
     let i = 0u64
     let plain_start = 0u64
     let n = text.len()
@@ -868,16 +880,17 @@ fn slate_parse_rich_runs(text: str) -> Vec<SlateRichRun> {
         let tag = text[i + 1u64..close].clone()
         if tag == "/" || tag == "" {
             if i > plain_start {
-                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", image_style: "", color: cur_color })
+                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", image_style: "", color: cur_color, text_style: cur_style.clone() })
             }
             cur_color = .None
+            cur_style = .None
             i = close + 1u64
             plain_start = i
             continue
         }
         if tag.starts_with("RichColor") {
             if i > plain_start {
-                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", image_style: "", color: cur_color })
+                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", image_style: "", color: cur_color, text_style: cur_style.clone() })
             }
             let ca = tag.find("Color=\"") catch { NotFound => tag.len() }
             if ca < tag.len() {
@@ -900,7 +913,7 @@ fn slate_parse_rich_runs(text: str) -> Vec<SlateRichRun> {
         }
         if tag.starts_with("img ") && tag.ends_with("/") {
             if i > plain_start {
-                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", image_style: "", color: cur_color })
+                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", image_style: "", color: cur_color, text_style: cur_style.clone() })
             }
             let img_path = ""
             let img_style = ""
@@ -923,10 +936,23 @@ fn slate_parse_rich_runs(text: str) -> Vec<SlateRichRun> {
             plain_start = i
             continue
         }
+        let selected: Option<UmgTextBlockStyle> = .None
+        for row in styles {
+            if umg_ascii_lower(row.style_name) == umg_ascii_lower(tag) { selected = .Some(row.style.clone()); break }
+        }
+        if selected.is_some() {
+            if i > plain_start {
+                runs.push(SlateRichRun { text: text[plain_start..i].clone(), image_path: "", image_style: "", color: cur_color, text_style: cur_style.clone() })
+            }
+            cur_style = move selected
+            i = close + 1u64
+            plain_start = i
+            continue
+        }
         i += 1u64
     }
     if plain_start < n {
-        runs.push(SlateRichRun { text: text[plain_start..n].clone(), image_path: "", image_style: "", color: cur_color })
+        runs.push(SlateRichRun { text: text[plain_start..n].clone(), image_path: "", image_style: "", color: cur_color, text_style: cur_style.clone() })
     }
     runs
 }
@@ -939,32 +965,47 @@ fn SlatePaint.rich_words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateG
     let font = bank.fonts[bank.font_index.lookup(umg_ascii_lower(n.font.font_path)) ?? 0u64]
     let own_high = if n.font.has_font_obj { 0.0f32 } else { bank.file_font_height(n.font, g.scale) }
     let glyph_h = if own_high > 0.0f32 { own_high + std.f32.abs(n.shadow_off_y * g.scale) } else if n.text.is_empty() { umg_line_height(font, n.font, g.scale, n.shadow_off_y * g.scale) } else { std.f32.trunc(font.native_line_height() * umg_compute_font_scale(font, n.font, g.scale)) + std.f32.abs(n.shadow_off_y * g.scale) }
-    let hangs = if own_high > 0.0f32 { 0.0f32 } else { std.f32.trunc(umg_line_height(font, n.font, g.scale, n.shadow_off_y * g.scale) - glyph_h) }
     let shadowed = n.shadow_off_x != 0.0f32 || n.shadow_off_y != 0.0f32
+    for run in runs {
+        if run.text_style is .Some(s) && (s.shadow_off_x != 0.0f32 || s.shadow_off_y != 0.0f32) { shadowed = true }
+    }
     let (right, below) = (n.shadow_off_x * g.scale, n.shadow_off_y * g.scale)
     let base_color = if n.use_foreground_color { style.foreground } else { n.color_and_opacity }
     let shadow_x = std.f32.abs(right)
     let run_wides = Vec.new<f32>()
+    let run_heights = Vec.new<f32>()
+    let run_hangs = Vec.new<f32>()
     let total_w = 0.0f32
     let max_h = glyph_h
     for ri in 0u64..runs.len() {
         let r = runs[ri]
+        let run_font = if r.text_style is .Some(s) { s.font.clone() } else { n.font.clone() }
+        let run_shadow_x = if r.text_style is .Some(s) { std.f32.abs(s.shadow_off_x * g.scale) } else { shadow_x }
+        let run_shadow_y = if r.text_style is .Some(s) { s.shadow_off_y * g.scale } else { below }
+        let face = bank.fonts[bank.font_index.lookup(umg_ascii_lower(run_font.font_path)) ?? 0u64]
+        let file_height = if run_font.has_font_obj { 0.0f32 } else { bank.file_font_height(run_font, g.scale) }
+        let run_height = if file_height > 0.0f32 { file_height + std.f32.abs(run_shadow_y) }
+            else { std.f32.trunc(face.native_line_height() * umg_compute_font_scale(face, run_font, g.scale)) + std.f32.abs(run_shadow_y) }
+        let run_hang = if file_height > 0.0f32 { 0.0f32 } else { std.f32.trunc(umg_line_height(face, run_font, g.scale, run_shadow_y) - run_height) }
+        run_heights.push(run_height)
+        run_hangs.push(run_hang)
+        if run_height > max_h { max_h = run_height }
         let w = if !r.image_path.is_empty() {
             let look = slate_rich_image(n, r)
             let ih = look.brush.image_h * g.scale
             let iw = look.brush.image_w * g.scale
             if ih > max_h { max_h = ih }
             iw
-        } else if !n.font.has_font_obj {
-            bank.file_text_width(n.font, r.text, g.scale) + shadow_x
+        } else if !run_font.has_font_obj {
+            bank.file_text_width(run_font, r.text, g.scale) + run_shadow_x
         } else {
             let codes = slate_codes(r.text)
-            let fs = umg_compute_font_scale(font, n.font, g.scale)
+            let fs = umg_compute_font_scale(face, run_font, g.scale)
             let wide = 0.0f32
             for ci in 0u64..codes.len() {
-                if font.glyph_for_char(codes[ci]) is .Some(gl) { wide += font.letter_advance(gl, codes[ci], ri == 0u64 && ci == 0u64) * fs }
+                if face.glyph_for_char(codes[ci]) is .Some(gl) { wide += face.letter_advance(gl, codes[ci], ri == 0u64 && ci == 0u64) * fs }
             }
-            wide + shadow_x
+            wide + run_shadow_x
         }
         run_wides.push(w)
         total_w += w
@@ -973,7 +1014,6 @@ fn SlatePaint.rich_words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateG
     let x0 = (room - total_w) * (match n.justify { .Left => 0.0f32, .Center => 0.5f32, .Right => 1.0f32 })
     let line_h = max_h * n.line_height_pct
     let y0 = if n.center_vertically { (std.f32.max(line_h, g.scale * g.h) - line_h) / 2.0f32 } else { 0.0f32 }
-    let text_y = y0 + (max_h - glyph_h) + hangs
     let shadow_layer = layer + 2i32
     let main_layer = if shadowed { layer + 3i32 } else { layer + 2i32 }
     if shadowed {
@@ -989,12 +1029,18 @@ fn SlatePaint.rich_words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateG
                     brush: look.brush, text: "", font: UmgFontInfo.default_ark(), unclipped: false, node: id, seen: clip,
                 })
             } else if !r.text.is_empty() {
-                let (ox, oy) = (std.f32.max(right, 0.0f32), std.f32.max(below, 0.0f32))
-                let part = g.part((ox + cx) * back, (oy + text_y) * back, rw * back, glyph_h * back)
-                p.drawn.push(SlateDrawn {
-                    kind: .Text, layer: shadow_layer, at: part, clip: inside, tint: UmgColor.mul(n.shadow_color, style.tint), disabled: !on,
-                    brush: UmgBrush.empty(), text: r.text.clone(), font: n.font.clone(), unclipped: n.text_unclipped, node: id, seen: clip,
-                })
+                let sx = if r.text_style is .Some(s) { s.shadow_off_x * g.scale } else { right }
+                let sy = if r.text_style is .Some(s) { s.shadow_off_y * g.scale } else { below }
+                let sc = if r.text_style is .Some(s) { s.shadow_color } else { n.shadow_color }
+                if sx != 0.0f32 || sy != 0.0f32 {
+                    let (ox, oy) = (std.f32.max(sx, 0.0f32), std.f32.max(sy, 0.0f32))
+                    let part = g.part((ox + cx) * back, (oy + y0 + max_h - run_heights[ri] + run_hangs[ri]) * back, rw * back, run_heights[ri] * back)
+                    let run_font = if r.text_style is .Some(s) { s.font.clone() } else { n.font.clone() }
+                    p.drawn.push(SlateDrawn {
+                        kind: .Text, layer: shadow_layer, at: part, clip: inside, tint: UmgColor.mul(sc, style.tint), disabled: !on,
+                        brush: UmgBrush.empty(), text: r.text.clone(), font: run_font, unclipped: n.text_unclipped, node: id, seen: clip,
+                    })
+                }
             }
             cx += rw
         }
@@ -1013,12 +1059,16 @@ fn SlatePaint.rich_words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateG
                 })
             }
         } else if !r.text.is_empty() {
-            let (ox, oy) = if shadowed { (std.f32.max(-right, 0.0f32), std.f32.max(-below, 0.0f32)) } else { (0.0f32, 0.0f32) }
-            let col = r.color ?? base_color
-            let part = g.part((ox + cx) * back, (oy + text_y) * back, rw * back, glyph_h * back)
+            let sx = if r.text_style is .Some(s) { s.shadow_off_x * g.scale } else { right }
+            let sy = if r.text_style is .Some(s) { s.shadow_off_y * g.scale } else { below }
+            let (ox, oy) = (std.f32.max(-sx, 0.0f32), std.f32.max(-sy, 0.0f32))
+            let run_font = if r.text_style is .Some(s) { s.font.clone() } else { n.font.clone() }
+            let styled_color = if r.text_style is .Some(s) { if s.use_foreground_color { style.foreground } else { s.color_and_opacity } } else { base_color }
+            let col = r.color ?? styled_color
+            let part = g.part((ox + cx) * back, (oy + y0 + max_h - run_heights[ri] + run_hangs[ri]) * back, rw * back, run_heights[ri] * back)
             p.drawn.push(SlateDrawn {
                 kind: .Text, layer: main_layer, at: part, clip: inside, tint: UmgColor.mul(col, style.tint), disabled: !on,
-                brush: UmgBrush.empty(), text: r.text.clone(), font: n.font.clone(), unclipped: n.text_unclipped, node: id, seen: clip,
+                brush: UmgBrush.empty(), text: r.text.clone(), font: run_font, unclipped: n.text_unclipped, node: id, seen: clip,
             })
         }
         cx += rw
@@ -1031,8 +1081,8 @@ fn SlatePaint.rich_words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateG
 fn SlatePaint.words(mut p: SlatePaint, n: UmgWidgetNode, id: u64, g: SlateGeo, clip: SlateClip, layer: i32, style: SlateStyle, on: bool, bank: UmgAssetBank) -> i32 {
     p.wide[id] = g.w
     if n.class_name == "PrimalRichTextBlock" && n.text.contains("<") {
-        let runs = slate_parse_rich_runs(n.text)
-        if runs.len() > 1u64 || (runs.len() == 1u64 && (runs[0u64].color.is_some() || !runs[0u64].image_path.is_empty())) {
+        let runs = slate_parse_rich_runs(n.text, n.rich_text_styles.view_of())
+        if runs.len() > 1u64 || (runs.len() == 1u64 && (runs[0u64].color.is_some() || runs[0u64].text_style.is_some() || !runs[0u64].image_path.is_empty())) {
             return p.rich_words(n, id, g, clip, layer, style, on, bank, runs)
         }
     }

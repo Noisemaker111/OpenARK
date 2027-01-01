@@ -70,6 +70,12 @@ pub fn UmgDocument.set_render_scale(mut doc: UmgDocument, id: u64, x: f32, y: f3
     doc.nodes[id].render_sy = y
 }
 
+/// Update the widget's two shear angles.
+pub fn UmgDocument.set_render_shear(mut doc: UmgDocument, id: u64, x: f32, y: f32) {
+    doc.nodes[id].render_shear_x = x
+    doc.nodes[id].render_shear_y = y
+}
+
 /// @derived UWidget::SetRenderTranslation, UWidget::UpdateRenderTransform (ShooterGame.pdb)
 pub fn UmgDocument.set_render_translation(mut doc: UmgDocument, id: u64, x: f32, y: f32) {
     doc.nodes[id].render_tx = x

@@ -276,7 +276,11 @@ pub fn route_ark_ext3(
             let s = arg_at(args, 1).as_f32()
             .Some(.Vector(Vec3.new(v.x + s, v.y + s, v.z + s)))
         }
-        "stopsound" | "setstartandend" | "clearoptions" | "removechildat" | "k2_drawboxex" => .None
+        "removechildat" => {
+            let removed = if target is .Some(panel) && host.is_a(panel, "PanelWidget") { host.panel_remove_at(panel, arg_at(args, 0).as_i32()) } else { false }
+            .Some(.Bool(removed))
+        }
+        "stopsound" | "setstartandend" | "clearoptions" | "k2_drawboxex" => .None
 
         _ => return .None
     }
