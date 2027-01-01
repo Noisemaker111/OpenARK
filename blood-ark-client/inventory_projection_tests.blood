@@ -26,8 +26,10 @@ test "inventory projection preserves item identities and updates in input order"
     ev.inventory_items[1u64].quantity = 7u32
     ev.inventory_items[1u64].weapon_clip_ammo = .Some(9u32)
     let after = build_inventory_ui_state("", "", true, ReplicatedPlayerStatus.default_empty(), ev, [], 0u32, 0u64, .None, "", 0.0f32)
-    assert after.items.len() == 1u64 && after.items[0u64].item_id1 == 65538u32
-    assert after.items[0u64].quantity == 7u32 && after.items[0u64].weapon_clip_ammo == .Some(9u32)
+    assert after.items.len() == 2u64
+    assert after.items[0u64].item_id1 == 65537u32 && after.items[0u64].quantity == 0u32
+    assert after.items[1u64].item_id1 == 65538u32 && after.items[1u64].quantity == 7u32
+    assert after.items[1u64].weapon_clip_ammo == .Some(9u32)
     assert after.remote_items.len() == 2u64 && after.remote_items[0u64].item_id1 == 65537u32
 }
 
@@ -97,4 +99,61 @@ test "blueprint list matches original engram sort order and priority levels" {
     let expected_levels = [1u32, 3u32, 2u32]
     assert ordered.len() == 3u64
     for i in 0..3u64 { assert ordered[i].item_id2 == expected_levels[i] }
+}
+
+test "list membership and ordering match original flag matrix and quantity zero" {
+    let matrix: Vec<ReplicatedInventoryItem> = [
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 21u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C" },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 22u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", allow_removal_from_inventory: false },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 23u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", hide_from_inventory_display: true },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 24u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", is_blueprint: true },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 25u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", is_blueprint: true, allow_removal_from_inventory: false },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 26u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", is_blueprint: true, is_engram: true, allow_removal_from_inventory: false },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 27u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", is_blueprint: true, is_engram: true, allow_removal_from_inventory: false },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 28u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", is_blueprint: true, hide_from_inventory_display: true },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 29u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", is_blueprint: true, is_engram: true, allow_removal_from_inventory: false, hide_from_inventory_display: true },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 30u32, archetype_guid: 323u32, quantity: 0u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C" },
+    ]
+    let local = build_data_list_from_replicated(matrix.view_of(), INVENTORY_DATA_LIST_LOCAL)
+    let expected_regular = [22u32, 25u32, 21u32, 24u32, 30u32]
+    assert local.len() == 5u64
+    for i in 0..5u64 { assert local[i].item_id2 == expected_regular[i] }
+    assert local[4u64].quantity == 0u32
+    let remote = build_data_list_from_replicated(matrix.view_of(), INVENTORY_DATA_LIST_REMOTE)
+    assert remote.len() == 5u64
+    for i in 0..5u64 { assert remote[i].item_id2 == expected_regular[i] }
+    let blueprints = build_data_list_from_replicated(matrix.view_of(), INVENTORY_DATA_LIST_LOCAL_BLUEPRINTS)
+    let expected_bp = [26u32, 27u32, 24u32, 25u32]
+    assert blueprints.len() == 4u64
+    for i in 0..4u64 { assert blueprints[i].item_id2 == expected_bp[i] }
+    let remote_bp = build_data_list_from_replicated(matrix.view_of(), INVENTORY_DATA_LIST_REMOTE_BLUEPRINTS)
+    assert remote_bp.len() == 4u64
+    for i in 0..4u64 { assert remote_bp[i].item_id2 == expected_bp[i] }
+    let combined = build_data_list_from_replicated(matrix.view_of(), INVENTORY_DATA_LIST_REMOTE_ALL)
+    let expected_all = [26u32, 27u32, 22u32, 25u32, 21u32, 24u32, 30u32]
+    assert combined.len() == 7u64
+    for i in 0..7u64 { assert combined[i].item_id2 == expected_all[i] }
+
+    let order: Vec<ReplicatedInventoryItem> = [
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 50u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C" },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 51u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", allow_removal_from_inventory: false },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 52u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C" },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 53u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", allow_removal_from_inventory: false },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 54u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", is_blueprint: true },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 55u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", is_blueprint: true, allow_removal_from_inventory: false },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 56u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", is_blueprint: true, is_engram: true, allow_removal_from_inventory: false },
+        ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 57u32, archetype_guid: 323u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C", is_blueprint: true, is_engram: true, allow_removal_from_inventory: false },
+    ]
+    let order_local = build_data_list_from_replicated(order.view_of(), INVENTORY_DATA_LIST_LOCAL)
+    let expected_order = [51u32, 53u32, 55u32, 50u32, 52u32, 54u32]
+    assert order_local.len() == 6u64
+    for i in 0..6u64 { assert order_local[i].item_id2 == expected_order[i] }
+    let order_bp = build_data_list_from_replicated(order.view_of(), INVENTORY_DATA_LIST_LOCAL_BLUEPRINTS)
+    let expected_order_bp = [56u32, 57u32, 54u32, 55u32]
+    assert order_bp.len() == 4u64
+    for i in 0..4u64 { assert order_bp[i].item_id2 == expected_order_bp[i] }
+    let order_all = build_data_list_from_replicated(order.view_of(), INVENTORY_DATA_LIST_REMOTE_ALL)
+    let expected_order_all = [56u32, 57u32, 51u32, 53u32, 55u32, 50u32, 52u32, 54u32]
+    assert order_all.len() == 8u64
+    for i in 0..8u64 { assert order_all[i].item_id2 == expected_order_all[i] }
 }

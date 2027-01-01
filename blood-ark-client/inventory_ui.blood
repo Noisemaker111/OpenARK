@@ -226,6 +226,7 @@ priv fn grid_item_from_replicated(rep: ReplicatedInventoryItem) -> InventoryGrid
     if rep.presentation is .Some(presentation) {
         icon = presentation.icon.clone()
         if presentation.name is .Some(name) { label = name.clone() }
+        if presentation.base_item_weight is .Some(unit_weight) { weight = .Some(unit_weight * rep.quantity.to_f32()) }
     }
     InventoryGridItem {
         item_id1: rep.item_id1,
@@ -246,14 +247,12 @@ priv fn grid_item_from_replicated(rep: ReplicatedInventoryItem) -> InventoryGrid
     }
 }
 
-/// Preserves one tile per nonzero replicated item in source order (identity-bearing item projection).
+/// Preserves one tile per replicated item in source order (identity-bearing item projection).
 /// @derived UPrimalInventoryComponent::InventoryItems (PrimalEarth/UI/DataListEntryWidgetPrimalItem.uasset)
 priv fn build_grid_items_from_replicated(src: [ReplicatedInventoryItem]) -> Vec<InventoryGridItem> {
     let items: Vec<InventoryGridItem> = Vec.new<InventoryGridItem>()
     for ri in 0..src.len() {
-        let rep = src[ri]
-        if rep.quantity == 0u32 { continue }
-        items.push(grid_item_from_replicated(rep))
+        items.push(grid_item_from_replicated(src[ri]))
     }
     items
 }
@@ -347,7 +346,7 @@ priv fn sort_engram_entries(mut entries: Vec<EngramListEntry>, mut levels: Vec<i
 }
 
 /// Builds one data-list result from live replicated items using the original list provider's
-/// type, engram/blueprint split, hidden filtering, allow-removal handling and engram ordering.
+/// type, engram/blueprint split, hidden filtering, allow-removal partition and engram ordering.
 /// @derived UPrimalInventoryComponent::GetDataListEntries (ShooterGame.pdb)
 pub fn build_data_list_from_replicated(src: [ReplicatedInventoryItem], list_type: u32) -> Vec<InventoryGridItem> {
     let out = Vec.new<InventoryGridItem>()
@@ -361,7 +360,7 @@ pub fn build_data_list_from_replicated(src: [ReplicatedInventoryItem], list_type
         while ri > 0u64 {
             ri -= 1u64
             let rep = src[ri]
-            if rep.quantity == 0u32 || !rep.is_engram || rep.hide_from_inventory_display { continue }
+            if !rep.is_engram || rep.hide_from_inventory_display { continue }
             engrams.push(EngramListEntry { item: grid_item_from_replicated(rep) })
             levels.push(engram_requirement_level(rep))
         }
@@ -371,15 +370,25 @@ pub fn build_data_list_from_replicated(src: [ReplicatedInventoryItem], list_type
             out.push(entry.item)
         }
     }
+    // Inventory list types put removal-restricted regular items first, then the rest, each in
+    // source order. Blueprint-only lists keep regular blueprint entries in source order.
+    let restricted = Vec.new<InventoryGridItem>()
+    let allowed = Vec.new<InventoryGridItem>()
     for ri in 0..src.len() {
         let rep = src[ri]
-        if rep.quantity == 0u32 || rep.is_engram || rep.hide_from_inventory_display { continue }
+        if rep.is_engram || rep.hide_from_inventory_display { continue }
         if !include_regular && !rep.is_blueprint { continue }
-        // The provider hides a non-engram blueprint from removal-restricted lists unless the
-        // local show-all context is on; plain items remain visible at allow_removal=false.
-        if rep.is_blueprint && !rep.allow_removal_from_inventory { continue }
-        out.push(grid_item_from_replicated(rep))
+        let tile = grid_item_from_replicated(rep)
+        if include_regular && !rep.allow_removal_from_inventory {
+            restricted.push(tile)
+        } else if include_regular {
+            allowed.push(tile)
+        } else {
+            out.push(tile)
+        }
     }
+    for tile in restricted { out.push(tile.clone()) }
+    for tile in allowed { out.push(tile.clone()) }
     out
 }
 
