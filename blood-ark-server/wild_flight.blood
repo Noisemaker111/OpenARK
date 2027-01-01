@@ -26,10 +26,10 @@ pub struct FlightFacts {
     pub climb: f32
     pub highest: f32
     pub lowest: f32
-    /// Seconds between rolls, their spread, and the chance of each; `fly_every` 0 never takes off.
-    pub fly_every: f32
+    /// Intervals from the behavior tree; absent when the relevant service could not be read.
+    pub fly_every: Option<f32>
     pub fly_chance: f32
-    pub land_every: f32
+    pub land_every: Option<f32>
     pub land_spread: f32
     pub land_wait: f32
     pub land_chance: f32
@@ -64,7 +64,7 @@ pub fn FlightState.fresh() -> FlightState {
 pub fn FlightFacts.unread() -> FlightFacts {
     FlightFacts {
         leg_min: 650.0f32, leg_extra: 1000.0f32, climb: 0.25f32, highest: 0.0f32, lowest: 0.0f32,
-        fly_every: 0.0f32, fly_chance: 0.4f32, land_every: 0.0f32, land_spread: 0.0f32, land_wait: 26.0f32, land_chance: 0.25f32,
+        fly_every: .None, fly_chance: 0.4f32, land_every: .None, land_spread: 0.0f32, land_wait: 26.0f32, land_chance: 0.25f32,
         land_probe: 6000.0f32, touch_down: 420.0f32, top_speed: MAX_FLY_SPEED,
     }
 }
@@ -78,12 +78,10 @@ fn sets_down_from(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) -> 
 fn load_flight_facts(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) -> FlightFacts needs { std.sys.Fs } {
     let native = FlightFacts { touch_down: sets_down_from(roots, dino.clone(), controller), ..FlightFacts.unread() }
     let tree = package_of_class_path(chain_object(controller, "NoEnemyTree"))
-    if tree.is_empty() { return native }
-    let fly_every_opt: Option<f32> = match read_cooked_subobject_f32(roots, tree.clone(), "FlyingDinoSeek_SRV_C_0", "Interval") {
+    let fly_every: Option<f32> = if tree.is_empty() { .None } else { match read_cooked_subobject_f32(roots, tree.clone(), "FlyingDinoSeek_SRV_C_0", "Interval") {
         .Some(v) => .Some(v)
         .None => read_cooked_subobject_f32(roots, tree.clone(), "DinoShouldFly_SRV_C_0", "Interval")
-    }
-    let .Some(fly_every) = fly_every_opt else { return native }
+    } }
     FlightFacts {
         leg_min: chain_f32(controller, "FlyingWanderFixedDistanceAmount", 0i32, native.leg_min),
         leg_extra: chain_f32(controller, "FlyingWanderRandomDistanceAmount", 0i32, native.leg_extra),
@@ -92,13 +90,25 @@ fn load_flight_facts(roots: ArkMapRoots, dino: str, controller: Vec<ChainLink>) 
         lowest: chain_f32(controller, "WanderFlyingMinZHeightAboveGround", 0i32, native.lowest),
         fly_every,
         fly_chance: chain_f32(controller, "SeekingPercentChanceToFly", 0i32, native.fly_chance),
-        land_every: read_cooked_subobject_f32(roots, tree, "DinoShouldLand_SRV_C_0", "Interval") ?? native.land_every,
+        land_every: if tree.is_empty() { .None } else { read_cooked_subobject_f32(roots, tree, "DinoShouldLand_SRV_C_0", "Interval") },
         land_spread: read_cooked_subobject_f32(roots, tree, "DinoShouldLand_SRV_C_0", "RandomDeviation") ?? native.land_spread,
         land_wait: chain_f32(controller, "SeekingIntervalCheckToLand", 0i32, native.land_wait),
         land_chance: chain_f32(controller, "SeekingPercentChanceToLand", 0i32, native.land_chance),
         land_probe: -chain_f32(controller, "FindLandingPositionZOffset", 0i32, -native.land_probe),
         touch_down: native.touch_down,
         top_speed: read_cooked_subobject_f32(roots, dino, "CharMoveComp", "MaxFlySpeed") ?? native.top_speed,
+    }
+}
+
+/// Keep absent tree services visible when a flyer's cooked class is registered.
+fn ArkServer.note_flight_intervals(mut srv: ArkServer, roots: ArkMapRoots, package: str, class_name: str, ai: Option<DinoAi>) needs { std.sys.Fs } {
+    if !(read_cooked_class_bool(roots, package, "bIsFlyerDino") ?? false) { return }
+    let .Some(loaded) = ai else { return }
+    if loaded.flight.fly_every.is_none() {
+        srv.not_1to1("dino-flight:$class_name:takeoff", "no cooked takeoff service interval found; automatic takeoff is not scheduled")
+    }
+    if loaded.flight.land_every.is_none() {
+        srv.not_1to1("dino-flight:$class_name:landing", "no cooked landing service interval found; automatic landing is not scheduled")
     }
 }
 
@@ -172,22 +182,23 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
     let f = gp.ai[i].flight
     let s = gp.flight[i]
     let seed = (i.to_u32() + 1u32).wrapping_mul(1664525u32).wrapping_add(tick_num.to_u32().wrapping_mul(1013904223u32))
-    let next_land = f.land_every + (ai_hash_f32(seed ^ 0x1111u32) * 2.0f32 - 1.0f32) * f.land_spread
+    let fly_every = f.fly_every ?? 0.0f32
+    let next_land = (f.land_every ?? 0.0f32) + (ai_hash_f32(seed ^ 0x1111u32) * 2.0f32 - 1.0f32) * f.land_spread
     if actors.mode[i] != MODE_FLYING {
         // @derived ShooterGameServer.pdb UCharacterMovementComponent::SetDefaultMovementMode (0x024b3e90), DinoFlyerSeek_BT:
         // airborne flyers whose DefaultLandMovementMode is MOVE_Falling (Dimorph) launch into flight on wake;
         // grounded ones (Tapejara) fall onto the ground first (MOVE_Walking) before rolling takeoff.
         if actors.mode[i] == MODE_FALLING && gp.ai[i].default_land_mode == MODE_FALLING && s.land_in == 0.0f32 && actors.pz[i] > actors.floor_z[i] + 15.0f32 {
-            s = FlightState { fly_in: f.fly_every, land_in: std.f32.max(f.land_wait, next_land), leg_left: 0.0f32, landing: false }
+            s = FlightState { fly_in: fly_every, land_in: std.f32.max(f.land_wait, next_land), leg_left: 0.0f32, landing: false }
             gp.flight[i] = s
             actors.mode[i] = MODE_FLYING
             gp.ai_state[i] = AI_STATE_WANDER
         } else {
-            if f.fly_every <= 0.0f32 || actors.mode[i] != MODE_WALKING { return false }
+            if fly_every <= 0.0f32 || actors.mode[i] != MODE_WALKING { return false }
             s.fly_in = s.fly_in - dt
             let up = s.fly_in <= 0.0f32 && ai_hash_f32(seed ^ 0x2222u32) < f.fly_chance
-            if s.fly_in <= 0.0f32 { s.fly_in = f.fly_every }
-            if up { s = FlightState { fly_in: f.fly_every, land_in: std.f32.max(f.land_wait, next_land), leg_left: 0.0f32, landing: false } }
+            if s.fly_in <= 0.0f32 { s.fly_in = fly_every }
+            if up { s = FlightState { fly_in: fly_every, land_in: std.f32.max(f.land_wait, next_land), leg_left: 0.0f32, landing: false } }
             gp.flight[i] = s
             if !up { return false }
             actors.mode[i] = MODE_FLYING
@@ -196,7 +207,7 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
     }
     let at = Vec3.new(actors.px[i], actors.py[i], actors.pz[i])
     s.leg_left = s.leg_left - dt
-    if !s.landing {
+    if !s.landing && f.land_every.is_some() {
         if s.land_in == 0.0f32 {
             s.land_in = std.f32.max(f.land_wait, next_land)
         }
@@ -236,7 +247,7 @@ fn fly_wild(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, collision: Co
             actors.ax[i] = 0.0f32
             actors.ay[i] = 0.0f32
             actors.az[i] = 0.0f32
-            s.fly_in = f.fly_every
+            s.fly_in = fly_every
             gp.ai_state[i] = AI_STATE_IDLE
             gp.flight[i] = s
             return true

@@ -88,6 +88,10 @@ pub fn ArkServer.load_cooked_content(mut srv: ArkServer, map_dir: str) needs { s
         if species >= DINO_SPECIES_FIRST && !roots.content_root.is_empty() && ai is .None {
             srv.not_1to1("dino-ai:${species_asset(species).class_name}", "cooked AI controller unreadable; it behaves from the built-in species table")
         }
+        if species >= DINO_SPECIES_FIRST && !roots.content_root.is_empty() {
+            let asset = species_asset(species)
+            srv.note_flight_intervals(roots, asset.bp_package, asset.class_name, ai)
+        }
         srv.dino_ai.push(move ai)
     }
     for species in DINO_SPECIES_FIRST..=DINO_SPECIES_LAST { srv.load_attack_states(species, srv.dino_ai[species.to_u64()]) }

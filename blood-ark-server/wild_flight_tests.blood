@@ -1,0 +1,41 @@
+namespace blood_ark_server
+
+@tag("game-files")
+test "flyers keep controller and movement values when a tree service cannot be read" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let teams = load_team_rules(roots)
+        let .Some(ptero) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Ptero/Ptero_Character_BP", teams) else { assert false; return }
+        let .Some(argent) = load_dino_ai(roots, "/Game/PrimalEarth/Dinos/Argentavis/Argent_Character_BP", teams) else { assert false; return }
+        let .Some(wyvern) = load_dino_ai(roots, "/Game/Genesis2/Dinos/TekWyvern/TekWyvern_Character_BP", teams) else { assert false; return }
+        assert ptero.flight.leg_min == 850.0f32 && ptero.flight.leg_extra == 2700.0f32
+        assert ptero.flight.climb == 1.0f32 && ptero.flight.highest == 5000.0f32 && ptero.flight.fly_chance == 0.3f32
+        assert ptero.flight.lowest == 0.0f32 && ptero.flight.land_wait == 26.0f32 && ptero.flight.land_chance == 0.25f32
+        assert ptero.flight.land_probe == 6000.0f32 && ptero.flight.touch_down == 450.0f32 && ptero.flight.top_speed == 600.0f32
+        assert argent.flight.leg_min == 850.0f32 && argent.flight.leg_extra == 2100.0f32
+        assert argent.flight.climb == 1.0f32 && argent.flight.highest == 5000.0f32 && argent.flight.fly_chance == 0.3f32
+        assert argent.flight.lowest == 0.0f32 && argent.flight.land_wait == 26.0f32 && argent.flight.land_chance == 0.25f32
+        assert argent.flight.land_probe == 6000.0f32 && argent.flight.touch_down == 525.0f32 && argent.flight.top_speed == 600.0f32
+        assert wyvern.flight.leg_min == 6500.0f32 && wyvern.flight.leg_extra == 7000.0f32
+        assert wyvern.flight.climb == 1.0f32 && wyvern.flight.highest == 16000.0f32 && wyvern.flight.top_speed == 3000.0f32
+        assert wyvern.flight.lowest == 3500.0f32 && wyvern.flight.fly_chance == 0.4f32 && wyvern.flight.land_wait == 60.0f32
+        assert wyvern.flight.land_chance == 0.15f32 && wyvern.flight.land_probe == 15000.0f32 && wyvern.flight.touch_down == 1235.0f32
+        if resolve_game_uasset_path(roots, "/Game/PrimalEarth/CoreAI/DinoFlyerSeek_BT").is_none() {
+            assert ptero.flight.fly_every.is_none() && ptero.flight.land_every.is_none()
+            let srv = ArkServer.new("Flight facts", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+            srv.note_flight_intervals(roots, "/Game/PrimalEarth/Dinos/Ptero/Ptero_Character_BP", "Ptero_Character_BP_C", .Some(ptero))
+            assert srv.shortcuts.count_of("dino-flight:Ptero_Character_BP_C:takeoff") == 1u64
+            assert srv.shortcuts.count_of("dino-flight:Ptero_Character_BP_C:landing") == 1u64
+            let (actors, gp) = herd(1u64)
+            let world = CollisionWorld.build_island_beach_fixture()
+            gp.ai[1] = ptero
+            actors.kind[1] = KIND_FLYER
+            actors.mode[1] = MODE_WALKING
+            assert !fly_wild(mut actors, mut gp, world, 1u64, 1u64, 1.0f32 / 30.0f32)
+            actors.mode[1] = MODE_FLYING
+            actors.pz[1] = 1000.0f32
+            for tick in 2u64..=902u64 { assert fly_wild(mut actors, mut gp, world, 1u64, tick, 1.0f32 / 30.0f32) }
+            assert !gp.flight[1].landing
+        }
+    }
+}

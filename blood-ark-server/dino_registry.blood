@@ -309,6 +309,7 @@ fn ArkServer.dino_species_from(mut srv: ArkServer, roots: ArkMapRoots, class_nam
     }
     let .Some(row) = stats else { return .None }
     if ai is .None { srv.not_1to1("dino-ai:$class_name", "cooked AI controller unreadable; it stands neutral") }
+    srv.note_flight_intervals(roots, package.clone(), class_name.clone(), ai)
 
     let has_base_inventory = cooked_has_scs_variable(roots, package.clone(), "BaseInventory")
     let has_structure_painting = cooked_has_scs_variable(roots, package.clone(), "StructurePainting1")
