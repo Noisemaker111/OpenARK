@@ -4,7 +4,7 @@ Pure-Blood **ARK: Survival Evolved (ASE, UE 4.5)** server, client, and public de
 
 - Download: [openark.noisemakerjon.com](https://openark.noisemakerjon.com/)
 - Repository: [Noisemaker111/OpenARK](https://github.com/Noisemaker111/OpenARK)
-- Live scores: [`score` branch](https://github.com/Noisemaker111/OpenARK/tree/score) (written by trunk CI; see [docs/scores.md](docs/scores.md))
+- Offline comparisons cover the [server](https://github.com/Noisemaker111/OpenARK/blob/whole-list/score.json) and [client](https://github.com/Noisemaker111/OpenARK/blob/client-list/score.json) separately. [How to read the results](docs/scores.md)
 
 ## Goals
 

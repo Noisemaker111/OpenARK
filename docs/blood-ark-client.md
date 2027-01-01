@@ -32,66 +32,19 @@ Pure-Blood native ARK: Survival Evolved (UE 4.5) client backed ONLY by thin C11 
 - **Interactive Win32 Playtest (`playtest_win32.ps1`, `c/win32_window.c`):** Rising-edge latch (`key_latched`) preserves fast `PostMessage`/tap key and mouse events across poll frames. `playtest_win32.ps1` boots a local `blood-ark-server`, opens a real 1080p Win32 window, and drives LMB harvest → `I` → Crafting tab → double-click Stone Pick → Inventory tab → double-click Mejoberry → close `I` → click hotbar slot 1 → swing Stone Pick → click slot 2 → press `1` → `WM_CLOSE`.
 - **World Streaming & Audio (`umap_world.blood`, `obelisk_sky.blood`, `structures_render.blood`, `ue4_audio.blood`):** Multi-tile TheIsland landscape LODs, SeekFree `.umap` static actors & HISM props, placed `PrimalStructure` actors, optional obelisk/supply drop/mounted Argentavis, and Ogg Vorbis `USoundWave` decoding.
 
-## Common Commands
+## Offline checks
+
+Follow the [offline workflow](scores.md#before-assigning-a-feature). Select isolated tests before running the client suite.
 
 ```powershell
-# Unit tests & typecheck, in blood-ark-client/. Without the dot, the whole workspace: the client shares it with
-# blood-ark-bpvm, which runs ARK's own scripts. The stock-answer comparer builds the separate `blood_ark_client_stock.main` entry.
-blood test .
-blood check --all-errors .
+# From blood-ark-client/
+blood test . -k 'controller commands preserve the named target'
 
-# Build native Windows executable (requires Clang + MSVC Build Tools + wgpu_native.dll)
-Push-Location blood-ark-client; blood build --release -o C:\b\blood-ark-client.exe; Pop-Location
-
-# Headless live-connected 1080p proof capture against blood-ark-server
-blood-ark-server.exe serve --game-port 17787 --query-port 27027 --actors 16
-blood-ark-client.exe island --out out-1080p.png --connect 127.0.0.1:17787 --inventory-tab 1
-
-# Automated interactive 1080p Win32 survival playtest (pass -Actors 1 to avoid instant spawn-kills)
-pwsh -NoProfile -ExecutionPolicy Bypass -File blood-ark-client\playtest_win32.ps1 -Actors 1
-
-# Interactive Win32 window (RTX 3070 DX12/Vulkan, live UDP)
-blood-ark-client.exe island --connect 127.0.0.1:17787 --window
-
-# 1:1 ~350ms real-world slice capture at an exact UE pose (shared by parity & Mod Studio)
-blood-ark-client.exe slice out.png --ue-pos -113927,234913,-14341.5137 --ue-rot -35,0 --eye-offset 64 --fov 90 --time-of-day 12.0 --width 1920 --height 1080 --bench 30
-
-# Mod Studio's local world: our server and client on that patch with a mod loaded, driven by steps. `bash tools/world.sh`
-# starts it; this is the client half, which answers one step per line on the control port
-blood-ark-client.exe world --connect 127.0.0.1:17787 --control 17789 --admin-password <word> --ue-pos -113927,234913,0 --no-far --radius 12000 --prop-radius 12000 --horizon-radius 40000
-
-# One patch of the map instead of the whole view: 8.5 s and 850 MB on the processor alone. The server loads the same patch
-# with --around (7 s and 210 MB, against 10 s and 1 GB for its usual whole-map start)
-blood-ark-client.exe slice out.png --ue-pos -113927,234913,-14341.5137 --max-tex 512 --no-far --radius 12000 --prop-radius 12000 --horizon-radius 40000
-blood-ark-server serve --map-dir <ARK> --around -113927,234913,30000
-
-# Mod Studio single-renderer 1:1 test area (drops any cooked dino/structure onto the real beach)
-openark-blood-studio.exe slice out-raptor.png --ue-pos -113927,234913,-14341.5137 --ue-rot -35,0 --drop-asset <mesh.uasset> --drop-diff <diff.uasset> --drop-norm <norm.uasset>
-
-# 3D engine-derivation & telemetry verification at a locked pose ([NOT-1:1]=0, DXBC count, 0 wgpu errors; never 3D pixel-SSIM)
-bun truth/record.ts client capture --pose footpaw-beach --out-prefix out-prefix --bench 12
-
-# Still of the placement preview (needs --ue-pos)
-blood-ark-client.exe island out.png --ue-pos -113927,234913,-14341.5137 --ue-rot -35,-18 --build-preview PrimalItemStructure_StoneFloor_C
-
-# Live wire proof: prints LIVE_RPC and LIVE_BUILD. LIVE_BUILD is a player-only loop: gather, craft and equip a
-# Stone Pick for flint, level up, learn the Campfire, craft it into the hotbar, place it, see it replicate
-blood-ark-client.exe live-rpc-check 127.0.0.1:17787 --timeout 8000
-
-# Headless player driver (no window): one player action per step, each waits for the server to replicate it
-blood-ark-client.exe drive 127.0.0.1:17787 state
-blood-ark-client.exe drive 127.0.0.1:17787 act gather:Thatch=22,Stone=17,Wood=3 "craft:item=Stone Pick" hotbar:0 state
-# steps: gather:<Resource>=<qty>  level:<stat>  learn:<engram>  craft:item=<engram>  hotbar:<0-9>  place  state
-
-# Standalone UMG UI preview (<2s)
-blood-ark-client.exe render-umg hub --out umg-hub.png
-blood-ark-client.exe render-umg crafting --out umg-crafting.png
-
-# Inspect any cooked .uasset file
-blood-ark-client.exe inspect "C:\...\stonepick_tpv_rig.uasset"
+# Inspect a cooked package with the offline asset reader
+openark asset dump "<path-to-package.uasset>"
 ```
 
-## Interactive Window Controls (`--window`)
+## Window controls reference (after the rewrite)
 
 - `WASD` / Arrow keys: move (`Shift` sprint, `Space` jump/swim up, `Ctrl`/`Q` swim down)
 - Hold `RMB` + drag: camera look (or orbit 3D survivor preview when Inventory is open)

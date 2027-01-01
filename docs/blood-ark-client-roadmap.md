@@ -4,7 +4,7 @@
 
 Package `blood_ark_client` `0.2.0`: 78 `.blood` files (tests included) with `0` custom C renderer/transpiler lines (only thin C11 FFI bridges for `wgpu-native`, the Win32 window and the sound card).
 
-## What Works Today
+## Implementation overview
 
 - **Cooked asset decoding** (`ue4_mesh.blood`, `ue4_skel.blood`, `ue4_anim.blood`, `ue4_audio.blood`): `.uasset` packages, static and skeletal meshes, animations, BC/BGRA textures, landscape heightmaps and cooked sounds.
 - **Real `.umap` world** (`umap_world.blood`): TheIsland landscape tiles read from `landscapesublevel.umap`, plus placed meshes and instanced foliage from SeekFree sublevels. The default `island` view is a region of the south-east coastline, not the whole map.
@@ -14,25 +14,16 @@ Package `blood_ark_client` `0.2.0`: 78 `.blood` files (tests included) with `0` 
 - **Survival loop:** first-person cooked tools with swing and recoil, live dino and player vitals, and automatic respawn.
 - **Live UDP connection to `blood-ark-server`** (`net_client.blood`): handshake, `ServerMove`, actor replication, weapon fire and harvest, crafting, chat and disconnect. This is exercised against a test `blood-ark-server` on loopback, not the live cluster.
 
-## Commands
+## Checking the client
 
-| Command | Does |
-|---|---|
-| `island [out.png]` | Renders the TheIsland scene; `--inventory-ui`, `--connect <ip:port>`, `--window` |
-| `render-umg <screen>` | Renders a cooked UMG screen (inventory, crafting, HUD) |
-| `showcase <out.png>` | Renders chosen cooked meshes |
-| `join <ip:port>` / `live-rpc-check <ip:port>` / `live-gameplay-audit <ip:port>` | UDP join and end-to-end checks against a running server |
-| `inspect <file.uasset>` / `list-maps` / `audio-check` / `self-check` | Asset and install checks |
+Use [offline comparisons](scores.md#before-assigning-a-feature) and the [client list](scores.md#everything-the-real-client-does) for current gaps. This historical overview cannot establish which features work together today.
 
-Run tests with `blood test` in `blood-ark-client/`, and the score with `bun truth-pack/score.ts`.
-
-## What Is Still Missing
+## Areas to check
 
 - **Full material translation:** only selected cooked shaders are reproduced; most materials do not execute their real DXBC.
 - **`AnimBlueprint` state machines**, IK and mounted pose logic.
 - **Whole-map world composition and streaming** while moving.
 - **Interactive window off Windows:** `--window` is Win32 only; Linux renders to PNG.
-- **Stock and official servers:** no recorded proof of joining one. BattlEye-enabled servers block third-party clients, and Steam auth tickets are not implemented.
-- **Parity proof:** `bun truth-pack/score.ts` compares the numbers `blood-ark-client` works out with those recorded from stock `ShooterGame.exe` (score in [README.md](../README.md)). Interactive Windows GPU frame-rate benchmarks are tracked separately.
+- **Stock and official servers:** check stock compatibility through offline connection and message handling. BattlEye-enabled servers block third-party clients, and Steam auth tickets are not implemented.
 
 The original Slice 1 proof and its benchmarks against `ark-render/` are in this file's git history.

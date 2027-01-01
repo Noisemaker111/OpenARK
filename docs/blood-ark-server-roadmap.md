@@ -1,4 +1,6 @@
-# Blood ARK Server (`blood-ark-server`) — Architecture Feasibility Map & Roadmap
+# Blood ARK Server implementation history
+
+Use the [server list](scores.md#everything-the-real-server-does) to find current gaps and [offline comparisons](scores.md#before-assigning-a-feature) to verify them. The historical builds and sessions below cannot establish current parity.
 
 The paused Rust server crates compared below (everything under `games/evolved/` except the save, package and wire readers and the two reference crates) were deleted from trunk on 2026-12-27. Read them from git history.
 
@@ -101,16 +103,16 @@ An honest, crate-by-crate breakdown of rewriting the paused Rust ASE (`games/evo
 - Steam A2S UDP responder + UE 4.5 bitstream + pre-connect + reliable UDP framing + Control handshake (`net.blood`).
 - Live 30 Hz `@derive(std.SoA)` world server with `@budget(max_heap_allocs: 0)` tick + `pkg/verify` DPOR actor/channel lock proof (`server.blood`, `main.blood`).
 
-### Milestone 2 — Stock Client Join & Spawn on TheIsland (**Slice 3 Complete — Ready for `--no-steam-auth` Rig Smoke**)
+### Milestone 2 — Stock Client Join & Spawn on TheIsland
 - **Done in Slice 2:** `PackageMapClient` NetGUID export/ACK/NAK cache, `UActorChannel` `bOpen`/`bClose`/`MustBeMappedGUIDs`/content-block framing, `FRepLayout` delta codec + `Role`/`RemoteRole` swap, `FClassNetCache` RPC marshaling (`ServerMove`, `ClientAckGoodMove`, `ClientAdjustPosition`), and live multi-client UDP join + spawn + movement loop.
 - **Done in Slice 3:**
   - Full 1:1 stock v361.7 `FRepLayout` & `FClassNetCache` tables (`stock_layouts.blood`: 10 core classes, 761 contiguous handles, 74 RPCs, verified 1:1 checksums + `StockNetGuidRegistry`).
   - Streaming real cooked `.umap` loader (`umap_loader.blood`): parses real read-only `TheIsland` `.umap` packages (`PackageGuid`, static actor `NetGUID` paths, `FWorldTileInfo`, 729/729 `PxHeightField` tiles, and `UBodySetup` `PxTriangleMesh` + `PxConvexMesh` hulls) directly into the zero-alloc SAH BVH `CollisionWorld`.
   - Full post-join stock spawn RPC sequence (`rpc_join.blood`): `ServerNotifyLoadedWorld`, `ServerAcknowledgePossession`, `ServerShortTimeout`, `ServerUpdateCamera`, `ClientSetHUD`, `ClientSetHUDAndInitUIScenes`, `ClientRestart`, `ClientSetViewTarget`, `ServerRequestActorItems`, `ClientStartReceivingActorItems`/`ClientFinishedReceivingActorItems`, and `ServerRequestRespawnAtPoint` wired live into `ArkServer` with 12 byte-exact golden wire vectors.
-- **Remaining before live `--no-steam-auth` `ShooterGame.exe` rig smoke:**
+- **Join and spawn checks:**
   - Wire `--map-dir` startup flag into `serve` to load `TheIsland.umap` + `landscapesublevel.umap` into `ArkServer.collision` and `ArkServer.guid_cache` at boot (instead of the beach fixture).
   - Attach initial `PrimalCharacterStatusComponent` & `PrimalInventoryComponent` subobject property blocks inside the `ShooterCharacter` open bunch (health/stamina/max-weight CDO baselines).
-  - Record a live join and 60 seconds of movement with the recorder, then check it by replay.
+  - Compare stock connection, possession and movement functions offline, including the resulting replicated state.
 
 ### Milestone 3 — Terrain & Structure Collision + Faithful Movement (**Core SAH BVH, Multi-Tile Real HeightField & Convex Hulls Done in Slice 3**)
 - **Done in Slice 2–3:** cooked PhysX 3.4 `PxTriangleMesh`, `PxConvexMesh` (including `ICE\x01SUPM`/`GAUS`/`VALE` big convex hulls), and `PxHeightField` decoders; streaming real `TheIsland` `.umap` extraction (all 729 landscape tiles + 290 `BodySetup`s); 12-bin SAH BVH builder; zero-alloc `@budget(max_heap_allocs: 0)` multi-tile raycast/sphere/capsule sweeps; and `CollisionWorld` ground-snap + wall-blocking wired into `ServerMove` and 30 Hz SoA ticks.
@@ -161,7 +163,7 @@ Stock `ShooterGame.exe` against this server with full `TheIsland` (`--map-dir`),
 - Fixed by this pass: survivors could get stuck for good on low rocks (the server's capsule was narrower and reached below the feet; it now uses the cooked 45 x 86 capsule with 70 cm step-up); "Access Inventory" ran beach harvesting instead of opening the container; unknown view-inventory RPCs left the panel at "Receiving Remote Inventory..."; an item request for a container returned the player's own items; a rejoined survivor's punches hit like the pick they had out; wild dinos sat on team 50000, so stock treated them as another player's and offered no way into a knocked-out Dodo (their team is now the cooked `NamedTeamDefinitions` index, e.g. Herbivores 1).
 - Known gaps: the Campfire's storage counter reads `-6 / 3` because the server does not yet give it its built-in cooking blueprint items, so cooking does not work; dinos walk into large rocks; a melee swing hits the nearest dino within 360 cm even behind the survivor, including their own tame; tamed dinos read `Aggression Level: Attacking Target`; corpse yields are a hand-written table; harvested trees and bushes stay visible.
 - **Still to do:** `blood-ark-client` needs SteamNetworkingSockets, the stock item and structure layouts, and `CurrentWeapon` for equip state; the stock `InstancedFoliageActor` depletion path is unported.
-- **Gate:** Harvest resources, craft & place a thatch hut + storage box, tame a dodo, restart `blood-ark-server`, rejoin, and verify everything persists cleanly (and loads in stock `ShooterGameServer`).
+- **Persistence check.** Follow harvested items, crafted structures, storage and tame ownership through the save writer, loader and rejoin replication using isolated components. Compare the restored results with stock functions.
 
 ### Stock pass over the newer waves (2026-12-24)
 
@@ -174,8 +176,6 @@ Stock `ShooterGame.exe` v361.7 (ARK (Stream) content) against a local server:
 - Not tried against stock: taming and riding in this pass, electricity and turrets, armor and guns, farming, breeding, high-level crafting stations.
 
 ### Stock client with no graphics (2026-12-24)
-
-Only the recorder starts the stock client: `bun truth/record.ts client up --headless` runs `ShooterGame.exe` with Unreal's null renderer (`-arkheadless`), so it draws nothing and takes no GPU. It is for recording something missing, never for checking a change. The server needs full game content: a Tiny (streaming) install is not enough for `--map-dir`.
 
 - Seen working: rejoining a saved survivor onto a beach with dropped items, staying connected.
 - Fixed, with a wire test: the client dropped the connection (`ConnectionLost`) as soon as a dropped dung pile replicated. The server guessed which items carry stat values; it now reads each item's cooked `bUseItemStats`. The guess was wrong for dung, fertilizer, the paintbrush, rocket launcher, blood extractor, Tek trident, Thalassian launcher, and Gallimimus and Megalosaurus saddles.
@@ -214,6 +214,4 @@ Only the recorder starts the stock client: `bun truth/record.ts client up --head
 ### Milestone 5 — Blueprint VM Integration, Steam Auth, & Production Readiness
 - Wire `blood-ark-bpvm/` + demand-driven `ark-bp-thunks` into `blood-ark-server/` for cooked Blueprint actors & Workshop mods.
 - Add the thin `libsteam_api.so` (`SteamGameServer012`) C FFI shim for real Steam auth + server browser listing, plus Source RCON (`blood/panel/rcon.blood`).
-- **Gate:** Real Steam client joins a modded Island server, passes all offline parity suites, and holds 30 Hz under 10,000+ dinos and 50+ simulated players.
-
-> **Fast track for a Blood Client:** If a custom Blood client connects instead of stock `ShooterGame.exe`, Milestones 2 & 5 collapse dramatically — you skip `FRepLayout` bit-level UE4 compatibility, `libsteam_api.so`, and Kismet Blueprint bytecode emulation, and can replicate the SoA actor columns directly over the already-working `net.blood` reliable/unreliable UDP channels!
+- **Stock compatibility.** Keep the stock wire protocol, authentication and Blueprint execution in scope for modded worlds. Verify the server with offline comparisons. Performance testing follows completion of both rewrites.
