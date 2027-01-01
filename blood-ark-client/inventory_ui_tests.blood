@@ -577,7 +577,7 @@ test "nested CanvasPanel child with negative ZOrder stays strictly above ancesto
     assert quads[1].z_order > quads[0].z_order
 }
 
-test "consumed zero-quantity inventory item is omitted and hotbar click hit-tests cleanly" {
+test "received zero-quantity inventory item stays listed and hotbar click hit-tests cleanly" {
     let ev = LiveRpcEvents.empty()
     ev.inventory_items.push(ReplicatedInventoryItem {
         item_id1: 5u32, item_id2: 0u32, archetype_guid: 21u32, quantity: 0u32,
@@ -587,7 +587,7 @@ test "consumed zero-quantity inventory item is omitted and hotbar click hit-test
         "Survivor", "TheIsland", true, ReplicatedPlayerStatus.default_empty(), ev, [],
         0u32, 0u64, .None, "", 12.0f32,
     )
-    assert ui_st.items.is_empty()
+    assert ui_st.items.len() == 1u64 && ui_st.items[0u64].item_id1 == 5u32 && ui_st.items[0u64].quantity == 0u32
 
     let inv = UmgInventoryUi {
         base_doc: .None,

@@ -67,3 +67,46 @@ test "returned item reaches its actual hotbar slot through cooked metadata" {
         assert hud.hud_state.hotbar_slots[3u64].icon_vpath.is_empty() && hud.hud_state.hotbar_slots[4u64].quantity == 1u32
     }
 }
+
+@tag("game-files")
+test "cooked item weights follow BaseItemWeight and quantity" {
+    provide { std.sys.Host } {
+        let root = item_tests_content_root("OPENARK_ITEM_CONTENT")
+        assert !root.is_empty()
+        let note = item_presentation(root, "/Game/PrimalEarth/CoreBlueprints/Items/Notes/PrimalItem_Note.PrimalItem_Note_C")
+        assert note is .Ok(_)
+        if note is .Ok(value) { assert value.base_item_weight == .Some(0.05f32) && value.name == .Some("Note") }
+        let starting = item_presentation(root, "/Game/PrimalEarth/CoreBlueprints/Items/Notes/PrimalItem_StartingNote.PrimalItem_StartingNote_C")
+        assert starting is .Ok(_)
+        if starting is .Ok(value) { assert value.base_item_weight == .Some(0.01f32) && value.name == .Some("Specimen Implant") }
+        let ingot = item_presentation(root, "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_MetalIngot.PrimalItemResource_MetalIngot_C")
+        assert ingot is .Ok(_)
+        if ingot is .Ok(value) { assert value.base_item_weight == .Some(1.0f32) && value.name == .Some("Metal Ingot") }
+        let pick = item_presentation(root, "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.PrimalItem_WeaponStonePick_C")
+        assert pick is .Ok(_)
+        if pick is .Ok(value) { assert value.base_item_weight == .Some(2.0f32) && value.name == .Some("Stone Pick") }
+        let smithy = item_presentation(root, "/Game/Mods/StructuresPlusMod/Crafting/Smithy/PrimalItemStructure_SmithyPlus.PrimalItemStructure_SmithyPlus_C")
+        assert smithy is .Ok(_)
+        if smithy is .Ok(value) { assert value.base_item_weight == .Some(4.0f32) && value.name == .Some("S+ Smithy") }
+
+        let items: Vec<ReplicatedInventoryItem> = [
+            ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 1u32, archetype_guid: 1723u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "/Game/PrimalEarth/CoreBlueprints/Items/Notes/PrimalItem_Note.PrimalItem_Note_C" },
+            ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 2u32, archetype_guid: 555u32, quantity: 5u32, slot_index: -1i32, equipped: false, class_name: "/Game/PrimalEarth/CoreBlueprints/Resources/PrimalItemResource_MetalIngot.PrimalItemResource_MetalIngot_C" },
+            ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 3u32, archetype_guid: 7691u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "/Game/Mods/StructuresPlusMod/Crafting/Smithy/PrimalItemStructure_SmithyPlus.PrimalItemStructure_SmithyPlus_C" },
+            ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 4u32, archetype_guid: 539u32, quantity: 1u32, slot_index: -1i32, equipped: false, class_name: "/Game/PrimalEarth/CoreBlueprints/Items/Notes/PrimalItem_StartingNote.PrimalItem_StartingNote_C", allow_removal_from_inventory: false },
+            ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 5u32, archetype_guid: 323u32, quantity: 0u32, slot_index: -1i32, equipped: false, class_name: "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItem_WeaponStonePick.PrimalItem_WeaponStonePick_C" },
+        ]
+        let issues = resolve_item_presentations(root, mut items)
+        assert issues.is_empty()
+        assert items[4u64].presentation is .Some(_)
+        let tiles = build_data_list_from_replicated(items.view_of(), INVENTORY_DATA_LIST_LOCAL)
+        assert tiles.len() == 5u64
+        let expected_ids = [4u32, 1u32, 2u32, 3u32, 5u32]
+        let expected = [0.01f32, 0.05f32, 5.0f32, 4.0f32, 0.0f32]
+        for i in 0..5u64 {
+            assert tiles[i].item_id2 == expected_ids[i]
+            assert tiles[i].weight is .Some(_)
+            if tiles[i].weight is .Some(weight) { assert std.f32.abs(weight - expected[i]) < 0.0001f32 }
+        }
+    }
+}

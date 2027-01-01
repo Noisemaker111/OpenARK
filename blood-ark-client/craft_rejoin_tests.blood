@@ -156,6 +156,62 @@ test "craft add item decodes hide-from-inventory and allow-removal flags" {
     assert ui.blueprints.is_empty()
 }
 
+test "craft receive normalizes engram flags and keeps quantity-zero items listed" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    let engram = craft_add_item_payload(7689u32, 65537u32, 20u32, 543u32, 0i32, 0i32, false, true, false, true, false)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, engram)? == 1u64
+    let e = ev.inventory_items[0]
+    assert e.is_engram && e.is_blueprint && !e.allow_removal_from_inventory
+    let zero = craft_add_item_payload(7689u32, 65537u32, 21u32, 323u32, -1i32, 0i32, false, false, false, true, false)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, zero)? == 1u64
+    let z = ev.inventory_items[1]
+    assert z.quantity == 0u32 && !z.is_engram
+    let upd = craft_rpc_payload("ClientUpdateItemQuantity", [wire_object(7689u32), wire_pair(65537u32, 21u32), wire_whole(0i32)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, upd)? == 1u64
+    let ui = build_inventory_ui_state("Survivor", "TheIsland", true, ReplicatedPlayerStatus.default_empty(), ev, [], 0u32, 0u64, .None, "", 12.0f32)
+    assert ui.items.len() == 1u64 && ui.items[0].item_id2 == 21u32 && ui.items[0].quantity == 0u32
+    assert ui.blueprints.len() == 1u64 && ui.blueprints[0].item_id2 == 20u32
+    assert ui.blueprints[0].is_blueprint && ui.blueprints[0].is_engram
+}
+
+test "duplicate craft add keeps existing class while updating quantity and flags" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    let first = craft_add_item_payload(7689u32, 65537u32, 30u32, 323u32, 4i32, 0i32, false, false, false, true, false)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, first)? == 1u64
+    let dup = craft_add_item_payload(7689u32, 65537u32, 30u32, 287u32, 2i32, 0i32, true, false, false, false, false)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, dup)? == 1u64
+    assert ev.inventory_items.len() == 1u64
+    let it = ev.inventory_items[0]
+    assert it.archetype_guid == 323u32 && it.class_name == "PrimalItem_WeaponStonePick_C"
+    assert it.quantity == 3u32 && it.is_blueprint && !it.allow_removal_from_inventory
+    let ui = build_inventory_ui_state("Survivor", "TheIsland", true, ReplicatedPlayerStatus.default_empty(), ev, [], 0u32, 0u64, .None, "", 12.0f32)
+    assert ui.items.len() == 1u64 && ui.items[0].item_id2 == 30u32
+    assert ui.blueprints.len() == 1u64 && ui.blueprints[0].item_id2 == 30u32
+}
+
+test "duplicate craft add keeps equipped and bag entries separate and preserves bag class" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    let initial = craft_add_item_payload(7689u32, 65537u32, 40u32, 323u32, 4i32, 3i32, false, false, false, true, false)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, initial)? == 1u64
+    let equipped_dup = craft_add_item_payload(7689u32, 65537u32, 40u32, 323u32, 1i32, 0i32, true, false, true, false, false)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, equipped_dup)? == 1u64
+    assert ev.inventory_items.len() == 2u64
+    assert !ev.inventory_items[0].equipped && ev.inventory_items[0].quantity == 5u32 && ev.inventory_items[0].slot_index == 2i32
+    assert ev.inventory_items[1].equipped && ev.inventory_items[1].quantity == 2u32 && ev.inventory_items[1].is_blueprint && !ev.inventory_items[1].allow_removal_from_inventory
+    let bag_dup = craft_add_item_payload(7689u32, 65537u32, 40u32, 323u32, 2i32, 5i32, false, false, false, true, false)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, bag_dup)? == 1u64
+    assert ev.inventory_items[0].quantity == 3u32 && ev.inventory_items[0].slot_index == 4i32 && !ev.inventory_items[0].is_blueprint && ev.inventory_items[0].allow_removal_from_inventory
+    assert ev.inventory_items[1].quantity == 2u32 && ev.inventory_items[1].slot_index == -1i32
+    let stone_dup = craft_add_item_payload(7689u32, 65537u32, 40u32, 287u32, 7i32, 6i32, false, false, false, true, false)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, stone_dup)? == 1u64
+    assert ev.inventory_items.len() == 2u64
+    let bag = ev.inventory_items[0]
+    assert bag.quantity == 8u32 && bag.slot_index == 5i32 && bag.archetype_guid == 323u32 && bag.class_name == "PrimalItem_WeaponStonePick_C"
+}
+
 test "own inventory snapshots fence completion and clear stale items when the component GUID changes" {
     let cache = craft_guid_cache()
     let ev = LiveRpcEvents.empty()

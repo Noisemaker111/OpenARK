@@ -79,14 +79,18 @@ test "remote refresh announces only actual changes for the selected inventory" {
     assert ev.remote_inventory_items.is_empty() && ev.inventory_revision == 2u64
 }
 
-test "changed archetype drops stale item class and presentation" {
+test "duplicate changed archetype keeps existing item class and presentation" {
     let items: Vec<ReplicatedInventoryItem> = [ReplicatedInventoryItem {
         item_id1: 65537u32, item_id2: 1u32, archetype_guid: 4531u32, quantity: 1u32,
         slot_index: 3i32, equipped: false, class_name: "old",
         presentation: .Some(ItemPresentation { name: .None, name_unavailable: "", icon: "old" }),
     }]
-    upsert_replicated_inventory_item(mut items, 65537u32, 1u32, 4532u32, 1u32, 3i32, false, "")
-    assert items[0u64].archetype_guid == 4532u32 && items[0u64].class_name.is_empty() && items[0u64].presentation.is_none()
+    upsert_replicated_inventory_item(mut items, 65537u32, 1u32, 4532u32, 4u32, 3i32, false, "new")
+    set_replicated_item_flags(mut items, 65537u32, 1u32, false, true, false, false, false)
+    assert items[0u64].quantity == 4u32
+    assert items[0u64].archetype_guid == 4531u32 && items[0u64].class_name == "old"
+    assert items[0u64].presentation is .Some(_)
+    assert items[0u64].is_blueprint && !items[0u64].allow_removal_from_inventory
 }
 
 @tag("game-files")
