@@ -177,6 +177,7 @@ priv fn probe_server(name: str, gport: u16) -> ArkServer needs { std.sys.Env, st
     srv
 }
 
+@tag("network")
 test "stock and blood-ark-client peers get the same actors, HUD and Specimen Implant" {
     provide { std.sys.Host } {
         let ok = try {
@@ -426,6 +427,7 @@ test "a body decomposes on the stock timer and does not come back after a restar
 }
 
 @tag("game-files")
+@tag("network")
 test "a Dodo tamed through knock-out and feeding survives save and restart" {
     provide { std.sys.Host } {
         let ok = try {
@@ -539,6 +541,7 @@ test "a survivor steps over low rocks, stops at walls and is never trapped by ro
     assert stopped.x < 300.0f32 - radius + 1.0f32
 }
 
+@tag("network")
 test "a rejoined survivor still holds the pick they left with" {
     provide { std.sys.Host } {
         let ok = try {
@@ -605,6 +608,7 @@ test "a survivor saved inside the ground stays there until they have taken a ste
 }
 
 @tag("game-files")
+@tag("network")
 test "stock Island join offers creation without a pawn, inventory or saved survivor" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let ok = try {

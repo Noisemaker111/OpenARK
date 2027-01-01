@@ -96,6 +96,7 @@ test "the payload channel takes only newer, signed-off releases this app may run
     assert parse_client_bundle(bundle).is_none()
 }
 
+@tag("network")
 test "a join installs, repairs, updates and live-swaps the patch, and refuses when it cannot" {
     provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-preflight")? } catch { std.sys.IoError { .. } => { assert false; return } }
@@ -248,6 +249,7 @@ test "the update check outlives thirty releases and skips a refused one" {
     assert GITHUB_RELEASES_API.ends_with("per_page=30")
 }
 
+@tag("network")
 test "self-update runs the download's version probe before replacing the exe" {
     provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-probe")? } catch { std.sys.IoError { .. } => { assert false; return } }

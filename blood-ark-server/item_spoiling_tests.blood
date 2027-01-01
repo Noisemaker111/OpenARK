@@ -92,6 +92,7 @@ test "iced water containers load their real replacements and retain their water 
 
 @tag("game-files")
 @timeout(ms: 300000)
+@tag("network")
 test "a new player stack reports overdue spoilage and includes its replacement" {
     provide { std.sys.Host } {
         let ok = try { check_grant_spoiling_updates()?; true } catch { std.sys.IoError { .. } => false }
@@ -235,6 +236,7 @@ test "cooked spoil times, products and container multipliers come from the read-
 }
 
 @tag("game-files")
+@tag("network")
 test "stock UDP preserving bin slows spoiling, stacks split and merge, and timers survive a restart" {
     provide { std.sys.Host } {
         let ok = try { check_spoiling_protocol()?; true }

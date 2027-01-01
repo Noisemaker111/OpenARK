@@ -209,6 +209,7 @@ test "cooked fuel burners load the station recipe set and process different reso
 }
 
 @tag("game-files")
+@tag("network")
 test "stock UDP container placement, inventory transfer and light resume cooking through an atomic save" {
     provide { std.sys.Host } {
         let ok = try { check_container_survival_protocol()?; true }

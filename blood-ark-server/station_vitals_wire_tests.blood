@@ -22,6 +22,7 @@ priv fn move_args(t: f32, at: Vec3, mode: u8) -> Vec<RepPropValue> {
 }
 
 @tag("game-files")
+@tag("network")
 test "over UDP stations craft from cooked recipes, and a survivor takes fall damage and drowns" {
     provide { std.sys.Host } {
     let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

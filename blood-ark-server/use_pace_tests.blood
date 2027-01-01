@@ -1,6 +1,7 @@
 /// How fast a survivor can use things one after another.
 namespace blood_ark_server
 
+@tag("network")
 test "over UDP a second use right after the first is ignored, a refused one costs nothing, and nobody uses things asleep" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

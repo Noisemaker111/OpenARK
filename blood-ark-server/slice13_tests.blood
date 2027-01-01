@@ -314,6 +314,7 @@ test "Slice 13: overlapping async SaveWorld requests coalesce cleanly and persis
     }
 }
 
+@tag("network")
 test "Slice 13: live TCP Source RCON SaveWorld + SaveStatus + DoExit never writes the world on the tick thread with 500 dinos" {
     provide { std.sys.Host } {
         let tmp = std.r#test.TempDir.with_prefix("s13_rcon_live_")?

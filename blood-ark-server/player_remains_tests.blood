@@ -128,6 +128,7 @@ priv fn cut_and_reload(path: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock
     assert back.structures.death_bags[0].consumed
 }
 
+@tag("network")
 test "over UDP a survivor fast travels bed to bed, leaving their items and no body" {
     provide { std.sys.Host } {
         let ran = try { fast_travel_round()?; true } catch { std.sys.IoError { .. } => false }
@@ -260,6 +261,7 @@ priv fn chosen_character(id: u64) -> RepPropValue {
 }
 
 @tag("game-files")
+@tag("network")
 test "over UDP a character goes up from one server, comes down on another, and a new one replaces it" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

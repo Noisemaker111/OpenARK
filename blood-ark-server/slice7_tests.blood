@@ -282,6 +282,7 @@ test "cluster transfer: atomic rename-on-claim prevents dupes & tamper detection
     }
 }
 
+@tag("network")
 test "live two-server loopback UDP cluster transfer: upload on Server A -> claim on Server B -> zero dupes" {
     provide { std.sys.Host } {
     let r = run_cluster_transfer_e2e("", "LoopbackCluster7") catch {

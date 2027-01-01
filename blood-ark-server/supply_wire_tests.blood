@@ -150,6 +150,7 @@ test "cooked spawning volumes drop a crate that descends, fills from its loot se
 }
 
 @tag("game-files")
+@tag("network")
 test "over UDP a stock client far away is given a falling crate, told it landed and told each loss of health; the owner's settings files are followed" {
     provide { std.sys.Host } {
         let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

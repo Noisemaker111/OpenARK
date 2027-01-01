@@ -48,6 +48,7 @@ test "win strings cross to UTF-16 and back, and process slots keep their handles
     }
 }
 
+@tag("network")
 test "win http sends method, path, query, headers and body over loopback and refuses other plain hosts" {
     provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
         let lo = try { std.sys.Ipv4Addr.parse("127.0.0.1")? } catch { std.Malformed { .. } => { assert false; return } }
@@ -83,6 +84,7 @@ test "win http sends method, path, query, headers and body over loopback and ref
     }
 }
 
+@tag("network")
 test "win download stops at the size limit and writes nothing" {
     provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-win-dl")? } catch { std.sys.IoError { .. } => { assert false; return } }

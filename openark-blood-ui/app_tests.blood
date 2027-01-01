@@ -439,6 +439,7 @@ priv fn serve_one_http_response(listen_fd: std.os.Fd, done: std.sync.Atomic<bool
     let _ = try { std.sys.Net.shutdown_write(conn)?; true } catch { std.sys.IoError { .. } => false }
 }
 
+@tag("network")
 test "winhttp downloader verifies sha256 against local loopback server, rejects mismatch, and stages self-update" {
     provide { std.sys.Host, std.tasks.PoolTasks, WinHostSys } {
         let tmp = try { std.r#test.TempDir.with_prefix("openark-blood-p4-dl")? } catch { std.sys.IoError { .. } => { assert false; return } }
@@ -1300,6 +1301,7 @@ test "source rcon packet codec handles round-trip and rejects malformed frames" 
     assert r_term is .Err(.MalformedTerminator)
 }
 
+@tag("network")
 test "source rcon live loopback tcp auth, commands, multi-packet reassembly, and timeout" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         // 1. Full loopback smoke test: bad auth, ListPlayers, SaveWorld, GetChat, Broadcast, 3-packet MultiPacketTest
@@ -2042,6 +2044,7 @@ test "ui overhaul: inline Play button, password Edit button, and click-blocking 
     }
 }
 
+@tag("network")
 test "the loopback server takes a pending connection and stops when the client finishes" {
     provide { std.sys.Host } {
         try {

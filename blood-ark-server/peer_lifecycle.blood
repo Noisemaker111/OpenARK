@@ -106,6 +106,7 @@ test "an account that joins again gets the player id it had" {
     }
 }
 
+@tag("network")
 test "a client that closes channel 0 has left, and nobody plays its survivor" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

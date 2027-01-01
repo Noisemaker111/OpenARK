@@ -100,6 +100,7 @@ test "the island's cooked zone managers load with their tables, volumes and desi
 }
 
 @tag("game-files")
+@tag("network")
 test "a cleared spawn zone refills on its interval and sleeps until a survivor nears" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

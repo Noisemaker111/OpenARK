@@ -87,6 +87,7 @@ priv fn played(srv: ArkServer, args: Option<Vec<RepPropValue>>) -> str {
 }
 
 @tag("game-files")
+@tag("network")
 test "over UDP a survivor emotes, hides the hat, talks, raises the map, mutes, shows a badge and asks what stands on a floor" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

@@ -1,6 +1,7 @@
 /// The short words a server has for one player, heard over UDP by a headless stock-protocol client.
 namespace blood_ark_server
 
+@tag("network")
 test "over UDP a player hears what a plant's menu answers, that their item's wait began, that they are at the top level, and why they were kicked" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

@@ -109,6 +109,7 @@ priv fn s11_make_tek_fuel_bp_host() -> blood_ark_bpvm.ArkNativeHost {
     host
 }
 
+@tag("network")
 test "Slice 11: parked zero-alloc cdylib AOT tick drives Tek Generator fuel burn with bit-exact BLAKE3 parity" {
     provide { std.sys.Host, blood_ark_bpvm.BpAotBridge } {
         let tmp = std.r#test.TempDir.with_prefix("s11_aot_")?

@@ -2,6 +2,7 @@
 namespace blood_ark_server
 
 @tag("game-files")
+@tag("network")
 test "over UDP tribemates hear who came, who died of what and who left, strangers only who came, and the dead why when they are back" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

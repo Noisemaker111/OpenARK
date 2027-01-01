@@ -2,6 +2,7 @@
 /// all with the RPCs a stock client sends.
 namespace blood_ark_server
 
+@tag("network")
 test "a stock invite, accept, promote, rename, tribe log and removal work over UDP and survive a restart" {
     provide { std.sys.Host } {
         let ran = try { stock_tribe_round(false)?; true } catch { std.sys.IoError { .. } => false }
@@ -108,6 +109,7 @@ priv fn play_stock_tribe(qfd: std.os.Fd, gfd: std.os.Fd, cfd_a: std.os.Fd, cfd_b
     assert srv.tribes.tribes.is_empty() && none_left.load_tribes_from_dir(dir)? == 0u64
 }
 
+@tag("network")
 test "stock rank groups, government, alliance and war calls work over UDP and persist in the tribe files" {
     provide { std.sys.Host } {
         let ran = try { stock_tribe_round(true)?; true } catch { std.sys.IoError { .. } => false }

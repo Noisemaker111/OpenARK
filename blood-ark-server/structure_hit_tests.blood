@@ -2,6 +2,7 @@
 namespace blood_ark_server
 
 @tag("game-files")
+@tag("network")
 test "over UDP a struck foundation shows the blow and its end, and its menu's picks reach the client" {
     provide { std.sys.Host } {
     let local = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 0u16 }

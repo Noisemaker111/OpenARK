@@ -21,6 +21,7 @@ priv fn pin_args(target: NetworkGuid, pin: i32, setting: bool) -> Vec<RepPropVal
 }
 
 @tag("game-files")
+@tag("network")
 test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly what stock moves and survive a reload" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
@@ -265,6 +266,7 @@ priv fn read_folder_news(cfd: std.os.Fd, mut conn: NetConnection, pc: NetworkGui
     news
 }
 
+@tag("network")
 test "over UDP the text box makes folders and names a tame, folders limit drop all, and both survive a reload" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

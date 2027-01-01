@@ -243,6 +243,7 @@ test "dispatch_post_join_pc_rpc drives complete post-join lifecycle and Island s
     assert pt.z > 179.0f32 && pt.z < 181.0f32
 }
 
+@tag("network")
 test "over UDP the admin password unlocks the message of the day, cheats and a ban that holds" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

@@ -127,6 +127,7 @@ test "zero-alloc 30 Hz SoA world tick with live CollisionWorld heightfield + SAH
     assert c1 == c2
 }
 
+@tag("network")
 test "live localhost UDP end-to-end: A2S + 3 client joins + ActorChannel spawns + ServerMove + collision + .arkprofile" {
     provide { std.sys.Host } {
         let rep = run_localhost_udp_e2e(1000u64, 3u64, 30u64) catch {

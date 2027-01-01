@@ -7,6 +7,7 @@ priv fn told_name(args: Option<Vec<RepPropValue>>) -> u32 {
     if sent.len() == 1u64 && sent[0] is .Name { v: .Hardcoded { index } } { index } else { 0u32 }
 }
 
+@tag("network")
 test "over UDP a player gives the spectator password, watches the others, and comes back in a new body" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

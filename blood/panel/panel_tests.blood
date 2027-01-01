@@ -1540,6 +1540,7 @@ priv fn run_mock_rcon_server(listener: std.os.Fd) -> Result<(), std.sys.IoError>
     }
 }
 
+@tag("network")
 test "Source RCON TCP loopback over std.sys.Net.Live (auth ok + wrong password refused)" {
     provide { std.sys.Net.Live, std.tasks.PoolTasks } {
         let listen_addr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: 0u16 }
@@ -1776,6 +1777,7 @@ test "Single-call systemctl show parser, background status poller cache, and fin
     }
 }
 
+@tag("network")
 test "Persistent multi-client SSE stream pushes heartbeats, live status updates on cache change, enforces cap, and cleans up on disconnect" {
     assert extract_request_cookie(.Some("foo=1; ark_session=abc123; bar=2"), "ark_session") == .Some("abc123")
     assert extract_request_cookie(.Some("foo=1"), "ark_session") is .None

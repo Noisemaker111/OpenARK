@@ -2,6 +2,7 @@
 namespace blood_ark_server
 
 @tag("game-files")
+@tag("network")
 test "over UDP a bear trap holds the survivor who steps in, hurts them, and lets go when it has worn out" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

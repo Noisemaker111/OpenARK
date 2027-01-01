@@ -286,6 +286,7 @@ priv fn serve_two_fake_a2s(
     }
 }
 
+@tag("network")
 test "streaming pings deliver fast server ping before slow or dead servers finish" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let fd_dead = try { std.sys.Net.socket(std.sys.IpFamily.V4, std.sys.SockKind.Datagram)? } catch { std.sys.IoError { .. } => { assert false; return } }

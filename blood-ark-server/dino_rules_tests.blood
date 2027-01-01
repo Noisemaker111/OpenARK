@@ -125,6 +125,7 @@ priv fn step_until_bites(mut srv: ArkServer, bites: u32) -> bool needs { std.sys
 }
 
 @tag("game-files")
+@tag("network")
 test "over UDP a survivor freezes a tame in a cryopod, throws it out and gets the same creature back" {
     provide { std.sys.Host } {
     let lo = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

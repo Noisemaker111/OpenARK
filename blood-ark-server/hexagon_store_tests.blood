@@ -21,6 +21,7 @@ priv fn ArkServer.carried(srv: ArkServer, ai: u64, class: str) -> u32 {
 }
 
 @tag("game-files")
+@tag("network")
 test "over UDP a survivor buys with hexagons what each offer's own class says, and no more than they can pay" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

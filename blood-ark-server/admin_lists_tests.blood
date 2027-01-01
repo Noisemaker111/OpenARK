@@ -13,6 +13,7 @@ priv fn row_text(args: Option<Vec<RepPropValue>>, i: u64) -> Vec<str> {
     out
 }
 
+@tag("network")
 test "over UDP an admin reads who is here, banned and let in unchecked, and the server's settings" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

@@ -2,6 +2,7 @@
 namespace blood_ark_server
 
 @tag("game-files")
+@tag("network")
 test "over UDP a creature carries its tamer's names, asks for a rank, answers a whistle and is nobody's when given up" {
     provide { std.sys.Host } {
     let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)

@@ -44,6 +44,7 @@ priv fn ArkServer.weapon_value(srv: ArkServer, ai: u64, name: str) -> blood_ark_
 }
 
 @tag("game-files")
+@tag("network")
 test "the electric prod swings by its own script, which wears it as ARK's does" {
     provide { std.sys.Host } {
         let .Some((srv, ai, id)) = holding(gear_kind("PrimalItem_WeaponProd")) else { assert false; return }
@@ -62,6 +63,7 @@ test "the electric prod swings by its own script, which wears it as ARK's does" 
 }
 
 @tag("game-files")
+@tag("network")
 test "the Tek pistol's second button changes what it does, and it holds its fire meanwhile" {
     provide { std.sys.Host } {
         let .Some((srv, ai, _)) = holding(gear_kind("PrimalItem_WeaponTekPistol")) else { assert false; return }
