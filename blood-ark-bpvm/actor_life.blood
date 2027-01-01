@@ -27,6 +27,8 @@ pub fn ArkNativeHost.ready_start(mut host: ArkNativeHost, class: str) -> bool {
 /// @runs AActor::UserConstructionScript except AMissionType AMissionDispatcher APrimalStructureItemContainer_HordeCrate AHordeCrateManager AShooterGameMode APlayerController APrimalRift
 pub fn ArkNativeHost.begin_life(mut host: ArkNativeHost, who: ObjectId) -> bool {
     if !host.is_valid_object(who) { return false }
+    // Asked about one script, what a thing it made does by itself is another's.
+    if host.lists_nobody { return true }
     if !host.begun.insert(who.id) { return true }
     if host.is_a(who, "HordeCrateManager") { return host.begin_horde_manager(who, false) }
     if host.is_a(who, "PrimalStructureItemContainer_HordeCrate") { return host.begin_horde_crate(who) }
@@ -40,8 +42,6 @@ pub fn ArkNativeHost.begin_life(mut host: ArkNativeHost, who: ObjectId) -> bool 
 pub fn ArkNativeHost.construct_actor(mut host: ArkNativeHost, who: ObjectId) {
     let _ = host.raise(who, "UserConstructionScript", [])
     let _ = host.raise_if(who, "bBPPreInitializeComponents", "BPPreInitializeComponents", [])
-    // @derived ShooterGameServer.pdb AActor::InitializeComponents (0x246f670)
-    if host.is_a(who, "ShooterProjectile") { host.init_projectile_movement(who) }
     let _ = host.raise_if(who, "bBPPostInitializeComponents", "BPPostInitializeComponents", [])
 }
 
@@ -75,7 +75,6 @@ priv fn ArkNativeHost.begin_play(mut host: ArkNativeHost, who: ObjectId) -> bool
         if host.is_a(who, "PrimalCharacter") && host.held_flag(who, "bUseBPTimerNonDedicated") { host.plan_character_tick(who) }
         return true
     }
-    if host.is_a(who, "PrimalBuff") { return host.buff_begins_play(who) }
     host.joins_slow_ticks(who)
     let class = host.memory.get_class_name(who) ?? ""
     if host.class_feels(class) && !host.class_is_child_of(class, "PrimalStructure") && !host.class_is_child_of(class, "PrimalBuff") && !host.class_is_child_of(class, "PrimalCharacter") && !host.class_is_child_of(class, "ShooterProjectile") { host.newly_feeling.push(who) }

@@ -352,17 +352,13 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         "dinofireprojectileex" => {
             if no_class(first) { return .Some(.None) }
             if !host.lists_nobody { return .None }
+            let shot = host.spawn_actor_at(class_arg_name(first), arg_at(args, 1).as_vector(), .Some(id))
             let dir = arg_at(args, 2).as_vector()
-            let shot = host.spawn_actor_settled(class_arg_name(first), Transform {
-                rotation: rotator_to_quat(vec_to_rotator(dir)),
-                translation: arg_at(args, 1).as_vector(),
-                scale3d: Vec3.one(),
-            }, .Some(id), true)
+            host.set_actor_rotation(shot, vec_to_rotator(dir))
             host.keep(shot, "Instigator", .Object(.Some(id)))
             host.keep(shot, "DamageCauser", .Object(.Some(id)))
             host.init_shot_velocity(shot, dir, arg_at(args, 5).as_f32())
             let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
-            let _ = host.begin_life(shot)
             .None
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::FireMultipleProjectilesEx_Implementation (0x654fb0)
@@ -375,16 +371,12 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             let n = std.num.min(locs.len(), dirs.len())
             for i in 0..n {
                 let dir = dirs[i].as_vector()
-                let shot = host.spawn_actor_settled(cls, Transform {
-                    rotation: rotator_to_quat(vec_to_rotator(dir)),
-                    translation: locs[i].as_vector(),
-                    scale3d: Vec3.one(),
-                }, .Some(id), true)
+                let shot = host.spawn_actor_at(cls, locs[i].as_vector(), .Some(id))
+                host.set_actor_rotation(shot, vec_to_rotator(dir))
                 host.keep(shot, "Instigator", .Object(.Some(id)))
                 host.keep(shot, "DamageCauser", .Object(.Some(id)))
                 host.init_shot_velocity(shot, dir, arg_at(args, 5).as_f32())
                 let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
-                let _ = host.begin_life(shot)
             }
             .None
         }
@@ -397,16 +389,12 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             let cls = class_arg_name(attacks[idx].get_struct_field("ProjectileClass"))
             if cls.is_empty() || !host.class_is_child_of(cls, "ShooterProjectile") { return .Some(.None) }
             let dir = arg_at(args, 1).as_vector()
-            let shot = host.spawn_actor_settled(cls, Transform {
-                rotation: rotator_to_quat(vec_to_rotator(dir)),
-                translation: first.as_vector(),
-                scale3d: Vec3.one(),
-            }, .Some(id), true)
+            let shot = host.spawn_actor_at(cls, first.as_vector(), .Some(id))
+            host.set_actor_rotation(shot, vec_to_rotator(dir))
             host.keep(shot, "Instigator", .Object(.Some(id)))
             host.keep(shot, "DamageCauser", .Object(.Some(id)))
             host.init_shot_velocity(shot, dir, 0.0f32)
             let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
-            let _ = host.begin_life(shot)
             .None
         }
         // Whoever is of the owner's side may in, if their tribe lets them; the class's own script has the last word.

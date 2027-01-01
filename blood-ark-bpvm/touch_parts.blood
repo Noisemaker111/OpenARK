@@ -322,50 +322,9 @@ pub fn ArkNativeHost.named_part(host: ArkNativeHost, who: ObjectId, name: str) -
     .None
 }
 
-/// The parts AShooterProjectile's own C++ constructor makes before a Blueprint's cooked subobject overrides: the
-/// native constructor keeps those overrides out, as `FPropertyTag` `KeepPart` does for an already-made subobject.
-/// @derived ShooterGameServer.pdb AShooterProjectile::AShooterProjectile (0xf14d80), UProjectileMovementComponent::UProjectileMovementComponent (0x2657010), USphereComponent::USphereComponent (0x26d1760)
-fn ArkNativeHost.give_shooter_projectile_parts(mut host: ArkNativeHost, whose: ObjectId) {
-    let short = "${whose.id}"
-    if host.held(whose, "CollisionComp").as_object().is_none() {
-        let cc = host.memory.spawn_object("SphereComp of ${short}", "SphereComponent")
-        host.owners.insert(cc.id, whose)
-        host.keep(cc, "SphereRadius", .Float(5.0f32))
-        host.keep(whose, "CollisionComp", .Object(.Some(cc)))
-        if host.held(whose, "RootComponent").as_object().is_none() {
-            host.keep(whose, "RootComponent", .Object(.Some(cc)))
-        }
-    }
-    let .Some(cc) = host.held(whose, "CollisionComp").as_object() else { return }
-    if host.held(whose, "MovementComp").as_object().is_none() {
-        let mc = host.memory.spawn_object("ProjectileComp of ${short}", "ProjectileMovementComponent")
-        host.owners.insert(mc.id, whose)
-        host.keep(mc, "UpdatedComponent", .Object(.Some(cc)))
-        host.keep(mc, "InitialSpeed", .Float(2000.0f32))
-        host.keep(mc, "MaxSpeed", .Float(2000.0f32))
-        host.keep(mc, "bRotationFollowsVelocity", .Bool(true))
-        host.keep(mc, "ProjectileGravityScale", .Float(0.0f32))
-        host.keep(mc, "MinLifespanToUpdate", .Float(0.01f32))
-        host.keep(whose, "MovementComp", .Object(.Some(mc)))
-    }
-    if host.held(whose, "ParticleComp").as_object().is_none() {
-        let pc = host.memory.spawn_object("ParticleComp of ${short}", "ParticleSystemComponent")
-        host.owners.insert(pc.id, whose)
-        host.keep(pc, "AttachParent", .Object(.Some(cc)))
-        host.keep(whose, "ParticleComp", .Object(.Some(pc)))
-    }
-    if host.held(whose, "StaticMeshComp").as_object().is_none() {
-        let sm = host.memory.spawn_object("StaticMeshComp of ${short}", "StaticMeshComponent")
-        host.owners.insert(sm.id, whose)
-        host.keep(sm, "AttachParent", .Object(.Some(cc)))
-        host.keep(whose, "StaticMeshComp", .Object(.Some(sm)))
-    }
-}
-
 /// Gives a thing just made the parts its class and those above it make, each in the variable of its name.
 /// @derived UE4.5 AActor::ExecuteConstruction, USimpleConstructionScript::ExecuteScriptOnActor, AMissionSpline::AMissionSpline, AShooterProjectile::AShooterProjectile, APrimalStructure::APrimalStructure, ACharacter::ACharacter, AEmitter::AEmitter, ADestructibleActor::ADestructibleActor, AStaticMeshActor::AStaticMeshActor
 fn ArkNativeHost.give_parts(mut host: ArkNativeHost, whose: ObjectId, class: str) {
-    if host.is_a(whose, "ShooterProjectile") { host.give_shooter_projectile_parts(whose) }
     if !host.memory.parts.is_empty() {
         let cur: Option<str> = .Some(ascii_lower(class))
         for _ in 0..64u64 {
@@ -399,6 +358,24 @@ fn ArkNativeHost.give_parts(mut host: ArkNativeHost, whose: ObjectId, class: str
         host.keep(whose, "AudioComponent", .Object(.Some(ac)))
         if host.held(whose, "RootComponent").as_object().is_none() {
             host.keep(whose, "RootComponent", .Object(.Some(ac)))
+        }
+    }
+    if host.is_a(whose, "ShooterProjectile") {
+        if host.held(whose, "MovementComp").as_object().is_none() {
+            let mc = host.memory.spawn_object("MovementComp of ${whose.id}", "ProjectileMovementComponent")
+            host.owners.insert(mc.id, whose)
+            // @derived ShooterGameServer.pdb AShooterProjectile::AShooterProjectile: InitialSpeed = MaxSpeed = 2000.0 (0x44fa0000)
+            host.keep(mc, "InitialSpeed", .Float(2000.0f32))
+            host.keep(mc, "MaxSpeed", .Float(2000.0f32))
+            host.keep(whose, "MovementComp", .Object(.Some(mc)))
+        }
+        if host.held(whose, "CollisionComp").as_object().is_none() {
+            let cc = host.memory.spawn_object("CollisionComp of ${whose.id}", "SphereComponent")
+            host.owners.insert(cc.id, whose)
+            host.keep(whose, "CollisionComp", .Object(.Some(cc)))
+            if host.held(whose, "RootComponent").as_object().is_none() {
+                host.keep(whose, "RootComponent", .Object(.Some(cc)))
+            }
         }
     }
     if host.is_a(whose, "PrimalStructure") && host.held(whose, "MyStaticMesh").as_object().is_none() {

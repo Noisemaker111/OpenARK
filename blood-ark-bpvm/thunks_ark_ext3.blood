@@ -48,7 +48,7 @@ pub fn route_ark_ext3(
             let cls = class_arg_name(arg_at(args, 0))
             if cls.is_empty() || eq_ignore_ascii_case(cls, "None") { return .Some(.Some(.Object(.None))) }
             let id = host.spawn_actor_at(cls, arg_at(args, 2).as_vector(), arg_at(args, 4).as_object())
-            host.set_spawn_rotation(id, arg_at(args, 3).as_rotator())
+            host.set_actor_rotation(id, arg_at(args, 3).as_rotator())
             host.keep(id, "Instigator", .Object(arg_at(args, 5).as_object()))
             .Some(.Object(.Some(id)))
         }

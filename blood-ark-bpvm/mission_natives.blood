@@ -277,16 +277,12 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
             let loc = arg_at(args, 1).as_vector()
             let vel = arg_at(args, 2).as_vector()
             let firing = arg_at(args, 4).as_object()
-            let shot = host.spawn_actor_settled(cls, Transform {
-                rotation: rotator_to_quat(rotator_from_x(vel)),
-                translation: loc,
-                scale3d: Vec3.one(),
-            }, firing, false)
+            let shot = host.spawn_actor_at(cls, loc, firing)
+            host.set_actor_rotation(shot, vec_to_rotator(vel))
             if firing is .Some(by) {
                 host.keep(shot, "Instigator", .Object(.Some(by)))
                 host.keep(shot, "DamageCauser", .Object(.Some(by)))
             }
-            let _ = host.begin_life(shot)
             let _ = host.raise(shot, "BPInitializedVelocity", [.Vector(vel), .Float(0.0f32)])
             .Some(.Object(.Some(shot)))
         }
@@ -309,7 +305,7 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
             let class = if !dc.is_empty() { dc } else { setup.get_struct_field("DinoSoftReference").get_struct_field("AssetLongPathname").as_str_value() }
             if host.mission_is(id, MISSION_OVER) || class.is_empty() { return .Some(.Some(.Object(.None))) }
             let made = host.spawn_actor_at(class, first.as_vector(), .None)
-            host.set_spawn_rotation(made, arg_at(args, 1).as_rotator())
+            host.set_actor_rotation(made, arg_at(args, 1).as_rotator())
             let marks: [str; 5] = ["bIsHordeDino", "bPreventUploading", "bIsTemporaryMissionDino", "bPreventHibernation", "bSuppressDeathNotification"]
             for i in 0u64..5u64 { host.keep(made, marks[i], .Bool(true)) }
             host.keep(made, "AbsoluteBaseLevel", .Int(std.num.max(setup.get_struct_field("DinoLevel").as_i32(), 0i32)))
@@ -323,7 +319,7 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
                 let _ = host.raise_if(made, "bUseBP_OnTamedOrderReceived", "BP_OnTamedOrderReceived", heard.clone())
                 let _ = host.raise_if(made, "bUseBPPreventOrderAllowed", "BPPreventOrderAllowed", heard)
             }
-            let _ = host.begin_life(made)
+            if !host.lists_nobody { let _ = host.begin_life(made) }
             .Some(.Object(.Some(made)))
         }
         // @derived ShooterGameServer.pdb AMissionType::SpawnMissionStructure (0x0038d750) MissionStructures, OwnerMission
@@ -331,14 +327,14 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
             let class = class_arg_name(first)
             if host.mission_is(id, MISSION_OVER) || class.is_empty() { return .Some(.Some(.Object(.None))) }
             let made = host.spawn_actor_at(class, arg_at(args, 1).as_vector(), .None)
-            host.set_spawn_rotation(made, arg_at(args, 2).as_rotator())
+            host.set_actor_rotation(made, arg_at(args, 2).as_rotator())
             host.keep(made, "OwnerMission", .Object(.Some(id)))
             let team = arg_at(args, 4).as_i32()
             if team == 0i32 && arg_at(args, 3).as_object() is .Some(player) { if host.survivor_of(player) is .Some(w) { team = actor_targeting_team(host, w) } }
             host.keep(made, "TargetingTeam", .Int(team))
             host.made_for(id, "MissionStructures", made)
             // It has ARK start it by hand, before it is put down.
-            let _ = host.begin_life(made)
+            let _ = if host.lists_nobody { host.raise(made, "ReceiveBeginPlay", []).is_some() } else { host.begin_life(made) }
             .Some(.Object(.Some(made)))
         }
         // Asked of the class, with somebody who knows the world first.

@@ -238,7 +238,7 @@ pub fn route_gameplay_statics(
             }
             let tf = arg_at(args, 2).as_transform()
             let owner: Option<ObjectId> = if args.len() > 4 { args[4].as_object() } else { .None }
-            let spawned = host.spawn_actor_settled(cls_name, tf, owner, true)
+            let spawned = host.spawn_actor_with_transform(cls_name, tf, owner)
             if arg_at(args, 0).as_object() is .Some(ctx_id) {
                 let inst_opt: Option<ObjectId> = if host.is_a(ctx_id, "Pawn") {
                     .Some(ctx_id)

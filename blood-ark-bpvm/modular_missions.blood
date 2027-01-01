@@ -127,7 +127,7 @@ fn ArkNativeHost.modular_part(mut host: ArkNativeHost, id: ObjectId, lower: str,
         "spawnactorformissionmodule" => {
             let class = class_arg_name(arg_at(args, 0))
             if class.is_empty() { return .Some(.Some(.Object(.None))) }
-            let made = host.spawn_actor_settled(class, arg_at(args, 1).as_transform(), .None, true)
+            let made = host.spawn_actor_with_transform(class, arg_at(args, 1).as_transform(), .None)
             let _ = host.begin_life(made)
             host.made_for(id, "SpawnedForModuleActors", made)
             .Some(.Object(.Some(made)))

@@ -289,24 +289,6 @@ pub fn unrotate_vector_by_rotator(v: Vec3, r: Rotator) -> Vec3 {
     Vec3.new(0.0f32 + v.z * x.z + v.y * x.y + v.x * x.x, 0.0f32 + v.z * y.z + v.y * y.y + v.x * y.x, 0.0f32 + v.z * z.z + v.y * z.y + v.x * z.x)
 }
 
-/// The rotation a spawned actor's root component keeps after ARK registers it: the quaternion is stored as an
-/// `FRotator`, then the component's world transform is built from that rotator again.
-/// @derived ShooterGameServer.pdb AActor::PostSpawnInitialize (0x246f2d0), USceneComponent::InternalSetWorldLocationAndRotation (0x2671b60), USceneComponent::OnRegister (0x266e1d0), USceneComponent::UpdateComponentToWorldWithParent (0x266df20)
-pub fn settled_spawn_rotation(q: Quat) -> Quat {
-    if q.x == 0.0f32 && q.y == 0.0f32 && q.z == 0.0f32 && q.w == 1.0f32 { return q }
-    rotator_to_quat(quat_to_rotator(q))
-}
-
-/// The stored rotation for an actor spawned from an `FTransform`: ARK first reads the transform's quaternion as an
-/// `FRotator` (as `UGameplayStatics::BeginSpawningActorFromClass` and `SpawnActorForMissionModule` do) and then the
-/// root component settles once more.
-/// @derived ShooterGameServer.pdb UGameplayStatics::BeginSpawningActorFromClass (0x25459a0), AMissionType_ModularMissionBase::SpawnActorForMissionModule_Implementation (0x3a7e60)
-pub fn spawn_transform_rotation(q: Quat) -> Quat { settled_spawn_rotation(settled_spawn_rotation(q)) }
-
-/// The stored rotation for an actor spawned from a location and an `FRotator`.
-/// @derived ShooterGameServer.pdb AActor::PostSpawnInitialize (0x246f2d0), USceneComponent::OnRegister (0x266e1d0)
-pub fn spawn_rotator_rotation(r: Rotator) -> Quat { settled_spawn_rotation(rotator_to_quat(r)) }
-
 /// Which way a direction points, without a roll: `FVector::Rotation`.
 pub fn vec_to_rotator(v: Vec3) -> Rotator {
     Rotator.new(degrees_of(v.z, std.f32.sqrt(v.x * v.x + v.y * v.y)), degrees_of(v.y, v.x), 0.0f32)

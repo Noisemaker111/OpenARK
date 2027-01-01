@@ -529,7 +529,7 @@ fn ArkNativeHost.body_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             let class = class_arg_name(host.held(id, "AIControllerClass"))
             if host.held(id, "Controller").as_object().is_some() || class.is_empty() || eq_ignore_ascii_case(class, "None") { return .Some(.None) }
             let mind = host.spawn_actor_at(class, host.get_actor_location(id), .None)
-            let _ = host.begin_life(mind)
+            if !host.lists_nobody { let _ = host.begin_life(mind) }
             let _ = host.try_native(mind, "Possess", [.Object(.Some(id))])
             .None
         }

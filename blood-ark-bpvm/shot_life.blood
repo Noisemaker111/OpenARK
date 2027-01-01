@@ -26,49 +26,6 @@ fn ArkNativeHost.show_shot(mut host: ArkNativeHost, shot: ObjectId, at: Vec3, sp
     host.keep(shot, "LastVelocity", .Vector(speed))
 }
 
-/// Runs the start every projectile movement part does after construction: its speed is made the class's initial speed,
-/// the root turns to face where it goes, and the root reports that speed.
-/// @derived ShooterGameServer.pdb UProjectileMovementComponent::InitializeComponent (0x2657200), UMovementComponent::UpdateComponentVelocity (0x025efee0)
-pub fn ArkNativeHost.init_projectile_movement(mut host: ArkNativeHost, shot: ObjectId) {
-    let .Some(mc) = host.held(shot, "MovementComp").as_object() else { return }
-    let raw = host.held(mc, "Velocity").as_vector()
-    let vel = raw
-    let lensq = (raw.x * raw.x + raw.y * raw.y) + raw.z * raw.z
-    if lensq <= 0.0f32 { return }
-    let initial = host.held_num(mc, "InitialSpeed")
-    if initial > 0.0f32 {
-        if lensq == 1.0f32 { vel = raw }
-        else if lensq < 1.0e-8f32 { vel = Vec3.zero() }
-        else {
-            let by = inverse_root(lensq)
-            vel = Vec3.new(raw.x * by, raw.y * by, raw.z * by)
-        }
-        vel = Vec3.new(vel.x * initial, vel.y * initial, vel.z * initial)
-        host.keep(mc, "Velocity", .Vector(vel))
-    }
-    let updated = host.held(mc, "UpdatedComponent").as_object()
-    if host.held_flag(mc, "bInitialVelocityInLocalSpace") {
-        if updated is .Some(upd) {
-            vel = Quat.rotate_vector(host.get_actor_transform(upd).rotation, vel)
-            host.keep(mc, "Velocity", .Vector(vel))
-        }
-    }
-    if host.held_flag(mc, "bRotationFollowsVelocity") {
-        if updated is .Some(_) {
-            let wanted = vec_to_rotator(vel)
-            let next = rotator_to_quat(wanted)
-            let cur = host.get_actor_transform(shot).rotation
-            // @derived ShooterGameServer.pdb USceneComponent::MoveComponentImpl (0x2672060): a turn within 1e-4 rad of the one it has is no turn.
-            let same = (std.f32.abs(next.x - cur.x) < 0.0001f32 && std.f32.abs(next.y - cur.y) < 0.0001f32
-                && std.f32.abs(next.z - cur.z) < 0.0001f32 && std.f32.abs(next.w - cur.w) < 0.0001f32)
-                || (std.f32.abs(next.x + cur.x) < 0.0001f32 && std.f32.abs(next.y + cur.y) < 0.0001f32
-                && std.f32.abs(next.z + cur.z) < 0.0001f32 && std.f32.abs(next.w + cur.w) < 0.0001f32)
-            if !same { host.set_actor_rotation(shot, wanted) }
-        }
-    }
-    if updated is .Some(upd) { host.keep(upd, "ComponentVelocity", .Vector(vel)) }
-}
-
 /// Makes a projectile of `class` at `at`, thrown by `by` at `speed` and flying by `flight`, and lets its scripts start.
 /// @derived ShooterGameServer.pdb UWorld::SpawnActorDeferred, AActor::PreInitializeComponents bBPPreInitializeComponents, AActor::PostInitializeComponents bBPPostInitializeComponents, AActor::BeginPlay, AShooterProjectile::InitVelocity (0x00f18d60)
 /// @runs AShooterProjectile::UserConstructionScript AShooterProjectile::BPPreInitializeComponents AShooterProjectile::BPPostInitializeComponents AShooterProjectile::ReceiveBeginPlay AShooterProjectile::BPInitializedVelocity
