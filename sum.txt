@@ -1,4 +1,4 @@
-31523 scripts: 30190 exact, 723 partly, 373 differs, 4 missing, 233 unasked
+31523 scripts: 30196 exact, 717 partly, 374 differs, 4 missing, 232 unasked
 99	differs	a step without a call	/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base ResetCamera ResetCamera:314: ARK f42800000, ours Value.None
 39	partly	IsServer: access of 0x0 by UKismetSystemLibrary::execIsServer+0xc3	/Game/Mods/LethalReusable/BloodExtractor_LR BPPostInitializeItem 
 16	unasked	RunBehaviorTree: read of asset BlackboardData'/Game/PrimalEarth/CoreAI/Dino_BB.Dino_BB'.0x28, which nothing filled, by UBlackboardData::IsValid+0x18	/Game/Aberration/Dinos/Nameless/XenomorphOffspring_AIController_BP ReceiveBeginPlay 
@@ -43,7 +43,6 @@
 5	differs	GetModuleRequirementsMessage	/Game/Genesis2/Missions/ModularMission/FinalBattleAlt/MissionModule_FinalBattleAlt GetModuleRequirementsMessage GetModuleRequirementsMessage:7360: [0] at PhaseRequirementWidgetVisualState ours is Value.None; ARK [(MissionPhaseRequirement DescriptionStringTag=nThe Final Battle;,RelatedType=@;,bUseRelatedTypeName=F,OptionalRelatedActorData=(MissionRelatedActorData RelatedActor=@;,RelatedActorPropertyName=nNone;,RelatedActorPropertyType=0,RelatedActorPropertyUsage=0,RelatedActorPropertyTextColor=(LinearColor R=f00000000,G=f00000000,B=f00000000,A=f00000000),LocalIndexMatchColorModifier=(LinearColor R=f00000000,G=f00000000,B=f00000000,A=f00000000),bUseLocalIndexMatchColorModifier=F,IndexMatchRangeOffset=0),bIsComplete=F,bUseCount=F,bUseProgress=F,bAutoCalculateProgressFromCount=F,CurrentCount=0,MaxCount=0,Progress=f00000000,PhaseRequirementWidgetVisualState=169,CustomPhaseRequirementTextColor=(LinearColor R=f00000001,G=fddc1698a,B=f00002b9e,A=f00000000),CustomPhaseRequirementProgressBarColor=(LinearColor R=f00000000,G=f00000000,B=f00000000,A=f00000002))], ours Value.Array { 0: [Value.Struct { type_name: MissionPhaseRequirement, fields: [StructFieldEntry { name: DescriptionStringTag, val: Value.Name { 0: The Final Battle } }] }] }
 4	partly	GetAnimInstance: read of /Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_AnimBP.RockwellTentacle_AnimBP_C (no file of /Game/Aberration/Boss/RockwellTentacle/RockwellTentacle_AnimBP in the cooked content here).0xa0, which nothing 	/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP InitRockwell_NextTick 
 4	differs	handed to EqualEqual_ByteByte	/Game/Aberration/Dinos/RockDrake/RockDrake_Character_BP ServerTick_Gliding ServerTick_Gliding:1460 argument 1: ARK 0, ours Value.Byte { 0: 1 }
-4	partly	Subtract_IntInt: more steps than are followed	/Game/Abyss/Dinos/Fractalis/Fractalis_Character_BP GetNextSpawnLoc 
 4	differs	GetNumMaterials	/Game/EndGame/CoreBlueprints/Enviroment/BP_ArkStation_HQ_Asc_FlyOver UserConstructionScript UserConstructionScript:4652: ARK 3, ours Value.Int { 0: 0 }
 4	differs	handed to Array_Contains	/Game/Extinction/CoreBlueprints/Inventories/PrimalInventoryBP_TaxidermyBase BPPreventEquipItemType BPPreventEquipItemType:1322 argument 1: ARK [11], ours Value.None
 4	unasked	GetEnumeratorUserFriendlyName: read of enum /Script/ShooterGame.EPrimalCharacterStatusValue.CppForm, which nothing filled, by UEnum::GetEnumName+0x37	/Game/Extinction/CoreBlueprints/Items/PrimalItem_Spawner_Enforcer GetStatDisplayString 
@@ -59,3 +58,4 @@
 4	partly	its own bFreezeStatusValues is never true	/Game/Genesis2/Structures/LoadoutMannequin/Structure_LoadoutDummy IsControllerValid 
 4	partly	its own bIsPlaying is never true	/Game/Maps/PGARK/PGARK ReceiveBeginPlay 
 4	partly	its own bAllowRemovalFromInventory is never true	/Game/Mods/AwesomeSpyglass/AwesomeSpyGlass_Buff Make Inventory List 
+4	partly	its own K2Node_SwitchInteger_CmpSuccess is never true	/Game/Mods/CrystalIsles/CrystalIsles ReceiveBeginPlay 
