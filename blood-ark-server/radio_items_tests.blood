@@ -2,6 +2,93 @@ namespace blood_ark_server
 
 @tag("game-files")
 @timeout(ms: 300000)
+test "radio slot and edit queue authoritative item updates without sockets" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Inventory", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        let roots = ArkMapRoots.empty()
+        roots.content_root = std.sys.Env.var("ARK_CONTENT") ?? ""
+        srv.dino_registry.roots = roots
+        let peer = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0u32), port: 0u16 })
+        let guid = NetworkGuid { val: 2001u32 }
+        let pc = NetworkGuid { val: 2003u32 }
+        srv.peers[peer].player_actor_idx = .Some(0u64)
+        srv.peers[peer].inv_comp_guid = guid
+        srv.peers[peer].pc_guid = pc
+        srv.inventories.push(ActorInventory.new(0u64, guid, 100.0f32))
+        let package = "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemRadio"
+        srv.dino_registry.note("PrimalItemRadio_C", package)
+        let kind = srv.load_item_class("PrimalItemRadio_C")
+        assert kind != ITEM_NONE && srv.item_settings(kind).is_a("PrimalItem_Radio")
+        let id = srv.inventories[0].add_item_modded(kind, 1u32, -1i32, srv.workshop_mods).0
+        srv.put_on_hotbar(peer, 0u64, id, 3i32)
+        srv.rename_item(peer, 0u64, guid, id.item_id1, id.item_id2, "123456")
+        let slot = srv.inventories[0].find_by_id(id) ?? 0u64
+        assert srv.inventories[0].items[slot].slot_index == 3i32
+        assert srv.inventories[0].items[slot].clip.rounds == 123456u32
+        let save = create_empty_ark_save("TheIsland")
+        let idx = SavePatchIndex.from_save(save)
+        idx.loaded_items = srv.item_guids.loaded_class_paths()
+        let saved = upsert_item_save_object(mut save, mut idx, 0i32, srv.inventories[0].items[slot])
+        let holder = save.objects[saved.to_u64()].clone()
+        holder.properties.clear()
+        holder.is_item = 0i32
+        let component = save.objects.len()
+        save.objects.push(holder.clone())
+        save.objects.push(move holder)
+        ws_set_obj_array(mut save, mut idx, component + 1u64, "InventoryItems", [saved].to_vec())
+        let link = std.bytes.Bytes.with_capacity(8u64)
+        link.push_u32_le(0u32)
+        link.push_u32_le(component.to_u32())
+        ws_upsert_prop(mut save, mut idx, component + 1u64, "MyInventoryComponent", "ObjectProperty", 0i32, .None, std.bytes.Bytes.into_vec(move link))
+        let bytes = write_ark_save(save)
+        let parsed = parse_ark_save(bytes.view_of()) catch { SaveError { .. } => { assert false; return } }
+        let (restored, _) = hydrate_inventory_from_save_object(parsed, parsed.objects[component + 1u64], 0u64, 100.0f32, srv.item_guids)
+        assert restored.items.len() == 1u64
+        assert restored.items[0].clip.rounds == 123456u32 && restored.items[0].slot_index == 3i32
+        let carried = snapshot_inventory_for_cluster(restored, Vec.new<FertilizedEggActor>(), 0.0, 0.0)
+        assert carried.len() == 1u64
+        let archive = encode_carried_items(carried)
+        let decoded = decode_carried_items(archive.view_of()) catch { ClusterError { .. } => { assert false; return } }
+        let arrival = ActorInventory.new(1u64, NetworkGuid.invalid(), 100.0f32)
+        restore_inventory_from_cluster(mut arrival, decoded, 0.0, 0.0)
+        assert arrival.items.len() == 1u64
+        assert arrival.items[0].clip.rounds == 123456u32 && arrival.items[0].slot_index == 3i32
+        assert srv.peers[peer].post_join.client_rpcs_sent == 2u64
+        assert srv.peers[peer].conn.queued_bunches_len() == 2u64
+        let packets = srv.peers[peer].conn.flush_net()
+        assert !packets.is_empty()
+        let recv = NetConnection.new_ark_client()
+        let pm = PackageMapClient.new()
+        pm.use_stock_item_net_info = true
+        let cache = NetGuidCache.new()
+        let layout = build_player_controller_layout()
+        let nc = build_player_controller_net_cache()
+        let props = layout.default_values()
+        let updates = 0u64
+        for i in 0..packets.len() {
+            let packet = recv.received_packet(packets[i].bytes.view_of()) catch { NetError { .. } => { assert false; return } }
+            for j in 0..packet.delivered_bunches.len() {
+                let decoded = process_actor_bunch(packet.delivered_bunches[j], pc, false, layout, nc, nc, mut props, mut pm, mut cache) catch { NetError { .. } => { assert false; return } }
+                for k in 0..decoded.blocks.len() {
+                    if decoded.blocks[k] is .Rpc { rpc, .. } && rpc.function_name == "ClientAddActorItem" {
+                        assert rpc.args[0] == (.Object { v: guid })
+                        assert rpc.args[1] is .Struct { fields } && fields[3] == (.UInt32 { v: 1u32 }) && fields[5] == (.Int32 { v: 3i32 })
+                        updates += 1u64
+                    }
+                }
+            }
+        }
+        assert updates == 2u64
+        if std.sys.Env.var("OPENARK_RADIO_QUEUED_PACKET") is .Some(path) {
+            for i in 0..packets.len() {
+                assert try { std.sys.Fs.write_atomic("$path.$i", packets[i].bytes)?; true } catch { std.sys.IoError { .. } => false }
+            }
+        }
+    }
+}
+
+@tag("game-files")
+@timeout(ms: 300000)
 test "radio edits and shared frequencies follow real class and hotbar slots" {
     provide { std.sys.Host } {
         let (srv, peer) = weapon_settings_world()
