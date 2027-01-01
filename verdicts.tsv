@@ -34,7 +34,7 @@
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BPSentKilledNotification	exact	10	10	5		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BPTimerServer	exact	19	19	4		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BP_OnSetDeath	exact	30	30	4		
-/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BigReveal	partly	87	93	8	its own CallFunc_UpdateElementPoolTargetZ_success is never true	
+/Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BigReveal	partly	78	93	7	Array_Get: still going when its time was up	
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BlueprintAnimNotifyCustomEvent	exact	28	28	8		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	BlueprintCanAttack	exact	124	124	25		
 /Game/Aberration/Boss/Rockwell/Rockwell_Character_BP	CanRockwellAttack	exact	15	15	3		
@@ -512,7 +512,7 @@
 /Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base	PlayAttachAnimation	exact	18	18	5		
 /Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base	PlayAttachDelayed	exact	27	27	8		
 /Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base	PlayTurnAnimation	exact	18	18	6		
-/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base	ResetCamera	differs	33	33	3	a step without a call	ResetCamera:314: ARK f42800000, ours Value.None
+/Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base	ResetCamera	exact	33	33	5		
 /Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base	ResetFOV	exact	11	11	5		
 /Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base	ResetMeshPosition	exact	19	19	5		
 /Game/Aberration/CoreBlueprints/Buffs/Buff_Zipline_Base	SecondJumpImpulse	exact	16	16	5		
@@ -996,7 +996,7 @@
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	DisableAlpha	exact	34	34	5		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	DiveIn	exact	47	47	5		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	DiveIn_FailSafe	exact	35	35	8		
-/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	DiveOut	differs	88	88	2	a step without a call	ExecuteUbergraph_ChupaCabra_Character_BP:4014: ARK T, ours Value.Bool { 0: false }
+/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	DiveOut	exact	88	88	7		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	DiveOut_FailSafe	exact	35	35	8		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	FindNewLeaderForPack	exact	67	67	9		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	GatherPack	exact	34	34	5		
@@ -1014,7 +1014,7 @@
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	OnChargeEvent	exact	56	56	10		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	OnChupacabraSleeped	exact	21	21	6		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	OnDiveIn	exact	91	91	10		
-/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	OnDiveOut	differs	61	61	1	a step without a call	ExecuteUbergraph_ChupaCabra_Character_BP:4014: ARK T, ours Value.Bool { 0: false }
+/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	OnDiveOut	exact	61	61	6		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	OnMinionSpawned	exact	17	17	4		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	OnRep_isUnderground	exact	6	6	1		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	OnSuperminionAnimFinished	exact	15	15	3		
@@ -1039,7 +1039,7 @@
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	StopSuperminionSpawn_Multicast	exact	11	11	1		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	StopTempCringe	exact	16	16	3		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	TryDiveIn	exact	37	37	5		
-/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	TryDiveOut	differs	27	27	2	a step without a call	ExecuteUbergraph_ChupaCabra_Character_BP:4014: ARK T, ours Value.Bool { 0: false }
+/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	TryDiveOut	exact	27	27	5		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	TrySetAlphaDino	exact	61	61	11		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	TrySpawnSuperminion	exact	25	25	6		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	UpdateBiteAttackAnimPriorities	exact	63	63	6		
@@ -1048,8 +1048,8 @@
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP	UseCringeForTime	exact	30	30	6		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_InitialBuryOnly	CanSpawnMinion	exact	5	5	3		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_InitialBuryOnly	Has Relevant Target	exact	6	6	3		
-/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_InitialBuryOnly	OnDiveOut	differs	7	7	1	a step without a call	ExecuteUbergraph_ChupaCabra_Character_BP:4014: ARK T, ours Value.Bool { 0: false }
-/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_Minion	ReceiveBeginPlay	differs	19	19	5	a step without a call	ExecuteUbergraph_ChupaCabra_Character_BP:4014: ARK T, ours Value.Bool { 0: false }
+/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_InitialBuryOnly	OnDiveOut	exact	7	7	3		
+/Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_Minion	ReceiveBeginPlay	exact	19	19	5		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_Surface	BPTimerServer	exact	20	20	4		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_Surface	CanDiveOut	exact	14	14	4		
 /Game/Aberration/Dinos/ChupaCabra/ChupaCabra_Character_BP_Surface	OnStartDayTime_Chupa	exact	32	32	6		
@@ -1217,9 +1217,9 @@
 /Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP	MulticastSetPassengerInsideCenter	exact	18	18	4	K2_AttachTo: access of 0x10 by UObjectBaseUtility::GetPathName+0x5c	
 /Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP	NotifyPassengersIsCharging	exact	61	61	7		
 /Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP	On StartCharging	exact	78	78	6		
-/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP	OnChargingTimer	differs	11	11	2	a step without a call	OnStopCharging:1203: ARK f40733333, ours Value.None
+/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP	OnChargingTimer	exact	11	11	4		
 /Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP	OnJumped	exact	9	9	2		
-/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP	OnStopCharging	differs	135	135	1	a step without a call	OnStopCharging:1203: ARK f40733333, ours Value.None
+/Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP	OnStopCharging	exact	135	135	8		
 /Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP	ReceiveBeginPlay	exact	19	19	4		
 /Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP	RequestServer_EndCharging	exact	11	11	1		
 /Game/Aberration/Dinos/MoleRat/MoleRat_Character_BP	ResetTaming	exact	37	37	6		
@@ -1852,7 +1852,7 @@
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	PlacementInitialization	differs	31	31	3	BPRTransform	PlacementInitialization:369: at Yaw ours is Value.Float { 0: -90.00001 }; ARK (Rotator Pitch=f00000000,Yaw=fc2b40000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: -90.00001, roll: 0.0 } }
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ReceiveBeginPlay	exact	42	42	7		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ReceiveDestroyed	exact	7	7	1		
-/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Charge Variable Interface	exact	121	121	17		
+/Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Charge Variable Interface	exact	121	121	18		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	Set Light Mode	exact	42	42	8		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	ShouldLanternDeactivate	exact	16	16	4		
 /Game/Aberration/Structures/RadioactiveLanternGroundCharge/RadioActiveLanternGroundCharge	StartPlacement_Multicast	exact	27	27	5		
@@ -3265,7 +3265,7 @@
 /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP	BPSentKilledNotification	exact	10	10	5		
 /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP	BP_OnSetDeath	exact	25	25	5		
 /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP	BlueprintAnimNotifyCustomEvent	exact	44	44	6		
-/Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP	FireBeamAroundCircle	partly	40	55	6	FMax: still going when its time was up	
+/Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP	FireBeamAroundCircle	exact	55	55	8		
 /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP	FireBeamNum	exact	96	96	6		
 /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP	GetScaleDissolveInfo	exact	130	130	13		
 /Game/Abyss/Dinos/Pygocentrus/Pygocentrus_Character_BP	GetScaleLocation	exact	41	41	5		
@@ -4510,7 +4510,7 @@
 /Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	UpdateIntermissionBar	exact	33	33	4		
 /Game/Extinction/CoreBlueprints/HordeCrates/SupplyCrate_Horde_MeteorBase	UpdateVFXProgress	exact	15	15	4		
 /Game/Extinction/CoreBlueprints/Inventories/PrimalInventoryBP_TaxidermyBase	BPPreventEquipItem	exact	52	52	12		
-/Game/Extinction/CoreBlueprints/Inventories/PrimalInventoryBP_TaxidermyBase	BPPreventEquipItemType	differs	60	60	8	handed to Array_Contains	BPPreventEquipItemType:1322 argument 1: ARK [11], ours Value.None
+/Game/Extinction/CoreBlueprints/Inventories/PrimalInventoryBP_TaxidermyBase	BPPreventEquipItemType	differs	60	60	8	handed to Array_Contains	BPPreventEquipItemType:1322 argument 1: ARK [11], ours Value.Array { 0: [Value.Byte { 0: 3 }, Value.Byte { 0: 4 }, Value.Byte { 0: 0 }, Value.Byte { 0: 2 }, Value.Byte { 0: 1 }, Value.Byte { 0: 8 }] }
 /Game/Extinction/CoreBlueprints/ItemLootSets/DinoDropInventoryComponent_Corrupted_Huge	BPAllowUseInInventory	exact	5	5	4		
 /Game/Extinction/CoreBlueprints/ItemLootSets/DinoDropInventoryComponent_Corrupted_Huge	BPRemoteInventoryAllowRemoveItems	exact	5	5	4		
 /Game/Extinction/CoreBlueprints/Items/PrimalItem_DinoSpawner_Base	BPCanUse	exact	102	102	8		
@@ -4545,7 +4545,7 @@
 /Game/Extinction/CoreBlueprints/Tribute/BossArenaManager_Snow	SpawnedBoss	exact	12	12	6		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	BPClientHandleNetExecCommand	exact	36	36	7		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	BndEvt__TitanInfoVolume_K2Node_ComponentBoundEvent_349_ComponentBeginOverlapSignature__DelegateSignature	exact	32	32	6		
-/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	Call Event Kaiju Despawned	exact	54	54	7		
+/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	Call Event Kaiju Despawned	exact	54	54	8		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	CallEvent_PlayKaijuSecondPhaseMusic	exact	16	16	4		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	CheckForActivePlayers	exact	40	40	6		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	DidTeleport	exact	10	10	5		
@@ -4558,7 +4558,7 @@
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	KillMinions	exact	50	50	6		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	PlayStartingAscensionMatinee	exact	6	6	1		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	ReceiveBeginPlay	exact	26	26	7		
-/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	ReceiveTick	exact	64	64	10		
+/Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	ReceiveTick	exact	64	64	9		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	SFXBack to Home	exact	30	30	3		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	SendAscension	exact	29	29	3		
 /Game/Extinction/CoreBlueprints/Tribute/EX_BossArenaManager	SendAscensionPreload	exact	23	23	3		
@@ -4849,7 +4849,7 @@
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	IsTamedAndPassive	exact	17	17	6		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	MaybeSummonFlocks	exact	28	28	8		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveActivation	exact	37	37	6		
-/Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveTick	exact	173	173	20		
+/Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	ReceiveTick	exact	173	173	21		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	SetFlockTargets	exact	147	147	10		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuEvalTargets	SummonLightningGroundTargets	exact	68	68	7		
 /Game/Extinction/Dinos/DesertKaiju/AI/Service_DKaijuFlock_CheckIfTargetStillValid	ReceiveActivation	exact	23	23	5		
@@ -5881,7 +5881,7 @@
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	SetVelocity	exact	13	13	4		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	Spawn Ice Breath	exact	9	9	2		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartBoredom	exact	25	25	6		
-/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartForwardDash	exact	197	197	15		
+/Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartForwardDash	exact	197	197	14		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartMovementFreeze	exact	20	20	5		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartSideDash	exact	175	175	14		
 /Game/Extinction/Dinos/IceJumper/IceJumper_Character_BP	StartThrusterVFX	exact	37	37	8		
@@ -6117,7 +6117,7 @@
 /Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuTurnToFace	TraceForChargeLocation	exact	43	43	5		
 /Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuWipeout	ReceiveAbort	exact	13	13	4		
 /Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuWipeout	ReceiveExecute	exact	58	58	7		
-/Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuWipeout	ReceiveTick	partly	102	115	10	its own PlayedFirstWipeout is never true	
+/Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaijuWipeout	ReceiveTick	partly	102	115	9	its own PlayedFirstWipeout is never true	
 /Game/Extinction/Dinos/KingKaiju/AI/Task_KingKaiju_ChooseFireballAnim	ReceiveExecute	exact	39	39	5		
 /Game/Extinction/Dinos/KingKaiju/AI/Task_PlayAnim	ReceiveExecute	exact	34	34	6		
 /Game/Extinction/Dinos/KingKaiju/AI/Task_PlayKingKaijuIntro	ReceiveExecute	exact	50	50	8		
@@ -7008,7 +7008,7 @@
 /Game/Extinction/Environment/Greybox/Meteor_Shower/EX_Proj_Meteor_Fragment	UserConstructionScript	exact	3	3	1		
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_Shields/Meteor_Shield_Base	UserConstructionScript	exact	7	7	2		
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	ReceiveBeginPlay	exact	89	89	14		
-/Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	ReceiveTick	partly	176	179	17	its own None is never false	
+/Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	ReceiveTick	partly	172	179	15	its own Temp_bool_Whether_the_gate_is_currently_open_or_close_Variable is never true	
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	Shoot	exact	44	44	4		
 /Game/Extinction/Environment/Greybox/Meteor_Shower/Meteor_launcher	UserConstructionScript	exact	46	46	4		
 /Game/Extinction/Environment/Greybox/TMP_BP/River/River_Spline	UserConstructionScript	differs	38	38	1	SetStaticMesh	UserConstructionScript:170: ARK T, ours Value.Bool { 0: false }
@@ -7230,7 +7230,7 @@
 /Game/Extinction/Structures/Structure_TaxidermyBase	ApplyEquippedSnapshot	exact	13	13	5		
 /Game/Extinction/Structures/Structure_TaxidermyBase	ApplySnapshot	differs	116	116	13	StaticGetSnapshotPose	ApplySnapshot:2606: at Time ours is Value.Float { 0: 0.0 }; ARK (PrimalSnapshotPose Name=s;,Sequence=?,Time=f275f52c0,Pedestal=F,PedestalBone=s;,RootOffset=(Vector X=f275ef080,Y=f00000000,Z=ff01effc0)), ours Value.Struct { type_name: PrimalSnapshotPose, fields: [StructFieldEntry { name: Name, val: Value.Str { 0:  } }, StructFieldEntry { name: Sequence, val: Value.Object { 0: Option.None } }, StructFieldEntry { name: Time, val: Value.Float { 0: 0.0 } }, StructFieldEntry { name: Pedestal, val: Value.Bool { 0: false } }, StructFieldEntry { name: PedestalBone, val: Value.Str { 0:  } }, StructFieldEntry { name: RootOffset, val: Value.Vector { 0: Vec3 { x: 0.0, y: 0.0, z: 0.0 } } }] }
 /Game/Extinction/Structures/Structure_TaxidermyBase	BPGetMultiUseEntries	exact	252	252	12		
-/Game/Extinction/Structures/Structure_TaxidermyBase	BPNotifyInventoryItemChange	differs	122	122	8	a step without a call	BPNotifyInventoryItemChange:992: ARK [11], ours Value.None
+/Game/Extinction/Structures/Structure_TaxidermyBase	BPNotifyInventoryItemChange	differs	122	122	8	a step without a call	BPNotifyInventoryItemChange:992: ARK [11], ours Value.Array { 0: [Value.Byte { 0: 3 }, Value.Byte { 0: 4 }, Value.Byte { 0: 0 }, Value.Byte { 0: 2 }, Value.Byte { 0: 1 }, Value.Byte { 0: 8 }] }
 /Game/Extinction/Structures/Structure_TaxidermyBase	BPPlacedStructure	exact	5	5	3		
 /Game/Extinction/Structures/Structure_TaxidermyBase	BPTryMultiUse	partly	82	89	10	StaticApplyCharacterSnapshot: access of 0x220 by APrimalCharacter::ApplyCharacterSnapshot+0x3ef	
 /Game/Extinction/Structures/Structure_TaxidermyBase	Construct Name Renderer Component	exact	19	19	5		
@@ -7574,7 +7574,7 @@
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPAddedAttachmentsForItem	exact	21	21	6		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPAdjustDamage	exact	37	37	7		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPCharacterSleeped	exact	6	6	1		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPDoAttack	differs	26	26	7	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPDoAttack	exact	26	26	8		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPGetMultiUseEntries	exact	60	60	7		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPGetRiderSocket	exact	31	31	8		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPGetRiderUnboardDirection	exact	13	13	4		
@@ -7583,9 +7583,9 @@
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPHandlePoop	exact	27	27	2		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPModifyAimOffsetNoTarget	differs	22	22	5	ComposeRotators	BPModifyAimOffsetNoTarget:212: at Yaw ours is Value.Float { 0: 19.440046 }; ARK (Rotator Pitch=fc10d4140,Yaw=f419b8536,Roll=f3590f4f3), ours Value.Rotator { 0: Rotator { pitch: -8.82843, yaw: 19.440046, roll: 1.0800126e-6 } }
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPModifyDesiredRotation	differs	144	144	1	Conv_VectorToRotator	BPModifyDesiredRotation:4922: at Yaw ours is Value.Float { 0: 100.00001 }; ARK (Rotator Pitch=f00000000,Yaw=f42c80000,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: 100.00001, roll: 0.0 } }
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPNotifyClearRider	differs	103	103	1	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPNotifyClearRider	exact	103	103	14		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPNotifySetRider	exact	97	97	16	GetCameraStyle: access of 0x4b8 by AController::IsInState	
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPOnMovementModeChangedNotify	differs	48	48	1	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPOnMovementModeChangedNotify	exact	48	48	10		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPOnStartJump	exact	37	37	8		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPOverrideCharacterNewFallVelocity	exact	19	19	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPOverrideGetAttackAnimationIndex	exact	28	28	5		
@@ -7594,9 +7594,9 @@
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPPreventRiding	exact	38	38	9		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPServerHandleNetExecCommand	exact	97	97	15		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPSetupTamed	exact	20	20	5		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPTimerServer	differs	117	117	6	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPTimerServer	exact	117	117	15		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPTryMultiUse	exact	43	43	10		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPUnstasis	differs	11	11	1	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BPUnstasis	exact	11	11	1		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BP_GetCustomModifier_MaxSpeed	exact	8	8	1		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BP_InterceptMoveForward	exact	30	30	7		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	BP_OnCameraStyleChangedNotify	exact	13	13	4		
@@ -7613,7 +7613,7 @@
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	ClearMinigunSlideDirIndex	exact	5	5	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	ClearShouldAttemptMinigunSlide	exact	7	7	3		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	ClearShouldAttemptSpeedBoost	exact	7	7	3		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	ClearTamingRider	differs	26	26	5	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	ClearTamingRider	exact	26	26	6		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	DecOxygenIfMax	exact	10	10	2		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	DisableCC	exact	78	78	9		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	EndDriftTurn	exact	33	33	6		
@@ -7627,20 +7627,20 @@
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	GetPaintingMesh	exact	46	46	8		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	HasNettedBuff	exact	38	38	7		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	IncreaseTamingIneffectivenessOnIncorrectInput	exact	47	47	7		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	InitAndy	differs	133	133	1	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	InitAndy	exact	133	133	19		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	InitPaintTextures	exact	63	63	6		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	IsServerSafeFiringLocation	exact	52	52	7		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	MC_EndSLideVFX	exact	18	18	6		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	MC_PreventMovement	exact	13	13	4		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	MC_RefreshMovementVars	differs	23	23	1	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	MC_RefreshMovementVars	exact	23	23	5		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	MC_StartSlideAnim	exact	20	20	6		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Multi_SpawnFireVFX	partly	128	141	18	StaticSpawnImpactEffects: read of class /Game/PrimalEarth/CoreBlueprints/Weapons/WeapGun_Impacts.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	OnRep_bIsSliding	differs	5	5	1	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	OnRep_bIsSliding	exact	5	5	3		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	OnRep_bMinigunActive	exact	26	26	6		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	OnRep_bShouldUnderwaterSink	exact	13	13	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	OverrideRandomWanderLocation	exact	104	104	12		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	PlayPreventDismountVFX	exact	27	27	6		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	ReceiveBeginPlay	differs	39	39	1	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	ReceiveBeginPlay	exact	39	39	7		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	RegenSpeedBoost	exact	23	23	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	RidingTick	unasked	0	363	0	StaticGetRandomWanderDestination: an unplanned random roll by an address	
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	ScaledJump	exact	29	29	5		
@@ -7652,17 +7652,17 @@
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_ScaledJump	exact	16	16	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetDesiredTurnIndex	exact	16	16	4		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetRepAimRot	exact	15	15	4		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetShouldUnderwaterSink	exact	33	33	5		
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_SetShouldUnderwaterSink	exact	33	33	6		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_ToggleTurret	exact	64	64	11		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_UpdateSliding	differs	43	43	5	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	Server_UpdateSliding	exact	43	43	6		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	SetCameraTurretVisibility	exact	6	6	3		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	SetTurretIsRotatingAudio	exact	32	32	6		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	SpawnJumpVFX	exact	41	41	9		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	StartDriftTurn	exact	5	5	1		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	UpdateCanvasVisibility	exact	44	44	8		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	UpdateLegIK	exact	9	9	4		
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	UpdateMovementVars	differs	54	54	1	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
-/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	UpdateSliding	differs	48	48	1	a step without a call	UpdateMovementVars:781: ARK f3f666666, ours Value.None
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	UpdateMovementVars	exact	54	54	5		
+/Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	UpdateSliding	exact	48	48	10		
 /Game/Fjordur/Dinos/Andrewsarchus/Andrewsarchus_Character_BP	UpdateTaming	exact	113	113	12		
 /Game/Fjordur/Dinos/Andrewsarchus/Buff_AndyEndSlideSpeedBoost	BPDeactivated	exact	24	24	5		
 /Game/Fjordur/Dinos/Andrewsarchus/Buff_AndyEndSlideSpeedBoost	BPSetupForInstigator	exact	27	27	5		
@@ -8004,7 +8004,7 @@
 /Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_AIController_BP	ResetAttackTimers	exact	9	9	1		
 /Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_AIController_BP	StartWaitingForRespawn	exact	5	5	1		
 /Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_AIController_BP	UserConstructionScript	exact	3	3	1		
-/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP	AllowLanding	differs	18	18	2	a step without a call	AllowLanding:215: ARK fc5bb8000, ours Value.None
+/Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP	AllowLanding	exact	18	18	2		
 /Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP	BPAdjustDamage	exact	67	67	7		
 /Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP	BPDinoPostBeginPlay	exact	20	20	6		
 /Game/Fjordur/Dinos/Fjordhawk/Fjordhawk_Character_BP	BPGetTargetingDesirability	exact	8	8	4		
@@ -8150,7 +8150,7 @@
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	GetSpawnLocsForMinions	exact	55	55	4		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	LaunchBlizzardProjs	exact	145	145	12		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	LimitIK	exact	16	16	5		
-/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	MakeIceRockBear	exact	70	70	6		
+/Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	MakeIceRockBear	partly	62	70	4	AddComponent: still going when its time was up	
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	Multi_ShrinkAttachedMeshComps	exact	21	21	6		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	Multi_SpawnEmitters	exact	50	50	9		
 /Game/Fjordur/Dinos/Steinbjorn/Steinbjorn_Character_BP	OnRep_bBlizzardActive	exact	25	25	7		
@@ -8199,7 +8199,7 @@
 /Game/Fjordur/Items/Mjolnir/PrimalItem_WeaponTekSword_Mjolnir	BPPreventWeaponEquip	exact	28	28	1		
 /Game/Genesis/CoreAI/DK_BogSpider_IsStuckToWall	ReceiveConditionCheck	exact	17	17	5		
 /Game/Genesis/CoreAI/Decorator_IsAtMissionPathDestination	ReceiveConditionCheck	exact	24	24	6		
-/Game/Genesis/CoreAI/Decorator_IsValidObjectKey	ReceiveConditionCheck	exact	30	30	6		
+/Game/Genesis/CoreAI/Decorator_IsValidObjectKey	ReceiveConditionCheck	exact	30	30	5		
 /Game/Genesis/CoreAI/Service_MissionFollowPath	ReceiveTick	exact	56	56	10		
 /Game/Genesis/CoreAI/Service_MissionFollowPath_EelBoss	ReceiveTick	exact	71	71	11		
 /Game/Genesis/CoreBlueprints/Buffs/AreaBuffs/Gen_AreaBuff_Arctic	BPOverrideCharacterNewFallVelocity	exact	9	9	4		
@@ -8510,7 +8510,7 @@
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	Kill All Occupants	exact	63	63	6		
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	ReceiveBeginPlay	exact	9	9	1		
 /Game/Genesis/CoreBlueprints/GenesisBossArenaManager	Teleport Back to Home	exact	65	65	5		
-/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	AsyncAssetLoadedDelegate__ExplorerNoteAudio	partly	74	123	8	Array_Get: still going when its time was up	
+/Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	AsyncAssetLoadedDelegate__ExplorerNoteAudio	partly	97	123	13	Array_Get: still going when its time was up	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPAnimNotifyCustomEvent	partly	14	18	4	AsyncLoadAssetFromPath: read of global LastLoadRequest, which nothing set, by TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation+0x14	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPClientDoMultiUse	partly	137	260	23	SaveSettings: read of an address, which nothing filled, by FConfigCacheIni::Flush+0x99	
 /Game/Genesis/CoreBlueprints/HLNA/Buff_Companion_HLNA	BPDeactivated	exact	20	20	7		
@@ -8896,7 +8896,7 @@
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPNotifyClearRider	exact	5	5	3		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPNotifySetRider	exact	9	9	3		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPOnDinoCheat	exact	11	11	5		
-/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPOnMovementModeChangedNotify	differs	50	64	1	a step without a call	OnWaterWalkingSurfaceStateChanged:2137: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPOnMovementModeChangedNotify	partly	50	64	7	BooleanOR is never true	
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPOnStartJump	exact	14	14	1		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPOnTamedProcessOrder	exact	68	68	16		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	BPOverrideCharacterNewFallVelocity	exact	25	25	5		
@@ -8999,7 +8999,7 @@
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	HideWebCables	exact	12	12	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Init Climber	unasked	0	7	0	BooleanAND: more steps than are followed	
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	InitBogSpider	exact	53	53	9		
-/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	InterceptInputEvent	differs	113	113	8	a step without a call	OnWaterWalkingSurfaceStateChanged:2137: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	InterceptInputEvent	exact	113	113	21		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	InterceptRiderEmoteAnim	exact	86	86	13		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	IsAirBraking	exact	11	11	3		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	IsAirBraking_Pure	exact	7	7	3		
@@ -9030,11 +9030,11 @@
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Multi_OnQuickFireWebs	exact	16	16	5		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Multi_OnSetEnsnaredChar	exact	25	25	7		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Multi_OnStartChargeJump	exact	16	16	5		
-/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Multi_OnWaterWalkingSurfaceStateChanged	differs	17	17	5	a step without a call	OnWaterWalkingSurfaceStateChanged:2137: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Multi_OnWaterWalkingSurfaceStateChanged	exact	17	17	5		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Multi_OnWebShootybangFailed	exact	15	15	5		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Multi_OnWebTethersCreated	exact	18	18	5		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Multi_SetActorRotation	exact	26	26	6		
-/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Multi_SetWalkOnWaterState	differs	17	17	5	a step without a call	OnWaterWalkingSurfaceStateChanged:2137: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Multi_SetWalkOnWaterState	exact	17	17	5		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Multi_SpiderJump	exact	17	17	5		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Multi_ToggleTallModeState	exact	15	15	5		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	NetSyncInputBitmask	exact	23	23	4		
@@ -9047,13 +9047,13 @@
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnGrappleBuffActiveStateChanged	exact	9	9	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnGrappleBuffStateChanged	exact	31	31	8		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnKillEnsnaredDino	exact	27	27	4		
-/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnRiderMountNotify	differs	193	193	7	a step without a call	OnWaterWalkingSurfaceStateChanged:2137: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnRiderMountNotify	exact	193	193	18		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnSpiderLanded	exact	74	74	10		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnSpiderTargetSet	exact	19	19	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnStickToWallHit	exact	9	9	1		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnTakeOff	exact	19	19	6		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnWallJump	exact	7	7	4		
-/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnWaterWalkingSurfaceStateChanged	differs	125	125	1	a step without a call	OnWaterWalkingSurfaceStateChanged:2137: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnWaterWalkingSurfaceStateChanged	exact	125	125	9	RemovePitchAndRollFromRotator: access of 0x4 by UVictoryCore::RemovePitchAndRollFromRotator+0x13	
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnWebShootybangFailed	exact	12	12	1		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnWebTetherBroken	exact	71	71	13		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	OnWebTetherImpact	exact	56	56	10		
@@ -9068,7 +9068,7 @@
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	ReceiveTick	exact	86	86	11		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	ReduceSpiderStamina	exact	15	15	5		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	RefreshSpiderVision	exact	24	24	9		
-/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	RefreshWaterWalkState	differs	19	19	5	a step without a call	OnWaterWalkingSurfaceStateChanged:2137: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	RefreshWaterWalkState	exact	19	19	5		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	ReleaseEnsnaredChar	exact	5	5	1		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Replicate Index Update Server And Client Climber	exact	36	36	7		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	ResetCanAirJump	exact	23	23	4		
@@ -9090,7 +9090,7 @@
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Server_FireQuickWebs_Single	exact	34	34	6		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Server_ReleaseEnsnaredChar	exact	14	14	5		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Server_SetImpendingLand	exact	16	16	4		
-/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Server_SetWalkOnWaterState	differs	15	15	1	a step without a call	OnWaterWalkingSurfaceStateChanged:2137: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Server_SetWalkOnWaterState	exact	15	15	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Server_StartChargeJump	exact	16	16	3		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Server_SyncInputs_OnInputChange	exact	18	18	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Server_SyncSpiderClimbingInputs	exact	20	20	3		
@@ -9128,7 +9128,7 @@
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	TickBioGrapple	exact	109	109	12		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	TickUpdateEnsnaredChar	exact	19	19	5		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Tick_CacheWebTracePreviewHits	exact	142	142	15		
-/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Tick_CheckForWalkingOnWaterSurface	differs	140	140	7	a step without a call	OnWaterWalkingSurfaceStateChanged:2137: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Tick_CheckForWalkingOnWaterSurface	exact	140	140	12		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Tick_ManageWebs	exact	141	141	20		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Tick_SimulateClimbingBetweenFrames	exact	8	8	2		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	Tick_StuckToWall	exact	60	60	9		
@@ -9160,7 +9160,7 @@
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	UpdatePullingBioGrappledCharVars	exact	26	26	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	UpdateRotateToControlRotation	exact	43	43	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	UpdateSpiderRandomTickDelay	exact	7	7	4		
-/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	UpdateWaterWalkingState	differs	36	36	1	a step without a call	OnWaterWalkingSurfaceStateChanged:2137: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	UpdateWaterWalkingState	exact	36	36	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	UserConstructionScript	exact	7	7	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	WantsToAirBrake	exact	12	12	4		
 /Game/Genesis/Dinos/BogSpider/BogSpider_Character_BP	WantsToSwing	exact	24	24	6		
@@ -9399,13 +9399,13 @@
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	OnRep_bAllowMating	exact	6	6	3		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	ProjectileTrySubtractFood	exact	34	34	6		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	PushBackPawns	exact	74	74	6		
-/Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	ReceiveBeginPlay	differs	36	36	1	a step without a call	SetForgeEnabled:678: ARK f3f800000, ours Value.None
+/Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	ReceiveBeginPlay	exact	36	36	5		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	ServerRequestDoVentForgeAttack	exact	11	11	1		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	ServerRequestStartChargingForge	exact	15	15	3		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	ServerRequestStopChargingForge	exact	13	13	3		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	ServerRequest_FireProjectile	exact	55	55	9		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	Server_TryTauntAttack	exact	38	38	7		
-/Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	SetForgeEnabled	differs	45	45	1	a step without a call	SetForgeEnabled:678: ARK f3f800000, ours Value.None
+/Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	SetForgeEnabled	exact	45	45	4		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	SetTurretMode	exact	24	24	6		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	SpawnNestEgg	differs	91	91	6	GetSocketTransform	SpawnNestEgg:2587: Translation.at Y ours is Value.Float { 0: -6.1035156e-5 }; ARK (Transform Rotation=(Quat X=f00000000,Y=f00000000,Z=f00000000,W=f3f800000),Translation=(Vector X=f00000000,Y=f00000000,Z=f00000000),Scale3D=(Vector X=f3f800000,Y=f3f800000,Z=f3f800000)), ours Value.Transform { 0: Transform { rotation: Quat { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }, translation: Vec3 { x: 0.0, y: -6.1035156e-5, z: 60.0 }, scale3d: Vec3 { x: 1.0, y: 1.0, z: 1.0 } } }
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	SpawnVentProjectiles	exact	49	49	4		
@@ -9413,7 +9413,7 @@
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	StopChargingForge	exact	28	28	5		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	TimeGatedTryAoEHeat	exact	99	99	13		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	UpdateAllowMating	exact	85	85	14		
-/Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	UpdateForgeCharging	differs	279	279	9	a step without a call	SetForgeEnabled:678: ARK f3f800000, ours Value.None
+/Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	UpdateForgeCharging	exact	279	279	15		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Character_BP	UpdateVFX	exact	6	6	4		
 /Game/Genesis/Dinos/Cherufe/Cherufe_Chibi_AnimBP		carries	0			/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Chibi_AnimBP_BASE	ModifyBones
 /Game/Genesis/Dinos/Cherufe/DinoAttackState_Cherufe_VentForge	BPCanAttack	exact	15	15	6		
@@ -9791,7 +9791,7 @@
 /Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Basilisk_Character_BP_Retrieve	FindNearbyEggs	exact	3	3	3		
 /Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Basilisk_Character_BP_Retrieve	ForceDiveEnd	exact	7	7	3		
 /Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Cherufe_Character_BP_Retrieve	BPUnstasis	exact	27	27	7		
-/Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Cherufe_Character_BP_Retrieve	ReceiveBeginPlay	differs	34	34	1	a step without a call	SetForgeEnabled:678: ARK f3f800000, ours Value.None
+/Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Cherufe_Character_BP_Retrieve	ReceiveBeginPlay	exact	34	34	8		
 /Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Purlovia_AIController_BP_Retrieve	BPGetTargetingDesire	exact	33	33	9		
 /Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Purlovia_Character_BP_Retrieve	ReceiveBeginPlay	exact	13	13	1		
 /Game/Genesis/Dinos/MissionVariants/Retrieve/Volcanic/Purlovia_Character_BP_Retrieve	ShouldComeOut	exact	24	24	7		
@@ -10132,7 +10132,7 @@
 /Game/Genesis/Dinos/SpaceWhale/ProjSpaceWhaleBomb	BPIgnoreRadialDamageVictim	exact	11	11	4		
 /Game/Genesis/Dinos/SpaceWhale/ProjSpaceWhaleBomb	OnExplode	exact	19	19	3		
 /Game/Genesis/Dinos/SpaceWhale/ProjSpaceWhaleBomb	ReceiveBeginPlay	exact	39	39	6		
-/Game/Genesis/Dinos/SpaceWhale/ProjSpaceWhaleBomb	ReceiveTick	exact	43	43	6		
+/Game/Genesis/Dinos/SpaceWhale/ProjSpaceWhaleBomb	ReceiveTick	differs	43	43	6	Multiply_FloatFloat	ExecuteUbergraph_ProjSpaceWhaleBomb:1499: ARK f00000000, ours Value.Float { 0: 0.33 }
 /Game/Genesis/Dinos/SpaceWhale/ProjSpaceWhaleBomb	UserConstructionScript	exact	3	3	1		
 /Game/Genesis/Dinos/SpaceWhale/Proj_SpaceWhale_Turret	BPIgnoreRadialDamageVictim	exact	11	11	4		
 /Game/Genesis/Dinos/SpaceWhale/Proj_SpaceWhale_Turret	OnExplode	exact	24	24	6		
@@ -10924,7 +10924,7 @@
 /Game/Genesis/Missions/Escort/MissionType_Escort_Arctic_Procop	TryIncrementCheckpoint	exact	12	12	5		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPGetExtraLocalMissionIndicators	exact	136	136	8		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPIsPhaseComplete	exact	23	23	4		
-/Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionComplete	exact	68	68	9		
+/Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionComplete	exact	68	68	10		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionDeactivated	exact	15	15	1		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionPlayerRespawned	exact	5	5	4		
 /Game/Genesis/Missions/Escort/MissionType_Escort_Base	BPOnMissionServerSetup	exact	61	61	5		
@@ -11270,7 +11270,7 @@
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	IsMissionComplete	exact	44	44	10		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	OnMissionPhaseEnded	exact	99	99	10		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	OnMissionPhaseStarted	exact	86	86	13		
-/Game/Genesis/Missions/Hunt/MissionType_Hunt	OnThrottledServerTick	exact	223	223	23		
+/Game/Genesis/Missions/Hunt/MissionType_Hunt	OnThrottledServerTick	exact	223	223	22		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	ReceiveBeginPlay	exact	18	18	1		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	ReceiveDestroyed	exact	5	5	1		
 /Game/Genesis/Missions/Hunt/MissionType_Hunt	RestartUsingFallbackSeed	exact	39	39	7		
@@ -12193,7 +12193,7 @@
 /Game/Genesis/Weapons/FishingNet/WeapFishingNet	Cancel Cast Events	exact	119	119	11		
 /Game/Genesis/Weapons/FishingNet/WeapFishingNet	Cancel Cast Hide Cable Components	exact	9	9	1		
 /Game/Genesis/Weapons/FishingNet/WeapFishingNet	Cancel Cast Remove Buff And Reset Anim	exact	27	27	7		
-/Game/Genesis/Weapons/FishingNet/WeapFishingNet	CreateCable	differs	68	68	5	Divide_FloatFloat	CreateCable:632: ARK f40a00000, ours Value.Float { 0: 0.0 }
+/Game/Genesis/Weapons/FishingNet/WeapFishingNet	CreateCable	exact	68	68	9		
 /Game/Genesis/Weapons/FishingNet/WeapFishingNet	FishCaughtDispatcherSingle__DelegateSignature	exact	3	3	4		
 /Game/Genesis/Weapons/FishingNet/WeapFishingNet	FishCaughtDispatcher__DelegateSignature	exact	3	3	4		
 /Game/Genesis/Weapons/FishingNet/WeapFishingNet	FishStruggle	exact	11	11	1		
@@ -12437,7 +12437,7 @@
 /Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher	StartUnequipEvent	exact	41	41	8		
 /Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher	SyncAmmoInClipValue	exact	37	37	8		
 /Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher	SyncSlots	exact	87	87	11		
-/Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher	UpdateProjectileArc	exact	144	144	10		
+/Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher	UpdateProjectileArc	differs	144	144	7	Multiply_FloatFloat	UpdateProjectileArc:1889: ARK f80000000, ours Value.Float { 0: -980.0 }
 /Game/Genesis/Weapons/TekGrenadeLauncher/WeapTekGrenadeLauncher	UpdateSlotMeshes	exact	99	99	11		
 /Game/Genesis/Weapons/TekHandBlades/Buff_TekClaw_Owner_Blocking	BPAdjustDamage_Ex	exact	13	13	4		
 /Game/Genesis/Weapons/TekHandBlades/Buff_TekClaw_Owner_Blocking	BPAdjustImpulseFromDamage	exact	14	14	4		
@@ -13073,7 +13073,7 @@
 /Game/Genesis2/Dinos/Canoe/Canoe_BP	BPGetMultiUseEntries	exact	106	106	6	CanTakePassenger: read of global $S101+0x94, which nothing set, by FSaddlePassengerSeatDefinition::FSaddlePassengerSeatDefinition+0x19	
 /Game/Genesis2/Dinos/Canoe/Canoe_BP	BPModifyDesiredRotation	exact	160	160	10		
 /Game/Genesis2/Dinos/Canoe/Canoe_BP	BPNotifyAddPassenger	exact	65	65	8		
-/Game/Genesis2/Dinos/Canoe/Canoe_BP	BPNotifyClearPassenger	differs	218	218	4	a step without a call	BPNotifyClearPassenger:5307: ARK f40e00000, ours Value.None
+/Game/Genesis2/Dinos/Canoe/Canoe_BP	BPNotifyClearPassenger	exact	218	218	15		
 /Game/Genesis2/Dinos/Canoe/Canoe_BP	BPOnMovementModeChangedNotify	exact	72	72	13	GetDinoVelocity: access of 0xe4 by APrimalDinoCharacter::GetDinoVelocity+0x6e	
 /Game/Genesis2/Dinos/Canoe/Canoe_BP	BPOverridePassengerAdditiveAnim	exact	40	40	9		
 /Game/Genesis2/Dinos/Canoe/Canoe_BP	BPOverrideSwimmingVelocity	exact	26	26	4		
@@ -13318,7 +13318,7 @@
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	IsAllowedToAutoRepair	exact	33	33	4		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	IsModeAllowed	exact	16	16	4		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	LocalClientUpdateChestBeamLocation	exact	153	153	13		
-/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	Multicast_DoPlacment	differs	76	76	5	a step without a call	ExecuteUbergraph_Exosuit_Character_BP:6246: ARK T, ours Value.Bool { 0: false }
+/Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	Multicast_DoPlacment	exact	76	76	10		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	Multicast_HideAttachedStructure	exact	35	35	8		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	Multicast_KnockbackFX	exact	19	19	5		
 /Game/Genesis2/Dinos/Exosuit/Exosuit_Character_BP	Multicast_SetBeamEndLocation	exact	57	57	10		
@@ -13591,7 +13591,7 @@
 /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	ReceiveAnyDamage	partly	114	157	15	BooleanAND: read of class /Game/Genesis2/CoreBlueprints/Buffs/Buff_Thornmail_Poison_Boosted.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
 /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	ReceiveBeginPlay	exact	21	21	4		
 /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	ReceivePossessed	exact	14	14	5		
-/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	ReceiveTick	differs	7	7	1	a step without a call	tick events:17879: ARK f45000000, ours Value.None
+/Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	ReceiveTick	exact	7	7	4		
 /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	Reenable Collision	exact	5	5	2		
 /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	Remove self as origin dino for cloaks	exact	17	17	5		
 /Game/Genesis2/Dinos/LionfishLion/LionfishLion_Character_BP	Request Release Big Spacebar Leap Charge	exact	49	49	7		
@@ -13810,11 +13810,11 @@
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPModifyFOVInterpSpeed	exact	20	20	6		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPNotifyAddPassenger	exact	25	25	5		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPNotifyCarriedDinoBabyAgeIncrement	exact	14	14	4		
-/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPNotifyClearPassenger	differs	24	24	3	a step without a call	BPNotifyClearPassenger:916: ARK f3f800000, ours Value.None
+/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPNotifyClearPassenger	exact	24	24	4		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPNotifyClearRider	exact	78	78	10		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPNotifyLevelUp	exact	7	7	4		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPNotifySetRider	exact	28	28	5		
-/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPOnMovementModeChangedNotify	differs	285	285	9	a step without a call	OnRep_CurrentExtraState:1396: ARK f41a00000, ours Value.None
+/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPOnMovementModeChangedNotify	differs	285	285	15	handed to NotEqual_ByteByte	BPOnMovementModeChangedNotify:2456 argument 1: ARK 0, ours Value.Byte { 0: 1 }
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPOnStartJump	exact	9	9	1		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPOverrideCharacterNewFallVelocity	exact	31	31	6		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	BPOverrideFlyingVelocity	exact	34	34	4		
@@ -13842,7 +13842,7 @@
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	CanNurseDino	exact	19	19	4		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	CanStartAutoGlide	exact	28	28	3		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	CheckTeamAndToggleTroughVisibility	exact	6	6	1		
-/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	Clear Sliding	differs	27	27	5	a step without a call	OnRep_CurrentExtraState:1396: ARK f41a00000, ours Value.None
+/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	Clear Sliding	exact	27	27	5		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	ClearGliding	exact	20	20	5		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	ClearJump	exact	32	32	6		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	DelayedClearJumping	exact	16	16	5		
@@ -13886,7 +13886,7 @@
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	NotifyTribesOfBabyStolen	exact	122	122	9		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	OnDied_Event	exact	41	41	4		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	OnJumpPressedReroute	exact	17	17	2		
-/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	OnRep_CurrentExtraState	differs	137	137	1	a step without a call	OnRep_CurrentExtraState:1396: ARK f41a00000, ours Value.None
+/Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	OnRep_CurrentExtraState	exact	137	137	19		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	OnRep_bNurseVisualActive	exact	24	24	6		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	OnRep_bWantsToParachute	exact	40	40	11		
 /Game/Genesis2/Dinos/MilkGlider/MilkGlider_Character_BP	OverrideFinalWanderLocation	exact	62	62	8		
@@ -15510,7 +15510,7 @@
 /Game/Genesis2/Dinos/TekWyvern/TekWyvern_Character_BP	Multi_StopBreathAttack	exact	52	52	8		
 /Game/Genesis2/Dinos/TekWyvern/TekWyvern_Character_BP	Multi_TryStartBreathAttack	exact	28	28	5		
 /Game/Genesis2/Dinos/TekWyvern/TekWyvern_Character_BP	OnRep_bBeamActivated	exact	3	3	1		
-/Game/Genesis2/Dinos/TekWyvern/TekWyvern_Character_BP	OverrideFinalWanderLocation	differs	54	54	6	a step without a call	OverrideFinalWanderLocation:320: ARK f3ecccccd, ours Value.None
+/Game/Genesis2/Dinos/TekWyvern/TekWyvern_Character_BP	OverrideFinalWanderLocation	exact	54	54	6		
 /Game/Genesis2/Dinos/TekWyvern/TekWyvern_Character_BP	ReceiveBeginPlay	exact	16	16	4		
 /Game/Genesis2/Dinos/TekWyvern/TekWyvern_Character_BP	ReceiveTick	exact	113	113	13		
 /Game/Genesis2/Dinos/TekWyvern/TekWyvern_Character_BP	RidingTick	exact	102	102	12	SetFlight: access of 0x180 by APrimalDinoCharacter::SetFlight+0x341	
@@ -16493,9 +16493,9 @@
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Regroup_LifeSupport_Entry	HandleMissionModuleBegin	exact	27	27	2	HandleMissionModuleBegin: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Regroup_LifeSupport_Room1	HandleMissionModuleBegin	exact	17	17	2	HandleMissionModuleBegin: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionModule_Regroup_LifeSupport_Room2	HandleMissionModuleBegin	exact	17	17	2	HandleMissionModuleBegin: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	
-/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport	BPClientHandleNetExecCommand	differs	31	31	5	a step without a call	BPClientHandleNetExecCommand:569: ARK sTime Remaining;, ours Value.None
+/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport	BPClientHandleNetExecCommand	exact	31	31	6		
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport	BPOnMissionComplete	exact	12	12	5		
-/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport	BPServerHandleNetExecCommand	differs	80	80	7	a step without a call	BPServerHandleNetExecCommand:1772: ARK sTime Remaining;, ours Value.None
+/Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport	BPServerHandleNetExecCommand	exact	80	80	14		
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport	ExecuteNextMissionModule	exact	19	19	4		
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport	GetPoisonIncrementRateScaleForPlayerCount	exact	12	12	4		
 /Game/Genesis2/Missions/ModularMission/LifeSupport/MissionType_ModularMission_LifeSupport	OnThrottledServerTick	partly	20	30	5	K2_IsTimerActive: access of 0x7a0 by UKismetSystemLibrary::K2_IsTimerActive+0xae	
@@ -16601,7 +16601,7 @@
 /Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/MissionModule_Hotspot_BioPods_ExperimentG_Room2Sides	DoModuleEvaluation	exact	85	85	10		
 /Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/MissionModule_Hotspot_BioPods_ExperimentG_Room2Sides	ExtraStructureSetup	exact	81	81	10		
 /Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/MissionModule_Hotspot_BioPods_ExperimentG_Room2Sides	TriggerRandomEventChance	exact	108	108	14		
-/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/MissionModule_Hotspot_BioPods_ExperimentG_Room3	ExtraStructureSetup	differs	34	34	3	handed to BreakVector	GetPodDinoRadius:303 argument 1: at X ours is Value.None; ARK (Vector X=f3f800000,Y=f3f800000,Z=f3f800000), ours Value.None
+/Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/MissionModule_Hotspot_BioPods_ExperimentG_Room3	ExtraStructureSetup	differs	34	34	3	FMax	GetPodDinoRadius:991: ARK f42080000, ours Value.Float { 0: 0.0 }
 /Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/MissionModule_Hotspot_BioPods_ExperimentG_Room3	HandleMissionGetPerPlayerIndicators	exact	39	39	5		
 /Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/MissionModule_Hotspot_BioPods_ExperimentG_Room3	HandleMissionModuleBegin	exact	19	19	2	HandleMissionModuleBegin: access of 0x130 by AMissionType::UpdateWorldIndicators+0x1e	
 /Game/Genesis2/Missions/ModularMission/Mashup/ExperimentG/MissionServerSidePoint_ModularMission_ExpG	UserConstructionScript	exact	16	16	6		
@@ -16985,7 +16985,7 @@
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_MissionType_Base	MC_SetShowTimer	exact	19	19	4		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_MissionType_Base	OnThrottledServerTick	exact	59	59	6		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Submodule_TeleportPlayers	HandleMissionModuleBegin	exact	92	92	10		
-/Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	BndEvt__Collision_K2Node_ComponentBoundEvent_258_ComponentBeginOverlapSignature__DelegateSignature	exact	81	81	12		
+/Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	BndEvt__Collision_K2Node_ComponentBoundEvent_258_ComponentBeginOverlapSignature__DelegateSignature	exact	81	81	11		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	MC_PlayVFXOnPickup	exact	27	27	5		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	ReceiveBeginPlay	exact	13	13	5		
 /Game/Genesis2/Missions/ModularMission/Shmup/Shmup_Upgrade_Base	SetupVisuals	exact	76	76	8		
@@ -17412,7 +17412,7 @@
 /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_zSubmodule_SpawnLasers_WhaleRescue	HandleMissionModuleBegin	exact	39	39	6		
 /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_zSubmodule_SpawnStructures_SlidingMissionDoor_WhaleRescue	ExtraStructureSetup	partly	22	24	5	SetActorScale3D: access of 0x8 by AActor::execSetActorScale3D+0xad	
 /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_zSubmodule_SpawnStructures_WhaleRescue_BossPlatform	ExtraStructureSetup	exact	27	27	7		
-/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_zSubmodule_SpawnStructures_WhaleRescue_BossPlatform	HandleMissionModuleBegin	differs	130	130	7	handed to EqualEqual_ByteByte	UpdateTurretSettings:425 argument 1: ARK 1, ours Value.None
+/Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_zSubmodule_SpawnStructures_WhaleRescue_BossPlatform	HandleMissionModuleBegin	differs	130	130	7	SpawnMissionStructure	HandleMissionModuleBegin: ARK runs BPChangedActorTeam, ours goes to 3680
 /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_zSubmodule_WhaleRescue_SpawnBossDuringCheckpoints	HandleMissionModuleBegin	exact	58	58	9		
 /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/MissionModule_zSubmodule_WhaleRescue_SpawnChargingSkiff	HandleMissionModuleBegin	differs	46	46	6	handed to IsPrimalCharFriendly	BP_OnTamedOrderReceived:34 argument 1: ARK @new /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Dinos/TekHoverSkiff_Character_BP_WhaleRescue_StaticCharging;, ours Value.Object { 0: Option.None }
 /Game/Genesis2/Missions/ModularMission/Shmup/WhaleRescue/Proj_SplineBeam_Shmup_Laser	ReceiveTick	partly	76	84	8	ApplyDamage: read of class /Game/Genesis2/Environment/Hazards/LaserBeam/Buff_Electrocuted_LaserBeam.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
@@ -17536,7 +17536,7 @@
 /Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race	UpdateCanoeWantsToBeach	exact	3	3	1		
 /Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_Race	UpdateCurrentPassengerInputs	exact	25	25	6		
 /Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_TeamRace	BPNotifyAddPassenger	exact	54	54	4		
-/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_TeamRace	BPNotifyClearPassenger	differs	55	55	4	a step without a call	BPNotifyClearPassenger:5307: ARK f40e00000, ours Value.None
+/Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_TeamRace	BPNotifyClearPassenger	exact	55	55	4		
 /Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_TeamRace	BP_ForceAllowMountedWeapon	exact	6	6	1		
 /Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_TeamRace	BP_PreventUnmounting	exact	5	5	1		
 /Game/Genesis2/Missions/Race2/Canoe/Canoe_BP_TeamRace	CanModifyCanoeDesiredRotation	exact	5	5	3		
@@ -18042,7 +18042,7 @@
 /Game/Genesis2/Structures/VenusFlyTrap/VenusFlyTrap_BP	BPReleasedPlayer	exact	89	89	8		
 /Game/Genesis2/Structures/VenusFlyTrap/VenusFlyTrap_BP	BPSeatedPlayer	exact	11	11	4		
 /Game/Genesis2/Structures/VenusFlyTrap/VenusFlyTrap_BP	BPTriggerStasisEvent	exact	7	7	1		
-/Game/Genesis2/Structures/VenusFlyTrap/VenusFlyTrap_BP	BPUnstasis	differs	71	71	1	a step without a call	BPUnstasis:573: ARK f42c80000, ours Value.None
+/Game/Genesis2/Structures/VenusFlyTrap/VenusFlyTrap_BP	BPUnstasis	exact	71	71	8		
 /Game/Genesis2/Structures/VenusFlyTrap/VenusFlyTrap_BP	BPUpdatedHealth	exact	24	24	5		
 /Game/Genesis2/Structures/VenusFlyTrap/VenusFlyTrap_BP	BlueprintAnimNotifyCustomEvent	partly	109	169	15	Control: access of 0x4 by FWeakObjectPtr::IsValid	
 /Game/Genesis2/Structures/VenusFlyTrap/VenusFlyTrap_BP	BndEvt__TriggerSphere_K2Node_ComponentBoundEvent_324_ComponentBeginOverlapSignature__DelegateSignature	exact	73	73	12		
@@ -18904,7 +18904,7 @@
 /Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP	UpdateAnimSpeed	exact	31	31	7		
 /Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP	UpdateBabyRiding	exact	15	15	3		
 /Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP	UpdateBerzerk	exact	12	12	3		
-/Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP	UpdateClientInterpSpeeds	differs	49	49	6	a step without a call	UpdateClientInterpSpeeds:529: ARK f40733333, ours Value.None
+/Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP	UpdateClientInterpSpeeds	exact	49	49	8		
 /Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP	UpdateHUDWidget	exact	85	85	14		
 /Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP	UpdateIdleAnim	exact	12	12	6		
 /Game/LostIsland/Dinos/Dinopithecus/Dinopithecus_Character_BP	UpdatePounce	exact	11	11	1		
@@ -19010,7 +19010,7 @@
 /Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino	Server_AttemptSetDoubleJump	exact	13	13	4		
 /Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino	Server_RequestChangeSinoMovementState	exact	13	13	4		
 /Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino	UpdateBuffDescription	exact	26	26	3		
-/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino	UpdateGliderByState_ServerAndClient	differs	17	17	3	a step without a call	UpdateGliderByState_ServerAndClient:778: ARK T, ours Value.Bool { 0: false }
+/Game/LostIsland/Dinos/Sinomacrops/Buff_Glider_Sino	UpdateGliderByState_ServerAndClient	exact	17	17	5		
 /Game/LostIsland/Dinos/Sinomacrops/Buff_MountedSino	BPClientDoMultiUse	exact	74	74	12		
 /Game/LostIsland/Dinos/Sinomacrops/Buff_MountedSino	BPGetMultiUseEntries	exact	190	190	7		
 /Game/LostIsland/Dinos/Sinomacrops/Buff_MountedSino	BPTryMultiUse	exact	47	47	10		
@@ -19112,7 +19112,7 @@
 /Game/Maps/Abyss/Aquatica	LoadRiftWeather	exact	19	19	4		
 /Game/Maps/Abyss/Aquatica	OnRep_bIsRaining	exact	5	5	3		
 /Game/Maps/Abyss/Aquatica	ReceiveBeginPlay	exact	57	57	8		
-/Game/Maps/Abyss/Aquatica	ReceiveTick	exact	189	189	21		
+/Game/Maps/Abyss/Aquatica	ReceiveTick	exact	189	189	20		
 /Game/Maps/Abyss/Aquatica	TrueskyVis	exact	44	44	4		
 /Game/Maps/Abyss/Aquatica	UnloadRiftWeather	exact	404	404	6		
 /Game/Maps/Abyss/BossArena_Angler	Ascend1	exact	9	9	1		
@@ -19156,7 +19156,7 @@
 /Game/Maps/Extinction/Extinction	Start Meteors	exact	42	42	5		
 /Game/Maps/Extinction/Extinction	Start Rain	exact	21	21	4		
 /Game/Maps/Extinction/Extinction	Stop Rain	exact	19	19	4		
-/Game/Maps/Extinction/Extinction	StopKKMatinees	exact	20	20	4		
+/Game/Maps/Extinction/Extinction	StopKKMatinees	differs	20	20	1	Subtract_FloatFloat	ExecuteUbergraph_Extinction:14400: ARK fc0600000, ours Value.Float { 0: -4.5 }
 /Game/Maps/Extinction/Extinction	Stop_Weather	exact	16	16	4		
 /Game/Maps/Genesis/EndCinematic_Matinee	Ascend1	partly	18	48	4	SetPosition: read of asset InterpData'/Game/Genesis/Matinee/EndCinematic/MatineeData/GEN_EC_Matinee.GEN_EC_Matinee'.0x38, which nothing filled, by AMatineeActor::InitInterp+0x200	
 /Game/Maps/Genesis/EndCinematic_Matinee	Ascend2	partly	18	48	4	SetPosition: read of asset InterpData'/Game/Genesis/Matinee/EndCinematic/MatineeData/GEN_EC_Matinee.GEN_EC_Matinee'.0x38, which nothing filled, by AMatineeActor::InitInterp+0x200	
@@ -20251,7 +20251,7 @@
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantCleansed	ShowSparkles	exact	43	43	8		
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantColossal	Bind LevelUp	exact	12	12	3		
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantColossal	PrimalCharacterNotifyLevelUp__DelegateSignature_Event	exact	15	15	4		
-/Game/Mods/Shiny/Buffs/Buff_ShinyVariantColossal	SetupDinoVariant	differs	44	44	3	Multiply_FloatFloat	ScaleDinoSpeed:128: ARK f3f2d3bab, ours Value.Float { 0: 0.0 }
+/Game/Mods/Shiny/Buffs/Buff_ShinyVariantColossal	SetupDinoVariant	differs	44	44	3	Multiply_FloatFloat	Scale Dino:10: ARK f42ea147b, ours Value.Float { 0: 0.0 }
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantDazzling	BPPreventAddingOtherBuff	exact	8	8	1		
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantDazzling	BuffAdjustDamage	exact	7	7	4		
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantDazzling	DoFlashbang	exact	75	75	8		
@@ -20274,7 +20274,7 @@
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantEnraged	Get Health Multiplier	exact	25	25	5		
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantEnraged	OnTimerUpdateAIController	partly	19	20	5	its own bStasised is never true	
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantEnraged	ReceiveBeginPlay	exact	31	31	6		
-/Game/Mods/Shiny/Buffs/Buff_ShinyVariantEnraged	SetupDinoVariant	differs	74	74	3	Multiply_FloatFloat	ScaleDinoSpeed:128: ARK f3f892492, ours Value.Float { 0: 0.0 }
+/Game/Mods/Shiny/Buffs/Buff_ShinyVariantEnraged	SetupDinoVariant	differs	74	74	3	Multiply_FloatFloat	Scale Dino:10: ARK f42f66666, ours Value.Float { 0: 0.0 }
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantEnraged	UpdateAIController	exact	16	16	4		
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantFathomless	BPNotifyOtherBuffActivated	exact	8	8	4		
 /Game/Mods/Shiny/Buffs/Buff_ShinyVariantFathomless	SetupDinoVariantTamed	exact	30	30	5		
@@ -20494,7 +20494,7 @@
 /Game/Mods/Shiny/ShinyCCA	Find Random Color Set	exact	46	46	6		
 /Game/Mods/Shiny/ShinyCCA	FindDinoToConvert	exact	67	67	7		
 /Game/Mods/Shiny/ShinyCCA	FindRandomVariant	exact	71	71	10		
-/Game/Mods/Shiny/ShinyCCA	Get All Dino Classes from Spawns	differs	189	189	3	Not_PreBool	Is Valid Dino For Conversion:1431: ARK F, ours Value.Bool { 0: true }
+/Game/Mods/Shiny/ShinyCCA	Get All Dino Classes from Spawns	differs	189	189	5	Not_PreBool	Is Valid Dino For Conversion:1144: ARK F, ours Value.Bool { 0: true }
 /Game/Mods/Shiny/ShinyCCA	Get Dino Actor List to Consider	exact	73	73	11		
 /Game/Mods/Shiny/ShinyCCA	Get Dino Lifetime	exact	6	6	4		
 /Game/Mods/Shiny/ShinyCCA	Get Random Dino Level	exact	24	24	5		
@@ -20522,7 +20522,7 @@
 /Game/Mods/Shiny/ShinyCCA	SetupPersistentDataActor	exact	43	43	6		
 /Game/Mods/Shiny/ShinyCCA	StartSpawnTimer	exact	20	20	4		
 /Game/Mods/Shiny/ShinyCCA	Test Random Distribution	unasked	0	62	0	BPGetWeightedRandomIndex: an unplanned random roll by an address	
-/Game/Mods/Shiny/ShinyCCA	TransformDino	differs	91	91	3	Less_FloatFloat	TransformDino:2183: ARK F, ours Value.Bool { 0: true }
+/Game/Mods/Shiny/ShinyCCA	TransformDino	exact	91	91	9		
 /Game/Mods/Shiny/ShinyCCA	UnlockTekEngramsForPlayer	differs	86	86	5	handed to Array_Contains	UnlockTekEngramsForPlayer:1272 argument 2: ARK @class /Game/PrimalEarth/CoreBlueprints/Items/Structures/Misc/PrimalItemStructure_TekReplicator;, ours Value.None
 /Game/Mods/Shiny/ShinyCCA	UpdateLastSpawnTimer	exact	9	9	3		
 /Game/Mods/Shiny/ShinyCCA	UserConstructionScript	exact	3	3	1		
@@ -20582,7 +20582,7 @@
 /Game/Mods/Shiny/Variants/ShinyDinoVariant_Pygmy	IsVariantCompatibleWithDino	exact	12	12	4		
 /Game/Mods/Shiny/Variants/ShinyDinoVariant_Shinobi	IsVariantCompatibleWithDino	exact	6	6	4		
 /Game/Mods/Shiny/Variants/ShinyDinoVariant_Skeletal	Get Bone Mesh	exact	74	74	19		
-/Game/Mods/Shiny/Variants/ShinyDinoVariant_Skeletal	IsVariantCompatibleWithDino	differs	45	45	3	handed to Array_Length	IsVariantCompatibleWithDino:572 argument 1: ARK [11], ours Value.None
+/Game/Mods/Shiny/Variants/ShinyDinoVariant_Skeletal	IsVariantCompatibleWithDino	differs	45	45	3	Array_Length	IsVariantCompatibleWithDino:572: ARK 1, ours Value.Int { 0: 6 }
 /Game/Mods/Shiny/Variants/ShinyDinoVariant_StatBoost	TransformDino	differs	101	101	3	CanLevelUp	TransformDino:865: ARK F, ours Value.Bool { 0: true }
 /Game/Mods/Shiny/Variants/ShoulderPets/ShinyDinoVariant_Luminous	IsVariantCompatibleWithDino	exact	5	5	4		
 /Game/Mods/Shiny/Variants/ShoulderPets/_Base/ShinyDinoVariant_BaseShoulderPet	IsVariantCompatibleWithDino	exact	7	7	4		
@@ -21090,7 +21090,7 @@
 /Game/Mods/StructuresPlusMod/Misc/AlarmTek/BP_Alarm_Tek	HandleBeginPlayEvent	exact	15	15	2		
 /Game/Mods/StructuresPlusMod/Misc/AlarmTek/BP_Alarm_Tek	HasFiltered Target in the Area	exact	64	64	8		
 /Game/Mods/StructuresPlusMod/Misc/AlarmTek/BP_Alarm_Tek	OnRep_IsHidden	exact	6	6	1		
-/Game/Mods/StructuresPlusMod/Misc/AlarmTek/BP_Alarm_Tek	ReceiveBeginPlay	differs	58	58	1	Multiply_FloatFloat	SP_HasStructureDecayed:440: ARK f40a00000, ours Value.Float { 0: 0.0 }
+/Game/Mods/StructuresPlusMod/Misc/AlarmTek/BP_Alarm_Tek	ReceiveBeginPlay	differs	58	58	1	Multiply_FloatFloat	SP_HasStructureDecayed:440: ARK f40a00000, ours Value.Float { 0: 1.0 }
 /Game/Mods/StructuresPlusMod/Misc/AlarmTek/BP_Alarm_Tek	ReceiveDestroyed	exact	14	14	1		
 /Game/Mods/StructuresPlusMod/Misc/AlarmTek/BP_Alarm_Tek	SetActivateStateToStructure	exact	38	38	9		
 /Game/Mods/StructuresPlusMod/Misc/AmmoBoxPlus/BP_AmmoBoxPlus	BPSetPlayerConstructor	exact	14	14	5		
@@ -21877,7 +21877,7 @@
 /Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize	OnRep_EndPosition	exact	13	13	1		
 /Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize	ReceiveBeginPlay	exact	69	69	8		
 /Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize	SpawnCable	exact	30	30	5		
-/Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize	ToggleMatingBonus	differs	29	29	5	a step without a call	ToggleMatingBonus:490: ARK f3f800000, ours Value.None
+/Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize	ToggleMatingBonus	exact	29	29	6		
 /Game/Mods/StructuresPlusMod/Misc/HitchingPost/Buff_HitchingImmobilize	UpdateBuffPersistentData	exact	11	11	5		
 /Game/Mods/StructuresPlusMod/Misc/Incinerator/BP_Incinerator	BPGetMultiUseEntries	exact	7	7	3		
 /Game/Mods/StructuresPlusMod/Misc/Incinerator/BP_Incinerator	BPIsAllowedToBuild	exact	7	7	4		
@@ -22208,7 +22208,7 @@
 /Game/Mods/StructuresPlusMod/Misc/Outlet/BP_ElectricalOutlet	OnRep_AreSparksHidden	exact	17	17	7		
 /Game/Mods/StructuresPlusMod/Misc/Outlet/BP_ElectricalOutlet	OnRep_AreWiresHidden	exact	6	6	1		
 /Game/Mods/StructuresPlusMod/Misc/Outlet/BP_ElectricalOutlet	OnRep_IsHidden	exact	7	7	2		
-/Game/Mods/StructuresPlusMod/Misc/Outlet/BP_ElectricalOutlet	ReceiveBeginPlay	differs	47	47	1	Multiply_FloatFloat	SP_HasStructureDecayed:440: ARK f40000000, ours Value.Float { 0: 0.0 }
+/Game/Mods/StructuresPlusMod/Misc/Outlet/BP_ElectricalOutlet	ReceiveBeginPlay	differs	47	47	1	Multiply_FloatFloat	SP_HasStructureDecayed:440: ARK f40000000, ours Value.Float { 0: 1.0 }
 /Game/Mods/StructuresPlusMod/Misc/Outlet/BP_ElectricalOutlet	ToggleConnectorsVisibilityEvent	exact	14	14	2		
 /Game/Mods/StructuresPlusMod/Misc/Outlet/BP_ElectricalOutlet	UserConstructionScript	exact	3	3	1		
 /Game/Mods/StructuresPlusMod/Misc/PlanetShield/BP_PlanetShield	BPGetMultiUseEntries	exact	7	7	3		
@@ -22453,7 +22453,7 @@
 /Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus	UpdatePedestal	exact	17	17	4		
 /Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus	UpdateScaleEvent	exact	17	17	4		
 /Game/Mods/StructuresPlusMod/Misc/Taxidermy/Base_TaxidermyPlus	UserConstructionScript	exact	7	7	1		
-/Game/Mods/StructuresPlusMod/Misc/Taxidermy/PrimalInventory_TaxidermyPlus	BPPreventEquipItemType	differs	60	60	8	handed to Array_Contains	BPPreventEquipItemType:1322 argument 1: ARK [11], ours Value.None
+/Game/Mods/StructuresPlusMod/Misc/Taxidermy/PrimalInventory_TaxidermyPlus	BPPreventEquipItemType	differs	60	60	8	handed to Array_Contains	BPPreventEquipItemType:1322 argument 1: ARK [11], ours Value.Array { 0: [Value.Byte { 0: 3 }, Value.Byte { 0: 4 }, Value.Byte { 0: 0 }, Value.Byte { 0: 2 }, Value.Byte { 0: 1 }, Value.Byte { 0: 8 }] }
 /Game/Mods/StructuresPlusMod/Misc/TekBridge/BP_TekBridgePlus	Activate	exact	63	63	6		
 /Game/Mods/StructuresPlusMod/Misc/TekBridge/BP_TekBridgePlus	ActivationFailed	exact	14	14	5		
 /Game/Mods/StructuresPlusMod/Misc/TekBridge/BP_TekBridgePlus	ActivationTick	exact	11	11	1		
@@ -22768,7 +22768,7 @@
 /Game/Mods/StructuresPlusMod/Misc/WaterTanks/Stone/BP_WaterTank_Stone	UserConstructionScript	exact	3	3	1		
 /Game/Mods/StructuresPlusMod/Misc/_Bases/BaseInventory_TaxidermyStructure	BPNotifyItemRemoved	exact	22	22	3		
 /Game/Mods/StructuresPlusMod/Misc/_Bases/BaseInventory_TaxidermyStructure	BPPreventEquipItem	exact	19	19	3		
-/Game/Mods/StructuresPlusMod/Misc/_Bases/BaseInventory_TaxidermyStructure	BPPreventEquipItemType	differs	62	62	8	handed to Array_Contains	BPPreventEquipItemType:1341 argument 1: ARK [11], ours Value.None
+/Game/Mods/StructuresPlusMod/Misc/_Bases/BaseInventory_TaxidermyStructure	BPPreventEquipItemType	differs	62	62	8	handed to Array_Contains	BPPreventEquipItemType:1341 argument 1: ARK [11], ours Value.Array { 0: [Value.Byte { 0: 3 }, Value.Byte { 0: 4 }, Value.Byte { 0: 0 }, Value.Byte { 0: 2 }, Value.Byte { 0: 1 }, Value.Byte { 0: 8 }] }
 /Game/Mods/StructuresPlusMod/Misc/_Bases/Base_TaxidermyStructure	ApplyDefaultMasks	exact	106	106	16		
 /Game/Mods/StructuresPlusMod/Misc/_Bases/Base_TaxidermyStructure	ApplyEquippedSnapShot	exact	13	13	5		
 /Game/Mods/StructuresPlusMod/Misc/_Bases/Base_TaxidermyStructure	ApplySnapShot	exact	61	61	10		
@@ -23183,9 +23183,9 @@
 /Game/Mods/StructuresPlusMod/Structures/FenceFoundations/Base_FenceFoundation	IsSnapActive	exact	61	61	10		
 /Game/Mods/StructuresPlusMod/Structures/FenceFoundations/Base_FenceFoundation	IsValidSnapPointTo	exact	31	31	6		
 /Game/Mods/StructuresPlusMod/Structures/FenceFoundations/Base_FenceFoundation	OnRep_IsHidden	exact	15	15	6		
-/Game/Mods/StructuresPlusMod/Structures/FenceFoundations/Base_FenceFoundation	ReceiveBeginPlay	differs	97	97	1	Multiply_FloatFloat	SP_HasStructureDecayed:440: ARK f3f800000, ours Value.Float { 0: 0.0 }
+/Game/Mods/StructuresPlusMod/Structures/FenceFoundations/Base_FenceFoundation	ReceiveBeginPlay	exact	97	97	14		
 /Game/Mods/StructuresPlusMod/Structures/FenceFoundations/Base_FenceFoundation	UpdateFencesEvent	exact	36	36	5		
-/Game/Mods/StructuresPlusMod/Structures/FenceSupports/Base_FenceSupportSP	ReceiveBeginPlay	differs	11	11	1	Multiply_FloatFloat	SP_HasStructureDecayed:440: ARK f3f800000, ours Value.Float { 0: 0.0 }
+/Game/Mods/StructuresPlusMod/Structures/FenceSupports/Base_FenceSupportSP	ReceiveBeginPlay	exact	11	11	4		
 /Game/Mods/StructuresPlusMod/Structures/Foundations/Base_Foundation	BPGetMultiUseEntries	exact	11	11	3		
 /Game/Mods/StructuresPlusMod/Structures/Foundations/Base_Foundation	BPIsAllowedToBuild	exact	7	7	4		
 /Game/Mods/StructuresPlusMod/Structures/Foundations/Base_Foundation	BPTryMultiUse	exact	7	7	4		
@@ -23565,7 +23565,7 @@
 /Game/Mods/StructuresPlusMod/Wires/Flex/BP_Wire_FlexSP	IsAllowedToRefreshConnections	exact	14	14	5		
 /Game/Mods/StructuresPlusMod/Wires/Flex/BP_Wire_FlexSP	LinkWires	exact	40	40	6		
 /Game/Mods/StructuresPlusMod/Wires/Flex/BP_Wire_FlexSP	OnRep_IsHidden	exact	18	18	4		
-/Game/Mods/StructuresPlusMod/Wires/Flex/BP_Wire_FlexSP	ReceiveBeginPlay	differs	17	17	1	Multiply_FloatFloat	SP_HasStructureDecayed:440: ARK f40000000, ours Value.Float { 0: 0.0 }
+/Game/Mods/StructuresPlusMod/Wires/Flex/BP_Wire_FlexSP	ReceiveBeginPlay	differs	17	17	1	Multiply_FloatFloat	SP_HasStructureDecayed:440: ARK f40000000, ours Value.Float { 0: 1.0 }
 /Game/Mods/StructuresPlusMod/Wires/Flex/BP_Wire_FlexSP	RefreshConnections	exact	50	50	7		
 /Game/Mods/StructuresPlusMod/Wires/Flex/BP_Wire_FlexSP	UpdateSplineMeshesEvent	exact	18	18	6		
 /Game/Mods/StructuresPlusMod/Wires/Internal/Base_InternalWire	BPIsAllowedToBuild	exact	7	7	4		
@@ -23699,7 +23699,7 @@
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool	GetMapDetails	exact	20	20	4		
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool	GetModeIndex	exact	29	29	5		
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool	GetTransferPresets	exact	29	29	3		
-/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool	HandleInitializeUI_-_Transfer	differs	159	159	10	a step without a call	SP_GetDescriptiveName:162: ARK sItem Container;, ours Value.None
+/Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool	HandleInitializeUI_-_Transfer	exact	159	159	13		
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool	InitializeBuff	exact	102	102	11	IsPlayerAllowedToCheat: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool	Inventory_-_InitializeUI	exact	30	30	6	Concat_StrStr: more steps than are followed	
 /Game/Mods/StructuresPlusMod/_Buffs/Buff_StructuresPlus_OmniTool	Inventory_-_SavePreset	exact	21	21	5		
@@ -25887,14 +25887,14 @@
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	GetBossSpawnPointAboveGround	exact	41	41	6		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	KillAllOccupants	exact	10	10	3		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	OnDeathEffects	exact	12	12	4		
-/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	ReceiveTick	exact	74	74	9		
+/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	ReceiveTick	exact	74	74	10		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	RemoveBossImmunityHidden	exact	21	21	5		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	RemoveElementFromCharacter	exact	42	42	7		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	RevealEndBoss	exact	37	37	6		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	SetBossRevealLocation	exact	67	67	10		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	SetCoreTransformTimes	exact	16	16	5	HasBuff: read of class /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossSpawningMinions_IgnoreTimeCheck.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	ShouldBossEnterFinalStage	exact	9	9	3		
-/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	SpawnBossCreature	differs	108	108	1	Multiply_FloatFloat	SpawnBossCreature:3880: ARK f3f800000, ours Value.Float { 0: 0.0 }
+/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	SpawnBossCreature	exact	108	108	7	GetClassDefaultObject: no C++ class 	
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	StartBoss	partly	11	14	1	HasBuff: read of class /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_EndBossSpawningMinions_IgnoreTimeCheck.SuperStruct, which nothing filled, by UStruct::IsChildOf+0xa	
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_EndBoss	Was Sub Boss Killed	exact	9	9	1		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_Manticore	EventTeleportToHome	exact	113	113	9		
@@ -25907,7 +25907,7 @@
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	EventTeleportToHome	exact	16	16	2		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	KillAllOccupants	exact	63	63	7		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveBeginPlay	exact	19	19	3		
-/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveTick	partly	132	135	12	ClientUnlockAchievement: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
+/Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	ReceiveTick	partly	132	135	13	ClientUnlockAchievement: access of 0x0 by IOnlineSubsystem::GetAsShared+0xaa	
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossArenaManager_TwoBosses	StartBoss	exact	54	54	5		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossTeleporter	BackupCallArenaDidTeleportOnLevelLoaded	exact	24	24	4		
 /Game/PrimalEarth/CoreBlueprints/BossTribute/BossTeleporter	Do TeleportSound	exact	56	56	4		
@@ -26139,7 +26139,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage	ReceiveBeginPlay	exact	25	25	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage	ReceiveDestroyed	exact	10	10	1		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage	ReduceTerror	exact	35	35	5		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage	RestoreVariables	differs	128	128	11	a step without a call	RestoreVariables:1469: ARK f41400000, ours Value.None
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage	RestoreVariables	exact	128	128	15		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage	Send HUDMessage to Rider From Server	exact	20	20	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage	SendHUDMessageToRider	exact	27	27	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_FearCourage	SetMultiplier	exact	73	73	20		
@@ -26531,7 +26531,7 @@
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Pants	NetSetRunningSpeedModifier	exact	7	7	4		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Pants	NetSetTekRunningState	exact	75	75	5		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Pants	OnRep_CurrentTekRunState	exact	54	54	8		
-/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Pants	OnRep_bCanRunOnWater	differs	18	18	3	a step without a call	OnRep_bCanRunOnWater:154: ARK f3f333333, ours Value.None
+/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Pants	OnRep_bCanRunOnWater	exact	18	18	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Pants	Pants_AltFirePressed	exact	44	44	8		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Pants	Pants_AltFireReleased	exact	30	30	6		
 /Game/PrimalEarth/CoreBlueprints/Buffs/Buff_TekArmor_Pants	PlayerHasFistsEquipped	exact	13	13	5		
@@ -28320,8 +28320,8 @@
 /Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	BPModifyHarvestDamage	exact	15	15	4		
 /Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	BPNotifySetRider	exact	11	11	5		
 /Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	BPPreventInputType	exact	8	8	4		
-/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	BPSetupTamed	differs	16	16	1	a step without a call	Reset Buck Taming Stats:357: ARK f3f800000, ours Value.None
-/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	BPTimerServer	differs	74	74	1	a step without a call	Reset Buck Taming Stats:357: ARK f3f800000, ours Value.None
+/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	BPSetupTamed	exact	16	16	5		
+/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	BPTimerServer	differs	74	74	7	RandomFloatInRange	BPTimerServer:1177: ARK f41c6b65d, ours Value.Float { 0: 17.357311 }
 /Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	BPTryMultiUse	exact	5	5	4		
 /Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	BPUntamedConsumeFoodItem	exact	5	5	2		
 /Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	ClearBucking	exact	24	24	5		
@@ -28330,8 +28330,8 @@
 /Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	IncreaseTamingAffinity	exact	42	42	7		
 /Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	Multi_UpdateRandomDestination	exact	15	15	4		
 /Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	PathingInput	exact	48	48	6		
-/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	Reset Buck Taming Stats	differs	45	45	1	a step without a call	Reset Buck Taming Stats:357: ARK f3f800000, ours Value.None
-/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	RespondToDismount	differs	23	23	6	a step without a call	Reset Buck Taming Stats:357: ARK f3f800000, ours Value.None
+/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	Reset Buck Taming Stats	exact	45	45	4		
+/Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	RespondToDismount	exact	23	23	6	DoAttack: access of 0x180 by APrimalDinoCharacter::CanAttack+0x9b6	
 /Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	Server_Path	exact	11	11	1		
 /Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	Server_PlayFedSound	exact	31	31	6		
 /Game/PrimalEarth/Dinos/Equus/Equus_Character_BP	Server_PlayStoleFoodSound	exact	31	31	6		
@@ -28505,15 +28505,15 @@
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_AIController_BP	Update Combat Offset	exact	49	49	9		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_AIController_BP	UpdateFlyingOffset	exact	72	72	9		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_AIController_BP	UserConstructionScript	exact	3	3	1		
-/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	AllowLanding	differs	18	18	2	a step without a call	AllowLanding:215: ARK fc5bb8000, ours Value.None
+/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	AllowLanding	exact	18	18	2		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	ApplyChewDamage	exact	34	34	6		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPCanAutodrag	differs	10	10	3	CanDragCharacter	BPCanAutodrag:10: ARK F, ours Value.Bool { 0: true }
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPCanDragCharacter	exact	12	12	4		
-/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPCharacterSleeped	differs	15	15	1	a step without a call	OnRep_divingStatus:1291: ARK 3, ours Value.None
+/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPCharacterSleeped	differs	15	15	1	a step without a call	OnRep_divingStatus:1058: ARK T, ours Value.Bool { 0: false }
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPClientHandleNetExecCommand	exact	50	50	6		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPDidClearCarriedCharacter	exact	3	3	4		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPDidSetCarriedCharacter	exact	5	5	4		
-/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPDoAttack	differs	63	63	7	a step without a call	OnRep_divingStatus:1291: ARK 3, ours Value.None
+/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPDoAttack	differs	63	63	7	a step without a call	OnRep_divingStatus:1058: ARK T, ours Value.Bool { 0: false }
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPGetMultiUseEntries	exact	64	64	7		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPKilledSomethingEvent	exact	40	40	7		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	BPModifyHarvestingQuantity	exact	77	77	10		
@@ -28550,7 +28550,7 @@
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	DebugTrajectorySphere_Multicast	exact	16	16	4		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	DebugTrajectory_Multicast	exact	14	14	4		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	Disable Landing	exact	12	12	2		
-/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	DiveAttack	differs	40	48	1	a step without a call	OnRep_divingStatus:1291: ARK 3, ours Value.None
+/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	DiveAttack	differs	40	48	1	a step without a call	OnRep_divingStatus:1058: ARK T, ours Value.Bool { 0: false }
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	DivingActions	exact	35	35	7		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	DoLaunchAttack	exact	31	31	6		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	DoStealItem	exact	47	47	6		
@@ -28572,10 +28572,10 @@
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	On DeadPrey Actions	exact	34	34	7		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	OnCancelledAttack	exact	15	15	5		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	OnCarriedCharacter	exact	57	57	7		
-/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	OnClearCarriedCharacter	differs	57	57	7	a step without a call	OnClearCarriedCharacter:836: ARK f3e800000, ours Value.None
+/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	OnClearCarriedCharacter	exact	57	57	9		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	OnLaunched	exact	71	71	8		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	OnOwnerReached	exact	16	16	4		
-/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	OnRep_divingStatus	differs	71	71	1	a step without a call	OnRep_divingStatus:1291: ARK 3, ours Value.None
+/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	OnRep_divingStatus	differs	71	71	1	a step without a call	OnRep_divingStatus:1058: ARK T, ours Value.Bool { 0: false }
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	PostDiveUpActions	exact	42	42	7		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	PreDiveDownActions	exact	25	25	5		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	PreDiveDownRotationActions	exact	11	11	4		
@@ -28588,7 +28588,7 @@
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	Rotate Z to Target	exact	9	9	4		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	Set Aggression State	exact	12	12	4		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	SetAttackStage	exact	33	33	7		
-/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	SetDivingState	differs	27	27	2	a step without a call	OnRep_divingStatus:1291: ARK 3, ours Value.None
+/Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	SetDivingState	differs	27	27	2	a step without a call	OnRep_divingStatus:1058: ARK T, ours Value.Bool { 0: false }
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	SetLastPlayerOrder	exact	14	14	4		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	ShowBag	exact	27	27	5		
 /Game/PrimalEarth/Dinos/Ichthyornis/Ichthyornis_Character_BP	ShowBag_Multicast	exact	15	15	5		
@@ -28661,7 +28661,7 @@
 /Game/PrimalEarth/Dinos/Kentrosaurus/Kentro_Character_BP	BPDidSetCarriedCharacter	exact	16	16	6		
 /Game/PrimalEarth/Dinos/Kentrosaurus/Kentro_Character_BP	BPDoAttack	exact	17	17	6		
 /Game/PrimalEarth/Dinos/Kentrosaurus/Kentro_Character_BP	BPSetupTamed	exact	5	5	4		
-/Game/PrimalEarth/Dinos/Kentrosaurus/Kentro_Character_BP	BPTimerServer	differs	40	40	5	Add_FloatFloat	BPTimerServer:638: ARK f43c80000, ours Value.Float { 0: 0.0 }
+/Game/PrimalEarth/Dinos/Kentrosaurus/Kentro_Character_BP	BPTimerServer	differs	40	40	5	Add_FloatFloat	BPTimerServer:638: ARK f43c80000, ours Value.Float { 0: 3000.0 }
 /Game/PrimalEarth/Dinos/Kentrosaurus/Kentro_Character_BP	Bleed	exact	13	13	4		
 /Game/PrimalEarth/Dinos/Kentrosaurus/Kentro_Character_BP	BlueprintCanAttack	exact	36	36	7		
 /Game/PrimalEarth/Dinos/Kentrosaurus/Kentro_Character_BP	BlueprintCanRiderAttack	exact	15	15	5		
@@ -29060,11 +29060,11 @@
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	UpdateWaitingState	exact	28	28	6		
 /Game/PrimalEarth/Dinos/Pegomastax/Pegomastax_Character_BP	WillRunToOwner	exact	20	20	5		
 /Game/PrimalEarth/Dinos/Pelagornis/PelaAnimBP		carries	0			/Game/PrimalEarth/CoreBlueprints/BaseAnimBlueprints/DinoBlueprintBase_RootTransform_FlySwimming	touches nothing
-/Game/PrimalEarth/Dinos/Pelagornis/Pela_Character_BP	BPNotifyClearRider	differs	8	8	1	a step without a call	BPNotifyClearRider:57: at X ours is Value.None; ARK (Vector X=f428c0000,Y=f00000000,Z=f00000000), ours Value.None
+/Game/PrimalEarth/Dinos/Pelagornis/Pela_Character_BP	BPNotifyClearRider	exact	8	8	4		
 /Game/PrimalEarth/Dinos/Pelagornis/Pela_Character_BP	BP_ForceAllowMountedWeapon	exact	8	8	1		
 /Game/PrimalEarth/Dinos/Pelagornis/Pela_Character_BP	GetDefaultPela	exact	11	11	4		
 /Game/PrimalEarth/Dinos/Pelagornis/Pela_Character_BP	InterpCamera TPV	exact	20	20	5		
-/Game/PrimalEarth/Dinos/Pelagornis/Pela_Character_BP	ReceiveTick	differs	82	82	11	handed to InterpCamera TPV	ExecuteUbergraph_Pela_Character_BP:43 argument 1: at X ours is Value.None; ARK (Vector X=f428c0000,Y=f00000000,Z=f00000000), ours Value.None
+/Game/PrimalEarth/Dinos/Pelagornis/Pela_Character_BP	ReceiveTick	exact	82	82	12		
 /Game/PrimalEarth/Dinos/Pelagornis/Pelagornis_Chibi_AnimBP		carries	0			/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Chibi_AnimBP_BASE	ModifyBones
 /Game/PrimalEarth/Dinos/Phiomia/PhiomiaAnimBlueprint		carries	0			/Game/PrimalEarth/CoreBlueprints/BaseAnimBlueprints/DinoBlueprintBase_RootBoneName	GroundBones
 /Game/PrimalEarth/Dinos/Phiomia/Phiomia_Chibi_AnimBP		carries	0			/Game/ScorchedEarth/Dinos/Wyvern/Wyvern_Chibi_AnimBP_BASE	ModifyBones
@@ -29249,7 +29249,7 @@
 /Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	InterpSantaSpeed	exact	23	23	4		
 /Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	ReceiveBeginPlay	differs	207	207	6	FindLookAtRotation	ExecuteUbergraph_SantaRaptor_Blueprint:3363: at Yaw ours is Value.Float { 0: -100.97408 }; ARK (Rotator Pitch=f00000000,Yaw=fc2c9f2ba,Roll=f00000000), ours Value.Rotator { 0: Rotator { pitch: 0.0, yaw: -100.97408, roll: 0.0 } }
 /Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	ReceiveDestroyed	exact	31	31	6		
-/Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	ReceiveTick	exact	79	79	10		
+/Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	ReceiveTick	exact	79	79	9		
 /Game/PrimalEarth/Dinos/Raptor/SantaRaptor_Blueprint	UserConstructionScript	exact	3	3	1		
 /Game/PrimalEarth/Dinos/Raptor/Uberraptor/Buff_Uberraptor_Bleed	BPAdjustStatusValueModification	exact	65	65	18		
 /Game/PrimalEarth/Dinos/Raptor/Uberraptor/Buff_Uberraptor_Bleed	BPCustomAllowAddBuff	exact	35	35	7		
@@ -29515,7 +29515,7 @@
 /Game/PrimalEarth/Dinos/Rhyniognatha/Resin/Buff_Sapped	ReduceBuffTimeFromStruggle	exact	12	12	5		
 /Game/PrimalEarth/Dinos/Rhyniognatha/Resin/Buff_Sapped	TryStruggle	partly	12	36	5	its own bCutsEnemyGrapplingCable is never true	
 /Game/PrimalEarth/Dinos/Rhyniognatha/Resin/Buff_Sapped	UpdateStacks	exact	56	56	6		
-/Game/PrimalEarth/Dinos/Rhyniognatha/Resin/DinoAttackStateRanged_Rhynio	BPRangedAttack	differs	159	159	8	Add_FloatFloat	BPRangedAttack:1699: ARK f41c80000, ours Value.Float { 0: 20.0 }
+/Game/PrimalEarth/Dinos/Rhyniognatha/Resin/DinoAttackStateRanged_Rhynio	BPRangedAttack	differs	159	159	6	EqualEqual_FloatFloat	BPRangedAttack:3697: ARK T, ours Value.Bool { 0: false }
 /Game/PrimalEarth/Dinos/Rhyniognatha/Resin/DinoAttackStateRanged_Rhynio	BPRangedAttackOnBegin	exact	7	7	4		
 /Game/PrimalEarth/Dinos/Rhyniognatha/Resin/DinoAttackStateRanged_Rhynio	ClampDirectionToOwnerDino	exact	26	26	4		
 /Game/PrimalEarth/Dinos/Rhyniognatha/Resin/DmgType_Projectile_RhynioResin	BPAdjustDamage	partly	55	61	9	its own bTekItem is never true	
@@ -29607,7 +29607,7 @@
 /Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	DisplayInsufficientStaminaMessage	exact	16	16	2		
 /Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	DoAttachStructure	exact	145	145	17		
 /Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	DoPlaceStructure	exact	51	51	10		
-/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	DoStructurePlacement	differs	70	70	5	a step without a call	DoStructurePlacement:892: ARK T, ours Value.Bool { 0: false }
+/Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	DoStructurePlacement	exact	70	70	11		
 /Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	DoWingTaunt	exact	137	137	10		
 /Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	DrainResinQuantity	exact	19	19	5		
 /Game/PrimalEarth/Dinos/Rhyniognatha/Rhynio_Character_BP	GetAimedStructure	exact	75	75	16	GetCameraStyle: access of 0x4b8 by AController::IsInState	
@@ -30252,7 +30252,7 @@
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	StopMovement	exact	25	25	4		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	TryInterruptLanding	exact	29	29	10		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	TryLatch	exact	113	113	14		
-/Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatch	exact	48	48	5		
+/Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatch	exact	48	48	6		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatchMoveAndRotate	exact	18	18	4		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	UnLatchStartAnimation	exact	26	26	6		
 /Game/PrimalEarth/Dinos/Tropeognathus/Tropeognathus_Character_BP	Update Jet FX	exact	74	74	8		
@@ -31793,7 +31793,7 @@
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	PhoenixRise_MeshVisuals	exact	19	19	5		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	ReceiveBeginPlay	exact	61	61	11		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	ReceiveHit	exact	14	14	6		
-/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise	exact	47	47	8		
+/Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise	exact	47	47	7		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	RiseFailsafe	exact	34	34	7		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise_AllEffects	exact	19	19	4		
 /Game/ScorchedEarth/Dinos/Phoenix/Phoenix_Character_BP	Rise_AshFireParticles	exact	19	19	4		
