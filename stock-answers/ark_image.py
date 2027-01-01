@@ -514,7 +514,12 @@ class Ark:
         self.make_templates = None
         self.templates_at = self.layouts.field("UBlueprintGeneratedClass", "ComponentTemplates")[0] if self.layouts.known("UBlueprintGeneratedClass") else None
         self.make_construction = None
-        self.construction_at = self.layouts.field("UBlueprintGeneratedClass", "SimpleConstructionScript")[0] if self.layouts.known("UBlueprintGeneratedClass") else None
+        self.construction_offsets = ()
+        if self.layouts.known("UBlueprintGeneratedClass"):
+            # A native spawn may ask for the timeline array count before the construction script.
+            timelines = self.layouts.field("UBlueprintGeneratedClass", "Timelines")[0]
+            self.construction_offsets = (self.layouts.field("UBlueprintGeneratedClass", "SimpleConstructionScript")[0],
+                                         timelines, timelines + 8)
         self.watching = [uc.hook_add(U.UC_HOOK_MEM_READ, self._read_global, begin=self.unset_from, end=self.unset_to - 1)]
         uc.hook_add(U.UC_HOOK_MEM_WRITE, self._write_global, begin=self.data_from, end=self.unset_to - 1)
         self.heap_watch = [self._watch_memory(U.UC_HOOK_MEM_READ, self._read_heap, HEAP, HEAP + HEAP_SIZE - 1)]
@@ -999,10 +1004,11 @@ class Ark:
                 if self.class_names.get(cls := address - self.templates_at - within, "").startswith("/Game/"):
                     self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}", self.make_templates))
                     return
-        if self.make_construction and self.construction_at is not None:
-            if self.class_names.get(cls := address - self.construction_at, "").startswith("/Game/"):
-                self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}", self.make_construction))
-                return
+        if self.make_construction:
+            for offset in self.construction_offsets:
+                if self.class_names.get(cls := address - offset, "").startswith("/Game/"):
+                    self._stop(UnmadeDefault(cls, f"read of {self.label(address)} by {self.where()}", self.make_construction))
+                    return
         label = self.label(address)
         if label.startswith("memory ARK allocated") and re.match(r"(?:.*::)?(\w+)::\1\+", self.name_of(uc.reg_read(X.UC_X86_REG_RIP))):
             return  # A constructor sets one bit of a number whose other bits it sets next.

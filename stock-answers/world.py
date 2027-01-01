@@ -413,10 +413,15 @@ class World:
         props = {(p["name"], p["index"]): p for p in ce["props"]} if ce else {}
         needed, queue = {}, []
 
+        # A local export name may contain spaces. Match the complete cooked reference
+        # before treating an arbitrary string ending in parentheses as an object.
+        local = {f"{e['name']} ({e['class']})": (e["name"], e["class"]) for e in exports}
+
         def references(value):
             if isinstance(value, str):
-                m = REFERENCE.fullmatch(value)
-                if m:
+                if value in local:
+                    yield local[value]
+                elif m := REFERENCE.fullmatch(value):
                     yield m[1], m[2]
             elif isinstance(value, list):
                 for v in value:
@@ -444,7 +449,7 @@ class World:
             need(m[1], m[2])
         if ce:
             for prop in ce["props"]:
-                if prop["name"] == "ComponentTemplates":
+                if prop["name"] in ("ComponentTemplates", "Timelines"):
                     for name, expected in references(prop["value"]):
                         need(name, expected)
         while queue:
@@ -489,9 +494,10 @@ class World:
 
         def resolve(value):
             if isinstance(value, str):
-                m = REFERENCE.fullmatch(value)
-                if m:
-                    return registry.get(m[1], missing)
+                if value in local:
+                    return registry.get(local[value][0], missing)
+                if REFERENCE.fullmatch(value):
+                    return missing
                 return value
             if isinstance(value, list):
                 out = [resolve(v) for v in value]
@@ -530,17 +536,13 @@ class World:
             m = REFERENCE.fullmatch(str(scs_prop["value"]))
             scs = registry.get(m[1]) if m else None
         a.set(cls, "UBlueprintGeneratedClass", "SimpleConstructionScript", scs or 0)
-        templates = []
-        if ce:
-            for prop in ce["props"]:
-                if prop["name"] == "ComponentTemplates":
-                    for name, _ in references(prop["value"]):
-                        if name in registry:
-                            templates.append(registry[name])
-        if templates:
-            room = a.alloc(8 * len(templates), note=f"components of {package}")
-            a.write(room, struct.pack(f"<{len(templates)}Q", *templates))
-            a.set(cls, "UBlueprintGeneratedClass", "ComponentTemplates", struct.pack("<Qii", room, len(templates), len(templates)))
+        for field in ("ComponentTemplates", "Timelines"):
+            prop = props.get((field, 0))
+            if prop and prop["value"]:
+                values = resolve(prop["value"])
+                if values is missing:
+                    raise Unanswered(f"unresolved {field} of {package}")
+                put(a, cls, "UBlueprintGeneratedClass", field, 0, values)
 
     def copy_cooked_part(self, source, outer, name_at=0):
         """`StaticDuplicateObject` of a cooked component template onto the actor its construction script builds."""

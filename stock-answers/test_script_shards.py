@@ -33,6 +33,36 @@ class ScriptShards(unittest.TestCase):
         ark.set(package, "UObject", "Name", name_bytes(ark, "/Game/Maps/TheIslandSubMaps/BossArena_01"))
         self.assertEqual(primary_map(), "BossArena_01")
 
+    def test_charge_timelines_keep_their_own_curves(self):
+        from cooked import package_file
+        from engine_calls import name_said
+        from world import GAME_DATA, World
+        package = "/Game/Aberration/CoreBlueprints/Buffs/Buff_ChargeEmitter"
+        if not q.PROGRAM.is_file() or not all(package_file(p).is_file() for p in (GAME_DATA, package)):
+            self.skipTest("Original executable, game data and charge emitter required")
+        world = World()
+        ark = world.ark
+        cls = world.blueprint_class(package)
+        world.make_construction(cls)
+
+        def field(obj, kind, name):
+            return obj + ark.layouts.field(kind, name)[0]
+
+        def array(obj, kind, name, count):
+            at = field(obj, kind, name)
+            self.assertEqual(ark.u32(at + 8), count)
+            return ark.u64(at)
+
+        timelines = array(cls, "UBlueprintGeneratedClass", "Timelines", 2)
+        for i, name in enumerate(("FadeInTimeline_Template", "FadeOutTimeline_Template")):
+            template = ark.u64(timelines + 8 * i)
+            self.assertEqual(name_said(ark, field(template, "UObject", "Name")), name)
+            self.assertEqual(ark.get(template, "UObject", "Outer"), cls)
+            track = array(template, "UTimelineTemplate", "FloatTracks", 1)
+            curve = ark.get(track, "FTTFloatTrack", "CurveFloat")
+            keys = array(field(curve, "UCurveFloat", "FloatCurve"), "FRichCurve", "Keys", 2)
+            self.assertEqual(ark.get(keys, "FRichCurveKey", "Value"), float(i))
+
     def test_spawned_class_inherits_cooked_component_packages(self):
         from cooked import Cooked, package_file
         package = "/Game/Mods/Shiny/Items/Loot/SupplyCrate_Shiny"
