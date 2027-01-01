@@ -263,6 +263,19 @@ fn desire_for(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) -> 
     desire_for_worth(actors, gp, i, j, traits_of(actors, gp, j).desirability)
 }
 
+/// Whether `i`'s targeting teams let it go for `j` at all: never itself; survivors and tames when its class hunts
+/// players; any wild creature on a team its class hunts, or any when it targets everything.
+/// @derived ShooterGameServer.pdb UPrimalGameData::CanTeamTarget (0x0072e530), APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
+@budget(max_heap_allocs: 0)
+fn teams_allow(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) -> bool {
+    if j == i { return false }
+    let ai = gp.ai[i]
+    // A stock-table row with no cooked class has no team mask; its prey search already narrows it to survivors.
+    if !ai.cooked { return true }
+    if actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8 { return ai.hunts_players }
+    ai.hunts == std.u64.MAX || ai.hunts_team(gp.targeting_team[j])
+}
+
 /// Target desire with the value supplied by the target's script and controller.
 @budget(max_heap_allocs: 0)
 fn desire_for_worth(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64, worth: f32) -> f32 {
@@ -273,7 +286,7 @@ fn desire_for_worth(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u6
     let flies_off = if actors.mode[j] == MODE_FLYING { std.f32.abs(dz) } else { 0.0f32 }
     let prey = traits_of(actors, gp, j)
     prey.desirability = worth
-    target_desire(hunter, prey, TargetView { allowed: true, distance: std.f32.sqrt(dx * dx + dy * dy + dz * dz), anger: gp.aggro[i].of(j.to_i32()), wild: gp.is_tamed[i] == 0u8, player: actors.kind[j] == KIND_PLAYER, tamed: gp.is_tamed[j] != 0u8, flies_off, own_health: health_share(actors, i), its_health: health_share(actors, j) })
+    target_desire(hunter, prey, TargetView { allowed: teams_allow(actors, gp, i, j), distance: std.f32.sqrt(dx * dx + dy * dy + dz * dz), anger: gp.aggro[i].of(j.to_i32()), wild: gp.is_tamed[i] == 0u8, player: actors.kind[j] == KIND_PLAYER, tamed: gp.is_tamed[j] != 0u8, flies_off, own_health: health_share(actors, i), its_health: health_share(actors, j) })
 }
 
 /// How much wild `i` wants `j` by the rules its class cooks; under 0 is never.
@@ -289,7 +302,7 @@ fn prey_desire(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) ->
     } else if actors.kind[j] == KIND_PLAYER || gp.is_tamed[j] != 0u8 {
         gp.ai[i].hunts_players
     } else {
-        gp.species_id[j] != gp.species_id[i] && gp.ai[i].hunts_team(gp.targeting_team[j])
+        gp.ai[i].hunts_team(gp.targeting_team[j])
     }
     if !valid_prey { return -1.0f32 }
     // The search only overlaps the object types these two ask for; the desire itself never reads them.

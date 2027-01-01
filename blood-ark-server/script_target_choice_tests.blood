@@ -310,5 +310,156 @@ test "a hunter weighs a scripted prey when choosing between angered targets" {
         assert srv.gameplay.target_actor_idx[corrupt] == dodo.to_i32()
         srv.creature_scripts.rt = .Some(move rt)
         for line in srv.net_log { assert !line.contains("BPUpdateBestTarget") }
+
+        // The same teams run the rest of the decision: a second Corrupt of the hunter's own species, and a
+        // Corrupt Raptor, on the wild team 7 are refused; on a hostile team 1 both are wanted and chosen.
+        let corrupt2 = srv.spawn_wild_dino(corrupt_kind, Vec3.new(1.0e6f32, 0.0f32, 0.0f32), -1.0e9f32, 1i32, 0.0f32)
+        let corrupt_raptor_path = "/Game/Extinction/Dinos/Corrupt/Raptor/Raptor_Character_BP_Corrupt"
+        srv.dino_registry.note("Raptor_Character_BP_Corrupt_C", corrupt_raptor_path)
+        let .Some(corrupt_raptor_kind) = srv.ensure_dino_species("Raptor_Character_BP_Corrupt_C") else { assert false; return }
+        let corrupt_raptor = srv.spawn_wild_dino(corrupt_raptor_kind, Vec3.new(1.0e6f32, 0.0f32, 0.0f32), -1.0e9f32, 1i32, 0.0f32)
+        for i in [corrupt2, corrupt_raptor] {
+            let kind = srv.gameplay.species_id[i].to_u64()
+            if srv.dino_ai[kind] is .Some(ai) { ai.apply(mut srv.actors, mut srv.gameplay, i) }
+            srv.start_creature_script(i)
+        }
+        assert srv.gameplay.targeting_team[corrupt] == 7i32
+        assert srv.gameplay.targeting_team[corrupt2] == 7i32
+        assert srv.gameplay.targeting_team[corrupt_raptor] == 7i32
+
+        // Direct desire and controller scripts: natural same-team Corrupt targets are -1, team 1 targets are
+        // positive, and the Dodo and BrainSlug controls keep their stock values.
+        let desire_targets = [corrupt2, corrupt2, corrupt_raptor, corrupt_raptor, dodo, slug]
+        let desire_teams = [7i32, 1i32, 7i32, 1i32, 1i32, 6i32]
+        let desire_ok = [false, true, false, true, true, true]
+        for c in 0..desire_targets.len() {
+            for i in 0..srv.actors.len() {
+                srv.actors.px[i] = 1.0e6f32
+                srv.actors.py[i] = 0.0f32
+                srv.actors.pz[i] = 0.0f32
+                srv.actors.floor_z[i] = 0.0f32
+            }
+            srv.actors.px[corrupt] = 0.0f32
+            let target = desire_targets[c]
+            srv.actors.px[target] = if target == slug { 600.0f32 } else { 400.0f32 }
+            srv.gameplay.targeting_team[corrupt2] = 7i32
+            srv.gameplay.targeting_team[corrupt_raptor] = 7i32
+            srv.gameplay.targeting_team[dodo] = 1i32
+            srv.gameplay.targeting_team[slug] = 6i32
+            srv.gameplay.targeting_team[target] = desire_teams[c]
+            srv.gameplay.aggro[corrupt] = AggroList.empty()
+            srv.gameplay.ai_state[corrupt] = AI_STATE_WANDER
+            srv.gameplay.target_actor_idx[corrupt] = -1i32
+            let own = desire_for(srv.actors, srv.gameplay, corrupt, target)
+            assert (own > 0.0f32) == desire_ok[c]
+            if target == corrupt2 && desire_ok[c] { assert std.f32.abs(own - 4.394242f32) < 0.001f32 }
+            if target == dodo { assert std.f32.abs(own - 2.746401f32) < 0.001f32 }
+            if target == slug { assert std.f32.abs(own - 2.583988f32) < 0.001f32 }
+            let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+            let script = srv.script_desire(mut rt, corrupt, target)
+            srv.creature_scripts.rt = .Some(move rt)
+            assert script >= 0.0f32
+            if desire_ok[c] { assert script > 0.0f32 }
+            if target == corrupt2 && desire_ok[c] { assert own * script > 4.3f32 }
+        }
+        assert desire_for(srv.actors, srv.gameplay, corrupt, corrupt) < 0.0f32
+        srv.gameplay.targeting_team[corrupt2] = 7i32
+        srv.gameplay.targeting_team[corrupt_raptor] = 7i32
+        srv.gameplay.targeting_team[dodo] = 1i32
+        srv.gameplay.targeting_team[slug] = 6i32
+
+        // The complete FindTarget matrix over the same targets: same-species wild team 7 is never chosen,
+        // hostile team 1 is chosen with the hook flag off, and the hook on suppresses every choice.
+        let find_targets = [corrupt2, corrupt_raptor, dodo]
+        for sc in 0..find_targets.len() {
+            let target = find_targets[sc]
+            let team_count = if sc < 2u64 { 2u64 } else { 1u64 }
+            for tm in 0..team_count {
+                let team_override = if sc < 2u64 && tm == 0u64 { 7i32 } else { 1i32 }
+                for flag_off in [false, true] {
+                    for aggro_on in [false, true] {
+                        for current_on in [false, true] {
+                            for dont_flag in [true, false] {
+                                for i in 0..srv.actors.len() {
+                                    srv.actors.px[i] = 1.0e6f32
+                                    srv.actors.py[i] = 0.0f32
+                                    srv.actors.pz[i] = 0.0f32
+                                    srv.actors.floor_z[i] = 0.0f32
+                                }
+                                srv.actors.px[corrupt] = 0.0f32
+                                srv.actors.px[target] = 400.0f32
+                                srv.gameplay.targeting_team[corrupt2] = 7i32
+                                srv.gameplay.targeting_team[corrupt_raptor] = 7i32
+                                srv.gameplay.targeting_team[dodo] = 1i32
+                                srv.gameplay.targeting_team[target] = team_override
+                                let anger = AggroList.empty()
+                                // A same-team hit never enters the aggro list; a hostile-team hit does.
+                                if aggro_on && team_override != srv.gameplay.targeting_team[corrupt] {
+                                    anger.entries[0] = AggroEntry { who: target.to_i32(), factor: 3.0f32, last_hit: 0.0 }
+                                }
+                                srv.gameplay.aggro[corrupt] = anger
+                                srv.gameplay.ai_state[corrupt] = AI_STATE_WANDER
+                                let cur = if current_on { target.to_i32() } else { -1i32 }
+                                srv.gameplay.target_actor_idx[corrupt] = cur
+                                let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+                                let ci = srv.script_body(mut rt, corrupt)
+                                let cm = srv.creature_scripts.bodies[ci].controller
+                                rt.host.keep(cm, "bUseBPUpdateBestTarget", .Bool(!flag_off))
+                                let chosen = srv.pick_script_target(mut rt, corrupt, srv.actors.len(), dont_flag)
+                                let after = srv.gameplay.target_actor_idx[corrupt]
+                                srv.creature_scripts.rt = .Some(move rt)
+                                let allowed = sc > 1u64 || tm == 1u64
+                                let picked = allowed && flag_off
+                                assert (chosen == target.to_i32()) == picked
+                                assert after == (if dont_flag { cur } else if picked { target.to_i32() } else { -1i32 })
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        srv.gameplay.targeting_team[corrupt2] = 7i32
+        srv.gameplay.targeting_team[corrupt_raptor] = 7i32
+        srv.gameplay.targeting_team[dodo] = 1i32
+
+        // A normal tick carries the hostile same-species choice into pursuit and closes the distance.
+        for i in 0..srv.actors.len() {
+            srv.actors.px[i] = 1.0e6f32
+            srv.actors.py[i] = 0.0f32
+            srv.actors.pz[i] = 0.0f32
+            srv.actors.floor_z[i] = 0.0f32
+            srv.actors.vx[i] = 0.0f32
+            srv.actors.vy[i] = 0.0f32
+            srv.actors.vz[i] = 0.0f32
+            srv.actors.ax[i] = 0.0f32
+            srv.actors.ay[i] = 0.0f32
+            srv.actors.az[i] = 0.0f32
+        }
+        srv.actors.px[corrupt] = 0.0f32
+        srv.actors.px[corrupt2] = 400.0f32
+        srv.gameplay.targeting_team[corrupt2] = 1i32
+        srv.gameplay.aggro[corrupt] = AggroList.empty()
+        srv.gameplay.ai_state[corrupt] = AI_STATE_WANDER
+        srv.gameplay.target_actor_idx[corrupt] = -1i32
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let ci = srv.script_body(mut rt, corrupt)
+        let cm = srv.creature_scripts.bodies[ci].controller
+        rt.host.keep(cm, "bUseBPUpdateBestTarget", .Bool(false))
+        srv.creature_scripts.rt = .Some(move rt)
+        srv.tick_count = (8u64 - (corrupt & 7u64)) & 7u64
+        let before_dx = srv.actors.px[corrupt2] - srv.actors.px[corrupt]
+        let before_dy = srv.actors.py[corrupt2] - srv.actors.py[corrupt]
+        let before_dist = std.f32.sqrt(before_dx * before_dx + before_dy * before_dy)
+        let _ = srv.step_simulation_tick(1.0f32 / 30.0f32)
+        assert srv.gameplay.target_actor_idx[corrupt] == corrupt2.to_i32()
+        assert srv.gameplay.ai_state[corrupt] == AI_STATE_AGGRO_CHASE || srv.gameplay.ai_state[corrupt] == AI_STATE_MELEE_ATTACK
+        for _ in 0u64..6u64 {
+            srv.tick_count += 1u64
+            let _ = srv.step_simulation_tick(1.0f32 / 30.0f32)
+        }
+        assert srv.gameplay.target_actor_idx[corrupt] == corrupt2.to_i32()
+        let dx = srv.actors.px[corrupt2] - srv.actors.px[corrupt]
+        let dy = srv.actors.py[corrupt2] - srv.actors.py[corrupt]
+        assert std.f32.sqrt(dx * dx + dy * dy) < before_dist
     }
 }
