@@ -188,12 +188,22 @@ fn route_thing(mut host: ArkNativeHost, target: Option<ObjectId>, lower: str, mu
         // Goes to one player over the net, and changes nothing here.
         // @derived ShooterGameServer.pdb AActor::MulticastPropertyToPlayer
         "multicastpropertytoplayer" => .None
-        // The server's copy of what the player's own game asks for.
+        // The server's copy of what the player's own game asks for runs here; a client sends it over the net.
         // @derived ShooterGameServer.pdb APlayerController::execClientSendNetExecCommandToServer, ServerProcessNetExecCommand_Implementation
         // @runs AActor::BPServerHandleNetExecCommand
         "clientsendnetexeccommandtoserver" => {
-            if first.as_object() is .Some(of) {
-                let _ = host.raise(of, "BPServerHandleNetExecCommand", [.Object(target), arg_at(args, 1), arg_at(args, 2)])
+            if host.is_server {
+                if first.as_object() is .Some(of) {
+                    let _ = host.raise(of, "BPServerHandleNetExecCommand", [.Object(target), arg_at(args, 1), arg_at(args, 2)])
+                }
+            } else if target is .Some(controller) {
+                let rpc = if arg_at(args, 3).as_bool() { "ServerProcessNetExecCommand" } else { "ServerProcessNetExecCommandUnreliable" }
+                host.remote_calls.push(RemoteCall {
+                    object: controller,
+                    function: rpc.clone(),
+                    everyone: false,
+                    args: [arg_at(args, 0), arg_at(args, 1), arg_at(args, 2)],
+                })
             }
             .None
         }

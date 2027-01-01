@@ -1,0 +1,126 @@
+/// Script calls made on this client that the server has to receive over the controller's channel.
+namespace blood_ark_client
+
+/// One encoded actor-channel RPC body and the controller actor that owns it.
+pub struct ScriptRequest {
+    pub channel: u32
+    pub controller_guid: u32
+    pub function: str
+    pub body: ClientBitWriter
+}
+
+fn ClientScripts.guid_for_actor(s: ClientScripts, actor: blood_ark_bpvm.ObjectId) -> Option<u32> {
+    for key in s.actors.keys_view() {
+        if s.actors.lookup(key) == .Some(actor) { return .Some(key) }
+    }
+    .None
+}
+
+fn net_exec_int(params: blood_ark_bpvm.Value, field: str) -> Option<i32> {
+    match params.get_struct_field(field) {
+        .Int(v) => .Some(v),
+        .None => .Some(0i32),
+        _ => .None,
+    }
+}
+
+fn net_exec_float(params: blood_ark_bpvm.Value, field: str) -> Option<f32> {
+    match params.get_struct_field(field) {
+        .Float(v) => .Some(v),
+        .None => .Some(0.0f32),
+        _ => .None,
+    }
+}
+
+fn net_exec_object(s: ClientScripts, params: blood_ark_bpvm.Value, field: str) -> Option<u32> {
+    match params.get_struct_field(field) {
+        .Object(.None) | .None => .Some(0u32),
+        .Object(.Some(actor)) => s.guid_for_actor(actor),
+        _ => .None,
+    }
+}
+
+fn net_exec_string(params: blood_ark_bpvm.Value, field: str) -> Option<str> {
+    match params.get_struct_field(field) {
+        .Str(text) => .Some(text.clone()),
+        .None => .Some(""),
+        _ => .None,
+    }
+}
+
+fn net_exec_params_wire(s: ClientScripts, value: blood_ark_bpvm.Value) -> Option<WireValue> {
+    let .Struct { type_name, .. } = value else { return .None }
+    if type_name != "BPNetExecParams" { return .None }
+    let int1 = net_exec_int(value, "IntParam1") ?? return .None
+    let int2 = net_exec_int(value, "IntParam2") ?? return .None
+    let int3 = net_exec_int(value, "IntParam3") ?? return .None
+    let f1 = net_exec_float(value, "FloatParam1") ?? return .None
+    let f2 = net_exec_float(value, "FloatParam2") ?? return .None
+    let f3 = net_exec_float(value, "FloatParam3") ?? return .None
+    let o1 = net_exec_object(s, value, "ObjParam1") ?? return .None
+    let o2 = net_exec_object(s, value, "ObjParam2") ?? return .None
+    let o3 = net_exec_object(s, value, "ObjParam3") ?? return .None
+    let s1 = net_exec_string(value, "StringParam1") ?? return .None
+    .Some(wire_net_exec_params(int1, int2, int3, f1, f2, f3, o1, o2, o3, s1))
+}
+
+/// Encodes the server request a client script made through `ClientSendNetExecCommandToServer`.
+/// @derived ShooterGameServer.pdb APlayerController::execClientSendNetExecCommandToServer, ServerProcessNetExecCommand_Implementation
+fn ClientScripts.encode_net_exec_request(s: ClientScripts, call: blood_ark_bpvm.RemoteCall) -> Option<ScriptRequest> {
+    let reliable = if call.function == "ServerProcessNetExecCommand" { true }
+        else if call.function == "ServerProcessNetExecCommandUnreliable" { false }
+        else { return .None }
+    if !s.host.is_a(call.object, "ShooterPlayerController") { return .None }
+    if call.args.len() != 3u64 { return .None }
+    let controller_guid = s.guid_for_actor(call.object) ?? return .None
+    let for_actor_guid = match call.args[0] {
+        .Object(.Some(actor)) => s.guid_for_actor(actor) ?? return .None,
+        _ => return .None,
+    }
+    let command = match call.args[1] {
+        .Name(name) => name.clone(),
+        _ => return .None,
+    }
+    let params = net_exec_params_wire(s, call.args[2].clone()) ?? return .None
+    let body = build_server_process_net_exec_command_rpc_bunch(for_actor_guid, command, params, reliable)
+    .Some(ScriptRequest {
+        channel: CLIENT_CH_PLAYER_CONTROLLER,
+        controller_guid,
+        function: call.function.clone(),
+        body,
+    })
+}
+
+/// Takes the script calls left for the server since the last step, as encoded client RPCs.
+fn ClientScripts.take_script_requests(mut s: ClientScripts) -> Vec<ScriptRequest> {
+    let out = Vec.new<ScriptRequest>()
+    for call in std.mem.take(mut s.host.remote_calls) {
+        let class = s.host.memory.get_class_name(call.object) ?? "?"
+        let function = call.function.clone()
+        match s.encode_net_exec_request(call) {
+            .Some(request) => out.push(move request),
+            .None => { let _ = s.faults.insert("$class::$function  no outgoing script RPC encoder") }
+        }
+    }
+    move out
+}
+
+/// Sends the requests client scripts left on the controller's actor channel.
+fn LiveUdpSession.send_script_requests(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    let s = std.mem.replace(mut sess.scripts, .None) ?? return true
+    let ok = true
+    for request in s.take_script_requests() {
+        let function = request.function.clone()
+        if sess.channel_actors.lookup(request.channel) != .Some(request.controller_guid) {
+            let _ = s.faults.insert("$function  controller is not on channel ${request.channel}")
+            ok = false
+            continue
+        }
+        if !sess.send_drive_rpc(request.channel, request.body) {
+            let _ = s.faults.insert("$function  failed to send")
+            ok = false
+        }
+    }
+    sess.scripts = .Some(move s)
+    ok
+}
