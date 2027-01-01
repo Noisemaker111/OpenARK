@@ -155,6 +155,7 @@ priv fn ArkServer.start_mod_singleton(mut srv: ArkServer, roots: ArkMapRoots, pa
     let ran: Result<bool, str> = try {
         let _ = rt.load_package_file(path, package)?
         for i in 0..named.len() { rt.load_class_chain(roots, named[i])? }
+        rt.read_behavior_assets(roots)
         let id = rt.spawn_bp_actor(class.clone(), MOD_SINGLETON_AT, .None)
         singleton_id = .Some(id)
         rt.construct(id, class)?
@@ -243,11 +244,12 @@ fn named_classes(raw: [u8], pkg: blood_ark_core.UassetPackage) -> Vec<str> {
 fn ServerBpRuntime.load_class_chain(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str) needs { std.sys.Fs } fails { BpRuntimeError } {
     let cur = package.clone()
     while resolve_game_uasset_path(roots, cur) is .Some(file) {
-        if rt.loaded_uassets.contains(file) { return }
+        if rt.loaded_uassets.contains(file) { break }
         let _ = rt.load_package_file(file, cur)?
-        let .Some(cooked) = read_cooked_class(roots, cur) else { return }
+        let .Some(cooked) = read_cooked_class(roots, cur) else { break }
         cur = cooked.parent.clone()
     }
+    rt.read_behavior_assets(roots)
 }
 
 /// Which of the `named` classes are buffs `survivor` now has.

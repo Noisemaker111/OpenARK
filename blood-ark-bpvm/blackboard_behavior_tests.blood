@@ -256,3 +256,71 @@ test "a modded blackboard component subclass is found and reused" {
     assert host.held(existing, "BrainComp").as_object() == .Some(brain)
     assert host.held(brain, "BlackboardComp").as_object() == .Some(existing)
 }
+
+test "asset objects keep their own package when short names repeat and behavior boards wait to be read" {
+    let host = ArkNativeHost.new()
+    let a = host.memory.asset("/Game/One/Shared_BB.Shared_BB", "BlackboardData")
+    let b = host.memory.asset("/Game/Two/Shared_BB.Shared_BB", "BlackboardData")
+    assert a != b
+    assert host.memory.unread_assets.len() == 2u64
+    assert host.memory.asset("/Game/One/Shared_BB.Shared_BB", "BlackboardData") == a
+    assert host.memory.unread_assets.len() == 2u64
+    let tree = host.memory.asset("/Game/One/Shared_BT.Shared_BT", "BehaviorTree")
+    assert host.memory.asset_paths.get_view(tree.id) == .Some("/Game/One/Shared_BT.Shared_BT")
+    assert host.memory.unread_assets.len() == 3u64
+}
+
+test "placed exports link a tree to its board and keep each board's own key types and parent" {
+    let host = bb_test_register_host()
+    let key = Value.Struct {
+        type_name: "BlackboardEntry",
+        fields: [
+            StructFieldEntry { name: "EntryName", val: .Name("Health") },
+            StructFieldEntry { name: "KeyType", val: .Object(.Some(ObjectId { id: 2u64 })) },
+        ],
+    }
+    let board = PlacedExport {
+        number: 1u64,
+        name: "Shared_BB",
+        class: "BlackboardData",
+        class_package: "",
+        imports: [("Parent", "/Game/Base/Base_BB.Base_BB")],
+        values: [PropertyEntry { name: "Parent", val: .Object(.None) }, PropertyEntry { name: "Keys", val: .Array([key]) }],
+    }
+    let key_type = PlacedExport { number: 2u64, name: "BlackboardKeyType_Float_0", class: "BlackboardKeyType_Float", class_package: "", imports: [], values: [] }
+    let parent = host.memory.asset("/Game/Base/Base_BB.Base_BB", "BlackboardData")
+    let one = host.memory.asset("/Game/One/Shared_BB.Shared_BB", "BlackboardData")
+    let two = host.memory.asset("/Game/Two/Shared_BB.Shared_BB", "BlackboardData")
+    let imported: Map<str, ObjectId> = Map.new()
+    imported.insert("/Game/Base/Base_BB.Base_BB", parent)
+    host.memory.apply_placed_export("/Game/One/Shared_BB", [board.clone(), key_type.clone()], board.clone(), one, imported.clone())
+    host.memory.apply_placed_export("/Game/Two/Shared_BB", [board.clone(), key_type.clone()], board.clone(), two, imported.clone())
+    assert host.held(one, "Parent").as_object() == .Some(parent)
+    assert host.held(two, "Parent").as_object() == .Some(parent)
+    let .Array(one_keys) = host.held(one, "Keys") else { assert false; return }
+    let .Array(two_keys) = host.held(two, "Keys") else { assert false; return }
+    let one_type = one_keys[0].get_struct_field("KeyType").as_object()
+    let two_type = two_keys[0].get_struct_field("KeyType").as_object()
+    assert one_type != two_type
+    let .Some(one_id) = one_type else { assert false; return }
+    let .Some(two_id) = two_type else { assert false; return }
+    assert host.memory.get_class_name(one_id) == .Some("BlackboardKeyType_Float")
+    assert host.memory.get_class_name(two_id) == .Some("BlackboardKeyType_Float")
+    let tree = PlacedExport {
+        number: 1u64,
+        name: "Shared_BT",
+        class: "BehaviorTree",
+        class_package: "",
+        imports: [("BlackboardAsset", "/Game/One/Shared_BB.Shared_BB")],
+        values: [PropertyEntry { name: "BlackboardAsset", val: .Object(.None) }],
+    }
+    imported.insert("/Game/One/Shared_BB.Shared_BB", one)
+    let tree_id = host.memory.asset("/Game/One/Shared_BT.Shared_BT", "BehaviorTree")
+    host.memory.apply_placed_export("/Game/One/Shared_BT", [tree.clone()], tree.clone(), tree_id, imported)
+    assert host.held(tree_id, "BlackboardAsset").as_object() == .Some(one)
+    // A board file the server does not have leaves the tree's blackboard empty, not invented.
+    let missing_id = host.memory.asset("/Game/Two/Shared_BT.Shared_BT", "BehaviorTree")
+    let none_imported: Map<str, ObjectId> = Map.new()
+    host.memory.apply_placed_export("/Game/Two/Shared_BT", [tree.clone()], tree, missing_id, none_imported)
+    assert host.held(missing_id, "BlackboardAsset").as_object().is_none()
+}

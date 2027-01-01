@@ -603,6 +603,7 @@ pub fn MemoryHost.asset(mut host: MemoryHost, path: str, kind: str) -> ObjectId 
     host.asset_paths.insert(id.id, path.clone())
     if kind == "RiftTierDataAsset" { host.unread_rift_tiers.push(path.clone()) }
     if kind == "AnimMontage" { host.unread_montages.push(path.clone()) }
+    if kind == "BehaviorTree" || kind == "BlackboardData" { host.unread_assets.push(path.clone()) }
     id
 }
 
@@ -2029,6 +2030,73 @@ pub fn default_export_props(data: [u8]) -> Vec<PropertyEntry> fails { LoaderErro
         return read_props_with_imports(pkg, mut r, data, mut imports)?
     }
     Vec.new<PropertyEntry>()
+}
+
+/// Maps a reference to an export of the same cooked file onto its own object.
+priv fn remap_placed_ref(v: Value, local: Map<u64, ObjectId>) -> Value {
+    match v.clone() {
+        .Object(Some(oid)) => match local.lookup(oid.id) {
+            .Some(mapped) => .Object(.Some(mapped)),
+            .None => .Object(.Some(oid)),
+        },
+        .WeakObject(Some(oid)) => match local.lookup(oid.id) {
+            .Some(mapped) => .WeakObject(.Some(mapped)),
+            .None => .WeakObject(.Some(oid)),
+        },
+        other => other,
+    }
+}
+
+/// The export a full asset path names in a package's placed exports.
+pub fn placed_export_named(all: Vec<PlacedExport>, path: str) -> Option<PlacedExport> {
+    let want = short_object_name(path)
+    for i in 0..all.len() {
+        if eq_ignore_ascii_case(all[i].name, want) { return .Some(all[i].clone()) }
+    }
+    .None
+}
+
+/// Gives asset `id` the real cooked values of a behavior tree or blackboard export, pointing references
+/// at its own exports and at imported assets given by full path. Keys, key types and a linked parent
+/// stay as the cooked file holds them.
+/// @derived UE4.5 ULinkerLoad::CreateExport, UObject::Serialize
+pub fn MemoryHost.apply_placed_export(mut host: MemoryHost, package: str, all: Vec<PlacedExport>, x: PlacedExport, id: ObjectId, imported: Map<str, ObjectId>) {
+    if x.class != "BehaviorTree" && x.class != "BlackboardData" { return }
+    let local: Map<u64, ObjectId> = Map.new()
+    for i in 0..all.len() {
+        if all[i].number == x.number { local.insert(all[i].number, id); continue }
+        let made = host.spawn_object("$package:${all[i].name}", all[i].class.clone())
+        local.insert(all[i].number, made)
+    }
+    for i in 0..x.values.len() {
+        let name = x.values[i].name.clone()
+        let imported_id: Option<ObjectId> = .None
+        for j in 0..x.imports.len() {
+            if x.imports[j].0 == name {
+                if imported.lookup(x.imports[j].1.clone()) is .Some(tid) { imported_id = .Some(tid) }
+            }
+        }
+        let value: Value = if imported_id is .Some(tid) { Value.Object(.Some(tid)) } else {
+            match x.values[i].val.clone() {
+                .Array(items) => {
+                    let out = Vec.new<Value>()
+                    for a in 0..items.len() {
+                        let item = items[a].clone()
+                        if item is .Struct { type_name, fields } {
+                            let mapped = Vec.new<StructFieldEntry>()
+                            for f in 0..fields.len() {
+                                mapped.push(StructFieldEntry { name: fields[f].name.clone(), val: remap_placed_ref(fields[f].val.clone(), local.clone()) })
+                            }
+                            out.push(.Struct { type_name: type_name.clone(), fields: move mapped })
+                        } else { out.push(remap_placed_ref(item, local.clone())) }
+                    }
+                    Value.Array(move out)
+                }
+                scalar => remap_placed_ref(scalar, local.clone()),
+            }
+        }
+        let _ = host.try_set_property(id, name, move value)
+    }
 }
 
 /// Every object a cooked package holds, as a behaviour tree is made of them.

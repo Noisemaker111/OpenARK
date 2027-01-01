@@ -801,6 +801,8 @@ pub struct MemoryHost {
     /// The montages named so far whose files nobody has read yet.
     pub unread_rift_tiers: Vec<str> = []
     pub unread_montages: Vec<str>
+    /// Cooked behavior and blackboard assets named by class imports whose files nobody has read yet.
+    pub unread_assets: Vec<str> = []
     pub structs: Map<str, Vec<StructFieldDef>>
     pub functions: Vec<CompiledFunction>
     /// Whether packages loaded from now on leave their functions uncompiled until one is called.
@@ -834,6 +836,7 @@ priv fn memory_host_empty() -> MemoryHost {
         named_objects: Map.new(),
         asset_paths: Map.new(),
         unread_montages: [],
+        unread_assets: [],
         structs: Map.new(),
         functions: [],
         compiles_when_called: false,

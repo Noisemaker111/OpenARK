@@ -109,6 +109,8 @@ pub struct ServerBpRuntime {
     asked_packages: Set<str>
     /// The package of every class it loaded so, by the class's name in lower case.
     class_packages: Map<str, str> = Map.new<str, str>()
+    /// Cooked behavior tree and blackboard assets whose real values are already in the host.
+    behavior_assets_read: Set<str>
     pub tick_hooks: Vec<BpTickHook>
     pub actor_bindings: Vec<BpActorBinding>
     pub aot_enabled: bool
@@ -152,6 +154,7 @@ pub fn ServerBpRuntime.new(is_pve: bool) -> ServerBpRuntime {
         scratch_args: Vec.with_capacity<blood_ark_bpvm.Value>(8u64),
         loaded_uassets: Vec.new<str>(),
         asked_packages: Set.new<str>(),
+        behavior_assets_read: Set.new<str>(),
         tick_hooks: Vec.new<BpTickHook>(),
         actor_bindings: Vec.new<BpActorBinding>(),
         aot_enabled: false,

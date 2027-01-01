@@ -104,3 +104,66 @@ test "the controller blackboard loads the keys of its parent before a branch rea
         assert b.initial.lookup("navigationtargetpoint") == .Some(.Vector(blood_ark_bpvm.invalid_ai_location()))
     }
 }
+
+@tag("game-files")
+test "a loaded controller's cooked tree gives scripts its blackboard and seeded keys" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let rt = ServerBpRuntime.new(false)
+        let loaded: Result<bool, str> = try { rt.load_class_chain(roots, "/Game/PrimalEarth/CoreAI/Dino_AIController_BP")?; .Ok(true) } catch { BpRuntimeError { detail } => .Err(detail) }
+        assert loaded == .Ok(true)
+        assert rt.host.memory.unread_assets.is_empty()
+        let .Some(tree) = rt.host.memory.resolve_object("/Game/PrimalEarth/CoreAI/Dino_BT.Dino_BT") else { assert false; return }
+        assert rt.host.memory.get_class_name(tree) == .Some("BehaviorTree")
+        let .Some(board) = rt.host.held(tree, "BlackboardAsset").as_object() else { assert false; return }
+        assert rt.host.memory.get_class_name(board) == .Some("BlackboardData")
+        let .Array(keys) = rt.host.held(board, "Keys") else { assert false; return }
+        assert keys.len() > 0u64
+        let controller = rt.host.memory.spawn_object("Dino_Controller", "PrimalDinoAIController")
+        let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(tree))]
+        let ran = rt.host.call_native(.Some(controller), .None, "RunBehaviorTree", mut args) catch { _ => .None }
+        assert ran == .Some(.Bool(true))
+        let .Some(state) = rt.host.blackboards.get_view(controller.id) else { assert false; return }
+        assert state.initial.lookup("target") == .Some(.Object(.None))
+        assert state.initial.lookup("shouldflee") == .Some(.Bool(false))
+        let .Some(comp) = rt.host.held(controller, "BrainComponent").as_object() else { assert false; return }
+        assert rt.host.held(comp, "BlackboardComp").as_object().is_some()
+    }
+}
+
+@tag("game-files")
+test "a missing cooked behavior board file stays an honest miss and is not retried as loaded" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let rt = ServerBpRuntime.new(false)
+        let path = "/Game/PrimalEarth/CoreAI/NoSuchBoard_BT.NoSuchBoard_BT"
+        let tree = rt.host.memory.asset(path, "BehaviorTree")
+        assert rt.host.memory.unread_assets.len() == 1u64
+        rt.read_behavior_assets(roots)
+        assert rt.host.memory.unread_assets.is_empty()
+        assert rt.host.held(tree, "BlackboardAsset").as_object().is_none()
+        assert rt.behavior_assets_read.contains(ascii_lower_str(path))
+    }
+}
+
+@tag("game-files")
+test "a cooked board loads its parent board and seeds both boards' keys" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        let rt = ServerBpRuntime.new(false)
+        let path = "/Game/PrimalEarth/CoreAI/Dino_BB_Climber.Dino_BB_Climber"
+        let board = rt.host.memory.asset(path, "BlackboardData")
+        rt.read_behavior_assets(roots)
+        let .Some(parent) = rt.host.held(board, "Parent").as_object() else { assert false; return }
+        assert rt.host.memory.get_class_name(parent) == .Some("BlackboardData")
+        let tree = rt.host.memory.spawn_object("Climber_Tree", "BehaviorTree")
+        rt.host.keep(tree, "BlackboardAsset", .Object(.Some(board)))
+        let controller = rt.host.memory.spawn_object("Climber_Controller", "PrimalDinoAIController")
+        let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(tree))]
+        let ran = rt.host.call_native(.Some(controller), .None, "RunBehaviorTree", mut args) catch { _ => .None }
+        assert ran == .Some(.Bool(true))
+        let .Some(state) = rt.host.blackboards.get_view(controller.id) else { assert false; return }
+        assert state.initial.lookup("isattachedtosurface") == .Some(.Bool(false))
+        assert state.initial.lookup("navigationtargetpoint") == .Some(.Vector(blood_ark_bpvm.invalid_ai_location()))
+    }
+}

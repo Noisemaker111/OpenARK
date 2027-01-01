@@ -1,0 +1,35 @@
+/// The behavior trees and blackboards scripts have named: their cooked files give the objects the
+/// real properties and keys scripts read, with imported boards and parents there first.
+namespace blood_ark_server
+
+/// Gives a cooked behavior tree or blackboard object the values and imported assets its own file holds.
+/// @derived UE4.5 ULinkerLoad::CreateImport, CreateExport, UObject::Serialize
+fn ServerBpRuntime.load_cooked_behavior_asset(mut rt: ServerBpRuntime, roots: ArkMapRoots, path: str) -> Option<blood_ark_bpvm.ObjectId> needs { std.sys.Fs } {
+    if !rt.behavior_assets_read.insert(ascii_lower_str(path.clone())) { return rt.host.memory.resolve_object(path.clone()) }
+    let package = package_of_class_path(path.clone())
+    let .Some(file) = resolve_game_uasset_path(roots, package.clone()) else { return .None }
+    let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => return .None }
+    let all = blood_ark_bpvm.placed_exports(raw.view_of()) catch { blood_ark_bpvm.LoaderError { .. } => return .None }
+    let .Some(x) = blood_ark_bpvm.placed_export_named(all.clone(), path.clone()) else { return .None }
+    let id = match rt.host.memory.resolve_object(path.clone()) {
+        .Some(existing) => existing,
+        .None => rt.host.memory.asset(path.clone(), x.class.clone()),
+    }
+    let imported: Map<str, blood_ark_bpvm.ObjectId> = Map.new()
+    for j in 0..x.imports.len() {
+        let target = x.imports[j].1.clone()
+        if rt.load_cooked_behavior_asset(roots, target.clone()) is .Some(tid) { imported.insert(target, tid) }
+    }
+    let _ = rt.host.memory.apply_placed_export(package, all, x, id, imported)
+    .Some(id)
+}
+
+/// Reads the cooked files of behavior trees and blackboards named since the last time: a class's
+/// imports and the boards and parents their files name. A file the server does not have is left unread.
+/// @derived UE4.5 UObject::StaticLoadObject of UBehaviorTree, UBlackboardData
+fn ServerBpRuntime.read_behavior_assets(mut rt: ServerBpRuntime, roots: ArkMapRoots) needs { std.sys.Fs } {
+    while !rt.host.memory.unread_assets.is_empty() {
+        let due = std.mem.take(mut rt.host.memory.unread_assets)
+        for i in 0..due.len() { let _ = rt.load_cooked_behavior_asset(roots, due[i].clone()) }
+    }
+}
