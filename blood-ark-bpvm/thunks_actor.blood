@@ -26,6 +26,98 @@ priv fn host_set_prop_quiet(mut host: ArkNativeHost, id: ObjectId, prop: str, mo
     let _ = host.try_set_property(id, prop, move val)
 }
 
+/// Where a scene component hangs: its AttachParent when it has one, otherwise its owner for a part that is not the root.
+/// @derived ShooterGameServer.pdb USceneComponent::CalcNewComponentToWorld (0x266dca0), UpdateComponentToWorldWithParent (0x266df20)
+pub fn ArkNativeHost.scene_parent_transform(host: ArkNativeHost, id: ObjectId) -> Option<Transform> {
+    let whose = host.get_owner(id)
+    let first = match whose { .Some(o) => host.held(o, "RootComponent").as_object() == .Some(id), .None => false }
+    match host.held(id, "AttachParent").as_object() {
+        .Some(p) => if p.id != id.id { Option.Some(host.get_actor_transform(p)) } else { Option.None },
+        .None => if first || host.lists_nobody { Option.None } else {
+            match whose {
+                .Some(o) => if o.id != id.id { Option.Some(host.get_actor_transform(o)) } else { Option.None },
+                .None => Option.None,
+            }
+        },
+    }
+}
+
+/// What `USceneComponent::SetRelativeLocationAndRotation` keeps: the rotator goes through `FRotator::Quaternion`, the relative
+/// transform is composed with the parent, brought back relative and turned by `FQuat::Rotator`, with the same early outs.
+/// @derived ShooterGameServer.pdb USceneComponent::SetRelativeLocationAndRotation (0x266e780), CalcNewComponentToWorld (0x266dca0),
+/// MoveComponentImpl (0x2672060), InternalSetWorldLocationAndRotation (0x2671b60), UpdateComponentToWorldWithParent (0x266df20)
+pub fn ArkNativeHost.set_scene_relative(mut host: ArkNativeHost, id: ObjectId, loc: Option<Vec3>, rot: Option<Rotator>) {
+    host.set_scene_relative_q(id, loc, match rot { .Some(r) => Option.Some(rotator_to_quat(r)), .None => Option.None })
+}
+
+/// The same with the relative turn already a quaternion, as `SetWorldRotation` and `SetWorldLocationAndRotation` hand it over.
+/// @derived ShooterGameServer.pdb USceneComponent::SetWorldRotation (0x266f330), SetWorldLocation (0x266f0d0),
+/// SetWorldLocationAndRotation (0x266f870), SetRelativeLocationAndRotation (0x266e780)
+pub fn ArkNativeHost.set_scene_relative_q(mut host: ArkNativeHost, id: ObjectId, loc: Option<Vec3>, rel_q: Option<Quat>) {
+    let cur_loc = host.held(id, "RelativeLocation").as_vector()
+    let cur_rot = host.held(id, "RelativeRotation").as_rotator()
+    let new_loc = match loc { .Some(v) => v, .None => cur_loc }
+    let local_q = match rel_q { .Some(q) => q, .None => rotator_to_quat(cur_rot) }
+    let whose = host.get_owner(id)
+    let first = match whose { .Some(o) => host.held(o, "RootComponent").as_object() == .Some(id), .None => false }
+    let parent_tf = host.scene_parent_transform(id)
+    let abs_loc = host.held_flag(id, "bAbsoluteLocation")
+    let abs_rot = host.held_flag(id, "bAbsoluteRotation")
+    let abs_scale = host.held_flag(id, "bAbsoluteScale")
+    let world_loc = match parent_tf {
+        .Some(ptf) => if abs_loc { new_loc } else { ptf.transform_position(new_loc) },
+        .None => new_loc,
+    }
+    let world_q = match parent_tf {
+        .Some(ptf) => if abs_rot { local_q } else { quat_mul(ptf.rotation, local_q) },
+        .None => local_q,
+    }
+    let current = host.get_actor_transform(id)
+    let delta_zero = world_loc.x == current.translation.x && world_loc.y == current.translation.y && world_loc.z == current.translation.z
+    let world_same = (std.f32.abs(world_q.x - current.rotation.x) < 0.0001f32
+        && std.f32.abs(world_q.y - current.rotation.y) < 0.0001f32
+        && std.f32.abs(world_q.z - current.rotation.z) < 0.0001f32
+        && std.f32.abs(world_q.w - current.rotation.w) < 0.0001f32)
+        || (std.f32.abs(world_q.x + current.rotation.x) < 0.0001f32
+        && std.f32.abs(world_q.y + current.rotation.y) < 0.0001f32
+        && std.f32.abs(world_q.z + current.rotation.z) < 0.0001f32
+        && std.f32.abs(world_q.w + current.rotation.w) < 0.0001f32)
+    if delta_zero && world_same { return }
+    let rel_loc = match parent_tf {
+        .Some(ptf) => if abs_loc { world_loc } else { ptf.untransform_position(world_loc) },
+        .None => world_loc,
+    }
+    let rel_q = match parent_tf {
+        .Some(ptf) => if abs_rot { world_q } else { quat_mul(turned_back(ptf.rotation), world_q) },
+        .None => world_q,
+    }
+    let rel_rot = quat_to_rotator(rel_q)
+    let rel_same = std.f32.abs(rel_loc.x - cur_loc.x) < 0.0001f32
+        && std.f32.abs(rel_loc.y - cur_loc.y) < 0.0001f32
+        && std.f32.abs(rel_loc.z - cur_loc.z) < 0.0001f32
+        && std.f32.abs(normalize_axis(rel_rot.pitch - cur_rot.pitch)) < 0.0001f32
+        && std.f32.abs(normalize_axis(rel_rot.yaw - cur_rot.yaw)) < 0.0001f32
+        && std.f32.abs(normalize_axis(rel_rot.roll - cur_rot.roll)) < 0.0001f32
+    if rel_same { return }
+    host.keep(id, "RelativeLocation", .Vector(rel_loc))
+    host.keep(id, "RelativeRotation", .Rotator(rel_rot))
+    let rel_scale = match host.held(id, "RelativeScale3D") { .Vector(v) => v, _ => Vec3.one() }
+    let own = Transform { rotation: rel_q, translation: rel_loc, scale3d: rel_scale }
+    let stands = match parent_tf {
+        .Some(ptf) => {
+            let composed = compose_transforms(own, ptf)
+            Transform {
+                rotation: if abs_rot { rel_q } else { composed.rotation },
+                translation: if abs_loc { rel_loc } else { composed.translation },
+                scale3d: if abs_scale { rel_scale } else { composed.scale3d },
+            }
+        },
+        .None => own,
+    }
+    host.set_actor_transform(id, stands)
+    if first && whose is .Some(o) { host.set_actor_transform(o, stands) }
+}
+
 /// What a name stands for in a collection that materials share: what was last set, or what its file says.
 priv fn material_param_value(host: ArkNativeHost, target: Option<ObjectId>, args: Vec<Value>, list: str, mi_list: str) -> Option<Value> {
     if args.len() >= 3u64 && arg_at(args, 1).as_object() is .Some(of) {
@@ -167,7 +259,7 @@ pub fn route_actor(
                 // @derived ShooterGame.pdb AActor::SetActorRelativeLocation RootComponent
                 if host.held(id, "RootComponent") is .Object(.None) { return .Some(.None) }
                 let loc = arg_at(args, 0).as_vector()
-                if host.is_a(id, "SceneComponent") { host.keep(id, "RelativeLocation", .Vector(loc)); host.place_part(id); return .Some(.None) }
+                if host.is_a(id, "SceneComponent") { host.set_scene_relative(id, .Some(loc), .None); return .Some(.None) }
                 host_set_prop_quiet(mut host, id, "RelativeLocation", .Vector(loc))
                 host.set_actor_location(id, loc)
             }
@@ -250,15 +342,7 @@ pub fn route_actor(
         // @derived ShooterGameServer.pdb USceneComponent::execSetRelativeRotation (0x2d94150), SetRelativeLocationAndRotation (0x266e780), MoveComponentImpl
         "setrelativerotation" | "k2_setrelativerotation" => {
             if target is .Some(id) {
-                let prev = host.held(id, "RelativeRotation").as_rotator()
-                let next = quat_to_rotator(rotator_to_quat(arg_at(args, 0).as_rotator()))
-                if std.f32.abs(next.pitch - prev.pitch) > 1.0e-4f32
-                    || std.f32.abs(next.yaw - prev.yaw) > 1.0e-4f32
-                    || std.f32.abs(next.roll - prev.roll) > 1.0e-4f32
-                {
-                    host_set_prop_quiet(mut host, id, "RelativeRotation", .Rotator(next))
-                    if host.is_a(id, "SceneComponent") { host.place_part(id) }
-                }
+                if host.is_a(id, "SceneComponent") { host.set_scene_relative(id, .None, .Some(arg_at(args, 0).as_rotator())) }
             }
             .None
         }
