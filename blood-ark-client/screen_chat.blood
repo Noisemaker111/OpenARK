@@ -64,33 +64,10 @@ fn chat_parse_text(text: str) -> str {
     out
 }
 
-/// The live scroll box's `GetScrollMax`, step and offset before appending a row.
-fn ClientScripts.chat_scroll_plan(mut scripts: ClientScripts, mut widget: ScriptViewportWidget,
-                                  panel: blood_ark_bpvm.ObjectId, panel_node: u64) -> Option<(f32, f32, f32)> {
-    let maximum = if widget.layout_current && widget.screen.doc.nodes.len() == widget.screen.painted.want.len() && panel_node < widget.screen.painted.places.len() {
-        let .Some(geo) = widget.screen.painted.places[panel_node] else { return .None }
-        let (cw, ch) = widget.screen.doc.scroll_content(panel_node, widget.screen.painted)
-        let sideways = if widget.screen.doc.nodes[panel_node].scroll is .Some(st) { st.sideways } else { false }
-        let value = if sideways { cw - (geo.w - UMG_SCROLL_UNDER) } else { ch - (geo.h - UMG_SCROLL_UNDER) }
-        widget.scroll_max.insert(panel.id, value)
-        value
-    } else { widget.scroll_max.lookup(panel.id) ?? return .None }
-    let step = scripts.host.held(widget.id, "ScrollOffset").as_f32()
-    let pending = scripts.host.widget_changes.lookup(panel.id) ?? 0u32
-    let offset = if (pending & blood_ark_bpvm.WIDGET_SCROLL_CHANGED) != 0u32 { scripts.host.held(panel, "DesiredScrollOffset").as_f32() }
-        else { widget.screen.doc.nodes[panel_node].live.scrolled }
-    .Some((maximum, step, offset))
-}
-
-fn ClientScripts.chat_follow_scroll(mut scripts: ClientScripts, panel: blood_ark_bpvm.ObjectId, step: f32) {
-    scripts.host.keep(panel, "DesiredScrollOffset", .Float(scripts.host.panel_count(panel).to_f32() * step))
-    scripts.host.mark_widget_change(panel, blood_ark_bpvm.WIDGET_SCROLL_CHANGED)
-}
-
 /// UUI_ChatBox::ReceivedNewChatMessage, through the already mounted widget and its real owner.
 fn ClientScripts.chat_receive(mut scripts: ClientScripts, mut widget: ScriptViewportWidget,
                               pc: blood_ark_bpvm.ObjectId, message: ReceivedChatMessage) -> bool {
-    if message.kind != .Player || message.sender_icon.n != 0u64 || !message.sender_icon.text.is_empty() { return false }
+    if message.kind != .Player || message.chat_type == 2u8 || message.sender_icon.n != 0u64 || !message.sender_icon.text.is_empty() { return false }
     let .Some(player_state) = scripts.host.held(pc, "PlayerState").as_object() else { return false }
     if !scripts.host.is_a(player_state, "ShooterPlayerState") { return false }
     let own = false
@@ -104,7 +81,18 @@ fn ClientScripts.chat_receive(mut scripts: ClientScripts, mut widget: ScriptView
     let .Some(panel) = scripts.host.held(widget.id, "ChatMessagesScrollBox").as_object() else { return false }
     let .Class(.Some(class)) = scripts.host.held(widget.id, "ChatMessageUITemplate") else { return false }
     let .Some(panel_node) = viewport_animation_target(widget.screen.doc, "", scripts.host.held(widget.id, "ChatBoxName").as_str_value()) else { return false }
-    let .Some((maximum, step, offset)) = scripts.chat_scroll_plan(mut widget, panel, panel_node) else { return false }
+    let maximum = if widget.layout_current && widget.screen.doc.nodes.len() == widget.screen.painted.want.len() && panel_node < widget.screen.painted.places.len() {
+        let .Some(geo) = widget.screen.painted.places[panel_node] else { return false }
+        let (cw, ch) = widget.screen.doc.scroll_content(panel_node, widget.screen.painted)
+        let sideways = if widget.screen.doc.nodes[panel_node].scroll is .Some(st) { st.sideways } else { false }
+        let value = if sideways { cw - (geo.w - UMG_SCROLL_UNDER) } else { ch - (geo.h - UMG_SCROLL_UNDER) }
+        widget.scroll_max.insert(panel.id, value)
+        value
+    } else { widget.scroll_max.lookup(panel.id) ?? return false }
+    let step = scripts.host.held(widget.id, "ScrollOffset").as_f32()
+    let pending = scripts.host.widget_changes.lookup(panel.id) ?? 0u32
+    let offset = if (pending & blood_ark_bpvm.WIDGET_SCROLL_CHANGED) != 0u32 { scripts.host.held(panel, "DesiredScrollOffset").as_f32() }
+        else { widget.screen.doc.nodes[panel_node].live.scrolled }
     let follow = maximum - step <= offset
     let library = scripts.host.memory.named_objects.lookup("default__widgetblueprintlibrary") ??
         scripts.host.memory.spawn_object("Default__WidgetBlueprintLibrary", "WidgetBlueprintLibrary")
@@ -120,10 +108,7 @@ fn ClientScripts.chat_receive(mut scripts: ClientScripts, mut widget: ScriptView
     let settings = scripts.host.singleton_user_settings
     if scripts.host.held(settings, "bChatShowSteamName").as_bool() && !message.sender_steam_name.is_empty() { sender.push(" (${message.sender_steam_name})") }
     if scripts.host.held(settings, "bChatShowTribeName").as_bool() && !message.sender_tribe_name.is_empty() { sender.push(" [${message.sender_tribe_name}]") }
-    if message.chat_type == 2u8 {
-        if own { sender.push("[Radio]") } else { sender.push("[Radio  ${message.radio_frequency.to_i64()}GHz]") }
-    }
-    else if message.send_mode == 1u8 { sender.push("(TRIBE)") }
+    if message.send_mode == 1u8 { sender.push("(TRIBE)") }
     else if message.send_mode == 3u8 { sender.push("(ALLY)") }
     else if message.chat_type == 1u8 { sender.push("(LOCAL)") }
     sender = sender.replace("<", "&lt;").replace(">", "&gt;")
@@ -137,51 +122,10 @@ fn ClientScripts.chat_receive(mut scripts: ClientScripts, mut widget: ScriptView
     let limit = scripts.host.held(widget.id, "ChatHistoryLimit").as_i32()
     if scripts.host.panel_count(panel) >= limit { let _ = scripts.host.panel_remove_at(panel, 0i32) }
     if scripts.host.panel_add(panel, row).is_none() { return false }
-    if follow { scripts.chat_follow_scroll(panel, step) }
-    true
-}
-
-/// UUI_ChatBox::ReceivedNewServerChatMessage and UUI_ServerBroadcastMessage::SetChatBlockText.
-/// @derived ShooterGame.pdb UUI_ChatBox::ReceivedNewServerChatMessage (0x01388fd0), UUI_ServerBroadcastMessage::BuildMessage (0x015ffc90)
-fn ClientScripts.chat_receive_direct(mut scripts: ClientScripts, mut widget: ScriptViewportWidget,
-                                     pc: blood_ark_bpvm.ObjectId, message: ReceivedChatMessage) -> bool {
-    if message.kind != .ServerDirect { return false }
-    let .Some(panel) = scripts.host.held(widget.id, "ChatMessagesScrollBox").as_object() else { return false }
-    let .Class(.Some(class)) = scripts.host.held(widget.id, "ServerBroadCastMessageUITemplate") else { return false }
-    let .Some(panel_node) = viewport_animation_target(widget.screen.doc, "", scripts.host.held(widget.id, "ChatBoxName").as_str_value()) else { return false }
-    let .Some((maximum, step, offset)) = scripts.chat_scroll_plan(mut widget, panel, panel_node) else { return false }
-    let follow = maximum - step <= offset
-    let library = scripts.host.memory.named_objects.lookup("default__widgetblueprintlibrary") ??
-        scripts.host.memory.spawn_object("Default__WidgetBlueprintLibrary", "WidgetBlueprintLibrary")
-    let args: Vec<blood_ark_bpvm.Value> = [.Object(.Some(scripts.host.singleton_world)), .Class(.Some(class.clone())), .Object(.Some(pc))]
-    let created = scripts.host.call_native(.Some(library), .None, "Create", mut args) catch { _ => return false }
-    let .Some(.Object(.Some(row))) = created else { return false }
-    if !scripts.host.is_a(row, "UI_ServerBroadcastMessage") { return false }
-    let block_name = scripts.host.held(row, "MessageTextBlockName").as_str_value()
-    let .Some(block) = scripts.host.widget_handle(row, block_name) else { return false }
-    if !scripts.host.is_a(block, "TextBlock") { return false }
-    scripts.host.keep(row, "MessageTextBlock", .Object(.Some(block)))
-    let color = blood_ark_bpvm.Value.Struct { type_name: "SlateColor", fields: [
-        blood_ark_bpvm.StructFieldEntry { name: "SpecifiedColor", val: .Struct { type_name: "LinearColor", fields: [
-            blood_ark_bpvm.StructFieldEntry { name: "R", val: .Float(std.f32.from_bits(message.color_bits[0u64])) },
-            blood_ark_bpvm.StructFieldEntry { name: "G", val: .Float(std.f32.from_bits(message.color_bits[1u64])) },
-            blood_ark_bpvm.StructFieldEntry { name: "B", val: .Float(std.f32.from_bits(message.color_bits[2u64])) },
-            blood_ark_bpvm.StructFieldEntry { name: "A", val: .Float(std.f32.from_bits(message.color_bits[3u64])) },
-        ] } },
-        blood_ark_bpvm.StructFieldEntry { name: "ColorUseRule", val: .Byte(0u8) },
-    ] }
-    let color_args: Vec<blood_ark_bpvm.Value> = [color]
-    let _ = scripts.host.call_native(.Some(block), .None, "SetColorAndOpacity", mut color_args) catch { _ => return false }
-    let font = if message.bold { scripts.host.held(row, "BoldFont") } else { scripts.host.held(row, "RegularFont") }
-    if !(font is .Struct { .. }) { return false }
-    let font_args: Vec<blood_ark_bpvm.Value> = [font]
-    let _ = scripts.host.call_native(.Some(block), .None, "SetFont", mut font_args) catch { _ => return false }
-    let sender = if message.bold { "" } else { scripts.host.held(widget.id, "ServerSenderText").as_str_value() }
-    let text = "$sender: ${message.message}"
-    let text_args: Vec<blood_ark_bpvm.Value> = [.Text(blood_ark_bpvm.FText.from_string(text))]
-    let _ = scripts.host.call_native(.Some(block), .None, "SetText", mut text_args) catch { _ => return false }
-    if scripts.host.panel_add(panel, row).is_none() { return false }
-    if follow { scripts.chat_follow_scroll(panel, step) }
+    if follow {
+        scripts.host.keep(panel, "DesiredScrollOffset", .Float(scripts.host.panel_count(panel).to_f32() * step))
+        scripts.host.mark_widget_change(panel, blood_ark_bpvm.WIDGET_SCROLL_CHANGED)
+    }
     true
 }
 
@@ -192,12 +136,7 @@ fn ClientScripts.present_chat_history(mut scripts: ClientScripts, mut widget: Sc
     while scripts.chat_seen < messages.len() {
         // ClientServerChatMessage goes to AShooterHUD::ShowTutorial, not the chat box.
         if messages[scripts.chat_seen].kind == .Server { scripts.chat_seen += 1u64; continue }
-        let ok = if messages[scripts.chat_seen].kind == .ServerDirect {
-            scripts.chat_receive_direct(mut widget, pc, messages[scripts.chat_seen])
-        } else {
-            scripts.chat_receive(mut widget, pc, messages[scripts.chat_seen])
-        }
-        if !ok {
+        if !scripts.chat_receive(mut widget, pc, messages[scripts.chat_seen]) {
             if scripts.faults.insert("chat-present") { scripts.host.script_faults.push(blood_ark_bpvm.ScriptFault { script: widget.package.clone(), detail: "cannot present chat event with current widget state" }) }
             break
         }

@@ -85,51 +85,6 @@ fn viewport_color(value: blood_ark_bpvm.Value) -> Option<UmgColor> {
                         color.get_struct_field("B").as_f32(), color.get_struct_field("A").as_f32()))
 }
 
-fn viewport_font_hinting(value: blood_ark_bpvm.Value) -> str {
-    match value {
-        .Byte(b) => match b { 1u8 => "Auto", 2u8 => "AutoLight", 3u8 => "Monochrome", 4u8 => "None", _ => "Default" }
-        .Int(i) => match i { 1i32 => "Auto", 2i32 => "AutoLight", 3i32 => "Monochrome", 4i32 => "None", _ => "Default" }
-        _ => "Default"
-    }
-}
-
-/// The `UTextBlock::Font` property as the live document's effective font.
-/// @derived UTextBlock::SetFont (ShooterGame.pdb, 0x02872ac0)
-fn viewport_font(value: blood_ark_bpvm.Value) -> Option<UmgFontInfo> {
-    let .Struct { type_name, .. } = value else { return .None }
-    if umg_ascii_lower(type_name) != "slatefontinfo" { return .None }
-    let font = UmgFontInfo.text_style()
-    let object = value.get_struct_field("FontObject")
-    if object is .Object(.Some(_)) || object is .WeakObject(.Some(_)) {
-        font.has_font_obj = true
-        font.object_none = false
-    } else {
-        font.has_font_obj = false
-        font.object_none = true
-        font.font_path = ""
-        font.font_name = ""
-    }
-    let name_value = value.get_struct_field("FontName")
-    let name = match name_value { .Name(s) => s.clone(), .Str(s) => s.clone(), .Text(t) => t.source.clone(), _ => "" }
-    if !name.is_empty() && name != "None" {
-        font.file = name.clone()
-        font.font_name = name.clone()
-    }
-    let size = value.get_struct_field("Size").as_i32()
-    if size > 0i32 {
-        font.size = size
-        font.has_size = true
-    }
-    let scalar = value.get_struct_field("FontDrawScalar").as_f32()
-    if scalar >= 0.0f32 {
-        font.draw_scalar = scalar
-        font.has_draw_scalar = true
-    }
-    font.outline_and_glow = value.get_struct_field("EnableOutlineAndGlowInShader").as_bool()
-    font.hinting = viewport_font_hinting(value.get_struct_field("Hinting"))
-    .Some(font)
-}
-
 fn viewport_receiver_node(doc: UmgDocument, host: blood_ark_bpvm.ArkNativeHost, receiver: ViewportReceiver) -> Option<u64> {
     for i in 0u64..doc.nodes.len() { if doc.nodes[i].scope_path == receiver.scope { return .Some(i) } }
     let tree = host.held(receiver.id, "WidgetTree").as_object() ?? return .None
@@ -208,10 +163,7 @@ fn viewport_sync_members(mut doc: UmgDocument, mut host: blood_ark_bpvm.ArkNativ
         if (flags & blood_ark_bpvm.WIDGET_SCROLL_CHANGED) != 0u32 && doc.nodes[i].scroll.is_some() {
             doc.scroll_to(i, host.held(id, "DesiredScrollOffset").as_f32())
         }
-        if (flags & blood_ark_bpvm.WIDGET_FONT_CHANGED) != 0u32 {
-            if viewport_font(host.held(id, "Font")) is .Some(font) { doc.set_font(i, font) }
-        }
-        if (flags & (blood_ark_bpvm.WIDGET_VISIBILITY_CHANGED | blood_ark_bpvm.WIDGET_TEXT_CHANGED | blood_ark_bpvm.WIDGET_COLOR_CHANGED | blood_ark_bpvm.WIDGET_SCROLL_CHANGED | blood_ark_bpvm.WIDGET_FONT_CHANGED)) != 0u32 { changed = true }
+        if (flags & (blood_ark_bpvm.WIDGET_VISIBILITY_CHANGED | blood_ark_bpvm.WIDGET_TEXT_CHANGED | blood_ark_bpvm.WIDGET_COLOR_CHANGED | blood_ark_bpvm.WIDGET_SCROLL_CHANGED)) != 0u32 { changed = true }
     }
     changed
 }
@@ -405,7 +357,6 @@ fn ClientScripts.viewport_children(mut scripts: ClientScripts, mut widget: Scrip
                         if !(scripts.host.held(member, "Visibility") is .None) { flags = flags | blood_ark_bpvm.WIDGET_VISIBILITY_CHANGED }
                         if !(scripts.host.held(member, "ColorAndOpacity") is .None) { flags = flags | blood_ark_bpvm.WIDGET_COLOR_CHANGED }
                         if !(scripts.host.held(member, "DesiredScrollOffset") is .None) { flags = flags | blood_ark_bpvm.WIDGET_SCROLL_CHANGED }
-                        if !(scripts.host.held(member, "Font") is .None) { flags = flags | blood_ark_bpvm.WIDGET_FONT_CHANGED }
                         if flags != 0u32 { scripts.host.mark_widget_change(member, flags) }
                     }
                 }
