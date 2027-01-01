@@ -105,3 +105,82 @@ test "a real cooked lamp's local use queues outbound SetIntensity and encodes th
         std.sys.Stdio.eprintln("STRUCT_ENCODER rpc=${call.name} field=$field max_index=$PC_CLASS_NET_CACHE_MAX_INDEX bits=${body.num_bits} bytes=${body.buf.len()} hex=${structure_hex(body.buf)}")
     }
 }
+
+/// The actual server response bunch for the immutable SetIntensity request: reliable actor channel 256
+/// for lamp actor GUID 14, 26-bit payload 829c0500 (server-interaction-response.bin SHA-256
+/// e5f152460843e344b86d68cb995b48791eb9715b7c7658173f995cd16888d4cb).
+@tag("game-files")
+test "the real lamp response reaches the client script and updates its light state" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let files = drop_content(root)
+        let s = ClientScripts.new("")
+        let controller_path = "/Game/PrimalEarth/CoreBlueprints/PlayerControllerBlueprint"
+        let .Some(pc_class) = s.load_class(files, controller_path) else { assert false; return }
+        s.prepare_actor_calls(files, controller_path, pc_class)
+        let pc = s.host.spawn_actor_at(pc_class, blood_ark_bpvm.Vec3.zero(), .None)
+        let pawn = s.host.memory.spawn_object("Survivor", "ShooterCharacter")
+        s.host.possess(pc, pawn)
+        s.actors.insert(6u32, pc)
+
+        let lamp_path = "/Game/PrimalEarth/Structures/Electric/LampPost"
+        let .Some(lamp_class) = s.load_class(files, lamp_path) else { assert false; return }
+        s.prepare_actor_calls(files, lamp_path, lamp_class)
+        let lamp_guid = 14u32
+        let spawn = structure_sample_spawn("$lamp_path.Default__$lamp_class", lamp_guid)
+        s.open_actor(spawn, lamp_class, WireSaid.new(), [])
+        let .Some(lamp) = s.actors.lookup(lamp_guid) else { assert false; return }
+        assert(s.host.held(lamp, "LightIntensityLevel").as_i32() == 2i32)
+        assert(s.host.held(lamp, "CycleLightIntensityLevel_MultiUseIndex").as_i32() == 900000i32)
+        assert(s.host.held(lamp, "bBlueprintMultiUseEntries").as_bool())
+        assert(s.host.held(lamp, "bActiveRequiresPower").as_bool())
+        assert(s.host.held(lamp, "LightIntensityMult_Low").as_f32() == 0.2f32)
+        assert(s.host.held(lamp, "LightIntensityMult_Medium").as_f32() == 0.5f32)
+        assert(!s.host.has_run(lamp_class, "Multi_SetLampLightIntensity"))
+
+        let guids = ClientNetGuidCache.new()
+        guids.made.insert(lamp_guid, "$lamp_path.$lamp_class")
+        let channels = Map.new<u32, u32>()
+        channels.insert(256u32, lamp_guid)
+        let status = ReplicatedPlayerStatus.default_empty()
+        let actors = Map.new<u32, ReplicatedActorState>()
+        let structures = Map.new<u32, ReplicatedStructureState>()
+        let day: Option<f32> = .None
+        let dinos = Map.new<u32, u32>()
+        let events = LiveRpcEvents.empty()
+        let response = ClientBunch {
+            ch_index: 256u32, ch_type: NET_CH_ACTOR, open: false, close: false,
+            has_guids: false, has_must_be_mapped_guids: false, num_bits: 26u64,
+            data: [0x82u8, 0x9cu8, 0x05u8, 0x00u8].to_vec(),
+        }
+        let _ = decode_actor_channel_bunch_full_into(
+            response, mut guids, mut channels, mut status, mut actors, mut structures, mut day, mut dinos, mut events,
+        )?
+        assert(guids.script_events.len() == 1u64)
+        let .Call(guid, bits, payload) = guids.script_events[0] else { assert false; return }
+        assert(guid == lamp_guid)
+        assert(bits == 16u64 && payload.len() == 2u64)
+        let call_payload = structure_hex(payload)
+        assert(call_payload == "6701")
+        assert(!s.host.has_run(lamp_class, "Multi_SetLampLightIntensity"))
+
+        let known = WireItems.none()
+        s.actor_block(files, lamp, false, guids, bits, payload.view_of(), mut known)
+        assert(s.faults.is_empty())
+        assert(s.host.has_run(lamp_class, "Multi_SetLampLightIntensity"))
+        assert(s.host.has_run(lamp_class, "SetLampLightIntensity"))
+        assert(s.host.held(lamp, "LightIntensityLevel").as_i32() == 0i32)
+        assert(s.host.held(lamp, "K2Node_CustomEvent_newPowerLevel2").as_i32() == 0i32)
+        assert(s.host.held(lamp, "CycleLightIntensityLevel_MultiUseIndex").as_i32() == 900000i32)
+        std.sys.Stdio.eprintln("STRUCT_RESPONSE_DECODE channel=256 actor_guid=$guid bits=$bits payload=$call_payload events=${guids.script_events.len()}")
+        std.sys.Stdio.eprintln("STRUCT_RESPONSE_DISPATCH multi=true setlamp=true faults=${s.faults.len()} light=${s.host.held(lamp, "LightIntensityLevel").as_i32()} new_power=${s.host.held(lamp, "K2Node_CustomEvent_newPowerLevel2").as_i32()} cycle=${s.host.held(lamp, "CycleLightIntensityLevel_MultiUseIndex").as_i32()}")
+
+        // Player-visible light output needs the client-cooked emitter child asset; record its absence
+        // without substituting a stand-in.
+        let .Some(emitter) = s.host.held(lamp, "ActivatedEmitter").as_object() else { assert false; return }
+        let emitter_class = s.host.memory.get_class_name(emitter) ?? ""
+        assert(emitter_class == "ChildActorComponent")
+        assert(s.host.held(emitter, "ChildActor").as_object() is .None)
+        std.sys.Stdio.eprintln("STRUCT_RESPONSE_EMITTER class=$emitter_class child_present=false stock_client_asset=LampPostEmitter.uasset missing")
+    }
+}
