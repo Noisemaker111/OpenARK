@@ -552,18 +552,11 @@ pub fn switch_target(mut gp: ActorGameplay.SoA, i: u64, target: i32, secs: f32) 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010) AggroEntries with AggroFactor over 0, GetTargetingDesire (0x005aabd0)
 @budget(max_heap_allocs: 0)
 pub fn most_wanted(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64) -> Option<i32> {
-    most_wanted_but(actors, gp, i, 0u32)
-}
-
-/// As `most_wanted`, leaving out the entries of the aggro list whose bits are in `refused`.
-/// @derived ShooterGameServer.pdb APrimalDinoAIController::FindTarget (0x005a7010): a desire under 0 is never taken
-@budget(max_heap_allocs: 0)
-fn most_wanted_but(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, refused: u32) -> Option<i32> {
     let best: Option<i32> = .None
     let best_desire = -1.0f32
     for k in 0..AGGRO_SLOTS {
         let e = gp.aggro[i].entries[k]
-        if e.who < 0i32 || e.factor <= 0.0f32 || (refused & (1u32 << k.to_u32())) != 0u32 { continue }
+        if e.who < 0i32 || e.factor <= 0.0f32 { continue }
         let j = e.who.to_u64()
         if j == i || j >= actors.len() || gp.is_dead[j] != 0u8 { continue }
         let desire = desire_for(actors, gp, i, j)

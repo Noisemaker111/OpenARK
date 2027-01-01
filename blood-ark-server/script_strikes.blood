@@ -30,10 +30,12 @@ fn ArkServer.mark_buff_hunters(mut srv: ArkServer) {
     for i in 0..n {
         let was = srv.gameplay.held_back[i]
         if hidden.is_empty() && was == 0u8 { continue }
-        let reach = std.f32.max(srv.gameplay.aggro_range[i], 2400.0f32)
+        let tame_range = if srv.gameplay.is_tamed[i] != 0u8 { tame_reach(srv.gameplay, i) } else { 0.0f32 }
+        let reach = std.f32.max(std.f32.max(srv.gameplay.aggro_range[i], tame_range), 2400.0f32)
         let asks = (was & HOLDS_CHOICE) != 0u8 || for k in 0..hidden.len() {
             let j = hidden[k]
-            if j != i && std.f32.abs(srv.actors.px[j] - srv.actors.px[i]) <= reach && std.f32.abs(srv.actors.py[j] - srv.actors.py[i]) <= reach { break true }
+            if j == i { continue }
+            if (std.f32.abs(srv.actors.px[j] - srv.actors.px[i]) <= reach && std.f32.abs(srv.actors.py[j] - srv.actors.py[i]) <= reach) || srv.gameplay.target_actor_idx[i] == j.to_i32() || srv.gameplay.aggro[i].of(j.to_i32()) > 0.0f32 { break true }
         } else { false }
         srv.gameplay.held_back[i] = if asks { was | ASKS_BUFFS } else { was & (255u8 - ASKS_BUFFS) }
     }

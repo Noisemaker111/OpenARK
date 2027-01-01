@@ -129,7 +129,6 @@ pub fn ArkServer.step_script_buffs(mut srv: ArkServer, dt: f32) {
     }
     srv.step_cameras(mut rt)
     srv.take_all_changes(mut rt)
-    srv.mark_buff_hunters()
     srv.creature_scripts.asked = std.mem.take(mut rt.host.asked)
     srv.tell_script_faults(mut rt)
     srv.creature_scripts.rt = .Some(move rt)

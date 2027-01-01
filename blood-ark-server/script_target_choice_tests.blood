@@ -1,0 +1,196 @@
+namespace blood_ark_server
+
+@tag("game-files")
+@timeout(ms: 240000)
+test "a hunter weighs a scripted prey when choosing between angered targets" {
+    provide { std.sys.Host } {
+        let roots = find_ark_content_roots("")
+        assert !roots.content_root.is_empty()
+        let srv = ArkServer.new("TargetTrace", "TheIsland", 0u16, WorldActor.SoA.with_capacity(0u64))
+        let .Some(ark) = std.sys.Env.var("ARK_DIR") else { assert false; return }
+        let _ = srv.species_stats.load_cooked_from_map_dir(ark, mut srv.bp_runtime)
+        srv.dino_registry.roots = roots.clone()
+        srv.dino_registry.teams = load_team_rules(roots)
+        srv.dino_registry.food = load_food_items(roots)
+        let slug_path = "/Game/Genesis2/Dinos/BrainSlug/BrainSlug_Character_BP"
+        srv.dino_registry.note("BrainSlug_Character_BP_C", slug_path)
+        let .Some(slug_kind) = srv.ensure_dino_species("BrainSlug_Character_BP_C") else { assert false; return }
+        for kind in [SPECIES_RAPTOR, SPECIES_DODO] {
+            let path = species_asset(kind).bp_package
+            srv.load_wild_team(roots, kind, path)
+            srv.dino_ai[kind.to_u64()] = load_dino_ai(roots, path, srv.dino_registry.teams)
+            srv.load_script_props(roots, kind, path)
+        }
+        // Prepared like the independent stock probe: level 1 wild actors at rest, walking,
+        // at (0,0,0), (600,0,0) and (400,0,0) on the teams 5, 6 and 1, with no overlap candidate.
+        let hunter = srv.spawn_wild_dino(SPECIES_RAPTOR, Vec3.zero(), -1.0e9f32, 1i32, 0.0f32)
+        let slug = srv.spawn_wild_dino(slug_kind, Vec3.new(600.0f32, 0.0f32, 0.0f32), -1.0e9f32, 1i32, 0.0f32)
+        let dodo = srv.spawn_wild_dino(SPECIES_DODO, Vec3.new(400.0f32, 0.0f32, 0.0f32), -1.0e9f32, 1i32, 0.0f32)
+        for i in [hunter, slug, dodo] {
+            let kind = srv.gameplay.species_id[i].to_u64()
+            if srv.dino_ai[kind] is .Some(ai) { ai.apply(mut srv.actors, mut srv.gameplay, i) }
+            srv.start_creature_script(i)
+            assert srv.actors.health[i] == srv.actors.max_health[i]
+            assert srv.actors.mode[i] == MODE_WALKING
+            assert srv.gameplay.is_tamed[i] == 0u8
+            assert srv.gameplay.base_level[i] == 1i32
+        }
+        assert srv.gameplay.targeting_team[hunter] == 5i32
+        assert srv.gameplay.targeting_team[slug] == 6i32
+        assert srv.gameplay.targeting_team[dodo] == 1i32
+        assert srv.gameplay.ai_state[hunter] == AI_STATE_WANDER
+        assert !in_sight(srv.actors, srv.gameplay, srv.collision, srv.character_shapes, hunter, slug)
+        assert !in_sight(srv.actors, srv.gameplay, srv.collision, srv.character_shapes, hunter, dodo)
+        // Six aggro-order and current-target controls corresponding to the stock preparation probe.
+        for reverse in [false, true] {
+            for current in [slug.to_i32(), dodo.to_i32(), -1i32] {
+                let pair = AggroList.empty()
+                pair.entries[0] = AggroEntry { who: if reverse { dodo.to_i32() } else { slug.to_i32() }, factor: 3.0f32, last_hit: 0.0 }
+                pair.entries[1] = AggroEntry { who: if reverse { slug.to_i32() } else { dodo.to_i32() }, factor: 3.0f32, last_hit: 0.0 }
+                srv.gameplay.aggro[hunter] = pair
+                srv.gameplay.ai_state[hunter] = AI_STATE_WANDER
+                srv.gameplay.target_actor_idx[hunter] = current
+                let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+                assert srv.pick_script_target(mut rt, hunter, srv.actors.len(), true) == slug.to_i32()
+                assert srv.gameplay.target_actor_idx[hunter] == current
+                assert srv.gameplay.ai_state[hunter] == AI_STATE_WANDER
+                srv.creature_scripts.rt = .Some(move rt)
+            }
+        }
+        let list = AggroList.empty()
+        list.entries[0] = AggroEntry { who: slug.to_i32(), factor: 3.0f32, last_hit: 0.0 }
+        list.entries[1] = AggroEntry { who: dodo.to_i32(), factor: 3.0f32, last_hit: 0.0 }
+        srv.gameplay.aggro[hunter] = list
+        srv.gameplay.ai_state[hunter] = AI_STATE_WANDER
+        srv.gameplay.target_actor_idx[hunter] = dodo.to_i32()
+        srv.tick_count = 8u64
+        srv.mark_buff_hunters()
+        assert (srv.gameplay.held_back[hunter] & ASKS_BUFFS) != 0u8
+        let raw_slug = desire_for(srv.actors, srv.gameplay, hunter, slug)
+        let raw_dodo = desire_for(srv.actors, srv.gameplay, hunter, dodo)
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let slug_script = srv.script_desire(mut rt, hunter, slug)
+        let dodo_script = srv.script_desire(mut rt, hunter, dodo)
+        assert raw_slug < raw_dodo && raw_slug * slug_script > raw_dodo * dodo_script
+        assert srv.pick_script_target(mut rt, hunter, srv.actors.len(), true) == slug.to_i32()
+        assert srv.gameplay.target_actor_idx[hunter] == dodo.to_i32()
+        srv.creature_scripts.rt = .Some(move rt)
+        // The normal tick picks the scripted target and pursues it in the same tick. A fresh
+        // actor away from the origin's stale look point does not force-flee on its first tick.
+        for i in [hunter, slug, dodo] {
+            srv.actors.px[i] += 10000.0f32
+            srv.actors.pz[i] = 0.0f32
+            srv.actors.floor_z[i] = 0.0f32
+        }
+        let before = std.f32.sqrt((srv.actors.px[slug] - srv.actors.px[hunter]) * (srv.actors.px[slug] - srv.actors.px[hunter]) + (srv.actors.py[slug] - srv.actors.py[hunter]) * (srv.actors.py[slug] - srv.actors.py[hunter]))
+        let _ = srv.step_simulation_tick(1.0f32 / 30.0f32)
+        assert srv.gameplay.target_actor_idx[hunter] == slug.to_i32()
+        assert srv.gameplay.ai_state[hunter] == AI_STATE_AGGRO_CHASE
+        srv.tick_count += 1u64
+        for _ in 0u64..5u64 {
+            let _ = srv.step_simulation_tick(1.0f32 / 30.0f32)
+            srv.tick_count += 1u64
+        }
+        assert srv.gameplay.target_actor_idx[hunter] == slug.to_i32()
+        let dx = srv.actors.px[slug] - srv.actors.px[hunter]
+        let dy = srv.actors.py[slug] - srv.actors.py[hunter]
+        assert srv.actors.px[hunter] > 10000.0f32 && std.f32.sqrt(dx * dx + dy * dy) < before
+        for i in [hunter, slug, dodo] {
+            srv.actors.vx[i] = 0.0f32
+            srv.actors.vy[i] = 0.0f32
+            srv.actors.vz[i] = 0.0f32
+            srv.actors.ax[i] = 0.0f32
+            srv.actors.ay[i] = 0.0f32
+            srv.actors.az[i] = 0.0f32
+            srv.actors.pz[i] = 0.0f32
+            srv.actors.floor_z[i] = 0.0f32
+        }
+        srv.actors.px[hunter] = 0.0f32
+        srv.actors.py[hunter] = 0.0f32
+        srv.actors.px[slug] = 600.0f32
+        srv.actors.py[slug] = 0.0f32
+        srv.actors.px[dodo] = 400.0f32
+        srv.actors.py[dodo] = 0.0f32
+
+        // Anger remains relevant even after its source has moved beyond the normal search range.
+        srv.actors.px[slug] = 100000.0f32
+        srv.gameplay.target_actor_idx[hunter] = dodo.to_i32()
+        srv.mark_buff_hunters()
+        assert (srv.gameplay.held_back[hunter] & ASKS_BUFFS) != 0u8
+        list.entries[0] = AggroEntry { who: -1i32, factor: 0.0f32, last_hit: 0.0 }
+        srv.gameplay.aggro[hunter] = list
+        srv.mark_buff_hunters()
+        assert (srv.gameplay.held_back[hunter] & ASKS_BUFFS) == 0u8
+
+        // A tamed hunter can look farther than its wild range at the highest targeting setting.
+        list.entries[1] = AggroEntry { who: -1i32, factor: 0.0f32, last_hit: 0.0 }
+        srv.gameplay.aggro[hunter] = list
+        srv.gameplay.target_actor_idx[hunter] = -1i32
+        srv.gameplay.is_tamed[hunter] = 1u8
+        srv.gameplay.targeting_team[hunter] = FIRST_OWNED_TEAM + 1i32
+        srv.gameplay.targeting_range[hunter] = 3u8
+        let wild_reach = std.f32.max(srv.gameplay.aggro_range[hunter], 2400.0f32)
+        let tame_range = tame_reach(srv.gameplay, hunter)
+        assert tame_range > wild_reach
+        srv.actors.px[slug] = (wild_reach + tame_range) * 0.5f32
+        srv.mark_buff_hunters()
+        assert (srv.gameplay.held_back[hunter] & ASKS_BUFFS) != 0u8
+        srv.actors.px[slug] = tame_range + 100.0f32
+        srv.mark_buff_hunters()
+        assert (srv.gameplay.held_back[hunter] & ASKS_BUFFS) == 0u8
+
+        // The mission variant inherits its prey script from the same cooked parent.
+        let inherited_path = "/Game/Genesis2/Missions/ModularMission/Gauntlet2/STA/Dinos/BrainSlug_Character_BP_STA"
+        srv.dino_registry.note("BrainSlug_Character_BP_STA_C", inherited_path)
+        let .Some(inherited_kind) = srv.ensure_dino_species("BrainSlug_Character_BP_STA_C") else { assert false; return }
+        let inherited = srv.spawn_wild_dino(inherited_kind, Vec3.new(300000.0f32, 0.0f32, 0.0f32), -1.0e9f32, 10i32, 0.0f32)
+        if srv.dino_ai[inherited_kind.to_u64()] is .Some(ai) { ai.apply(mut srv.actors, mut srv.gameplay, inherited) }
+        srv.start_creature_script(inherited)
+        let .Some(kind) = srv.creature_scripts.species.get_view(inherited_kind.to_u64()) else { assert false; return }
+        assert kind.says_worth
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let _ = srv.script_desire(mut rt, hunter, inherited)
+        srv.creature_scripts.rt = .Some(move rt)
+        assert srv.ran(inherited, "BPGetTargetingDesirability")
+
+        // A controller forbidden to search returns its current target after its setup script.
+        let scout_path = "/Game/Extinction/Dinos/Scout/Scout_Character_BP"
+        srv.dino_registry.note("Scout_Character_BP_C", scout_path)
+        let .Some(scout_kind) = srv.ensure_dino_species("Scout_Character_BP_C") else { assert false; return }
+        let scout = srv.spawn_wild_dino(scout_kind, Vec3.new(400000.0f32, 0.0f32, 0.0f32), -1.0e9f32, 10i32, 0.0f32)
+        if srv.dino_ai[scout_kind.to_u64()] is .Some(ai) { ai.apply(mut srv.actors, mut srv.gameplay, scout) }
+        srv.start_creature_script(scout)
+        srv.gameplay.target_actor_idx[scout] = slug.to_i32()
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let chosen = srv.pick_script_target(mut rt, scout, srv.actors.len(), true)
+        let own = srv.script_body(mut rt, scout)
+        let mind = srv.creature_scripts.bodies[own].controller
+        assert rt.host.held(mind, "bNotAllowedToFindTargets").as_bool()
+        assert chosen == slug.to_i32() && srv.gameplay.target_actor_idx[scout] == slug.to_i32()
+        srv.creature_scripts.rt = .Some(move rt)
+
+        // This cooked controller enables the hook but has no available script implementation.
+        let corrupt_path = "/Game/Extinction/Dinos/Corrupt/Arthropluera/Arthro_Character_BP_Corrupt"
+        srv.dino_registry.note("Arthro_Character_BP_Corrupt_C", corrupt_path)
+        let .Some(corrupt_kind) = srv.ensure_dino_species("Arthro_Character_BP_Corrupt_C") else { assert false; return }
+        let corrupt = srv.spawn_wild_dino(corrupt_kind, Vec3.new(500000.0f32, 0.0f32, 0.0f32), -1.0e9f32, 10i32, 0.0f32)
+        if srv.dino_ai[corrupt_kind.to_u64()] is .Some(ai) { ai.apply(mut srv.actors, mut srv.gameplay, corrupt) }
+        srv.start_creature_script(corrupt)
+        assert srv.gameplay.ai[corrupt].asks_script
+        let anger = AggroList.empty()
+        anger.entries[0] = AggroEntry { who: slug.to_i32(), factor: 3.0f32, last_hit: 0.0 }
+        srv.gameplay.aggro[corrupt] = anger
+        srv.gameplay.ai_state[corrupt] = AI_STATE_AGGRO_CHASE
+        srv.gameplay.target_actor_idx[corrupt] = slug.to_i32()
+        let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { assert false; return }
+        let ci = srv.script_body(mut rt, corrupt)
+        let cm = srv.creature_scripts.bodies[ci].controller
+        assert !srv.creature_hears(corrupt, "BPUpdateBestTarget")
+        assert rt.host.held(cm, "bUseBPUpdateBestTarget").as_bool()
+        assert srv.pick_script_target(mut rt, corrupt, srv.actors.len(), true) == slug.to_i32()
+        srv.tell_script_faults(mut rt)
+        assert !rt.host.has_run("Arthro_AIController_BP_Corrupt_C", "BPUpdateBestTarget")
+        srv.creature_scripts.rt = .Some(move rt)
+        for line in srv.net_log { assert !line.contains("BPUpdateBestTarget") }
+    }
+}

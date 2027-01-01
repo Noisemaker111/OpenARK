@@ -1100,6 +1100,7 @@ pub fn ArkServer.step_simulation_tick(mut srv: ArkServer, dt: f32) -> AiTickCoun
         }
     }
     srv.mark_watched_creatures()
+    srv.mark_buff_hunters()
     srv.step_script_targets()
     srv.step_class_paces()
     srv.step_script_attacks()

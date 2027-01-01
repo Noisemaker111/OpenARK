@@ -260,12 +260,20 @@ priv fn health_share(actors: WorldActor.SoA, i: u64) -> f32 { if actors.max_heal
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::GetTargetingDesire (0x005aabd0)
 @budget(max_heap_allocs: 0)
 fn desire_for(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64) -> f32 {
+    desire_for_worth(actors, gp, i, j, traits_of(actors, gp, j).desirability)
+}
+
+/// Target desire with the value supplied by the target's script and controller.
+@budget(max_heap_allocs: 0)
+fn desire_for_worth(actors: WorldActor.SoA, gp: ActorGameplay.SoA, i: u64, j: u64, worth: f32) -> f32 {
     let dx = actors.px[j] - actors.px[i]
     let dy = actors.py[j] - actors.py[i]
     let dz = actors.pz[j] - actors.pz[i]
     let hunter = if gp.ai[i].cooked { gp.ai[i].traits } else { TargetTraits.plain() }
     let flies_off = if actors.mode[j] == MODE_FLYING { std.f32.abs(dz) } else { 0.0f32 }
-    target_desire(hunter, traits_of(actors, gp, j), TargetView { allowed: true, distance: std.f32.sqrt(dx * dx + dy * dy + dz * dz), anger: gp.aggro[i].of(j.to_i32()), wild: gp.is_tamed[i] == 0u8, player: actors.kind[j] == KIND_PLAYER, tamed: gp.is_tamed[j] != 0u8, flies_off, own_health: health_share(actors, i), its_health: health_share(actors, j) })
+    let prey = traits_of(actors, gp, j)
+    prey.desirability = worth
+    target_desire(hunter, prey, TargetView { allowed: true, distance: std.f32.sqrt(dx * dx + dy * dy + dz * dz), anger: gp.aggro[i].of(j.to_i32()), wild: gp.is_tamed[i] == 0u8, player: actors.kind[j] == KIND_PLAYER, tamed: gp.is_tamed[j] != 0u8, flies_off, own_health: health_share(actors, i), its_health: health_share(actors, j) })
 }
 
 /// How much wild `i` wants `j` by the rules its class cooks; under 0 is never.
