@@ -79,9 +79,9 @@ The first line gives the count. The rest lists what holds the most scripts back,
 with that name in their path. `--ours` replays the saved questions after checking the packages they reference.
 It fetches missing packages into the managed cache. With `ARK_CONTENT` set, it leaves that content directory alone
 and reports missing packages before writing any verdicts. Per-class stock Unicorn traces are
-automatically cached under `/var/tmp/stock-answers/script-stock-cache/` keyed by the Python asker sources, target `.uasset`/`.umap`
-metadata, and `ShooterGameServer.exe` identity, so repeat runs only re-run our Blood BPVM half (pass `--refresh-stock` or set
-`STOCK_ANSWERS_REFRESH=1` to force re-emulation).
+automatically cached under `/var/tmp/stock-answers/script-stock-cache/` keyed by the Python asker sources, Blueprint reader source,
+target and cooked dependency file metadata, and `ShooterGameServer.exe` identity, so repeat runs only re-run our Blood BPVM half
+(pass `--refresh-stock` or set `STOCK_ANSWERS_REFRESH=1` to force re-emulation).
 
 ## Moving bodies
 
@@ -113,7 +113,7 @@ CLI, workspace, compiler or dependency pins changed since the last run, over onl
 and over all of them once a night. `ark-server-list` and `ark-client-list` mark scripts exact by them: by package and name,
 and only when present (something of ours starts it and it lacks no native function). `server-list.yml` requires the fetched `script-verdicts` evidence and its `score.json` commit, stages exactly those files for the matcher, records that commit as `scriptCommit` in both list `score.json` files, and fails without publishing if the evidence is missing, invalid or empty.
 
-A script is asked for a minute at most, and a run is followed for 3,000 steps. One that was not asked with every input by then says so as its own reason, and every class that takes over 30 seconds is named as it ends.
+A script's work is bounded deterministically, and a run is followed for 3,000 steps. One that was not asked with every input by then says so as its own reason, and every class that takes over 30 seconds is named as it ends.
 
 ## Client actor dispatch
 

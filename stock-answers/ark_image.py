@@ -13,7 +13,6 @@ import re
 import struct
 import subprocess
 import sys
-import time
 from functools import cached_property
 from pathlib import Path
 
@@ -497,8 +496,9 @@ class Ark:
         # Only the zero-filled tail needs a read check. A retry must restore writes to
         # the file-backed prefix too, including RegisterPlayer's next player number.
         self.data_from = BASE + data[1]
-        # When whoever asks stops waiting, by the machine's own clock.
-        self.until = 0
+        # How much work whoever asks allows, counted in events rather than seconds so repeats match.
+        self.work = 0
+        self.work_limit = 0
         self.set_globals = bytearray(self.unset_to - self.data_from)
         self.set_globals[:data[3]] = b"\1" * data[3]
         self.top = HEAP + 0x1000
@@ -526,6 +526,7 @@ class Ark:
         self._watch_memory(U.UC_HOOK_MEM_WRITE, self._write_heap, HEAP, HEAP + HEAP_SIZE - 1)
         uc.hook_add(U.UC_HOOK_MEM_UNMAPPED, self._unmapped)
         uc.hook_add(U.UC_HOOK_CODE, self._trap, begin=TRAPS, end=TRAPS + TRAPS_SIZE - 1)
+        uc.hook_add(U.UC_HOOK_BLOCK, self._count_block, begin=BASE, end=BASE + 0x10000000 - 1)
         self.initialisers = cached("initialisers", self._initialisers)
         self.initialised = set()
         self.class_pointers = cached("class-pointers-by-owner", self._class_pointers)
@@ -889,6 +890,12 @@ class Ark:
         self.why = self.why or why
         self.uc.emu_stop()
 
+    def _count_block(self, uc, address, size, _):
+        if self.work_limit:
+            self.work += 1
+            if self.work >= self.work_limit:
+                self._stop(OutOfTime("still going when its work was up"))
+
     # ---- arguments of a call being answered ----
 
     def arg(self, k):
@@ -916,6 +923,11 @@ class Ark:
 
         def touched(_, access, address, size, value, key):
             try:
+                if self.work_limit:
+                    self.work += 1
+                    if self.work >= self.work_limit:
+                        self._stop(OutOfTime("still going when its work was up"))
+                        return
                 if reads and filled[address - HEAP] and filled[address - HEAP + size - 1]:
                     return
                 # Nothing was here when the call began, so there is nothing to note.
@@ -945,6 +957,11 @@ class Ark:
         """Tells `stepped(address)` of every read of a script's bytecode."""
         def touched(_, access, address, size, value, key):
             try:
+                if self.work_limit:
+                    self.work += 1
+                    if self.work >= self.work_limit:
+                        self._stop(OutOfTime("still going when its work was up"))
+                        return
                 stepped(address)
             except BaseException as e:  # noqa: BLE001 - raised by `call` once the emulator has stopped
                 self._stop(e if isinstance(e, Unanswered) else Unanswered(f"following a script: {e!r}"))
@@ -1094,6 +1111,8 @@ class Ark:
         return back
 
     def write(self, address, data):
+        if self.work_limit and self.running and data:
+            self.work += 1 + ((len(data) - 1) >> 6)
         if HEAP <= address < HEAP + HEAP_SIZE or self.data_from <= address < self.unset_to:
             self._keep(address, len(data))
         self.uc.mem_write(address, bytes(data))
@@ -1107,6 +1126,8 @@ class Ark:
     stack_probe = None
 
     def read(self, address, size):
+        if self.work_limit and self.running and size:
+            self.work += 1 + ((size - 1) >> 6)
         if self.stack_probe is not None and STACK <= address < STACK + STACK_SIZE:
             self.stack_probe.check_read(address, size)
         return bytes(self.uc.mem_read(address, size))
@@ -1365,6 +1386,10 @@ class Ark:
     def _call(self, address, args, returns, *, require_return=False):
         uc = self.uc
         self.calls += 1
+        if self.work_limit:
+            self.work += 1
+            if self.work >= self.work_limit:
+                raise OutOfTime("still going when its work was up")
         if self.running:
             before = uc.context_save()
             rsp = (uc.reg_read(X.UC_X86_REG_RSP) - 0x1000) & -16
@@ -1388,11 +1413,9 @@ class Ark:
         uc.reg_write(X.UC_X86_REG_MXCSR, 0x1F80)
         self.running += 1
         try:
-            # One clock for all that a call calls: when it rings, whichever of them runs then stops.
-            left = 0 if self.running > 1 or not self.until else max(1, int(1e6 * (self.until - time.monotonic())))
-            uc.emu_start(address, end, timeout=left, count=0)
-            if self.until and time.monotonic() >= self.until:
-                self.why = self.why or OutOfTime("still going when its time was up")
+            uc.emu_start(address, end, timeout=0, count=0)
+            if self.work_limit and self.work >= self.work_limit and not self.why:
+                self.why = OutOfTime("still going when its work was up")
             # Some setup calls intentionally stop at a breakpoint. A completed
             # x64 question must instead have popped its actual return address.
             if require_return and not self.why and (uc.reg_read(X.UC_X86_REG_RIP) != end
@@ -1419,7 +1442,7 @@ class Ark:
 
 
 class OutOfTime(Unanswered):
-    """What was asked goes on for longer than anybody waits."""
+    """What was asked went on for longer than the work allowed for it."""
 
 
 class Unfilled(Unanswered):

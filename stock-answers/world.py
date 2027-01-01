@@ -3,9 +3,9 @@ by its own C++ constructor and given its cooked values."""
 import re
 import struct
 
-from ark_image import BASE, Ark, Unanswered
+from ark_image import BASE, Ark, Unanswered, UnmadeDefault
 from blueprints import Blueprints
-from cooked import CONTENT, Cooked, REFERENCE, apply, asset, class_package, package_file, put
+from cooked import CONTENT, Cooked, FROM_FILE, REFERENCE, apply, asset, class_package, package_file, put
 from engine_calls import class_of, construct, engine_settings, has_interfaces, name_bytes, name_said, register
 
 STATUS = "UPrimalCharacterStatusComponent"
@@ -66,6 +66,10 @@ class World:
         a.make_default = self.make_default
         a.blueprint_class = self.blueprint_class
         self.blueprints = Blueprints(self)
+        a.load_asset = self.loaded
+        # What anything without its own material is drawn with: things to point at, since a server draws nothing.
+        # Set before the game's data is laid on, since constructing a material reads what these default materials are.
+        a.set_global("GDefaultMaterials", struct.pack("<4Q", *(asset(a, f"Material'/Engine/EngineMaterials/default {k}'") for k in range(4))))
         self.cooked.read([GAME_DATA])
         self.data = construct(a, "UPrimalGameData")
         apply(a, self.data, "UPrimalGameData", self.cooked.defaults(GAME_DATA))
@@ -584,6 +588,64 @@ class World:
         a.set(cls, "UClass", "ClassDefaultObject", cdo)
         return cdo
 
+    def loaded(self, kind, path, reference):
+        """An asset as its class's constructor and then its own file leave it. What such a class keeps to itself, which no
+        property of the file says, nobody knows."""
+        a, package = self.ark, path.split(".")[0]
+        if kind not in FROM_FILE or not package_file(package).exists():
+            return 0
+        self.cooked.read([package])
+        exports = {f"{e['name']} ({e['class']})": e for e in self.cooked.packages[package]["exports"]}
+        own = exports.get(f"{path.split('.')[-1]} ({kind})")
+        if not own:
+            return 0
+        before, keeping, made = dict(a.assets), a.keeping, {}
+        a.keeping = True
+        try:
+            # What the file is made of names its other things: each is there before any is filled.
+            for said, e in exports.items() if kind in ("InterpData", "ParticleSystem", "BehaviorTree", "BlackboardData", "Material", "MaterialFunction") else [(f"{own['name']} ({kind})", own)]:
+                made[said] = a.assets[said] = construct(a, self.blueprints.native_class(e["class"]))
+            if kind in ("Material", "MaterialFunction"):
+                root = made[f"{own['name']} ({kind})"]
+                for said, e in exports.items():
+                    if e["outer"] == own["name"]:
+                        a.set(made[said], "UObject", "Outer", root)
+            for said, at in made.items():
+                native = self.blueprints.native_class(exports[said]["class"])
+                apply(a, at, native, {(p["name"], p["index"]): p for p in exports[said]["props"]})
+                if native == "UBlackboardData" or native.startswith("UBlackboardKeyType"):
+                    if native == "UBlackboardData" and not any(p["name"] == "Parent" for p in exports[said]["props"]):
+                        a.set(at, "UBlackboardData", "Parent", 0)
+                    continue
+                if native == "UInterpData" and not any(p["name"] == "InterpGroups" for p in exports[said]["props"]):
+                    a.set(at, "UInterpData", "InterpGroups", bytes(16))
+                populated = set()
+                if native == "UStaticMesh":
+                    a.set(at, "UStaticMesh", "LinkedStaticMeshComponents", 0)
+                    populated.add("LinkedStaticMeshComponents")
+                    sm = exports[said].get("static_mesh")
+                    if sm:
+                        sm_fields = a.layouts.of("UStaticMesh")[1]
+                        if "bounds" in sm and "ExtendedBounds" in sm_fields:
+                            bd = sm["bounds"]
+                            a.set(at, "UStaticMesh", "ExtendedBounds", struct.pack("<7f", *bd["origin"], *bd["extent"], bd["sphere_radius"]))
+                            populated.add("ExtendedBounds")
+                        if sm.get("lighting_guid") and len(sm["lighting_guid"]) == 32 and "LightingGuid" in sm_fields:
+                            a.set(at, "UStaticMesh", "LightingGuid", bytes.fromhex(sm["lighting_guid"]))
+                            populated.add("LightingGuid")
+                known = {field for up in self.blueprints.native_chain(native) if up != "UObject" for field in self.blueprints.registered("UClass", up)} | {p["name"] for p in exports[said]["props"]} | populated
+                for field, (place, size, bits, *_) in a.layouts.of(native)[1].items():
+                    if field not in known and place >= a.layouts.size("UObject") and size > 0 and not bits:
+                        a.unfill(at + place, size)
+        except (Unanswered, KeyError) as e:
+            a.why = e if isinstance(e, Unanswered) else Unanswered(repr(e)[:170])
+            return 0
+        finally:
+            a.keeping, a.assets = keeping, before
+        at = made[f"{own['name']} ({kind})"]
+        a.noted[at] = f"asset {reference}"
+        return at
+
     def _default_object(self, a):
         cls = a.arg(0)
         off = a.layouts.field("UClass", "ClassDefaultObject")[0]
@@ -593,7 +655,11 @@ class World:
             cdo = a.u64(addr)
             if cdo and (cdo < h or a.filled[cdo - h]):
                 return cdo
-        return self.make_default(cls)
+        if a.running:
+            # An attempt that fails and starts over would free a default made inside it.
+            # Let `call` make it between attempts, as it does for a direct read of the pointer.
+            raise UnmadeDefault(cls, f"read of default {a.class_names.get(cls, cls)} by {a.where()}")
+        return a.make_default(cls)
 
     def new(self, cls):
         """An object of any class, as ARK's own code makes one."""

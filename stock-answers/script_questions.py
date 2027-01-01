@@ -21,8 +21,8 @@ from unicorn import UcError
 import script_code as S
 import text_library
 from ark_image import BASE, HEAP, HEAP_SIZE, PROGRAM, Unanswered
-from blueprints import OUT, PARM, RETURNED, Blueprints, Package, reader
-from cooked import ANIMATIONS, FROM_FILE, NAMED_WITH, apply, asset, class_package, element_type, package_file, put
+from blueprints import OUT, PARM, RETURNED, READER_CODE, Blueprints, Package, reader
+from cooked import ANIMATIONS, CONTENT, FROM_FILE, NAMED_WITH, apply, asset, class_package, element_type, package_file, put
 from engine_calls import BUILT_PARTS, class_of, construct, name_bytes, weak
 from kept_answers import client_only_set, script_inventory, scripts_by_class
 from questions import dice
@@ -33,8 +33,8 @@ ALONE, MIXED, TRIES, STEPS = 60, 30, 260, 3000
 OF_DATA = "/Script/ShooterGame.PrimalGameData."
 # Engine functions that look something up there.
 READS_DATA = {"GetItemColorIDFromDyeItemID": "MasterItemList"}
-# And how long: one that copies long lists at each of its steps would be asked for half an hour.
-SECONDS = 60
+# And how much work: one that copies long lists at each of its steps would be asked for half an hour.
+WORK = 12_000_000
 KIND_DECL = {"BoolProperty": "bool", "FloatProperty": "float", "IntProperty": "int", "DoubleProperty": "double", "ByteProperty": "unsigned char", "UInt32Property": "unsigned int", "UInt16Property": "unsigned short",
              "Int16Property": "short", "Int8Property": "signed char", "UInt64Property": "unsigned __int64", "Int64Property": "__int64", "NameProperty": "FName", "StrProperty": "FString", "TextProperty": "FText", "ObjectProperty": "UObject *",
              "ClassProperty": "TSubclassOf<UObject>", "AssetClassProperty": "TAssetSubclassOf<UObject>", "AssetObjectProperty": "TAssetPtr<UObject>", "WeakObjectProperty": "TWeakObjectPtr<UObject>", "InterfaceProperty": "FScriptInterface", "DelegateProperty": "FScriptDelegate", "MulticastDelegateProperty": "TArray<FScriptDelegate"}
@@ -303,7 +303,7 @@ class Follower:
         frame.waiting = n
         self.steps.append(str(at))
         frame.step = len(self.steps) - 1
-        key = (frame.function.rsplit(".", 1)[1].lower(), at)
+        key = (frame.function, at)
         if key in self.turns and key not in self.turned:
             self.turned.append(key)
             if key in self.holds and self.pointer(frame, of := n.subs[-1].subs[0], frame.thing) == 0 and (spot := self.place(frame, of, frame.thing)) and spot != NOWHERE:
@@ -347,7 +347,7 @@ class Follower:
             at = frame.step  # its own step: a script it called may have a statement at the same place
             head, mark, calls = self.steps[at].partition("!")
             self.steps[at] = f"{head}={text}{mark}{calls}"
-            gift = self.gifts.get((frame.function.rsplit(".", 1)[1].lower(), n.at))
+            gift = self.gifts.get((frame.function, n.at))
             if gift and text == "@;" and place:
                 self.a.write(place[1], struct.pack("<Q", gift))
 
@@ -474,8 +474,6 @@ class Asker:
         a.set(self.w.mode, "AShooterGameMode", "GameState", self.w.state)
         # Unless its command line says otherwise, a server puts together moves of players that belong together.
         a.set_global("GAllowServerCombineMoves", b"\1")
-        # What anything without its own material is drawn with: things to point at, since a server draws nothing.
-        a.set_global("GDefaultMaterials", struct.pack("<4Q", *(asset(a, f"Material'/Engine/EngineMaterials/default {k}'") for k in range(4))))
         self.a.make_default = self._default
         self.a.make_members = self.b.link_variables
         self.a.make_templates, self.a.make_copy = self._templates, self._from_template
@@ -509,61 +507,8 @@ class Asker:
         return self.animations[path]
 
     def loaded(self, kind, path, reference):
-        """An asset as its class's constructor and then its own file leave it. What such a class keeps to itself, which no
-        property of the file says, nobody knows."""
-        a, package = self.a, path.split(".")[0]
-        if kind not in FROM_FILE or not package_file(package).exists():
-            return 0
-        self.w.cooked.read([package])
-        exports = {f"{e['name']} ({e['class']})": e for e in self.w.cooked.packages[package]["exports"]}
-        own = exports.get(f"{path.split('.')[-1]} ({kind})")
-        if not own:
-            return 0
-        before, keeping, made = dict(a.assets), a.keeping, {}
-        a.keeping = True
-        try:
-            # What the file is made of names its other things: each is there before any is filled.
-            for said, e in exports.items() if kind in ("InterpData", "ParticleSystem", "BehaviorTree", "BlackboardData", "Material") else [(f"{own['name']} ({kind})", own)]:
-                made[said] = a.assets[said] = construct(a, self.b.native_class(e["class"]))
-            if kind == "Material":
-                for said, e in exports.items():
-                    if e["outer"] == own["name"]:
-                        a.set(made[said], "UObject", "Outer", made[f"{own['name']} ({kind})"])
-            for said, at in made.items():
-                native = self.b.native_class(exports[said]["class"])
-                apply(a, at, native, {(p["name"], p["index"]): p for p in exports[said]["props"]})
-                if native == "UBlackboardData" or native.startswith("UBlackboardKeyType"):
-                    if native == "UBlackboardData" and not any(p["name"] == "Parent" for p in exports[said]["props"]):
-                        a.set(at, "UBlackboardData", "Parent", 0)
-                    continue
-                if native == "UInterpData" and not any(p["name"] == "InterpGroups" for p in exports[said]["props"]):
-                    a.set(at, "UInterpData", "InterpGroups", bytes(16))
-                populated = set()
-                if native == "UStaticMesh":
-                    a.set(at, "UStaticMesh", "LinkedStaticMeshComponents", 0)
-                    populated.add("LinkedStaticMeshComponents")
-                    sm = exports[said].get("static_mesh")
-                    if sm:
-                        sm_fields = a.layouts.of("UStaticMesh")[1]
-                        if "bounds" in sm and "ExtendedBounds" in sm_fields:
-                            bd = sm["bounds"]
-                            a.set(at, "UStaticMesh", "ExtendedBounds", struct.pack("<7f", *bd["origin"], *bd["extent"], bd["sphere_radius"]))
-                            populated.add("ExtendedBounds")
-                        if sm.get("lighting_guid") and len(sm["lighting_guid"]) == 32 and "LightingGuid" in sm_fields:
-                            a.set(at, "UStaticMesh", "LightingGuid", bytes.fromhex(sm["lighting_guid"]))
-                            populated.add("LightingGuid")
-                known = {field for up in self.b.native_chain(native) if up != "UObject" for field in self.b.registered("UClass", up)} | {p["name"] for p in exports[said]["props"]} | populated
-                for field, (place, size, bits, *_) in a.layouts.of(native)[1].items():
-                    if field not in known and place >= a.layouts.size("UObject") and size > 0 and not bits:
-                        a.unfill(at + place, size)
-        except (Unanswered, KeyError) as e:
-            a.why = repr(e)[:170]
-            return 0
-        finally:
-            a.keeping, a.assets = keeping, before
-        at = made[f"{own['name']} ({kind})"]
-        a.noted[at] = f"asset {reference}"
-        return at
+        """An asset as its class's constructor and then its own file leave it."""
+        return self.w.loaded(kind, path, reference)
 
     def collection(self, path):
         """The numbers and colours materials share, and what this world has made of them: so far what the file says."""
@@ -676,7 +621,7 @@ class Asker:
             except FAULTS as e:
                 self.say("blocked", reason(e))
             finally:
-                a.until = 0
+                a.work_limit = 0
         self.forget_defaults()
         a.assets = self.assets_before
         self.t.names = before
@@ -729,6 +674,7 @@ class Asker:
             self.tell_state("default " + name, made, self.b.native_class(self.w.cooked.native(name)) if blueprint else name, blueprint)
         except FAULTS as e:
             self.say("without", "default " + name, reason(e))
+        return made
 
     def _new(self, cls):
         """An object a script makes, with its parts knowing whose they are."""
@@ -1037,12 +983,12 @@ class Asker:
         asked, stops, how = set(), {}, {}
         self.runs = self.tried = 0
 
-        a.until = time.monotonic() + SECONDS
+        a.work, a.work_limit = 0, WORK
 
         def one(start, entry, case, given=()):
             """Asks once more; whether it reached anything new."""
-            if time.monotonic() >= a.until:
-                stops[f"not asked with every input: each takes long, and {SECONDS} seconds were up"] = 1
+            if a.work >= a.work_limit:
+                stops["not asked with every input: each takes long, and its work was up"] = 1
                 return False
             self.tried += 1
             seed = self.tried
@@ -1067,7 +1013,7 @@ class Asker:
         # What no input reaches, other answers do: from the run that came to a branch, once with an object wherever a call
         # or a cast found none, and then with the branch going the other way.
         done, objects = set(), {}
-        while need - asked and self.tried < TRIES and time.monotonic() < a.until:
+        while need - asked and self.tried < TRIES and a.work < a.work_limit:
             shut = next((x for x in self.shut(need, asked) if x[:2] not in done), None)
             if not shut:
                 break
@@ -1079,12 +1025,12 @@ class Asker:
             more = of | {g for g in given if g[0] == "g"} | objects[shut[0]]
             if more != set(given) and one(start, entry, case, tuple(sorted(more))) and shut[2] in asked:
                 continue
-            turn = ("t", shut[0].rsplit(".", 1)[1].lower(), shut[1], shut[3])
+            turn = ("t", shut[0].rsplit(".", 1)[1].lower(), shut[1], shut[3], shut[0])
             if one(start, entry, case, tuple(sorted(more | {turn}))) or one(start, entry, case, (*given, turn)):
                 continue
             if thing := self.asked_of(shut[0], shut[1]):
-                one(start, entry, case, tuple(sorted(more | {turn, ("h", *turn[1:3], thing)})))
-        runs, tried, a.until = self.runs, self.tried, 0
+                one(start, entry, case, tuple(sorted(more | {turn, ("h", *turn[1:3], thing, shut[0])})))
+        runs, tried, a.work_limit = self.runs, self.tried, 0
         self.say("asked", len(asked), len(need), runs, tried)
         if need - asked:
             self.say("closed", *self.closed(need, asked))
@@ -1116,7 +1062,7 @@ class Asker:
                 p = self.t.prop(self.b.named(left.text))
                 if p["kind"] == "ObjectProperty" and any(c.op in (S.CAST, S.FINAL, S.VIRTUAL) for c in code.inside(n)) and p["class"] in self.a.class_names:
                     if thing := self.another(p["class"]):
-                        out.add(("g", path.rsplit(".", 1)[1].lower(), at, thing))
+                        out.add(("g", path.rsplit(".", 1)[1].lower(), at, thing, path))
             except FAULTS:
                 continue
         return out
@@ -1160,7 +1106,7 @@ class Asker:
 
     def tell_run(self, start, entry, case, seed, got, given=()):
         self.say("run", start.rsplit(".", 1)[1], "" if entry is None else entry, seed, *(f"{where}{quoted(name)}={text}" for where, name, _, _, text in case),
-                 *(f"{what}:{quoted(of)}:{at}={self.t.thing(v) if what in 'gh' else 'T' if v else 'F'}" for what, of, at, v in given))
+                 *(f"{what}:{quoted(of)}:{at}={self.t.thing(v) if what in 'gh' else 'T' if v else 'F'}" for what, of, at, v, *_ in given))
         self.say("did", *got[2])
         self.say("gave", *got[3])
 
@@ -1285,9 +1231,7 @@ class Asker:
         mark, noted, known = a.mark(), [len(n) for n in a.notes], len(self.defaults)
         a.journal, a.began, a.kept_before, a.texts = {}, a.top, a.kept, True
         f.fresh()
-        f.gifts = {(of, at): v for what, of, at, v in given if what == "g"}
-        f.turns = {(of, at): v for what, of, at, v in given if what == "t"}
-        f.holds = {(of, at): v for what, of, at, v in given if what == "h"}
+        f.gifts, f.turns, f.holds = given_plans(given)
         try:
             size = a.get(function, "UFunction", "ParmsSize")
             parms = a.alloc(max(size, 16), note="parameters")
@@ -1339,6 +1283,15 @@ class Asker:
                         self.forget_defaults(len(self.defaults) - 1)
 
 
+def given_plans(given):
+    """Gifts, turns and holds by the full path of the function each is for."""
+    plans = {"g": {}, "t": {}, "h": {}}
+    for what, _of, at, value, full in given:
+        if what in plans:
+            plans[what][(full, at)] = value
+    return plans["g"], plans["t"], plans["h"]
+
+
 def reason(e):
     """What stopped ARK's own code, without the addresses that differ from object to object."""
     if not isinstance(e, Unanswered):
@@ -1371,18 +1324,121 @@ def component_packages(cooked, package):
     return sorted({part["from"] for part in cooked.parts(package).values() if part.get("from")})
 
 
+REFERENCE_VALUE = re.compile(r"(\w+)'((?:/Game|/Engine)/[^']+)'")
+
+
+def typed_references(value):
+    """`(kind, path)` of every cook reference written as `Kind'/Game/...'` in a value."""
+    if isinstance(value, str):
+        for match in REFERENCE_VALUE.finditer(value):
+            yield match[1], match[2]
+    elif isinstance(value, dict):
+        for item in value.values():
+            yield from typed_references(item)
+    elif isinstance(value, (list, tuple)):
+        for item in value:
+            yield from typed_references(item)
+
+
+def reference_package(path):
+    return path.split(".", 1)[0]
+
+
+def _content_package(package):
+    return bool(package) and package.startswith(("/Game/", "/Engine/")) and ":" not in package
+
+
+def cooked_dependencies(data):
+    """Packages a cooked class or asset names that this program can read from their own files."""
+    out = set()
+    for path in data.get("refs") or ():
+        match = re.match(r"(\w+)'((?:/Game|/Engine)/[^']+)'", path)
+        if match and NAMED_WITH.search(match[1]):
+            out.add(reference_package(match[2]))
+    for export in data.get("exports") or ():
+        for prop in export.get("props") or ():
+            for kind, path in typed_references(prop.get("value")):
+                if kind not in ANIMATIONS and NAMED_WITH.search(kind):
+                    out.add(reference_package(path))
+    return out
+
+
+def _discover(classes, include_globals=True):
+    """Read the full cooked and script dependency closure of the classes and report every file it lacks."""
+    from cooked import Cooked
+    cooked, lacks = Cooked(), set()
+    b = Blueprints.__new__(Blueprints)
+    b.packages, b.reader = {}, reader()
+
+    def here(package):
+        if not _content_package(package):
+            return
+        cooked.read([package])
+        current = package
+        while current:
+            if current not in cooked.packages or cooked.packages[current] is None:
+                lacks.add(current)
+                break
+            current = cooked.parent(current)
+
+    own = {package for (package, _), _ in classes} | ({GAME_DATA, DODO} if include_globals else set())
+    moving_roots = {package for (package, _), scripts in classes if scripts is None}
+    levels = {package for (package, native), _ in classes if native == "ALevelScriptActor"}
+    cooked.read(sorted(own))
+    for package in sorted(own):
+        here(package)
+    moving = {up for package in moving_roots for up in cooked.chain(package)}
+
+    def want(package):
+        package = reference_package(package)
+        if not _content_package(package):
+            return
+        if package not in cooked.packages:
+            here(package)
+
+    analyzed, scripted, script_needed, anim_seen = set(), set(), set(), set()
+    while True:
+        progress = False
+        for package in list(cooked.packages):
+            if package in analyzed:
+                continue
+            analyzed.add(package)
+            progress = True
+            data = cooked.packages.get(package)
+            if data is None:
+                continue
+            if package in own or package in moving or any(e["class"].endswith("BlueprintGeneratedClass") for e in data["exports"]):
+                script_needed.add(package)
+            for dependency in cooked_dependencies(data):
+                want(dependency)
+            for component in component_packages(cooked, package):
+                want(component)
+        batch = sorted(p for p in script_needed if p not in scripted and cooked.packages.get(p) is not None)
+        if batch:
+            progress = True
+            scripted.update(batch)
+            for package, (libraries, nearby, lines) in b.read_packages(batch):
+                if package in moving:
+                    b.packages[package] = Package(package, lines)
+                for lib in libraries:
+                    want(lib)
+                for near in nearby:
+                    want(near)
+        for package in moving:
+            if package in anim_seen or package not in b.packages:
+                continue
+            anim_seen.add(package)
+            progress = True
+            for path in animations_named(b, cooked, package):
+                want(path)
+        if not progress:
+            break
+    lacks.update(p for p, data in cooked.packages.items() if data is None and _content_package(p))
+    return cooked, lacks, levels
+
+
 def construction_assets(cooked):
     """Find assets used by spawned components and nested assets such as a behavior tree's blackboard."""
-    def paths(value):
-        if isinstance(value, str):
-            kind = value.partition("'")[0]
-            if kind in FROM_FILE and kind not in ANIMATIONS:
-                if package := class_package(value):
-                    yield package
-        elif isinstance(value, (list, dict)):
-            for item in value.values() if isinstance(value, dict) else value:
-                yield from paths(item)
-
     seen, missing = set(), set()
     while pending := cooked.packages.keys() - seen:
         seen.update(pending)
@@ -1392,71 +1448,146 @@ def construction_assets(cooked):
             if not data:
                 continue
             for export in data["exports"]:
-                kind = export["class"]
-                if export["default"] or "Component" in kind or kind in FROM_FILE or kind.startswith("BT"):
-                    for prop in export["props"]:
-                        needed.update(paths(prop["value"]))
+                for prop in export["props"]:
+                    for kind, path in typed_references(prop["value"]):
+                        if kind not in ANIMATIONS and NAMED_WITH.search(kind):
+                            needed.add(reference_package(path))
         fresh = sorted(needed - cooked.packages.keys())
         cooked.read(fresh)
         missing.update(p for p in fresh if cooked.packages[p] is None)
     return missing
 
 
+def content_path(package, level=False):
+    """Where a cooked package lives, relative to the game's install folder."""
+    f = package_file(package)
+    if package.startswith("/Engine/"):
+        base = CONTENT.parent.parent
+        try:
+            rel = f.relative_to(base)
+        except ValueError:
+            rel = Path("Engine/Content") / (package[len("/Engine/"):] + ".uasset")
+        if level:
+            rel = rel.with_suffix(".umap")
+        return rel.as_posix()
+    try:
+        rel = f.relative_to(CONTENT)
+    except ValueError:
+        rel = Path(package.removeprefix("/Game/") + ".uasset")
+    if level:
+        rel = rel.with_suffix(".umap")
+    return (Path("ShooterGame/Content") / rel).as_posix()
+
+
 def missing(classes):
     """The cooked files these classes need and this machine lacks: their own, their parents' and those of the classes
-    their scripts name."""
+    and assets their scripts name."""
+    cooked, lacks, levels = _discover(classes)
+    lacks.update(construction_assets(cooked))
+    return sorted(content_path(p, p in levels) for p in lacks if _content_package(p)) + ([] if text_library.here() else [text_library.FILES])
+
+
+def stock_dependency_files(package, native, scripts, client_only=()):
+    """Cooked files whose contents can change this class's stock trace: its class and parents, the classes its scripts
+    name, and the files of the assets those name, followed through material and other asset references."""
+    from collections import deque
     from cooked import Cooked
-    cooked, lacks, near = Cooked(), set(), set()
+    cooked, paths, expanding = Cooked(), set(), deque()
+    expanded = set()
+
+    def remember(p):
+        try:
+            paths.add(package_file(p))
+        except OSError:
+            pass
+
+    def include(p, expand=False):
+        if not _content_package(p):
+            return []
+        try:
+            cooked.read([p])
+        except Exception:
+            remember(p)
+            return []
+        chain = cooked.chain(p)
+        if not chain:
+            remember(p)
+        for item in chain:
+            data = cooked.packages.get(item)
+            if data is None:
+                remember(item)
+                continue
+            remember(item)
+            if expand:
+                expanding.append(item)
+        return chain
+
+    def is_asset(data):
+        return not any(e["class"].endswith("BlueprintGeneratedClass") for e in data.get("exports") or ())
+
+    root_chain = include(package, expand=True)
+    include(GAME_DATA)
+    include(DODO)
     b = Blueprints.__new__(Blueprints)
     b.packages, b.reader = {}, reader()
-
-    def here(package):
-        while package:
-            cooked.read([package])
-            if cooked.packages[package] is None:
-                lacks.add(package)
-                return
-            package = cooked.parent(package)
-
-    own = {package for (package, _), _ in classes} | {GAME_DATA, DODO}
-    moving = {package for (package, _), scripts in classes if scripts is None}
-    levels = {package for (package, native), _ in classes if native == "ALevelScriptActor"}
-    cooked.read(sorted(own))
-    for package in sorted(own):
-        here(package)
-    moving = {up for package in moving for up in cooked.chain(package)}
-    # What a class inherits runs as its own.
-    own |= {up for up in cooked.packages if cooked.packages[up] is not None}
-    waiting = sorted(own)
-    while waiting:
-        batch = [waiting.pop() for _ in range(min(64, len(waiting)))]
-        for package, (libraries, nearby, lines) in b.read_packages(batch):
-            if package in moving:
-                b.packages[package] = Package(package, lines)
+    try:
+        for p, (libraries, nearby, _lines) in b.read_packages([package]):
             for lib in libraries:
-                here(lib)
-                if lib not in own and cooked.packages[lib] is not None:
-                    own.add(lib)
-                    waiting.append(lib)
-            near.update(nearby)
-            # And the classes a class's own values name: what it spawns, wears and hits with.
-            near.update(class_package(r) for r in cooked.packages[package]["refs"] if NAMED_WITH.search(r.partition("'")[0]))
-    near.update(path.split(".")[0] for package in moving if package_file(package).exists() for path in animations_named(b, cooked, package))
-    near.discard("")
-    cooked.read(sorted(near))
-    for package in sorted(near):
-        here(package)
-    # Reading the script's own references only reaches the class it spawns.
-    # The component template can belong to any ancestor of that class.
-    components = {part for package in near for part in component_packages(cooked, package)}
-    cooked.read(sorted(components))
-    for package in sorted(components):
-        here(package)
-    lacks.update(construction_assets(cooked))
-    return sorted(f"ShooterGame/Content/{p[6:]}{'.umap' if p in levels else '.uasset'}" for p in lacks) + ([] if text_library.here() else [text_library.FILES])
+                include(lib)
+            for near in nearby:
+                include(near)
+    except Exception:
+        pass
+    for p in root_chain:
+        data = cooked.packages.get(p)
+        if not data:
+            continue
+        try:
+            for component in component_packages(cooked, p):
+                include(component)
+        except Exception:
+            pass
+    while expanding:
+        p = expanding.popleft()
+        if p in expanded:
+            continue
+        expanded.add(p)
+        data = cooked.packages.get(p)
+        if not data:
+            continue
+        try:
+            dependencies = cooked_dependencies(data)
+        except Exception:
+            continue
+        for dependency in sorted(dependencies):
+            if not _content_package(dependency):
+                continue
+            if dependency not in cooked.packages:
+                try:
+                    cooked.read([dependency])
+                except Exception:
+                    remember(dependency)
+                    continue
+            data = cooked.packages.get(dependency)
+            if data is None:
+                remember(dependency)
+                continue
+            chain = cooked.chain(dependency)
+            if not chain:
+                remember(dependency)
+            for item in chain:
+                item_data = cooked.packages.get(item)
+                if item_data is None:
+                    remember(item)
+                    continue
+                remember(item)
+                if is_asset(data):
+                    expanding.append(item)
+    remember(package)
+    return sorted(paths, key=str)
 
 
-STOCK_CACHE_VERSION = "v1"
+STOCK_CACHE_VERSION = "v2"
 _STOCK_CACHE_SOURCES = (
     "script_questions.py",
     "ark_image.py",
@@ -1465,6 +1596,9 @@ _STOCK_CACHE_SOURCES = (
     "cooked.py",
     "engine_calls.py",
     "world.py",
+    "text_library.py",
+    "kept_answers.py",
+    "questions.py",
 )
 
 
@@ -1505,16 +1639,25 @@ def _stock_code_digest(here=None):
     return h.hexdigest()
 
 
-def stock_cache_key(package, native, scripts, client_only=(), code_digest=None, target_path=None, program_path=None):
+def stock_cache_key(package, native, scripts, client_only=(), code_digest=None, target_path=None, program_path=None, dependency_paths=None):
     h = hashlib.sha256()
     h.update(STOCK_CACHE_VERSION.encode("utf-8"))
     h.update(b"\0")
     h.update((code_digest if code_digest is not None else _stock_code_digest()).encode("utf-8"))
     h.update(b"\0")
+    h.update(READER_CODE.encode("utf-8"))
+    h.update(b"\0")
     h.update(_file_stat_identity(target_path if target_path is not None else package_file(package)).encode("utf-8"))
     h.update(b"\0")
     h.update(_file_stat_identity(program_path if program_path is not None else _ark_program_path()).encode("utf-8"))
     h.update(b"\0")
+    if dependency_paths is None:
+        dependency_paths = stock_dependency_files(package, native, scripts, client_only)
+    if isinstance(dependency_paths, (str, Path)):
+        dependency_paths = [dependency_paths]
+    for path in sorted({str(p) for p in dependency_paths}):
+        h.update(_file_stat_identity(path).encode("utf-8"))
+        h.update(b"\0")
     h.update(f"{package}\0{native}\0".encode("utf-8"))
     if scripts is None:
         h.update(b"<moving>\0")

@@ -49,8 +49,8 @@ def package_file(package):
 
 
 def class_package(reference):
-    """`BlueprintGeneratedClass'/Game/A/B.B_C'` is the class in package `/Game/A/B`."""
-    m = re.search(r"'(/Game/[^.']+)\.", reference or "")
+    """`BlueprintGeneratedClass'/Game/A/B.B_C'` is the class in package `/Game/A/B` (or `/Engine/...`)."""
+    m = re.search(r"'(/(?:Game|Engine)/[^.']+)\.", reference or "")
     return m[1] if m else ""
 
 
@@ -77,7 +77,7 @@ ANIMATIONS = ("AnimSequence", "AnimMontage", "AnimComposite")
 
 
 # Assets whose own file is read. A server's are small: nothing that is only seen or heard is in them.
-FROM_FILE = (*ANIMATIONS, "SoundCue", "ParticleSystem", "Material", "MaterialInstanceConstant", "InterpData", "CurveFloat", "CurveVector", "CurveLinearColor", "BehaviorTree", "BlackboardData", "StaticMesh")
+FROM_FILE = (*ANIMATIONS, "SoundCue", "ParticleSystem", "Material", "MaterialInstanceConstant", "MaterialFunction", "InterpData", "CurveFloat", "CurveVector", "CurveLinearColor", "BehaviorTree", "BlackboardData", "StaticMesh", "SkeletalMesh")
 NAMED_WITH = re.compile("|".join(k for k in FROM_FILE if k not in ("AnimSequence", "AnimComposite")) + "|UserDefined|Curve|MaterialParameterCollection|GeneratedClass")
 
 

@@ -101,6 +101,52 @@ class ScriptShards(unittest.TestCase):
         self.assertIn("/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_SupplyCrate",
                       q.component_packages(cooked, package))
 
+    def test_cooked_and_asset_types_accept_engine_paths(self):
+        from cooked import FROM_FILE, NAMED_WITH, class_package
+        self.assertEqual(class_package("Material'/Engine/EngineMaterials/default 0.default 0'"), "/Engine/EngineMaterials/default 0")
+        self.assertEqual(class_package("BlueprintGeneratedClass'/Game/A/B.B_C'"), "/Game/A/B")
+        self.assertIn("MaterialFunction", FROM_FILE)
+        self.assertIn("SkeletalMesh", FROM_FILE)
+        self.assertTrue(NAMED_WITH.search("MaterialFunction"))
+        self.assertTrue(NAMED_WITH.search("SkeletalMesh"))
+
+    def test_given_plans_key_by_full_function_path(self):
+        given = [
+            ("t", "same", 12, True, "/Game/A/BP_One.Same"),
+            ("t", "same", 12, False, "/Game/B/BP_Two.Same"),
+            ("g", "same", 12, 0x1234, "/Game/A/BP_One.Same"),
+            ("h", "same", 12, 0x5678, "/Game/B/BP_Two.Same"),
+            ("p:", "arg", None, b"", ""),
+        ]
+        gifts, turns, holds = q.given_plans(given)
+        self.assertEqual(gifts, {("/Game/A/BP_One.Same", 12): 0x1234})
+        self.assertEqual(turns, {("/Game/A/BP_One.Same", 12): True, ("/Game/B/BP_Two.Same", 12): False})
+        self.assertEqual(holds, {("/Game/B/BP_Two.Same", 12): 0x5678})
+
+    def test_missing_follows_transitive_assets_and_engine_paths(self):
+        from cooked import package_file
+        from world import GAME_DATA
+        package = "/Game/PrimalEarth/Dinos/Mammoth/Drums/Buff_MammothDrummer"
+        if not q.PROGRAM.is_file() or not all(package_file(p).is_file() for p in (package, GAME_DATA, q.DODO)):
+            self.skipTest("Original executable, game data and drummer buff required")
+        scripts = ["BPSetupForInstigator"]
+        key = (package, "UPrimalBuff")
+        deps = [str(p) for p in q.stock_dependency_files(package, "UPrimalBuff", scripts)]
+        radial = package_file("/Game/Extinction/Effects/Gameplay/DinoLeash/M_DinoLeash_Radial")
+        time_of_day = package_file("/Game/PrimalEarth/CoreMaterials/Functions/Utility/ARK-TimeOfDayMult")
+        self.assertIn(str(radial), deps)
+        self.assertIn(str(time_of_day), deps)
+
+        missing = q.missing([(key, scripts)])
+        radial_rel = q.content_path("/Game/Extinction/Effects/Gameplay/DinoLeash/M_DinoLeash_Radial")
+        time_rel = q.content_path("/Game/PrimalEarth/CoreMaterials/Functions/Utility/ARK-TimeOfDayMult")
+        if radial.is_file():
+            self.assertNotIn(radial_rel, missing)
+        if not time_of_day.is_file():
+            self.assertIn(time_rel, missing)
+        self.assertEqual(q.content_path("/Engine/EngineSky/C_Sky_Zenith_Color"),
+                         "Engine/Content/EngineSky/C_Sky_Zenith_Color.uasset")
+
     def test_sparse_shares(self):
         # Use the real union and the same sorted slicing as a four-core box.
         listed = q.scripts_by_class()
@@ -227,13 +273,49 @@ class StockCacheTests(unittest.TestCase):
             src = Path(d)
             for name in q._STOCK_CACHE_SOURCES:
                 (src / name).write_text(f"# {name}\n", encoding="utf-8")
+            self.assertTrue({"text_library.py", "kept_answers.py", "questions.py"} <= set(q._STOCK_CACHE_SOURCES))
             d1 = q._stock_code_digest(src)
+            for name in q._STOCK_CACHE_SOURCES:
+                (src / name).write_text(f"# changed {name}\n", encoding="utf-8")
+                self.assertNotEqual(q._stock_code_digest(src), d1, name)
+                (src / name).write_text(f"# {name}\n", encoding="utf-8")
             (src / "script_questions.py").write_text("# changed\n", encoding="utf-8")
             d2 = q._stock_code_digest(src)
             self.assertNotEqual(d1, d2)
-            k1 = q.stock_cache_key("/Game/A", "AActor", ["F"], code_digest=d1, target_path=src / "missing.uasset", program_path=src / "missing.exe")
-            k2 = q.stock_cache_key("/Game/A", "AActor", ["F"], code_digest=d2, target_path=src / "missing.uasset", program_path=src / "missing.exe")
+            k1 = q.stock_cache_key("/Game/A", "AActor", ["F"], code_digest=d1, target_path=src / "missing.uasset",
+                                   program_path=src / "missing.exe", dependency_paths=[])
+            k2 = q.stock_cache_key("/Game/A", "AActor", ["F"], code_digest=d2, target_path=src / "missing.uasset",
+                                   program_path=src / "missing.exe", dependency_paths=[])
             self.assertNotEqual(k1, k2)
+
+    def test_dependency_and_reader_invalidation(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            asset = root / "BP_Cached.uasset"
+            dependency = root / "M_Looks.uasset"
+            exe = root / "ShooterGameServer.exe"
+            asset.write_bytes(b"asset-v1")
+            dependency.write_bytes(b"dependency-v1")
+            exe.write_bytes(b"exe-v1")
+
+            def key(deps):
+                return q.stock_cache_key("/Game/Test/BP_Cached", "AActor", ["ReceiveBeginPlay"], code_digest="code",
+                                         target_path=asset, program_path=exe, dependency_paths=deps)
+
+            first = key([asset, dependency])
+            dependency.write_bytes(b"dependency-v2")
+            second = key([asset, dependency])
+            self.assertNotEqual(first, second)
+            dependency.unlink()
+            missing = key([asset, dependency])
+            self.assertNotEqual(second, missing)
+            dependency.write_bytes(b"dependency-v3")
+            self.assertNotEqual(missing, key([asset, dependency]))
+            with patch.object(q, "READER_CODE", "reader-one"):
+                one = key([asset, dependency])
+            with patch.object(q, "READER_CODE", "reader-two"):
+                two = key([asset, dependency])
+            self.assertNotEqual(one, two)
 
 
 class ReaderBatch(unittest.TestCase):
