@@ -1,0 +1,258 @@
+/// Controller behavior-tree start, blackboard creation/identity/lookup and key state through the real native routes.
+namespace blood_ark_bpvm
+
+fn bb_test_register_host() -> ArkNativeHost {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("Actor", .None))
+    host.memory.register_class(ClassDef.new("Controller", .Some("Actor")))
+    host.memory.register_class(ClassDef.new("AIController", .Some("Controller")))
+    host.memory.register_class(ClassDef.new("PrimalDinoAIController", .Some("AIController")))
+    host.memory.register_class(ClassDef.new("Pawn", .Some("Actor")))
+    host.memory.register_class(ClassDef.new("Character", .Some("Pawn")))
+    host.memory.register_class(ClassDef.new("ActorComponent", .Some("Object")))
+    host.memory.register_class(ClassDef.new("BlackboardComponent", .Some("ActorComponent")))
+    host.memory.register_class(ClassDef.new("BehaviorTreeComponent", .Some("ActorComponent")))
+    host
+}
+
+fn bb_test_key(name: str, key_type: ObjectId) -> Value {
+    .Struct {
+        type_name: "BlackboardEntry",
+        fields: [
+            StructFieldEntry { name: "EntryName", val: .Name(name.clone()) },
+            StructFieldEntry { name: "KeyType", val: .Object(.Some(key_type)) },
+        ],
+    }
+}
+
+fn bb_test_board(mut host: ArkNativeHost, name: str, keys: Vec<Value>) -> ObjectId {
+    let board = host.memory.spawn_object(name, "BlackboardData")
+    host.keep(board, "Keys", .Array(keys.clone()))
+    board
+}
+
+fn bb_test_tree(mut host: ArkNativeHost, name: str, board: Option<ObjectId>, missing_property: bool) -> ObjectId {
+    let tree = host.memory.spawn_object(name, "BehaviorTree")
+    if board is .Some(asset) { host.keep(tree, "BlackboardAsset", .Object(.Some(asset))) }
+    else if !missing_property { host.keep(tree, "BlackboardAsset", .Object(.None)) }
+    tree
+}
+
+fn bb_test_run(mut host: ArkNativeHost, controller: ObjectId, tree: ObjectId) -> Option<Value> {
+    let args: Vec<Value> = [.Object(.Some(tree))]
+    host.call_native(.Some(controller), .None, "RunBehaviorTree", mut args) catch { _ => .None }
+}
+
+fn bb_test_get(mut host: ArkNativeHost, actor: ObjectId) -> Option<Value> {
+    let args: Vec<Value> = [.Object(.Some(actor))]
+    host.call_native(.None, .None, "GetBlackboard", mut args) catch { _ => .None }
+}
+
+test "run behavior tree creates and links the controller's blackboard component" {
+    let host = bb_test_register_host()
+    let controller = host.memory.spawn_object("Dino_AIController_BP", "PrimalDinoAIController")
+    let float_type = host.memory.spawn_object("FloatType", "BlackboardKeyType_Float")
+    let board_asset = bb_test_board(mut host, "Dino_BB", [bb_test_key("Health", float_type)])
+    let tree = bb_test_tree(mut host, "Dino_BT", .Some(board_asset), false)
+    assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
+    let .Some(.Object(got)) = bb_test_get(mut host, controller) else { assert false; return }
+    let .Some(comp) = got else { assert false; return }
+    assert host.is_a(comp, "BlackboardComponent")
+    assert host.get_owner(comp) == .Some(controller)
+    assert host.held_flag(comp, "bRegistered") && host.held_flag(comp, "bIsActive")
+    assert host.held(comp, "BlackboardAsset").as_object() == .Some(board_asset)
+    let .Some(brain) = host.held(controller, "BrainComponent").as_object() else { assert false; return }
+    assert host.is_a(brain, "BehaviorTreeComponent")
+    assert host.get_owner(brain) == .Some(controller)
+    assert host.held(comp, "BrainComp").as_object() == .Some(brain)
+    assert host.held(brain, "BlackboardComp").as_object() == .Some(comp)
+    assert host.held(controller, "BehaviourTree").as_object() == .Some(tree)
+}
+
+test "run behavior tree rejects a missing tree and leaves the controller bare" {
+    let host = bb_test_register_host()
+    let controller = host.memory.spawn_object("Dino_AIController_BP", "PrimalDinoAIController")
+    let args: Vec<Value> = [.Object(.None)]
+    let answer = host.call_native(.Some(controller), .None, "RunBehaviorTree", mut args) catch { _ => .None }
+    assert answer == .Some(.Bool(false))
+    assert host.held(controller, "BrainComponent").as_object().is_none()
+    assert host.children_of(controller).is_empty()
+}
+
+test "a tree without a blackboard asset starts its brain without making a blackboard" {
+    let host = bb_test_register_host()
+    let controller = host.memory.spawn_object("Dino_AIController_BP", "PrimalDinoAIController")
+    let tree = bb_test_tree(mut host, "Plain_BT", .None, true)
+    assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
+    assert host.held(controller, "BrainComponent").as_object().is_some()
+    let .Some(brain) = host.held(controller, "BrainComponent").as_object() else { assert false; return }
+    assert host.is_a(brain, "BehaviorTreeComponent")
+    assert host.children_of(controller).len() == 1u64
+    assert bb_test_get(mut host, controller) == .Some(.Object(.None))
+    assert host.children_of(controller).len() == 1u64
+}
+
+test "a cooked tree whose imported board property is unresolved still starts its blackboard" {
+    let host = bb_test_register_host()
+    host.lists_nobody = true
+    let controller = host.memory.spawn_object("Xenomorph_AIController_BP", "PrimalDinoAIController")
+    let tree = bb_test_tree(mut host, "Dino_BT", .None, false)
+    assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
+    let .Some(.Object(got)) = bb_test_get(mut host, controller) else { assert false; return }
+    let .Some(comp) = got else { assert false; return }
+    assert host.is_a(comp, "BlackboardComponent")
+    assert host.children_of(controller).len() == 2u64
+}
+
+test "blackboard keys inherit from parent boards and seed type defaults" {
+    let host = bb_test_register_host()
+    let controller = host.memory.spawn_object("Controller", "PrimalDinoAIController")
+    let bool_type = host.memory.spawn_object("BoolType", "BlackboardKeyType_Bool")
+    let object_type = host.memory.spawn_object("ObjectType", "BlackboardKeyType_Object")
+    let vector_type = host.memory.spawn_object("VectorType", "BlackboardKeyType_Vector")
+    let int_type = host.memory.spawn_object("IntType", "BlackboardKeyType_Int")
+    let float_type = host.memory.spawn_object("FloatType", "BlackboardKeyType_Float")
+    let enum_type = host.memory.spawn_object("EnumType", "BlackboardKeyType_Enum")
+    let parent = bb_test_board(mut host, "Base_BB", [
+        bb_test_key("Ready", bool_type),
+        bb_test_key("Target", object_type),
+        bb_test_key("Goal", vector_type),
+        bb_test_key("Count", int_type),
+    ])
+    let child = bb_test_board(mut host, "Dino_BB", [
+        bb_test_key("Health", float_type),
+        bb_test_key("Mode", enum_type),
+    ])
+    host.keep(child, "Parent", .Object(.Some(parent)))
+    let tree = bb_test_tree(mut host, "Dino_BT", .Some(child), false)
+    assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
+    let .Some(board) = host.blackboards.get_view(controller.id) else { assert false; return }
+    assert board.initial.get_view("ready") == .Some(.Bool(false))
+    assert board.initial.get_view("target") == .Some(.Object(.None))
+    assert board.initial.get_view("goal") == .Some(.Vector(invalid_ai_location()))
+    assert board.initial.get_view("count") == .Some(.Int(0i32))
+    assert board.initial.get_view("health") == .Some(.Float(0.0f32))
+    assert board.initial.get_view("mode") == .Some(.Byte(0u8))
+    assert board.values.get_view("goal") == .Some(.Vector(invalid_ai_location()))
+}
+
+test "a duplicate key through the parent chain leaves the board empty" {
+    let host = bb_test_register_host()
+    let controller = host.memory.spawn_object("Controller", "PrimalDinoAIController")
+    let float_type = host.memory.spawn_object("FloatType", "BlackboardKeyType_Float")
+    let parent = bb_test_board(mut host, "Base_BB", [bb_test_key("Health", float_type)])
+    let child = bb_test_board(mut host, "Dino_BB", [bb_test_key("Health", float_type), bb_test_key("Speed", float_type)])
+    host.keep(child, "Parent", .Object(.Some(parent)))
+    let tree = bb_test_tree(mut host, "Dino_BT", .Some(child), false)
+    assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
+    let .Some(board) = host.blackboards.get_view(controller.id) else { assert false; return }
+    assert board.initial.is_empty() && board.values.is_empty()
+}
+
+test "reusing the same board keeps the component and its values while a different board reseeds it" {
+    let host = bb_test_register_host()
+    let controller = host.memory.spawn_object("Controller", "PrimalDinoAIController")
+    let float_type = host.memory.spawn_object("FloatType", "BlackboardKeyType_Float")
+    let bool_type = host.memory.spawn_object("BoolType", "BlackboardKeyType_Bool")
+    let board_a = bb_test_board(mut host, "Board_A", [bb_test_key("Health", float_type), bb_test_key("Alive", bool_type)])
+    let tree_a = bb_test_tree(mut host, "Tree_A", .Some(board_a), false)
+    assert bb_test_run(mut host, controller, tree_a) == .Some(.Bool(true))
+    let .Some(.Object(Some(comp))) = bb_test_get(mut host, controller) else { assert false; return }
+    let set_args: Vec<Value> = [.Name("Health"), .Float(42.0f32)]
+    let _ = host.call_native(.Some(comp), .None, "SetValueAsFloat", mut set_args) catch { _ => .None }
+    assert bb_test_run(mut host, controller, tree_a) == .Some(.Bool(true))
+    let .Some(.Object(again)) = bb_test_get(mut host, controller) else { assert false; return }
+    assert again == .Some(comp)
+    assert host.blackboards.get_view(controller.id) is .Some(b1) && b1.values.get_view("health") == .Some(.Float(42.0f32))
+    let board_b = bb_test_board(mut host, "Board_B", [bb_test_key("Speed", float_type)])
+    let tree_b = bb_test_tree(mut host, "Tree_B", .Some(board_b), false)
+    assert bb_test_run(mut host, controller, tree_b) == .Some(.Bool(true))
+    let .Some(.Object(third)) = bb_test_get(mut host, controller) else { assert false; return }
+    assert third == .Some(comp)
+    let .Some(b2) = host.blackboards.get_view(controller.id) else { assert false; return }
+    assert b2.values.get_view("health").is_none() && b2.values.get_view("speed") == .Some(.Float(0.0f32))
+    assert host.children_of(controller).len() == 2u64
+}
+
+test "blackboard component methods write the controller's shared state and enforce key types" {
+    let host = bb_test_register_host()
+    let controller = host.memory.spawn_object("Controller", "PrimalDinoAIController")
+    let float_type = host.memory.spawn_object("FloatType", "BlackboardKeyType_Float")
+    let bool_type = host.memory.spawn_object("BoolType", "BlackboardKeyType_Bool")
+    let board_asset = bb_test_board(mut host, "Dino_BB", [bb_test_key("Health", float_type), bb_test_key("Alive", bool_type)])
+    let tree = bb_test_tree(mut host, "Dino_BT", .Some(board_asset), false)
+    assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
+    let .Some(.Object(Some(comp))) = bb_test_get(mut host, controller) else { assert false; return }
+    let set_float: Vec<Value> = [.Name("Health"), .Float(12.5f32)]
+    let _ = host.call_native(.Some(comp), .None, "SetValueAsFloat", mut set_float) catch { _ => .None }
+    let set_wrong: Vec<Value> = [.Name("Alive"), .Float(1.0f32)]
+    let _ = host.call_native(.Some(comp), .None, "SetValueAsFloat", mut set_wrong) catch { _ => .None }
+    let set_bool: Vec<Value> = [.Name("Alive"), .Bool(true)]
+    let _ = host.call_native(.Some(comp), .None, "SetValueAsBool", mut set_bool) catch { _ => .None }
+    let get_float: Vec<Value> = [.Name("Health")]
+    let got_float = host.call_native(.Some(comp), .None, "GetValueAsFloat", mut get_float) catch { _ => .None }
+    let get_bool: Vec<Value> = [.Name("Alive")]
+    let got_bool = host.call_native(.Some(comp), .None, "GetValueAsBool", mut get_bool) catch { _ => .None }
+    assert got_float == .Some(.Float(12.5f32))
+    assert got_bool == .Some(.Bool(true))
+    let .Some(board) = host.blackboards.get_view(controller.id) else { assert false; return }
+    assert board.values.get_view("health") == .Some(.Float(12.5f32))
+    assert board.values.get_view("alive") == .Some(.Bool(true))
+    assert board.revisions.lookup("health") == .Some(1u64)
+    assert board.revisions.lookup("alive") == .Some(1u64)
+    // SetValueAsFloat on an Object or Bool key is ignored as the component's key type refuses it.
+    let .Some(board_before) = host.blackboards.get_view(controller.id) else { assert false; return }
+    assert board_before.values.get_view("alive") == .Some(.Bool(true))
+    let notify: Vec<Value> = [.Object(.Some(comp)), .Name("Health")]
+    let _ = host.call_native(.None, .None, "ForceNotifyBlackboardValue", mut notify) catch { _ => .None }
+    let .Some(board_after) = host.blackboards.get_view(controller.id) else { assert false; return }
+    assert board_after.revisions.lookup("health") == .Some(2u64)
+    let clear: Vec<Value> = [.Object(.Some(comp)), .Name("Health")]
+    let _ = host.call_native(.None, .None, "ClearBlackboardValue", mut clear) catch { _ => .None }
+    let .Some(board_cleared) = host.blackboards.get_view(controller.id) else { assert false; return }
+    assert board_cleared.values.get_view("health") == .Some(.Float(0.0f32))
+    assert !host.blackboards.contains(comp.id)
+}
+
+test "get blackboard follows pawn controller, actor fallback, and never creates a component" {
+    let host = bb_test_register_host()
+    host.lists_nobody = true
+    let controller = host.memory.spawn_object("Controller", "PrimalDinoAIController")
+    let pawn = host.memory.spawn_object("Dino", "Character")
+    host.possess(controller, pawn)
+    host.keep(pawn, "Controller", .Object(.Some(controller)))
+    let tree = bb_test_tree(mut host, "Dino_BT", .None, false)
+    assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
+    let .Some(.Object(Some(comp))) = bb_test_get(mut host, controller) else { assert false; return }
+    assert bb_test_get(mut host, pawn) == .Some(.Object(.Some(comp)))
+    let bare = host.memory.spawn_object("Dodo", "Character")
+    assert bb_test_get(mut host, bare) == .Some(.Object(.None))
+    assert host.children_of(bare).is_empty()
+    let own_board = host.memory.spawn_object("Bare.BlackboardComponent", "BlackboardComponent")
+    host.set_owner(own_board, bare)
+    assert bb_test_get(mut host, bare) == .Some(.Object(.Some(own_board)))
+    // A pawn whose controller has no board falls back to its own component.
+    let bare_controller = host.memory.spawn_object("BareController", "PrimalDinoAIController")
+    let mounted = host.memory.spawn_object("Mounted", "Character")
+    host.keep(mounted, "Controller", .Object(.Some(bare_controller)))
+    let mounted_board = host.memory.spawn_object("Mounted.BlackboardComponent", "BlackboardComponent")
+    host.set_owner(mounted_board, mounted)
+    assert bb_test_get(mut host, mounted) == .Some(.Object(.Some(mounted_board)))
+    let none_args: Vec<Value> = [.Object(.None)]
+    assert (host.call_native(.None, .None, "GetBlackboard", mut none_args) catch { _ => .None }) == .Some(.Object(.None))
+}
+
+test "a modded blackboard component subclass is found and reused" {
+    let host = bb_test_register_host()
+    host.memory.register_class(ClassDef.new("ModdedBlackboardComponent", .Some("BlackboardComponent")))
+    let controller = host.memory.spawn_object("Modded_AIController_BP", "PrimalDinoAIController")
+    let existing = host.memory.spawn_object("Modded.Board", "ModdedBlackboardComponent")
+    host.set_owner(existing, controller)
+    let tree = bb_test_tree(mut host, "Modded_BT", .None, false)
+    assert bb_test_run(mut host, controller, tree) == .Some(.Bool(true))
+    assert host.children_of(controller).len() == 2u64
+    assert bb_test_get(mut host, controller) == .Some(.Object(.Some(existing)))
+    let .Some(brain) = host.held(controller, "BrainComponent").as_object() else { assert false; return }
+    assert host.held(existing, "BrainComp").as_object() == .Some(brain)
+    assert host.held(brain, "BlackboardComp").as_object() == .Some(existing)
+}

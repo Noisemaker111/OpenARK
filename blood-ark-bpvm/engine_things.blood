@@ -418,7 +418,7 @@ priv fn ArkNativeHost.thing_answer(mut host: ArkNativeHost, id: ObjectId, lower:
         }
         // A made-up body has no other parts, and no head of its own.
         "getcomponentsbyclass" => if host.lists_nobody { .Some(.Array([])) } else { return .None }
-        "getblackboard" => if host.lists_nobody { .Some(.Object(.None)) } else { return .None }
+        "getblackboard" => .Some(.Object(bb_lookup_actor(host, arg_at(args, 0).as_object())))
         // @derived ShooterGameServer.pdb UKismetStringLibrary::Conv_ObjectToString, BuildString_Object
         "conv_objecttostring" => .Some(.Str(match first.as_object() { .Some(o) => host.engine_name(o), .None => if first is .Class(.Some(_)) { return .None } else { "None" } }))
         "buildstring_object" => {
