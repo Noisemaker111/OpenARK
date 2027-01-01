@@ -16,7 +16,7 @@ class Started(Ark):
     def _watch_memory(self, *_):
         pass
 
-    def zeros(self):
+    def prepare_globals(self):
         self.set_globals[:] = b"\1" * len(self.set_globals)
         for at in self.initialisers:
             if self.unset_from <= at < self.unset_to:
@@ -88,7 +88,7 @@ class Registry:
             if name.startswith(("GetPrivateStaticClassBody<", "FName::InitInternal_FindOrAddNameEntry<")) or "@FName@@" in name:
                 a.uc.mem_write(BASE + rva, first)
         a.uc.mem_write(BASE + engine_calls.NAMES_READY, b"\0")
-        a.zeros()
+        a.prepare_globals()
         a.set_global("GUObjectAllocator", bytes(a.layouts.size("FUObjectAllocator")))
         # The list of all objects is one piece.
         a.set(BASE + a.rva("GUObjectArray") + a.layouts.field("FUObjectArray", "ObjObjects")[0], "FChunkedFixedUObjectArray", "NumChunks", 1)
