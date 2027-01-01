@@ -14,6 +14,19 @@ fn craft_worth(s: ClassSettings, repair: bool, tier: u8, made: f32) -> f32 {
     if repair { made * s.number("BaseRepairingXP") * QUALITY_REPAIR_XP[t] } else { made * QUALITY_CRAFT_XP[t] }
 }
 
+/// The craft or repair experience paid before the resulting item is announced.
+/// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20), UPrimalItem::FinishRepairing (0x00810d10)
+fn ArkServer.award_craft_xp(mut srv: ArkServer, job: CraftJob, made: CraftResult) needs { std.sys.Fs } {
+    let s = srv.item_settings(job.kind)
+    let crafter: Option<u64> = for p in 0..srv.peers.len() {
+        let .Some(ai) = srv.peers[p].player_actor_idx else { continue }
+        if ai < srv.metadata.len() && srv.metadata[ai].steam_id == job.crafter { break .Some(p) }
+    } else { .None }
+    if crafter is .Some(pi) && srv.peers[pi].player_actor_idx is .Some(ai) {
+        let _ = srv.add_experience(ai, craft_worth(s, job.repair.is_some(), made.quality, made.xp_gained), true, .Craft)
+    }
+}
+
 /// Everything that follows a unit made or mended in the inventory at `at`.
 /// @derived ShooterGameServer.pdb UPrimalItem::FinishCraftingBlueprint (0x00803a20), UPrimalItem::FinishRepairing (0x00810d10)
 fn ArkServer.finish_craft(mut srv: ArkServer, at: InventoryRef, job: CraftJob, made: CraftResult) needs { std.sys.Fs } {
@@ -23,7 +36,6 @@ fn ArkServer.finish_craft(mut srv: ArkServer, at: InventoryRef, job: CraftJob, m
         if ai < srv.metadata.len() && srv.metadata[ai].steam_id == job.crafter { break .Some(p) }
     } else { .None }
     if crafter is .Some(pi) && srv.peers[pi].player_actor_idx is .Some(ai) {
-        let _ = srv.add_experience(ai, craft_worth(s, job.repair.is_some(), made.quality, made.xp_gained), true, .Craft)
         let own: InventoryRef = .Actor { i: ai }
         if job.repair is .Some(id) && at == own {
             let _ = srv.send_inv_rpc(pi, "ClientItemMessageNotification", [id.to_prop_value(), .Byte { v: ITEM_MESSAGE_REPAIRED }].to_vec())

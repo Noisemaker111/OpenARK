@@ -379,6 +379,8 @@ fn ArkServer.tell_craft_steps(mut srv: ArkServer, at: InventoryRef, steps: Vec<C
             .Made { job, result } => {
                 srv.total_items_crafted += 1u64
                 srv.log_net("[net-craft] made ${item_name(result.crafted_kind)} x${result.crafted_qty}")
+                // FinishCraftingBlueprint pays the craft's experience before adding the crafted item.
+                srv.award_craft_xp(job, result)
                 if job.repair.is_none() && result.was_new_stack { srv.colour_made(at, result) }
                 srv.tell_made(at, job, result)
                 let (start, finish) = srv.craft_sounds_at(at, job.repair.is_some())
@@ -422,8 +424,13 @@ priv fn ArkServer.tell_made(mut srv: ArkServer, at: InventoryRef, job: CraftJob,
         let first = srv.encode_client_add_item_for_peer(pi, guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: true })
         let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", first)
         if srv.peers[pi].blood_compat { continue }
-        let again = srv.encode_client_add_item_for_peer(pi, guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: false })
-        let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", again)
+        // AddItem takes its template-quantity path for stackable items: add the stack, then tell its count.
+        if srv.workshop_mods.effective_max_stack(made.crafted_kind) > 1u32 {
+            let _ = srv.send_pc_rpc(pi, "ClientUpdateItemQuantity", encode_client_update_item_quantity_args(guid, made.crafted_id, made.crafted_qty.to_i32()))
+        } else {
+            let again = srv.encode_client_add_item_for_peer(pi, guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: false })
+            let _ = srv.send_pc_rpc(pi, "ClientAddActorItem", again)
+        }
         if at is .Actor { i } && srv.peers[pi].player_actor_idx == .Some(i) { srv.restore_hotbar_slot(pi, i, made.crafted_id) }
     }
 }
