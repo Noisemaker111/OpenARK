@@ -10,7 +10,9 @@ exact	HUD	AShooterHUD::GetSubtitlesWidget
 exact	HUD	AShooterHUD::IsChatBoxVisible
 exact	HUD	AShooterHUD::IsUsingRadialSelector
 exact	HUD	AShooterHUD::IsUsingWhistleRadialSelector
+there	HUD	AShooterHUD::ReceivedServerChatMessage
 gap	HUD	AShooterHUD::ShowMissionAlert
+there	HUD	AShooterHUD::ShowTutorial
 exact	HUD	FCanvas::DrawTile
 there	HUD	FCanvas::Flush_RenderThread
 gap	HUD	FCanvas::GetBatchedElements
@@ -1713,8 +1715,10 @@ exact	screen	UStatsPanelWidget_Structure::GetEquipmentDataList
 exact	screen	UTradeItemButtonWidget::GetButton
 exact	screen	UTribeMemberButtonWidget::GetIndex
 exact	screen	UTribeMemberButtonWidget::SetIndex
+there	screen	UUI_ChatBox::ReceivedNewServerChatMessage
 gap	screen	UUI_OptionsMenu::OnGraphicsPresetValueChanged
 there	screen	UUI_PreviewWidget::AddToViewport
+there	screen	UUI_ServerBroadcastMessage::BuildMessage
 exact	shader	FAccumulateCubeFacesPS (ReflectionEnvironmentShaders AccumulateCubeFacesPS)
 exact	shader	FAccumulateDiffuseIrradiancePS (ReflectionEnvironmentShaders DiffuseIrradianceAccumulatePS)
 exact	shader	FApplyLightShaftsPixelShader (LightShaftShader ApplyLightShaftsPixelMain)
@@ -3383,6 +3387,7 @@ gap	widget	USpacer::SynchronizeProperties
 exact	widget	USpinBox::HandleOnValueChanged
 exact	widget	UTextBlock::GetText
 exact	widget	UTextBlock::SetColorAndOpacity
+exact	widget	UTextBlock::SetFont
 exact	widget	UTextBlock::SetString
 exact	widget	UTextBlock::SetText
 gap	widget	UTextBlock::SynchronizeProperties
