@@ -168,14 +168,14 @@ priv fn ArkServer.put_down_script(mut srv: ArkServer, pi: u64, ai: u64, n: u64, 
     srv.take_all_changes(mut rt)
     srv.creature_scripts.rt = .Some(move rt)
     if rounds != w.rounds && rounds >= 0i32 && srv.inventories[ai].find_by_id(w.id) is .Some(slot) {
-        srv.inventories[ai].items[slot].clip.rounds = rounds.to_u16()
+        srv.inventories[ai].items[slot].clip.rounds = rounds.to_u32()
         srv.replicate_ammo(pi, ai)
     }
     if durability != w.durability { let _ = srv.wear_item(ai, w.id, durability - w.durability) }
     if quantity < w.quantity { srv.use_up_weapon(ai, w.id, (w.quantity - quantity).to_u32()) }
     for i in 0..mine.len() {
         if mine[i] == "Clip" {
-            if srv.inventories[ai].find_by_id(w.id) is .Some(slot) { srv.send_clip(pi, srv.inventories[ai].items[slot].clip.rounds, false) }
+            if srv.inventories[ai].find_by_id(w.id) is .Some(slot) { srv.send_clip(pi, srv.inventories[ai].items[slot].clip.rounds.to_u16(), false) }
         } else if mine[i] == "Reload" {
             srv.reload_held_weapon(pi)
         } else if mine[i] == "Swing" {

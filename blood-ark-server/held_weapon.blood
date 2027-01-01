@@ -173,7 +173,7 @@ pub fn ArkServer.reload_held_weapon(mut srv: ArkServer, pi: u64) needs { std.sys
 /// @derived ShooterGameServer.pdb AShooterWeapon::ReloadWeapon (0x00f4d1b0) AmmoPerClip - CurrentAmmoInClip
 priv fn ArkServer.rounds_to_load(srv: ArkServer, ai: u64, slot: u64, p: u64) -> u32 {
     let s = srv.ranged.profiles[p].stats
-    let rounds = srv.inventories[ai].items[slot].clip.rounds.to_u32()
+    let rounds = srv.inventories[ai].items[slot].clip.rounds
     s.rounds_to_load(rounds, srv.ammo_count(ai, s.ammo_kind))
 }
 
@@ -213,9 +213,9 @@ priv fn ArkServer.finish_reload(mut srv: ArkServer, pi: u64, ai: u64) needs { st
     let .Some(p) = srv.loaded_profile(ai, slot) else { return }
     let s = srv.ranged.profiles[p].stats
     let add = srv.rounds_to_load(ai, slot, p)
-    let rounds = srv.inventories[ai].items[slot].clip.rounds + add.to_u16()
+    let rounds = srv.inventories[ai].items[slot].clip.rounds + add
     srv.inventories[ai].items[slot].clip.rounds = rounds
-    srv.send_clip(pi, rounds, false)
+    srv.send_clip(pi, rounds.to_u16(), false)
     if s.consume_on_reload && !s.free_reload && add > 0u32 { srv.take_ammo(pi, ai, s.ammo_kind, if s.full_reload_single { 1u32 } else { add }) }
     srv.replicate_ammo(pi, ai)
     srv.tell_weapon(pi, ai, .Reloaded)

@@ -31,13 +31,13 @@ test "an infinite ammo weapon accepts a shot with an empty clip" {
         let (rifle_id, _, _) = srv.inventories[0].add_item(rifle, 1u32, -1i32)
         let _ = srv.inventories[0].equip_item(rifle_id)
         let .Some(rifle_slot) = srv.inventories[0].find_by_id(rifle_id) else { assert false; return }
-        assert srv.inventories[0].items[rifle_slot].clip.rounds == 0u16
+        assert srv.inventories[0].items[rifle_slot].clip.rounds == 0u32
         let shot = DecodedRpc { function_name: "ServerNotifyShot", field_net_index: 57u32, reliable: true,
             args: [RepPropValue.Array { items: Vec.new<RepPropValue>() }, RepPropValue.Array { items: Vec.new<RepPropValue>() }].to_vec() }
         assert srv.handle_ranged_weapon_rpc(peer, shot)
         let .Some(after_shot) = srv.ranged.shooters.lookup(peer) else { assert false; return }
         assert after_shot.ready_at > 0.0 && after_shot.loaded_at < 0.0
-        assert srv.inventories[0].items[rifle_slot].clip.rounds == 0u16
+        assert srv.inventories[0].items[rifle_slot].clip.rounds == 0u32
     }
 }
 
@@ -61,11 +61,11 @@ test "cooked fuel weapons refill one full clip and spend one round" {
             srv.reload_held_weapon(peer)
             srv.tick_count += 600u64
             srv.step_held_weapons()
-            assert srv.inventories[0].items[slot].clip.rounds == full
+            assert srv.inventories[0].items[slot].clip.rounds == full.to_u32()
             assert srv.inventories[0].count_kind(ammo) == 1u32
             srv.tick_count += 600u64
             assert srv.spend_round(peer, 0u64).is_some()
-            assert srv.inventories[0].items[slot].clip.rounds == full - 1u16
+            assert srv.inventories[0].items[slot].clip.rounds == (full - 1u16).to_u32()
             assert srv.inventories[0].count_kind(ammo) == 1u32
         }
     }

@@ -12,6 +12,7 @@ pub struct StockItemNetInfo {
     pub item_id1: u32
     pub item_id2: u32
     pub item_quantity: u32
+    pub weapon_clip_ammo: u32
     pub custom_item_id: i32
     pub slot_index: i32
     pub creation_time: f64
@@ -59,6 +60,7 @@ pub fn StockItemNetInfo.basic(archetype: NetworkGuid, id1: u32, id2: u32, qty: u
         item_id1: id1,
         item_id2: id2,
         item_quantity: qty,
+        weapon_clip_ammo: 0u32,
         custom_item_id: 0i32,
         slot_index: slot_idx,
         creation_time: 0.0,
@@ -228,7 +230,7 @@ pub fn StockItemNetInfo.write_attached(
         write_default_pack_f32(mut w, 0.0f32, 0.0f32) // CraftedSkillBonus
     }
     w.write_bit(false) // bHasCrafterName
-    w.write_bit(false) // WeaponClipAmmo == default
+    write_default_pack_u32(mut w, info.weapon_clip_ammo, 0u32)
     let has_dur = info.durability != 0.0f32 || info.item_rating != 0.0f32 || info.item_quality_index != 0u8 || custom.is_valid()
     w.write_bit(has_dur)
     if has_dur {
@@ -356,7 +358,7 @@ pub fn StockItemNetInfo.read_attached(
         let _ = r.read_fstring(buf)?
         let _ = r.read_fstring(buf)?
     }
-    if r.read_bit(buf)? { let _ = r.read_u32(buf)? }
+    let weapon_clip_ammo = read_default_pack_u32(mut r, buf, 0u32)?
     let durability = 0.0f32
     let item_rating = 0.0f32
     let item_quality_index = 0u8
@@ -455,6 +457,7 @@ pub fn StockItemNetInfo.read_attached(
         item_id1,
         item_id2,
         item_quantity,
+        weapon_clip_ammo,
         custom_item_id,
         slot_index,
         creation_time,
@@ -644,5 +647,6 @@ pub fn ActorInventory.to_stock_item_net_info_prop(
         fields.push(.Array { items: move worn })
     }
     if saved is .Some(x) { fields.push(item_extras_value(x)) }
+    if it.clip.rounds != 0u32 { fields.push(.UInt32 { v: it.clip.rounds }) }
     .Struct { fields: move fields }
 }

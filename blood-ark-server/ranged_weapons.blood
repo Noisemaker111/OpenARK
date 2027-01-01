@@ -269,14 +269,14 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
     let s = srv.ranged.profiles[p].stats
     let now = srv.world_time_secs()
     let state = srv.ranged.shooters.lookup(pi) ?? ShooterState.idle()
-    if (!s.infinite_ammo && item.clip.rounds == 0u16) || now < state.ready_at || state.loaded_at >= 0.0 { return .None }
+    if (!s.infinite_ammo && item.clip.rounds == 0u32) || now < state.ready_at || state.loaded_at >= 0.0 { return .None }
     if item_uses_stats(item.kind) && item.durability <= 0.0f32 { return .None }
     let .Some(takes) = srv.weapon_grants_shot(pi, ai, s.per_shot) else { return .None }
-    if !s.infinite_ammo && item.clip.rounds < takes { return .None }
+    if !s.infinite_ammo && item.clip.rounds < takes.to_u32() { return .None }
     state.ready_at = now + s.time_between.to_f64()
     state.current_spread = next_firing_spread(state.current_spread, s.spread, s.spread_inc, s.spread_max)
     srv.ranged.shooters.insert(pi, state)
-    let rounds = if s.infinite_ammo { item.clip.rounds } else { item.clip.rounds - takes }
+    let rounds = if s.infinite_ammo { item.clip.rounds } else { item.clip.rounds - takes.to_u32() }
     srv.inventories[ai].items[slot].clip.rounds = rounds
     let _ = srv.send_char_rpc(pi, "NetSimulatedForceUpdateAimedActors", [RepPropValue.Float { v: 0.0f32 }])
     if item_uses_stats(item.kind) {
@@ -284,7 +284,7 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
     }
     if !s.infinite_ammo {
         if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, takes.to_u32()) }
-        srv.send_clip(pi, rounds, true)
+        srv.send_clip(pi, rounds.to_u16(), true)
         srv.replicate_ammo(pi, ai)
     }
     srv.tell_weapon(pi, ai, .Fired)
@@ -295,7 +295,7 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
 /// @derived ShooterGameServer.pdb AShooterWeapon::HandleFiring (0x00f4bf20) StartReload, SetAutoReload only when IsLocallyControlled
 fn ArkServer.after_shot(mut srv: ArkServer, pi: u64, ai: u64, p: u64) needs { std.sys.Fs } {
     if srv.held_slot(ai) is .Some(slot) {
-        if !srv.ranged.profiles[p].stats.infinite_ammo && srv.peers[pi].blood_compat && srv.inventories[ai].items[slot].clip.rounds == 0u16 { srv.reload_held_weapon(pi) }
+        if !srv.ranged.profiles[p].stats.infinite_ammo && srv.peers[pi].blood_compat && srv.inventories[ai].items[slot].clip.rounds == 0u32 { srv.reload_held_weapon(pi) }
     } else {
         srv.inventories[ai].equipped_item_id = .None
         srv.equip_stock_weapon_kind(pi, ITEM_NONE, .None)
@@ -580,13 +580,13 @@ pub fn ArkServer.handle_ranged_weapon_rpc(mut srv: ArkServer, pi: u64, rpc: Deco
 pub fn ArkServer.unload_weapon(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) needs { std.sys.Fs } {
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
     let item = srv.inventories[ai].items[slot]
-    if !is_ranged_kind(item.kind) || item.clip.rounds == 0u16 { return }
+    if !is_ranged_kind(item.kind) || item.clip.rounds == 0u32 { return }
     let .Some(p) = srv.ranged_profile(item.kind, item.clip.ammo_kind) else { return }
     let s = srv.ranged.profiles[p].stats
     // A bow or spear never took its rounds out of the inventory, so there is nothing to give back.
     if !s.consume_on_reload || s.full_reload_single { return }
-    srv.inventories[ai].items[slot].clip.rounds = 0u16
-    srv.grant_player_item_and_replicate(pi, ai, s.ammo_kind, item.clip.rounds.to_u32())
+    srv.inventories[ai].items[slot].clip.rounds = 0u32
+    srv.grant_player_item_and_replicate(pi, ai, s.ammo_kind, item.clip.rounds)
     if srv.inventories[ai].equipped_item_id == .Some(id) { srv.send_clip(pi, 0u16, false) }
 }
 
@@ -609,12 +609,12 @@ pub fn ArkServer.choose_ammo(mut srv: ArkServer, pi: u64, args: Vec<RepPropValue
     let used = used_onto(srv.item_settings(chosen), true, .None)
     if !used.is_choice { return }
     // Rounds stay in it unless what is chosen asks for them out.
-    srv.inventories[ai].items[weapon].clip = WeaponClip { rounds: if used.empties_clip { 0u16 } else { item.clip.rounds }, ammo_kind: chosen }
+    srv.inventories[ai].items[weapon].clip = WeaponClip { rounds: if used.empties_clip { 0u32 } else { item.clip.rounds }, ammo_kind: chosen }
     // Ammunition with its own weapon class takes the slot an attachment was in.
     let special = if srv.ranged_profile(item.kind, chosen) is .Some(p) { srv.ranged.profiles[p].variant } else { false }
     if special && item.accessory != ITEM_NONE { srv.take_off_worn(pi, ai, item.id, false, true) }
-    if used.empties_clip && loaded.consume_on_reload && !loaded.full_reload_single && item.clip.rounds > 0u16 {
-        srv.grant_player_item_and_replicate(pi, ai, loaded.ammo_kind, item.clip.rounds.to_u32())
+    if used.empties_clip && loaded.consume_on_reload && !loaded.full_reload_single && item.clip.rounds > 0u32 {
+        srv.grant_player_item_and_replicate(pi, ai, loaded.ammo_kind, item.clip.rounds)
     }
     if used.spent { srv.spend_dragged(pi, ai, srv.inventories[ai].items[ammo].id) }
     srv.worn_changed(pi, ai, item.id)
@@ -839,5 +839,5 @@ pub fn ArkServer.ranged_equipped(mut srv: ArkServer, pi: u64) needs { std.sys.Fs
     srv.ranged.shooters.insert(pi, ShooterState.idle())
     if !srv.peers[pi].blood_compat { return }
     let rounds = srv.inventories[ai].items[slot].clip.rounds
-    if rounds == 0u16 { srv.reload_held_weapon(pi) } else { srv.send_clip(pi, rounds, false) }
+    if rounds == 0u32 { srv.reload_held_weapon(pi) } else { srv.send_clip(pi, rounds.to_u16(), false) }
 }

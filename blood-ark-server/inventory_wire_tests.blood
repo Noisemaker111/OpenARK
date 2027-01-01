@@ -141,12 +141,12 @@ test "over UDP transfer all, swap, drop all, repair and a PIN code move exactly 
         let at_gun = srv.inventories[ai].find_by_id(held) ?? 0u64
         let .Some(profile) = srv.ranged_profile(pistol, ITEM_NONE) else { assert false; return }
         let ammo = srv.ranged.profiles[profile].stats.ammo_kind
-        srv.inventories[ai].items[at_gun].clip.rounds = 5u16
+        srv.inventories[ai].items[at_gun].clip.rounds = 5u32
         send_slice9_pc_rpc(cfd, mut conn, game, mut ch, nc, pc, "ServerRequestRemoveWeaponClipAmmo", [RepPropValue.Object { v: own }, held.to_prop_value()], mut pm, cache)?
         polls += 1u64
         srv.poll_udp(qfd, gfd, polls)
         let loaded_left = srv.inventories[ai].items[srv.inventories[ai].find_by_id(held) ?? 0u64].clip.rounds
-        assert loaded_left == 0u16 && srv.inventories[ai].count_kind(ammo) == 5u32
+        assert loaded_left == 0u32 && srv.inventories[ai].count_kind(ammo) == 5u32
         let _ = srv.inventories[ai].remove_by_id(held, 1u32)
 
         // The owner locks the box and, sooner than 0.4 s later, cannot change it again; then unlocks it.

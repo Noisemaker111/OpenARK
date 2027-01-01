@@ -4,13 +4,13 @@ namespace blood_ark_server
 /// Rounds loaded in a weapon and the ammo item chosen for it (`ITEM_NONE`: the weapon's own).
 @derive(Copy, Eq, Show)
 pub struct WeaponClip {
-    pub rounds: u16
+    pub rounds: u32
     pub ammo_kind: u16
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon::CurrentAmmoInClip, CurrentAmmoItemTemplate start empty
 pub fn WeaponClip.empty() -> WeaponClip {
-    WeaponClip { rounds: 0u16, ammo_kind: ITEM_NONE }
+    WeaponClip { rounds: 0u32, ammo_kind: ITEM_NONE }
 }
 
 /// One item stack inside an actor's `UPrimalInventoryComponent`.

@@ -207,8 +207,20 @@ priv fn ArkServer.notify_edit_text(mut srv: ArkServer, pi: u64, ai: u64, rpc: De
 
 /// Stores or clears a player-assigned custom name on an item inside an accessible inventory.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerNotifyEditText_Implementation CustomItemName
-fn ArkServer.rename_item(mut srv: ArkServer, pi: u64, ai: u64, inv_guid: NetworkGuid, id1: u32, id2: u32, text: str) {
-    if srv.folder_inventory(pi, ai, inv_guid).is_none() { return }
+fn ArkServer.rename_item(mut srv: ArkServer, pi: u64, ai: u64, inv_guid: NetworkGuid, id1: u32, id2: u32, text: str) needs { std.sys.Fs } {
+    let .Some(at) = srv.folder_inventory(pi, ai, inv_guid) else { return }
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    let id = ItemNetId { item_id1: id1, item_id2: id2 }
+    let .Some(slot) = inv.find_by_id(id) else { return }
+    if srv.item_settings(inv.items[slot].kind).is_a("PrimalItem_Radio") {
+        // The stock item accepts edits only from the controller of its owning survivor.
+        if at != (InventoryRef.Actor { i: ai }) { return }
+        let (trimmed, _) = first_chars(text.trim(), 128u64)
+        if trimmed.is_empty() { return }
+        srv.inventories[ai].items[slot].clip.rounds = radio_text_frequency(trimmed)
+        srv.tell_radio_updated(pi, ai, id)
+        return
+    }
     srv.store_item_name(id1, id2, text)
 }
 
@@ -312,3 +324,21 @@ priv fn ArkServer.name_structure(mut srv: ArkServer, ai: u64, i: u64, text: str)
 const NAME_COOLDOWN_SECS: f64 = 1.0
 /// @derived ShooterGameServer.pdb APrimalStructureBed::ProcessEditText FString::Left(0x20), APrimalStructureItemContainer::APrimalStructureItemContainer MaxBoxNameLength 0x20
 const STRUCTURE_NAME_CHARS: u64 = 32u64
+
+/// The decimal prefix parsed by the native radio edit control.
+fn radio_text_frequency(text: str) -> u32 {
+    let at = 0u64
+    let neg = false
+    if text.len() > 0u64 && (text.byte(0u64) == '-' || text.byte(0u64) == '+') {
+        neg = text.byte(0u64) == '-'
+        at += 1u64
+    }
+    let value = 0u32
+    while at < text.len() {
+        let digit = text.byte(at)
+        if digit < '0' || digit > '9' { break }
+        value = value.wrapping_mul(10u32).wrapping_add((digit - '0').to_u32())
+        at += 1u64
+    }
+    if neg { 0u32.wrapping_sub(value) } else { value }
+}

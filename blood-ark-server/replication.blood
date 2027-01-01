@@ -1063,7 +1063,13 @@ pub fn write_prop_value(
         .Struct { kind } => match val {
             .Struct { fields } => {
                 if kind == .ItemNetInfo && pm.use_stock_item_net_info {
-                    let (fields, roll, (n, skin, custom, colors), cryo, extras) = item_extras(fields)
+                    let item_fields = fields.clone()
+                    let clip = 0u32
+                    if item_fields.len() > 0u64 && item_fields[item_fields.len() - 1u64] is .UInt32 { v } {
+                        clip = v
+                        let _ = try { item_fields.remove(item_fields.len() - 1u64)? } catch { std.NotFound { .. } => RepPropValue.UInt32 { v: 0u32 } }
+                    }
+                    let (fields, roll, (n, skin, custom, colors), cryo, extras) = item_extras(item_fields)
                     let timed = n == 11u64 || n == 14u64
                     let next_spoil = if timed && fields[n - 2u64] is .Double { v } { v } else { 0.0 }
                     let last_spoil = if timed && fields[n - 1u64] is .Double { v } { v } else { 0.0 }
@@ -1082,6 +1088,7 @@ pub fn write_prop_value(
                             && fields[11] is .Str { v: init_player_name }
                         {
                             let s = StockItemNetInfo.basic(arch, id1, id2, qty, slot_idx)
+                            s.weapon_clip_ammo = clip
                             s.is_blueprint = (stock_flags & 1u32) != 0u32
                             s.is_engram = (stock_flags & 2u32) != 0u32
                             s.allow_removal_from_inventory = (stock_flags & 32u32) != 0u32
@@ -1111,6 +1118,7 @@ pub fn write_prop_value(
                             && fields[8] is .Float { v: default_durability }
                         {
                             let s = StockItemNetInfo.basic(arch, id1, id2, qty, slot_idx)
+                            s.weapon_clip_ammo = clip
                             s.is_blueprint = (stock_flags & 1u32) != 0u32
                             s.is_engram = (stock_flags & 2u32) != 0u32
                             s.allow_removal_from_inventory = (stock_flags & 32u32) != 0u32
@@ -1134,6 +1142,7 @@ pub fn write_prop_value(
                             && fields[5] is .Int32 { v: _rating }
                         {
                             let s = StockItemNetInfo.basic(arch, id1, id2, qty, slot_idx)
+                            s.weapon_clip_ammo = clip
                             s.write_rolled(roll, cryo, extras, skin, custom, colors, mut w, mut pm, cache)
                             return
                         }

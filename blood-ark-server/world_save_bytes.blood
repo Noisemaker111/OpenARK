@@ -253,7 +253,7 @@ fn hydrate_inventory_from_save_object(
             // The length of the current spoil period, not a time of day.
             last_spoil: ws_read_f64(save, item_obj, "LastSpoilingTime", 0i32) ?? 0.0,
             clip: WeaponClip {
-                rounds: (ws_read_u64(save, item_obj, "WeaponClipAmmo", 0i32) ?? 0u64).to_u16(),
+                rounds: (ws_read_u64(save, item_obj, "WeaponClipAmmo", 0i32) ?? 0u64).to_u32(),
                 ammo_kind: if accessory == ITEM_NONE { chosen } else { ITEM_NONE },
             },
             skin: saved_worn_kind(save, item_obj, items, "ItemSkinTemplate", "BloodItemSkin"),

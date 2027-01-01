@@ -1,0 +1,42 @@
+/// Radio item state carried by a survivor's inventory.
+namespace blood_ark_server
+
+/// Active radio frequencies in the same order as the player's item slots.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::GetRadioFrequencies, UPrimalItem_Radio::IsRadioActive
+pub fn ArkServer.radio_frequencies(mut srv: ArkServer, ai: u64) -> Vec<u32> needs { std.sys.Fs } {
+    let out = Vec.new<u32>()
+    if ai >= srv.inventories.len() { return out }
+    let items = srv.inventories[ai].items.clone()
+    for slot in 0u64..ITEM_SLOTS {
+        for i in 0..items.len() {
+            let it = items[i]
+            if it.slot_index != slot.to_i32() || it.clip.rounds == 0u32 { continue }
+            if srv.item_settings(it.kind).is_a("PrimalItem_Radio") { out.push(it.clip.rounds) }
+        }
+    }
+    out
+}
+
+/// First frequency in the sender's slot order also present on the receiver.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::HasSameRadioFrequency
+pub fn ArkServer.shared_radio_frequency(mut srv: ArkServer, sender: u64, receiver: u64) -> Option<u32> needs { std.sys.Fs } {
+    let theirs = srv.radio_frequencies(receiver)
+    let ours = srv.radio_frequencies(sender)
+    for i in 0..ours.len() { if theirs.contains(ours[i]) { return .Some(ours[i]) } }
+    .None
+}
+
+/// Stock radio edits announce the current item to inventory viewers with the HUD flag set.
+/// @derived ShooterGameServer.pdb UPrimalItem_Radio::ProcessEditText, UPrimalInventoryComponent::NotifyClientsItemStatus
+fn ArkServer.tell_radio_updated(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId) {
+    let at: InventoryRef = .Actor { i: ai }
+    let guid = srv.inventory_guid(at)
+    if !guid.is_valid() { return }
+    let .Some(inv) = srv.copy_inventory(at) else { return }
+    let .Some(slot) = inv.find_by_id(id) else { return }
+    let viewers = srv.inventory_watchers(guid, .Some(pi))
+    for n in 0..viewers.len() {
+        let args = srv.encode_client_add_item_for_peer(viewers[n], guid, inv, slot, ClientAddItemOptions { equip_item: false, show_hud: true })
+        let _ = srv.send_pc_rpc(viewers[n], "ClientAddActorItem", args)
+    }
+}

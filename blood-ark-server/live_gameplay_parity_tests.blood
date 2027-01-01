@@ -157,6 +157,7 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
 
         // Case A: Specimen Implant (qty=1 -> wire 0, slot=-1 -> wire 0, allow_removal=false, use_stats=false, InitData custom data)
         let imp_info = StockItemNetInfo {
+            weapon_clip_ammo: 0u32,
             item_archetype: reg.guid_for(ITEM_SPECIMEN_IMPLANT),
             item_id1: 100u32,
             item_id2: 1u32,
@@ -204,6 +205,7 @@ test "stock survivor Specimen Implant, starter engrams, FItemNetInfo wire parity
 
         // Case B: Crafted Stone Pick in hotbar slot 0 (slot=0 -> wire 1, durability=40, use_stats=true)
         let pick_info = StockItemNetInfo {
+            weapon_clip_ammo: 0u32,
             item_archetype: reg.guid_for(ITEM_STONE_PICK),
             item_id1: 100u32,
             item_id2: 14u32,

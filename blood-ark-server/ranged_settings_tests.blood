@@ -52,9 +52,9 @@ test "held weapons honor cooked reload permission" {
         srv.reload_held_weapon(peer)
         assert srv.ranged.shooters.lookup(peer).is_none()
         let .Some(slot) = srv.inventories[0].find_by_id(item.id) else { assert false; return }
-        assert srv.inventories[0].items[slot].clip.rounds == 0u16
+        assert srv.inventories[0].items[slot].clip.rounds == 0u32
         assert srv.spend_round(peer, 0u64).is_some()
-        assert srv.inventories[0].items[slot].clip.rounds == 0u16
+        assert srv.inventories[0].items[slot].clip.rounds == 0u32
 
         let bow = given(mut srv, ITEM_BOW, 1u32)
         let _ = given(mut srv, ITEM_STONE_ARROW, 2u32)

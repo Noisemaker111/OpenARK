@@ -1,0 +1,85 @@
+namespace blood_ark_server
+
+@tag("game-files")
+@timeout(ms: 300000)
+test "radio edits and shared frequencies follow real class and hotbar slots" {
+    provide { std.sys.Host } {
+        let (srv, peer) = weapon_settings_world()
+        let package = "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemRadio"
+        srv.dino_registry.note("PrimalItemRadio_C", package)
+        let kind = srv.load_item_class("PrimalItemRadio_C")
+        assert kind != ITEM_NONE && srv.item_settings(kind).is_a("PrimalItem_Radio")
+        let guid = NetworkGuid { val: 2001u32 }
+        srv.peers[peer].inv_comp_guid = guid
+        srv.inventories[0].inv_guid = guid
+        let id = srv.inventories[0].add_item_modded(kind, 1u32, 3i32, srv.workshop_mods).0
+        srv.rename_item(peer, 0u64, guid, id.item_id1, id.item_id2, "  123456  ")
+        let slot = srv.inventories[0].find_by_id(id) ?? 0u64
+        assert srv.inventories[0].items[slot].clip.rounds == 123456u32
+        let save = create_empty_ark_save("TheIsland")
+        let idx = SavePatchIndex.from_save(save)
+        idx.loaded_items = srv.item_guids.loaded_class_paths()
+        let saved = upsert_item_save_object(mut save, mut idx, 0i32, srv.inventories[0].items[slot])
+        let holder = save.objects[saved.to_u64()].clone()
+        holder.properties.clear()
+        holder.is_item = 0i32
+        let component = save.objects.len()
+        save.objects.push(holder.clone())
+        save.objects.push(move holder)
+        ws_set_obj_array(mut save, mut idx, component + 1u64, "InventoryItems", [saved].to_vec())
+        let link = std.bytes.Bytes.with_capacity(8u64)
+        link.push_u32_le(0u32)
+        link.push_u32_le(component.to_u32())
+        ws_upsert_prop(mut save, mut idx, component + 1u64, "MyInventoryComponent", "ObjectProperty", 0i32, .None, std.bytes.Bytes.into_vec(move link))
+        let (restored, _) = hydrate_inventory_from_save_object(save, save.objects[component + 1u64], 0u64, 100.0f32, srv.item_guids)
+        assert restored.items.len() == 1u64
+        assert restored.items[0].clip.rounds == 123456u32 && restored.items[0].slot_index == 3i32
+        assert try { radio_item_wire(srv.inventories[0], slot, srv.item_guids)? } catch { NetError { .. } => false }
+        if std.sys.Env.var("OPENARK_RADIO_SAMPLE") is .Some(path) {
+            assert try { save_radio_rpc_sample(srv, peer, slot, path)?; true } catch { NetError { .. } | std.sys.IoError { .. } => false }
+        }
+        assert srv.radio_frequencies(0u64) == [123456u32].to_vec()
+        let other = ActorInventory.new(1u64, NetworkGuid.invalid(), 100.0f32)
+        let oid = other.add_item_modded(kind, 1u32, 0i32, srv.workshop_mods).0
+        let oi = other.find_by_id(oid) ?? 0u64
+        other.items[oi].clip.rounds = 123456u32
+        srv.inventories.push(move other)
+        assert srv.shared_radio_frequency(0u64, 1u64) == .Some(123456u32)
+        srv.inventories[1].items[oi].slot_index = -1i32
+        assert srv.shared_radio_frequency(0u64, 1u64).is_none()
+        srv.rename_item(peer, 0u64, guid, id.item_id1, id.item_id2, "0")
+        assert srv.radio_frequencies(0u64).is_empty()
+    }
+}
+
+test "item transfers preserve full weapon clip values" {
+    let item = TransferredItem { kind: ITEM_BOW, quantity: 1u32, slot_index: 0i32, durability: 100.0f32, equipped: false, pod: "", pod_id: 0u32, spoil_utc: 0.0, spoil_period: 0.0, clip: WeaponClip { rounds: 123456u32, ammo_kind: ITEM_NONE }, is_blueprint: false, never_ground: false, skin: ITEM_NONE, accessory: ITEM_NONE, colors: ItemColors.none(), own_colors: ItemColors.none(), roll: ItemRoll.none(), egg: .None }
+    let bytes = encode_carried_items([item].to_vec())
+    let restored = decode_carried_items(bytes.view_of()) catch { ClusterError { .. } => { assert false; return } }
+    assert restored.len() == 1u64 && restored[0].clip.rounds == 123456u32
+}
+
+fn radio_item_wire(inv: ActorInventory, slot: u64, reg: SurvivalItemGuidRegistry) -> bool fails { NetError } {
+    let cache = NetGuidCache.new()
+    let pm = PackageMapClient.new()
+    pm.use_stock_item_net_info = true
+    let w = BitWriter.new()
+    let info = inv.to_stock_item_net_info_prop(slot, reg)
+    write_prop_value(mut w, .Struct { kind: .ItemNetInfo }, info, mut pm, cache)?
+    let r = BitReader.new(w.buf.len(), w.num_bits)?
+    let out = StockItemNetInfo.read_from(mut r, w.buf.view_of(), pm, false, 0.0f32)?
+    r.at_end() && out.weapon_clip_ammo == 123456u32
+}
+
+/// An optional proof artifact built by the same stock RPC encoder as the normal item update.
+fn save_radio_rpc_sample(srv: ArkServer, peer: u64, slot: u64, path: str) needs { std.sys.Fs } fails { NetError, std.sys.IoError } {
+    let guid = srv.peers[peer].inv_comp_guid
+    let args = srv.encode_client_add_item_for_peer(peer, guid, srv.inventories[0], slot, ClientAddItemOptions { equip_item: false, show_hud: true })
+    let pm = PackageMapClient.new()
+    pm.use_stock_item_net_info = true
+    let (_, w) = build_player_controller_net_cache().encode_rpc("ClientAddActorItem", args, mut pm, srv.guid_cache)?
+    let _ = dbg(w.num_bits)
+    let _ = dbg(srv.inventories[0].items[slot].id)
+    let _ = dbg(srv.item_guids.guid_for(srv.inventories[0].items[slot].kind))
+    std.sys.Fs.write_atomic(path, w.buf.view_of())?
+}

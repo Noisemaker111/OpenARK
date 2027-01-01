@@ -13,7 +13,7 @@
 namespace blood_ark_server
 
 pub const CLUSTER_ARCHIVE_MAGIC: u32 = 0x4B52_4143u32 // "CARK"
-pub const CLUSTER_ARCHIVE_VERSION: u16 = 14u16
+pub const CLUSTER_ARCHIVE_VERSION: u16 = 15u16
 pub const CLUSTER_RECORD_SURVIVOR: u8 = 1u8
 pub const CLUSTER_RECORD_DINO: u8 = 2u8
 pub const CLUSTER_RECORD_ARK_ITEMS: u8 = 3u8
@@ -260,7 +260,7 @@ priv fn push_transferred_items(mut b: std.bytes.Bytes, items: Vec<TransferredIte
         push_len_str(mut b, it.pod)
         b.push_u64_le(it.spoil_utc.to_bits())
         b.push_u64_le(it.spoil_period.to_bits())
-        b.push_u16_le(it.clip.rounds)
+        b.push_u32_le(it.clip.rounds)
         b.push_u16_le(it.clip.ammo_kind)
         b.push_u16_le(it.skin)
         b.push_u16_le(it.accessory)
@@ -325,6 +325,8 @@ fn read_len_str_at(raw: [u8], mut pos: u64) -> str fails { ClusterError } {
 /// @derived ShooterGameServer.pdb UPrimalItem::GetItemBytes
 pub fn encode_carried_items(items: Vec<TransferredItem>) -> std.bytes.Bytes {
     let b = std.bytes.Bytes.with_capacity(64u64)
+    b.push_u32_le(CLUSTER_ARCHIVE_MAGIC)
+    b.push_u16_le(CLUSTER_ARCHIVE_VERSION)
     push_transferred_items(mut b, items)
     b
 }
@@ -332,10 +334,15 @@ pub fn encode_carried_items(items: Vec<TransferredItem>) -> std.bytes.Bytes {
 /// @derived ShooterGameServer.pdb UPrimalItem::CreateItemFromBytes
 pub fn decode_carried_items(raw: [u8]) -> Vec<TransferredItem> fails { ClusterError } {
     let pos = 0u64
-    read_transferred_items_at(raw, mut pos)?
+    let version = if raw.len() >= 6u64 && std.bytes.load_u32_le(raw, 0u64) == CLUSTER_ARCHIVE_MAGIC {
+        pos = 6u64
+        std.bytes.load_u16_le(raw, 4u64)
+    } else { 14u16 }
+    if version > CLUSTER_ARCHIVE_VERSION && pos != 0u64 { fail cerr("unsupported carried item version") }
+    read_transferred_items_at(raw, mut pos, version)?
 }
 
-priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredItem> fails { ClusterError } {
+priv fn read_transferred_items_at(raw: [u8], mut pos: u64, version: u16) -> Vec<TransferredItem> fails { ClusterError } {
     let cnt = read_u32_at(raw, mut pos)?.to_u64()
     if cnt > 4096u64 { fail cerr("too many items in cluster archive") }
     let out = Vec.with_capacity<TransferredItem>(cnt)
@@ -346,7 +353,7 @@ priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredIte
         let durability = read_f32_at(raw, mut pos)?
         let flags = read_u8_at(raw, mut pos)?
         // Versions before 11 wrote a species, level and name that no pod was ever filled with.
-        let pod = if std.bytes.load_u16_le(raw, 4u64) >= 11u16 {
+        let pod = if version >= 11u16 {
             read_len_str_at(raw, mut pos)?
         } else {
             let _ = read_u16_at(raw, mut pos)?
@@ -357,31 +364,31 @@ priv fn read_transferred_items_at(raw: [u8], mut pos: u64) -> Vec<TransferredIte
         let spoil_utc = std.f64.from_bits(read_u64_at(raw, mut pos)?)
         let spoil_period = std.f64.from_bits(read_u64_at(raw, mut pos)?)
         // Version 2 archives were written before weapons held rounds.
-        let clip = if std.bytes.load_u16_le(raw, 4u64) >= 3u16 {
-            let rounds = read_u16_at(raw, mut pos)?
+        let clip = if version >= 3u16 {
+            let rounds = if version >= 15u16 { read_u32_at(raw, mut pos)? } else { read_u16_at(raw, mut pos)?.to_u32() }
             WeaponClip { rounds, ammo_kind: read_u16_at(raw, mut pos)? }
         } else {
             WeaponClip.empty()
         }
-        let worn = std.bytes.load_u16_le(raw, 4u64) >= 5u16
+        let worn = version >= 5u16
         let skin = if worn { read_u16_at(raw, mut pos)? } else { ITEM_NONE }
         let accessory = if worn { read_u16_at(raw, mut pos)? } else { ITEM_NONE }
         let colors = ItemColors.none()
         let own_colors = ItemColors.none()
-        if std.bytes.load_u16_le(raw, 4u64) >= 13u16 {
+        if version >= 13u16 {
             for part in 0..PAINT_REGIONS { colors = colors.with(part, read_u16_at(raw, mut pos)?.to_i16()) }
             for part in 0..PAINT_REGIONS { own_colors = own_colors.with(part, read_u16_at(raw, mut pos)?.to_i16()) }
-        } else if std.bytes.load_u16_le(raw, 4u64) >= 6u16 {
+        } else if version >= 6u16 {
             colors = colors_of_dyes(read_u32_at(raw, mut pos)?)
         }
         let roll = ItemRoll.none()
-        if std.bytes.load_u16_le(raw, 4u64) >= 9u16 {
+        if version >= 9u16 {
             roll.quality = read_u8_at(raw, mut pos)?
             roll.rating = read_f32_at(raw, mut pos)?
             for i in 0..8u64 { roll.stats[i] = read_u16_at(raw, mut pos)? }
         }
-        let egg = if std.bytes.load_u16_le(raw, 4u64) >= 10u16 && read_u8_at(raw, mut pos)? != 0u8 {
-            Option<FertilizedEggActor>.Some(read_egg_cargo(raw, mut pos, std.bytes.load_u16_le(raw, 4u64) >= 14u16)?)
+        let egg = if version >= 10u16 && read_u8_at(raw, mut pos)? != 0u8 {
+            Option<FertilizedEggActor>.Some(read_egg_cargo(raw, mut pos, version >= 14u16)?)
         } else {
             Option<FertilizedEggActor>.None
         }
@@ -506,7 +513,7 @@ pub fn decode_survivor_transfer(raw: [u8]) -> SurvivorTransferRecord fails { Clu
     for _ in 0..eng_cnt {
         unlocked_engrams.push(read_u16_at(raw, mut pos)?)
     }
-    let items = read_transferred_items_at(raw, mut pos)?
+    let items = read_transferred_items_at(raw, mut pos, std.bytes.load_u16_le(raw, 4u64))?
     // Older records did not carry these three; a new survivor's values stand in.
     let max_oxygen = 100.0f32
     let speed_mult = 1.0f32
@@ -623,7 +630,7 @@ pub fn decode_dino_transfer(raw: [u8]) -> DinoTransferRecord fails { ClusterErro
     for k in 0..kept { wild_points[k] = read_u16_at(raw, mut pos)? }
     let saddle_item_kind = read_u16_at(raw, mut pos)?
     let saddle_armor = read_f32_at(raw, mut pos)?
-    let items = read_transferred_items_at(raw, mut pos)?
+    let items = read_transferred_items_at(raw, mut pos, std.bytes.load_u16_le(raw, 4u64))?
     let menu: [u8; 5] = [0u8; 5]
     if std.bytes.load_u16_le(raw, 4u64) >= 4u16 {
         for k in 0..5u64 { menu[k] = read_u8_at(raw, mut pos)? }
@@ -1091,7 +1098,7 @@ priv fn read_ark_items(path: str) -> Vec<ArkItem> needs { std.sys.Fs } fails { C
         let id1 = read_u32_at(raw.view_of(), mut pos)?
         ids.push((id1, read_u32_at(raw.view_of(), mut pos)?))
     }
-    let items = read_transferred_items_at(raw.view_of(), mut pos)?
+    let items = read_transferred_items_at(raw.view_of(), mut pos, std.bytes.load_u16_le(raw.view_of(), 4u64))?
     if items.len() != count { fail cerr("ARK item archive ids and items differ") }
     for i in 0..items.len() {
         let (id1, id2) = ids[i]
