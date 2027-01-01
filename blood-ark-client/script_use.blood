@@ -299,7 +299,7 @@ fn ActorMenu.offered(menu: ActorMenu, index: i32) -> UseRoute {
     if found { actor_use_route(menu.entries, index) } else { .Disabled }
 }
 
-fn LiveUdpSession.choose_local(mut sess: LiveUdpSession, guid: u32, index: i32) -> bool needs { std.sys.Net } {
+fn LiveUdpSession.choose_local(mut sess: LiveUdpSession, guid: u32, index: i32) -> bool {
     let pc = sess.channel_actors.lookup(CLIENT_CH_PLAYER_CONTROLLER) ?? return false
     let s = std.mem.replace(mut sess.scripts, .None) ?? return false
     let ran = false
@@ -311,11 +311,10 @@ fn LiveUdpSession.choose_local(mut sess: LiveUdpSession, guid: u32, index: i32) 
         ran = s.host.script_faults.len() == faults
     }
     sess.scripts = .Some(move s)
-    let sent = sess.send_script_requests()
-    ran && sent
+    ran
 }
 
-fn LiveUdpSession.local_actor_use(mut sess: LiveUdpSession, at: math.Vec3, forward: math.Vec3) -> bool needs { std.sys.Net } {
+fn LiveUdpSession.local_actor_use(mut sess: LiveUdpSession, at: math.Vec3, forward: math.Vec3) -> bool {
     let menu = sess.actor_menu(at, forward) ?? return false
     if menu.instant() is .Some(index) { let _ = sess.choose_local(menu.guid, index) }
     // Even a menu requiring a hold owns the press. Do not also mount a
