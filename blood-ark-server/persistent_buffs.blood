@@ -570,19 +570,26 @@ pub fn ServerBpRuntime.apply_persistent_buffs(mut rt: ServerBpRuntime, body: blo
     if changed { prof.set_persistent_buff_records(records) }
 }
 
-/// The four hair values on a survivor body, when it holds them.
+/// The four hair values on a live survivor body, read through the same property getters the original saves.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetPercentageOfHeadHairGrowth, GetPercentageOfFacialHairGrowth, FacialHairIndex, HeadHairIndex
 fn body_hair_stats(rt: ServerBpRuntime, body: blood_ark_bpvm.ObjectId) -> Option<HairStats> {
-    let head = raw_bpvm_property(rt, body, "PercentOfFullHeadHairGrowth")
-    let facial = raw_bpvm_property(rt, body, "PercentOfFullFacialHairGrowth")
-    let fi = raw_bpvm_property(rt, body, "FacialHairIndex")
-    let hi = raw_bpvm_property(rt, body, "HeadHairIndex")
-    if head.is_none() && facial.is_none() && fi.is_none() && hi.is_none() { return .None }
+    if !rt.host.is_valid_object(body) { return .None }
     .Some(HairStats {
-        head_growth: match head { .Some(v) => v.as_f32(), .None => 0.0f32 },
-        facial_growth: match facial { .Some(v) => v.as_f32(), .None => 0.0f32 },
-        facial_index: match fi { .Some(.Byte(n)) => n, .Some(v) => v.as_i32().to_u8(), .None => 0u8 },
-        head_index: match hi { .Some(.Byte(n)) => n, .Some(v) => v.as_i32().to_u8(), .None => 0u8 },
+        head_growth: rt.host.held(body, "PercentOfFullHeadHairGrowth").as_f32(),
+        facial_growth: rt.host.held(body, "PercentOfFullFacialHairGrowth").as_f32(),
+        facial_index: rt.host.held(body, "FacialHairIndex").as_u8(),
+        head_index: rt.host.held(body, "HeadHairIndex").as_u8(),
     })
+}
+
+/// The live script body's hair stats for survivor row `actor_idx`, when its body exists.
+fn ArkServer.live_body_hair(srv: ArkServer, actor_idx: u64) -> Option<HairStats> {
+    if actor_idx >= srv.actors.len() || srv.actors.kind[actor_idx] != KIND_PLAYER { return .None }
+    let .Some(rt) = srv.creature_scripts.rt else { return .None }
+    let .Some(at) = srv.creature_scripts.by_key.lookup(srv.script_key(actor_idx)) else { return .None }
+    let body = srv.creature_scripts.bodies[at]
+    if body.row != actor_idx { return .None }
+    body_hair_stats(rt, body.object)
 }
 
 fn record_matches_buff(rt: ServerBpRuntime, rec: PersistentBuffRecord, full: str, path: str) -> bool {
@@ -642,34 +649,6 @@ fn ArkServer.persistent_steam_of_row(srv: ArkServer, ai: u64) -> Option<u64> {
     .None
 }
 
-fn ArkServer.row_look(srv: ArkServer, ai: u64) -> Vec<f32> {
-    for pi in 0..srv.peers.len() {
-        if srv.peers[pi].player_actor_idx == .Some(ai) {
-            let look = srv.look_of(srv.player_id(pi))
-            if look.len() >= SLEEPER_LOOK_VALUES { return look }
-        }
-    }
-    if srv.sleeper_look.lookup(ai) is .Some(look) { return look }
-    Vec.new<f32>()
-}
-
-/// Copies the survivor's hair values from its body/look into the profile when they are known.
-fn ArkServer.refresh_profile_hair(srv: ArkServer, ai: u64, mut prof: ArkProfile) {
-    let look = srv.row_look(ai)
-    if look.len() >= SLEEPER_LOOK_VALUES {
-        let stats = HairStats {
-            head_growth: look[39],
-            facial_growth: look[38],
-            facial_index: look[40].to_i32().to_u8(),
-            head_index: look[41].to_i32().to_u8(),
-        }
-        let _ = try {
-            prof.set_hair_stats(stats)?
-            true
-        } catch { SaveError { .. } => false }
-    }
-}
-
 /// Applies the profile of survivor row `ai` to its fresh script body once.
 pub fn ArkServer.apply_persistent_for_actor(mut srv: ArkServer, mut rt: ServerBpRuntime, ai: u64, at: u64) {
     let .Some(sid) = srv.persistent_steam_of_row(ai) else { return }
@@ -694,7 +673,6 @@ pub fn ArkServer.refresh_persistent_for_actor(mut srv: ArkServer, mut rt: Server
     let .Some(owned) = taken else { return }
     let prof = owned
     rt.refresh_persistent_profile(body, mut prof)
-    srv.refresh_profile_hair(ai, mut prof)
     srv.profiles.insert(sid, prof)
 }
 

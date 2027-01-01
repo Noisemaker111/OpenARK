@@ -115,16 +115,25 @@ fn ArkServer.set_look_props(srv: ArkServer, mut vals: Vec<RepPropValue>, actor_i
             let _ = srv.layout_char.set_by_name(mut vals, look_prop(i), .Float { v: look[i] })
         }
     }
-    let hair = if look.len() >= SLEEPER_LOOK_VALUES {
-        look
+    let live_hair = srv.live_body_hair(actor_idx)
+    if live_hair is .Some(h) {
+        // The live pawn's hair getters win over a stale sleeper snapshot from the world save.
+        let _ = srv.layout_char.set_by_name(mut vals, "PercentOfFullFacialHairGrowth", .Float { v: h.facial_growth })
+        let _ = srv.layout_char.set_by_name(mut vals, "PercentOfFullHeadHairGrowth", .Float { v: h.head_growth })
+        let _ = srv.layout_char.set_by_name(mut vals, "FacialHairIndex", .Byte { v: h.facial_index })
+        let _ = srv.layout_char.set_by_name(mut vals, "HeadHairIndex", .Byte { v: h.head_index })
     } else {
-        srv.sleeper_look.lookup(actor_idx) ?? Vec.new<f32>()
-    }
-    if hair.len() >= SLEEPER_LOOK_VALUES {
-        if hair[38] != 0.0f32 { let _ = srv.layout_char.set_by_name(mut vals, "PercentOfFullFacialHairGrowth", .Float { v: hair[38] }) }
-        if hair[39] != 0.0f32 { let _ = srv.layout_char.set_by_name(mut vals, "PercentOfFullHeadHairGrowth", .Float { v: hair[39] }) }
-        if hair[40] != 0.0f32 { let _ = srv.layout_char.set_by_name(mut vals, "FacialHairIndex", .Byte { v: hair[40].to_i32().to_u8() }) }
-        if hair[41] != 0.0f32 { let _ = srv.layout_char.set_by_name(mut vals, "HeadHairIndex", .Byte { v: hair[41].to_i32().to_u8() }) }
+        let hair = if look.len() >= SLEEPER_LOOK_VALUES {
+            look
+        } else {
+            srv.sleeper_look.lookup(actor_idx) ?? Vec.new<f32>()
+        }
+        if hair.len() >= SLEEPER_LOOK_VALUES {
+            if hair[38] != 0.0f32 { let _ = srv.layout_char.set_by_name(mut vals, "PercentOfFullFacialHairGrowth", .Float { v: hair[38] }) }
+            if hair[39] != 0.0f32 { let _ = srv.layout_char.set_by_name(mut vals, "PercentOfFullHeadHairGrowth", .Float { v: hair[39] }) }
+            if hair[40] != 0.0f32 { let _ = srv.layout_char.set_by_name(mut vals, "FacialHairIndex", .Byte { v: hair[40].to_i32().to_u8() }) }
+            if hair[41] != 0.0f32 { let _ = srv.layout_char.set_by_name(mut vals, "HeadHairIndex", .Byte { v: hair[41].to_i32().to_u8() }) }
+        }
     }
 }
 

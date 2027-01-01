@@ -352,3 +352,109 @@ test "persistent buff refresh copies active flag-0 buffs, saves hair, and reload
         assert persistent_test_saved_profile(back, tmp2.path()).persistent_buff_records().is_empty()
     }
 }
+
+fn persistent_stats_props(prof: ArkProfile) -> Option<StrProps> {
+    if prof.container.objects.is_empty() { return .None }
+    let .Some(md_prop) = prof.container.objects[0].properties.find_cloned("MyData") else { return .None }
+    let md: Option<StrProps> = try { .Some(md_prop.as_struct_props()?) } catch { SaveError { .. } => .None }
+    let .Some(md_ok) = md else { return .None }
+    let .Some(st_prop) = md_ok.find_cloned("MyPersistentCharacterStats") else { return .None }
+    let st: Option<StrProps> = try { .Some(st_prop.as_struct_props()?) } catch { SaveError { .. } => .None }
+    st
+}
+
+test "persistent hair omits struct schema defaults and reads full-growth defaults back" {
+    let prof = persistent_profile_parse(PROFILE_ABSENT_HEX)
+    let ok_zero = try {
+        prof.set_hair_stats(HairStats { head_growth: 0.0f32, facial_growth: 0.0f32, facial_index: 0u8, head_index: 0u8 })?
+        true
+    } catch { SaveError { .. } => false }
+    assert ok_zero
+    let .Some(st_zero) = persistent_stats_props(prof) else { assert false; return }
+    assert match st_zero.find_cloned("PercentageOfHeadHairGrowth") { .Some(p) => p.as_f32() == .Some(0.0f32), .None => false }
+    assert match st_zero.find_cloned("PercentageOfFacialHairGrowth") { .Some(p) => p.as_f32() == .Some(0.0f32), .None => false }
+    assert st_zero.find_cloned("FacialHairIndex").is_none()
+    assert st_zero.find_cloned("HeadHairIndex").is_none()
+    let .Some(h_zero) = prof.hair_stats() else { assert false; return }
+    assert h_zero.head_growth == 0.0f32 && h_zero.facial_growth == 0.0f32 && h_zero.facial_index == 0u8 && h_zero.head_index == 0u8
+
+    let ok_full = try {
+        prof.set_hair_stats(HairStats { head_growth: 1.0f32, facial_growth: 1.0f32, facial_index: 0u8, head_index: 0u8 })?
+        true
+    } catch { SaveError { .. } => false }
+    assert ok_full
+    let .Some(st_full) = persistent_stats_props(prof) else { assert false; return }
+    assert st_full.find_cloned("PercentageOfHeadHairGrowth").is_none()
+    assert st_full.find_cloned("PercentageOfFacialHairGrowth").is_none()
+    assert st_full.find_cloned("FacialHairIndex").is_none()
+    assert st_full.find_cloned("HeadHairIndex").is_none()
+    let .Some(h_full) = prof.hair_stats() else { assert false; return }
+    assert h_full.head_growth == 1.0f32 && h_full.facial_growth == 1.0f32 && h_full.facial_index == 0u8 && h_full.head_index == 0u8
+}
+
+fn persistent_arrive(mut srv: ArkServer, raw: Vec<u8>, save_dir: str) -> u64 needs { std.sys.Env, std.sys.Fs } {
+    let sid = 76561198000000043u64
+    let _ = std.sys.Fs.write("$save_dir/$sid.arkprofile", raw) catch { std.sys.IoError { .. } => () }
+    srv.save_dir = save_dir.clone()
+    let ip = std.sys.Ipv4Addr.from_bits(0x7F00_0001u32)
+    let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip, port: 50001u16 })
+    srv.peers[pi].player_actor_idx = .Some(0u64)
+    srv.peers[pi].handshake.state = .Joined
+    srv.peers[pi].handshake.steam_id = sid
+    srv.peers[pi].handshake.player_name = "User"
+    srv.peers[pi].blood_compat = false
+    srv.settle_arrival(pi, 0u64, false, sid)
+    pi
+}
+
+@tag("game-files")
+test "live body hair overrides stale sleeper look for replication and disconnect save" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("openark_pb_stale_hair_")?
+        defer std.r#test.TempDir.close_quiet(move tmp)
+        let world_path = std.path.join(tmp.path(), "TheIsland.ark")
+        let make_dir = std.path.join(tmp.path(), "make")
+        let join_dir = std.path.join(tmp.path(), "join")
+        let _ = std.sys.Fs.make_dir_all(make_dir.clone()) catch { std.sys.IoError { .. } => () }
+        let _ = std.sys.Fs.make_dir_all(join_dir.clone()) catch { std.sys.IoError { .. } => () }
+
+        let a = lone_survivor("PersistStaleHairMake")
+        a.attach_world_save(world_path.clone(), .Some(create_empty_ark_save("TheIsland")), 0u64)
+        let raw_absent = persistent_profile_bytes(PROFILE_ABSENT_HEX)
+        let _ = persistent_arrive(mut a, raw_absent.clone(), make_dir)
+        a.checkpoint_world_atomic() catch { std.sys.IoError { .. } => .None } ?? return
+
+        let raw_save = std.sys.Fs.read(world_path.clone()) catch { std.sys.IoError { .. } => Vec.new<u8>() }
+        let save = parse_ark_save(raw_save) catch { SaveError { .. } => { assert false; return } }
+        let idx = SavePatchIndex.from_save(save.clone())
+        let found_obj: Option<u64> = for oi in 0..save.objects.len() {
+            if ws_find_prop(save, save.objects[oi], "PlayerName", 0i32) is .Some(_) { break .Some(oi) }
+        } else { .None }
+        let .Some(obj_idx) = found_obj else { assert false; return }
+        ws_set_f32(mut save, mut idx, obj_idx, "PercentOfFullHeadHairGrowth", 0i32, 0.75f32)
+        ws_set_f32(mut save, mut idx, obj_idx, "PercentOfFullFacialHairGrowth", 0i32, 0.5f32)
+        ws_set_u8(mut save, mut idx, obj_idx, "FacialHairIndex", 4u8)
+        ws_set_u8(mut save, mut idx, obj_idx, "HeadHairIndex", 5u8)
+        let _ = std.sys.Fs.write(world_path.clone(), write_ark_save(save)) catch { std.sys.IoError { .. } => () }
+
+        let back = ArkServer.new("PersistStaleHairJoin", "TheIsland", 17798u16, WorldActor.SoA.with_capacity(0u64))
+        back.on_fixture = true
+        back.load_cooked_content("")
+        let loaded = back.load_world_from_save_file(world_path, 0u64, 0u64) catch { SaveError { .. } => .None }
+        assert loaded.is_some()
+        assert back.sleeper_look.lookup(0u64) is .Some(_)
+        let pi = persistent_arrive(mut back, raw_absent, join_dir.clone())
+        let _ = persistent_test_body(mut back)
+
+        let cvals = back.build_char_props(0u64, NetworkGuid.invalid(), "User")
+        assert back.layout_char.get_by_name(cvals, "PercentOfFullHeadHairGrowth") == .Some(RepPropValue.Float { v: 0.25f32 })
+        assert back.layout_char.get_by_name(cvals, "PercentOfFullFacialHairGrowth") == .Some(RepPropValue.Float { v: 0.5f32 })
+        assert back.layout_char.get_by_name(cvals, "FacialHairIndex") == .Some(RepPropValue.Byte { v: 2u8 })
+        assert back.layout_char.get_by_name(cvals, "HeadHairIndex") == .Some(RepPropValue.Byte { v: 3u8 })
+
+        back.disconnect_peer(pi)
+        let saved = persistent_test_saved_profile(back, join_dir)
+        let .Some(h) = saved.hair_stats() else { assert false; return }
+        assert h.head_growth == 0.25f32 && h.facial_growth == 0.5f32 && h.facial_index == 2u8 && h.head_index == 3u8
+    }
+}

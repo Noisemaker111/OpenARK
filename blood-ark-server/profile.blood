@@ -1791,35 +1791,90 @@ pub fn ArkProfile.set_persistent_buff_records(mut p: ArkProfile, records: Vec<Pe
 /// @derived ShooterGameServer.pdb UPrimalPlayerData::MyData MyPersistentCharacterStats
 pub fn ArkProfile.hair_stats(p: ArkProfile) -> Option<HairStats> {
     let .Some(st_prop) = p.persistent_stats() else { return .None }
-    let head_growth = match st_prop.find_cloned("PercentageOfHeadHairGrowth") { .Some(x) => x.as_f32() ?? 0.0f32, .None => 0.0f32 }
-    let facial_growth = match st_prop.find_cloned("PercentageOfFacialHairGrowth") { .Some(x) => x.as_f32() ?? 0.0f32, .None => 0.0f32 }
+    let head_growth = match st_prop.find_cloned("PercentageOfHeadHairGrowth") {
+        .Some(x) => x.as_f32() ?? struct_field_default_f32(PERSISTENT_STATS_STRUCT, "PercentageOfHeadHairGrowth"),
+        .None => struct_field_default_f32(PERSISTENT_STATS_STRUCT, "PercentageOfHeadHairGrowth"),
+    }
+    let facial_growth = match st_prop.find_cloned("PercentageOfFacialHairGrowth") {
+        .Some(x) => x.as_f32() ?? struct_field_default_f32(PERSISTENT_STATS_STRUCT, "PercentageOfFacialHairGrowth"),
+        .None => struct_field_default_f32(PERSISTENT_STATS_STRUCT, "PercentageOfFacialHairGrowth"),
+    }
     let facial_index = match st_prop.find_cloned("FacialHairIndex") { .Some(x) => x.as_u8() ?? 0u8, .None => 0u8 }
     let head_index = match st_prop.find_cloned("HeadHairIndex") { .Some(x) => x.as_u8() ?? 0u8, .None => 0u8 }
     .Some(HairStats { head_growth, facial_growth, facial_index, head_index })
 }
 
-/// Updates the four survivor hair fields, appending them in stock order when missing.
-/// @derived ShooterGameServer.pdb UPrimalPlayerData::RefreshPersistentBuffs
-pub fn ArkProfile.set_hair_stats(mut p: ArkProfile, stats: HairStats) fails { SaveError } {
-    if p.hair_stats() is .Some(cur) {
-        if cur.head_growth == stats.head_growth && cur.facial_growth == stats.facial_growth
-            && cur.facial_index == stats.facial_index && cur.head_index == stats.head_index {
-            return
+const PERSISTENT_STATS_STRUCT: str = "primalpersistentcharacterstatsstruct"
+
+fn struct_field_default_f32(kind: str, field: str) -> f32 {
+    match struct_field_schema_default(kind, field) {
+        .Some(.Float(v)) => v,
+        .Some(_) => 0.0f32,
+        .None => 0.0f32,
+    }
+}
+
+/// The native C++ constructor default of one struct field; absent fields zero-initialize.
+fn struct_field_schema_default(kind: str, field: str) -> Option<blood_ark_bpvm.Value> {
+    let defaults = blood_ark_bpvm.struct_schema_defaults(kind)
+    let want = ascii_lower_str(field)
+    for i in 0..defaults.len() {
+        if defaults[i].field == want { return .Some(defaults[i].val.clone()) }
+    }
+    .None
+}
+
+/// Whether a tagged property holds its native struct's default, which ARK's serializer omits.
+/// @derived ShooterGameServer.pdb UStruct::SerializeTaggedProperties
+fn StrProperty.is_struct_schema_default(p: StrProperty, kind: str, field: str) -> bool {
+    let ty = p.ty_str()
+    match struct_field_schema_default(kind, field) {
+        .Some(.Float(v)) => p.as_f32() == .Some(v),
+        .Some(.Double(v)) => p.as_f64() == .Some(v),
+        .Some(.Bool(v)) => p.as_bool() == .Some(v),
+        .Some(.Byte(v)) => p.as_u8() == .Some(v),
+        .Some(.Int(v)) => p.as_i32() == .Some(v),
+        .Some(.Int64(v)) => p.as_u64() == .Some(v.to_u64()),
+        .Some(.Str(v)) => p.as_str() == .Some(v),
+        .Some(.Name(v)) => p.as_name() == .Some(v),
+        .Some(_) => false,
+        .None => {
+            if ty.eq_ignore_ascii_case("FloatProperty") { p.as_f32() == .Some(0.0f32) }
+            else if ty.eq_ignore_ascii_case("DoubleProperty") { p.as_f64() == .Some(0.0) }
+            else if ty.eq_ignore_ascii_case("BoolProperty") { p.as_bool() == .Some(false) }
+            else if ty.eq_ignore_ascii_case("ByteProperty") { p.as_u8() == .Some(0u8) }
+            else if ty.eq_ignore_ascii_case("IntProperty") { p.as_i32() == .Some(0i32) }
+            else if ty.eq_ignore_ascii_case("UInt16Property") { p.as_u16() == .Some(0u16) }
+            else if ty.eq_ignore_ascii_case("UInt32Property") { p.as_u32() == .Some(0u32) }
+            else if ty.eq_ignore_ascii_case("UInt64Property") { p.as_u64() == .Some(0u64) }
+            else if ty.eq_ignore_ascii_case("StrProperty") { p.as_str() == .Some("") }
+            else { false }
         }
     }
+}
+
+/// Sets a field on a serialized native struct, or removes it when it equals the struct default.
+fn StrProps.set_struct_schema_field(mut sp: StrProps, kind: str, move prop: StrProperty) {
+    let field = prop.name_str()
+    if prop.is_struct_schema_default(kind, field) {
+        let _ = sp.remove(field)
+    } else {
+        sp.upsert(prop)
+    }
+}
+
+/// Updates the four survivor hair fields, serializing only values that differ from the native struct defaults.
+/// @derived ShooterGameServer.pdb UPrimalPlayerData::RefreshPersistentBuffs
+pub fn ArkProfile.set_hair_stats(mut p: ArkProfile, stats: HairStats) fails { SaveError } {
     if p.container.objects.is_empty() { fail serr("empty profile") }
     let .Some(md_prop) = p.container.objects[0].properties.find_cloned("MyData") else { fail serr("MyData missing") }
     let md = md_prop.as_struct_props()?
     let .Some(st_prop) = md.find_cloned("MyPersistentCharacterStats") else { fail serr("MyPersistentCharacterStats missing") }
     let st = st_prop.as_struct_props()?
-    let cur_head: Option<f32> = match st.find_cloned("PercentageOfHeadHairGrowth") { .Some(x) => x.as_f32(), .None => .None }
-    let cur_facial: Option<f32> = match st.find_cloned("PercentageOfFacialHairGrowth") { .Some(x) => x.as_f32(), .None => .None }
-    let cur_fi: Option<u8> = match st.find_cloned("FacialHairIndex") { .Some(x) => x.as_u8(), .None => .None }
-    let cur_hi: Option<u8> = match st.find_cloned("HeadHairIndex") { .Some(x) => x.as_u8(), .None => .None }
-    if cur_head.is_none() || cur_head != .Some(stats.head_growth) { st.upsert(StrProperty.new_f32("PercentageOfHeadHairGrowth", stats.head_growth)) }
-    if cur_facial.is_none() || cur_facial != .Some(stats.facial_growth) { st.upsert(StrProperty.new_f32("PercentageOfFacialHairGrowth", stats.facial_growth)) }
-    if cur_fi.is_none() || cur_fi != .Some(stats.facial_index) { st.upsert(StrProperty.new_byte("FacialHairIndex", 0i32, stats.facial_index)) }
-    if cur_hi.is_none() || cur_hi != .Some(stats.head_index) { st.upsert(StrProperty.new_byte("HeadHairIndex", 0i32, stats.head_index)) }
+    st.set_struct_schema_field(PERSISTENT_STATS_STRUCT, StrProperty.new_f32("PercentageOfHeadHairGrowth", stats.head_growth))
+    st.set_struct_schema_field(PERSISTENT_STATS_STRUCT, StrProperty.new_f32("PercentageOfFacialHairGrowth", stats.facial_growth))
+    st.set_struct_schema_field(PERSISTENT_STATS_STRUCT, StrProperty.new_byte("FacialHairIndex", 0i32, stats.facial_index))
+    st.set_struct_schema_field(PERSISTENT_STATS_STRUCT, StrProperty.new_byte("HeadHairIndex", 0i32, stats.head_index))
     md.replace_struct("MyPersistentCharacterStats", st)?
     p.container.objects[0].properties.replace_struct("MyData", md)?
 }
