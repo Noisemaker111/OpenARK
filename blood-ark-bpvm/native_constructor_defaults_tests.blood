@@ -1,0 +1,128 @@
+/// Regression tests for native C++ class constructor defaults in the BP interpreter:
+/// CDOs and fresh objects start as ARK's constructors leave them, and nested EX_Context
+/// reads/writes compose that default through a class default object.
+namespace blood_ark_bpvm
+
+priv fn nc_test_ex(token: u8, move args: Vec<RawArg>) -> RawExpr {
+    RawExpr { token, args: move args }
+}
+
+priv fn nc_test_arg(token: u8, move args: Vec<RawArg>) -> RawArg {
+    .Expr(Box.new(RawExpr { token, args: move args }))
+}
+
+test "native constructor defaults populate class default objects and new objects" {
+    let host = ArkNativeHost.new()
+    host.memory.register_class(ClassDef.new("Dodo_Character_BP_C", .Some("PrimalDinoCharacter")))
+    let dodo = host.memory.spawn_object("Dodo", "Dodo_Character_BP_C")
+    let dodo_bh = host.memory.get_property(dodo, "BaseEyeHeight") catch { _ => .None }
+    assert dodo_bh == .Float(64.0f32)
+    // A class default object is constructed the same way as any other object of its class.
+    let cdo = host.memory.resolve_object("Default__Dodo_Character_BP_C") ?? return
+    assert host.memory.get_class_name(cdo) == .Some("Dodo_Character_BP_C")
+    let cdo_bh = host.memory.get_property(cdo, "BaseEyeHeight") catch { _ => .None }
+    assert cdo_bh == .Float(64.0f32)
+    // A cooked Blueprint's own default overrides the native constructor default for its class only.
+    let child = ClassDef.new("BigDodo_C", .Some("Dodo_Character_BP_C"))
+    child.defaults.push(PropertyEntry { name: "BaseEyeHeight", val: .Float(120.0f32) })
+    host.memory.register_class(move child)
+    let big = host.memory.spawn_object("BigDodo", "BigDodo_C")
+    assert (host.memory.get_property(big, "BaseEyeHeight") catch { _ => .None }) == .Float(120.0f32)
+    assert (host.memory.get_property(dodo, "BaseEyeHeight") catch { _ => .None }) == .Float(64.0f32)
+}
+
+test "native constructor defaults parse names classes arrays and nested structs" {
+    let dino = native_constructor_defaults("PrimalDinoCharacter")
+    let socket: Option<Value> = for i in 0..dino.len() { if eq_ignore_ascii_case(dino[i].name, "MountCharacterSocketName") { break .Some(dino[i].val.clone()) } } else { .None }
+    assert socket == .Some(.Name("MountedDinoSocket"))
+    let intensity: Option<Value> = for i in 0..dino.len() { if eq_ignore_ascii_case(dino[i].name, "ColorizationIntensity") { break .Some(dino[i].val.clone()) } } else { .None }
+    assert intensity == .Some(.Float(1.0f32))
+    let attack: Option<Value> = for i in 0..dino.len() { if eq_ignore_ascii_case(dino[i].name, "CurrentAttackIndex") { break .Some(dino[i].val.clone()) } } else { .None }
+    assert attack == .Some(.Byte(255u8))
+
+    let character = native_constructor_defaults("PrimalCharacter")
+    let offset: Option<Value> = for i in 0..character.len() { if eq_ignore_ascii_case(character[i].name, "TPVCameraOffset") { break .Some(character[i].val.clone()) } } else { .None }
+    assert offset == .Some(.Vector(Vec3.new(70.0f32, 0.0f32, 0.0f32)))
+    let decal: Option<Value> = for i in 0..character.len() { if eq_ignore_ascii_case(character[i].name, "HurtDecalData") { break .Some(character[i].val.clone()) } } else { .None }
+    match decal {
+        .Some(.Struct { type_name, fields }) => {
+            assert eq_ignore_ascii_case(type_name, "DecalData")
+            let size: Option<Value> = for i in 0..fields.len() { if eq_ignore_ascii_case(fields[i].name, "DecalSize") { break .Some(fields[i].val.clone()) } } else { .None }
+            assert size == .Some(.Float(30.0f32))
+        }
+        _ => assert false
+    }
+
+    let buff = native_constructor_defaults("PrimalBuff")
+    let persistent: Option<Value> = for i in 0..buff.len() { if eq_ignore_ascii_case(buff[i].name, "BuffPersistentDataClass") { break .Some(buff[i].val.clone()) } } else { .None }
+    assert persistent == .Some(.Class(.Some("PrimalBuffPersistentData")))
+
+    let status = native_constructor_defaults("PrimalCharacterStatusComponent")
+    let rates: Option<Value> = for i in 0..status.len() { if eq_ignore_ascii_case(status[i].name, "RecoveryRateIsPercent") { break .Some(status[i].val.clone()) } } else { .None }
+    match rates {
+        .Some(.Array(items)) => {
+            assert items.len() == 4u64
+            assert items[0] == .Byte(0u8) && items[1] == .Byte(1u8) && items[3] == .Byte(1u8)
+        }
+        _ => assert false
+    }
+}
+
+test "nested context reads a class default object field and writes it to the instance" {
+    let host = ArkNativeHost.new()
+    host.thunks_enabled = false
+    host.memory.register_class(ClassDef.new("Dodo_Character_BP_C", .Some("PrimalDinoCharacter")))
+    let buff = host.memory.spawn_object("Buff", "Actor")
+    let dodo = host.memory.spawn_object("Dodo", "Dodo_Character_BP_C")
+    let _ = host.memory.set_property(buff, "AttachedCharacter", .Object(.Some(dodo)))?
+    let _ = host.memory.set_property(dodo, "BaseEyeHeight", .Float(120.0f32))?
+    let cdo = host.memory.resolve_object("Default__Dodo_Character_BP_C") ?? return
+    let tbl = make_syms([
+        (1i32, SymbolRef.with_owner("AttachedCharacter", "Buff")),
+        (2i32, SymbolRef { package_index: 0i32, name: "BaseEyeHeight", owner: .Some("Pawn"), class_name: "FloatProperty", full_path: "/Script/Engine.Pawn.BaseEyeHeight", is_class: false }),
+        (3i32, SymbolRef.with_owner("K2Node_DynamicCast_AsPrimalCharacter", "ResetCamera")),
+    ], [])
+    let ctx_lhs = nc_test_ex(OP_CONTEXT, [
+        nc_test_arg(OP_INSTANCE_VARIABLE, [.Obj(1i32)]),
+        .U32(0u32), .Obj(2i32), .U8(0u8),
+        nc_test_arg(OP_INSTANCE_VARIABLE, [.Obj(2i32)]),
+    ])
+    let ctx_rhs = nc_test_ex(OP_CONTEXT, [
+        nc_test_arg(OP_LOCAL_VARIABLE, [.Obj(3i32)]),
+        .U32(0u32), .Obj(2i32), .U8(0u8),
+        nc_test_arg(OP_INSTANCE_VARIABLE, [.Obj(2i32)]),
+    ])
+    let f = compile_raw_script(
+        "ResetCameraProbe",
+        "Actor",
+        0u32,
+        [ParamDesc.new("K2Node_DynamicCast_AsPrimalCharacter", "ObjectProperty", CPF_PARM)],
+        [],
+        RawScript { memory_size: 0i32, exprs: [
+            nc_test_ex(OP_LET, [.Expr(Box.new(ctx_lhs)), .Expr(Box.new(ctx_rhs))]),
+            nc_test_ex(OP_RETURN, [nc_test_arg(OP_NOTHING, [])]),
+        ] },
+        tbl,
+    )
+    let vm = Vm.new()
+    let args: Vec<Value> = [.Object(.Some(cdo))]
+    let _ = vm.exec_function_native(mut host, buff, f, mut args)?
+    assert (host.memory.get_property(dodo, "BaseEyeHeight") catch { _ => .None }) == .Float(64.0f32)
+}
+
+/// Real cooked package + real stock questions control for the ResetCamera CDO write at statement 314.
+@tag("game-files")
+test "Buff_Zipline_Base ResetCamera matches ARK on the real stock questions" {
+    provide { std.sys.Host } {
+        let root = std.sys.Env.var("OPENARK_SCRIPT_CONTENT") ?? return
+        let questions = std.sys.Env.var("OPENARK_BUFF_ZIPLINE_QUESTIONS") ?? ""
+        if questions.is_empty() { return }
+        let lines = compare_scripts(root, questions)?
+        let want = ""
+        for i in 0..lines.len() {
+            if lines[i].contains("ResetCamera") { want = lines[i].clone(); break }
+        }
+        assert !want.is_empty()
+        assert want.contains("\texact\t")
+    }
+}

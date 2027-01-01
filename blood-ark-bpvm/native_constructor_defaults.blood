@@ -1,0 +1,303 @@
+/// What ARK's own native C++ class constructors put in a new object, read from the generated
+/// `native_constructor_rows` table and applied before each class's cooked Blueprint changes.
+/// @derived ShooterGameServer.pdb each class's constructor; openark-mod-check/game_defaults.txt
+namespace blood_ark_bpvm
+
+priv struct NativeConstructorRow {
+    name: str
+    index: i32
+    val: Value
+}
+
+priv fn nc_skip_space(text: str, mut at: u64) {
+    while at < text.len() {
+        let b = text.byte(at)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { at += 1u64 } else { break }
+    }
+}
+
+priv fn nc_read_word(text: str, mut at: u64) -> str {
+    nc_skip_space(text, mut at)
+    let start = at
+    while at < text.len() {
+        let b = text.byte(at)
+        if b == 44u8 || b == 125u8 || b == 93u8 { break }
+        at += 1u64
+    }
+    text[start..at].trim().clone()
+}
+
+priv fn nc_read_quoted(text: str, mut at: u64) -> str {
+    let quote = text.byte(at)
+    at += 1u64
+    let start = at
+    while at < text.len() && text.byte(at) != quote { at += 1u64 }
+    let word = text[start..at].clone()
+    if at < text.len() { at += 1u64 }
+    word
+}
+
+priv fn nc_parse_i64(word: str) -> Option<i64> {
+    try { .Some(std.num.parse_i64(word)?) } catch {
+        std.Malformed { .. } => .None
+        std.Overflow { .. } => .None
+    }
+}
+
+priv fn nc_parse_f64(word: str) -> f64 {
+    std.num.parse_f64(word) catch { std.Malformed { .. } => 0.0 }
+}
+
+/// The class a cooked class path names: `/Script/Package.Name` keeps `Name`.
+fn nc_class_tail(path: str) -> str {
+    let start = 0u64
+    let n = path.len()
+    for i in 0..n {
+        let b = path.byte(i)
+        if b == 46u8 || b == 47u8 || b == 58u8 { start = i + 1u64 }
+    }
+    if start >= n { return "" }
+    path[start..n].clone()
+}
+
+fn nc_class_value(path: str) -> Value {
+    let tail = nc_class_tail(path)
+    if tail.is_empty() || eq_ignore_ascii_case(tail, "None") { .Class(.None) } else { .Class(.Some(move tail)) }
+}
+
+priv fn nc_struct_fields(text: str, mut at: u64) -> Vec<StructFieldEntry> {
+    let fields: Vec<StructFieldEntry> = []
+    nc_skip_space(text, mut at)
+    if at < text.len() && text.byte(at) == 123u8 { at += 1u64 }
+    while at < text.len() {
+        nc_skip_space(text, mut at)
+        if at >= text.len() { break }
+        let c = text.byte(at)
+        if c == 125u8 { at += 1u64; break }
+        if c == 44u8 { at += 1u64; continue }
+        let start = at
+        while at < text.len() {
+            let b = text.byte(at)
+            if b == 61u8 || b == 125u8 || b == 44u8 { break }
+            at += 1u64
+        }
+        let name = text[start..at].trim().clone()
+        if at < text.len() && text.byte(at) == 61u8 {
+            at += 1u64
+            let val = nc_generic_value(text, mut at)
+            if !name.is_empty() { fields.push(StructFieldEntry { name, val: move val }) }
+        } else if at < text.len() && text.byte(at) == 125u8 {
+            at += 1u64
+            break
+        } else if at < text.len() {
+            at += 1u64
+        }
+    }
+    fields
+}
+
+priv fn nc_generic_value(text: str, mut at: u64) -> Value {
+    nc_skip_space(text, mut at)
+    if at >= text.len() { return .None }
+    let c = text.byte(at)
+    if c == 123u8 {
+        let fields = nc_struct_fields(text, mut at)
+        return .Struct { type_name: "", fields: move fields }
+    }
+    if c == 91u8 { return .Array(nc_generic_array(text, mut at)) }
+    if c == 34u8 { return .Str(nc_read_quoted(text, mut at)) }
+    if c == 39u8 { return nc_class_value(nc_read_quoted(text, mut at)) }
+    let word = nc_read_word(text, mut at)
+    if word == "true" { return .Bool(true) }
+    if word == "false" { return .Bool(false) }
+    if word.is_empty() || word == "None" { return .None }
+    if !word.contains(".") && !word.contains("e") && !word.contains("E") {
+        if nc_parse_i64(word) is .Some(n) { return .Int(n.to_i32()) }
+    }
+    .Float(nc_parse_f64(word).to_f32())
+}
+
+priv fn nc_generic_array(text: str, mut at: u64) -> Vec<Value> {
+    let items: Vec<Value> = []
+    nc_skip_space(text, mut at)
+    if at < text.len() && text.byte(at) == 91u8 { at += 1u64 }
+    while at < text.len() {
+        nc_skip_space(text, mut at)
+        if at >= text.len() { break }
+        let c = text.byte(at)
+        if c == 93u8 { at += 1u64; break }
+        if c == 44u8 { items.push(.None); at += 1u64; continue }
+        let val = nc_generic_value(text, mut at)
+        items.push(move val)
+        nc_skip_space(text, mut at)
+        if at < text.len() && text.byte(at) == 44u8 { at += 1u64; continue }
+        if at < text.len() && text.byte(at) == 93u8 { at += 1u64; break }
+    }
+    items
+}
+
+priv fn nc_field_f32(fields: Vec<StructFieldEntry>, name: str) -> f32 {
+    for i in 0..fields.len() {
+        if eq_ignore_ascii_case(fields[i].name, name) { return fields[i].val.as_f32() }
+    }
+    0.0f32
+}
+
+priv fn nc_fields_as_floats(fields: Vec<StructFieldEntry>) -> Vec<StructFieldEntry> {
+    let out: Vec<StructFieldEntry> = []
+    for i in 0..fields.len() { out.push(StructFieldEntry { name: fields[i].name.clone(), val: .Float(fields[i].val.as_f32()) }) }
+    out
+}
+
+priv fn nc_fields_as_bytes(fields: Vec<StructFieldEntry>) -> Vec<StructFieldEntry> {
+    let out: Vec<StructFieldEntry> = []
+    for i in 0..fields.len() { out.push(StructFieldEntry { name: fields[i].name.clone(), val: .Byte(fields[i].val.as_u8()) }) }
+    out
+}
+
+priv fn nc_build_struct(kind: str, move fields: Vec<StructFieldEntry>) -> Value {
+    let low = ascii_lower(kind)
+    if low == "vector" {
+        return .Vector(Vec3.new(nc_field_f32(fields, "X"), nc_field_f32(fields, "Y"), nc_field_f32(fields, "Z")))
+    }
+    if low == "rotator" {
+        return .Rotator(Rotator.new(nc_field_f32(fields, "Pitch"), nc_field_f32(fields, "Yaw"), nc_field_f32(fields, "Roll")))
+    }
+    if low == "linearcolor" || low == "vector2d" {
+        let converted = nc_fields_as_floats(fields)
+        return .Struct { type_name: kind.clone(), fields: move converted }
+    }
+    if low == "color" {
+        let converted = nc_fields_as_bytes(fields)
+        return .Struct { type_name: kind.clone(), fields: move converted }
+    }
+    .Struct { type_name: kind.clone(), fields: move fields }
+}
+
+priv fn nc_typed_value(type_name: str, text: str, mut at: u64) -> Value {
+    nc_skip_space(text, mut at)
+    let low = ascii_lower(type_name)
+    if low == "boolproperty" {
+        return .Bool(nc_read_word(text, mut at) == "true")
+    }
+    if low == "byteproperty" {
+        let word = nc_read_word(text, mut at)
+        let n = nc_parse_i64(word) ?? 0i64
+        return .Byte(n.to_i32().to_u8())
+    }
+    if low == "intproperty" {
+        return .Int((nc_parse_i64(nc_read_word(text, mut at)) ?? 0i64).to_i32())
+    }
+    if low == "uint32property" {
+        return .Int64(nc_parse_i64(nc_read_word(text, mut at)) ?? 0i64)
+    }
+    if low == "floatproperty" {
+        return .Float(nc_parse_f64(nc_read_word(text, mut at)).to_f32())
+    }
+    if low == "doubleproperty" {
+        return .Double(nc_parse_f64(nc_read_word(text, mut at)))
+    }
+    if low == "nameproperty" {
+        return .Name(nc_read_quoted(text, mut at))
+    }
+    if low == "strproperty" {
+        return .Str(nc_read_quoted(text, mut at))
+    }
+    if low == "classproperty" {
+        return nc_class_value(nc_read_quoted(text, mut at))
+    }
+    if type_name.starts_with("Array<") {
+        let close = type_name.find(">") catch { std.NotFound { .. } => type_name.len() }
+        let inner = type_name[6u64..close].trim().clone()
+        return .Array(nc_typed_array(inner, text, mut at))
+    }
+    let fields = nc_struct_fields(text, mut at)
+    nc_build_struct(type_name, move fields)
+}
+
+priv fn nc_typed_array(inner: str, text: str, mut at: u64) -> Vec<Value> {
+    let items: Vec<Value> = []
+    nc_skip_space(text, mut at)
+    if at < text.len() && text.byte(at) == 91u8 { at += 1u64 }
+    while at < text.len() {
+        nc_skip_space(text, mut at)
+        if at >= text.len() { break }
+        let c = text.byte(at)
+        if c == 93u8 { at += 1u64; break }
+        if c == 44u8 { items.push(.None); at += 1u64; continue }
+        let val = nc_typed_value(inner, text, mut at)
+        items.push(move val)
+        nc_skip_space(text, mut at)
+        if at < text.len() && text.byte(at) == 44u8 { at += 1u64; continue }
+        if at < text.len() && text.byte(at) == 93u8 { at += 1u64; break }
+    }
+    items
+}
+
+priv fn nc_parse_row(line: str) -> Option<NativeConstructorRow> {
+    let open = line.find("[") catch { std.NotFound { .. } => return .None }
+    let close = line.find_from("] ", open) catch { std.NotFound { .. } => return .None }
+    let type_start = close + 2u64
+    let type_end = line.find_from(" ", type_start) catch { std.NotFound { .. } => return .None }
+    let name = line[0u64..open].trim().clone()
+    let idx = nc_parse_i64(line[open + 1u64..close].trim().clone()) ?? 0i64
+    let type_name = line[type_start..type_end].trim().clone()
+    let at = type_end + 1u64
+    let val = nc_typed_value(type_name, line, mut at)
+    .Some(NativeConstructorRow { name, index: idx.to_i32(), val: move val })
+}
+
+/// Adds one constructor row the way UE tagged-property arrays keep both the array view and each row.
+priv fn nc_push_row(mut props: Vec<PropertyEntry>, name: str, index: i32, move val: Value) {
+    if index <= 0i32 {
+        set_prop_in_vec(mut props, name, move val)
+        return
+    }
+    let idx = index.to_u64()
+    let found_i: i64 = -1i64
+    for i in 0..props.len() {
+        if eq_ignore_ascii_case(props[i].name, name) {
+            found_i = i.to_i64()
+            break
+        }
+    }
+    let zero_v = val.zero_default()
+    if found_i >= 0i64 {
+        let fi = found_i.to_u64()
+        match props[fi].val {
+            .Array(items) => {
+                let next = items.clone()
+                while next.len() <= idx { next.push(zero_v.clone()) }
+                next[idx] = val.clone()
+                props[fi].val = .Array(move next)
+            }
+            first_v => {
+                let first_copy = first_v.clone()
+                let next: Vec<Value> = [first_copy.clone()]
+                while next.len() <= idx { next.push(zero_v.clone()) }
+                next[idx] = val.clone()
+                props[fi].val = .Array(move next)
+                props.push(PropertyEntry { name: "${name}[0]", val: move first_copy })
+            }
+        }
+    } else {
+        let next: Vec<Value> = []
+        while next.len() <= idx { next.push(zero_v.clone()) }
+        next[idx] = val.clone()
+        props.push(PropertyEntry { name: name.clone(), val: .Array(move next) })
+    }
+    props.push(PropertyEntry { name: "${name}[$index]", val: move val })
+}
+
+/// What a native class's own constructor sets, in the form cooked Blueprint defaults use.
+pub fn native_constructor_defaults(name: str) -> Vec<PropertyEntry> {
+    let .Some(rows_text) = native_constructor_rows(ascii_lower(name)) else { return [] }
+    let props: Vec<PropertyEntry> = []
+    for line in rows_text.split("\n") {
+        if line.is_empty() { continue }
+        if nc_parse_row(line) is .Some(row) {
+            nc_push_row(mut props, row.name, row.index, row.val)
+        }
+    }
+    props
+}

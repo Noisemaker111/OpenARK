@@ -970,15 +970,22 @@ priv fn starts_with(host: MemoryHost, key: str) -> Vec<PropertyEntry> {
         if chain[idx] == "canvaspanel" {
             set_prop_in_vec(mut props, "ColorAndOpacity", schema_linear_color_white())
         }
+        let constructor_defaults = native_constructor_defaults(chain[idx])
+        if !constructor_defaults.is_empty() { apply_default_entries(mut props, constructor_defaults) }
         if host.classes.get_view(chain[idx]) is .Some(def) {
-            for j in 0..def.defaults.len() {
-                let d = def.defaults[j]
-                let over = match get_prop_in_vec(props, d.name) { .Some(under) => laid_over(under, rows_over(under, def.defaults, d)), .None => d.val.clone() }
-                set_prop_in_vec(mut props, d.name, move over)
-            }
+            apply_default_entries(mut props, def.defaults.clone())
         }
     }
     props
+}
+
+/// Applies one class's own default entries over what its parents already set.
+priv fn apply_default_entries(mut props: Vec<PropertyEntry>, own: Vec<PropertyEntry>) {
+    for j in 0..own.len() {
+        let d = own[j]
+        let over = match get_prop_in_vec(props, d.name) { .Some(under) => laid_over(under, rows_over(under, own.clone(), d)), .None => d.val.clone() }
+        set_prop_in_vec(mut props, d.name, move over)
+    }
 }
 
 /// What a class holds of a fixed row its parent has too: `ValuesToAddPerSecond[2]` alone leaves the parent's other eleven. `own`
