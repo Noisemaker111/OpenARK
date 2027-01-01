@@ -15,12 +15,12 @@ namespace blood_ark_server
 // ============================================================================
 
 pub const CHAT_MODE_GLOBAL: u8 = 0u8
-pub const CHAT_MODE_LOCAL: u8 = 1u8
-pub const CHAT_MODE_TRIBE: u8 = 2u8
+pub const CHAT_MODE_TRIBE: u8 = 1u8
+pub const CHAT_MODE_LOCAL: u8 = 2u8
 pub const CHAT_MODE_ALLIANCE: u8 = 3u8
 pub const CHAT_MODE_SERVER_BROADCAST: u8 = 4u8
 
-pub const LOCAL_CHAT_RADIUS_CM: f32 = 4500.0f32
+pub const LOCAL_CHAT_RADIUS_CM: f32 = 4000.0f32
 pub const MAX_CHAT_HISTORY: u64 = 500u64
 
 /// Stock 13-field `FChatMessage` matching `StockStructKind.ChatMessage` in `replication.blood`.
@@ -35,10 +35,10 @@ pub struct ChatMessagePayload {
     pub sender_tribe_id: i32
     pub send_time: f64
     pub send_mode: u8
-    pub sender_team_id: u32
-    pub icon_idx: u8
+    pub radio_frequency: u32
+    pub chat_type: u8
     pub sender_icon: NetworkGuid
-    pub chat_tag: str
+    pub user_id: str
 }
 
 pub fn ChatMessagePayload.to_prop_value(c: ChatMessagePayload) -> RepPropValue {
@@ -52,10 +52,10 @@ pub fn ChatMessagePayload.to_prop_value(c: ChatMessagePayload) -> RepPropValue {
     fields.push(.Int32 { v: c.sender_tribe_id })
     fields.push(.Double { v: c.send_time })
     fields.push(.Byte { v: c.send_mode })
-    fields.push(.UInt32 { v: c.sender_team_id })
-    fields.push(.Byte { v: c.icon_idx })
+    fields.push(.UInt32 { v: c.radio_frequency })
+    fields.push(.Byte { v: c.chat_type })
     fields.push(.Object { v: c.sender_icon })
-    fields.push(.Str { v: c.chat_tag.clone() })
+    fields.push(.Str { v: c.user_id.clone() })
     .Struct { fields: move fields }
 }
 
@@ -71,10 +71,10 @@ pub fn parse_chat_message_payload(val: RepPropValue) -> Option<ChatMessagePayloa
         let sender_tribe_id = match fields[6] { .Int32 { v } => v, _ => return .None }
         let send_time = match fields[7] { .Double { v } => v, _ => return .None }
         let send_mode = match fields[8] { .Byte { v } => v, _ => return .None }
-        let sender_team_id = match fields[9] { .UInt32 { v } => v, _ => return .None }
-        let icon_idx = match fields[10] { .Byte { v } => v, _ => return .None }
+        let radio_frequency = match fields[9] { .UInt32 { v } => v, _ => return .None }
+        let chat_type = match fields[10] { .Byte { v } => v, _ => return .None }
         let sender_icon = match fields[11] { .Object { v } => v, _ => return .None }
-        let chat_tag = match fields[12] { .Str { v } => v.clone(), _ => return .None }
+        let user_id = match fields[12] { .Str { v } => v.clone(), _ => return .None }
         return .Some(ChatMessagePayload {
             sender_name,
             sender_steam_name,
@@ -85,10 +85,10 @@ pub fn parse_chat_message_payload(val: RepPropValue) -> Option<ChatMessagePayloa
             sender_tribe_id,
             send_time,
             send_mode,
-            sender_team_id,
-            icon_idx,
+            radio_frequency,
+            chat_type,
             sender_icon,
-            chat_tag,
+            user_id,
         })
     }
     .None
@@ -201,26 +201,37 @@ pub fn ChatHistory.drain_for_rcon(mut h: ChatHistory) -> str {
     "${std.text.join(lines, "\n")}\n"
 }
 
-/// Checks whether a chat message from `(sender_pos, sender_tribe_id, send_mode)` should be
-/// delivered to a recipient at `(recipient_pos, recipient_tribe_id)`.
-pub fn should_deliver_chat(
+/// What kind of chat a recipient hears, and its radio frequency, after the server's routing rules.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerSendChatMessage_Implementation (0x00e78480)
+pub fn chat_delivery(
     send_mode: u8,
     sender_pos: Vec3,
     sender_tribe_id: i32,
     recipient_pos: Vec3,
     recipient_tribe_id: i32,
-) -> bool {
-    if send_mode == CHAT_MODE_GLOBAL || send_mode == CHAT_MODE_SERVER_BROADCAST {
-        return true
-    }
-    if send_mode == CHAT_MODE_TRIBE || send_mode == CHAT_MODE_ALLIANCE {
-        return sender_tribe_id > 0i32 && sender_tribe_id == recipient_tribe_id
-    }
-    if send_mode == CHAT_MODE_LOCAL {
+    proximity: bool,
+    recipient_range_scale: f32,
+    allied: bool,
+    has_radio: bool,
+    shared_frequency: Option<u32>,
+) -> Option<(u8, u32)> {
+    if send_mode == CHAT_MODE_GLOBAL || send_mode == CHAT_MODE_LOCAL {
+        if send_mode == CHAT_MODE_GLOBAL && !proximity { return .Some((0u8, 0u32)) }
         let d2 = recipient_pos.sub(sender_pos).len_sq()
-        return d2 <= LOCAL_CHAT_RADIUS_CM * LOCAL_CHAT_RADIUS_CM
+        let reach = LOCAL_CHAT_RADIUS_CM * recipient_range_scale
+        if reach >= 0.0f32 && d2 <= reach * reach { return .Some((1u8, 0u32)) }
+        return .None
     }
-    true
+    if send_mode != CHAT_MODE_TRIBE && send_mode != CHAT_MODE_ALLIANCE { return .None }
+    let same = sender_tribe_id == recipient_tribe_id
+    if has_radio && (proximity || !same) {
+        if shared_frequency is .Some(frequency) { return .Some((2u8, frequency)) }
+        return .None
+    }
+    if !proximity && (same || (send_mode == CHAT_MODE_ALLIANCE && allied)) {
+        return .Some((if send_mode == CHAT_MODE_TRIBE { 3u8 } else { 4u8 }, 0u32))
+    }
+    .None
 }
 
 // ============================================================================

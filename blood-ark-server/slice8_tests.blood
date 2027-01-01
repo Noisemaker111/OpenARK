@@ -111,15 +111,22 @@ test "chat and tribes: global/tribe/local radius routing, invite/kick/leave & at
     let tmp = std.r#test.TempDir.with_prefix("blood_ark_s8_tribes_") catch { std.sys.IoError { .. } => { assert false; return } }
     defer { let _ = try { std.r#test.TempDir.close(move tmp)?; true } catch { std.sys.IoError { .. } => false } }
 
-    // 1. Chat routing rules: Global -> all, Tribe -> same tribe only, Local -> <= 4500 cm
+    // 1. Chat routing rules: Global -> all, Tribe -> same tribe only, Local -> <= 4000 cm
     let p_origin = Vec3.new(0.0f32, 0.0f32, 0.0f32)
     let p_near = Vec3.new(2000.0f32, 0.0f32, 0.0f32)
     let p_far = Vec3.new(9000.0f32, 0.0f32, 0.0f32)
-    assert should_deliver_chat(CHAT_MODE_GLOBAL, p_origin, 100i32, p_far, 200i32)
-    assert should_deliver_chat(CHAT_MODE_TRIBE, p_origin, 100i32, p_far, 100i32)
-    assert !should_deliver_chat(CHAT_MODE_TRIBE, p_origin, 100i32, p_near, 200i32)
-    assert should_deliver_chat(CHAT_MODE_LOCAL, p_origin, 100i32, p_near, 200i32)
-    assert !should_deliver_chat(CHAT_MODE_LOCAL, p_origin, 100i32, p_far, 100i32)
+    assert CHAT_MODE_GLOBAL == 0u8 && CHAT_MODE_TRIBE == 1u8 && CHAT_MODE_LOCAL == 2u8 && CHAT_MODE_ALLIANCE == 3u8
+    assert chat_delivery(CHAT_MODE_GLOBAL, p_origin, 100i32, p_far, 200i32, false, 1.0f32, false, false, .None) == .Some((0u8, 0u32))
+    assert chat_delivery(CHAT_MODE_TRIBE, p_origin, 100i32, p_far, 100i32, false, 1.0f32, false, false, .None) == .Some((3u8, 0u32))
+    assert chat_delivery(CHAT_MODE_TRIBE, p_origin, 100i32, p_near, 200i32, false, 1.0f32, false, false, .None).is_none()
+    assert chat_delivery(CHAT_MODE_LOCAL, p_origin, 100i32, p_near, 200i32, false, 1.0f32, false, false, .None) == .Some((1u8, 0u32))
+    assert chat_delivery(CHAT_MODE_LOCAL, p_origin, 100i32, p_far, 100i32, false, 1.0f32, false, false, .None).is_none()
+    assert chat_delivery(CHAT_MODE_LOCAL, p_origin, 100i32, Vec3.new(3999.0f32, 0.0f32, 0.0f32), 200i32, false, 1.0f32, false, false, .None).is_some()
+    assert chat_delivery(CHAT_MODE_LOCAL, p_origin, 100i32, Vec3.new(4000.0f32, 0.0f32, 0.0f32), 200i32, false, 1.0f32, false, false, .None).is_some()
+    assert chat_delivery(CHAT_MODE_LOCAL, p_origin, 100i32, Vec3.new(4001.0f32, 0.0f32, 0.0f32), 200i32, false, 1.0f32, false, false, .None).is_none()
+    assert chat_delivery(CHAT_MODE_SERVER_BROADCAST, p_origin, 100i32, p_near, 200i32, false, 1.0f32, false, false, .None).is_none()
+    assert chat_delivery(CHAT_MODE_GLOBAL, p_origin, 100i32, p_far, 200i32, true, 1.0f32, false, false, .None).is_none()
+    assert chat_delivery(CHAT_MODE_TRIBE, p_origin, 100i32, p_near, 100i32, true, 1.0f32, false, false, .None).is_none()
 
     // FChatMessage 13-field wire round-trip
     let msg = ChatMessagePayload {
@@ -132,10 +139,10 @@ test "chat and tribes: global/tribe/local radius routing, invite/kick/leave & at
         sender_tribe_id: 1_000_050_001i32,
         send_time: 123.5,
         send_mode: CHAT_MODE_TRIBE,
-        sender_team_id: 1_000_050_001u32,
-        icon_idx: 0u8,
+        radio_frequency: 0u32,
+        chat_type: 3u8,
         sender_icon: NetworkGuid.invalid(),
-        chat_tag: "Tribe",
+        user_id: "",
     }
     let enc_args = encode_client_chat_message_args(msg)
     let dec_msg = parse_client_chat_message_args(enc_args)

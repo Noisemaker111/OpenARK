@@ -1,0 +1,165 @@
+namespace blood_ark_server
+
+// Content blocks emitted by the client action owner for the same UTF-16 message and all four modes.
+fn chat_request_bodies() -> Vec<Vec<u8>> {
+    [
+        [222u8, 9u8, 52u8, 45u8, 18u8, 136u8, 255u8, 255u8, 255u8, 191u8, 4u8, 64u8, 14u8, 48u8, 7u8, 80u8, 6u8, 0u8, 2u8, 208u8, 131u8, 13u8, 224u8, 13u8, 0u8, 0u8].to_vec(),
+        [246u8, 9u8, 52u8, 93u8, 18u8, 136u8, 255u8, 255u8, 255u8, 191u8, 4u8, 64u8, 14u8, 48u8, 7u8, 80u8, 6u8, 0u8, 2u8, 208u8, 131u8, 13u8, 224u8, 13u8, 0u8, 48u8].to_vec(),
+        [246u8, 9u8, 52u8, 93u8, 18u8, 136u8, 255u8, 255u8, 255u8, 191u8, 4u8, 64u8, 14u8, 48u8, 7u8, 80u8, 6u8, 0u8, 2u8, 208u8, 131u8, 13u8, 224u8, 13u8, 0u8, 80u8].to_vec(),
+        [246u8, 9u8, 52u8, 93u8, 18u8, 136u8, 255u8, 255u8, 255u8, 191u8, 4u8, 64u8, 14u8, 48u8, 7u8, 80u8, 6u8, 0u8, 2u8, 208u8, 131u8, 13u8, 224u8, 13u8, 0u8, 112u8].to_vec(),
+    ].to_vec()
+}
+
+test "client chat content blocks reach the server RPC decoder" {
+    let bodies = chat_request_bodies()
+    for mode in 0u64..4u64 {
+        let bits = if mode == 0u64 { 205u64 } else { 208u64 }
+        let payload = BitWriter.new()
+        payload.write_bits(bodies[mode].view_of(), bits)
+        let bunch = Bunch.new(CH_IDX_PLAYER_CONTROLLER, 0u32, true, move payload)
+        let layout = build_player_controller_layout()
+        let props = layout.default_values()
+        let pm = PackageMapClient.new()
+        let cache = NetGuidCache.new()
+        let decoded = process_actor_bunch(bunch, NetworkGuid.invalid(), true, layout, build_player_controller_net_cache(), build_character_movement_net_cache(), mut props, mut pm, mut cache) catch { NetError { .. } => { assert false; return } }
+        assert decoded.blocks.len() == 1u64
+        if decoded.blocks[0] is .Rpc { rpc, .. } {
+            assert rpc.function_name == "ServerSendChatMessage"
+            assert parse_server_send_chat_args(rpc.args) == .Some(("Käse 😀", mode.to_u8()))
+        } else { assert false }
+    }
+}
+
+// Exercise the production decoder, controller handler and per-peer encoder in memory.
+test "client chat requests reach the selected recipient messages" {
+    provide { std.sys.Host } {
+        let cases = [(false, 0u64), (false, 1u64), (false, 2u64), (true, 0u64), (true, 1u64), (true, 2u64), (true, 3u64)]
+        let bodies = chat_request_bodies()
+        for (proximity, mode) in cases {
+            let srv = ArkServer.new("Chat", "TheIsland", 0u16, spawn_dino_herd(4u64))
+            srv.on_fixture = true
+            let _ = use_rule_line(mut srv.game_rules, "proximitychat", if proximity { "True" } else { "False" })
+            for i in 0u64..4u64 {
+                let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x0A00_0001u32 + i.to_u32()), port: 10000u16 })
+                srv.peers[pi].player_actor_idx = .Some(i)
+                srv.peers[pi].handshake.state = .Joined
+                srv.peers[pi].handshake.player_name = ""
+                srv.metadata[i].player_name = "Survivor"
+                srv.gameplay.targeting_team[i] = if i < 2u64 { 100001i32 } else { 100002i32 }
+                srv.actors.px[i] = [0.0f32, 3999.0f32, 4000.0f32, 4001.0f32][i]
+                srv.actors.py[i] = 0.0f32
+                srv.actors.pz[i] = 0.0f32
+            }
+            let bits = if mode == 0u64 { 205u64 } else { 208u64 }
+            let body = BitWriter.new()
+            body.write_bits(bodies[mode].view_of(), bits)
+            let bunch = Bunch.new(CH_IDX_PLAYER_CONTROLLER, 0u32, true, move body)
+            let layout = build_player_controller_layout()
+            let calls = build_player_controller_net_cache()
+            let movement = build_character_movement_net_cache()
+            let props = layout.default_values()
+            let incoming_pm = PackageMapClient.new()
+            let incoming_cache = NetGuidCache.new()
+            let dec = process_actor_bunch(bunch, NetworkGuid.invalid(), true, layout, calls, movement, mut props, mut incoming_pm, mut incoming_cache) catch { NetError { .. } => { assert false; return } }
+            assert dec.blocks.len() == 1u64
+            if dec.blocks[0] is .Rpc { rpc, .. } {
+                let resolved = srv.with_named_components(0u64, rpc)
+                srv.handle_pc_rpc(0u64, resolved)
+            } else { assert false }
+            for i in 0u64..4u64 {
+                let queued = srv.peers[i].conn.queued_bunches
+                let pm = PackageMapClient.new()
+                let cache = NetGuidCache.new()
+                let lines = Vec.new<ChatMessagePayload>()
+                for b in queued {
+                    std.sys.Stdio.eprintln("bunch proximity=$proximity mode=$mode recipient=$i bits=${b.num_bits} bytes=${b.data}")
+                    let vals = srv.layout_pc.default_values()
+                    let out = process_actor_bunch(b.dup(), srv.peers[i].pc_guid, false, srv.layout_pc, srv.pc_net_cache, srv.mv_net_cache, mut vals, mut pm, mut cache) catch { NetError { .. } => { assert false; return } }
+                    for block in out.blocks {
+                        if block is .Rpc { rpc, .. } && rpc.function_name == "ClientChatMessage" {
+                            if parse_client_chat_message_args(rpc.args) is .Some(line) { lines.push(line) }
+                        }
+                    }
+                }
+                std.sys.Stdio.eprintln("delivery proximity=$proximity mode=$mode recipient=$i count=${lines.len()}")
+                let expected = if !proximity && mode == 0u64 { true } else if !proximity && mode == 1u64 { i < 2u64 } else if mode == 2u64 || (proximity && mode == 0u64) { i < 3u64 } else { false }
+                assert lines.len() == if expected { 1u64 } else { 0u64 }
+                if expected {
+                    let line = lines[0]
+                    std.sys.Stdio.eprintln("fields name=${line.sender_name} steam=${line.sender_steam_name} tribe=${line.sender_tribe_name} sender=${line.sender_id} message=${line.message} receiver=${line.receiver_name} team=${line.sender_tribe_id} time=${line.send_time} mode=${line.send_mode} frequency=${line.radio_frequency} type=${line.chat_type} icon=${line.sender_icon.val} user=${line.user_id}")
+                    let kind = if !proximity && mode == 0u64 { 0u8 } else if mode == 1u64 { 3u8 } else { 1u8 }
+                    assert line.sender_name == "Survivor" && line.sender_steam_name == "" && line.sender_tribe_name == ""
+                    assert line.sender_id == 0u32 && line.message == "Käse 😀" && line.receiver_name == ""
+                    assert line.sender_tribe_id == 100001i32 && line.send_time == 0.0 && line.send_mode == mode.to_u8()
+                    assert line.radio_frequency == 0u32 && line.chat_type == kind && !line.sender_icon.is_valid() && line.user_id == ""
+                }
+            }
+        }
+    }
+}
+
+@tag("game-files")
+@timeout(ms: 300000)
+test "slotted radios carry tribe chat only to the matching frequency" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("Chat radio", "TheIsland", 0u16, spawn_dino_herd(4u64))
+        srv.on_fixture = true
+        let roots = ArkMapRoots.empty()
+        roots.content_root = std.sys.Env.var("ARK_CONTENT") ?? ""
+        assert !roots.content_root.is_empty()
+        srv.dino_registry.roots = roots
+        let package = "/Game/PrimalEarth/CoreBlueprints/Weapons/PrimalItemRadio"
+        srv.dino_registry.note("PrimalItemRadio_C", package)
+        let kind = srv.load_item_class("PrimalItemRadio_C")
+        assert kind != ITEM_NONE && srv.item_settings(kind).is_a("PrimalItem_Radio")
+        for i in 0u64..4u64 {
+            let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x0A00_0001u32 + i.to_u32()), port: 10000u16 })
+            srv.peers[pi].player_actor_idx = .Some(i)
+            srv.peers[pi].handshake.state = .Joined
+            srv.peers[pi].handshake.player_name = ""
+            srv.metadata[i].player_name = "Survivor"
+            srv.gameplay.targeting_team[i] = 100001i32 + i.to_i32()
+            srv.actors.px[i] = [0.0f32, 6000.0f32, 7000.0f32, 8000.0f32][i]
+            srv.actors.py[i] = 0.0f32
+            srv.actors.pz[i] = 0.0f32
+            let id = srv.inventories[i].add_item_modded(kind, 1u32, 3i32, srv.workshop_mods).0
+            let .Some(slot) = srv.inventories[i].find_by_id(id) else { assert false; return }
+            srv.inventories[i].items[slot].clip.rounds = [123456u32, 123456u32, 654321u32, 0u32][i]
+        }
+        let body = BitWriter.new()
+        body.write_bits(chat_request_bodies()[1].view_of(), 208u64)
+        let bunch = Bunch.new(CH_IDX_PLAYER_CONTROLLER, 0u32, true, move body)
+        let layout = build_player_controller_layout()
+        let props = layout.default_values()
+        let pm = PackageMapClient.new()
+        let cache = NetGuidCache.new()
+        let dec = process_actor_bunch(bunch, NetworkGuid.invalid(), true, layout, build_player_controller_net_cache(), build_character_movement_net_cache(), mut props, mut pm, mut cache) catch { NetError { .. } => { assert false; return } }
+        assert dec.blocks.len() == 1u64
+        if dec.blocks[0] is .Rpc { rpc, .. } {
+            let resolved = srv.with_named_components(0u64, rpc)
+            srv.handle_pc_rpc(0u64, resolved)
+        } else { assert false }
+        for i in 0u64..4u64 {
+            let queued = srv.peers[i].conn.queued_bunches
+            std.sys.Stdio.eprintln("radio recipient=$i count=${queued.len()}")
+            assert queued.len() == if i < 2u64 { 1u64 } else { 0u64 }
+            if i < 2u64 {
+                let b = queued[0].dup()
+                std.sys.Stdio.eprintln("radio_bunch recipient=$i bits=${b.num_bits} bytes=${b.data}")
+                let vals = layout.default_values()
+                let outpm = PackageMapClient.new()
+                let outcache = NetGuidCache.new()
+                let out = process_actor_bunch(b, NetworkGuid.invalid(), false, layout, build_player_controller_net_cache(), build_character_movement_net_cache(), mut vals, mut outpm, mut outcache) catch { NetError { .. } => { assert false; return } }
+                assert out.blocks.len() == 1u64
+                if out.blocks[0] is .Rpc { rpc, .. } {
+                    assert rpc.function_name == "ClientChatMessage"
+                    let .Some(line) = parse_client_chat_message_args(rpc.args) else { assert false; return }
+                    std.sys.Stdio.eprintln("radio_fields recipient=$i mode=${line.send_mode} frequency=${line.radio_frequency} type=${line.chat_type} message=${line.message}")
+                    assert line.send_mode == 1u8 && line.message == "Käse 😀"
+                    assert line.chat_type == if i == 0u64 { 3u8 } else { 2u8 }
+                    assert line.radio_frequency == if i == 0u64 { 0u32 } else { 123456u32 }
+                } else { assert false }
+            }
+        }
+    }
+}

@@ -13,10 +13,10 @@ pub fn ArkServer.broadcast_server_chat(mut srv: ArkServer, msg: str, is_broadcas
         sender_tribe_id: 0i32,
         send_time: srv.tick_count.to_f64() * 0.033333335,
         send_mode: CHAT_MODE_SERVER_BROADCAST,
-        sender_team_id: 0u32,
-        icon_idx: if is_broadcast { 1u8 } else { 0u8 },
+        radio_frequency: 0u32,
+        chat_type: 0u8,
         sender_icon: NetworkGuid.invalid(),
-        chat_tag: if is_broadcast { "Broadcast" } else { "ServerChat" },
+        user_id: "",
     }
     let _ = srv.chat_history.record(payload)
     srv.total_chat_messages += 1u64
@@ -56,20 +56,23 @@ pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str
         sender_name: sender_name.clone(),
         sender_steam_name: srv.peers[sender_pi].handshake.player_name.clone(),
         sender_tribe_name,
-        sender_id: srv.peers[sender_pi].handshake.client_id.to_u32(),
+        sender_id: if srv.metadata[sender_ai].saved_player_id == 0u64 && srv.metadata[sender_ai].steam_id == 0u64 { 0u32 } else { srv.linked_player_id(sender_ai).to_u32() },
         message: clean,
         receiver_name: "",
         sender_tribe_id,
         send_time: srv.tick_count.to_f64() * 0.033333335,
         send_mode,
-        sender_team_id: sender_tribe_id.to_u32(),
-        icon_idx: 0u8,
+        radio_frequency: 0u32,
+        chat_type: 0u8,
         sender_icon: NetworkGuid.invalid(),
-        chat_tag: "",
+        user_id: if srv.peers[sender_pi].handshake.steam_id == 0u64 { "" } else { "${srv.peers[sender_pi].handshake.steam_id}" },
     }
     let _ = srv.chat_history.record(payload)
     srv.total_chat_messages += 1u64
 
+    let proximity = srv.rule_value("ProximityChat") != 0.0f32
+    let radio_mode = send_mode == CHAT_MODE_TRIBE || send_mode == CHAT_MODE_ALLIANCE
+    let has_radio = radio_mode && !srv.radio_frequencies(sender_ai).is_empty()
     let delivered = 0u64
     for rpi in 0..srv.peers.len() {
         if srv.peers[rpi].handshake.state != .Joined { continue }
@@ -77,7 +80,13 @@ pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str
         if rai >= srv.actors.len() || rai >= srv.gameplay.is_dead.len() { continue }
         let rpos = Vec3.new(srv.actors.px[rai], srv.actors.py[rai], srv.actors.pz[rai])
         let rtribe = srv.gameplay.targeting_team[rai]
-        if should_deliver_chat(send_mode, sender_pos, sender_tribe_id, rpos, rtribe) {
+        let scale = if srv.gameplay.unconscious[rai] != 0u8 { srv.rule_value("ProximityRadiusUnconsiousScale") } else { 1.0f32 }
+        let radio_route = has_radio && (proximity || sender_tribe_id != rtribe)
+        let allied = send_mode == CHAT_MODE_ALLIANCE && !proximity && !radio_route && sender_tribe_id != rtribe && srv.tribes_allied(sender_tribe_id, rtribe)
+        let shared: Option<u32> = if radio_route { srv.shared_radio_frequency(sender_ai, rai) } else { .None }
+        if chat_delivery(send_mode, sender_pos, sender_tribe_id, rpos, rtribe, proximity, scale, allied, has_radio, shared) is .Some((kind, frequency)) {
+            payload.chat_type = kind
+            payload.radio_frequency = frequency
             payload.sender_icon = srv.chat_badge(sender_pi, rpi)
             let args = encode_client_chat_message_args(payload)
             if srv.send_pc_rpc(rpi, "ClientChatMessage", args) {

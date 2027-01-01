@@ -87,8 +87,8 @@ fn drain_slice8_client_pc_rpcs(
                             } else if rpc.function_name == "ClientServerChatMessage" && !rpc.args.is_empty() && rpc.args[0] is .Str { v: words } {
                                 chats.push(ChatMessagePayload {
                                     sender_name: "", sender_steam_name: "", sender_tribe_name: "", sender_id: 0u32, message: words.clone(), receiver_name: "",
-                                    sender_tribe_id: 0i32, send_time: 0.0, send_mode: CHAT_MODE_SERVER_BROADCAST, sender_team_id: 0u32, icon_idx: 0u8,
-                                    sender_icon: NetworkGuid.invalid(), chat_tag: "",
+                                    sender_tribe_id: 0i32, send_time: 0.0, send_mode: CHAT_MODE_SERVER_BROADCAST, radio_frequency: 0u32, chat_type: 0u8,
+                                    sender_icon: NetworkGuid.invalid(), user_id: "",
                                 })
                             } else if rpc.function_name == "ClientNotifyUnlockedEngram" {
                                 if rpc.args.len() >= 2u64 {
