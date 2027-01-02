@@ -243,3 +243,64 @@ test "mounted attack legacy: swing mark prevents duplicate step_attack_anims dis
         assert outbound_anim_calls(srv, pi, dg).len() == 1u64
     }
 }
+
+@tag("game-files")
+test "mounted attack: Crab BPShouldCancelDoAttack true cancels with cur=255 last=0 and no RPC or stamina spend" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("CrabTrueCancel")
+        let di = srv.stands_here("Crab_Character_BP_C")
+        srv.gameplay.is_tamed[di] = 1u8
+        srv.gameplay.targeting_team[di] = srv.gameplay.targeting_team[0]
+        srv.prepare_ride(di)
+        let (pi, dg) = mounted_peer(mut srv, di, 0x5108u32)
+        // Match owner5-crab-sra-no-perm-cancel.json: unridden (Rider=None), permission off, cancel on.
+        // Crab's BPShouldCancelDoAttack short-circuits to false when IsValid(Rider) is true.
+        srv.actors.mode[di] = 0u8
+        srv.gameplay.rider_actor_idx[di] = -1i32
+        set_live_dino_prop(mut srv, di, "Rider", .Object(.None))
+        set_live_attack_field(mut srv, di, 0u64, "bUseBlueprintCanRiderAttack", .Bool(false))
+        set_live_dino_prop(mut srv, di, "bUseBPShouldCancelDoAttack", .Bool(true))
+        set_live_dino_prop(mut srv, di, "CurrentAttackIndex", .Byte(255u8))
+        set_live_dino_prop(mut srv, di, "LastAttackIndex", .Byte(255u8))
+        set_live_dino_prop(mut srv, di, "LastAttackedTime", .Double(-1000.0))
+        let .Some(fact) = srv.mounted_attack_fact(srv.gameplay.species_id[di], 0i32) else { assert false; return }
+        let before = srv.total_mount_attacks
+        let before_stam = srv.actors.stamina[di]
+        srv.mounted_cooked_attack(pi, 0u64, di, 0i32, fact)
+        srv.step_attack_anims()
+        assert srv.total_mount_attacks == before
+        assert srv.actors.stamina[di] == before_stam
+        assert outbound_anim_calls(srv, pi, dg).is_empty()
+        assert srv.ran(di, "BPShouldCancelDoAttack")
+        assert !srv.ran(di, "BPDoAttack")
+        assert live_dino_prop(srv, di, "CurrentAttackIndex") is .Byte(255u8)
+        assert live_dino_prop(srv, di, "LastAttackIndex") is .Byte(0u8)
+        if live_dino_prop(srv, di, "LastAttackedTime") is .Double(t) { assert t == -1000.0 } else { assert false }
+        assert live_dino_prop(srv, di, "ActiveState") is .None
+    }
+}
+
+@tag("game-files")
+test "mounted attack: Crab stale stamina after script init still refuses low-stamina attack" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("CrabStaleStamina")
+        let (pi, di, _, dg) = mount_cooked(mut srv, "Crab_Character_BP_C", 0x5109u32)
+        srv.actors.mode[di] = MODE_WALKING
+        set_live_attack_field(mut srv, di, 0u64, "bPreventWhenInsufficientStamina", .Bool(true))
+        set_live_dino_prop(mut srv, di, "CurrentAttackIndex", .Byte(255u8))
+        set_live_dino_prop(mut srv, di, "LastAttackIndex", .Byte(255u8))
+        set_live_dino_prop(mut srv, di, "LastAttackedTime", .Double(-1000.0))
+        // Drop live server stamina AFTER script_body init without touching rt0.host.statuses.
+        srv.actors.stamina[di] = 0.0f32
+        let before = srv.total_mount_attacks
+        send_request_attack(mut srv, pi, dg, 0i32)
+        srv.step_attack_anims()
+        assert srv.total_mount_attacks == before
+        assert outbound_anim_calls(srv, pi, dg).is_empty()
+        assert !srv.ran(di, "BPShouldCancelDoAttack")
+        assert !srv.ran(di, "BPDoAttack")
+        assert live_dino_prop(srv, di, "CurrentAttackIndex") is .Byte(0u8)
+        assert live_dino_prop(srv, di, "LastAttackIndex") is .Byte(0u8)
+        if live_dino_prop(srv, di, "LastAttackedTime") is .Double(t) { assert t == -1000.0 } else { assert false }
+    }
+}

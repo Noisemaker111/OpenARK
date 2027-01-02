@@ -377,6 +377,8 @@ fn ArkServer.mounted_cooked_attack(mut srv: ArkServer, pi: u64, ai: u64, di: u64
     srv.set_current_attack_index(mut rt0, object, index, now)
     let rider_last = srv.live_row_f64(rt0, object, index, "RiderLastAttackTime")
     let st0 = rt0.host.take_or_init_status(object)
+    st0.current_values[blood_ark_bpvm.STAT_STAMINA] = srv.actors.stamina[di]
+    st0.max_values[blood_ark_bpvm.STAT_STAMINA] = srv.actors.max_stamina[di]
     let st_add = match rt0.host.status_extras.get_view(object.id) { .Some(e) => e.additional[blood_ark_bpvm.STAT_STAMINA], .None => 0.0f32 }
     let stamina_avail = st0.current_values[blood_ark_bpvm.STAT_STAMINA] + st_add
     rt0.host.statuses.insert(object.id, move st0)

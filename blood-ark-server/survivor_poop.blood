@@ -111,9 +111,7 @@ fn ArkServer.do_asked(mut srv: ArkServer) needs { std.sys.Fs } {
             if player is .Some(pi) { if asked[i].what == "Poop" { srv.relieve(row) } else if asked[i].what == "BareHands" { srv.put_weapon_away(pi, row) } else if asked[i].what == "Wield" && asked[i].item is .Some(item) { srv.wield_item(pi, row, item) } }
             let rider = srv.gameplay.rider_actor_idx[row]
             if asked[i].what == "Attack" && rider >= 0i32 && srv.peer_of(rider.to_u64()) is .Some(pi) {
-                if asked[i].amount == 0i32 { srv.mounted_attack(pi, rider.to_u64(), MOUNT_ATTACK_PRIMARY) }
-                else if asked[i].amount == 1i32 { srv.mounted_attack(pi, rider.to_u64(), MOUNT_ATTACK_SECONDARY) }
-                else if asked[i].amount >= 2i32 && asked[i].amount <= 255i32 { srv.mounted_extra_attack(rider.to_u64(), row, asked[i].amount) }
+                if asked[i].amount >= 0i32 && asked[i].amount <= 255i32 { srv.mounted_request_attack(pi, rider.to_u64(), asked[i].amount) }
             }
             if asked[i].what == "InterruptLanding" && rider >= 0i32 && srv.peer_of(rider.to_u64()) is .Some(pi) { srv.interrupt_landing(pi, row) }
             if asked[i].what == "ToggleFlight" && rider >= 0i32 && srv.peer_of(rider.to_u64()) is .Some(pi) { srv.toggle_flight(pi, rider.to_u64()) }
