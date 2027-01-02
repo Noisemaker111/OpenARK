@@ -1,0 +1,27 @@
+namespace blood_ark_client
+
+test "client native gameplay dispatcher resolves base and lifted gameplay symbols" {
+    assert is_client_gameplay_native("AActor::ActorHasTag")
+    assert is_client_gameplay_native("UPrimalItem::GetItemQuantity")
+    assert is_client_gameplay_native("UCharacterMovementComponent::GetMaxSpeed")
+    assert is_client_gameplay_native("AShooterPlayerController::GetShooterPlayerState")
+    assert is_client_gameplay_native("FClassNetCache::GetFromField")
+    assert is_client_gameplay_native("AActor::MulticastDrawDebugBox")
+    assert !is_client_gameplay_native("UUnwiredTestClass::DoThing")
+    assert !is_client_gameplay_native("FSlateRHIRenderer::PrepareToTakeScreenshot")
+}
+
+test "client native gameplay dispatcher evaluates AActor::ActorHasTag" {
+    let two = "|.Tags=[nRex;,nTamed_2;]"
+    assert (dispatch_client_native_frame("AActor::ActorHasTag", "member|nTamed_2;$two") ?? "").starts_with("T")
+    assert (dispatch_client_native_frame("AActor::ActorHasTag", "member|nTamed_1;$two") ?? "").starts_with("F")
+    assert (dispatch_client_rpc_native("AActor", "ActorHasTag", "member|nRex;|.Tags=[]") ?? "").starts_with("F")
+}
+
+test "client native gameplay dispatcher evaluates UPrimalItem::GetItemQuantity" {
+    assert eval_client_item_quantity(17i32) == .Some(17u32)
+    assert eval_client_item_quantity(0i32) == .Some(0u32)
+    assert dispatch_client_native_frame("FSlateRHIRenderer::PrepareToTakeScreenshot", "member") is .None
+    assert dispatch_client_native_frame("UUnwiredTestClass::DoThing", "member") is .None
+    assert dispatch_client_rpc_native("", "ActorHasTag", "member") is .None
+}

@@ -1,0 +1,470 @@
+/// Gameplay, player, movement, animation, camera, network, sound, and RPC dispatch for the client functions package.
+/// Routes only the owned non-rendering subsystem groups so runtime callers stay decoupled from drawing/UI/reading/fx.
+namespace blood_ark_functions
+
+/// True when `group` is a base gameplay/player/movement/animation/camera/network/answering binding group.
+fn is_gameplay_tied_group(group: u64) -> bool {
+    match group {
+        0u64 => true
+        1u64 => true
+        2u64 => true
+        3u64 => true
+        4u64 => true
+        5u64 => true
+        6u64 => true
+        7u64 => true
+        8u64 => true
+        9u64 => true
+        10u64 => true
+        11u64 => true
+        12u64 => true
+        13u64 => true
+        14u64 => true
+        15u64 => true
+        16u64 => true
+        25u64 => true
+        26u64 => true
+        46u64 => true
+        47u64 => true
+        48u64 => true
+        49u64 => true
+        50u64 => true
+        51u64 => true
+        52u64 => true
+        53u64 => true
+        54u64 => true
+        55u64 => true
+        56u64 => true
+        57u64 => true
+        58u64 => true
+        59u64 => true
+        60u64 => true
+        61u64 => true
+        62u64 => true
+        63u64 => true
+        64u64 => true
+        65u64 => true
+        66u64 => true
+        67u64 => true
+        68u64 => true
+        _ => false
+    }
+}
+
+/// True when `group` is a lifted gameplay/player/movement/animation/camera/network/sound/RPC binding group.
+fn is_gameplay_lifted_group(group: u64) -> bool {
+    match group {
+        0u64 => true
+        1u64 => true
+        2u64 => true
+        3u64 => true
+        4u64 => true
+        5u64 => true
+        6u64 => true
+        11u64 => true
+        12u64 => true
+        16u64 => true
+        17u64 => true
+        18u64 => true
+        19u64 => true
+        25u64 => true
+        26u64 => true
+        27u64 => true
+        28u64 => true
+        29u64 => true
+        31u64 => true
+        32u64 => true
+        35u64 => true
+        36u64 => true
+        37u64 => true
+        38u64 => true
+        39u64 => true
+        40u64 => true
+        41u64 => true
+        42u64 => true
+        43u64 => true
+        50u64 => true
+        51u64 => true
+        54u64 => true
+        55u64 => true
+        56u64 => true
+        62u64 => true
+        63u64 => true
+        64u64 => true
+        65u64 => true
+        66u64 => true
+        68u64 => true
+        71u64 => true
+        72u64 => true
+        73u64 => true
+        74u64 => true
+        75u64 => true
+        76u64 => true
+        77u64 => true
+        78u64 => true
+        84u64 => true
+        85u64 => true
+        88u64 => true
+        89u64 => true
+        90u64 => true
+        96u64 => true
+        97u64 => true
+        98u64 => true
+        99u64 => true
+        100u64 => true
+        102u64 => true
+        106u64 => true
+        107u64 => true
+        108u64 => true
+        109u64 => true
+        110u64 => true
+        111u64 => true
+        112u64 => true
+        113u64 => true
+        119u64 => true
+        120u64 => true
+        123u64 => true
+        124u64 => true
+        125u64 => true
+        131u64 => true
+        132u64 => true
+        133u64 => true
+        134u64 => true
+        135u64 => true
+        137u64 => true
+        141u64 => true
+        142u64 => true
+        143u64 => true
+        144u64 => true
+        145u64 => true
+        146u64 => true
+        147u64 => true
+        148u64 => true
+        153u64 => true
+        154u64 => true
+        156u64 => true
+        157u64 => true
+        158u64 => true
+        165u64 => true
+        166u64 => true
+        167u64 => true
+        168u64 => true
+        169u64 => true
+        170u64 => true
+        172u64 => true
+        175u64 => true
+        176u64 => true
+        177u64 => true
+        178u64 => true
+        179u64 => true
+        180u64 => true
+        181u64 => true
+        187u64 => true
+        188u64 => true
+        191u64 => true
+        192u64 => true
+        193u64 => true
+        199u64 => true
+        200u64 => true
+        201u64 => true
+        202u64 => true
+        203u64 => true
+        204u64 => true
+        206u64 => true
+        209u64 => true
+        210u64 => true
+        211u64 => true
+        212u64 => true
+        213u64 => true
+        214u64 => true
+        215u64 => true
+        216u64 => true
+        217u64 => true
+        222u64 => true
+        223u64 => true
+        226u64 => true
+        227u64 => true
+        228u64 => true
+        235u64 => true
+        236u64 => true
+        237u64 => true
+        238u64 => true
+        239u64 => true
+        241u64 => true
+        244u64 => true
+        245u64 => true
+        246u64 => true
+        247u64 => true
+        248u64 => true
+        249u64 => true
+        250u64 => true
+        256u64 => true
+        257u64 => true
+        259u64 => true
+        260u64 => true
+        261u64 => true
+        268u64 => true
+        269u64 => true
+        270u64 => true
+        271u64 => true
+        272u64 => true
+        273u64 => true
+        275u64 => true
+        _ => false
+    }
+}
+
+/// Dispatches a base `tied_group` id belonging to the client gameplay/player/movement/network/RPC subsystems.
+fn gameplay_tied_dispatch(group: u64, function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match group {
+        0u64 => blood_ark_client_shared_base.shared_tied_1(function, mut f)
+        1u64 => blood_ark_client_shared_base.shared_tied_2(function, mut f)
+        2u64 => blood_ark_client_shared_base.shared_tied_3(function, mut f)
+        3u64 => blood_ark_client_shared_base.shared_tied_4(function, mut f)
+        4u64 => blood_ark_client_shared_base.shared_tied_5(function, mut f)
+        5u64 => blood_ark_client_shared_base.shared_tied_6(function, mut f)
+        6u64 => blood_ark_client_shared_base.shared_tied_7(function, mut f)
+        7u64 => blood_ark_client_shared_base.shared_tied_8(function, mut f)
+        8u64 => blood_ark_client_shared_base.shared_tied_9(function, mut f)
+        9u64 => blood_ark_client_shared_base.shared_tied_10(function, mut f)
+        10u64 => blood_ark_client_shared_base.shared_tied_11(function, mut f)
+        11u64 => blood_ark_client_shared_base.shared_tied_12(function, mut f)
+        12u64 => blood_ark_client_shared_base.shared_tied_13(function, mut f)
+        13u64 => blood_ark_client_shared_base.shared_tied_14(function, mut f)
+        14u64 => blood_ark_client_shared_base.shared_tied_15(function, mut f)
+        15u64 => blood_ark_client_shared_base.shared_tied_16(function, mut f)
+        16u64 => blood_ark_client_shared_base.shared_tied_17(function, mut f)
+        25u64 => blood_ark_client_anim_move_cam_net.animation_tied_1(function, mut f)
+        26u64 => blood_ark_client_anim_move_cam_net.animation_tied_2(function, mut f)
+        46u64 => blood_ark_client_anim_move_cam_net.camera_tied_1(function, mut f)
+        47u64 => blood_ark_client_player_base.player_tied_1(function, mut f)
+        48u64 => blood_ark_client_player_base.player_tied_2(function, mut f)
+        49u64 => blood_ark_client_player_base.player_tied_3(function, mut f)
+        50u64 => blood_ark_client_player_base.player_tied_4(function, mut f)
+        51u64 => blood_ark_client_player_base.player_tied_5(function, mut f)
+        52u64 => blood_ark_client_player_base.player_tied_6(function, mut f)
+        53u64 => blood_ark_client_player_base.player_tied_7(function, mut f)
+        54u64 => blood_ark_client_player_base.player_tied_8(function, mut f)
+        55u64 => blood_ark_client_player_base.player_tied_9(function, mut f)
+        56u64 => blood_ark_client_player_base.player_tied_10(function, mut f)
+        57u64 => blood_ark_client_player_base.player_tied_11(function, mut f)
+        58u64 => blood_ark_client_anim_move_cam_net.network_tied_1(function, mut f)
+        59u64 => blood_ark_client_anim_move_cam_net.network_tied_2(function, mut f)
+        60u64 => blood_ark_client_answering.answering_tied_1(function, mut f)
+        61u64 => blood_ark_client_answering.answering_tied_2(function, mut f)
+        62u64 => blood_ark_client_answering.answering_tied_3(function, mut f)
+        63u64 => blood_ark_client_answering.answering_tied_4(function, mut f)
+        64u64 => blood_ark_client_answering.answering_tied_5(function, mut f)
+        65u64 => blood_ark_client_answering.answering_tied_6(function, mut f)
+        66u64 => blood_ark_client_answering.answering_tied_7(function, mut f)
+        67u64 => blood_ark_client_anim_move_cam_net.movement_tied_1(function, mut f)
+        68u64 => blood_ark_client_anim_move_cam_net.movement_tied_2(function, mut f)
+        _ => false
+    }
+}
+
+/// Dispatches a lifted `lifted_tied_group` id belonging to the client gameplay/player/movement/network/sound/RPC subsystems.
+fn gameplay_lifted_dispatch(group: u64, function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match group {
+        0u64 => blood_ark_client_anim_move_cam_net.lifted_s0_animation_tied_1(function, mut f)
+        1u64 => blood_ark_client_answering.lifted_s0_answering_0_tied_1(function, mut f)
+        2u64 => blood_ark_client_answering.lifted_s0_answering_1_tied_1(function, mut f)
+        3u64 => blood_ark_client_answering.lifted_s0_answering_2_tied_1(function, mut f)
+        4u64 => blood_ark_client_sound_calls.lifted_s0_call_it_answers_tied_1(function, mut f)
+        5u64 => blood_ark_client_sound_calls.lifted_s0_call_it_sends_tied_1(function, mut f)
+        6u64 => blood_ark_client_anim_move_cam_net.lifted_s0_camera_tied_1(function, mut f)
+        11u64 => blood_ark_client_anim_move_cam_net.lifted_s0_movement_tied_1(function, mut f)
+        12u64 => blood_ark_client_anim_move_cam_net.lifted_s0_network_tied_1(function, mut f)
+        16u64 => blood_ark_client_player_lifted.lifted_s0_player_0_tied_1(function, mut f)
+        17u64 => blood_ark_client_player_lifted.lifted_s0_player_1_tied_1(function, mut f)
+        18u64 => blood_ark_client_player_lifted.lifted_s0_player_2_tied_1(function, mut f)
+        19u64 => blood_ark_client_player_lifted.lifted_s0_player_3_tied_1(function, mut f)
+        25u64 => blood_ark_client_shared_lifted.lifted_s0_shared_0_tied_1(function, mut f)
+        26u64 => blood_ark_client_shared_lifted.lifted_s0_shared_1_tied_1(function, mut f)
+        27u64 => blood_ark_client_shared_lifted.lifted_s0_shared_1_tied_2(function, mut f)
+        28u64 => blood_ark_client_shared_lifted.lifted_s0_shared_2_tied_1(function, mut f)
+        29u64 => blood_ark_client_shared_lifted.lifted_s0_shared_3_tied_1(function, mut f)
+        31u64 => blood_ark_client_sound_calls.lifted_s0_sound_0_tied_1(function, mut f)
+        32u64 => blood_ark_client_sound_calls.lifted_s0_sound_1_tied_1(function, mut f)
+        35u64 => blood_ark_client_anim_move_cam_net.lifted_s1_animation_tied_1(function, mut f)
+        36u64 => blood_ark_client_answering.lifted_s1_answering_0_tied_1(function, mut f)
+        37u64 => blood_ark_client_answering.lifted_s1_answering_1_tied_1(function, mut f)
+        38u64 => blood_ark_client_answering.lifted_s1_answering_2_tied_1(function, mut f)
+        39u64 => blood_ark_client_answering.lifted_s1_answering_3_tied_1(function, mut f)
+        40u64 => blood_ark_client_sound_calls.lifted_s1_call_it_answers_tied_1(function, mut f)
+        41u64 => blood_ark_client_sound_calls.lifted_s1_call_it_sends_tied_1(function, mut f)
+        42u64 => blood_ark_client_anim_move_cam_net.lifted_s1_camera_tied_1(function, mut f)
+        43u64 => blood_ark_client_sound_calls.lifted_s1_change_it_shows_tied_1(function, mut f)
+        50u64 => blood_ark_client_anim_move_cam_net.lifted_s1_movement_tied_1(function, mut f)
+        51u64 => blood_ark_client_anim_move_cam_net.lifted_s1_network_tied_1(function, mut f)
+        54u64 => blood_ark_client_player_lifted.lifted_s1_player_0_tied_1(function, mut f)
+        55u64 => blood_ark_client_player_lifted.lifted_s1_player_1_tied_1(function, mut f)
+        56u64 => blood_ark_client_player_lifted.lifted_s1_player_2_tied_1(function, mut f)
+        62u64 => blood_ark_client_shared_lifted.lifted_s1_shared_0_tied_1(function, mut f)
+        63u64 => blood_ark_client_shared_lifted.lifted_s1_shared_1_tied_1(function, mut f)
+        64u64 => blood_ark_client_shared_lifted.lifted_s1_shared_2_tied_1(function, mut f)
+        65u64 => blood_ark_client_shared_lifted.lifted_s1_shared_2_tied_2(function, mut f)
+        66u64 => blood_ark_client_shared_lifted.lifted_s1_shared_3_tied_1(function, mut f)
+        68u64 => blood_ark_client_sound_calls.lifted_s1_sound_tied_1(function, mut f)
+        71u64 => blood_ark_client_anim_move_cam_net.lifted_s2_animation_tied_1(function, mut f)
+        72u64 => blood_ark_client_answering.lifted_s2_answering_0_tied_1(function, mut f)
+        73u64 => blood_ark_client_answering.lifted_s2_answering_1_tied_1(function, mut f)
+        74u64 => blood_ark_client_answering.lifted_s2_answering_2_tied_1(function, mut f)
+        75u64 => blood_ark_client_answering.lifted_s2_answering_3_tied_1(function, mut f)
+        76u64 => blood_ark_client_sound_calls.lifted_s2_call_it_answers_tied_1(function, mut f)
+        77u64 => blood_ark_client_sound_calls.lifted_s2_call_it_sends_tied_1(function, mut f)
+        78u64 => blood_ark_client_anim_move_cam_net.lifted_s2_camera_tied_1(function, mut f)
+        84u64 => blood_ark_client_anim_move_cam_net.lifted_s2_movement_tied_1(function, mut f)
+        85u64 => blood_ark_client_anim_move_cam_net.lifted_s2_network_tied_1(function, mut f)
+        88u64 => blood_ark_client_player_lifted.lifted_s2_player_0_tied_1(function, mut f)
+        89u64 => blood_ark_client_player_lifted.lifted_s2_player_1_tied_1(function, mut f)
+        90u64 => blood_ark_client_player_lifted.lifted_s2_player_2_tied_1(function, mut f)
+        96u64 => blood_ark_client_shared_lifted.lifted_s2_shared_0_tied_1(function, mut f)
+        97u64 => blood_ark_client_shared_lifted.lifted_s2_shared_1_tied_1(function, mut f)
+        98u64 => blood_ark_client_shared_lifted.lifted_s2_shared_2_tied_1(function, mut f)
+        99u64 => blood_ark_client_shared_lifted.lifted_s2_shared_2_tied_2(function, mut f)
+        100u64 => blood_ark_client_shared_lifted.lifted_s2_shared_3_tied_1(function, mut f)
+        102u64 => blood_ark_client_sound_calls.lifted_s2_sound_tied_1(function, mut f)
+        106u64 => blood_ark_client_anim_move_cam_net.lifted_s3_animation_tied_1(function, mut f)
+        107u64 => blood_ark_client_answering.lifted_s3_answering_0_tied_1(function, mut f)
+        108u64 => blood_ark_client_answering.lifted_s3_answering_1_tied_1(function, mut f)
+        109u64 => blood_ark_client_answering.lifted_s3_answering_2_tied_1(function, mut f)
+        110u64 => blood_ark_client_answering.lifted_s3_answering_3_tied_1(function, mut f)
+        111u64 => blood_ark_client_sound_calls.lifted_s3_call_it_answers_tied_1(function, mut f)
+        112u64 => blood_ark_client_sound_calls.lifted_s3_call_it_sends_tied_1(function, mut f)
+        113u64 => blood_ark_client_anim_move_cam_net.lifted_s3_camera_tied_1(function, mut f)
+        119u64 => blood_ark_client_anim_move_cam_net.lifted_s3_movement_tied_1(function, mut f)
+        120u64 => blood_ark_client_anim_move_cam_net.lifted_s3_network_tied_1(function, mut f)
+        123u64 => blood_ark_client_player_lifted.lifted_s3_player_0_tied_1(function, mut f)
+        124u64 => blood_ark_client_player_lifted.lifted_s3_player_1_tied_1(function, mut f)
+        125u64 => blood_ark_client_player_lifted.lifted_s3_player_2_tied_1(function, mut f)
+        131u64 => blood_ark_client_shared_lifted.lifted_s3_shared_0_tied_1(function, mut f)
+        132u64 => blood_ark_client_shared_lifted.lifted_s3_shared_1_tied_1(function, mut f)
+        133u64 => blood_ark_client_shared_lifted.lifted_s3_shared_1_tied_2(function, mut f)
+        134u64 => blood_ark_client_shared_lifted.lifted_s3_shared_2_tied_1(function, mut f)
+        135u64 => blood_ark_client_shared_lifted.lifted_s3_shared_3_tied_1(function, mut f)
+        137u64 => blood_ark_client_sound_calls.lifted_s3_sound_tied_1(function, mut f)
+        141u64 => blood_ark_client_anim_move_cam_net.lifted_s4_animation_tied_1(function, mut f)
+        142u64 => blood_ark_client_answering.lifted_s4_answering_0_tied_1(function, mut f)
+        143u64 => blood_ark_client_answering.lifted_s4_answering_1_tied_1(function, mut f)
+        144u64 => blood_ark_client_answering.lifted_s4_answering_2_tied_1(function, mut f)
+        145u64 => blood_ark_client_answering.lifted_s4_answering_3_tied_1(function, mut f)
+        146u64 => blood_ark_client_sound_calls.lifted_s4_call_it_answers_tied_1(function, mut f)
+        147u64 => blood_ark_client_sound_calls.lifted_s4_call_it_sends_tied_1(function, mut f)
+        148u64 => blood_ark_client_anim_move_cam_net.lifted_s4_camera_tied_1(function, mut f)
+        153u64 => blood_ark_client_anim_move_cam_net.lifted_s4_movement_tied_1(function, mut f)
+        154u64 => blood_ark_client_anim_move_cam_net.lifted_s4_network_tied_1(function, mut f)
+        156u64 => blood_ark_client_player_lifted.lifted_s4_player_0_tied_1(function, mut f)
+        157u64 => blood_ark_client_player_lifted.lifted_s4_player_1_tied_1(function, mut f)
+        158u64 => blood_ark_client_player_lifted.lifted_s4_player_2_tied_1(function, mut f)
+        165u64 => blood_ark_client_shared_lifted.lifted_s4_shared_0_tied_1(function, mut f)
+        166u64 => blood_ark_client_shared_lifted.lifted_s4_shared_1_tied_1(function, mut f)
+        167u64 => blood_ark_client_shared_lifted.lifted_s4_shared_2_tied_1(function, mut f)
+        168u64 => blood_ark_client_shared_lifted.lifted_s4_shared_2_tied_2(function, mut f)
+        169u64 => blood_ark_client_shared_lifted.lifted_s4_shared_3_tied_1(function, mut f)
+        170u64 => blood_ark_client_shared_lifted.lifted_s4_shared_4_tied_1(function, mut f)
+        172u64 => blood_ark_client_sound_calls.lifted_s4_sound_tied_1(function, mut f)
+        175u64 => blood_ark_client_anim_move_cam_net.lifted_s5_animation_tied_1(function, mut f)
+        176u64 => blood_ark_client_answering.lifted_s5_answering_0_tied_1(function, mut f)
+        177u64 => blood_ark_client_answering.lifted_s5_answering_1_tied_1(function, mut f)
+        178u64 => blood_ark_client_answering.lifted_s5_answering_2_tied_1(function, mut f)
+        179u64 => blood_ark_client_sound_calls.lifted_s5_call_it_answers_tied_1(function, mut f)
+        180u64 => blood_ark_client_sound_calls.lifted_s5_call_it_sends_tied_1(function, mut f)
+        181u64 => blood_ark_client_anim_move_cam_net.lifted_s5_camera_tied_1(function, mut f)
+        187u64 => blood_ark_client_anim_move_cam_net.lifted_s5_movement_tied_1(function, mut f)
+        188u64 => blood_ark_client_anim_move_cam_net.lifted_s5_network_tied_1(function, mut f)
+        191u64 => blood_ark_client_player_lifted.lifted_s5_player_0_tied_1(function, mut f)
+        192u64 => blood_ark_client_player_lifted.lifted_s5_player_1_tied_1(function, mut f)
+        193u64 => blood_ark_client_player_lifted.lifted_s5_player_2_tied_1(function, mut f)
+        199u64 => blood_ark_client_shared_lifted.lifted_s5_shared_0_tied_1(function, mut f)
+        200u64 => blood_ark_client_shared_lifted.lifted_s5_shared_1_tied_1(function, mut f)
+        201u64 => blood_ark_client_shared_lifted.lifted_s5_shared_2_tied_1(function, mut f)
+        202u64 => blood_ark_client_shared_lifted.lifted_s5_shared_3_tied_1(function, mut f)
+        203u64 => blood_ark_client_shared_lifted.lifted_s5_shared_3_tied_2(function, mut f)
+        204u64 => blood_ark_client_shared_lifted.lifted_s5_shared_4_tied_1(function, mut f)
+        206u64 => blood_ark_client_sound_calls.lifted_s5_sound_tied_1(function, mut f)
+        209u64 => blood_ark_client_anim_move_cam_net.lifted_s6_animation_tied_1(function, mut f)
+        210u64 => blood_ark_client_answering.lifted_s6_answering_0_tied_1(function, mut f)
+        211u64 => blood_ark_client_answering.lifted_s6_answering_1_tied_1(function, mut f)
+        212u64 => blood_ark_client_answering.lifted_s6_answering_2_tied_1(function, mut f)
+        213u64 => blood_ark_client_answering.lifted_s6_answering_3_tied_1(function, mut f)
+        214u64 => blood_ark_client_answering.lifted_s6_answering_4_tied_1(function, mut f)
+        215u64 => blood_ark_client_sound_calls.lifted_s6_call_it_answers_tied_1(function, mut f)
+        216u64 => blood_ark_client_sound_calls.lifted_s6_call_it_sends_tied_1(function, mut f)
+        217u64 => blood_ark_client_anim_move_cam_net.lifted_s6_camera_tied_1(function, mut f)
+        222u64 => blood_ark_client_anim_move_cam_net.lifted_s6_movement_tied_1(function, mut f)
+        223u64 => blood_ark_client_anim_move_cam_net.lifted_s6_network_tied_1(function, mut f)
+        226u64 => blood_ark_client_player_lifted.lifted_s6_player_0_tied_1(function, mut f)
+        227u64 => blood_ark_client_player_lifted.lifted_s6_player_1_tied_1(function, mut f)
+        228u64 => blood_ark_client_player_lifted.lifted_s6_player_2_tied_1(function, mut f)
+        235u64 => blood_ark_client_shared_lifted.lifted_s6_shared_0_tied_1(function, mut f)
+        236u64 => blood_ark_client_shared_lifted.lifted_s6_shared_1_tied_1(function, mut f)
+        237u64 => blood_ark_client_shared_lifted.lifted_s6_shared_1_tied_2(function, mut f)
+        238u64 => blood_ark_client_shared_lifted.lifted_s6_shared_2_tied_1(function, mut f)
+        239u64 => blood_ark_client_shared_lifted.lifted_s6_shared_3_tied_1(function, mut f)
+        241u64 => blood_ark_client_sound_calls.lifted_s6_sound_tied_1(function, mut f)
+        244u64 => blood_ark_client_anim_move_cam_net.lifted_s7_animation_tied_1(function, mut f)
+        245u64 => blood_ark_client_answering.lifted_s7_answering_0_tied_1(function, mut f)
+        246u64 => blood_ark_client_answering.lifted_s7_answering_1_tied_1(function, mut f)
+        247u64 => blood_ark_client_answering.lifted_s7_answering_2_tied_1(function, mut f)
+        248u64 => blood_ark_client_sound_calls.lifted_s7_call_it_answers_tied_1(function, mut f)
+        249u64 => blood_ark_client_sound_calls.lifted_s7_call_it_sends_tied_1(function, mut f)
+        250u64 => blood_ark_client_anim_move_cam_net.lifted_s7_camera_tied_1(function, mut f)
+        256u64 => blood_ark_client_anim_move_cam_net.lifted_s7_movement_tied_1(function, mut f)
+        257u64 => blood_ark_client_anim_move_cam_net.lifted_s7_network_tied_1(function, mut f)
+        259u64 => blood_ark_client_player_lifted.lifted_s7_player_0_tied_1(function, mut f)
+        260u64 => blood_ark_client_player_lifted.lifted_s7_player_1_tied_1(function, mut f)
+        261u64 => blood_ark_client_player_lifted.lifted_s7_player_2_tied_1(function, mut f)
+        268u64 => blood_ark_client_shared_lifted.lifted_s7_shared_0_tied_1(function, mut f)
+        269u64 => blood_ark_client_shared_lifted.lifted_s7_shared_1_tied_1(function, mut f)
+        270u64 => blood_ark_client_shared_lifted.lifted_s7_shared_1_tied_2(function, mut f)
+        271u64 => blood_ark_client_shared_lifted.lifted_s7_shared_2_tied_1(function, mut f)
+        272u64 => blood_ark_client_shared_lifted.lifted_s7_shared_2_tied_2(function, mut f)
+        273u64 => blood_ark_client_shared_lifted.lifted_s7_shared_3_tied_1(function, mut f)
+        275u64 => blood_ark_client_sound_calls.lifted_s7_sound_tied_1(function, mut f)
+        _ => false
+    }
+}
+
+/// True when `function` has a wired base or lifted client gameplay/player/movement/network/sound/RPC handler.
+pub fn has_gameplay_function(function: str) -> bool {
+    if tied_group(function) is .Some(g) && is_gameplay_tied_group(g) { return true }
+    if lifted_tied_group(function) is .Some(lg) && is_gameplay_lifted_group(lg) { return true }
+    false
+}
+
+/// Evaluates a native client gameplay/player/movement/animation/camera/network/sound/RPC function against a frame.
+/// Returns `.None` if the function is unknown, outside the gameplay subsystems, or fails frame/math validation.
+pub fn answer_gameplay(function: str, frame: str) -> Option<str> {
+    let parts = frame.split("|")
+    let picked = parts.len() > 1u64 && parts[1].starts_with("^")
+    let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
+    let base_opt: Option<u64> = match tied_group(name) {
+        .Some(g) => if is_gameplay_tied_group(g) { .Some(g) } else { .None }
+        .None => .None
+    }
+    let lifted_opt: Option<u64> = if base_opt is .None {
+        match lifted_tied_group(name) {
+            .Some(lg) => if is_gameplay_lifted_group(lg) { .Some(lg) } else { .None }
+            .None => .None
+        }
+    } else {
+        .None
+    }
+    if base_opt is .None && lifted_opt is .None { return .None }
+    let f = blood_ark_client_core.Frame { heard: blood_ark_client_core.Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
+    let maths: Vec<str> = []
+    if !blood_ark_frame.populate_frame(parts, picked, mut f.values, mut f.heard.texts, mut f.parts, mut f.named, mut f.odd, true, true, mut maths) {
+        return .None
+    }
+    let ran = if base_opt is .Some(g) {
+        gameplay_tied_dispatch(g, name, mut f)
+    } else if lifted_opt is .Some(lg) {
+        gameplay_lifted_dispatch(lg, name, mut f)
+    } else {
+        false
+    }
+    if f.odd || !ran || f.odd { return .None }
+    if !blood_ark_frame.check_native_math(maths, f.heard.said) { return .None }
+    .Some(blood_ark_frame.format_output(f.given, f.parts, f.heard.said))
+}

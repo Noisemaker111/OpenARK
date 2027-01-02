@@ -2871,6 +2871,7 @@ pub fn main() -> u8 {
             }
             return cmd_inspect(args[1])
         }
+        if cmd == "native-call" { return cmd_native_call(args.view_of()) }
         if dispatch_player_cmd(cmd, args.view_of()) is .Some(code) { return code }
         if cmd == "two-player-audit" { return cmd_two_player_audit(if args.len() >= 2u64 { args[1] } else { "127.0.0.1:27777" }, 20_000u64) }
         if cmd == "live-gameplay-audit" {

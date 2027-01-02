@@ -1,0 +1,66 @@
+/// Central native-call dispatcher for the client's gameplay, player, inventory, weapon,
+/// movement, animation, camera, network, sound, and RPC subsystems.
+///
+/// Mirrors the server's `answer_server_native_frame` boundary by routing `ClassName::Method`
+/// lookups through the generated `blood_ark_functions.answer_gameplay` tables rather than
+/// duplicating gameplay formulas in handlers.
+/// @derived ShooterGame.exe UObject::ProcessEvent
+namespace blood_ark_client
+
+/// True when `function` (e.g. `"UPrimalItem::GetItemQuantity"`) has a wired client gameplay handler.
+pub fn is_client_gameplay_native(function: str) -> bool {
+    blood_ark_functions.has_gameplay_function(function)
+}
+
+/// Evaluates a wired client gameplay/player/movement/animation/camera/network/sound/RPC native
+/// function against a serialized frame. Returns `.None` for unknown, non-gameplay, or malformed calls.
+/// @derived ShooterGame.exe UObject::ProcessEvent
+pub fn dispatch_client_native_frame(function: str, frame: str) -> Option<str> {
+    blood_ark_functions.answer_gameplay(function, frame)
+}
+
+/// Evaluates a native RPC or class method by `(class_name, method_name)` and serialized frame.
+/// @derived ShooterGame.exe UNetDriver::InternalProcessRemoteFunction, UObject::ProcessEvent
+pub fn dispatch_client_rpc_native(class_name: str, method_name: str, frame: str) -> Option<str> {
+    if class_name.is_empty() || method_name.is_empty() { return .None }
+    dispatch_client_native_frame("${class_name}::${method_name}", frame)
+}
+
+/// Evaluates `UPrimalItem::GetItemQuantity` through the central client native dispatcher.
+/// @derived ShooterGame.exe UPrimalItem::GetItemQuantity
+pub fn eval_client_item_quantity(raw_quantity: i32) -> Option<u32> {
+    let out = dispatch_client_native_frame(
+        "UPrimalItem::GetItemQuantity",
+        "member|.ItemQuantity=${raw_quantity}",
+    ) ?? return .None
+    let head = out.split("|")[0].trim()
+    let parsed = try {
+        std.num.parse_i64(head)?
+    } catch {
+        std.Malformed { .. } => return .None
+        std.Overflow { .. } => return .None
+    }
+    if parsed < 0i64 { .Some(0u32) } else { .Some(parsed.to_u32()) }
+}
+
+/// CLI handler for `blood-ark-client native-call <Class::Method> <frame>`.
+/// Runs a single native client gameplay/player/movement/animation/camera/network/sound/RPC call
+/// through the same `dispatch_client_native_frame` path used by the live session.
+fn cmd_native_call(args: [str]) -> u8 needs { std.sys.Stdio } {
+    if args.len() < 3u64 {
+        write_line("usage: blood-ark-client native-call <Class::Method> <frame>")
+        return 2u8
+    }
+    let fn_name = args[1]
+    let frame = args[2]
+    match dispatch_client_native_frame(fn_name, frame) {
+        .Some(res) => {
+            write_line(res)
+            0u8
+        }
+        .None => {
+            write_line("error: native function '$fn_name' is not wired or frame is invalid")
+            1u8
+        }
+    }
+}
