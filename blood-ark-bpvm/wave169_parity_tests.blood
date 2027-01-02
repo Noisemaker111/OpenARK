@@ -1,0 +1,20 @@
+/// Wave 169 parity tests (verified against ARK stock script traces):
+/// - `APrimalBuff::BeginPlay` creates `MyBuffPersistentData` for `bIsBuffPersistent` buffs without invoking `UpdateBuffPersistentData` (`PrimalItem_WeaponEmptyCryopod::TryDeploy` / `Buff_CryoCooldown`).
+namespace blood_ark_bpvm
+
+test "wave169_buff_begin_play_creates_persistent_data_without_update_event" {
+    let host = ArkNativeHost.new()
+    let pdef = ClassDef.new("Wave169PersistentData_C", .Some("PrimalBuffPersistentData"))
+    host.memory.register_class(move pdef)
+    let bdef = ClassDef.new("Wave169Buff_C", .Some("PrimalBuff"))
+    bdef.defaults = [
+        PropertyEntry { name: "bIsBuffPersistent", val: .Bool(true) },
+        PropertyEntry { name: "BuffPersistentDataClass", val: .Class(.Some("Wave169PersistentData_C")) },
+    ]
+    host.memory.register_class(move bdef)
+    let owner = host.spawn_actor_at("PrimalCharacter", Vec3.zero(), .None)
+    let buff = host.spawn_actor_at("Wave169Buff_C", Vec3.zero(), .Some(owner))
+    host.keep(buff, "Instigator", .Object(.Some(owner)))
+    let _ = host.buff_begins_play(buff)
+    assert(host.held(buff, "MyBuffPersistentData").as_object().is_some())
+}

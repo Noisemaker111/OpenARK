@@ -542,7 +542,6 @@ pub fn ArkNativeHost.buff_begins_play(mut host: ArkNativeHost, buff: ObjectId) -
             let kept = host.memory.spawn_object("${kind}_${buff.id}", kind)
             host.keep(kept, "ForPrimalBuffClass", .Class(.Some(class)))
             host.keep(buff, "MyBuffPersistentData", .Object(.Some(kept)))
-            let _ = host.raise(buff, "UpdateBuffPersistentData", [])
         }
     }
     if !host.is_loading_save { host.keep(buff, "BuffStartTime", .Double(host.network_time_seconds())) }
