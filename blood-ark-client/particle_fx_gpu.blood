@@ -610,6 +610,37 @@ pub fn fx_seeded_module_bytes_and_lod_identity(
     )
 }
 
+/// Evaluates uniform-curve distribution operation modes and raw distribution fast pointers via
+/// lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UDistributionVectorUniformCurve::GetOperation
+pub fn fx_distribution_curve_ops(
+    v1: (f32, f32, f32),
+    v2: (f32, f32, f32),
+    f1: f32,
+    f2: f32,
+) -> (u32, u32, u64, u64) {
+    let v_pts: Vec<blood_ark_functions.FInterpCurvePoint_FTwoVectors> = [
+        blood_ark_functions.FInterpCurvePoint_FTwoVectors {
+            out_val_v1_x: v1.0, out_val_v1_y: v1.1, out_val_v1_z: v1.2,
+            out_val_v2_x: v2.0, out_val_v2_y: v2.1, out_val_v2_z: v2.2,
+        },
+    ]
+    let f_pts: Vec<blood_ark_functions.FInterpCurvePoint_FVector2D> = [
+        blood_ark_functions.FInterpCurvePoint_FVector2D { out_val_x: f1, out_val_y: f2 },
+    ]
+    let vu = blood_ark_functions.UDistributionVectorUniformCurve {
+        constant_curve_points_count: 1i32,
+        constant_curve_points: v_pts,
+    }
+    let fu = blood_ark_functions.UDistributionFloatUniformCurve {
+        constant_curve_points_count: 1i32,
+        constant_curve_points: f_pts,
+    }
+    let rf = blood_ark_functions.FRawDistributionFloat {}.get_fast_raw_distribution()
+    let rv = blood_ark_functions.FRawDistributionVector {}.get_fast_raw_distribution()
+    (vu.get_operation(), fu.get_operation(), rf, rv)
+}
+
 /// Returns the dynamic vertex stride for a mesh emitter via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FDynamicMeshEmitterData::GetDynamicVertexStride
 @budget(max_heap_allocs: 0)

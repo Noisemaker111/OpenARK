@@ -189,3 +189,9 @@ test "fx_mean_emissive_rgb and lifted particle vertex strides match UE4" {
     let (plod, ptpl, pmod, pmt, pax, pmaxb) = fx_system_module_info(2i32, 55u64, 66u64, 3u8)
     assert plod == 2i32 && ptpl == 55u64 && pmod == 66u64 && pmt == 7u32 && pax == 3u8 && pmaxb == 10i32
 }
+
+test "fx_distribution_curve_ops distinguishes constant vs random single-key curves" {
+    let (v_const, f_const, rf, rv) = fx_distribution_curve_ops((1.0f32, 2.0f32, 3.0f32), (1.0f32, 2.0f32, 3.0f32), 4.0f32, 4.0f32)
+    let (v_rand, f_rand, _, _) = fx_distribution_curve_ops((1.0f32, 2.0f32, 3.0f32), (9.0f32, 2.0f32, 3.0f32), 4.0f32, 8.0f32)
+    assert v_const != v_rand && f_const != f_rand && rf == 0u64 && rv == 0u64
+}
