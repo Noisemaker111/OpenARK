@@ -3430,6 +3430,32 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, z)
         return true
     }
+    if cname == "FClassMapKey::IsValid" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let id_num = r.arena.nodes.len()
+        let p_name = "pred_class_key_valid_${id_num}"
+        let pred_sym = r.arena.intern_sym(p_name.clone())
+        let pred_v = r.arena.named(pred_sym, p_name)
+        s.set_reg(mut r.arena, REG_RAX, pred_v)
+        return true
+    }
+    if cname.starts_with("TBitArray<") && cname.ends_with("::Add") {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let num_addr = r.arena.add(rcx, r.arena.const_u64(0x10u64, 64u32))
+        let cur_num = r.fetch_mem(pe, syms, mut pl, num_addr, 4u32, s) catch { _ => r.arena.const_u64(0u64, 32u32) }
+        let next_num = r.arena.add(cur_num, r.arena.const_u64(1u64, 32u32))
+        let _ = try { r.store_mem(mut pl, num_addr, next_num, mut s)? } catch { _ => {} }
+        let ret_v = r.arena.zext(cur_num, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, ret_v)
+        return true
+    }
     if cname.starts_with("TSparseArray<") && cname.ends_with("::operator[]") {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let rdx = s.get_reg(mut r.arena, REG_RDX)
