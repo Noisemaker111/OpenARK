@@ -67,7 +67,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         }
         "APlayerController::ClearAudioListenerOverride" => {
             let this = blood_ark_client_core.APlayerController { b_override_audio_listener: f.bool(["this.bOverrideAudioListener"]), audio_listener_component_object_index: f.number(["this.AudioListenerComponent.ObjectIndex"]).to_i32(), audio_listener_component_object_serial_number: f.number(["this.AudioListenerComponent.ObjectSerialNumber"]).to_i32() }
-            blood_ark_client_core.APlayerController.clear_audio_listener_override(mut this)
+            a_player_controller__clear_audio_listener_override(mut this)
             f.put(["this.bOverrideAudioListener"], if this.b_override_audio_listener { "T" } else { "F" })
             f.put(["this.AudioListenerComponent.ObjectIndex"], "${this.audio_listener_component_object_index}")
             f.put(["this.AudioListenerComponent.ObjectSerialNumber"], "${this.audio_listener_component_object_serial_number}")
@@ -318,7 +318,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this = blood_ark_client_core.AShooterHUD {  }
             let arg0 = blood_ark_client_core.FString {  }
             let arg1 = f.bool(["arg1"])
-            blood_ark_client_core.AShooterHUD.add_chat_line(this, arg0, arg1, mut f.heard)
+            a_shooter_hud__add_chat_line(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterHUD::ClearHUDNotifications" => {
@@ -332,7 +332,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             }
             let this = blood_ark_client_core.AShooterHUD { hud_notifications: row1, hud_notifications_count: f.number(["this.HUDNotifications#num"]).to_i32(), item_hud_notifications: row2, item_hud_notifications_count: f.number(["this.ItemHUDNotifications#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
-            blood_ark_client_core.AShooterHUD.clear_hud_notifications(mut this, arg0)
+            a_shooter_hud__clear_hud_notifications(mut this, arg0)
             for i in 0..this.hud_notifications.len() {
                 f.put(["this.HUDNotifications.$i.RemainingDisplayTime"], f.heard.f32(this.hud_notifications[i].remaining_display_time))
             }
@@ -348,7 +348,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let arg2 = blood_ark_client_core.FColor { b: f.number(["arg2.B"]).to_u8(), g: f.number(["arg2.G"]).to_u8(), r: f.number(["arg2.R"]).to_u8() }
             let arg3 = f.f32(["arg3"])
             let this_canvas = blood_ark_client_core.UCanvas { draw_color_b: f.number(["this.Canvas.DrawColor.B"]).to_u8(), draw_color_g: f.number(["this.Canvas.DrawColor.G"]).to_u8(), draw_color_r: f.number(["this.Canvas.DrawColor.R"]).to_u8(), draw_color_a: f.number(["this.Canvas.DrawColor.A"]).to_u8() }
-            blood_ark_client_core.AShooterHUD.draw_crosshair_on_screen(mut this, arg0, arg1, arg2, arg3, mut this_canvas, mut f.heard)
+            a_shooter_hud__draw_crosshair_on_screen(mut this, arg0, arg1, arg2, arg3, mut this_canvas, mut f.heard)
             f.put(["this.CurrentCrosshairScreenLocation.X"], f.heard.f32(this.current_crosshair_screen_location_x))
             f.put(["this.CurrentCrosshairScreenLocation.Y"], f.heard.f32(this.current_crosshair_screen_location_y))
             f.put(["this.Canvas.DrawColor.B"], "${this_canvas.draw_color_b}")
@@ -365,7 +365,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this_hit_notify_texture_platform_data = blood_ark_client_core.FTexturePlatformData { size_x: f.number(["this.HitNotifyTexture.PlatformData.SizeX"]).to_i32(), size_y: f.number(["this.HitNotifyTexture.PlatformData.SizeY"]).to_i32() }
             let this_outer = blood_ark_client_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = blood_ark_client_core.UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
-            blood_ark_client_core.AShooterHUD.draw_hit_indicator(this, mut this_canvas, this_hit_notify_texture, this_hit_notify_texture_platform_data, this_outer, this_outer_owning_world, mut f.heard)
+            a_shooter_hud__draw_hit_indicator(this, mut this_canvas, this_hit_notify_texture, this_hit_notify_texture_platform_data, this_outer, this_outer_owning_world, mut f.heard)
             f.put(["this.Canvas.DrawColor.B"], "${this_canvas.draw_color_b}")
             f.put(["this.Canvas.DrawColor.G"], "${this_canvas.draw_color_g}")
             f.put(["this.Canvas.DrawColor.R"], "${this_canvas.draw_color_r}")
@@ -388,7 +388,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         "AShooterHUD::EndMultiUseRadialSelector" => {
             let this = blood_ark_client_core.AShooterHUD { player_owner: f.thing(["this.PlayerOwner"]), current_radial_selector: f.thing(["this.CurrentRadialSelector"]), multi_use_radial_selector: f.thing(["this.MultiUseRadialSelector"]) }
             let this_player_owner = blood_ark_client_core.AShooterPlayerController { class: f.thing(["this.PlayerOwner.Class"]), viewing_wheel_category: f.number(["this.PlayerOwner.ViewingWheelCategory"]).to_i32() }
-            blood_ark_client_core.AShooterHUD.end_multi_use_radial_selector(mut this, mut this_player_owner, mut f.heard)
+            a_shooter_hud__end_multi_use_radial_selector(mut this, mut this_player_owner, mut f.heard)
             f.put(["this.CurrentRadialSelector"], f.heard.thing(this.current_radial_selector))
             f.put(["this.PlayerOwner.ViewingWheelCategory"], "${this_player_owner.viewing_wheel_category}")
             f.give("-")
@@ -418,7 +418,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         "AShooterHUD::GetInventoryRadialSelection" => {
             let this = blood_ark_client_core.AShooterHUD { inventory_radial_selector: f.thing(["this.InventoryRadialSelector"]) }
             let this_inventory_radial_selector = blood_ark_client_core.URadialSelectorHUD_Inventory { current_selection: f.number(["this.InventoryRadialSelector.CurrentSelection"]).to_i32() }
-            let given = blood_ark_client_core.AShooterHUD.get_inventory_radial_selection(this, this_inventory_radial_selector, mut f.heard)
+            let given = a_shooter_hud__get_inventory_radial_selection(this, this_inventory_radial_selector, mut f.heard)
             f.give("${given}")
         }
         "AShooterHUD::GetMultiUseRadialSelectorTargetActor" => {
@@ -443,7 +443,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row1.push(f.number(["this.CurrentRadialSelector.IntActionBindings.$i"]).to_i32())
             }
             let this_current_radial_selector = blood_ark_client_core.URadialSelectorHUD_PlayerAction { class: f.thing(["this.CurrentRadialSelector.Class"]), current_selection: f.number(["this.CurrentRadialSelector.CurrentSelection"]).to_i32(), int_action_bindings: row1, int_action_bindings_count: f.number(["this.CurrentRadialSelector.IntActionBindings#num"]).to_i32() }
-            let given = blood_ark_client_core.AShooterHUD.get_player_action_radial_selection(this, this_current_radial_selector, mut f.heard)
+            let given = a_shooter_hud__get_player_action_radial_selection(this, this_current_radial_selector, mut f.heard)
             f.give("${given}")
         }
         "AShooterHUD::GetPlayerOwner" => {
@@ -477,7 +477,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller = blood_ark_client_core.SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let was_0 = this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count
             let was_1 = this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count
-            let given = blood_ark_client_core.AShooterHUD.is_mission_alert_visible(this, arg0, this_my_player_active_mission_hud, this_my_player_active_mission_hud_mission_alert_flyout_container, this_my_player_active_mission_hud_mission_alert_flyout_container_my_gc_widget_object, this_my_player_active_mission_hud_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller, this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_object, mut this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller, this_my_player_active_mission_hud_top_mission_alert_flyout_container, this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_gc_widget_object, this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller, this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_object, mut this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            let given = a_shooter_hud__is_mission_alert_visible(this, arg0, this_my_player_active_mission_hud, this_my_player_active_mission_hud_mission_alert_flyout_container, this_my_player_active_mission_hud_mission_alert_flyout_container_my_gc_widget_object, this_my_player_active_mission_hud_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller, this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_object, mut this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller, this_my_player_active_mission_hud_top_mission_alert_flyout_container, this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_gc_widget_object, this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller, this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_object, mut this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller, mut f.heard)
             if this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count != was_0 { f.put(["this.MyPlayerActiveMissionHUD.MissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_player_active_mission_hud_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count}") }
             if this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count != was_1 { f.put(["this.MyPlayerActiveMissionHUD.TopMissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_player_active_mission_hud_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count}") }
             f.give(if given { "T" } else { "F" })
@@ -485,7 +485,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         "AShooterHUD::IsUsingAnyPlayerActionRadialSelector" => {
             let this = blood_ark_client_core.AShooterHUD { current_radial_selector: f.thing(["this.CurrentRadialSelector"]) }
             let this_current_radial_selector = blood_ark_client_core.URadialSelectorHUD { class: f.thing(["this.CurrentRadialSelector.Class"]) }
-            let given = blood_ark_client_core.AShooterHUD.is_using_any_player_action_radial_selector(this, this_current_radial_selector, mut f.heard)
+            let given = a_shooter_hud__is_using_any_player_action_radial_selector(this, this_current_radial_selector, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterHUD::IsUsingCustomWheelRadialSelector" => {
@@ -532,7 +532,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this_chat_box_ui_panel_container_slot = blood_ark_client_core.UCanvasPanelSlot { parent: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Parent"]), layout_data_offsets_left: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Top"]), layout_data_offsets_right: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Right"]), layout_data_offsets_bottom: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Bottom"]), layout_data_anchors_minimum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.X"]), layout_data_anchors_minimum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.Y"]), layout_data_anchors_maximum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Maximum.X"]), layout_data_anchors_maximum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Maximum.Y"]), slot: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Slot"]) }
             let this_chat_box_ui_panel_container_slot_parent = blood_ark_client_core.UCanvasPanel { class: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Parent.Class"]), b_dont_update_slot: f.bool(["this.ChatBoxUI.PanelContainer.Slot.Parent.bDontUpdateSlot"]) }
             let this_chat_box_ui_panel_container_slot_slot = blood_ark_client_core.SConstraintCanvas_FSlot { offset_attr_value_left: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Left"]), offset_attr_value_top: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Top"]), offset_attr_value_right: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Right"]), offset_attr_value_bottom: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Bottom"]), offset_attr_getter_delegate_instance: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Getter.DelegateInstance"]), offset_attr_b_is_set: f.bool(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.bIsSet"]), anchors_attr_value_minimum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.X"]), anchors_attr_value_minimum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.Y"]), anchors_attr_value_maximum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.X"]), anchors_attr_value_maximum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.Y"]), anchors_attr_getter_delegate_instance: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Getter.DelegateInstance"]), anchors_attr_b_is_set: f.bool(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.bIsSet"]) }
-            blood_ark_client_core.AShooterHUD.move_chat_box_to_bottom_of_screen(this, this_chat_box_ui, this_chat_box_ui_chat_marker_inventory, this_chat_box_ui_chat_marker_inventory_slot, this_chat_box_ui_panel_container, mut this_chat_box_ui_panel_container_slot, this_chat_box_ui_panel_container_slot_parent, mut this_chat_box_ui_panel_container_slot_slot, mut f.heard)
+            a_shooter_hud__move_chat_box_to_bottom_of_screen(this, this_chat_box_ui, this_chat_box_ui_chat_marker_inventory, this_chat_box_ui_chat_marker_inventory_slot, this_chat_box_ui_panel_container, mut this_chat_box_ui_panel_container_slot, this_chat_box_ui_panel_container_slot_parent, mut this_chat_box_ui_panel_container_slot_slot, mut f.heard)
             f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Left"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_offsets_left))
             f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Top"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_offsets_top))
             f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.X"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_anchors_minimum_x))
@@ -557,7 +557,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this = blood_ark_client_core.AShooterHUD { object_flags: f.number(["this.ObjectFlags"]).to_u32(), no_ammo_notify_time: f.f64(["this.NoAmmoNotifyTime"]) }
             let this_outer = blood_ark_client_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = blood_ark_client_core.UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
-            blood_ark_client_core.AShooterHUD.notify_out_of_ammo(mut this, this_outer, this_outer_owning_world, mut f.heard)
+            a_shooter_hud__notify_out_of_ammo(mut this, this_outer, this_outer_owning_world, mut f.heard)
             f.put(["this.NoAmmoNotifyTime"], f.heard.f64(this.no_ammo_notify_time))
             f.give("-")
         }
@@ -570,7 +570,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this_chat_box_ui_panel_container_slot = blood_ark_client_core.UCanvasPanelSlot { parent: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Parent"]), layout_data_offsets_left: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Top"]), layout_data_offsets_right: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Right"]), layout_data_offsets_bottom: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Bottom"]), layout_data_anchors_minimum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.X"]), layout_data_anchors_minimum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.Y"]), layout_data_anchors_maximum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Maximum.X"]), layout_data_anchors_maximum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Maximum.Y"]), slot: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Slot"]) }
             let this_chat_box_ui_panel_container_slot_parent = blood_ark_client_core.UCanvasPanel { class: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Parent.Class"]), b_dont_update_slot: f.bool(["this.ChatBoxUI.PanelContainer.Slot.Parent.bDontUpdateSlot"]) }
             let this_chat_box_ui_panel_container_slot_slot = blood_ark_client_core.SConstraintCanvas_FSlot { offset_attr_value_left: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Left"]), offset_attr_value_top: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Top"]), offset_attr_value_right: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Right"]), offset_attr_value_bottom: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Value.Bottom"]), offset_attr_getter_delegate_instance: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.Getter.DelegateInstance"]), offset_attr_b_is_set: f.bool(["this.ChatBoxUI.PanelContainer.Slot.Slot.OffsetAttr.bIsSet"]), anchors_attr_value_minimum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.X"]), anchors_attr_value_minimum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.Y"]), anchors_attr_value_maximum_x: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.X"]), anchors_attr_value_maximum_y: f.f32(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.Y"]), anchors_attr_getter_delegate_instance: f.thing(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.Getter.DelegateInstance"]), anchors_attr_b_is_set: f.bool(["this.ChatBoxUI.PanelContainer.Slot.Slot.AnchorsAttr.bIsSet"]) }
-            blood_ark_client_core.AShooterHUD.return_chat_box_to_intial_location(this, this_chat_box_ui, this_chat_box_ui_chat_marker_default, this_chat_box_ui_chat_marker_default_slot, this_chat_box_ui_panel_container, mut this_chat_box_ui_panel_container_slot, this_chat_box_ui_panel_container_slot_parent, mut this_chat_box_ui_panel_container_slot_slot, mut f.heard)
+            a_shooter_hud__return_chat_box_to_intial_location(this, this_chat_box_ui, this_chat_box_ui_chat_marker_default, this_chat_box_ui_chat_marker_default_slot, this_chat_box_ui_panel_container, mut this_chat_box_ui_panel_container_slot, this_chat_box_ui_panel_container_slot_parent, mut this_chat_box_ui_panel_container_slot_slot, mut f.heard)
             f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Left"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_offsets_left))
             f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Offsets.Top"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_offsets_top))
             f.put(["this.ChatBoxUI.PanelContainer.Slot.LayoutData.Anchors.Minimum.X"], f.heard.f32(this_chat_box_ui_panel_container_slot.layout_data_anchors_minimum_x))
@@ -597,7 +597,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this_current_radial_selector = blood_ark_client_core.URadialSelectorHUD { num_divisions: f.number(["this.CurrentRadialSelector.NumDivisions"]).to_i32(), target_selection: f.number(["this.CurrentRadialSelector.TargetSelection"]).to_i32(), selection_time: f.f32(["this.CurrentRadialSelector.SelectionTime"]), last_force_activated_selection_time: f.f64(["this.CurrentRadialSelector.LastForceActivatedSelectionTime"]) }
             let this_outer = blood_ark_client_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = blood_ark_client_core.UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
-            blood_ark_client_core.AShooterHUD.set_radial_selector_direction(this, arg0, mut this_current_radial_selector, this_outer, this_outer_owning_world, mut f.heard)
+            a_shooter_hud__set_radial_selector_direction(this, arg0, mut this_current_radial_selector, this_outer, this_outer_owning_world, mut f.heard)
             f.put(["this.CurrentRadialSelector.TargetSelection"], "${this_current_radial_selector.target_selection}")
             f.put(["this.CurrentRadialSelector.SelectionTime"], f.heard.f32(this_current_radial_selector.selection_time))
             f.give("-")
@@ -679,7 +679,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this = blood_ark_client_core.AShooterSpectatorPawn { object_flags: f.number(["this.ObjectFlags"]).to_u32(), last_teleport_time: f.f32(["this.LastTeleportTime"]) }
             let this_outer = blood_ark_client_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
             let this_outer_owning_world = blood_ark_client_core.UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
-            let given = blood_ark_client_core.AShooterSpectatorPawn.get_occlusion_alpha(this, this_outer, this_outer_owning_world, mut f.heard)
+            let given = a_shooter_spectator_pawn__get_occlusion_alpha(this, this_outer, this_outer_owning_world, mut f.heard)
             f.give(f.heard.f32(given))
         }
         "FCanvas::SetAllowedModes" => {
@@ -746,7 +746,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(f.number(["arg0.$i"]).to_u16())
             }
             let arg0 = blood_ark_client_core.FString { items__: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
-            blood_ark_client_core.FHUDRichTextOverlayData.set_hud_rich_text_overlay_display_text(mut this, arg0, mut f.heard)
+            fhud_rich_text_overlay_data__set_hud_rich_text_overlay_display_text(mut this, arg0, mut f.heard)
             f.grow_list("this.DisplayText", this.display_text.len())
             for i in 0..this.display_text.len() {
                 f.put(["this.DisplayText.$i"], "${this.display_text[i]}")
@@ -780,7 +780,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         }
         "FSlateFontCache::UpdateCache" => {
             let this = blood_ark_client_core.FSlateFontCache {  }
-            blood_ark_client_core.FSlateFontCache.update_cache(this)
+            f_slate_font_cache__update_cache(this)
             f.give("-")
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementAlphaOnlyPS>" => {
@@ -793,7 +793,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_simple_element_alpha_only_ps(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_simple_element_alpha_only_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementColorChannelMaskPS>" => {
@@ -806,7 +806,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_simple_element_color_channel_mask_ps(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_simple_element_color_channel_mask_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementDistanceFieldGammaOldPS>" => {
@@ -819,7 +819,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_gamma_old_ps(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_simple_element_distance_field_gamma_old_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementDistanceFieldGammaPS>" => {
@@ -832,7 +832,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_simple_element_distance_field_gamma_ps(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_simple_element_distance_field_gamma_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaAlphaOnlyPS>" => {
@@ -845,7 +845,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_alpha_only_ps(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_simple_element_gamma_alpha_only_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaPS<0>_>" => {
@@ -858,7 +858,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_ps_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_simple_element_gamma_ps_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementGammaPS<1>_>" => {
@@ -871,7 +871,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_simple_element_gamma_ps_1(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_simple_element_gamma_ps_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementHitProxyPS>" => {
@@ -884,7 +884,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_simple_element_hit_proxy_ps(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_simple_element_hit_proxy_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementMaskedGammaPS<0>_>" => {
@@ -897,7 +897,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_simple_element_masked_gamma_ps_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_simple_element_masked_gamma_ps_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementMaskedGammaPS<1>_>" => {
@@ -910,7 +910,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_simple_element_masked_gamma_ps_1(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_simple_element_masked_gamma_ps_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementPS>" => {
@@ -923,7 +923,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_simple_element_ps(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_simple_element_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSimpleElementVS>" => {
@@ -936,7 +936,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_simple_element_vs(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_simple_element_vs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UCanvas::CanvasStringSize" => {
@@ -985,7 +985,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let was_3 = arg2.x
             let was_4 = arg2.y
             let was_5 = arg2.z
-            blood_ark_client_core.UCanvas.deproject(this, arg0, mut arg1, mut arg2, this_scene_view, mut f.heard)
+            u_canvas__deproject(this, arg0, mut arg1, mut arg2, this_scene_view, mut f.heard)
             if arg1.x.to_bits() != was_0.to_bits() { f.put(["arg1.X"], f.heard.f32(arg1.x)) }
             if arg1.y.to_bits() != was_1.to_bits() { f.put(["arg1.Y"], f.heard.f32(arg1.y)) }
             if arg1.z.to_bits() != was_2.to_bits() { f.put(["arg1.Z"], f.heard.f32(arg1.z)) }
@@ -1000,7 +1000,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let arg1 = f.f32(["arg1"])
             let arg2 = f.f32(["arg2"])
             let arg3 = f.f32(["arg3"])
-            blood_ark_client_core.UCanvas.draw_icon(this, arg0, arg1, arg2, arg3, mut f.heard)
+            u_canvas__draw_icon(this, arg0, arg1, arg2, arg3, mut f.heard)
             f.give("-")
         }
         "UCanvas::DrawTile" => {
@@ -1015,7 +1015,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let arg7 = f.f32(["arg7"])
             let arg8 = f.f32(["arg8"])
             let arg9 = f.number(["arg9"]).to_u32()
-            blood_ark_client_core.UCanvas.draw_tile(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9)
+            u_canvas__draw_tile(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9)
             f.give("-")
         }
         "UCanvas::K2_DrawMaterial" => {
@@ -1027,7 +1027,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let arg4 = blood_ark_client_core.FVector2D {  }
             let arg5 = f.f32(["arg5"])
             let arg6 = blood_ark_client_core.FVector2D {  }
-            blood_ark_client_core.UCanvas.k2_draw_material(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+            u_canvas__k2_draw_material(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6)
             f.give("-")
         }
         "UCanvas::MakeIcon" => {
@@ -1068,7 +1068,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this = blood_ark_client_core.UCanvas { draw_color_b: f.number(["this.DrawColor.B"]).to_u8(), draw_color_g: f.number(["this.DrawColor.G"]).to_u8(), draw_color_r: f.number(["this.DrawColor.R"]).to_u8(), draw_color_a: f.number(["this.DrawColor.A"]).to_u8() }
             let arg0 = blood_ark_client_core.FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
             let arg1 = f.f32(["arg1"])
-            blood_ark_client_core.UCanvas.set_linear_draw_color(mut this, arg0, arg1, mut f.heard)
+            u_canvas__set_linear_draw_color(mut this, arg0, arg1, mut f.heard)
             f.put(["this.DrawColor.B"], "${this.draw_color_b}")
             f.put(["this.DrawColor.G"], "${this.draw_color_g}")
             f.put(["this.DrawColor.R"], "${this.draw_color_r}")
@@ -1109,7 +1109,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let arg0_at = blood_ark_client_core.UFont { font_cache_type: f.number(["arg0*.FontCacheType"]).to_u8(), characters__: row2, characters_count: f.number(["arg0*.Characters#num"]).to_i32(), textures____: row3, textures_count: f.number(["arg0*.Textures#num"]).to_i32(), is_remapped: f.number(["arg0*.IsRemapped"]).to_i32(), kerning: f.number(["arg0*.Kerning"]).to_i32(), num_characters: f.number(["arg0*.NumCharacters"]).to_i32(), max_char_height__: row4, char_remap_pairs_elements_data__: row5, char_remap_pairs_elements_data_data: f.thing(["arg0*.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["arg0*.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data___: row6, char_remap_pairs_hash_secondary_data_data: f.thing(["arg0*.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["arg0*.CharRemap.Pairs.HashSize"]).to_i32() }
             let was_0 = arg2
             let was_1 = arg3
-            blood_ark_client_core.UCanvas.str_len(this, arg0, arg1, mut arg2, mut arg3, arg0_at, mut f.heard)
+            u_canvas__str_len(this, arg0, arg1, mut arg2, mut arg3, arg0_at, mut f.heard)
             if arg2.to_bits() != was_0.to_bits() { f.put(["arg2"], f.heard.f32(arg2)) }
             if arg3.to_bits() != was_1.to_bits() { f.put(["arg3"], f.heard.f32(arg3)) }
             f.give("-")
@@ -1149,7 +1149,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let arg0_at = blood_ark_client_core.UFont { font_cache_type: f.number(["arg0*.FontCacheType"]).to_u8(), characters__: row2, characters_count: f.number(["arg0*.Characters#num"]).to_i32(), textures____: row3, textures_count: f.number(["arg0*.Textures#num"]).to_i32(), is_remapped: f.number(["arg0*.IsRemapped"]).to_i32(), kerning: f.number(["arg0*.Kerning"]).to_i32(), num_characters: f.number(["arg0*.NumCharacters"]).to_i32(), max_char_height__: row4, char_remap_pairs_elements_data__: row5, char_remap_pairs_elements_data_data: f.thing(["arg0*.CharRemap.Pairs.Elements.Data#data"]), char_remap_pairs_hash_inline_data_0: f.number(["arg0*.CharRemap.Pairs.Hash.InlineData.0"]).to_i32(), char_remap_pairs_hash_secondary_data_data___: row6, char_remap_pairs_hash_secondary_data_data: f.thing(["arg0*.CharRemap.Pairs.Hash.SecondaryData.Data"]), char_remap_pairs_hash_size: f.number(["arg0*.CharRemap.Pairs.HashSize"]).to_i32() }
             let was_0 = arg2
             let was_1 = arg3
-            blood_ark_client_core.UCanvas.text_size(this, arg0, arg1, mut arg2, mut arg3, arg4, arg5, arg0_at, mut f.heard)
+            u_canvas__text_size(this, arg0, arg1, mut arg2, mut arg3, arg4, arg5, arg0_at, mut f.heard)
             if arg2.to_bits() != was_0.to_bits() { f.put(["arg2"], f.heard.f32(arg2)) }
             if arg3.to_bits() != was_1.to_bits() { f.put(["arg3"], f.heard.f32(arg3)) }
             f.give("-")
@@ -1163,7 +1163,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.APlayerController { my_hud: f.thing(["arg0*.MyHUD"]) }
             let arg0_at_my_hud = blood_ark_client_core.AShooterHUD { class: f.thing(["arg0*.MyHUD.Class"]), my_player_active_mission_hud: f.thing(["arg0*.MyHUD.MyPlayerActiveMissionHUD"]) }
-            let given = blood_ark_client_core.UHUDActiveMissionWidget.get_active_mission_widget(arg0, arg0_at, arg0_at_my_hud, mut f.heard)
+            let given = uhud_active_mission_widget__get_active_mission_widget(arg0, arg0_at, arg0_at_my_hud, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UHUDActiveMissionWidget::HaveActiveMission" => {
@@ -1187,7 +1187,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller = blood_ark_client_core.SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.TopMissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let was_0 = this_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count
             let was_1 = this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count
-            let given = blood_ark_client_core.UHUDActiveMissionWidget.is_mission_alert_visible(this, arg0, this_mission_alert_flyout_container, this_mission_alert_flyout_container_my_gc_widget_object, this_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller, this_mission_alert_flyout_container_my_widget_object, mut this_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller, this_top_mission_alert_flyout_container, this_top_mission_alert_flyout_container_my_gc_widget_object, this_top_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller, this_top_mission_alert_flyout_container_my_widget_object, mut this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            let given = uhud_active_mission_widget__is_mission_alert_visible(this, arg0, this_mission_alert_flyout_container, this_mission_alert_flyout_container_my_gc_widget_object, this_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller, this_mission_alert_flyout_container_my_widget_object, mut this_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller, this_top_mission_alert_flyout_container, this_top_mission_alert_flyout_container_my_gc_widget_object, this_top_mission_alert_flyout_container_my_gc_widget_weak_reference_count_reference_controller, this_top_mission_alert_flyout_container_my_widget_object, mut this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller, mut f.heard)
             if this_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count != was_0 { f.put(["this.MissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count}") }
             if this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count != was_1 { f.put(["this.TopMissionAlertFlyoutContainer.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_top_mission_alert_flyout_container_my_widget_weak_reference_count_reference_controller.shared_reference_count}") }
             f.give(if given { "T" } else { "F" })
@@ -1253,7 +1253,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.APlayerController { my_hud: f.thing(["arg0*.MyHUD"]) }
             let arg0_at_my_hud = blood_ark_client_core.AShooterHUD { class: f.thing(["arg0*.MyHUD.Class"]), my_player_custom_status_hud: f.thing(["arg0*.MyHUD.MyPlayerCustomStatusHUD"]) }
-            let given = blood_ark_client_core.UHUDCustomStatusWidget.get_hud_element_root_widget(arg0, arg0_at, arg0_at_my_hud, mut f.heard)
+            let given = uhud_custom_status_widget__get_hud_element_root_widget(arg0, arg0_at, arg0_at_my_hud, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UHUDCustomStatusWidget::IsHUDElementVisible" => {
@@ -1363,7 +1363,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(f.number(["arg1.$i"]).to_u16())
             }
             let arg1 = blood_ark_client_core.FString { items___: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
-            blood_ark_client_core.UHUDCustomStatusWidget.set_hud_element_label(mut arg0, arg1, mut f.heard)
+            uhud_custom_status_widget__set_hud_element_label(mut arg0, arg1, mut f.heard)
             f.grow_list("arg0.Label", arg0.label.len())
             for i in 0..arg0.label.len() {
                 f.put(["arg0.Label.$i"], "${arg0.label[i]}")
@@ -1470,7 +1470,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(f.number(["arg1.$i"]).to_u16())
             }
             let arg1 = blood_ark_client_core.FString { items___: row2, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
-            blood_ark_client_core.UHUDCustomStatusWidget.set_hud_element_title(mut arg0, arg1, mut f.heard)
+            uhud_custom_status_widget__set_hud_element_title(mut arg0, arg1, mut f.heard)
             f.grow_list("arg0.Title", arg0.title.len())
             for i in 0..arg0.title.len() {
                 f.put(["arg0.Title.$i"], "${arg0.title[i]}")
@@ -1534,7 +1534,7 @@ pub fn HUD_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let arg1 = f.number(["arg1"]).to_i32()
             let arg0_at = blood_ark_client_core.UCanvasPanelSlot { layout_data_offsets_left: f.f32(["arg0*.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["arg0*.LayoutData.Offsets.Top"]), layout_data_offsets_right: f.f32(["arg0*.LayoutData.Offsets.Right"]), layout_data_offsets_bottom: f.f32(["arg0*.LayoutData.Offsets.Bottom"]), slot: f.thing(["arg0*.Slot"]) }
             let arg0_at_slot = blood_ark_client_core.SConstraintCanvas_FSlot { offset_attr_value_left: f.f32(["arg0*.Slot.OffsetAttr.Value.Left"]), offset_attr_value_top: f.f32(["arg0*.Slot.OffsetAttr.Value.Top"]), offset_attr_value_right: f.f32(["arg0*.Slot.OffsetAttr.Value.Right"]), offset_attr_value_bottom: f.f32(["arg0*.Slot.OffsetAttr.Value.Bottom"]), offset_attr_getter_delegate_instance: f.thing(["arg0*.Slot.OffsetAttr.Getter.DelegateInstance"]), offset_attr_b_is_set: f.bool(["arg0*.Slot.OffsetAttr.bIsSet"]) }
-            blood_ark_client_core.UHUDElementBarWidget.set_bar_position(this, arg0, mut arg1, mut arg0_at, mut arg0_at_slot, mut f.heard)
+            uhud_element_bar_widget__set_bar_position(this, arg0, mut arg1, mut arg0_at, mut arg0_at_slot, mut f.heard)
             f.put(["arg1"], "${arg1}")
             f.put(["arg0*.LayoutData.Offsets.Top"], f.heard.f32(arg0_at.layout_data_offsets_top))
             f.put(["arg0*.Slot.OffsetAttr.Value.Left"], f.heard.f32(arg0_at_slot.offset_attr_value_left))
@@ -1554,7 +1554,7 @@ pub fn HUD_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool {
     match function {
         "UHUDElementBarWidget::UpdateBoostIconVisibility" => {
             let this = blood_ark_client_core.UHUDElementBarWidget {  }
-            blood_ark_client_core.UHUDElementBarWidget.update_boost_icon_visibility(this, mut f.heard)
+            uhud_element_bar_widget__update_boost_icon_visibility(this, mut f.heard)
             f.give("-")
         }
         "UPlayerHUDUI::HideExtraProgressBar" => {
@@ -1636,7 +1636,7 @@ pub fn HUD_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row2.push(f.number(["this.ExtraProgressBar.DisplayString.$i"]).to_u16())
             }
             let this_extra_progress_bar = blood_ark_client_core.UProgressBarWidget { current_percent: f.f32(["this.ExtraProgressBar.CurrentPercent"]), display_string: row2, display_string_data: f.thing(["this.ExtraProgressBar.DisplayString#data"]), display_string_count: f.number(["this.ExtraProgressBar.DisplayString#num"]).to_i32(), display_string_room: f.number(["this.ExtraProgressBar.DisplayString#max"]).to_i32() }
-            blood_ark_client_core.UPlayerHUDUI.update_extra_progress_bar(this, arg0, arg1, mut this_extra_progress_bar, mut f.heard)
+            u_player_hudui__update_extra_progress_bar(this, arg0, arg1, mut this_extra_progress_bar, mut f.heard)
             f.grow_list("this.ExtraProgressBar.DisplayString", this_extra_progress_bar.display_string.len())
             for i in 0..this_extra_progress_bar.display_string.len() {
                 f.put(["this.ExtraProgressBar.DisplayString.$i"], "${this_extra_progress_bar.display_string[i]}")
@@ -1664,7 +1664,7 @@ pub fn HUD_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let arg0_at = blood_ark_client_core.AShooterHUD { object_flags: f.number(["arg0*.ObjectFlags"]).to_u32() }
             let arg0_at_outer = blood_ark_client_core.ULevel { object_flags: f.number(["arg0*.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["arg0*.Outer.OwningWorld"]) }
             let arg0_at_outer_owning_world = blood_ark_client_core.UWorld { time_seconds: f.f64(["arg0*.Outer.OwningWorld.TimeSeconds"]) }
-            blood_ark_client_core.URadialSelectorHUD.set_direction(mut this, arg0, arg1, arg0_at, arg0_at_outer, arg0_at_outer_owning_world, mut f.heard)
+            u_radial_selector_hud__set_direction(mut this, arg0, arg1, arg0_at, arg0_at_outer, arg0_at_outer_owning_world, mut f.heard)
             f.put(["this.TargetSelection"], "${this.target_selection}")
             f.put(["this.SelectionTime"], f.heard.f32(this.selection_time))
             f.give("-")
@@ -1675,7 +1675,7 @@ pub fn HUD_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let arg1 = f.f32(["arg1"])
             let arg2 = f.f32(["arg2"])
             let arg3 = f.f32(["arg3"])
-            blood_ark_client_core.URadialSelectorHUD.update_from_mouse_position(mut this, arg0, arg1, arg2, arg3, mut f.heard)
+            u_radial_selector_hud__update_from_mouse_position(mut this, arg0, arg1, arg2, arg3, mut f.heard)
             f.put(["this.CurrentSelection"], "${this.current_selection}")
             f.put(["this.TargetSelection"], "${this.target_selection}")
             f.give("-")
@@ -1700,7 +1700,7 @@ pub fn HUD_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row1.push(blood_ark_client_core.FMultiUseEntry { use_string_data: f.thing(["this.MultiUseEntries.$i.UseString#data"]) })
             }
             let this = blood_ark_client_core.URadialSelectorHUD_MultiUse { num_divisions: f.number(["this.NumDivisions"]).to_i32(), current_selection: f.number(["this.CurrentSelection"]).to_i32(), target_selection: f.number(["this.TargetSelection"]).to_i32(), multi_use_entries: row1, multi_use_entries_data: f.thing(["this.MultiUseEntries#data"]), multi_use_entries_count: f.number(["this.MultiUseEntries#num"]).to_i32(), multi_use_entries_room: f.number(["this.MultiUseEntries#max"]).to_i32(), target_actor_object_index: f.number(["this.TargetActor.ObjectIndex"]).to_i32(), target_actor_object_serial_number: f.number(["this.TargetActor.ObjectSerialNumber"]).to_i32() }
-            blood_ark_client_core.URadialSelectorHUD_MultiUse.reset(mut this, mut f.heard)
+            u_radial_selector_hud_multi_use__reset(mut this, mut f.heard)
             f.put(["this.NumDivisions"], "${this.num_divisions}")
             f.put(["this.CurrentSelection"], "${this.current_selection}")
             f.put(["this.TargetSelection"], "${this.target_selection}")
@@ -1724,7 +1724,7 @@ pub fn HUD_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this = blood_ark_client_core.UScriptStruct_TCppStructOps_FBoneModifierSlider {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.FBoneModifierSlider { slider_widget_name: f.name(["arg0*.SliderWidgetName"]), bone_modifier_ranges_data: f.thing(["arg0*.BoneModifierRanges#data"]), bone_modifier_ranges_count: f.number(["arg0*.BoneModifierRanges#num"]).to_i32(), bone_modifier_ranges_room: f.number(["arg0*.BoneModifierRanges#max"]).to_i32() }
-            blood_ark_client_core.UScriptStruct_TCppStructOps_FBoneModifierSlider.construct(this, arg0, mut arg0_at, mut f.heard)
+            u_script_struct_t_cpp_struct_ops_f_bone_modifier_slider__construct(this, arg0, mut arg0_at, mut f.heard)
             f.put(["arg0*.SliderWidgetName"], f.heard.name(arg0_at.slider_widget_name))
             f.put(["arg0*.BoneModifierRanges#data"], f.heard.thing(arg0_at.bone_modifier_ranges_data))
             f.put(["arg0*.BoneModifierRanges#num"], "${arg0_at.bone_modifier_ranges_count}")
@@ -1735,14 +1735,14 @@ pub fn HUD_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this = blood_ark_client_core.UScriptStruct_TCppStructOps_FBoneModifierSlider {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.FBoneModifierSlider { bone_modifier_ranges_data: f.thing(["arg0*.BoneModifierRanges#data"]) }
-            blood_ark_client_core.UScriptStruct_TCppStructOps_FBoneModifierSlider.destruct(this, arg0, arg0_at, mut f.heard)
+            u_script_struct_t_cpp_struct_ops_f_bone_modifier_slider__destruct(this, arg0, arg0_at, mut f.heard)
             f.give("-")
         }
         "UScriptStruct::TCppStructOps<FCharacterPreset>::Construct" => {
             let this = blood_ark_client_core.UScriptStruct_TCppStructOps_FCharacterPreset {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.FCharacterPreset { bone_modifier_slider_values_data: f.thing(["arg0*.BoneModifierSliderValues#data"]), bone_modifier_slider_values_count: f.number(["arg0*.BoneModifierSliderValues#num"]).to_i32(), bone_modifier_slider_values_room: f.number(["arg0*.BoneModifierSliderValues#max"]).to_i32() }
-            blood_ark_client_core.UScriptStruct_TCppStructOps_FCharacterPreset.construct(this, arg0, mut arg0_at, mut f.heard)
+            u_script_struct_t_cpp_struct_ops_f_character_preset__construct(this, arg0, mut arg0_at, mut f.heard)
             f.put(["arg0*.BoneModifierSliderValues#data"], f.heard.thing(arg0_at.bone_modifier_slider_values_data))
             f.put(["arg0*.BoneModifierSliderValues#num"], "${arg0_at.bone_modifier_slider_values_count}")
             f.put(["arg0*.BoneModifierSliderValues#max"], "${arg0_at.bone_modifier_slider_values_room}")
@@ -1752,7 +1752,7 @@ pub fn HUD_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this = blood_ark_client_core.UScriptStruct_TCppStructOps_FCustomWheelEntry {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.FCustomWheelEntry { target_object_index: f.number(["arg0*.Target.ObjectIndex"]).to_i32(), target_object_serial_number: f.number(["arg0*.Target.ObjectSerialNumber"]).to_i32(), target_function_name_data: f.thing(["arg0*.TargetFunctionName#data"]), target_function_name_count: f.number(["arg0*.TargetFunctionName#num"]).to_i32(), target_function_name_room: f.number(["arg0*.TargetFunctionName#max"]).to_i32(), label_data: f.thing(["arg0*.Label#data"]), label_count: f.number(["arg0*.Label#num"]).to_i32(), label_room: f.number(["arg0*.Label#max"]).to_i32(), priority: f.number(["arg0*.Priority"]).to_i32(), activation_time: f.f32(["arg0*.ActivationTime"]), activation_sound: f.thing(["arg0*.ActivationSound"]), custom_data_name: f.name(["arg0*.CustomDataName"]), b_persist_wheel_on_activation: f.bool(["arg0*.bPersistWheelOnActivation"]), b_is_enabled: f.bool(["arg0*.bIsEnabled"]) }
-            blood_ark_client_core.UScriptStruct_TCppStructOps_FCustomWheelEntry.construct(this, arg0, mut arg0_at, mut f.heard)
+            u_script_struct_t_cpp_struct_ops_f_custom_wheel_entry__construct(this, arg0, mut arg0_at, mut f.heard)
             f.put(["arg0*.Target.ObjectIndex"], "${arg0_at.target_object_index}")
             f.put(["arg0*.Target.ObjectSerialNumber"], "${arg0_at.target_object_serial_number}")
             f.put(["arg0*.TargetFunctionName#data"], f.heard.thing(arg0_at.target_function_name_data))
@@ -1773,14 +1773,14 @@ pub fn HUD_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this = blood_ark_client_core.UScriptStruct_TCppStructOps_FCustomWheelEntry {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.FCustomWheelEntry { target_function_name_data: f.thing(["arg0*.TargetFunctionName#data"]), label_data: f.thing(["arg0*.Label#data"]) }
-            blood_ark_client_core.UScriptStruct_TCppStructOps_FCustomWheelEntry.destruct(this, arg0, arg0_at, mut f.heard)
+            u_script_struct_t_cpp_struct_ops_f_custom_wheel_entry__destruct(this, arg0, arg0_at, mut f.heard)
             f.give("-")
         }
         "UScriptStruct::TCppStructOps<FCustomWheelSettings>::Construct" => {
             let this = blood_ark_client_core.UScriptStruct_TCppStructOps_FCustomWheelSettings {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.FCustomWheelSettings { center_text_data: f.thing(["arg0*.CenterText#data"]), center_text_count: f.number(["arg0*.CenterText#num"]).to_i32(), center_text_room: f.number(["arg0*.CenterText#max"]).to_i32(), center_text_color_override_r: f.f32(["arg0*.CenterTextColorOverride.R"]), center_text_color_override_g: f.f32(["arg0*.CenterTextColorOverride.G"]), center_text_color_override_b: f.f32(["arg0*.CenterTextColorOverride.B"]), center_text_color_override_a: f.f32(["arg0*.CenterTextColorOverride.A"]), center_image_size_x: f.f32(["arg0*.CenterImageSize.X"]), center_image_size_y: f.f32(["arg0*.CenterImageSize.Y"]), center_image: f.thing(["arg0*.CenterImage"]), min_num_divisions: f.number(["arg0*.MinNumDivisions"]).to_i32(), inner_distance: f.f32(["arg0*.InnerDistance"]), outer_distance: f.f32(["arg0*.OuterDistance"]), b_use_center_text_color_override: f.bool(["arg0*.bUseCenterTextColorOverride"]) }
-            blood_ark_client_core.UScriptStruct_TCppStructOps_FCustomWheelSettings.construct(this, arg0, mut arg0_at, mut f.heard)
+            u_script_struct_t_cpp_struct_ops_f_custom_wheel_settings__construct(this, arg0, mut arg0_at, mut f.heard)
             f.put(["arg0*.CenterText#data"], f.heard.thing(arg0_at.center_text_data))
             f.put(["arg0*.CenterText#num"], "${arg0_at.center_text_count}")
             f.put(["arg0*.CenterText#max"], "${arg0_at.center_text_room}")
@@ -1800,7 +1800,7 @@ pub fn HUD_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         "UWorld::GetGameState<AShooterGameState>" => {
             let this = blood_ark_client_core.UWorld { game_state: f.thing(["this.GameState"]) }
             let this_game_state = blood_ark_client_core.AShooterGameState { class: f.thing(["this.GameState.Class"]) }
-            let given = blood_ark_client_core.UWorld.get_game_state_a_shooter_game_state(this, this_game_state, mut f.heard)
+            let given = u_world__get_game_state_a_shooter_game_state(this, this_game_state, mut f.heard)
             f.give(f.heard.thing(given))
         }
         _ => return false

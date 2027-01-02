@@ -567,7 +567,7 @@ pub fn blood_ark_client_core.APrimalStructure.get_painting_texture(this: blood_a
 }
 
 /// @derived ShooterGame.exe AShooterGameSession::GetSearchResultStatus
-pub fn blood_ark_client_core.AShooterGameSession.get_search_result_status(this: blood_ark_client_core.AShooterGameSession, mut arg0: i32, mut arg1: i32, this_search_settings_object: blood_ark_client_core.FShooterOnlineSearchSettings) -> u32 {
+pub fn a_shooter_game_session__get_search_result_status(this: blood_ark_client_core.AShooterGameSession, mut arg0: i32, mut arg1: i32, this_search_settings_object: blood_ark_client_core.FShooterOnlineSearchSettings) -> u32 {
     let v1 = this.search_settings_object == 0u64
     let v2 = this_search_settings_object.search_state == 0u32
     if v1 {
@@ -586,7 +586,7 @@ pub fn blood_ark_client_core.AShooterGameSession.get_search_result_status(this: 
 }
 
 /// @derived ShooterGame.exe AShooterGameSession::OnFoundSessionEvent
-pub fn blood_ark_client_core.AShooterGameSession.on_found_session_event(this: blood_ark_client_core.AShooterGameSession) -> u64 {
+pub fn a_shooter_game_session__on_found_session_event(this: blood_ark_client_core.AShooterGameSession) -> u64 {
     blood_ark_client_core.ark_place(1, 1584)
 }
 
@@ -1587,7 +1587,7 @@ pub fn f_math__closest_point_on_line(arg0: blood_ark_client_core.FVector, arg1: 
 }
 
 /// @derived ShooterGame.exe FMath::PointDistToSegment
-pub fn blood_ark_client_core.FMath.point_dist_to_segment(arg0: blood_ark_client_core.FVector, arg1: blood_ark_client_core.FVector, arg2: blood_ark_client_core.FVector, mut heard: blood_ark_client_core.Heard) -> f32 {
+pub fn f_math__point_dist_to_segment(arg0: blood_ark_client_core.FVector, arg1: blood_ark_client_core.FVector, arg2: blood_ark_client_core.FVector, mut heard: blood_ark_client_core.Heard) -> f32 {
     let v1 = arg2.y - arg1.y
     let v2 = arg2.x - arg1.x
     let v3 = arg2.z - arg1.z
@@ -1666,7 +1666,7 @@ pub fn f_math__segment_plane_intersection(arg0: blood_ark_client_core.FVector, a
 }
 
 /// @derived ShooterGame.exe FNameEntry::GetAnsiName
-pub fn blood_ark_client_core.FNameEntry.get_ansi_name(this: blood_ark_client_core.FNameEntry) -> u64 {
+pub fn f_name_entry__get_ansi_name(this: blood_ark_client_core.FNameEntry) -> u64 {
     blood_ark_client_core.ark_place(1, 16)
 }
 
@@ -1797,7 +1797,7 @@ pub fn blood_ark_client_core.FTribeData.get_tribe_name_change_cooldown_time(this
 }
 
 /// @derived ShooterGame.exe FTribeWar::IsValidWar
-pub fn blood_ark_client_core.FTribeWar.is_valid_war(this: blood_ark_client_core.FTribeWar, arg0: u64, arg0_at: blood_ark_client_core.UWorld, arg0_at_game_state: blood_ark_client_core.AShooterGameState, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn f_tribe_war__is_valid_war(this: blood_ark_client_core.FTribeWar, arg0: u64, arg0_at: blood_ark_client_core.UWorld, arg0_at_game_state: blood_ark_client_core.AShooterGameState, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = arg0_at.game_state == 0u64
     let v2 = v1 || ((this.end_day_number < arg0_at_game_state.day_number) || ((arg0_at_game_state.day_number == this.end_day_number) && !(arg0_at_game_state.day_time <= this.end_day_time)))
     heard.call(">FTribeWar::IsCurrentlyActive(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg0)})")
@@ -1816,7 +1816,7 @@ pub fn blood_ark_client_core.SConstraintCanvas.get_cached_geometry(this: blood_a
 
 /// @derived ShooterGame.exe SCustomButtonWidget::SetButtonExtendedStyle
 /// Holds where its statics are taken as set up, as they are from the second call on.
-pub fn blood_ark_client_core.SCustomButtonWidget.set_button_extended_style(mut this: blood_ark_client_core.SCustomButtonWidget, arg0: u64, mut heard: blood_ark_client_core.Heard) {
+pub fn s_custom_button_widget__set_button_extended_style(mut this: blood_ark_client_core.SCustomButtonWidget, arg0: u64, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0 == 0u64
     if v1 {
         heard.call(">FCustomButtonWidgetStyle::GetDefault()")
@@ -1829,7 +1829,7 @@ pub fn blood_ark_client_core.SCustomButtonWidget.set_button_extended_style(mut t
 }
 
 /// @derived ShooterGame.exe SShooterGameSubtitleOverlay::Tick
-pub fn blood_ark_client_core.SShooterGameSubtitleOverlay.tick(mut this: blood_ark_client_core.SShooterGameSubtitleOverlay, arg0: blood_ark_client_core.FGeometry, arg1: f64, arg2: f32) {
+pub fn s_shooter_game_subtitle_overlay__tick(mut this: blood_ark_client_core.SShooterGameSubtitleOverlay, arg0: blood_ark_client_core.FGeometry, arg1: f64, arg2: f32) {
     let was_media_current_time = this.media_current_time
     let v1 = was_media_current_time + arg2.to_f64()
     let v2 = this.current_subtitle_entry.to_u32().wrapping_add(1u32)
@@ -1849,7 +1849,7 @@ pub fn blood_ark_client_core.SShooterGameSubtitleOverlay.tick(mut this: blood_ar
 
 /// @derived ShooterGame.exe SWidget::GetRenderTransform
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.SWidget.get_render_transform(this: blood_ark_client_core.SWidget, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn s_widget__get_render_transform(this: blood_ark_client_core.SWidget, mut heard: blood_ark_client_core.Heard) -> u64 {
     heard.call(">TAttribute<TOptional<FTransform2D%3e %3e::Get(${heard.thing(blood_ark_client_core.ark_place(1, 184))})")
     heard.call(">FDelegateBase<FWeakObjectPtr%3e::IsBound(${heard.thing(blood_ark_client_core.ark_place(1, 216))})")
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
@@ -1858,7 +1858,7 @@ pub fn blood_ark_client_core.SWidget.get_render_transform(this: blood_ark_client
 
 /// @derived ShooterGame.exe SWidget::GetRenderTransformPivot
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.SWidget.get_render_transform_pivot(this: blood_ark_client_core.SWidget, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn s_widget__get_render_transform_pivot(this: blood_ark_client_core.SWidget, mut heard: blood_ark_client_core.Heard) -> u64 {
     heard.call(">TAttribute<FVector2D%3e::Get(${heard.thing(blood_ark_client_core.ark_place(1, 232))})")
     heard.call(">FDelegateBase<FWeakObjectPtr%3e::IsBound(${heard.thing(blood_ark_client_core.ark_place(1, 240))})")
     blood_ark_client_core.ark_place(1, 232)
@@ -1874,7 +1874,7 @@ pub fn s_widget__is_enabled(this: blood_ark_client_core.SWidget, mut heard: bloo
 
 /// @derived ShooterGame.exe UActorComponent::InvalidateLightingCache
 /// Holds where a `UActorComponent` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UActorComponent.invalidate_lighting_cache(this: blood_ark_client_core.UActorComponent, mut heard: blood_ark_client_core.Heard) {
+pub fn u_actor_component__invalidate_lighting_cache(this: blood_ark_client_core.UActorComponent, mut heard: blood_ark_client_core.Heard) {
     heard.call(">UActorComponent::InvalidateLightingCacheDetailed(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${(if true { "T" } else { "F" })},${(if false { "T" } else { "F" })})")
 }
 
@@ -1902,7 +1902,7 @@ pub fn u_combo_box_string__get_options_count(this: blood_ark_client_core.UComboB
 }
 
 /// @derived ShooterGame.exe UComboBoxString::GetSelectedIndex
-pub fn blood_ark_client_core.UComboBoxString.get_selected_index(this: blood_ark_client_core.UComboBoxString) -> i32 {
+pub fn u_combo_box_string__get_selected_index(this: blood_ark_client_core.UComboBoxString) -> i32 {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = this.current_option_ptr_object == 0u64
@@ -2011,7 +2011,7 @@ pub fn blood_ark_client_core.UContextMenu.get_main_container(this: blood_ark_cli
 }
 
 /// @derived ShooterGame.exe UContextMenu::InitializeMe
-pub fn blood_ark_client_core.UContextMenu.initialize_me(mut this: blood_ark_client_core.UContextMenu, arg0: u64, arg1: u64, arg2: u64) {
+pub fn u_context_menu__initialize_me(mut this: blood_ark_client_core.UContextMenu, arg0: u64, arg1: u64, arg2: u64) {
     this.parent_menu_anchor = arg1
     this.parent_context_widget = arg2
     this.parent_context_menu = arg0
@@ -2023,12 +2023,12 @@ pub fn u_context_menu_item__get_submenu_anchor(this: blood_ark_client_core.UCont
 }
 
 /// @derived ShooterGame.exe UContextMenuItem::GetSubmenuEnabled
-pub fn blood_ark_client_core.UContextMenuItem.get_submenu_enabled(this: blood_ark_client_core.UContextMenuItem) -> bool {
+pub fn u_context_menu_item__get_submenu_enabled(this: blood_ark_client_core.UContextMenuItem) -> bool {
     this.submenu_enabled
 }
 
 /// @derived ShooterGame.exe UCustomButtonWidget::GetParentScrollBox
-pub fn blood_ark_client_core.UCustomButtonWidget.get_parent_scroll_box(this: blood_ark_client_core.UCustomButtonWidget) -> u64 {
+pub fn u_custom_button_widget__get_parent_scroll_box(this: blood_ark_client_core.UCustomButtonWidget) -> u64 {
     this.parent_scroll_box
 }
 
@@ -2355,7 +2355,7 @@ pub fn u_data_list_entry_button__is_enabled(this: blood_ark_client_core.UDataLis
 
 /// @derived ShooterGame.exe UDataListEntryButton::OnAfterContextMenuCreated
 /// Holds where a `UContextMenu` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UDataListEntryButton.on_after_context_menu_created(this: blood_ark_client_core.UDataListEntryButton, arg0: u64, mut arg0_at: blood_ark_client_core.UContextMenu, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_entry_button__on_after_context_menu_created(this: blood_ark_client_core.UDataListEntryButton, arg0: u64, mut arg0_at: blood_ark_client_core.UContextMenu, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0 == 0u64
     let v2 = heard.is_a(arg0_at.class, "UContextMenu")
     let v3 = v1 || (!v2 || v1)
@@ -2400,7 +2400,7 @@ pub fn blood_ark_client_core.UDataListEntryButton.use_custom_tool_tip(this: bloo
 
 /// @derived ShooterGame.exe UDataListEntryButton_DyeResources::SetItemIcon
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UDataListEntryButton_DyeResources.set_item_icon(this: blood_ark_client_core.UDataListEntryButton_DyeResources, arg0: u64, mut this_item_icon: blood_ark_client_core.UImage, mut this_item_icon_my_image_object: blood_ark_client_core.SImage, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_entry_button_dye_resources__set_item_icon(this: blood_ark_client_core.UDataListEntryButton_DyeResources, arg0: u64, mut this_item_icon: blood_ark_client_core.UImage, mut this_item_icon_my_image_object: blood_ark_client_core.SImage, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0 == 0u64
     let v2 = this_item_icon.my_image_object == 0u64
     let v3 = this_item_icon.my_image_object.wrapping_add(480u64)
@@ -2447,7 +2447,7 @@ pub fn u_data_list_entry_button_host_session__get_server_data_button(this: blood
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_HostSession::IsSelected
-pub fn blood_ark_client_core.UDataListEntryButton_HostSession.is_selected(this: blood_ark_client_core.UDataListEntryButton_HostSession, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_data_list_entry_button_host_session__is_selected(this: blood_ark_client_core.UDataListEntryButton_HostSession, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this_button.my_button_object == 0u64
     heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.button)})")
     if this_button.my_button_object != 0u64 {
@@ -2821,7 +2821,7 @@ pub fn blood_ark_client_core.UDataListEntryButton_HostSession.set_has_server_dat
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_HostSession::SetTextJustification
-pub fn blood_ark_client_core.UDataListEntryButton_HostSession.set_text_justification(this: blood_ark_client_core.UDataListEntryButton_HostSession, arg0: u32, mut this_text_border: blood_ark_client_core.UBorder, mut this_text_border_my_border_object: blood_ark_client_core.SBorder, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_entry_button_host_session__set_text_justification(this: blood_ark_client_core.UDataListEntryButton_HostSession, arg0: u32, mut this_text_border: blood_ark_client_core.UBorder, mut this_text_border_my_border_object: blood_ark_client_core.SBorder, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.text_border == 0u64
     if this.text_border != 0u64 {
         heard.call(">UBorder::SetHorizontalAlignment(${heard.thing(this.text_border)},${"${arg0}"})")
@@ -2836,7 +2836,7 @@ pub fn blood_ark_client_core.UDataListEntryButton_HostSession.set_text_justifica
 
 /// @derived ShooterGame.exe UDataListEntryButton_ListSession::ClickedButton
 /// Holds where a `UDataListEntryButton_ListSession` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UDataListEntryButton_ListSession.clicked_button(this: blood_ark_client_core.UDataListEntryButton_ListSession, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_entry_button_list_session__clicked_button(this: blood_ark_client_core.UDataListEntryButton_ListSession, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_button.my_button_object == 0u64
     if this.b_select_on_clicked {
         heard.call(">UDataListEntryButton_ListSession::SetSelected(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${(if true { "T" } else { "F" })})")
@@ -2857,7 +2857,7 @@ pub fn u_data_list_entry_button_list_session__get_button(this: blood_ark_client_
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_ListSession::IsSelected
-pub fn blood_ark_client_core.UDataListEntryButton_ListSession.is_selected(this: blood_ark_client_core.UDataListEntryButton_ListSession, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_data_list_entry_button_list_session__is_selected(this: blood_ark_client_core.UDataListEntryButton_ListSession, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this_button.my_button_object == 0u64
     heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.button)})")
     if this_button.my_button_object != 0u64 {
@@ -2867,7 +2867,7 @@ pub fn blood_ark_client_core.UDataListEntryButton_ListSession.is_selected(this: 
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_ListSession::SetParentScrollBox
-pub fn blood_ark_client_core.UDataListEntryButton_ListSession.set_parent_scroll_box(mut this: blood_ark_client_core.UDataListEntryButton_ListSession, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_entry_button_list_session__set_parent_scroll_box(mut this: blood_ark_client_core.UDataListEntryButton_ListSession, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.button == 0u64
     if this.button != 0u64 {
         heard.call(">UCustomButtonWidget::SetParentScrollBox(${heard.thing(this.button)},${heard.thing(arg0)})")
@@ -2879,7 +2879,7 @@ pub fn blood_ark_client_core.UDataListEntryButton_ListSession.set_parent_scroll_
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_ListSession::SetSelected
-pub fn blood_ark_client_core.UDataListEntryButton_ListSession.set_selected(this: blood_ark_client_core.UDataListEntryButton_ListSession, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_entry_button_list_session__set_selected(this: blood_ark_client_core.UDataListEntryButton_ListSession, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_button.my_button_object == 0u64
     heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(this.button)},${(if arg0 { "T" } else { "F" })})")
     if this_button.my_button_object != 0u64 {
@@ -3075,7 +3075,7 @@ pub fn blood_ark_client_core.UDataListEntryButton_ListSession.set_show_build_col
 
 /// @derived ShooterGame.exe UDataListEntryButton_MainMenu::ClickedButton
 /// Holds where a `UDataListEntryButton_MainMenu` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UDataListEntryButton_MainMenu.clicked_button(this: blood_ark_client_core.UDataListEntryButton_MainMenu, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_entry_button_main_menu__clicked_button(this: blood_ark_client_core.UDataListEntryButton_MainMenu, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_button.my_button_object == 0u64
     if this.b_select_on_clicked {
         heard.call(">UDataListEntryButton_MainMenu::SetSelected(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${(if true { "T" } else { "F" })})")
@@ -3096,7 +3096,7 @@ pub fn u_data_list_entry_button_main_menu__get_button(this: blood_ark_client_cor
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_MainMenu::IsSelected
-pub fn blood_ark_client_core.UDataListEntryButton_MainMenu.is_selected(this: blood_ark_client_core.UDataListEntryButton_MainMenu, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_data_list_entry_button_main_menu__is_selected(this: blood_ark_client_core.UDataListEntryButton_MainMenu, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this_button.my_button_object == 0u64
     heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.button)})")
     if this_button.my_button_object != 0u64 {
@@ -3106,7 +3106,7 @@ pub fn blood_ark_client_core.UDataListEntryButton_MainMenu.is_selected(this: blo
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_MainMenu::SetSelected
-pub fn blood_ark_client_core.UDataListEntryButton_MainMenu.set_selected(this: blood_ark_client_core.UDataListEntryButton_MainMenu, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_entry_button_main_menu__set_selected(this: blood_ark_client_core.UDataListEntryButton_MainMenu, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_button.my_button_object == 0u64
     heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(this.button)},${(if arg0 { "T" } else { "F" })})")
     if this_button.my_button_object != 0u64 {
@@ -3813,7 +3813,7 @@ pub fn u_data_list_entry_button_primal_item__is_crafting_bar_visible(this: blood
 
 /// @derived ShooterGame.exe UDataListEntryButton_PrimalItem::IsDurabilityBarVisible
 /// Holds where a `UPrimalItem` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UDataListEntryButton_PrimalItem.is_durability_bar_visible(this: blood_ark_client_core.UDataListEntryButton_PrimalItem, arg0: blood_ark_client_core.UPrimalItem, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_data_list_entry_button_primal_item__is_durability_bar_visible(this: blood_ark_client_core.UDataListEntryButton_PrimalItem, arg0: blood_ark_client_core.UPrimalItem, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = arg0.craft_queue == 0u16
     let v2 = arg0.egg_dino_class_to_spawn_class == 0u64
     let v3 = if arg0.b_is_repairing { 0u8 } else { 1u8 }
@@ -3839,7 +3839,7 @@ pub fn blood_ark_client_core.UDataListEntryButton_PrimalItem.is_durability_bar_v
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_PrimalItem::IsEggIncubationBarVisible
-pub fn blood_ark_client_core.UDataListEntryButton_PrimalItem.is_egg_incubation_bar_visible(this: blood_ark_client_core.UDataListEntryButton_PrimalItem, arg0: blood_ark_client_core.UPrimalItem, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_data_list_entry_button_primal_item__is_egg_incubation_bar_visible(this: blood_ark_client_core.UDataListEntryButton_PrimalItem, arg0: blood_ark_client_core.UPrimalItem, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = arg0.egg_dino_class_to_spawn_class == 0u64
     if arg0.b_is_egg {
         if arg0.egg_dino_class_to_spawn_class != 0u64 {
@@ -3873,7 +3873,7 @@ pub fn u_data_list_entry_engram_list__is_full(this: blood_ark_client_core.UDataL
 
 /// @derived ShooterGame.exe UDataListEntryWidget::AllowDragging
 /// Holds where a `UDataListEntryButton` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UDataListEntryWidget.allow_dragging(this: blood_ark_client_core.UDataListEntryWidget, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_data_list_entry_widget__allow_dragging(this: blood_ark_client_core.UDataListEntryWidget, mut heard: blood_ark_client_core.Heard) -> bool {
     if this.my_data_list_button == 0u64 {
         heard.call(">folded%5bFSocket::Recv/+2149%5d()")
     } else {
@@ -3924,7 +3924,7 @@ pub fn blood_ark_client_core.UDataListEntryWidget.double_clicked_button(this: bl
 }
 
 /// @derived ShooterGame.exe UDataListEntryWidget::GetDataListButton
-pub fn blood_ark_client_core.UDataListEntryWidget.get_data_list_button(this: blood_ark_client_core.UDataListEntryWidget) -> u64 {
+pub fn u_data_list_entry_widget__get_data_list_button(this: blood_ark_client_core.UDataListEntryWidget) -> u64 {
     this.my_data_list_button
 }
 
@@ -4688,7 +4688,7 @@ pub fn blood_ark_client_core.UDataListEntryWidget.use_custom_tool_tip(this: bloo
 
 /// @derived ShooterGame.exe UDataListPanel::DoubleClickedEntryButton
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UDataListPanel.double_clicked_entry_button(this: blood_ark_client_core.UDataListPanel, arg0: u64, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_panel__double_clicked_entry_button(this: blood_ark_client_core.UDataListPanel, arg0: u64, mut heard: blood_ark_client_core.Heard) {
     heard.call(">FDelegateBase<FWeakObjectPtr%3e::IsBound(${heard.thing(blood_ark_client_core.ark_place(1, 1792))})")
 }
 
@@ -4820,7 +4820,7 @@ pub fn blood_ark_client_core.UDataListPanel.get_items_in_subfolder(this: blood_a
 
 /// @derived ShooterGame.exe UDataListPanel::GetRawDataListEntries
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UDataListPanel.get_raw_data_list_entries(this: blood_ark_client_core.UDataListPanel, mut arg0: blood_ark_client_core.TArray_IDataListEntryInterface_TSizedDefaultAllocator_32, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_panel__get_raw_data_list_entries(this: blood_ark_client_core.UDataListPanel, mut arg0: blood_ark_client_core.TArray_IDataListEntryInterface_TSizedDefaultAllocator_32, mut heard: blood_ark_client_core.Heard) {
     let v1 = blood_ark_client_core.ark_place(16, 0) == blood_ark_client_core.ark_place(1, 1768)
     let v2 = arg0.data == 0u64
     let v3 = this.raw_data_list_entries_count == 0i32
@@ -5435,7 +5435,7 @@ pub fn blood_ark_client_core.UDataListPanel.internal_minimal_refresh(this: blood
 /// @derived ShooterGame.exe UDataListPanel::OnAddItemToCustomFolder
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UDataListPanel.on_add_item_to_custom_folder(this: blood_ark_client_core.UDataListPanel, arg0: blood_ark_client_core.FString, arg1: u64, arg2: u64, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_panel__on_add_item_to_custom_folder(this: blood_ark_client_core.UDataListPanel, arg0: blood_ark_client_core.FString, arg1: u64, arg2: u64, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0.count == 0i32
     let v2 = arg0.count.to_i64().to_u64() == 0u64
     heard.call(">folded%5bFString::FString/+3%5d(${"@stack65568;"},${heard.thing(blood_ark_client_core.ark_place(16, 0))})")
@@ -5459,7 +5459,7 @@ pub fn blood_ark_client_core.UDataListPanel.on_add_item_to_custom_folder(this: b
 /// @derived ShooterGame.exe UDataListPanel::OnFolderOperationFailed
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UDataListPanel.on_folder_operation_failed(this: blood_ark_client_core.UDataListPanel, arg0: blood_ark_client_core.FString, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_panel__on_folder_operation_failed(this: blood_ark_client_core.UDataListPanel, arg0: blood_ark_client_core.FString, mut heard: blood_ark_client_core.Heard) {
     heard.call(">folded%5bFGuid::FGuid/+23%5d(${"@stack65560;"})")
     heard.call(">TBaseDelegate_OneParam<void%2cFString%3e::ExecuteIfBound(${heard.thing(blood_ark_client_core.ark_place(1, 1848))},${"@stack65560;"})")
     heard.call(">FDelegateBase<FWeakObjectPtr%3e::IsBound(${heard.thing(blood_ark_client_core.ark_place(1, 1848))})")
@@ -5473,7 +5473,7 @@ pub fn blood_ark_client_core.UDataListPanel.on_folder_operation_failed(this: blo
 /// @derived ShooterGame.exe UDataListPanel::OnTransferItemToRemoteFolder
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UDataListPanel.on_transfer_item_to_remote_folder(this: blood_ark_client_core.UDataListPanel, arg0: blood_ark_client_core.FString, arg1: u64, arg2: u64, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_panel__on_transfer_item_to_remote_folder(this: blood_ark_client_core.UDataListPanel, arg0: blood_ark_client_core.FString, arg1: u64, arg2: u64, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0.count == 0i32
     let v2 = arg0.count.to_i64().to_u64() == 0u64
     heard.call(">folded%5bFString::FString/+3%5d(${"@stack65568;"},${heard.thing(blood_ark_client_core.ark_place(16, 0))})")
@@ -5546,7 +5546,7 @@ pub fn blood_ark_client_core.UDataListPanel.selected_button(this: blood_ark_clie
 
 /// @derived ShooterGame.exe UDataListPanel::SetMinimalRefreshMode
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UDataListPanel.set_minimal_refresh_mode(mut this: blood_ark_client_core.UDataListPanel, arg0: bool, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_panel__set_minimal_refresh_mode(mut this: blood_ark_client_core.UDataListPanel, arg0: bool, mut heard: blood_ark_client_core.Heard) {
     if !arg0 {
         if this.b_pending_normal_refresh {
             heard.call(">FDelegateBase<FWeakObjectPtr%3e::IsBound(${heard.thing(blood_ark_client_core.ark_place(1, 1856))})")
@@ -5726,7 +5726,7 @@ pub fn blood_ark_client_core.UDataListPanel.update_entry_widget_adjacents(this: 
 /// @derived ShooterGame.exe UDataListPanel::UpdateFolderStatus
 /// Holds where a `IDataListProviderInterface` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UDataListPanel.update_folder_status(mut this: blood_ark_client_core.UDataListPanel, arg0: bool, arg1: bool, arg2: bool, arg3: blood_ark_client_core.TArray_FString_TSizedDefaultAllocator_32, arg4: bool, arg5: i32, arg6: blood_ark_client_core.FString, mut this_my_data_list_provider_interface: blood_ark_client_core.IDataListProviderInterface, mut heard: blood_ark_client_core.Heard) {
+pub fn u_data_list_panel__update_folder_status(mut this: blood_ark_client_core.UDataListPanel, arg0: bool, arg1: bool, arg2: bool, arg3: blood_ark_client_core.TArray_FString_TSizedDefaultAllocator_32, arg4: bool, arg5: i32, arg6: blood_ark_client_core.FString, mut this_my_data_list_provider_interface: blood_ark_client_core.IDataListProviderInterface, mut heard: blood_ark_client_core.Heard) {
     let was_current_folder_path_room = this_my_data_list_provider_interface.current_folder_path_room
     let x1: u32 = 0
     let round1: u64 = 0
@@ -6119,7 +6119,7 @@ pub fn blood_ark_client_core.UDinoAncestryEntryWidget.set_icon_visibility(this: 
 
 /// @derived ShooterGame.exe UDinoListButtonWidget::ClickedButton
 /// Holds where a `UDinoListButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UDinoListButtonWidget.clicked_button(this: blood_ark_client_core.UDinoListButtonWidget, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_dino_list_button_widget__clicked_button(this: blood_ark_client_core.UDinoListButtonWidget, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_button.my_button_object == 0u64
     if this.b_select_on_clicked {
         heard.call(">UDinoListButtonWidget::SetSelected(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${(if true { "T" } else { "F" })})")
@@ -6190,7 +6190,7 @@ pub fn blood_ark_client_core.UDinoListButtonWidget.get_selected_dino_list_widget
 }
 
 /// @derived ShooterGame.exe UDinoListButtonWidget::IsSelected
-pub fn blood_ark_client_core.UDinoListButtonWidget.is_selected(this: blood_ark_client_core.UDinoListButtonWidget, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_dino_list_button_widget__is_selected(this: blood_ark_client_core.UDinoListButtonWidget, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this_button.my_button_object == 0u64
     heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.button)})")
     if this_button.my_button_object != 0u64 {
@@ -6206,7 +6206,7 @@ pub fn u_dino_list_button_widget__is_valid_for_upload(this: blood_ark_client_cor
 
 /// @derived ShooterGame.exe UDinoListButtonWidget::OnAfterContextMenuCreated
 /// Holds where a `UContextMenu` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UDinoListButtonWidget.on_after_context_menu_created(this: blood_ark_client_core.UDinoListButtonWidget, arg0: u64, mut arg0_at: blood_ark_client_core.UContextMenu, mut heard: blood_ark_client_core.Heard) {
+pub fn u_dino_list_button_widget__on_after_context_menu_created(this: blood_ark_client_core.UDinoListButtonWidget, arg0: u64, mut arg0_at: blood_ark_client_core.UContextMenu, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0 == 0u64
     let v2 = heard.is_a(arg0_at.class, "UContextMenu")
     let v3 = v1 || (!v2 || v1)
@@ -6227,14 +6227,14 @@ pub fn blood_ark_client_core.UDinoListButtonWidget.on_after_context_menu_created
 }
 
 /// @derived ShooterGame.exe UDinoListButtonWidget::SetContextMenuClass
-pub fn blood_ark_client_core.UDinoListButtonWidget.set_context_menu_class(this: blood_ark_client_core.UDinoListButtonWidget, arg0: blood_ark_client_core.TSubclassOf_UUserWidget, mut this_context_menu_anchor: blood_ark_client_core.UMenuAnchor) {
+pub fn u_dino_list_button_widget__set_context_menu_class(this: blood_ark_client_core.UDinoListButtonWidget, arg0: blood_ark_client_core.TSubclassOf_UUserWidget, mut this_context_menu_anchor: blood_ark_client_core.UMenuAnchor) {
     if this.context_menu_anchor != 0u64 {
         this_context_menu_anchor.menu_class_class = arg0.class
     }
 }
 
 /// @derived ShooterGame.exe UDinoListButtonWidget::SetSelected
-pub fn blood_ark_client_core.UDinoListButtonWidget.set_selected(this: blood_ark_client_core.UDinoListButtonWidget, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_dino_list_button_widget__set_selected(this: blood_ark_client_core.UDinoListButtonWidget, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_button.my_button_object == 0u64
     heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(this.button)},${(if arg0 { "T" } else { "F" })})")
     if this_button.my_button_object != 0u64 {
@@ -6429,7 +6429,7 @@ pub fn blood_ark_client_core.UDinoListButtonWidget.set_selected_marker_visibilit
 }
 
 /// @derived ShooterGame.exe UDyeRegionButtonWidget::ClickedButton
-pub fn blood_ark_client_core.UDyeRegionButtonWidget.clicked_button(this: blood_ark_client_core.UDyeRegionButtonWidget, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_dye_region_button_widget__clicked_button(this: blood_ark_client_core.UDyeRegionButtonWidget, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_button.my_button_object == 0u64
     if this.b_select_on_clicked {
         heard.call(">UDyeRegionButtonWidget::SetSelected(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${(if true { "T" } else { "F" })})")
@@ -6446,7 +6446,7 @@ pub fn blood_ark_client_core.UDyeRegionButtonWidget.clicked_button(this: blood_a
 
 /// @derived ShooterGame.exe UDyeRegionButtonWidget::IsEnabled
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UDyeRegionButtonWidget.is_enabled(this: blood_ark_client_core.UDyeRegionButtonWidget, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_gc_widget_object: blood_ark_client_core.SWidget, this_button_my_gc_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, this_button_my_widget_object: blood_ark_client_core.SWidget, mut this_button_my_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_dye_region_button_widget__is_enabled(this: blood_ark_client_core.UDyeRegionButtonWidget, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_gc_widget_object: blood_ark_client_core.SWidget, this_button_my_gc_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, this_button_my_widget_object: blood_ark_client_core.SWidget, mut this_button_my_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, mut heard: blood_ark_client_core.Heard) -> bool {
     let was_shared_reference_count = this_button_my_widget_weak_reference_count_reference_controller.shared_reference_count
     let v1 = this_button.my_gc_widget_object == 0u64
     let v2 = this_button.my_widget_weak_reference_count_reference_controller == 0u64
@@ -6598,7 +6598,7 @@ pub fn u_game_user_settings__set_screen_resolution(mut this: blood_ark_client_co
 }
 
 /// @derived ShooterGame.exe UHUDOVerlayWidget::UsedScreenProjectionTransform
-pub fn blood_ark_client_core.UHUDOVerlayWidget.used_screen_projection_transform(mut this: blood_ark_client_core.UHUDOVerlayWidget, arg0: blood_ark_client_core.FScaleRotationTranslationMatrix) {
+pub fn uhudo_verlay_widget__used_screen_projection_transform(mut this: blood_ark_client_core.UHUDOVerlayWidget, arg0: blood_ark_client_core.FScaleRotationTranslationMatrix) {
     this.f_last_used_transform_m_0 = arg0.m_0
     this.f_last_used_transform_m_1 = arg0.m_1
     this.f_last_used_transform_m_2 = arg0.m_2
@@ -7434,7 +7434,7 @@ pub fn u_inventory_panel_widget__get_crafting_data_list(this: blood_ark_client_c
 }
 
 /// @derived ShooterGame.exe UInventoryPanelWidget::GetCreaturesTabButton
-pub fn blood_ark_client_core.UInventoryPanelWidget.get_creatures_tab_button(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
+pub fn u_inventory_panel_widget__get_creatures_tab_button(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
     this.creatures_button
 }
 
@@ -7444,7 +7444,7 @@ pub fn u_inventory_panel_widget__get_inventory_data_list(this: blood_ark_client_
 }
 
 /// @derived ShooterGame.exe UInventoryPanelWidget::GetParentPrimalUI
-pub fn blood_ark_client_core.UInventoryPanelWidget.get_parent_primal_ui(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
+pub fn u_inventory_panel_widget__get_parent_primal_ui(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
     this.inventory_ui
 }
 
@@ -7586,7 +7586,7 @@ pub fn u_inventory_panel_widget__get_sort_menu_button(this: blood_ark_client_cor
 
 /// @derived ShooterGame.exe UInventoryPanelWidget::GetSortType
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UInventoryPanelWidget.get_sort_type(this: blood_ark_client_core.UInventoryPanelWidget, this_crafting_data_list: blood_ark_client_core.UDataListPanel, this_data_list_switcher: blood_ark_client_core.UWidgetSwitcher, this_data_list_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, this_inventory_data_list: blood_ark_client_core.UDataListPanel, mut heard: blood_ark_client_core.Heard) -> u32 {
+pub fn u_inventory_panel_widget__get_sort_type(this: blood_ark_client_core.UInventoryPanelWidget, this_crafting_data_list: blood_ark_client_core.UDataListPanel, this_data_list_switcher: blood_ark_client_core.UWidgetSwitcher, this_data_list_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, this_inventory_data_list: blood_ark_client_core.UDataListPanel, mut heard: blood_ark_client_core.Heard) -> u32 {
     let v1 = (if (this_data_list_switcher.my_widget_switcher_object == 0u64) { this_data_list_switcher.active_widget_index.to_u32() } else { this_data_list_switcher_my_widget_switcher_object.widget_index_value.to_u32() }) == 1u32
     heard.call(">UInventoryPanelWidget::GetActiveDataList(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     heard.call(">UWidgetSwitcher::GetActiveWidgetIndex(${heard.thing(this.data_list_switcher)})")
@@ -7600,21 +7600,21 @@ pub fn u_inventory_panel_widget__get_tooltip_toggle_button(this: blood_ark_clien
 
 /// @derived ShooterGame.exe UInventoryPanelWidget::IsShowingCraftables
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UInventoryPanelWidget.is_showing_craftables(this: blood_ark_client_core.UInventoryPanelWidget, this_data_list_switcher: blood_ark_client_core.UWidgetSwitcher, this_data_list_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_inventory_panel_widget__is_showing_craftables(this: blood_ark_client_core.UInventoryPanelWidget, this_data_list_switcher: blood_ark_client_core.UWidgetSwitcher, this_data_list_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, mut heard: blood_ark_client_core.Heard) -> bool {
     heard.call(">UWidgetSwitcher::GetActiveWidgetIndex(${heard.thing(this.data_list_switcher)})")
     ((if (this_data_list_switcher.my_widget_switcher_object == 0u64) { this_data_list_switcher.active_widget_index.to_u32() } else { this_data_list_switcher_my_widget_switcher_object.widget_index_value.to_u32() }) == 1u32)
 }
 
 /// @derived ShooterGame.exe UInventoryPanelWidget::IsShowingCreatures
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UInventoryPanelWidget.is_showing_creatures(this: blood_ark_client_core.UInventoryPanelWidget, this_data_list_switcher: blood_ark_client_core.UWidgetSwitcher, this_data_list_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_inventory_panel_widget__is_showing_creatures(this: blood_ark_client_core.UInventoryPanelWidget, this_data_list_switcher: blood_ark_client_core.UWidgetSwitcher, this_data_list_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, mut heard: blood_ark_client_core.Heard) -> bool {
     heard.call(">UWidgetSwitcher::GetActiveWidgetIndex(${heard.thing(this.data_list_switcher)})")
     ((if (this_data_list_switcher.my_widget_switcher_object == 0u64) { this_data_list_switcher.active_widget_index.to_u32() } else { this_data_list_switcher_my_widget_switcher_object.widget_index_value.to_u32() }) == 2u32)
 }
 
 /// @derived ShooterGame.exe UInventoryPanelWidget::IsShowingItems
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UInventoryPanelWidget.is_showing_items(this: blood_ark_client_core.UInventoryPanelWidget, this_data_list_switcher: blood_ark_client_core.UWidgetSwitcher, this_data_list_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_inventory_panel_widget__is_showing_items(this: blood_ark_client_core.UInventoryPanelWidget, this_data_list_switcher: blood_ark_client_core.UWidgetSwitcher, this_data_list_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, mut heard: blood_ark_client_core.Heard) -> bool {
     heard.call(">UWidgetSwitcher::GetActiveWidgetIndex(${heard.thing(this.data_list_switcher)})")
     ((if (this_data_list_switcher.my_widget_switcher_object == 0u64) { this_data_list_switcher.active_widget_index.to_u32() } else { this_data_list_switcher_my_widget_switcher_object.widget_index_value.to_u32() }) == 0u32)
 }
@@ -8205,7 +8205,7 @@ pub fn blood_ark_client_core.UInventoryQuickSlotsPanel.init(mut this: blood_ark_
 
 /// @derived ShooterGame.exe UInventoryStatsPanel::GetActiveTabButton
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UInventoryStatsPanel.get_active_tab_button(this: blood_ark_client_core.UInventoryStatsPanel, this_stats_widget_switcher: blood_ark_client_core.UWidgetSwitcher, this_stats_widget_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn u_inventory_stats_panel__get_active_tab_button(this: blood_ark_client_core.UInventoryStatsPanel, this_stats_widget_switcher: blood_ark_client_core.UWidgetSwitcher, this_stats_widget_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, mut heard: blood_ark_client_core.Heard) -> u64 {
     heard.call(">UWidgetSwitcher::GetActiveWidgetIndex(${heard.thing(this.stats_widget_switcher)})")
     (if ((if (this_stats_widget_switcher.my_widget_switcher_object == 0u64) { this_stats_widget_switcher.active_widget_index.to_u32() } else { this_stats_widget_switcher_my_widget_switcher_object.widget_index_value.to_u32() }) == 0u32) { this.player_stats_tab_button } else { this.remote_stats_tab_button })
 }
@@ -8406,7 +8406,7 @@ pub fn u_mission_biome_completion_widget__get_button(this: blood_ark_client_core
 }
 
 /// @derived ShooterGame.exe UMissionBiomeCompletionWidget::IsSelected
-pub fn blood_ark_client_core.UMissionBiomeCompletionWidget.is_selected(this: blood_ark_client_core.UMissionBiomeCompletionWidget, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_mission_biome_completion_widget__is_selected(this: blood_ark_client_core.UMissionBiomeCompletionWidget, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this.button == 0u64
     let v2 = this_button.my_button_object == 0u64
     if this.button != 0u64 {
@@ -8419,7 +8419,7 @@ pub fn blood_ark_client_core.UMissionBiomeCompletionWidget.is_selected(this: blo
 }
 
 /// @derived ShooterGame.exe UMissionBiomeCompletionWidget::SetSelected
-pub fn blood_ark_client_core.UMissionBiomeCompletionWidget.set_selected(this: blood_ark_client_core.UMissionBiomeCompletionWidget, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_mission_biome_completion_widget__set_selected(this: blood_ark_client_core.UMissionBiomeCompletionWidget, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.button == 0u64
     let v2 = this_button.my_button_object == 0u64
     if this.button != 0u64 {
@@ -8447,7 +8447,7 @@ pub fn u_mission_list_entry_widget__get_distance_to_dispatcher(this: blood_ark_c
 }
 
 /// @derived ShooterGame.exe UMissionListEntryWidget::IsSelected
-pub fn blood_ark_client_core.UMissionListEntryWidget.is_selected(this: blood_ark_client_core.UMissionListEntryWidget, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_mission_list_entry_widget__is_selected(this: blood_ark_client_core.UMissionListEntryWidget, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this.button == 0u64
     let v2 = this_button.my_button_object == 0u64
     if this.button != 0u64 {
@@ -8632,7 +8632,7 @@ pub fn blood_ark_client_core.UMissionListEntryWidget.set_is_enabled(this: blood_
 }
 
 /// @derived ShooterGame.exe UMissionListEntryWidget::SetSelected
-pub fn blood_ark_client_core.UMissionListEntryWidget.set_selected(this: blood_ark_client_core.UMissionListEntryWidget, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_mission_list_entry_widget__set_selected(this: blood_ark_client_core.UMissionListEntryWidget, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.button == 0u64
     let v2 = this_button.my_button_object == 0u64
     if this.button != 0u64 {
@@ -8831,7 +8831,7 @@ pub fn blood_ark_client_core.UMissionObjectiveEntryWidget.set_show_progress_bar(
 }
 
 /// @derived ShooterGame.exe UMissionRequirementEntryWidget::SetCustomTag
-pub fn blood_ark_client_core.UMissionRequirementEntryWidget.set_custom_tag(mut this: blood_ark_client_core.UMissionRequirementEntryWidget, arg0: u64) {
+pub fn u_mission_requirement_entry_widget__set_custom_tag(mut this: blood_ark_client_core.UMissionRequirementEntryWidget, arg0: u64) {
     this.custom_tag = arg0
 }
 
@@ -9059,7 +9059,7 @@ pub fn blood_ark_client_core.UMissionTimerWidget.set_time_progress(this: blood_a
 }
 
 /// @derived ShooterGame.exe UPaintingTexture::MarkForSaving
-pub fn blood_ark_client_core.UPaintingTexture.mark_for_saving(mut this: blood_ark_client_core.UPaintingTexture) {
+pub fn u_painting_texture__mark_for_saving(mut this: blood_ark_client_core.UPaintingTexture) {
     this.b_needs_saving = true
 }
 
@@ -9229,7 +9229,7 @@ pub fn blood_ark_client_core.UPrimalGameData.should_hide_spawn_region_from_spawn
 
 /// @derived ShooterGame.exe UPrimalItemInventoryToolTipWidget::InitToolTip
 /// Holds where a `IDataListEntryInterface` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UPrimalItemInventoryToolTipWidget.init_tool_tip(mut this: blood_ark_client_core.UPrimalItemInventoryToolTipWidget, arg0: u64, arg1: blood_ark_client_core.FString, arg2: u64, mut heard: blood_ark_client_core.Heard) {
+pub fn u_primal_item_inventory_tool_tip_widget__init_tool_tip(mut this: blood_ark_client_core.UPrimalItemInventoryToolTipWidget, arg0: u64, arg1: blood_ark_client_core.FString, arg2: u64, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg2 == 0u64
     if arg2 != 0u64 {
         heard.call(">IDataListEntryInterface::GetObjectW(${heard.thing(arg2)})")
@@ -9249,7 +9249,7 @@ pub fn blood_ark_client_core.UPrimalItemInventoryToolTipWidget.init_tool_tip(mut
 
 /// @derived ShooterGame.exe UPrimalItemToolTipWidget::InitToolTip
 /// Holds where a `IDataListEntryInterface` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UPrimalItemToolTipWidget.init_tool_tip(mut this: blood_ark_client_core.UPrimalItemToolTipWidget, arg0: u64, arg1: blood_ark_client_core.FString, arg2: u64, mut heard: blood_ark_client_core.Heard) {
+pub fn u_primal_item_tool_tip_widget__init_tool_tip(mut this: blood_ark_client_core.UPrimalItemToolTipWidget, arg0: u64, arg1: blood_ark_client_core.FString, arg2: u64, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg2 == 0u64
     heard.call(">__chkstk(10872)")
     if arg2 != 0u64 {
@@ -9272,7 +9272,7 @@ pub fn u_primal_sub_menu_ui__get_parent_hub(this: blood_ark_client_core.UPrimalS
 /// @derived ShooterGame.exe UPrimalUI::AddedToViewport
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn blood_ark_client_core.UPrimalUI.added_to_viewport(this: blood_ark_client_core.UPrimalUI, mut heard: blood_ark_client_core.Heard) {
+pub fn u_primal_ui__added_to_viewport(this: blood_ark_client_core.UPrimalUI, mut heard: blood_ark_client_core.Heard) {
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(0x80000267u64)})")
     heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_client_core.ark_place(5, 40))},${heard.name(0x80000267u64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalUI;,@stack65624;,nAddedToViewport;)")
@@ -9400,7 +9400,7 @@ pub fn blood_ark_client_core.UPrimalUI.can_control_scene(this: blood_ark_client_
 
 /// @derived ShooterGame.exe UPrimalUI::CheckGamepadActiveChanged
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UPrimalUI.check_gamepad_active_changed(mut this: blood_ark_client_core.UPrimalUI, arg0: bool, mut heard: blood_ark_client_core.Heard) {
+pub fn u_primal_ui__check_gamepad_active_changed(mut this: blood_ark_client_core.UPrimalUI, arg0: bool, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0 != this.b_cached_is_gamepad_active
     if v1 {
         heard.call(">UPrimalUI::OnGamepadActiveChanged(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${(if arg0 { "T" } else { "F" })})")
@@ -10069,7 +10069,7 @@ pub fn blood_ark_client_core.UPrimalUI.get_shooter_hud(this: blood_ark_client_co
 
 /// @derived ShooterGame.exe UPrimalUI::GetTopLevelParentPrimalUI
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UPrimalUI.get_top_level_parent_primal_ui(this: blood_ark_client_core.UPrimalUI, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn u_primal_ui__get_top_level_parent_primal_ui(this: blood_ark_client_core.UPrimalUI, mut heard: blood_ark_client_core.Heard) -> u64 {
     heard.call(">UPrimalUI::GetParentPrimalUI(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     blood_ark_client_core.ark_place(1, 0)
 }
@@ -10102,7 +10102,7 @@ pub fn blood_ark_client_core.UPrimalUI.get_widget_parent_scroll_box(this: blood_
 }
 
 /// @derived ShooterGame.exe UPrimalUI::InitForObjects
-pub fn blood_ark_client_core.UPrimalUI.init_for_objects(this: blood_ark_client_core.UPrimalUI, arg0: u64, arg1: u64, arg2: u32, arg3: u32) {}
+pub fn u_primal_ui__init_for_objects(this: blood_ark_client_core.UPrimalUI, arg0: u64, arg1: u64, arg2: u32, arg3: u32) {}
 
 /// @derived ShooterGame.exe UPrimalUI::InitializeButtonNameWithClick
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
@@ -10477,7 +10477,7 @@ pub fn blood_ark_client_core.UPrimalUI.initialize_button_name_with_click(this: b
 
 /// @derived ShooterGame.exe UPrimalUI::NotifyInventoryFolderAdded
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UPrimalUI.notify_inventory_folder_added(this: blood_ark_client_core.UPrimalUI, arg0: u64, arg1: blood_ark_client_core.FString, arg2: i32, mut heard: blood_ark_client_core.Heard) {
+pub fn u_primal_ui__notify_inventory_folder_added(this: blood_ark_client_core.UPrimalUI, arg0: u64, arg1: blood_ark_client_core.FString, arg2: i32, mut heard: blood_ark_client_core.Heard) {
     if arg1.data != 0u64 {
         heard.call(">FMalloc::Free(${"@GMalloc;"},${heard.thing(arg1.data)})")
     }
@@ -10485,7 +10485,7 @@ pub fn blood_ark_client_core.UPrimalUI.notify_inventory_folder_added(this: blood
 
 /// @derived ShooterGame.exe UPrimalUI::OnConfirmationDialogClosed
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UPrimalUI.on_confirmation_dialog_closed(this: blood_ark_client_core.UPrimalUI, arg0: bool, mut heard: blood_ark_client_core.Heard) {
+pub fn u_primal_ui__on_confirmation_dialog_closed(this: blood_ark_client_core.UPrimalUI, arg0: bool, mut heard: blood_ark_client_core.Heard) {
     if !arg0 {
         heard.call(">UPrimalUI::ConfirmationDialogCancelled(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     } else {
@@ -10655,7 +10655,7 @@ pub fn blood_ark_client_core.UPrimalUI.remove_widget(this: blood_ark_client_core
 /// @derived ShooterGame.exe UPrimalUI::RemovedFromViewport
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn blood_ark_client_core.UPrimalUI.removed_from_viewport(this: blood_ark_client_core.UPrimalUI, mut heard: blood_ark_client_core.Heard) {
+pub fn u_primal_ui__removed_from_viewport(this: blood_ark_client_core.UPrimalUI, mut heard: blood_ark_client_core.Heard) {
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(0x8000026au64)})")
     heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_client_core.ark_place(5, 40))},${heard.name(0x8000026au64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalUI;,@stack65624;,nRemovedFromViewport;)")
@@ -10810,7 +10810,7 @@ pub fn blood_ark_client_core.UPrimalUI.set_selected_and_dragged_entry(mut this: 
 }
 
 /// @derived ShooterGame.exe UPrimalUI::SetupSpecialWidgetAdjacents
-pub fn blood_ark_client_core.UPrimalUI.setup_special_widget_adjacents(this: blood_ark_client_core.UPrimalUI, arg0: u64, mut arg0_at: blood_ark_client_core.UWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_primal_ui__setup_special_widget_adjacents(this: blood_ark_client_core.UPrimalUI, arg0: u64, mut arg0_at: blood_ark_client_core.UWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
         heard.call(">FWeakObjectPtr::operator%3d(${"@stack65600;"},${heard.thing(0u64)})")
@@ -10857,7 +10857,7 @@ pub fn blood_ark_client_core.UPrimalUI.should_highlight_parent_panel(this: blood
 
 /// @derived ShooterGame.exe UPrimalUI::StadiaDetermineIfButtonShouldTriggerHeldActivation
 /// Holds where a `UPrimalUI` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UPrimalUI.stadia_determine_if_button_should_trigger_held_activation(mut this: blood_ark_client_core.UPrimalUI, mut heard: blood_ark_client_core.Heard) {
+pub fn u_primal_ui__stadia_determine_if_button_should_trigger_held_activation(mut this: blood_ark_client_core.UPrimalUI, mut heard: blood_ark_client_core.Heard) {
     heard.call(">UPrimalUI::OnHoldSelectButton(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     this.b_is_holding_select_button = true
 }
@@ -11001,7 +11001,7 @@ pub fn blood_ark_client_core.UPrimalUI.stop_highlighted_widgets(mut this: blood_
 }
 
 /// @derived ShooterGame.exe UPrimalUI::UpdateHighlightedWidgets
-pub fn blood_ark_client_core.UPrimalUI.update_highlighted_widgets(this: blood_ark_client_core.UPrimalUI, arg0: blood_ark_client_core.TArray_UWidget_TSizedDefaultAllocator_32, mut heard: blood_ark_client_core.Heard) {
+pub fn u_primal_ui__update_highlighted_widgets(this: blood_ark_client_core.UPrimalUI, arg0: blood_ark_client_core.TArray_UWidget_TSizedDefaultAllocator_32, mut heard: blood_ark_client_core.Heard) {
     heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(blood_ark_client_core.ark_place(16, 0))})")
     heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${"${0i32}"})")
     if arg0.data != 0u64 {
@@ -11337,7 +11337,7 @@ pub fn blood_ark_client_core.USceneCaptureComponent.hide_component(mut this: blo
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FKeyBindingItem>::Construct
-pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FKeyBindingItem.construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FKeyBindingItem, arg0: u64, mut arg0_at: blood_ark_client_core.FKeyBindingItem, mut heard: blood_ark_client_core.Heard) {
+pub fn u_script_struct_t_cpp_struct_ops_f_key_binding_item__construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FKeyBindingItem, arg0: u64, mut arg0_at: blood_ark_client_core.FKeyBindingItem, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0 == 0u64
     heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(arg0)})")
     if arg0 != 0u64 {
@@ -11352,7 +11352,7 @@ pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FKeyBindingItem.constru
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FLeaderboardColumnDefinition>::Construct
-pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition.construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition, arg0: u64, mut arg0_at: blood_ark_client_core.FLeaderboardColumnDefinition, mut heard: blood_ark_client_core.Heard) {
+pub fn u_script_struct_t_cpp_struct_ops_f_leaderboard_column_definition__construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition, arg0: u64, mut arg0_at: blood_ark_client_core.FLeaderboardColumnDefinition, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0 == 0u64
     heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(arg0)})")
     if arg0 != 0u64 {
@@ -11437,7 +11437,7 @@ pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FLeaderboardColumnDefin
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FPrimalFolderIcons>::Construct
-pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FPrimalFolderIcons.construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FPrimalFolderIcons, arg0: u64, mut heard: blood_ark_client_core.Heard) {
+pub fn u_script_struct_t_cpp_struct_ops_f_primal_folder_icons__construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FPrimalFolderIcons, arg0: u64, mut heard: blood_ark_client_core.Heard) {
     heard.call(">folded%5boperator new/+382%5d(${"~"},${heard.thing(arg0)})")
 }
 
@@ -11528,7 +11528,7 @@ pub fn blood_ark_client_core.UShooterGameViewportClient.get_num_scenes(this: blo
 }
 
 /// @derived ShooterGame.exe USizeBox::GetMaxDesiredHeight
-pub fn blood_ark_client_core.USizeBox.get_max_desired_height(this: blood_ark_client_core.USizeBox, arg0: u64, mut arg0_at: f32) -> bool {
+pub fn u_size_box__get_max_desired_height(this: blood_ark_client_core.USizeBox, arg0: u64, mut arg0_at: f32) -> bool {
     if arg0 != 0u64 {
         arg0_at = this.max_desired_height
     }
@@ -11569,7 +11569,7 @@ pub fn u_slider__set_value(mut this: blood_ark_client_core.USlider, arg0: f32, m
 }
 
 /// @derived ShooterGame.exe USpawnMapWidget::AssignSpawnUI
-pub fn blood_ark_client_core.USpawnMapWidget.assign_spawn_ui(mut this: blood_ark_client_core.USpawnMapWidget, arg0: u64, arg0_at: blood_ark_client_core.UPrimalUI, mut heard: blood_ark_client_core.Heard) {
+pub fn u_spawn_map_widget__assign_spawn_ui(mut this: blood_ark_client_core.USpawnMapWidget, arg0: u64, arg0_at: blood_ark_client_core.UPrimalUI, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0 == 0u64
     heard.call(">Cast<UUI_Spawn%3e(${heard.thing(arg0)})")
     if arg0 != 0u64 {
@@ -11590,7 +11590,7 @@ pub fn blood_ark_client_core.USpawnMapWidget.assign_spawn_ui(mut this: blood_ark
 
 /// @derived ShooterGame.exe USpawnMapWidget::SetBedNameFilter
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.USpawnMapWidget.set_bed_name_filter(mut this: blood_ark_client_core.USpawnMapWidget, arg0: blood_ark_client_core.FString, mut heard: blood_ark_client_core.Heard) {
+pub fn u_spawn_map_widget__set_bed_name_filter(mut this: blood_ark_client_core.USpawnMapWidget, arg0: blood_ark_client_core.FString, mut heard: blood_ark_client_core.Heard) {
     let v1 = blood_ark_client_core.ark_place(1, 1328) == blood_ark_client_core.ark_place(16, 0)
     let v2 = this.bed_name_filter_data == 0u64
     let v3 = arg0.count == 0i32
@@ -11645,7 +11645,7 @@ pub fn u_stat_widget__get_upgrade_button(this: blood_ark_client_core.UStatWidget
 
 /// @derived ShooterGame.exe UStatWidget::SetPulsatingMode
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UStatWidget.set_pulsating_mode(this: blood_ark_client_core.UStatWidget, arg0: bool, mut this_pulsating_switcher: blood_ark_client_core.UWidgetSwitcher, mut this_pulsating_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, mut heard: blood_ark_client_core.Heard) {
+pub fn u_stat_widget__set_pulsating_mode(this: blood_ark_client_core.UStatWidget, arg0: bool, mut this_pulsating_switcher: blood_ark_client_core.UWidgetSwitcher, mut this_pulsating_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.pulsating_switcher == 0u64
     let v2 = if arg0 { 1u8 } else { 0u8 }
     let v3 = this_pulsating_switcher.my_widget_switcher_object == 0u64
@@ -12408,7 +12408,7 @@ pub fn u_stats_panel_widget_structure__get_equipment_data_list(this: blood_ark_c
 }
 
 /// @derived ShooterGame.exe UStructurePaintingComponent::BeginBulkUpdates
-pub fn blood_ark_client_core.UStructurePaintingComponent.begin_bulk_updates(mut this: blood_ark_client_core.UStructurePaintingComponent) {
+pub fn u_structure_painting_component__begin_bulk_updates(mut this: blood_ark_client_core.UStructurePaintingComponent) {
     this.bulk_updating_counter = this.bulk_updating_counter.wrapping_add(1i32)
 }
 
@@ -12564,7 +12564,7 @@ pub fn blood_ark_client_core.UStructurePaintingComponent.get_local_saving_path(m
 
 /// @derived ShooterGame.exe UTradeItemButtonWidget::ClickedButton
 /// Holds where a `UTradeItemButtonWidget` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UTradeItemButtonWidget.clicked_button(this: blood_ark_client_core.UTradeItemButtonWidget, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_trade_item_button_widget__clicked_button(this: blood_ark_client_core.UTradeItemButtonWidget, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_button.my_button_object == 0u64
     if this.b_select_on_clicked {
         heard.call(">UTradeItemButtonWidget::SetSelected(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${(if true { "T" } else { "F" })})")
@@ -12585,7 +12585,7 @@ pub fn u_trade_item_button_widget__get_button(this: blood_ark_client_core.UTrade
 }
 
 /// @derived ShooterGame.exe UTradeItemButtonWidget::IsSelected
-pub fn blood_ark_client_core.UTradeItemButtonWidget.is_selected(this: blood_ark_client_core.UTradeItemButtonWidget, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_trade_item_button_widget__is_selected(this: blood_ark_client_core.UTradeItemButtonWidget, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this_button.my_button_object == 0u64
     heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.button)})")
     if this_button.my_button_object != 0u64 {
@@ -12661,7 +12661,7 @@ pub fn blood_ark_client_core.UTradeItemButtonWidget.set_item_image_brush_2(this:
 }
 
 /// @derived ShooterGame.exe UTradeItemButtonWidget::SetSelected
-pub fn blood_ark_client_core.UTradeItemButtonWidget.set_selected(this: blood_ark_client_core.UTradeItemButtonWidget, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_trade_item_button_widget__set_selected(this: blood_ark_client_core.UTradeItemButtonWidget, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_button.my_button_object == 0u64
     heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(this.button)},${(if arg0 { "T" } else { "F" })})")
     if this_button.my_button_object != 0u64 {
@@ -12675,7 +12675,7 @@ pub fn blood_ark_client_core.UTradeItemButtonWidget.set_selected(this: blood_ark
 
 /// @derived ShooterGame.exe UTribeManagerListButton::ClickedButton
 /// Holds where a `UTribeManagerListButton` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UTribeManagerListButton.clicked_button(this: blood_ark_client_core.UTribeManagerListButton, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_tribe_manager_list_button__clicked_button(this: blood_ark_client_core.UTribeManagerListButton, arg0: u64, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_button.my_button_object == 0u64
     if this.b_select_on_clicked {
         heard.call(">UTribeManagerListButton::SetSelected(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${(if true { "T" } else { "F" })})")
@@ -12691,7 +12691,7 @@ pub fn blood_ark_client_core.UTribeManagerListButton.clicked_button(this: blood_
 }
 
 /// @derived ShooterGame.exe UTribeManagerListButton::IsSelected
-pub fn blood_ark_client_core.UTribeManagerListButton.is_selected(this: blood_ark_client_core.UTribeManagerListButton, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_tribe_manager_list_button__is_selected(this: blood_ark_client_core.UTribeManagerListButton, this_button: blood_ark_client_core.UCustomButtonWidget, this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this_button.my_button_object == 0u64
     heard.call(">UCustomButtonWidget::GetToggledState(${heard.thing(this.button)})")
     if this_button.my_button_object != 0u64 {
@@ -12701,7 +12701,7 @@ pub fn blood_ark_client_core.UTribeManagerListButton.is_selected(this: blood_ark
 }
 
 /// @derived ShooterGame.exe UTribeManagerListButton::SetSelected
-pub fn blood_ark_client_core.UTribeManagerListButton.set_selected(this: blood_ark_client_core.UTribeManagerListButton, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_tribe_manager_list_button__set_selected(this: blood_ark_client_core.UTribeManagerListButton, arg0: bool, mut this_button: blood_ark_client_core.UCustomButtonWidget, mut this_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_button.my_button_object == 0u64
     heard.call(">UCustomButtonWidget::SetToggledState(${heard.thing(this.button)},${(if arg0 { "T" } else { "F" })})")
     if this_button.my_button_object != 0u64 {
@@ -12958,14 +12958,14 @@ pub fn blood_ark_client_core.UUI_AdminMangment.slot_button_selected_white_listed
 }
 
 /// @derived ShooterGame.exe UUI_ChatBox::IsChatEditBoxVisible
-pub fn blood_ark_client_core.UUI_ChatBox.is_chat_edit_box_visible(this: blood_ark_client_core.UUI_ChatBox, this_chat_editable_box: blood_ark_client_core.UEditableTextBox, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn uui_chat_box__is_chat_edit_box_visible(this: blood_ark_client_core.UUI_ChatBox, this_chat_editable_box: blood_ark_client_core.UEditableTextBox, mut heard: blood_ark_client_core.Heard) -> bool {
     heard.call(">TEnumAsByte<enum ESlateVisibility::Type%3e::operator%3d%3d(${heard.thing(this.chat_editable_box.wrapping_add(208u64))},${"${0u32}"})")
     (this_chat_editable_box.visiblity == 0u8)
 }
 
 /// @derived ShooterGame.exe UUI_ChatBox::SetPanelLocation
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_ChatBox.set_panel_location(this: blood_ark_client_core.UUI_ChatBox, arg0: bool, this_chat_marker_default: blood_ark_client_core.UCanvasPanel, this_chat_marker_default_slot: blood_ark_client_core.UCanvasPanelSlot, this_chat_marker_inventory: blood_ark_client_core.UCanvasPanel, this_chat_marker_inventory_slot: blood_ark_client_core.UCanvasPanelSlot, this_panel_container: blood_ark_client_core.UCanvasPanel, mut this_panel_container_slot: blood_ark_client_core.UCanvasPanelSlot, this_panel_container_slot_parent: blood_ark_client_core.UCanvasPanel, mut this_panel_container_slot_slot: blood_ark_client_core.SConstraintCanvas_FSlot, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_chat_box__set_panel_location(this: blood_ark_client_core.UUI_ChatBox, arg0: bool, this_chat_marker_default: blood_ark_client_core.UCanvasPanel, this_chat_marker_default_slot: blood_ark_client_core.UCanvasPanelSlot, this_chat_marker_inventory: blood_ark_client_core.UCanvasPanel, this_chat_marker_inventory_slot: blood_ark_client_core.UCanvasPanelSlot, this_panel_container: blood_ark_client_core.UCanvasPanel, mut this_panel_container_slot: blood_ark_client_core.UCanvasPanelSlot, this_panel_container_slot_parent: blood_ark_client_core.UCanvasPanel, mut this_panel_container_slot_slot: blood_ark_client_core.SConstraintCanvas_FSlot, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.panel_container == 0u64
     let v2 = this_panel_container.slot == 0u64
     let v3 = this.chat_marker_inventory == 0u64
@@ -13197,12 +13197,12 @@ pub fn blood_ark_client_core.UUI_ChatBox.set_panel_location(this: blood_ark_clie
 }
 
 /// @derived ShooterGame.exe UUI_ClusterServersListSessions::GetGameSession
-pub fn blood_ark_client_core.UUI_ClusterServersListSessions.get_game_session(this: blood_ark_client_core.UUI_ClusterServersListSessions) -> u64 {
+pub fn uui_cluster_servers_list_sessions__get_game_session(this: blood_ark_client_core.UUI_ClusterServersListSessions) -> u64 {
     this.clusters_servers_list_game_session
 }
 
 /// @derived ShooterGame.exe UUI_ClusterServersListSessions::SetArkTributeLimits
-pub fn blood_ark_client_core.UUI_ClusterServersListSessions.set_ark_tribute_limits(mut this: blood_ark_client_core.UUI_ClusterServersListSessions, arg0: bool) {
+pub fn uui_cluster_servers_list_sessions__set_ark_tribute_limits(mut this: blood_ark_client_core.UUI_ClusterServersListSessions, arg0: bool) {
     this.b_limit_characters = arg0
 }
 
@@ -14047,7 +14047,7 @@ pub fn blood_ark_client_core.UUI_DyeItem.get_target_structure(this: blood_ark_cl
 }
 
 /// @derived ShooterGame.exe UUI_DyeItem::IsErasing
-pub fn blood_ark_client_core.UUI_DyeItem.is_erasing(this: blood_ark_client_core.UUI_DyeItem, this_preview_widget: blood_ark_client_core.UUI_PreviewWidget, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn uui_dye_item__is_erasing(this: blood_ark_client_core.UUI_DyeItem, this_preview_widget: blood_ark_client_core.UUI_PreviewWidget, mut heard: blood_ark_client_core.Heard) -> bool {
     heard.call(">UUI_DyeItem::IsGamepadMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     (if this.b_cached_is_gamepad_active { this.gamepad_is_erasing } else { ((this.preview_widget != 0u64) && (this_preview_widget.b_right_mouse_button_down && (this_preview_widget.b_ctrl_down || this_preview_widget.b_left_shift_down))) })
 }
@@ -14058,7 +14058,7 @@ pub fn uui_dye_item__is_gamepad_mode(this: blood_ark_client_core.UUI_DyeItem) ->
 }
 
 /// @derived ShooterGame.exe UUI_DyeItem::IsPainting
-pub fn blood_ark_client_core.UUI_DyeItem.is_painting(this: blood_ark_client_core.UUI_DyeItem, this_preview_widget: blood_ark_client_core.UUI_PreviewWidget, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn uui_dye_item__is_painting(this: blood_ark_client_core.UUI_DyeItem, this_preview_widget: blood_ark_client_core.UUI_PreviewWidget, mut heard: blood_ark_client_core.Heard) -> bool {
     heard.call(">UUI_DyeItem::IsGamepadMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     (if this.b_cached_is_gamepad_active { this.gamepad_is_painting } else { ((this.preview_widget != 0u64) && (this_preview_widget.b_left_mouse_button_down && !this_preview_widget.b_ctrl_down)) })
 }
@@ -14123,7 +14123,7 @@ pub fn blood_ark_client_core.UUI_DyeItem.is_target_strcture(this: blood_ark_clie
 }
 
 /// @derived ShooterGame.exe UUI_DyeItem::IsUsingThickStroke
-pub fn blood_ark_client_core.UUI_DyeItem.is_using_thick_stroke(this: blood_ark_client_core.UUI_DyeItem, this_preview_widget: blood_ark_client_core.UUI_PreviewWidget, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn uui_dye_item__is_using_thick_stroke(this: blood_ark_client_core.UUI_DyeItem, this_preview_widget: blood_ark_client_core.UUI_PreviewWidget, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this.preview_widget == 0u64
     let v2 = v1 || (!this_preview_widget.b_left_mouse_button_down || this_preview_widget.b_ctrl_down)
     heard.call(">UUI_DyeItem::IsGamepadMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
@@ -14139,7 +14139,7 @@ pub fn blood_ark_client_core.UUI_DyeItem.is_using_thick_stroke(this: blood_ark_c
 }
 
 /// @derived ShooterGame.exe UUI_DyeItem::ResetCamera
-pub fn blood_ark_client_core.UUI_DyeItem.reset_camera(this: blood_ark_client_core.UUI_DyeItem, mut this_preview_widget: blood_ark_client_core.UUI_PreviewWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_dye_item__reset_camera(this: blood_ark_client_core.UUI_DyeItem, mut this_preview_widget: blood_ark_client_core.UUI_PreviewWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.preview_widget == 0u64
     if this.preview_widget != 0u64 {
         heard.call(">UUI_PreviewWidget::ResetPanning(${heard.thing(this.preview_widget)})")
@@ -14159,19 +14159,19 @@ pub fn blood_ark_client_core.UUI_DyeItem.reset_camera(this: blood_ark_client_cor
 }
 
 /// @derived ShooterGame.exe UUI_DyeItem::WasErasingLastFrame
-pub fn blood_ark_client_core.UUI_DyeItem.was_erasing_last_frame(this: blood_ark_client_core.UUI_DyeItem, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn uui_dye_item__was_erasing_last_frame(this: blood_ark_client_core.UUI_DyeItem, mut heard: blood_ark_client_core.Heard) -> bool {
     heard.call(">UUI_DyeItem::IsGamepadMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     (if this.b_cached_is_gamepad_active { this.gamepad_was_erasing_last_frame } else { this.b_was_right_mouse_button_down_last_frame })
 }
 
 /// @derived ShooterGame.exe UUI_DyeItem::WasPaintingLastFrame
-pub fn blood_ark_client_core.UUI_DyeItem.was_painting_last_frame(this: blood_ark_client_core.UUI_DyeItem, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn uui_dye_item__was_painting_last_frame(this: blood_ark_client_core.UUI_DyeItem, mut heard: blood_ark_client_core.Heard) -> bool {
     heard.call(">UUI_DyeItem::IsGamepadMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     (if this.b_cached_is_gamepad_active { this.gamepad_was_painting_last_frame } else { this.b_was_left_mouse_button_down_last_frame })
 }
 
 /// @derived ShooterGame.exe UUI_EngramsMenu::ConfirmationDialogCancelled
-pub fn blood_ark_client_core.UUI_EngramsMenu.confirmation_dialog_cancelled(mut this: blood_ark_client_core.UUI_EngramsMenu, this_engrams_data_list: blood_ark_client_core.UDataListPanel, this_engrams_data_list_my_scroll_box_object: blood_ark_client_core.SScrollBox, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_engrams_menu__confirmation_dialog_cancelled(mut this: blood_ark_client_core.UUI_EngramsMenu, this_engrams_data_list: blood_ark_client_core.UDataListPanel, this_engrams_data_list_my_scroll_box_object: blood_ark_client_core.SScrollBox, mut heard: blood_ark_client_core.Heard) {
     heard.call(">UScrollBox::GetScrollOffset(${heard.thing(this.engrams_data_list)})")
     this.b_force_scroll_offset = true
     if this_engrams_data_list.my_scroll_box_object == 0u64 {
@@ -14182,7 +14182,7 @@ pub fn blood_ark_client_core.UUI_EngramsMenu.confirmation_dialog_cancelled(mut t
 }
 
 /// @derived ShooterGame.exe UUI_EngramsMenu::GetEngramsFilterBitmask
-pub fn blood_ark_client_core.UUI_EngramsMenu.get_engrams_filter_bitmask(this: blood_ark_client_core.UUI_EngramsMenu, this_ark_prime_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_ark_prime_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_aberration_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_aberration_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_aquatica_engram_button: blood_ark_client_core.UCustomButtonWidget, this_aquatica_engram_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_extinction_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_extinction_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_gen2_engram_button: blood_ark_client_core.UCustomButtonWidget, this_gen2_engram_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_genesis_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_genesis_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_scorched_earth_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_scorched_earth_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_tek_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_tek_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_unlearned_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_unlearned_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> i32 {
+pub fn uui_engrams_menu__get_engrams_filter_bitmask(this: blood_ark_client_core.UUI_EngramsMenu, this_ark_prime_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_ark_prime_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_aberration_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_aberration_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_aquatica_engram_button: blood_ark_client_core.UCustomButtonWidget, this_aquatica_engram_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_extinction_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_extinction_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_gen2_engram_button: blood_ark_client_core.UCustomButtonWidget, this_gen2_engram_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_genesis_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_genesis_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_scorched_earth_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_scorched_earth_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_tek_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_tek_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, this_unlearned_engrams_button: blood_ark_client_core.UCustomButtonWidget, this_unlearned_engrams_button_my_button_object: blood_ark_client_core.SCustomButtonWidget, mut heard: blood_ark_client_core.Heard) -> i32 {
     let v1 = this.tek_engrams_button == 0u64
     let v2 = this_tek_engrams_button.my_button_object == 0u64
     let v3 = if v2 { this_tek_engrams_button.is_toggled_on } else { this_tek_engrams_button_my_button_object.b_is_toggled_on }
@@ -14630,7 +14630,7 @@ pub fn blood_ark_client_core.UUI_Hairstyle.on_gamepad_active_changed(mut this: b
 }
 
 /// @derived ShooterGame.exe UUI_Hairstyle::ResetCamera
-pub fn blood_ark_client_core.UUI_Hairstyle.reset_camera(this: blood_ark_client_core.UUI_Hairstyle, mut this_preview_widget: blood_ark_client_core.UUI_PreviewWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_hairstyle__reset_camera(this: blood_ark_client_core.UUI_Hairstyle, mut this_preview_widget: blood_ark_client_core.UUI_PreviewWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.preview_widget == 0u64
     if this.preview_widget != 0u64 {
         heard.call(">UUI_PreviewWidget::ResetPanning(${heard.thing(this.preview_widget)})")
@@ -15722,7 +15722,7 @@ pub fn blood_ark_client_core.UUI_HostSession.active_mod_selected(this: blood_ark
 
 /// @derived ShooterGame.exe UUI_HostSession::EngramDoubleClicked
 /// Holds where a `UDataListEntryButton` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_HostSession.engram_double_clicked(this: blood_ark_client_core.UUI_HostSession, arg0: u64, mut arg0_at: blood_ark_client_core.UDataListEntryButton, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_host_session__engram_double_clicked(this: blood_ark_client_core.UUI_HostSession, arg0: u64, mut arg0_at: blood_ark_client_core.UDataListEntryButton, mut heard: blood_ark_client_core.Heard) {
     let was_b_override_tint_color = arg0_at.b_override_tint_color
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
@@ -16259,7 +16259,7 @@ pub fn blood_ark_client_core.UUI_HostSession.mod_selected(this: blood_ark_client
 
 /// @derived ShooterGame.exe UUI_HostSession::ShowRightColumnSubPanel
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_HostSession.show_right_column_sub_panel(this: blood_ark_client_core.UUI_HostSession, arg0: u32, mut this_right_panel_switcher: blood_ark_client_core.UWidgetSwitcher, mut this_right_panel_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_host_session__show_right_column_sub_panel(this: blood_ark_client_core.UUI_HostSession, arg0: u32, mut this_right_panel_switcher: blood_ark_client_core.UWidgetSwitcher, mut this_right_panel_switcher_my_widget_switcher_object: blood_ark_client_core.SWidgetSwitcher, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.right_panel_switcher == 0u64
     let v2 = this_right_panel_switcher.my_widget_switcher_object == 0u64
     let v3 = this_right_panel_switcher.slots_count.to_u32().wrapping_add(0xffffffffu32)
@@ -16298,12 +16298,12 @@ pub fn blood_ark_client_core.UUI_HostSession.show_right_column_sub_panel(this: b
 }
 
 /// @derived ShooterGame.exe UUI_Hub::GetActiveSubMenu
-pub fn blood_ark_client_core.UUI_Hub.get_active_sub_menu(this: blood_ark_client_core.UUI_Hub) -> u64 {
+pub fn uui_hub__get_active_sub_menu(this: blood_ark_client_core.UUI_Hub) -> u64 {
     this.active_sub_menu
 }
 
 /// @derived ShooterGame.exe UUI_Hub::GetButtonForSubMenu
-pub fn blood_ark_client_core.UUI_Hub.get_button_for_sub_menu(this: blood_ark_client_core.UUI_Hub, arg0: i32) -> u64 {
+pub fn uui_hub__get_button_for_sub_menu(this: blood_ark_client_core.UUI_Hub, arg0: i32) -> u64 {
     (if (6u32 < arg0.to_u32()) { 0u64 } else { (if (arg0 == 0i32) { this.inventory_menu_button } else { (if (arg0 == 1i32) { this.engrams_menu_button } else { (if (arg0 == 2i32) { this.tribe_manager_menu_button } else { (if (arg0 == 3i32) { this.tame_groups_menu_button } else { (if (arg0 == 4i32) { this.taming_list_button } else { (if (arg0 == 5i32) { this.survival_profile_menu_button } else { this.mission_list_menu_button }) }) }) }) }) }) })
 }
 
@@ -16349,7 +16349,7 @@ pub fn blood_ark_client_core.UUI_Hub.is_sub_menu_active(this: blood_ark_client_c
 
 /// @derived ShooterGame.exe UUI_Hub::IsSubMenuLoaded
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.UUI_Hub.is_sub_menu_loaded(this: blood_ark_client_core.UUI_Hub, arg0: u32, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn uui_hub__is_sub_menu_loaded(this: blood_ark_client_core.UUI_Hub, arg0: u32, mut heard: blood_ark_client_core.Heard) -> bool {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.loaded_sub_menu_indices_pairs_hash_size == 0i32
@@ -16375,7 +16375,7 @@ pub fn blood_ark_client_core.UUI_Hub.is_sub_menu_loaded(this: blood_ark_client_c
 /// @derived ShooterGame.exe UUI_Hub::NotifyInventoryFolderAdded
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UUI_Hub.notify_inventory_folder_added(this: blood_ark_client_core.UUI_Hub, arg0: u64, arg1: blood_ark_client_core.FString, arg2: i32, this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_hub__notify_inventory_folder_added(this: blood_ark_client_core.UUI_Hub, arg0: u64, arg1: blood_ark_client_core.FString, arg2: i32, this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg1.count == 0i32
     let v2 = arg1.count.to_i64().to_u64() == 0u64
     if this.active_sub_menu != 0u64 {
@@ -16400,7 +16400,7 @@ pub fn blood_ark_client_core.UUI_Hub.notify_inventory_folder_added(this: blood_a
 
 /// @derived ShooterGame.exe UUI_Hub::NotifyInventoryPrimalArkItemAdded
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_Hub.notify_inventory_primal_ark_item_added(this: blood_ark_client_core.UUI_Hub, this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_hub__notify_inventory_primal_ark_item_added(this: blood_ark_client_core.UUI_Hub, this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.active_sub_menu == 0u64
     if this.active_sub_menu != 0u64 {
         if this_active_sub_menu.b_wants_primal_item_notifications {
@@ -16415,7 +16415,7 @@ pub fn blood_ark_client_core.UUI_Hub.notify_inventory_primal_ark_item_added(this
 
 /// @derived ShooterGame.exe UUI_Hub::NotifyInventoryPrimalItemAdded
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_Hub.notify_inventory_primal_item_added(this: blood_ark_client_core.UUI_Hub, arg0: u64, arg1: u64, arg2: bool, this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_hub__notify_inventory_primal_item_added(this: blood_ark_client_core.UUI_Hub, arg0: u64, arg1: u64, arg2: bool, this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.active_sub_menu == 0u64
     if this.active_sub_menu != 0u64 {
         if this_active_sub_menu.b_wants_primal_item_notifications {
@@ -16430,7 +16430,7 @@ pub fn blood_ark_client_core.UUI_Hub.notify_inventory_primal_item_added(this: bl
 
 /// @derived ShooterGame.exe UUI_Hub::NotifyInventoryPrimalItemRemoved
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_Hub.notify_inventory_primal_item_removed(this: blood_ark_client_core.UUI_Hub, arg0: u64, arg1: u64, this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_hub__notify_inventory_primal_item_removed(this: blood_ark_client_core.UUI_Hub, arg0: u64, arg1: u64, this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.active_sub_menu == 0u64
     if this.active_sub_menu != 0u64 {
         if this_active_sub_menu.b_wants_primal_item_notifications {
@@ -16445,7 +16445,7 @@ pub fn blood_ark_client_core.UUI_Hub.notify_inventory_primal_item_removed(this: 
 
 /// @derived ShooterGame.exe UUI_Hub::NotifyInventoryPrimalItemStatus
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_Hub.notify_inventory_primal_item_status(this: blood_ark_client_core.UUI_Hub, arg0: u64, arg1: u64, arg2: u64, arg3: bool, arg4: bool, arg5: bool, arg6: bool, arg7: bool, arg8: bool, arg9: bool, arg10: bool, this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_hub__notify_inventory_primal_item_status(this: blood_ark_client_core.UUI_Hub, arg0: u64, arg1: u64, arg2: u64, arg3: bool, arg4: bool, arg5: bool, arg6: bool, arg7: bool, arg8: bool, arg9: bool, arg10: bool, this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.active_sub_menu == 0u64
     if this.active_sub_menu != 0u64 {
         if this_active_sub_menu.b_wants_primal_item_notifications {
@@ -16460,7 +16460,7 @@ pub fn blood_ark_client_core.UUI_Hub.notify_inventory_primal_item_status(this: b
 
 /// @derived ShooterGame.exe UUI_Hub::NotifyInventoryPrimalItemSwapped
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_Hub.notify_inventory_primal_item_swapped(this: blood_ark_client_core.UUI_Hub, arg0: u64, arg1: u64, arg2: u64, this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_hub__notify_inventory_primal_item_swapped(this: blood_ark_client_core.UUI_Hub, arg0: u64, arg1: u64, arg2: u64, this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.active_sub_menu == 0u64
     if this.active_sub_menu != 0u64 {
         if this_active_sub_menu.b_wants_primal_item_notifications {
@@ -16475,7 +16475,7 @@ pub fn blood_ark_client_core.UUI_Hub.notify_inventory_primal_item_swapped(this: 
 
 /// @derived ShooterGame.exe UUI_Hub::OnHoldSelectButton
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_Hub.on_hold_select_button(mut this: blood_ark_client_core.UUI_Hub, mut this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_hub__on_hold_select_button(mut this: blood_ark_client_core.UUI_Hub, mut this_active_sub_menu: blood_ark_client_core.UPrimalSubMenuUI, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.active_sub_menu == 0u64
     heard.call(">UPrimalUI::OnHoldSelectButton(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     if this.active_sub_menu != 0u64 {
@@ -16487,7 +16487,7 @@ pub fn blood_ark_client_core.UUI_Hub.on_hold_select_button(mut this: blood_ark_c
 
 /// @derived ShooterGame.exe UUI_Hub::SetupSpecialWidgetAdjacents
 /// Holds where a `UPrimalSubMenuUI` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_Hub.setup_special_widget_adjacents(this: blood_ark_client_core.UUI_Hub, arg0: u64, mut arg0_at: blood_ark_client_core.UWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_hub__setup_special_widget_adjacents(this: blood_ark_client_core.UUI_Hub, arg0: u64, mut arg0_at: blood_ark_client_core.UWidget, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.active_sub_menu == 0u64
     let v2 = arg0 == 0u64
     if this.active_sub_menu != 0u64 {
@@ -17834,7 +17834,7 @@ pub fn blood_ark_client_core.UUI_Inventory.is_weapon_item_active(this: blood_ark
 }
 
 /// @derived ShooterGame.exe UUI_Inventory::RenameFolder
-pub fn blood_ark_client_core.UUI_Inventory.rename_folder(this: blood_ark_client_core.UUI_Inventory, arg0: u64) {}
+pub fn uui_inventory__rename_folder(this: blood_ark_client_core.UUI_Inventory, arg0: u64) {}
 
 /// @derived ShooterGame.exe UUI_Inventory::SetLastSelectedDataList
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
@@ -19649,12 +19649,12 @@ pub fn blood_ark_client_core.UUI_ListCharacterData.wants_visible(this: blood_ark
 }
 
 /// @derived ShooterGame.exe UUI_ListSessions::FindSessions
-pub fn blood_ark_client_core.UUI_ListSessions.find_sessions(mut this: blood_ark_client_core.UUI_ListSessions) {
+pub fn uui_list_sessions__find_sessions(mut this: blood_ark_client_core.UUI_ListSessions) {
     this.b_find_sessions = true
 }
 
 /// @derived ShooterGame.exe UUI_ListSessions::GetCurrentDLCSearchType
-pub fn blood_ark_client_core.UUI_ListSessions.get_current_dlc_search_type(this: blood_ark_client_core.UUI_ListSessions, this_map_combo_box: blood_ark_client_core.UComboBoxString, mut heard: blood_ark_client_core.Heard) -> u32 {
+pub fn uui_list_sessions__get_current_dlc_search_type(this: blood_ark_client_core.UUI_ListSessions, this_map_combo_box: blood_ark_client_core.UComboBoxString, mut heard: blood_ark_client_core.Heard) -> u32 {
     let round1: u64 = 0
     let way1: u8 = 0
     let round2: u64 = 0
@@ -19703,7 +19703,7 @@ pub fn blood_ark_client_core.UUI_ListSessions.get_current_dlc_search_type(this: 
 }
 
 /// @derived ShooterGame.exe UUI_ListSessions::GetSelectedGameModeType
-pub fn blood_ark_client_core.UUI_ListSessions.get_selected_game_mode_type(this: blood_ark_client_core.UUI_ListSessions, this_game_mode_combo_box: blood_ark_client_core.UComboBoxString, mut heard: blood_ark_client_core.Heard) -> u32 {
+pub fn uui_list_sessions__get_selected_game_mode_type(this: blood_ark_client_core.UUI_ListSessions, this_game_mode_combo_box: blood_ark_client_core.UComboBoxString, mut heard: blood_ark_client_core.Heard) -> u32 {
     let round1: u64 = 0
     let way1: u8 = 0
     let round2: u64 = 0
@@ -19751,7 +19751,7 @@ pub fn blood_ark_client_core.UUI_ListSessions.get_selected_game_mode_type(this: 
 }
 
 /// @derived ShooterGame.exe UUI_ListSessions::GetSelectedMapType
-pub fn blood_ark_client_core.UUI_ListSessions.get_selected_map_type(this: blood_ark_client_core.UUI_ListSessions, this_map_combo_box: blood_ark_client_core.UComboBoxString, mut heard: blood_ark_client_core.Heard) -> u32 {
+pub fn uui_list_sessions__get_selected_map_type(this: blood_ark_client_core.UUI_ListSessions, this_map_combo_box: blood_ark_client_core.UComboBoxString, mut heard: blood_ark_client_core.Heard) -> u32 {
     let round1: u64 = 0
     let way1: u8 = 0
     let round2: u64 = 0
@@ -19823,7 +19823,7 @@ pub fn blood_ark_client_core.UUI_ListSessions.get_selected_slot_button_index(thi
 }
 
 /// @derived ShooterGame.exe UUI_ListSessions::GetSelectedSortType
-pub fn blood_ark_client_core.UUI_ListSessions.get_selected_sort_type(this: blood_ark_client_core.UUI_ListSessions, this_sort_combo_box: blood_ark_client_core.UComboBoxString, mut heard: blood_ark_client_core.Heard) -> u32 {
+pub fn uui_list_sessions__get_selected_sort_type(this: blood_ark_client_core.UUI_ListSessions, this_sort_combo_box: blood_ark_client_core.UComboBoxString, mut heard: blood_ark_client_core.Heard) -> u32 {
     let round1: u64 = 0
     let way1: u8 = 0
     let round2: u64 = 0
@@ -19876,7 +19876,7 @@ pub fn blood_ark_client_core.UUI_ListSessions.get_selected_sort_type(this: blood
 }
 
 /// @derived ShooterGame.exe UUI_ListSessions::OnCheckBoxChecked
-pub fn blood_ark_client_core.UUI_ListSessions.on_check_box_checked(mut this: blood_ark_client_core.UUI_ListSessions, arg0: bool, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_list_sessions__on_check_box_checked(mut this: blood_ark_client_core.UUI_ListSessions, arg0: bool, mut heard: blood_ark_client_core.Heard) {
     heard.call(">UUI_ListSessions::FindSessions(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     this.b_find_sessions = true
 }
@@ -20057,7 +20057,7 @@ pub fn blood_ark_client_core.UUI_MapMarkersEntry.marker_button_selected(this: bl
 }
 
 /// @derived ShooterGame.exe UUI_MissionList::GetListOnlyInfo
-pub fn blood_ark_client_core.UUI_MissionList.get_list_only_info(this: blood_ark_client_core.UUI_MissionList, arg0: u64, arg1: u64, mut arg2: bool, mut arg3: bool, arg0_at: blood_ark_client_core.AMissionType, arg1_at: blood_ark_client_core.AMissionType) {
+pub fn uui_mission_list__get_list_only_info(this: blood_ark_client_core.UUI_MissionList, arg0: u64, arg1: u64, mut arg2: bool, mut arg3: bool, arg0_at: blood_ark_client_core.AMissionType, arg1_at: blood_ark_client_core.AMissionType) {
     if arg0 != 0u64 {
         arg2 = arg0_at.b_list_entry_only
     }
@@ -20067,7 +20067,7 @@ pub fn blood_ark_client_core.UUI_MissionList.get_list_only_info(this: blood_ark_
 }
 
 /// @derived ShooterGame.exe UUI_MissionList::GetMissionIndexAtSortOrder
-pub fn blood_ark_client_core.UUI_MissionList.get_mission_index_at_sort_order(this: blood_ark_client_core.UUI_MissionList, arg0: i32) -> i32 {
+pub fn uui_mission_list__get_mission_index_at_sort_order(this: blood_ark_client_core.UUI_MissionList, arg0: i32) -> i32 {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -20110,7 +20110,7 @@ pub fn blood_ark_client_core.UUI_MissionList.get_mission_requirement_entry_by_ta
 }
 
 /// @derived ShooterGame.exe UUI_MissionList::GetSelectedMissionIndex
-pub fn blood_ark_client_core.UUI_MissionList.get_selected_mission_index(this: blood_ark_client_core.UUI_MissionList) -> i32 {
+pub fn uui_mission_list__get_selected_mission_index(this: blood_ark_client_core.UUI_MissionList) -> i32 {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -20124,7 +20124,7 @@ pub fn blood_ark_client_core.UUI_MissionList.get_selected_mission_index(this: bl
 }
 
 /// @derived ShooterGame.exe UUI_MissionList::OnHide
-pub fn blood_ark_client_core.UUI_MissionList.on_hide(this: blood_ark_client_core.UUI_MissionList, mut this_parent_hub_ui: blood_ark_client_core.UUI_Hub, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_mission_list__on_hide(this: blood_ark_client_core.UUI_MissionList, mut this_parent_hub_ui: blood_ark_client_core.UUI_Hub, mut heard: blood_ark_client_core.Heard) {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.parent_hub_ui == 0u64
@@ -20520,7 +20520,7 @@ pub fn blood_ark_client_core.UUI_MissionList.sort_helper_get_difficulty_ints(thi
 /// @derived ShooterGame.exe UUI_OptionsMenu::OptionsGraphTick
 /// Holds where a `UUI_OptionsMenu` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn blood_ark_client_core.UUI_OptionsMenu.options_graph_tick(this: blood_ark_client_core.UUI_OptionsMenu, arg0: blood_ark_client_core.FGeometry, arg1: f32, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_options_menu__options_graph_tick(this: blood_ark_client_core.UUI_OptionsMenu, arg0: blood_ark_client_core.FGeometry, arg1: f32, mut heard: blood_ark_client_core.Heard) {
     heard.call(">FGeometry::FGeometry(${"@stack65616;"})")
     heard.call(">FGeometry::operator%3d(${"@stack65616;"},${heard.thing(blood_ark_client_core.ark_place(16, 0))})")
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(0x8000026bu64)})")
@@ -20558,7 +20558,7 @@ pub fn blood_ark_client_core.UUI_OptionsMenu.options_graph_tick(this: blood_ark_
 
 /// @derived ShooterGame.exe UUI_PaintingsList::UpdatePreview
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.UUI_PaintingsList.update_preview(this: blood_ark_client_core.UUI_PaintingsList, arg0: blood_ark_client_core.TMap_int_FSaveLoadDyePaintingItem_FDefaultSetAllocator_TDefaultMapKeyFuncs_int_FSaveLoadDyePaintingItem_0, arg0_pairs_elements_allocation_flags_secondary_data_data: u32, mut this_preview: blood_ark_client_core.UPaintingTexture, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_paintings_list__update_preview(this: blood_ark_client_core.UUI_PaintingsList, arg0: blood_ark_client_core.TMap_int_FSaveLoadDyePaintingItem_FDefaultSetAllocator_TDefaultMapKeyFuncs_int_FSaveLoadDyePaintingItem_0, arg0_pairs_elements_allocation_flags_secondary_data_data: u32, mut this_preview: blood_ark_client_core.UPaintingTexture, mut heard: blood_ark_client_core.Heard) {
     let x1: u32 = 0
     let x2: u32 = 0
     let way1: u8 = 0
@@ -20837,7 +20837,7 @@ pub fn uui_preview_widget__do_rotate(mut this: blood_ark_client_core.UUI_Preview
 }
 
 /// @derived ShooterGame.exe UUI_PreviewWidget::ForceLOD0
-pub fn blood_ark_client_core.UUI_PreviewWidget.force_lod0(this: blood_ark_client_core.UUI_PreviewWidget, arg0: u64, mut arg0_at: blood_ark_client_core.USkeletalMeshComponent, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_preview_widget__force_lod0(this: blood_ark_client_core.UUI_PreviewWidget, arg0: u64, mut arg0_at: blood_ark_client_core.USkeletalMeshComponent, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
         heard.call(">folded%5bUSkeletalMeshComponent::StaticClass/+3%5d(${"~"})")
@@ -20909,13 +20909,13 @@ pub fn uui_preview_widget__set_preview_widget_color_and_opacity(mut this: blood_
 }
 
 /// @derived ShooterGame.exe UUI_ProceduralSettings::SetHostSessionUI
-pub fn blood_ark_client_core.UUI_ProceduralSettings.set_host_session_ui(mut this: blood_ark_client_core.UUI_ProceduralSettings, arg0: u64) {
+pub fn uui_procedural_settings__set_host_session_ui(mut this: blood_ark_client_core.UUI_ProceduralSettings, arg0: u64) {
     this.host_session_ui = arg0
 }
 
 /// @derived ShooterGame.exe UUI_SessionSortArrow::OnSessionArrowClicked
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_SessionSortArrow.on_session_arrow_clicked(mut this: blood_ark_client_core.UUI_SessionSortArrow, mut this_arrow_image: blood_ark_client_core.UImage, mut this_arrow_image_my_image_object: blood_ark_client_core.SImage, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_session_sort_arrow__on_session_arrow_clicked(mut this: blood_ark_client_core.UUI_SessionSortArrow, mut this_arrow_image: blood_ark_client_core.UImage, mut this_arrow_image_my_image_object: blood_ark_client_core.SImage, mut heard: blood_ark_client_core.Heard) {
     let was_current_state = this.current_state
     let v1 = was_current_state == 0u32
     let v2 = was_current_state == 1u32
@@ -21018,7 +21018,7 @@ pub fn blood_ark_client_core.UUI_SessionSortArrow.on_session_arrow_clicked(mut t
 
 /// @derived ShooterGame.exe UUI_SessionSortArrow::SetDownImage
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_SessionSortArrow.set_down_image(mut this: blood_ark_client_core.UUI_SessionSortArrow, mut this_arrow_image: blood_ark_client_core.UImage, mut this_arrow_image_my_image_object: blood_ark_client_core.SImage, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_session_sort_arrow__set_down_image(mut this: blood_ark_client_core.UUI_SessionSortArrow, mut this_arrow_image: blood_ark_client_core.UImage, mut this_arrow_image_my_image_object: blood_ark_client_core.SImage, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_arrow_image.my_image_object == 0u64
     let v2 = this_arrow_image.my_image_object.wrapping_add(480u64)
     heard.call(">folded%5bUImage::SetBrushFromMaterial/UImage::SetBrushFromTexture%5d(${heard.thing(this.arrow_image)},${heard.thing(this.down_image)})")
@@ -21047,7 +21047,7 @@ pub fn blood_ark_client_core.UUI_SessionSortArrow.set_down_image(mut this: blood
 
 /// @derived ShooterGame.exe UUI_SessionSortArrow::SetUpImage
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUI_SessionSortArrow.set_up_image(mut this: blood_ark_client_core.UUI_SessionSortArrow, mut this_arrow_image: blood_ark_client_core.UImage, mut this_arrow_image_my_image_object: blood_ark_client_core.SImage, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_session_sort_arrow__set_up_image(mut this: blood_ark_client_core.UUI_SessionSortArrow, mut this_arrow_image: blood_ark_client_core.UImage, mut this_arrow_image_my_image_object: blood_ark_client_core.SImage, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_arrow_image.my_image_object == 0u64
     let v2 = this_arrow_image.my_image_object.wrapping_add(480u64)
     heard.call(">folded%5bUImage::SetBrushFromMaterial/UImage::SetBrushFromTexture%5d(${heard.thing(this.arrow_image)},${heard.thing(this.up_image)})")
@@ -21198,7 +21198,7 @@ pub fn blood_ark_client_core.UUI_SpawnPoint.get_name_label(this: blood_ark_clien
 
 /// @derived ShooterGame.exe UUI_SpawnPoint::SetDisplayString
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UUI_SpawnPoint.set_display_string(mut this: blood_ark_client_core.UUI_SpawnPoint, arg0: blood_ark_client_core.FString, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_spawn_point__set_display_string(mut this: blood_ark_client_core.UUI_SpawnPoint, arg0: blood_ark_client_core.FString, mut heard: blood_ark_client_core.Heard) {
     let v1 = blood_ark_client_core.ark_place(1, 184) == blood_ark_client_core.ark_place(16, 0)
     let v2 = this.custom_tool_tip_string_data == 0u64
     let v3 = arg0.count == 0i32
@@ -21428,7 +21428,7 @@ pub fn blood_ark_client_core.UUI_Subtitles.hide_subtitles(mut this: blood_ark_cl
 }
 
 /// @derived ShooterGame.exe UUI_Subtitles::IsCurrentIconEqualToGivenIcon
-pub fn blood_ark_client_core.UUI_Subtitles.is_current_icon_equal_to_given_icon(this: blood_ark_client_core.UUI_Subtitles, arg0: u64, arg0_at: blood_ark_client_core.UMaterialInterface, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn uui_subtitles__is_current_icon_equal_to_given_icon(this: blood_ark_client_core.UUI_Subtitles, arg0: u64, arg0_at: blood_ark_client_core.UMaterialInterface, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = arg0 == 0u64
     heard.call(">folded%5bUVictoryCore::GetClassFName/+2%5d(${"@stack65564;"},${heard.thing(arg0)})")
     if arg0 != 0u64 {
@@ -21445,7 +21445,7 @@ pub fn uui_subtitles__is_icon_visible(this: blood_ark_client_core.UUI_Subtitles,
 /// @derived ShooterGame.exe UUI_Subtitles::OnHideSubtitles
 /// Holds where a `UUI_Subtitles` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn blood_ark_client_core.UUI_Subtitles.on_hide_subtitles(this: blood_ark_client_core.UUI_Subtitles, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_subtitles__on_hide_subtitles(this: blood_ark_client_core.UUI_Subtitles, mut heard: blood_ark_client_core.Heard) {
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(0x8000026du64)})")
     heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_client_core.ark_place(5, 136))},${heard.name(0x8000026du64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUI_Subtitles;,@stack65624;,nOnHideSubtitles;)")
@@ -21459,7 +21459,7 @@ pub fn blood_ark_client_core.UUI_Subtitles.on_hide_subtitles(this: blood_ark_cli
 /// @derived ShooterGame.exe UUI_Subtitles::OnShowSubtitles
 /// Holds where a `UUI_Subtitles` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where it is of its own class, with no script's class below it.
-pub fn blood_ark_client_core.UUI_Subtitles.on_show_subtitles(this: blood_ark_client_core.UUI_Subtitles, mut heard: blood_ark_client_core.Heard) {
+pub fn uui_subtitles__on_show_subtitles(this: blood_ark_client_core.UUI_Subtitles, mut heard: blood_ark_client_core.Heard) {
     heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(0x8000026eu64)})")
     heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_client_core.ark_place(5, 136))},${heard.name(0x8000026eu64)},${"~"})")
     heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UUI_Subtitles;,@stack65624;,nOnShowSubtitles;)")
@@ -23587,12 +23587,12 @@ pub fn blood_ark_client_core.UUI_TribeManager.get_selected_tribe_war_button_inde
 }
 
 /// @derived ShooterGame.exe UUI_TribeManager::GetSourceOfTextEntry
-pub fn blood_ark_client_core.UUI_TribeManager.get_source_of_text_entry(this: blood_ark_client_core.UUI_TribeManager) -> u32 {
+pub fn uui_tribe_manager__get_source_of_text_entry(this: blood_ark_client_core.UUI_TribeManager) -> u32 {
     this.source_of_text_entry
 }
 
 /// @derived ShooterGame.exe UUI_TribeManager::IsPlayerOnline
-pub fn blood_ark_client_core.UUI_TribeManager.is_player_online(this: blood_ark_client_core.UUI_TribeManager, arg0: blood_ark_client_core.TArray_unsigned_int64_TSizedDefaultAllocator_32, arg1: i32) -> bool {
+pub fn uui_tribe_manager__is_player_online(this: blood_ark_client_core.UUI_TribeManager, arg0: blood_ark_client_core.TArray_unsigned_int64_TSizedDefaultAllocator_32, arg1: i32) -> bool {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -23693,7 +23693,7 @@ pub fn blood_ark_client_core.UVictoryCore.change_saturation(arg0: blood_ark_clie
 }
 
 /// @derived ShooterGame.exe UVictoryCore::GetClassFName
-pub fn blood_ark_client_core.UVictoryCore.get_class_f_name(arg0: u64, arg0_at: blood_ark_client_core.UClass, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn u_victory_core__get_class_f_name(arg0: u64, arg0_at: blood_ark_client_core.UClass, mut heard: blood_ark_client_core.Heard) -> u64 {
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
         heard.call(">UObjectBase::GetFName(${heard.thing(arg0)},${"@stack65552;"})")

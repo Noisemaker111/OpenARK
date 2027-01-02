@@ -23,4 +23,10 @@ test "a shader is found by its whole type name" {
     assert called == "TOneColorVS<true>"
     assert map.find("FScreen").is_none()
     assert GlobalShaderMap.read(data[0u64..data.len() - 1u64]).is_none()
+    let sm = blood_ark_client_core.TShaderMap_FGlobalShaderType {}
+    let heard = blood_ark_client_core.Heard { on: false }
+    assert global_shader_get_by_type(sm, "FApplyLightShaftsPixelShader", mut heard) == .Some(0u64)
+    assert global_shader_get_by_type(sm, "FScreenVS", mut heard) == .Some(0u64)
+    assert global_shader_get_by_type(sm, "FScreenPS", mut heard) == .Some(0u64)
+    assert global_shader_get_by_type(sm, "FNoSuchShaderType", mut heard).is_none()
 }

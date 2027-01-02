@@ -2556,6 +2556,55 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
 }
 
 
+/// Dispatches a live native method call into one of the split client subsystem packages.
+priv fn cmd_native_dispatch(args: [str]) -> u8 needs { std.sys.Stdio } {
+    if args.len() < 3u64 {
+        write_line("usage: blood-ark-client native-dispatch <drawing|screen|ui_widgets|reading|fx_sky|global_shader> <Class::Method> [scalar_u64] [flag_0_or_1] [f32] [i32]")
+        return 2u8
+    }
+    let sub = args[1]
+    let sym = args[2]
+    let scalar_arg = if args.len() >= 4u64 { parse_u64_or(args[3], 0u64) } else { 0u64 }
+    let flag_arg = if args.len() >= 5u64 { parse_u64_or(args[4], 0u64) != 0u64 } else { false }
+    let f_arg = if args.len() >= 6u64 { parse_f32_or(args[5], 0.0f32) } else { 0.0f32 }
+    let i_arg = if args.len() >= 7u64 { parse_u64_or(args[6], 0u64).to_i32() } else { 0i32 }
+    let heard = blood_ark_client_core.Heard { on: false }
+    let res: Option<u64> = match sub {
+        "drawing" => {
+            if blood_ark_client_drawing.drawing_subsystem_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { .Some(v) }
+            else { blood_ark_client_drawing.drawing_lifted_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) }
+        }
+        "screen" => {
+            if blood_ark_client_screen.screen_subsystem_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { .Some(v) }
+            else { blood_ark_client_screen.screen_lifted_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) }
+        }
+        "ui_widgets" => {
+            if blood_ark_client_ui_widgets.ui_widget_subsystem_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { .Some(v) }
+            else { blood_ark_client_ui_widgets.ui_widget_lifted_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) }
+        }
+        "reading" => {
+            if blood_ark_client_reading.reading_subsystem_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { .Some(v) }
+            else { blood_ark_client_reading.reading_lifted_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) }
+        }
+        "fx_sky" => {
+            if blood_ark_client_fx_sky.fx_sky_subsystem_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { .Some(v) }
+            else { blood_ark_client_fx_sky.fx_sky_lifted_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) }
+        }
+        "global_shader" => global_shader_get_by_type(blood_ark_client_core.TShaderMap_FGlobalShaderType {}, sym, mut heard),
+        _ => {
+            write_line("unknown subsystem: $sub")
+            return 2u8
+        }
+    }
+    if res is .Some(v) {
+        write_line("$v")
+        0u8
+    } else {
+        write_line("missing")
+        1u8
+    }
+}
+
 /// @derived FEngineLoop::Init / UGameEngine::Init (ShooterGame.pdb)
 pub fn main() -> u8 {
     // `std.Unsafe` is what calling Windows' sound objects takes (`sound_out.blood`).
@@ -2640,6 +2689,7 @@ pub fn main() -> u8 {
         if cmd == "shader-texts" { return if args.len() < 2u64 { 2u8 } else { cmd_shader_texts(args[1]) } }
         if cmd == "cue-files" { return if args.len() < 3u64 { 2u8 } else { cmd_cue_files(args[1], args[2]) } }
         if cmd == "animation-files" { return if args.len() < 3u64 { 2u8 } else { cmd_animation_files(args[1], args.slice(2u64, args.len())) } }
+        if cmd == "native-dispatch" { return cmd_native_dispatch(args.view_of()) }
         if cmd == "world" { return provide { std.Unsafe } { provide { OwnCode, blood_mod_host.Libraries, blood_mod_host.ModCalls } { cmd_world(args) } } }
         if dispatch_slice_cmd(cmd, args.view_of()) is .Some(rc) { return rc }
         if cmd == "island" {

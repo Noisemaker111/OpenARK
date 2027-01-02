@@ -1,8 +1,12 @@
 /// ARK's compiled shaders by their types: the map in `Engine/GlobalShaderCache-PCD3D_SM5.bin`, read as ARK reads it.
 namespace blood_ark_client
 
-/// Every shader of the file by its type's name, with where its entry begins and ends.
-struct GlobalShaderMap { shaders: Map<str, (u64, u64)> }
+/// Every shader of the file by its type's name, with where its entry begins and ends,
+/// paired with the native `TShaderMap<FGlobalShaderType>` lookup table when present.
+struct GlobalShaderMap {
+    shaders: Map<str, (u64, u64)>
+    native_map: blood_ark_client_core.TShaderMap_FGlobalShaderType
+}
 
 /// The name a shader type is registered by, from the type itself: `TOneColorVS<1>` is called `TOneColorVS<true>`. A type
 /// that is not in the list is called what it is.
@@ -32,13 +36,22 @@ fn GlobalShaderMap.read(data: [u8]) -> Option<GlobalShaderMap> {
         shaders.insert(name, (at, end))
         at = end
     }
-    if at == data.len() { .Some(GlobalShaderMap { shaders: move shaders }) } else { .None }
+    if at == data.len() { .Some(GlobalShaderMap { shaders: move shaders, native_map: blood_ark_client_core.TShaderMap_FGlobalShaderType {} }) } else { .None }
 }
 
 /// Whether the map has a shader of this type: its name and where its entry is.
 /// @derived TShaderMap<FGlobalShaderType>::GetShader<FPostProcessVS> (ShooterGame.pdb)
 fn GlobalShaderMap.find(m: GlobalShaderMap, kind: str) -> Option<(str, u64, u64)> {
     let name = shader_type_name(kind)
+    let heard = blood_ark_client_core.Heard { on: false }
+    if global_shader_get_by_type(m.native_map, kind, mut heard) is .Some(ptr) {
+        if ptr != 0u64 {
+            if m.shaders.lookup(name) is .Some((from, to)) {
+                return .Some((name, from, to))
+            }
+            return .Some((name, ptr, ptr))
+        }
+    }
     let (from, to) = m.shaders.lookup(name) ?? return .None
     .Some((name, from, to))
 }

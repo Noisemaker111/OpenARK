@@ -123,7 +123,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FCurlHttpResponse::GetContentLength" => {
             let this = blood_ark_client_core.FCurlHttpResponse { content_length: f.number(["this.ContentLength"]).to_i32() }
-            let given = blood_ark_client_core.FCurlHttpResponse.get_content_length(this)
+            let given = f_curl_http_response__get_content_length(this)
             f.give("${given}")
         }
         "FDefaultLayoutBlock::GetLocationOffset" => {
@@ -202,12 +202,12 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FKey::GetFName" => {
             let this = blood_ark_client_core.FKey { key_name: f.name(["this.KeyName"]) }
-            let given = blood_ark_client_core.FKey.get_f_name(this)
+            let given = f_key__get_f_name(this)
             f.give("${f.heard.name(given)}")
         }
         "FMaterial::GetRenderingThreadShaderMap" => {
             let this = blood_ark_client_core.FMaterial { rendering_thread_shader_map: f.thing(["this.RenderingThreadShaderMap"]) }
-            let given = blood_ark_client_core.FMaterial.get_rendering_thread_shader_map(this)
+            let given = f_material__get_rendering_thread_shader_map(this)
             f.give(f.heard.thing(given))
         }
         "FPaintGeometry::AppendTransform" => {
@@ -249,12 +249,12 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             }
             let arg0 = blood_ark_client_core.FTextRunParseResults { name: row2, name_count: f.number(["arg0.Name#num"]).to_i32() }
             let arg1 = blood_ark_client_core.FString {  }
-            let given = blood_ark_client_core.FPrimalImageDecorator.supports(this, arg0, arg1, mut f.heard)
+            let given = f_primal_image_decorator__supports(this, arg0, arg1, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "FScrollBorderStyle::GetTypeName" => {
             let this = blood_ark_client_core.FScrollBorderStyle {  }
-            let given = blood_ark_client_core.FScrollBorderStyle.get_type_name(this)
+            let given = f_scroll_border_style__get_type_name(this)
             f.give("${f.heard.name(given)}")
         }
         "FSlateApplication::CalculatePopupWindowPosition" => {
@@ -294,7 +294,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             }
             let this = blood_ark_client_core.FSlateApplication { controller_gameplay_active_states_pairs_elements_data: row1, controller_gameplay_active_states_pairs_hash_inline_data_0: f.number(["this.ControllerGameplayActiveStates.Pairs.Hash.InlineData.0"]).to_i32(), controller_gameplay_active_states_pairs_hash_secondary_data_data_: row2, controller_gameplay_active_states_pairs_hash_secondary_data_data: f.thing(["this.ControllerGameplayActiveStates.Pairs.Hash.SecondaryData.Data"]), controller_gameplay_active_states_pairs_hash_size: f.number(["this.ControllerGameplayActiveStates.Pairs.HashSize"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = blood_ark_client_core.FSlateApplication.get_controller_active(this, arg0)
+            let given = f_slate_application__get_controller_active(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "FSlateApplication::GetDeltaTime" => {
@@ -336,7 +336,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             }
             let this = blood_ark_client_core.FSlateApplication { last_gamepad_right_y_values_pairs_elements_data: row1, last_gamepad_right_y_values_pairs_hash_inline_data_0: f.number(["this.LastGamepadRightYValues.Pairs.Hash.InlineData.0"]).to_i32(), last_gamepad_right_y_values_pairs_hash_secondary_data_data_: row2, last_gamepad_right_y_values_pairs_hash_secondary_data_data: f.thing(["this.LastGamepadRightYValues.Pairs.Hash.SecondaryData.Data"]), last_gamepad_right_y_values_pairs_hash_size: f.number(["this.LastGamepadRightYValues.Pairs.HashSize"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = blood_ark_client_core.FSlateApplication.get_last_gamepad_right_y(this, arg0, mut f.heard)
+            let given = f_slate_application__get_last_gamepad_right_y(this, arg0, mut f.heard)
             f.give(f.heard.f32(given))
         }
         "FSlateApplication::GetMouseCaptorImpl" => {
@@ -398,7 +398,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             }
             let this = blood_ark_client_core.FSlateApplication_MouseCaptorHelper { pointer_index_to_mouse_captor_weak_path_map_pairs_elements_data: row1, pointer_index_to_mouse_captor_weak_path_map_pairs_elements_data_data: f.thing(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Elements.Data#data"]), pointer_index_to_mouse_captor_weak_path_map_pairs_hash_inline_data_0: f.number(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Hash.InlineData.0"]).to_i32(), pointer_index_to_mouse_captor_weak_path_map_pairs_hash_secondary_data_data_: row2, pointer_index_to_mouse_captor_weak_path_map_pairs_hash_secondary_data_data: f.thing(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.Hash.SecondaryData.Data"]), pointer_index_to_mouse_captor_weak_path_map_pairs_hash_size: f.number(["this.PointerIndexToMouseCaptorWeakPathMap.Pairs.HashSize"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_u32()
-            let given = blood_ark_client_core.FSlateApplication_MouseCaptorHelper.has_capture_for_pointer_index(this, arg0)
+            let given = f_slate_application_mouse_captor_helper__has_capture_for_pointer_index(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "FSlateApplication::MouseCaptorHelper::ToSharedWidget" => {
@@ -431,7 +431,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FSlateApplication::OnVirtualDesktopSizeChanged" => {
             let this = blood_ark_client_core.FSlateApplication { virtual_desktop_rect_left: f.f32(["this.VirtualDesktopRect.Left"]), virtual_desktop_rect_top: f.f32(["this.VirtualDesktopRect.Top"]), virtual_desktop_rect_right: f.f32(["this.VirtualDesktopRect.Right"]), virtual_desktop_rect_bottom: f.f32(["this.VirtualDesktopRect.Bottom"]) }
             let arg0 = blood_ark_client_core.FDisplayMetrics { virtual_display_rect_left: f.number(["arg0.VirtualDisplayRect.Left"]).to_i32(), virtual_display_rect_top: f.number(["arg0.VirtualDisplayRect.Top"]).to_i32(), virtual_display_rect_right: f.number(["arg0.VirtualDisplayRect.Right"]).to_i32(), virtual_display_rect_bottom: f.number(["arg0.VirtualDisplayRect.Bottom"]).to_i32() }
-            blood_ark_client_core.FSlateApplication.on_virtual_desktop_size_changed(mut this, arg0)
+            f_slate_application__on_virtual_desktop_size_changed(mut this, arg0)
             f.put(["this.VirtualDesktopRect.Left"], f.heard.f32(this.virtual_desktop_rect_left))
             f.put(["this.VirtualDesktopRect.Top"], f.heard.f32(this.virtual_desktop_rect_top))
             f.put(["this.VirtualDesktopRect.Right"], f.heard.f32(this.virtual_desktop_rect_right))
@@ -576,7 +576,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.FSlateApplication { slate_text_field: f.thing(["this.SlateTextField"]), b_allow_virtualized_show_keyboard: f.bool(["this.bAllowVirtualizedShowKeyboard"]) }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.bool(["arg1"])
-            blood_ark_client_core.FSlateApplication.set_slate_text_field(mut this, arg0, arg1, mut f.heard)
+            f_slate_application__set_slate_text_field(mut this, arg0, arg1, mut f.heard)
             f.put(["this.SlateTextField"], f.heard.thing(this.slate_text_field))
             f.put(["this.bAllowVirtualizedShowKeyboard"], if this.b_allow_virtualized_show_keyboard { "T" } else { "F" })
             f.give("-")
@@ -584,7 +584,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FSlateBrush::GetResourceName" => {
             let this = blood_ark_client_core.FSlateBrush { resource_object: f.thing(["this.ResourceObject"]), resource_name: f.name(["this.ResourceName"]) }
             let this_resource_object = blood_ark_client_core.UObject { name: f.name(["this.ResourceObject.Name"]) }
-            let given = blood_ark_client_core.FSlateBrush.get_resource_name(this, this_resource_object)
+            let given = f_slate_brush__get_resource_name(this, this_resource_object)
             f.give("${f.heard.name(given)}")
         }
         "FSlateBrush::GetTint" => {
@@ -597,7 +597,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FSlateColor::GetColor" => {
             let this = blood_ark_client_core.FSlateColor { color_use_rule: f.number(["this.ColorUseRule"]).to_u8(), linked_specified_color_object: f.thing(["this.LinkedSpecifiedColor.Object"]) }
             let arg0 = blood_ark_client_core.FWidgetStyle {  }
-            let given = blood_ark_client_core.FSlateColor.get_color(this, arg0, mut f.heard)
+            let given = f_slate_color__get_color(this, arg0, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "FSlateColor::GetSpecifiedColor" => {
@@ -620,7 +620,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg1 = blood_ark_client_core.FLinearColor { r: f.f32(["arg1.R"]), g: f.f32(["arg1.G"]), b: f.f32(["arg1.B"]), a: f.f32(["arg1.A"]) }
             let arg2 = f.bool(["arg2"])
             let arg3 = f.number(["arg3"]).to_u32()
-            blood_ark_client_core.FSlateDataPayload.set_lines_payload_properties(mut this, arg0, arg1, arg2, arg3, mut f.heard)
+            f_slate_data_payload__set_lines_payload_properties(mut this, arg0, arg1, arg2, arg3, mut f.heard)
             for i in 0..this.points.len() {
                 f.put(["this.Points.$i.X"], f.heard.f32(this.points[i].x))
             }
@@ -692,12 +692,12 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row1.push(blood_ark_client_core.TSharedRef_FSlateFontAtlas_0 { object: f.thing(["this.FontAtlases.$i.Object"]) })
             }
             let this = blood_ark_client_core.FSlateFontCache { font_atlases: row1, font_atlases_count: f.number(["this.FontAtlases#num"]).to_i32() }
-            blood_ark_client_core.FSlateFontCache.release_resources(this, mut f.heard)
+            f_slate_font_cache__release_resources(this, mut f.heard)
             f.give("-")
         }
         "FSlateFontInfo::GetFontProvider" => {
             let this = blood_ark_client_core.FSlateFontInfo { font_object: f.thing(["this.FontObject"]) }
-            let given = blood_ark_client_core.FSlateFontInfo.get_font_provider(this, mut f.heard)
+            let given = f_slate_font_info__get_font_provider(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "FSlateFontTextureRHIResource::GetFriendlyName" => {
@@ -707,7 +707,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FSlateHyperlinkRun::GetChildren" => {
             let this = blood_ark_client_core.FSlateHyperlinkRun {  }
-            let given = blood_ark_client_core.FSlateHyperlinkRun.get_children(this)
+            let given = f_slate_hyperlink_run__get_children(this)
             f.give(f.heard.thing(given))
         }
         "FSlateHyperlinkRun::GetTextRange" => {
@@ -753,7 +753,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.FSlateRHIRenderer { b_taking_a_screen_shot: f.bool(["this.bTakingAScreenShot"]), screenshot_rect_min_x: f.number(["this.ScreenshotRect.Min.X"]).to_i32(), screenshot_rect_min_y: f.number(["this.ScreenshotRect.Min.Y"]).to_i32(), screenshot_rect_max_x: f.number(["this.ScreenshotRect.Max.X"]).to_i32(), screenshot_rect_max_y: f.number(["this.ScreenshotRect.Max.Y"]).to_i32(), out_screenshot_data: f.thing(["this.OutScreenshotData"]) }
             let arg0 = blood_ark_client_core.FIntRect { min_x: f.number(["arg0.Min.X"]).to_i32(), min_y: f.number(["arg0.Min.Y"]).to_i32(), max_x: f.number(["arg0.Max.X"]).to_i32(), max_y: f.number(["arg0.Max.Y"]).to_i32() }
             let arg1 = f.thing(["arg1"])
-            blood_ark_client_core.FSlateRHIRenderer.prepare_to_take_screenshot(mut this, arg0, arg1)
+            f_slate_rhi_renderer__prepare_to_take_screenshot(mut this, arg0, arg1)
             f.put(["this.bTakingAScreenShot"], if this.b_taking_a_screen_shot { "T" } else { "F" })
             f.put(["this.ScreenshotRect.Min.X"], "${this.screenshot_rect_min_x}")
             f.put(["this.ScreenshotRect.Min.Y"], "${this.screenshot_rect_min_y}")
@@ -835,7 +835,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let arg0_at_rendering_thread_shader_map = blood_ark_client_core.FMaterialShaderMap { shaders_pairs_elements_data: row1, shaders_pairs_elements_data_data: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Elements.Data#data"]), shaders_pairs_hash_inline_data_0: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["arg0*.RenderingThreadShaderMap.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.FSlateRHIRenderingPolicy.get_material_pixel_shader(this, arg0, arg1, arg2, arg0_at, arg0_at_rendering_thread_shader_map, mut f.heard)
+            let given = f_slate_rhi_rendering_policy__get_material_pixel_shader(this, arg0, arg1, arg2, arg0_at, arg0_at_rendering_thread_shader_map, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "FSlateRect::GetTopLeft" => {
@@ -928,7 +928,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.FString { items____: row1, data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32(), room: f.number(["this#max"]).to_i32() }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.number(["arg1"]).to_i32()
-            let given = blood_ark_client_core.FString.append(mut this, arg0, arg1, mut f.heard)
+            let given = f_string__append(mut this, arg0, arg1, mut f.heard)
             f.grow_list("this", this.items____.len())
             for i in 0..this.items____.len() {
                 f.put(["this.$i"], "${this.items____[i]}")
@@ -945,7 +945,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FTSFActivationProxy::AddRef" => {
             let this = blood_ark_client_core.FTSFActivationProxy { reference_count: f.number(["this.ReferenceCount"]).to_u32() }
-            let given = blood_ark_client_core.FTSFActivationProxy.add_ref(mut this)
+            let given = ftsf_activation_proxy__add_ref(mut this)
             f.put(["this.ReferenceCount"], "${this.reference_count}")
             f.give("${given}")
         }
@@ -1008,7 +1008,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             }
             let arg0 = blood_ark_client_core.TArray_FTextRange_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
             let arg1 = f.number(["arg1"]).to_i32()
-            let given = blood_ark_client_core.FTextLayout_FRunModel.binary_search_for_begin_index(arg0, arg1)
+            let given = f_text_layout_f_run_model__binary_search_for_begin_index(arg0, arg1)
             f.give("${given}")
         }
         "FTextLayout::FRunModel::BinarySearchForEndIndex" => {
@@ -1019,7 +1019,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = blood_ark_client_core.TArray_FTextRange_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
             let arg1 = f.number(["arg1"]).to_i32()
             let arg2 = f.number(["arg2"]).to_i32()
-            let given = blood_ark_client_core.FTextLayout_FRunModel.binary_search_for_end_index(arg0, arg1, arg2)
+            let given = f_text_layout_f_run_model__binary_search_for_end_index(arg0, arg1, arg2)
             f.give("${given}")
         }
         "FTextLayout::GetLineViewIndexForTextLocation" => {
@@ -1060,7 +1060,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FTextStoreACP::AddRef" => {
             let this = blood_ark_client_core.FTextStoreACP { reference_count: f.number(["this.ReferenceCount"]).to_u32() }
-            let given = blood_ark_client_core.FTextStoreACP.add_ref(mut this)
+            let given = f_text_store_acp__add_ref(mut this)
             f.put(["this.ReferenceCount"], "${this.reference_count}")
             f.give("${given}")
         }
@@ -1074,14 +1074,14 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg5 = f.thing(["arg5"])
             let arg6 = f.thing(["arg6"])
             let arg7 = f.thing(["arg7"])
-            let given = blood_ark_client_core.FTextStoreACP.find_next_attr_transition(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
+            let given = f_text_store_acp__find_next_attr_transition(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
             f.give("${given}")
         }
         "FTextStoreACP::GetActiveView" => {
             let this = blood_ark_client_core.FTextStoreACP {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = f.number(["arg0*"]).to_u32()
-            let given = blood_ark_client_core.FTextStoreACP.get_active_view(this, arg0, mut arg0_at)
+            let given = f_text_store_acp__get_active_view(this, arg0, mut arg0_at)
             f.put(["arg0*"], "${arg0_at}")
             f.give("${given}")
         }
@@ -1091,7 +1091,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg1 = blood_ark_client_core.GUID {  }
             let arg2 = blood_ark_client_core.GUID {  }
             let arg3 = f.thing(["arg3"])
-            let given = blood_ark_client_core.FTextStoreACP.get_embedded(this, arg0, arg1, arg2, arg3)
+            let given = f_text_store_acp__get_embedded(this, arg0, arg1, arg2, arg3)
             f.give("${given}")
         }
         "FTextStoreACP::InsertEmbedded" => {
@@ -1101,7 +1101,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg2 = f.number(["arg2"]).to_i32()
             let arg3 = f.thing(["arg3"])
             let arg4 = f.thing(["arg4"])
-            let given = blood_ark_client_core.FTextStoreACP.insert_embedded(this, arg0, arg1, arg2, arg3, arg4)
+            let given = f_text_store_acp__insert_embedded(this, arg0, arg1, arg2, arg3, arg4)
             f.give("${given}")
         }
         "FUMGDragDropOp::GetDefaultDecorator" => {
@@ -1142,7 +1142,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.FWidgetPath {  }
             let arg0 = f.number(["arg0"]).to_i32()
             let arg1 = f.number(["arg1"]).to_u32()
-            let given = blood_ark_client_core.FWidgetPath.move_focus(this, arg0, arg1)
+            let given = f_widget_path__move_focus(this, arg0, arg1)
             f.give(if given { "T" } else { "F" })
         }
         "FWidgetStyle::BlendColorAndOpacityTint" => {
@@ -1176,12 +1176,12 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FWindowsWindow::IsVisible" => {
             let this = blood_ark_client_core.FWindowsWindow { b_is_visible: f.bool(["this.bIsVisible"]) }
-            let given = blood_ark_client_core.FWindowsWindow.is_visible(this)
+            let given = f_windows_window__is_visible(this)
             f.give(if given { "T" } else { "F" })
         }
         "SAppIconWidget::GetWindowZoneOverride" => {
             let this = blood_ark_client_core.SAppIconWidget {  }
-            let given = blood_ark_client_core.SAppIconWidget.get_window_zone_override(this)
+            let given = s_app_icon_widget__get_window_zone_override(this)
             f.give("${given}")
         }
         "SBorder::ComputeDesiredSize" => {
@@ -1193,7 +1193,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "SBorder::FArguments::VAlign" => {
             let this = blood_ark_client_core.SBorder_FArguments { v_align: f.number(["this._VAlign"]).to_u32() }
             let arg0 = f.number(["arg0"]).to_u32()
-            let given = blood_ark_client_core.SBorder_FArguments.v_align(mut this, arg0, mut f.heard)
+            let given = s_border_f_arguments__v_align(mut this, arg0, mut f.heard)
             f.put(["this._VAlign"], "${this.v_align}")
             f.give(f.heard.thing(given))
         }
@@ -1285,7 +1285,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
     match function {
         "SCheckBox::ToggleCheckedState" => {
             let this = blood_ark_client_core.SCheckBox { is_checkbox_checked_value: f.number(["this.IsCheckboxChecked.Value"]).to_u32(), is_checkbox_checked_getter_delegate_instance: f.thing(["this.IsCheckboxChecked.Getter.DelegateInstance"]), is_checkbox_checked_b_is_set: f.bool(["this.IsCheckboxChecked.bIsSet"]) }
-            blood_ark_client_core.SCheckBox.toggle_checked_state(mut this, mut f.heard)
+            s_check_box__toggle_checked_state(mut this, mut f.heard)
             f.put(["this.IsCheckboxChecked.Value"], "${this.is_checkbox_checked_value}")
             f.put(["this.IsCheckboxChecked.Getter.DelegateInstance"], f.heard.thing(this.is_checkbox_checked_getter_delegate_instance))
             f.put(["this.IsCheckboxChecked.bIsSet"], if this.is_checkbox_checked_b_is_set { "T" } else { "F" })
@@ -1323,7 +1323,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "SConstraintCanvas::GetChildren" => {
             let this = blood_ark_client_core.SConstraintCanvas {  }
-            let given = blood_ark_client_core.SConstraintCanvas.get_children(this)
+            let given = s_constraint_canvas__get_children(this)
             f.give(f.heard.thing(given))
         }
         "SCustomButtonWidget::GetBorder" => {
@@ -1362,7 +1362,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = blood_ark_client_core.FGeometry {  }
             let arg1 = f.f64(["arg1"])
             let arg2 = f.f32(["arg2"])
-            blood_ark_client_core.SCustomCanvasWidget.tick(this, arg0, arg1, arg2, mut f.heard)
+            s_custom_canvas_widget__tick(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "SCustomPaintWidget::ComputeDesiredSize" => {
@@ -1406,7 +1406,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.SGridPanel { col_fill_coefficients: row1, col_fill_coefficients_data: f.thing(["this.ColFillCoefficients#data"]), col_fill_coefficients_count: f.number(["this.ColFillCoefficients#num"]).to_i32(), col_fill_coefficients_room: f.number(["this.ColFillCoefficients#max"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             let arg1 = f.f32(["arg1"])
-            blood_ark_client_core.SGridPanel.set_column_fill(mut this, arg0, arg1, mut f.heard)
+            s_grid_panel__set_column_fill(mut this, arg0, arg1, mut f.heard)
             f.grow_list("this.ColFillCoefficients", this.col_fill_coefficients.len())
             for i in 0..this.col_fill_coefficients.len() {
                 f.put(["this.ColFillCoefficients.$i"], f.heard.f32(this.col_fill_coefficients[i]))
@@ -1424,7 +1424,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.SGridPanel { row_fill_coefficients: row1, row_fill_coefficients_data: f.thing(["this.RowFillCoefficients#data"]), row_fill_coefficients_count: f.number(["this.RowFillCoefficients#num"]).to_i32(), row_fill_coefficients_room: f.number(["this.RowFillCoefficients#max"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
             let arg1 = f.f32(["arg1"])
-            blood_ark_client_core.SGridPanel.set_row_fill(mut this, arg0, arg1, mut f.heard)
+            s_grid_panel__set_row_fill(mut this, arg0, arg1, mut f.heard)
             f.grow_list("this.RowFillCoefficients", this.row_fill_coefficients.len())
             for i in 0..this.row_fill_coefficients.len() {
                 f.put(["this.RowFillCoefficients.$i"], f.heard.f32(this.row_fill_coefficients[i]))
@@ -1478,7 +1478,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "SListView<UObject_*___ptr64>::GetNumItemsBeingObserved" => {
             let this = blood_ark_client_core.SListView_UObject { items_source: f.thing(["this.ItemsSource"]) }
             let this_items_source = blood_ark_client_core.TArray_UObject_TSizedDefaultAllocator_32 { count: f.number(["this.ItemsSource#num"]).to_i32() }
-            let given = blood_ark_client_core.SListView_UObject.get_num_items_being_observed(this, this_items_source)
+            let given = s_list_view_u_object__get_num_items_being_observed(this, this_items_source)
             f.give("${given}")
         }
         "SMultiLineEditableText::FTextCompositionHighlighter::OnPaint" => {
@@ -1494,7 +1494,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg8 = f.number(["arg8"]).to_i32()
             let arg9 = blood_ark_client_core.FWidgetStyle {  }
             let arg10 = f.bool(["arg10"])
-            let given = blood_ark_client_core.SMultiLineEditableText_FTextCompositionHighlighter.on_paint(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10)
+            let given = s_multi_line_editable_text_f_text_composition_highlighter__on_paint(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10)
             f.give("${given}")
         }
         "SMultiLineEditableText::OnMouseWheel" => {
@@ -1517,7 +1517,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg5 = f.number(["arg5"]).to_i32()
             let arg6 = blood_ark_client_core.FWidgetStyle {  }
             let arg7 = f.bool(["arg7"])
-            let given = blood_ark_client_core.SNullWidgetContent.on_paint(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
+            let given = s_null_widget_content__on_paint(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7)
             f.give("${given}")
         }
         "SObjectWidget::OnCursorQuery" => {
@@ -1531,20 +1531,20 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.SObjectWidget {  }
             let arg0 = blood_ark_client_core.FDragDropEvent { content_object: f.thing(["arg0.Content.Object"]) }
             let arg1 = f.thing(["arg1"])
-            blood_ark_client_core.SObjectWidget.on_drag_cancelled(this, arg0, arg1, mut f.heard)
+            s_object_widget__on_drag_cancelled(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
         "SObjectWidget::OnDragEnter" => {
             let this = blood_ark_client_core.SObjectWidget {  }
             let arg0 = blood_ark_client_core.FGeometry {  }
             let arg1 = blood_ark_client_core.FDragDropEvent { content_object: f.thing(["arg1.Content.Object"]) }
-            blood_ark_client_core.SObjectWidget.on_drag_enter(this, arg0, arg1, mut f.heard)
+            s_object_widget__on_drag_enter(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
         "SObjectWidget::OnDragLeave" => {
             let this = blood_ark_client_core.SObjectWidget {  }
             let arg0 = blood_ark_client_core.FDragDropEvent { content_object: f.thing(["arg0.Content.Object"]) }
-            blood_ark_client_core.SObjectWidget.on_drag_leave(this, arg0, mut f.heard)
+            s_object_widget__on_drag_leave(this, arg0, mut f.heard)
             f.give("-")
         }
         "SObjectWidget::OnKeyChar" => {
@@ -1639,7 +1639,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "SRichTextBlock::FArguments::CenterVertically" => {
             let this = blood_ark_client_core.SRichTextBlock_FArguments { center_vertically: f.bool(["this._CenterVertically"]) }
             let arg0 = f.bool(["arg0"])
-            let given = blood_ark_client_core.SRichTextBlock_FArguments.center_vertically(mut this, arg0, mut f.heard)
+            let given = s_rich_text_block_f_arguments__center_vertically(mut this, arg0, mut f.heard)
             f.put(["this._CenterVertically"], if this.center_vertically { "T" } else { "F" })
             f.give(f.heard.thing(given))
         }
@@ -1659,7 +1659,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "SScrollBox::SetOrientation" => {
             let this = blood_ark_client_core.SScrollBox {  }
             let arg0 = f.number(["arg0"]).to_u32()
-            blood_ark_client_core.SScrollBox.set_orientation(this, arg0)
+            s_scroll_box__set_orientation(this, arg0)
             f.give("-")
         }
         "SScrollBox::SetWidgetOffsets" => {
@@ -1684,7 +1684,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let was_3 = this_scroll_panel_object.widget_offsets_data
             let was_4 = this_scroll_panel_object.widget_offsets_count
             let was_5 = this_scroll_panel_object.widget_offsets_room
-            blood_ark_client_core.SScrollBox.set_widget_offsets(mut this, arg0, mut this_scroll_panel_object, mut f.heard)
+            s_scroll_box__set_widget_offsets(mut this, arg0, mut this_scroll_panel_object, mut f.heard)
             f.grow_list("this.WidgetOffsets", this.widget_offsets.len())
             for i in 0..this.widget_offsets.len() {
                 f.put(["this.WidgetOffsets.$i"], "${this.widget_offsets[i]}")
@@ -1716,7 +1716,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "SSlider::CommitValue" => {
             let this = blood_ark_client_core.SSlider { value_attribute_value: f.f32(["this.ValueAttribute.Value"]), value_attribute_getter_delegate_instance: f.thing(["this.ValueAttribute.Getter.DelegateInstance"]), value_attribute_b_is_set: f.bool(["this.ValueAttribute.bIsSet"]) }
             let arg0 = f.f32(["arg0"])
-            blood_ark_client_core.SSlider.commit_value(mut this, arg0, mut f.heard)
+            s_slider__commit_value(mut this, arg0, mut f.heard)
             f.put(["this.ValueAttribute.Value"], f.heard.f32(this.value_attribute_value))
             f.put(["this.ValueAttribute.Getter.DelegateInstance"], f.heard.thing(this.value_attribute_getter_delegate_instance))
             f.put(["this.ValueAttribute.bIsSet"], if this.value_attribute_b_is_set { "T" } else { "F" })
@@ -1750,17 +1750,17 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "SSpinBox<float>::GetMaxSliderValue" => {
             let this = blood_ark_client_core.SSpinBox_float { max_slider_value_value_b_is_set: f.bool(["this.MaxSliderValue.Value.bIsSet"]), max_slider_value_value_value_padding_pad_0: f.number(["this.MaxSliderValue.Value.Value.Padding.Pad.0"]).to_u8(), max_slider_value_value_value_padding_pad_1: f.number(["this.MaxSliderValue.Value.Value.Padding.Pad.1"]).to_u8(), max_slider_value_value_value_padding_pad_2: f.number(["this.MaxSliderValue.Value.Value.Padding.Pad.2"]).to_u8(), max_slider_value_value_value_padding_pad_3: f.number(["this.MaxSliderValue.Value.Value.Padding.Pad.3"]).to_u8() }
-            let given = blood_ark_client_core.SSpinBox_float.get_max_slider_value(this, mut f.heard)
+            let given = s_spin_box_float__get_max_slider_value(this, mut f.heard)
             f.give(f.heard.f32(given))
         }
         "SSpinBox<float>::GetMinSliderValue" => {
             let this = blood_ark_client_core.SSpinBox_float { min_slider_value_value_b_is_set: f.bool(["this.MinSliderValue.Value.bIsSet"]), min_slider_value_value_value_padding_pad_0: f.number(["this.MinSliderValue.Value.Value.Padding.Pad.0"]).to_u8(), min_slider_value_value_value_padding_pad_1: f.number(["this.MinSliderValue.Value.Value.Padding.Pad.1"]).to_u8(), min_slider_value_value_value_padding_pad_2: f.number(["this.MinSliderValue.Value.Value.Padding.Pad.2"]).to_u8(), min_slider_value_value_value_padding_pad_3: f.number(["this.MinSliderValue.Value.Value.Padding.Pad.3"]).to_u8() }
-            let given = blood_ark_client_core.SSpinBox_float.get_min_slider_value(this, mut f.heard)
+            let given = s_spin_box_float__get_min_slider_value(this, mut f.heard)
             f.give(f.heard.f32(given))
         }
         "SSpinBox<float>::NotifyValueCommitted" => {
             let this = blood_ark_client_core.SSpinBox_float {  }
-            blood_ark_client_core.SSpinBox_float.notify_value_committed(this)
+            s_spin_box_float__notify_value_committed(this)
             f.give("-")
         }
         "SSpinBox<unsigned_char>::Fraction" => {
@@ -1772,20 +1772,20 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "SSpinBox<unsigned_char>::NotifyValueCommitted" => {
             let this = blood_ark_client_core.SSpinBox_unsigned_char {  }
-            blood_ark_client_core.SSpinBox_unsigned_char.notify_value_committed(this)
+            s_spin_box_unsigned_char__notify_value_committed(this)
             f.give("-")
         }
         "SSplitter::OnMouseLeave" => {
             let this = blood_ark_client_core.SSplitter { hovered_handle_index: f.number(["this.HoveredHandleIndex"]).to_i32(), b_is_resizing: f.bool(["this.bIsResizing"]) }
             let arg0 = blood_ark_client_core.FPointerEvent {  }
-            blood_ark_client_core.SSplitter.on_mouse_leave(mut this, arg0)
+            s_splitter__on_mouse_leave(mut this, arg0)
             f.put(["this.HoveredHandleIndex"], "${this.hovered_handle_index}")
             f.give("-")
         }
         "STableViewBase::OnKeyboardFocusLost" => {
             let this = blood_ark_client_core.STableViewBase { b_show_software_cursor: f.bool(["this.bShowSoftwareCursor"]) }
             let arg0 = blood_ark_client_core.FKeyboardFocusEvent {  }
-            blood_ark_client_core.STableViewBase.on_keyboard_focus_lost(mut this, arg0)
+            s_table_view_base__on_keyboard_focus_lost(mut this, arg0)
             f.put(["this.bShowSoftwareCursor"], if this.b_show_software_cursor { "T" } else { "F" })
             f.give("-")
         }
@@ -1823,7 +1823,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg5 = f.number(["arg5"]).to_i32()
             let arg6 = blood_ark_client_core.FWidgetStyle { color_and_opacity_tint_r: f.f32(["arg6.ColorAndOpacityTint.R"]), color_and_opacity_tint_g: f.f32(["arg6.ColorAndOpacityTint.G"]), color_and_opacity_tint_b: f.f32(["arg6.ColorAndOpacityTint.B"]) }
             let arg7 = f.bool(["arg7"])
-            let given = blood_ark_client_core.SVirtualJoystick.on_paint(this, arg0, arg1, arg2, arg3, mut arg4, arg5, arg6, arg7, mut f.heard)
+            let given = s_virtual_joystick__on_paint(this, arg0, arg1, arg2, arg3, mut arg4, arg5, arg6, arg7, mut f.heard)
             f.put(["arg4.DrawElements#data"], f.heard.thing(arg4.draw_elements_data))
             f.put(["arg4.DrawElements#num"], "${arg4.draw_elements_count}")
             f.put(["arg4.DrawElements#max"], "${arg4.draw_elements_room}")
@@ -1833,14 +1833,14 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.SWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
             let arg0 = blood_ark_client_core.FGeometry {  }
             let arg1 = blood_ark_client_core.FPointerEvent {  }
-            blood_ark_client_core.SWidget.on_mouse_enter(mut this, arg0, arg1)
+            s_widget__on_mouse_enter(mut this, arg0, arg1)
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
         }
         "SWidget::OnMouseLeave" => {
             let this = blood_ark_client_core.SWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
             let arg0 = blood_ark_client_core.FPointerEvent {  }
-            blood_ark_client_core.SWidget.on_mouse_leave(mut this, arg0)
+            s_widget__on_mouse_leave(mut this, arg0)
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
         }
@@ -1852,7 +1852,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "SWindow::IsVisible" => {
             let this = blood_ark_client_core.SWindow { native_window_object: f.thing(["this.NativeWindow.Object"]) }
-            let given = blood_ark_client_core.SWindow.is_visible(this, mut f.heard)
+            let given = s_window__is_visible(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FScreenPS>" => {
@@ -1865,7 +1865,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_screen_ps(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_screen_ps(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<FSlateElementVS>" => {
@@ -1878,7 +1878,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_slate_element_vs(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_f_slate_element_vs(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,0,0,0>_>" => {
@@ -1891,7 +1891,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_0_0_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_0_0_0_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,1,0,0>_>" => {
@@ -1904,7 +1904,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_0_1_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_0_0_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,1,0,0,0>_>" => {
@@ -1917,7 +1917,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_1_0_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_0_1_0_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,1,1,0,0>_>" => {
@@ -1930,7 +1930,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_1_1_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_0_1_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,0,0,0,0>_>" => {
@@ -1943,7 +1943,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_0_0_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_1_0_0_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,0,1,0,0>_>" => {
@@ -1956,7 +1956,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_0_1_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_1_0_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,1,0,0,0>_>" => {
@@ -1969,7 +1969,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_1_0_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_1_1_0_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,1,1,0,0>_>" => {
@@ -1982,7 +1982,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_1_1_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_1_1_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,0,1,0,0>_>" => {
@@ -1995,7 +1995,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_0_1_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_2_0_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,0,1,1,0>_>" => {
@@ -2008,7 +2008,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_0_1_1_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_2_0_1_1_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,1,1,0,0>_>" => {
@@ -2021,7 +2021,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_1_1_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_2_1_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,1,1,1,0>_>" => {
@@ -2034,7 +2034,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_1_1_1_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_2_1_1_1_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<3,0,1,0,0>_>" => {
@@ -2047,7 +2047,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_3_0_1_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_3_0_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<3,1,1,0,0>_>" => {
@@ -2060,7 +2060,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_3_1_1_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_3_1_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,0,0>_>" => {
@@ -2073,7 +2073,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_0_1_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_0_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,0,1>_>" => {
@@ -2086,7 +2086,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_0_1_0_1(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_0_1_0_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,1,0>_>" => {
@@ -2099,7 +2099,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_0_1_1_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_0_1_1_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,1,1>_>" => {
@@ -2112,7 +2112,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_0_1_1_1(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_0_1_1_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,0,0>_>" => {
@@ -2125,7 +2125,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_0_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_1_1_0_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,0,1>_>" => {
@@ -2138,7 +2138,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_0_1(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_1_1_0_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,1,0>_>" => {
@@ -2151,7 +2151,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_1_0(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_1_1_1_0(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,1,1>_>" => {
@@ -2164,14 +2164,14 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.FSetElementId { index: f.number(["this.Shaders.Pairs.Hash.SecondaryData.Data.$i.Index"]).to_i32() })
             }
             let this = blood_ark_client_core.TShaderMap_FGlobalShaderType { shaders_pairs_elements_data: row1, shaders_pairs_hash_inline_data_0: f.number(["this.Shaders.Pairs.Hash.InlineData.0"]).to_i32(), shaders_pairs_hash_secondary_data_data_: row2, shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]), shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32() }
-            let given = blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_1_1(this, mut f.heard)
+            let given = t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_1_1_1_1(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UBorderSlot::SynchronizeProperties" => {
             let this = blood_ark_client_core.UBorderSlot { padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), border_object: f.thing(["this.Border.Object"]) }
             let this_parent = blood_ark_client_core.UBorder { padding_left: f.f32(["this.Parent.Padding.Left"]), padding_top: f.f32(["this.Parent.Padding.Top"]), padding_right: f.f32(["this.Parent.Padding.Right"]), padding_bottom: f.f32(["this.Parent.Padding.Bottom"]), horizontal_alignment: f.number(["this.Parent.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.Parent.VerticalAlignment"]).to_u8(), my_border_object: f.thing(["this.Parent.MyBorder.Object"]) }
             let this_parent_my_border_object = blood_ark_client_core.SBorder { child_slot_h_alignment: f.number(["this.Parent.MyBorder.Object.ChildSlot.HAlignment"]).to_u32(), child_slot_v_alignment: f.number(["this.Parent.MyBorder.Object.ChildSlot.VAlignment"]).to_u32(), child_slot_slot_padding_value_left: f.f32(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Value.Left"]), child_slot_slot_padding_value_top: f.f32(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Value.Top"]), child_slot_slot_padding_value_right: f.f32(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Value.Right"]), child_slot_slot_padding_value_bottom: f.f32(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Value.Bottom"]), child_slot_slot_padding_getter_delegate_instance: f.thing(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.Getter.DelegateInstance"]), child_slot_slot_padding_b_is_set: f.bool(["this.Parent.MyBorder.Object.ChildSlot.SlotPadding.bIsSet"]) }
-            blood_ark_client_core.UBorderSlot.synchronize_properties(this, mut this_parent, mut this_parent_my_border_object, mut f.heard)
+            u_border_slot__synchronize_properties(this, mut this_parent, mut this_parent_my_border_object, mut f.heard)
             f.put(["this.Parent.Padding.Left"], f.heard.f32(this_parent.padding_left))
             f.put(["this.Parent.Padding.Top"], f.heard.f32(this_parent.padding_top))
             f.put(["this.Parent.Padding.Right"], f.heard.f32(this_parent.padding_right))
@@ -2191,13 +2191,13 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UButton::IsPressed" => {
             let this = blood_ark_client_core.UButton { my_button_object: f.thing(["this.MyButton.Object"]) }
             let this_my_button_object = blood_ark_client_core.SButton { b_is_pressed: f.bool(["this.MyButton.Object.bIsPressed"]) }
-            let given = blood_ark_client_core.UButton.is_pressed(this, this_my_button_object, mut f.heard)
+            let given = u_button__is_pressed(this, this_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UButtonSlot::SynchronizeProperties" => {
             let this = blood_ark_client_core.UButtonSlot { padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), button_object: f.thing(["this.Button.Object"]) }
             let this_button_object = blood_ark_client_core.SButton { child_slot_h_alignment: f.number(["this.Button.Object.ChildSlot.HAlignment"]).to_u32(), child_slot_v_alignment: f.number(["this.Button.Object.ChildSlot.VAlignment"]).to_u32(), content_padding_value_left: f.f32(["this.Button.Object.ContentPadding.Value.Left"]), content_padding_value_top: f.f32(["this.Button.Object.ContentPadding.Value.Top"]), content_padding_value_right: f.f32(["this.Button.Object.ContentPadding.Value.Right"]), content_padding_value_bottom: f.f32(["this.Button.Object.ContentPadding.Value.Bottom"]), content_padding_getter_delegate_instance: f.thing(["this.Button.Object.ContentPadding.Getter.DelegateInstance"]), content_padding_b_is_set: f.bool(["this.Button.Object.ContentPadding.bIsSet"]) }
-            blood_ark_client_core.UButtonSlot.synchronize_properties(this, mut this_button_object, mut f.heard)
+            u_button_slot__synchronize_properties(this, mut this_button_object, mut f.heard)
             f.put(["this.Button.Object.ChildSlot.HAlignment"], "${this_button_object.child_slot_h_alignment}")
             f.put(["this.Button.Object.ChildSlot.VAlignment"], "${this_button_object.child_slot_v_alignment}")
             f.put(["this.Button.Object.ContentPadding.Value.Left"], f.heard.f32(this_button_object.content_padding_value_left))
@@ -2212,7 +2212,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UCanvasPanelSlot { parent: f.thing(["this.Parent"]), layout_data_offsets_left: f.f32(["this.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.LayoutData.Offsets.Top"]), layout_data_offsets_right: f.f32(["this.LayoutData.Offsets.Right"]), layout_data_offsets_bottom: f.f32(["this.LayoutData.Offsets.Bottom"]), layout_data_anchors_minimum_x: f.f32(["this.LayoutData.Anchors.Minimum.X"]), layout_data_anchors_minimum_y: f.f32(["this.LayoutData.Anchors.Minimum.Y"]), layout_data_anchors_maximum_x: f.f32(["this.LayoutData.Anchors.Maximum.X"]), layout_data_anchors_maximum_y: f.f32(["this.LayoutData.Anchors.Maximum.Y"]), layout_data_alignment_x: f.f32(["this.LayoutData.Alignment.X"]), layout_data_alignment_y: f.f32(["this.LayoutData.Alignment.Y"]), b_auto_size: f.bool(["this.bAutoSize"]), z_order: f.number(["this.ZOrder"]).to_i32(), slot: f.thing(["this.Slot"]) }
             let this_parent = blood_ark_client_core.UCanvasPanel { class: f.thing(["this.Parent.Class"]), b_dont_update_slot: f.bool(["this.Parent.bDontUpdateSlot"]) }
             let this_slot = blood_ark_client_core.SConstraintCanvas_FSlot { offset_attr_value_left: f.f32(["this.Slot.OffsetAttr.Value.Left"]), offset_attr_value_top: f.f32(["this.Slot.OffsetAttr.Value.Top"]), offset_attr_value_right: f.f32(["this.Slot.OffsetAttr.Value.Right"]), offset_attr_value_bottom: f.f32(["this.Slot.OffsetAttr.Value.Bottom"]), offset_attr_getter_delegate_instance: f.thing(["this.Slot.OffsetAttr.Getter.DelegateInstance"]), offset_attr_b_is_set: f.bool(["this.Slot.OffsetAttr.bIsSet"]), anchors_attr_value_minimum_x: f.f32(["this.Slot.AnchorsAttr.Value.Minimum.X"]), anchors_attr_value_minimum_y: f.f32(["this.Slot.AnchorsAttr.Value.Minimum.Y"]), anchors_attr_value_maximum_x: f.f32(["this.Slot.AnchorsAttr.Value.Maximum.X"]), anchors_attr_value_maximum_y: f.f32(["this.Slot.AnchorsAttr.Value.Maximum.Y"]), anchors_attr_getter_delegate_instance: f.thing(["this.Slot.AnchorsAttr.Getter.DelegateInstance"]), anchors_attr_b_is_set: f.bool(["this.Slot.AnchorsAttr.bIsSet"]), alignment_attr_value_x: f.f32(["this.Slot.AlignmentAttr.Value.X"]), alignment_attr_value_y: f.f32(["this.Slot.AlignmentAttr.Value.Y"]), alignment_attr_getter_delegate_instance: f.thing(["this.Slot.AlignmentAttr.Getter.DelegateInstance"]), alignment_attr_b_is_set: f.bool(["this.Slot.AlignmentAttr.bIsSet"]), auto_size_attr_value: f.bool(["this.Slot.AutoSizeAttr.Value"]), auto_size_attr_getter_delegate_instance: f.thing(["this.Slot.AutoSizeAttr.Getter.DelegateInstance"]), auto_size_attr_b_is_set: f.bool(["this.Slot.AutoSizeAttr.bIsSet"]), z_order_attr_value: f.number(["this.Slot.ZOrderAttr.Value"]).to_i32(), z_order_attr_getter_delegate_instance: f.thing(["this.Slot.ZOrderAttr.Getter.DelegateInstance"]), z_order_attr_b_is_set: f.bool(["this.Slot.ZOrderAttr.bIsSet"]) }
-            blood_ark_client_core.UCanvasPanelSlot.synchronize_properties(this, this_parent, mut this_slot, mut f.heard)
+            u_canvas_panel_slot__synchronize_properties(this, this_parent, mut this_slot, mut f.heard)
             f.put(["this.Slot.OffsetAttr.Value.Left"], f.heard.f32(this_slot.offset_attr_value_left))
             f.put(["this.Slot.OffsetAttr.Value.Top"], f.heard.f32(this_slot.offset_attr_value_top))
             f.put(["this.Slot.OffsetAttr.Value.Right"], f.heard.f32(this_slot.offset_attr_value_right))
@@ -2260,14 +2260,14 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this_my_combo_box_object = blood_ark_client_core.SComboBox_TSharedPtr_FString_0 { combo_list_view_object: f.thing(["this.MyComboBox.Object.ComboListView.Object"]) }
             let this_my_combo_box_object_combo_list_view_object = blood_ark_client_core.SListView_TSharedPtr_FString_0 { b_items_need_refresh: f.bool(["this.MyComboBox.Object.ComboListView.Object.bItemsNeedRefresh"]) }
             let this_my_combo_box_object_combo_list_view_object_items_panel_object = blood_ark_client_core.SListPanel { b_is_refresh_pending: f.bool(["this.MyComboBox.Object.ComboListView.Object.ItemsPanel.Object.bIsRefreshPending"]) }
-            blood_ark_client_core.UComboBoxString.refresh_options(this, this_my_combo_box_object, mut this_my_combo_box_object_combo_list_view_object, mut this_my_combo_box_object_combo_list_view_object_items_panel_object, mut f.heard)
+            u_combo_box_string__refresh_options(this, this_my_combo_box_object, mut this_my_combo_box_object_combo_list_view_object, mut this_my_combo_box_object_combo_list_view_object_items_panel_object, mut f.heard)
             f.put(["this.MyComboBox.Object.ComboListView.Object.bItemsNeedRefresh"], if this_my_combo_box_object_combo_list_view_object.b_items_need_refresh { "T" } else { "F" })
             f.put(["this.MyComboBox.Object.ComboListView.Object.ItemsPanel.Object.bIsRefreshPending"], if this_my_combo_box_object_combo_list_view_object_items_panel_object.b_is_refresh_pending { "T" } else { "F" })
             f.give("-")
         }
         "UContextMenuItem_Spinner::GetValue" => {
             let this = blood_ark_client_core.UContextMenuItem_Spinner { value: f.number(["this.Value"]).to_i32() }
-            let given = blood_ark_client_core.UContextMenuItem_Spinner.get_value(this)
+            let given = u_context_menu_item_spinner__get_value(this)
             f.give("${given}")
         }
         "UCustomCanvasWidget::TintColor" => {
@@ -2309,7 +2309,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UEditableText { is_read_only: f.bool(["this.IsReadOnly"]), my_editable_text_object: f.thing(["this.MyEditableText.Object"]) }
             let arg0 = f.bool(["arg0"])
             let this_my_editable_text_object = blood_ark_client_core.SEditableText { is_read_only_value: f.bool(["this.MyEditableText.Object.IsReadOnly.Value"]), is_read_only_getter_delegate_instance: f.thing(["this.MyEditableText.Object.IsReadOnly.Getter.DelegateInstance"]), is_read_only_b_is_set: f.bool(["this.MyEditableText.Object.IsReadOnly.bIsSet"]) }
-            blood_ark_client_core.UEditableText.set_is_read_only(mut this, arg0, mut this_my_editable_text_object, mut f.heard)
+            u_editable_text__set_is_read_only(mut this, arg0, mut this_my_editable_text_object, mut f.heard)
             f.put(["this.IsReadOnly"], if this.is_read_only { "T" } else { "F" })
             f.put(["this.MyEditableText.Object.IsReadOnly.Value"], if this_my_editable_text_object.is_read_only_value { "T" } else { "F" })
             f.put(["this.MyEditableText.Object.IsReadOnly.Getter.DelegateInstance"], f.heard.thing(this_my_editable_text_object.is_read_only_getter_delegate_instance))
@@ -2318,13 +2318,13 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UEngine::GetSmallFont" => {
             let program_g_engine = blood_ark_client_core.UEngine { small_font: f.thing(["program.GEngine.SmallFont"]) }
-            let given = blood_ark_client_core.UEngine.get_small_font(program_g_engine)
+            let given = u_engine__get_small_font(program_g_engine)
             f.give(f.heard.thing(given))
         }
         "UHorizontalBoxSlot::SynchronizeProperties" => {
             let this = blood_ark_client_core.UHorizontalBoxSlot { padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), size_value: f.f32(["this.Size.Value"]), size_size_rule: f.number(["this.Size.SizeRule"]).to_u8(), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), slot: f.thing(["this.Slot"]) }
             let this_slot = blood_ark_client_core.SHorizontalBox_FSlot { size_param_size_rule: f.number(["this.Slot.SizeParam.SizeRule"]).to_u32(), size_param_value_value: f.f32(["this.Slot.SizeParam.Value.Value"]), size_param_value_getter_delegate_instance: f.thing(["this.Slot.SizeParam.Value.Getter.DelegateInstance"]), size_param_value_b_is_set: f.bool(["this.Slot.SizeParam.Value.bIsSet"]), h_alignment: f.number(["this.Slot.HAlignment"]).to_u32(), v_alignment: f.number(["this.Slot.VAlignment"]).to_u32(), slot_padding_value_left: f.f32(["this.Slot.SlotPadding.Value.Left"]), slot_padding_value_top: f.f32(["this.Slot.SlotPadding.Value.Top"]), slot_padding_value_right: f.f32(["this.Slot.SlotPadding.Value.Right"]), slot_padding_value_bottom: f.f32(["this.Slot.SlotPadding.Value.Bottom"]), slot_padding_getter_delegate_instance: f.thing(["this.Slot.SlotPadding.Getter.DelegateInstance"]), slot_padding_b_is_set: f.bool(["this.Slot.SlotPadding.bIsSet"]) }
-            blood_ark_client_core.UHorizontalBoxSlot.synchronize_properties(this, mut this_slot, mut f.heard)
+            u_horizontal_box_slot__synchronize_properties(this, mut this_slot, mut f.heard)
             f.put(["this.Slot.SizeParam.SizeRule"], "${this_slot.size_param_size_rule}")
             f.put(["this.Slot.SizeParam.Value.Value"], f.heard.f32(this_slot.size_param_value_value))
             f.put(["this.Slot.SizeParam.Value.Getter.DelegateInstance"], f.heard.thing(this_slot.size_param_value_getter_delegate_instance))
@@ -2342,7 +2342,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UKeyInputWidget::HandleFocusLost" => {
             let this = blood_ark_client_core.UKeyInputWidget {  }
             let arg0 = blood_ark_client_core.FKeyboardFocusEvent {  }
-            blood_ark_client_core.UKeyInputWidget.handle_focus_lost(this, arg0, mut f.heard)
+            u_key_input_widget__handle_focus_lost(this, arg0, mut f.heard)
             f.give("-")
         }
         "UKeyInputWidget::HandleMouseWheel" => {
@@ -2373,19 +2373,19 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UMovieSceneBindings::SetRootMovieScene" => {
             let this = blood_ark_client_core.UMovieSceneBindings { root_movie_scene: f.thing(["this.RootMovieScene"]) }
             let arg0 = f.thing(["arg0"])
-            blood_ark_client_core.UMovieSceneBindings.set_root_movie_scene(mut this, arg0, mut f.heard)
+            u_movie_scene_bindings__set_root_movie_scene(mut this, arg0, mut f.heard)
             f.put(["this.RootMovieScene"], f.heard.thing(this.root_movie_scene))
             f.give("-")
         }
         "UObjectBaseUtility::IsA<UMaterialInterface>" => {
             let this = blood_ark_client_core.UObjectBaseUtility { class: f.thing(["this.Class"]) }
-            let given = blood_ark_client_core.UObjectBaseUtility.is_a_u_material_interface(this, mut f.heard)
+            let given = u_object_base_utility__is_a_u_material_interface(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UOverlaySlot::SynchronizeProperties" => {
             let this = blood_ark_client_core.UOverlaySlot { padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), slot: f.thing(["this.Slot"]) }
             let this_slot = blood_ark_client_core.SOverlay_FOverlaySlot { h_alignment: f.number(["this.Slot.HAlignment"]).to_u32(), v_alignment: f.number(["this.Slot.VAlignment"]).to_u32(), slot_padding_value_left: f.f32(["this.Slot.SlotPadding.Value.Left"]), slot_padding_value_top: f.f32(["this.Slot.SlotPadding.Value.Top"]), slot_padding_value_right: f.f32(["this.Slot.SlotPadding.Value.Right"]), slot_padding_value_bottom: f.f32(["this.Slot.SlotPadding.Value.Bottom"]), slot_padding_getter_delegate_instance: f.thing(["this.Slot.SlotPadding.Getter.DelegateInstance"]), slot_padding_b_is_set: f.bool(["this.Slot.SlotPadding.bIsSet"]) }
-            blood_ark_client_core.UOverlaySlot.synchronize_properties(this, mut this_slot, mut f.heard)
+            u_overlay_slot__synchronize_properties(this, mut this_slot, mut f.heard)
             f.put(["this.Slot.HAlignment"], "${this_slot.h_alignment}")
             f.put(["this.Slot.VAlignment"], "${this_slot.v_alignment}")
             f.put(["this.Slot.SlotPadding.Value.Left"], f.heard.f32(this_slot.slot_padding_value_left))
@@ -2406,7 +2406,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UScaleBoxSlot::SynchronizeProperties" => {
             let this = blood_ark_client_core.UScaleBoxSlot { horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), scale_box_object: f.thing(["this.ScaleBox.Object"]) }
             let this_scale_box_object = blood_ark_client_core.SScaleBox { child_slot_h_alignment: f.number(["this.ScaleBox.Object.ChildSlot.HAlignment"]).to_u32(), child_slot_v_alignment: f.number(["this.ScaleBox.Object.ChildSlot.VAlignment"]).to_u32() }
-            blood_ark_client_core.UScaleBoxSlot.synchronize_properties(this, mut this_scale_box_object)
+            u_scale_box_slot__synchronize_properties(this, mut this_scale_box_object)
             f.put(["this.ScaleBox.Object.ChildSlot.HAlignment"], "${this_scale_box_object.child_slot_h_alignment}")
             f.put(["this.ScaleBox.Object.ChildSlot.VAlignment"], "${this_scale_box_object.child_slot_v_alignment}")
             f.give("-")
@@ -2414,7 +2414,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UScrollBoxSlot::SynchronizeProperties" => {
             let this = blood_ark_client_core.UScrollBoxSlot { padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), slot: f.thing(["this.Slot"]) }
             let this_slot = blood_ark_client_core.SScrollBox_FSlot { slot_padding_value_left: f.f32(["this.Slot.SlotPadding.Value.Left"]), slot_padding_value_top: f.f32(["this.Slot.SlotPadding.Value.Top"]), slot_padding_value_right: f.f32(["this.Slot.SlotPadding.Value.Right"]), slot_padding_value_bottom: f.f32(["this.Slot.SlotPadding.Value.Bottom"]), slot_padding_getter_delegate_instance: f.thing(["this.Slot.SlotPadding.Getter.DelegateInstance"]), slot_padding_b_is_set: f.bool(["this.Slot.SlotPadding.bIsSet"]), h_alignment: f.number(["this.Slot.HAlignment"]).to_u32() }
-            blood_ark_client_core.UScrollBoxSlot.synchronize_properties(this, mut this_slot, mut f.heard)
+            u_scroll_box_slot__synchronize_properties(this, mut this_slot, mut f.heard)
             f.put(["this.Slot.SlotPadding.Value.Left"], f.heard.f32(this_slot.slot_padding_value_left))
             f.put(["this.Slot.SlotPadding.Value.Top"], f.heard.f32(this_slot.slot_padding_value_top))
             f.put(["this.Slot.SlotPadding.Value.Right"], f.heard.f32(this_slot.slot_padding_value_right))
@@ -2522,7 +2522,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "USizeBoxSlot::SynchronizeProperties" => {
             let this = blood_ark_client_core.USizeBoxSlot { padding_left: f.f32(["this.Padding.Left"]), padding_top: f.f32(["this.Padding.Top"]), padding_right: f.f32(["this.Padding.Right"]), padding_bottom: f.f32(["this.Padding.Bottom"]), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), size_box_object: f.thing(["this.SizeBox.Object"]) }
             let this_size_box_object = blood_ark_client_core.SBox { child_slot_h_alignment: f.number(["this.SizeBox.Object.ChildSlot.HAlignment"]).to_u32(), child_slot_v_alignment: f.number(["this.SizeBox.Object.ChildSlot.VAlignment"]).to_u32(), child_slot_slot_padding_value_left: f.f32(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Left"]), child_slot_slot_padding_value_top: f.f32(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Top"]), child_slot_slot_padding_value_right: f.f32(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Right"]), child_slot_slot_padding_value_bottom: f.f32(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Bottom"]), child_slot_slot_padding_getter_delegate_instance: f.thing(["this.SizeBox.Object.ChildSlot.SlotPadding.Getter.DelegateInstance"]), child_slot_slot_padding_b_is_set: f.bool(["this.SizeBox.Object.ChildSlot.SlotPadding.bIsSet"]) }
-            blood_ark_client_core.USizeBoxSlot.synchronize_properties(this, mut this_size_box_object, mut f.heard)
+            u_size_box_slot__synchronize_properties(this, mut this_size_box_object, mut f.heard)
             f.put(["this.SizeBox.Object.ChildSlot.HAlignment"], "${this_size_box_object.child_slot_h_alignment}")
             f.put(["this.SizeBox.Object.ChildSlot.VAlignment"], "${this_size_box_object.child_slot_v_alignment}")
             f.put(["this.SizeBox.Object.ChildSlot.SlotPadding.Value.Left"], f.heard.f32(this_size_box_object.child_slot_slot_padding_value_left))
@@ -2536,7 +2536,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "USpinBox::ClearMaxValue" => {
             let this = blood_ark_client_core.USpinBox { b_override_max_value: f.bool(["this.bOverride_MaxValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let this_my_spin_box_object = blood_ark_client_core.SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), max_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.Value.bIsSet"]), max_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MaxValue.Getter.DelegateInstance"]), max_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]) }
-            blood_ark_client_core.USpinBox.clear_max_value(mut this, mut this_my_spin_box_object, mut f.heard)
+            u_spin_box__clear_max_value(mut this, mut this_my_spin_box_object, mut f.heard)
             f.put(["this.bOverride_MaxValue"], if this.b_override_max_value { "T" } else { "F" })
             f.put(["this.MySpinBox.Object.bUnlimitedSpinRange"], if this_my_spin_box_object.b_unlimited_spin_range { "T" } else { "F" })
             f.put(["this.MySpinBox.Object.MaxValue.Value.bIsSet"], if this_my_spin_box_object.max_value_value_b_is_set { "T" } else { "F" })
@@ -2547,7 +2547,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "USpinBox::ClearMinValue" => {
             let this = blood_ark_client_core.USpinBox { b_override_min_value: f.bool(["this.bOverride_MinValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let this_my_spin_box_object = blood_ark_client_core.SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), min_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MinValue.Getter.DelegateInstance"]), min_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]) }
-            blood_ark_client_core.USpinBox.clear_min_value(mut this, mut this_my_spin_box_object, mut f.heard)
+            u_spin_box__clear_min_value(mut this, mut this_my_spin_box_object, mut f.heard)
             f.put(["this.bOverride_MinValue"], if this.b_override_min_value { "T" } else { "F" })
             f.put(["this.MySpinBox.Object.bUnlimitedSpinRange"], if this_my_spin_box_object.b_unlimited_spin_range { "T" } else { "F" })
             f.put(["this.MySpinBox.Object.MinValue.Value.bIsSet"], if this_my_spin_box_object.min_value_value_b_is_set { "T" } else { "F" })
@@ -2559,7 +2559,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.USpinBox { b_override_max_slider_value: f.bool(["this.bOverride_MaxSliderValue"]), max_slider_value: f.f32(["this.MaxSliderValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let arg0 = f.f32(["arg0"])
             let this_my_spin_box_object = blood_ark_client_core.SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), max_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.Value.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]), max_slider_value_value_value_padding_pad_0: f.number(["this.MySpinBox.Object.MaxSliderValue.Value.Value.Padding.Pad.0"]).to_u8(), max_slider_value_value_value_padding_pad_1: f.number(["this.MySpinBox.Object.MaxSliderValue.Value.Value.Padding.Pad.1"]).to_u8(), max_slider_value_value_value_padding_pad_2: f.number(["this.MySpinBox.Object.MaxSliderValue.Value.Value.Padding.Pad.2"]).to_u8(), max_slider_value_value_value_padding_pad_3: f.number(["this.MySpinBox.Object.MaxSliderValue.Value.Value.Padding.Pad.3"]).to_u8(), max_slider_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MaxSliderValue.Getter.DelegateInstance"]), max_slider_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.bIsSet"]) }
-            blood_ark_client_core.USpinBox.set_max_slider_value(mut this, arg0, mut this_my_spin_box_object, mut f.heard)
+            u_spin_box__set_max_slider_value(mut this, arg0, mut this_my_spin_box_object, mut f.heard)
             f.put(["this.bOverride_MaxSliderValue"], if this.b_override_max_slider_value { "T" } else { "F" })
             f.put(["this.MaxSliderValue"], f.heard.f32(this.max_slider_value))
             f.put(["this.MySpinBox.Object.bUnlimitedSpinRange"], if this_my_spin_box_object.b_unlimited_spin_range { "T" } else { "F" })
@@ -2576,7 +2576,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.USpinBox { b_override_max_value: f.bool(["this.bOverride_MaxValue"]), max_value: f.f32(["this.MaxValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let arg0 = f.f32(["arg0"])
             let this_my_spin_box_object = blood_ark_client_core.SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), max_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.Value.bIsSet"]), max_value_value_value_padding_pad_0: f.number(["this.MySpinBox.Object.MaxValue.Value.Value.Padding.Pad.0"]).to_u8(), max_value_value_value_padding_pad_1: f.number(["this.MySpinBox.Object.MaxValue.Value.Value.Padding.Pad.1"]).to_u8(), max_value_value_value_padding_pad_2: f.number(["this.MySpinBox.Object.MaxValue.Value.Value.Padding.Pad.2"]).to_u8(), max_value_value_value_padding_pad_3: f.number(["this.MySpinBox.Object.MaxValue.Value.Value.Padding.Pad.3"]).to_u8(), max_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MaxValue.Getter.DelegateInstance"]), max_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]) }
-            blood_ark_client_core.USpinBox.set_max_value(mut this, arg0, mut this_my_spin_box_object, mut f.heard)
+            u_spin_box__set_max_value(mut this, arg0, mut this_my_spin_box_object, mut f.heard)
             f.put(["this.bOverride_MaxValue"], if this.b_override_max_value { "T" } else { "F" })
             f.put(["this.MaxValue"], f.heard.f32(this.max_value))
             f.put(["this.MySpinBox.Object.bUnlimitedSpinRange"], if this_my_spin_box_object.b_unlimited_spin_range { "T" } else { "F" })
@@ -2593,7 +2593,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.USpinBox { b_override_min_slider_value: f.bool(["this.bOverride_MinSliderValue"]), min_slider_value: f.f32(["this.MinSliderValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let arg0 = f.f32(["arg0"])
             let this_my_spin_box_object = blood_ark_client_core.SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), max_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.Value.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), min_slider_value_value_value_padding_pad_0: f.number(["this.MySpinBox.Object.MinSliderValue.Value.Value.Padding.Pad.0"]).to_u8(), min_slider_value_value_value_padding_pad_1: f.number(["this.MySpinBox.Object.MinSliderValue.Value.Value.Padding.Pad.1"]).to_u8(), min_slider_value_value_value_padding_pad_2: f.number(["this.MySpinBox.Object.MinSliderValue.Value.Value.Padding.Pad.2"]).to_u8(), min_slider_value_value_value_padding_pad_3: f.number(["this.MySpinBox.Object.MinSliderValue.Value.Value.Padding.Pad.3"]).to_u8(), min_slider_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MinSliderValue.Getter.DelegateInstance"]), min_slider_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]) }
-            blood_ark_client_core.USpinBox.set_min_slider_value(mut this, arg0, mut this_my_spin_box_object, mut f.heard)
+            u_spin_box__set_min_slider_value(mut this, arg0, mut this_my_spin_box_object, mut f.heard)
             f.put(["this.bOverride_MinSliderValue"], if this.b_override_min_slider_value { "T" } else { "F" })
             f.put(["this.MinSliderValue"], f.heard.f32(this.min_slider_value))
             f.put(["this.MySpinBox.Object.bUnlimitedSpinRange"], if this_my_spin_box_object.b_unlimited_spin_range { "T" } else { "F" })
@@ -2610,7 +2610,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.USpinBox { b_override_min_value: f.bool(["this.bOverride_MinValue"]), min_value: f.f32(["this.MinValue"]), my_spin_box_object: f.thing(["this.MySpinBox.Object"]) }
             let arg0 = f.f32(["arg0"])
             let this_my_spin_box_object = blood_ark_client_core.SSpinBox_float { b_unlimited_spin_range: f.bool(["this.MySpinBox.Object.bUnlimitedSpinRange"]), min_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.Value.bIsSet"]), min_value_value_value_padding_pad_0: f.number(["this.MySpinBox.Object.MinValue.Value.Value.Padding.Pad.0"]).to_u8(), min_value_value_value_padding_pad_1: f.number(["this.MySpinBox.Object.MinValue.Value.Value.Padding.Pad.1"]).to_u8(), min_value_value_value_padding_pad_2: f.number(["this.MySpinBox.Object.MinValue.Value.Value.Padding.Pad.2"]).to_u8(), min_value_value_value_padding_pad_3: f.number(["this.MySpinBox.Object.MinValue.Value.Value.Padding.Pad.3"]).to_u8(), min_value_getter_delegate_instance: f.thing(["this.MySpinBox.Object.MinValue.Getter.DelegateInstance"]), min_value_b_is_set: f.bool(["this.MySpinBox.Object.MinValue.bIsSet"]), max_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxValue.Value.bIsSet"]), min_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MinSliderValue.Value.bIsSet"]), max_slider_value_value_b_is_set: f.bool(["this.MySpinBox.Object.MaxSliderValue.Value.bIsSet"]) }
-            blood_ark_client_core.USpinBox.set_min_value(mut this, arg0, mut this_my_spin_box_object, mut f.heard)
+            u_spin_box__set_min_value(mut this, arg0, mut this_my_spin_box_object, mut f.heard)
             f.put(["this.bOverride_MinValue"], if this.b_override_min_value { "T" } else { "F" })
             f.put(["this.MinValue"], f.heard.f32(this.min_value))
             f.put(["this.MySpinBox.Object.bUnlimitedSpinRange"], if this_my_spin_box_object.b_unlimited_spin_range { "T" } else { "F" })
@@ -2625,20 +2625,20 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UUMGSequencePlayer::GetAnimation" => {
             let this = blood_ark_client_core.UUMGSequencePlayer { animation: f.thing(["this.Animation"]) }
-            let given = blood_ark_client_core.UUMGSequencePlayer.get_animation(this)
+            let given = uumg_sequence_player__get_animation(this)
             f.give(f.heard.thing(given))
         }
         "UUniformGridSlot::ReleaseSlateResources" => {
             let this = blood_ark_client_core.UUniformGridSlot { content: f.thing(["this.Content"]), slot: f.thing(["this.Slot"]) }
             let arg0 = f.bool(["arg0"])
-            blood_ark_client_core.UUniformGridSlot.release_slate_resources(mut this, arg0, mut f.heard)
+            u_uniform_grid_slot__release_slate_resources(mut this, arg0, mut f.heard)
             f.put(["this.Slot"], f.heard.thing(this.slot))
             f.give("-")
         }
         "UUniformGridSlot::SynchronizeProperties" => {
             let this = blood_ark_client_core.UUniformGridSlot { horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), row: f.number(["this.Row"]).to_i32(), column: f.number(["this.Column"]).to_i32(), slot: f.thing(["this.Slot"]) }
             let this_slot = blood_ark_client_core.SUniformGridPanel_FSlot { h_alignment: f.number(["this.Slot.HAlignment"]).to_u32(), v_alignment: f.number(["this.Slot.VAlignment"]).to_u32(), column: f.number(["this.Slot.Column"]).to_i32(), row: f.number(["this.Slot.Row"]).to_i32() }
-            blood_ark_client_core.UUniformGridSlot.synchronize_properties(this, mut this_slot)
+            u_uniform_grid_slot__synchronize_properties(this, mut this_slot)
             f.put(["this.Slot.HAlignment"], "${this_slot.h_alignment}")
             f.put(["this.Slot.VAlignment"], "${this_slot.v_alignment}")
             f.put(["this.Slot.Column"], "${this_slot.column}")
@@ -2734,7 +2734,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UUserWidget::GetPlayerContext" => {
             let this = blood_ark_client_core.UUserWidget {  }
-            let given = blood_ark_client_core.UUserWidget.get_player_context(this)
+            let given = u_user_widget__get_player_context(this)
             f.give(f.heard.thing(given))
         }
         "UUserWidget::GetRootWidgetComponent" => {
@@ -2784,7 +2784,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             }
             let this = blood_ark_client_core.UUserWidget { stopped_sequence_players: row1, stopped_sequence_players_data: f.thing(["this.StoppedSequencePlayers#data"]), stopped_sequence_players_count: f.number(["this.StoppedSequencePlayers#num"]).to_i32(), stopped_sequence_players_room: f.number(["this.StoppedSequencePlayers#max"]).to_i32() }
             let arg0 = blood_ark_client_core.UUMGSequencePlayer {  }
-            blood_ark_client_core.UUserWidget.on_animation_finished_playing(mut this, arg0, mut f.heard)
+            u_user_widget__on_animation_finished_playing(mut this, arg0, mut f.heard)
             f.grow_list("this.StoppedSequencePlayers", this.stopped_sequence_players.len())
             for i in 0..this.stopped_sequence_players.len() {
                 f.put(["this.StoppedSequencePlayers.$i"], f.heard.thing(this.stopped_sequence_players[i]))
@@ -2810,7 +2810,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UUserWidget::PostInitProperties" => {
             let this = blood_ark_client_core.UUserWidget { components_data: f.thing(["this.Components#data"]), components_count: f.number(["this.Components#num"]).to_i32(), components_room: f.number(["this.Components#max"]).to_i32() }
-            blood_ark_client_core.UUserWidget.post_init_properties(mut this, mut f.heard)
+            u_user_widget__post_init_properties(mut this, mut f.heard)
             f.put(["this.Components#data"], f.heard.thing(this.components_data))
             f.put(["this.Components#num"], "${this.components_count}")
             f.put(["this.Components#max"], "${this.components_room}")
@@ -2871,7 +2871,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UWidget { my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]) }
             let this_my_gc_widget_weak_reference_count_reference_controller = blood_ark_client_core.SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let this_my_widget_weak_reference_count_reference_controller = blood_ark_client_core.SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
-            blood_ark_client_core.UWidget.force_layout_prepass(this, mut this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            u_widget__force_layout_prepass(this, mut this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_weak_reference_count_reference_controller, mut f.heard)
             f.put(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_gc_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give("-")
         }
@@ -2928,7 +2928,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this_my_gc_widget_weak_reference_count_reference_controller = blood_ark_client_core.SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let this_my_widget_object = blood_ark_client_core.SWidget { is_highlighted: f.bool(["this.MyWidget.Object.IsHighlighted"]) }
             let this_my_widget_weak_reference_count_reference_controller = blood_ark_client_core.SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
-            let given = blood_ark_client_core.UWidget.is_highlighted(this, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            let given = u_widget__is_highlighted(this, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
             f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give(if given { "T" } else { "F" })
         }
@@ -2938,14 +2938,14 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this_my_gc_widget_weak_reference_count_reference_controller = blood_ark_client_core.SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let this_my_widget_object = blood_ark_client_core.SWidget { b_is_hovered: f.bool(["this.MyWidget.Object.bIsHovered"]) }
             let this_my_widget_weak_reference_count_reference_controller = blood_ark_client_core.SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
-            let given = blood_ark_client_core.UWidget.is_hovered(this, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            let given = u_widget__is_hovered(this, this_my_gc_widget_object, this_my_gc_widget_weak_reference_count_reference_controller, this_my_widget_object, mut this_my_widget_weak_reference_count_reference_controller, mut f.heard)
             f.put(["this.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give(if given { "T" } else { "F" })
         }
         "UWidget::Modify" => {
             let this = blood_ark_client_core.UWidget { slot: f.thing(["this.Slot"]) }
             let arg0 = f.bool(["arg0"])
-            let given = blood_ark_client_core.UWidget.modify(this, arg0, mut f.heard)
+            let given = u_widget__modify(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UWidget::SetIsDesignTime" => {
@@ -3157,7 +3157,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UWidgetSwitcher::GetSlotClass" => {
             let this = blood_ark_client_core.UWidgetSwitcher {  }
-            let given = blood_ark_client_core.UWidgetSwitcher.get_slot_class(this)
+            let given = u_widget_switcher__get_slot_class(this)
             f.give(f.heard.thing(given))
         }
         "UWidgetSwitcher::SetActiveWidget" => {

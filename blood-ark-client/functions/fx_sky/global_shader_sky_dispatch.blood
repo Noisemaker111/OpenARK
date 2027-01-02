@@ -1,0 +1,15 @@
+/// Package-local `TShaderMap<FGlobalShaderType>::GetShader<...>` lookup table.
+namespace blood_ark_client_fx_sky
+
+priv fn global_shader_sky_lookup_0(sm: blood_ark_client_core.TShaderMap_FGlobalShaderType, shader_type: str, mut heard: blood_ark_client_core.Heard) -> Option<u64> {
+    match shader_type {
+        "FAtmosphereDayCycleBlendPS" => .Some(t_shader_map_f_global_shader_type__get_shader_f_atmosphere_day_cycle_blend_ps(sm, mut heard)),
+        "FScreenVS" => .Some(t_shader_map_f_global_shader_type__get_shader_f_screen_vs(sm, mut heard)),
+        _ => .None,
+    }
+}
+
+pub fn global_shader_sky_lookup(sm: blood_ark_client_core.TShaderMap_FGlobalShaderType, shader_type: str, mut heard: blood_ark_client_core.Heard) -> Option<u64> {
+    if global_shader_sky_lookup_0(sm, shader_type, mut heard) is .Some(p) { return .Some(p) }
+    .None
+}

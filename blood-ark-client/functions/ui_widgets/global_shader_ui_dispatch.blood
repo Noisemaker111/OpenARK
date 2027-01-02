@@ -1,0 +1,49 @@
+/// Package-local `TShaderMap<FGlobalShaderType>::GetShader<...>` lookup table.
+namespace blood_ark_client_ui_widgets
+
+priv fn global_shader_ui_lookup_0(sm: blood_ark_client_core.TShaderMap_FGlobalShaderType, shader_type: str, mut heard: blood_ark_client_core.Heard) -> Option<u64> {
+    match shader_type {
+        "FSimpleElementAlphaOnlyPS" => .Some(t_shader_map_f_global_shader_type__get_shader_f_simple_element_alpha_only_ps(sm, mut heard)),
+        "FSimpleElementColorChannelMaskPS" => .Some(t_shader_map_f_global_shader_type__get_shader_f_simple_element_color_channel_mask_ps(sm, mut heard)),
+        "FSimpleElementDistanceFieldGammaOldPS" => .Some(t_shader_map_f_global_shader_type__get_shader_f_simple_element_distance_field_gamma_old_ps(sm, mut heard)),
+        "FSimpleElementDistanceFieldGammaPS" => .Some(t_shader_map_f_global_shader_type__get_shader_f_simple_element_distance_field_gamma_ps(sm, mut heard)),
+        "FSimpleElementGammaAlphaOnlyPS" => .Some(t_shader_map_f_global_shader_type__get_shader_f_simple_element_gamma_alpha_only_ps(sm, mut heard)),
+        "FSimpleElementGammaPS<0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_f_simple_element_gamma_ps_0(sm, mut heard)),
+        "FSimpleElementGammaPS<1>_" => .Some(t_shader_map_f_global_shader_type__get_shader_f_simple_element_gamma_ps_1(sm, mut heard)),
+        "FSimpleElementHitProxyPS" => .Some(t_shader_map_f_global_shader_type__get_shader_f_simple_element_hit_proxy_ps(sm, mut heard)),
+        "FSimpleElementMaskedGammaPS<0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_f_simple_element_masked_gamma_ps_0(sm, mut heard)),
+        "FSimpleElementMaskedGammaPS<1>_" => .Some(t_shader_map_f_global_shader_type__get_shader_f_simple_element_masked_gamma_ps_1(sm, mut heard)),
+        "FSimpleElementPS" => .Some(t_shader_map_f_global_shader_type__get_shader_f_simple_element_ps(sm, mut heard)),
+        "FSimpleElementVS" => .Some(t_shader_map_f_global_shader_type__get_shader_f_simple_element_vs(sm, mut heard)),
+        "FScreenPS" => .Some(t_shader_map_f_global_shader_type__get_shader_f_screen_ps(sm, mut heard)),
+        "FSlateElementVS" => .Some(t_shader_map_f_global_shader_type__get_shader_f_slate_element_vs(sm, mut heard)),
+        "TSlateElementPS<0,0,0,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_0_0_0_0_0(sm, mut heard)),
+        "TSlateElementPS<0,0,1,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_0_0_1_0_0(sm, mut heard)),
+        "TSlateElementPS<0,1,0,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_0_1_0_0_0(sm, mut heard)),
+        "TSlateElementPS<0,1,1,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_0_1_1_0_0(sm, mut heard)),
+        "TSlateElementPS<1,0,0,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_1_0_0_0_0(sm, mut heard)),
+        "TSlateElementPS<1,0,1,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_1_0_1_0_0(sm, mut heard)),
+        "TSlateElementPS<1,1,0,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_1_1_0_0_0(sm, mut heard)),
+        "TSlateElementPS<1,1,1,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_1_1_1_0_0(sm, mut heard)),
+        "TSlateElementPS<2,0,1,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_2_0_1_0_0(sm, mut heard)),
+        "TSlateElementPS<2,0,1,1,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_2_0_1_1_0(sm, mut heard)),
+        "TSlateElementPS<2,1,1,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_2_1_1_0_0(sm, mut heard)),
+        "TSlateElementPS<2,1,1,1,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_2_1_1_1_0(sm, mut heard)),
+        "TSlateElementPS<3,0,1,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_3_0_1_0_0(sm, mut heard)),
+        "TSlateElementPS<3,1,1,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_3_1_1_0_0(sm, mut heard)),
+        "TSlateElementPS<4,0,1,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_0_1_0_0(sm, mut heard)),
+        "TSlateElementPS<4,0,1,0,1>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_0_1_0_1(sm, mut heard)),
+        "TSlateElementPS<4,0,1,1,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_0_1_1_0(sm, mut heard)),
+        "TSlateElementPS<4,0,1,1,1>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_0_1_1_1(sm, mut heard)),
+        "TSlateElementPS<4,1,1,0,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_1_1_0_0(sm, mut heard)),
+        "TSlateElementPS<4,1,1,0,1>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_1_1_0_1(sm, mut heard)),
+        "TSlateElementPS<4,1,1,1,0>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_1_1_1_0(sm, mut heard)),
+        "TSlateElementPS<4,1,1,1,1>_" => .Some(t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_1_1_1_1(sm, mut heard)),
+        _ => .None,
+    }
+}
+
+pub fn global_shader_ui_lookup(sm: blood_ark_client_core.TShaderMap_FGlobalShaderType, shader_type: str, mut heard: blood_ark_client_core.Heard) -> Option<u64> {
+    if global_shader_ui_lookup_0(sm, shader_type, mut heard) is .Some(p) { return .Some(p) }
+    .None
+}

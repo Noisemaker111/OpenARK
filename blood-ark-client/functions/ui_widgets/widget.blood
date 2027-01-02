@@ -178,7 +178,7 @@ pub fn f_check_box_style__set_check_box_type(mut this: blood_ark_client_core.FCh
 }
 
 /// @derived ShooterGame.exe FCurlHttpResponse::GetContentLength
-pub fn blood_ark_client_core.FCurlHttpResponse.get_content_length(this: blood_ark_client_core.FCurlHttpResponse) -> i32 {
+pub fn f_curl_http_response__get_content_length(this: blood_ark_client_core.FCurlHttpResponse) -> i32 {
     this.content_length
 }
 
@@ -257,13 +257,13 @@ pub fn f_geometry__get_clipping_rect_with_render_transform(this: blood_ark_clien
 }
 
 /// @derived ShooterGame.exe FKey::GetFName
-pub fn blood_ark_client_core.FKey.get_f_name(this: blood_ark_client_core.FKey) -> u64 {
+pub fn f_key__get_f_name(this: blood_ark_client_core.FKey) -> u64 {
     this.key_name
 }
 
 /// @derived ShooterGame.exe FMaterial::GetRenderingThreadShaderMap
 /// Holds where it runs on the game's own thread.
-pub fn blood_ark_client_core.FMaterial.get_rendering_thread_shader_map(this: blood_ark_client_core.FMaterial) -> u64 {
+pub fn f_material__get_rendering_thread_shader_map(this: blood_ark_client_core.FMaterial) -> u64 {
     this.rendering_thread_shader_map
 }
 
@@ -300,7 +300,7 @@ pub fn blood_ark_client_core.FPointerEvent.get_effecting_button(this: blood_ark_
 }
 
 /// @derived ShooterGame.exe FPrimalImageDecorator::Supports
-pub fn blood_ark_client_core.FPrimalImageDecorator.supports(this: blood_ark_client_core.FPrimalImageDecorator, arg0: blood_ark_client_core.FTextRunParseResults, arg1: blood_ark_client_core.FString, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn f_primal_image_decorator__supports(this: blood_ark_client_core.FPrimalImageDecorator, arg0: blood_ark_client_core.FTextRunParseResults, arg1: blood_ark_client_core.FString, mut heard: blood_ark_client_core.Heard) -> bool {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = arg0.name_count == 0i32
@@ -363,7 +363,7 @@ pub fn blood_ark_client_core.FPrimalImageDecorator.supports(this: blood_ark_clie
 }
 
 /// @derived ShooterGame.exe FScrollBorderStyle::GetTypeName
-pub fn blood_ark_client_core.FScrollBorderStyle.get_type_name(this: blood_ark_client_core.FScrollBorderStyle) -> u64 {
+pub fn f_scroll_border_style__get_type_name(this: blood_ark_client_core.FScrollBorderStyle) -> u64 {
     0x8000026fu64
 }
 
@@ -433,7 +433,7 @@ pub fn f_slate_application__get_application_scale(this: blood_ark_client_core.FS
 
 /// @derived ShooterGame.exe FSlateApplication::GetControllerActive
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.FSlateApplication.get_controller_active(this: blood_ark_client_core.FSlateApplication, arg0: i32) -> bool {
+pub fn f_slate_application__get_controller_active(this: blood_ark_client_core.FSlateApplication, arg0: i32) -> bool {
     let x1: u32 = 0
     let way1: u8 = 0
     let x2: u32 = 0
@@ -525,7 +525,7 @@ pub fn blood_ark_client_core.FSlateApplication.get_keyboard_focused_widget(this:
 
 /// @derived ShooterGame.exe FSlateApplication::GetLastGamepadRightY
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.FSlateApplication.get_last_gamepad_right_y(this: blood_ark_client_core.FSlateApplication, arg0: i32, mut heard: blood_ark_client_core.Heard) -> f32 {
+pub fn f_slate_application__get_last_gamepad_right_y(this: blood_ark_client_core.FSlateApplication, arg0: i32, mut heard: blood_ark_client_core.Heard) -> f32 {
     let x1: u32 = 0
     let way1: u8 = 0
     let x2: u32 = 0
@@ -668,7 +668,7 @@ pub fn blood_ark_client_core.FSlateApplication.is_running_at_target_frame_rate(t
 
 /// @derived ShooterGame.exe FSlateApplication::MouseCaptorHelper::HasCaptureForPointerIndex
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.FSlateApplication_MouseCaptorHelper.has_capture_for_pointer_index(this: blood_ark_client_core.FSlateApplication_MouseCaptorHelper, arg0: u32) -> bool {
+pub fn f_slate_application_mouse_captor_helper__has_capture_for_pointer_index(this: blood_ark_client_core.FSlateApplication_MouseCaptorHelper, arg0: u32) -> bool {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.pointer_index_to_mouse_captor_weak_path_map_pairs_hash_size == 0i32
@@ -764,7 +764,7 @@ pub fn blood_ark_client_core.FSlateApplication_MouseCaptorHelper.to_shared_widge
 }
 
 /// @derived ShooterGame.exe FSlateApplication::OnVirtualDesktopSizeChanged
-pub fn blood_ark_client_core.FSlateApplication.on_virtual_desktop_size_changed(mut this: blood_ark_client_core.FSlateApplication, arg0: blood_ark_client_core.FDisplayMetrics) {
+pub fn f_slate_application__on_virtual_desktop_size_changed(mut this: blood_ark_client_core.FSlateApplication, arg0: blood_ark_client_core.FDisplayMetrics) {
     this.virtual_desktop_rect_left = arg0.virtual_display_rect_left.to_f32()
     this.virtual_desktop_rect_top = arg0.virtual_display_rect_top.to_f32()
     this.virtual_desktop_rect_right = arg0.virtual_display_rect_right.to_f32()
@@ -977,7 +977,7 @@ pub fn f_slate_application__set_forced_virtualized_show_keyboard(mut this: blood
 
 /// @derived ShooterGame.exe FSlateApplication::SetSlateTextField
 /// Holds where a `IPlatformTextField` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.FSlateApplication.set_slate_text_field(mut this: blood_ark_client_core.FSlateApplication, arg0: u64, arg1: bool, mut heard: blood_ark_client_core.Heard) {
+pub fn f_slate_application__set_slate_text_field(mut this: blood_ark_client_core.FSlateApplication, arg0: u64, arg1: bool, mut heard: blood_ark_client_core.Heard) {
     if this.slate_text_field != 0u64 {
         heard.call(">one of several functions with the same code()")
         heard.call(">folded%5boperator delete/operator delete%5b%5d%5d(${heard.thing(this.slate_text_field)})")
@@ -988,7 +988,7 @@ pub fn blood_ark_client_core.FSlateApplication.set_slate_text_field(mut this: bl
 }
 
 /// @derived ShooterGame.exe FSlateBrush::GetResourceName
-pub fn blood_ark_client_core.FSlateBrush.get_resource_name(this: blood_ark_client_core.FSlateBrush, this_resource_object: blood_ark_client_core.UObject) -> u64 {
+pub fn f_slate_brush__get_resource_name(this: blood_ark_client_core.FSlateBrush, this_resource_object: blood_ark_client_core.UObject) -> u64 {
     (if (this.resource_name.to_u32() == 0u32) { (if ((this.resource_name >> 32u64).to_u32() == 0u32) { (if (this.resource_object == 0u64) { this.resource_name } else { this_resource_object.name }) } else { this.resource_name }) } else { this.resource_name })
 }
 
@@ -1003,7 +1003,7 @@ pub fn blood_ark_client_core.FSlateBrush.get_tint(this: blood_ark_client_core.FS
 }
 
 /// @derived ShooterGame.exe FSlateColor::GetColor
-pub fn blood_ark_client_core.FSlateColor.get_color(this: blood_ark_client_core.FSlateColor, arg0: blood_ark_client_core.FWidgetStyle, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn f_slate_color__get_color(this: blood_ark_client_core.FSlateColor, arg0: blood_ark_client_core.FWidgetStyle, mut heard: blood_ark_client_core.Heard) -> u64 {
     heard.call(">TEnumAsByte<enum ESlateColorStylingMode::Type%3e::operator enum ESlateColorStylingMode::Type(${heard.thing(blood_ark_client_core.ark_place(1, 16))})")
     (if (this.color_use_rule == 0u8) { blood_ark_client_core.ark_place(1, 0) } else { (if (this.color_use_rule == 1u8) { this.linked_specified_color_object } else { (if (this.color_use_rule == 3u8) { blood_ark_client_core.ark_place(16, 32) } else { blood_ark_client_core.ark_place(16, 16) }) }) })
 }
@@ -1016,7 +1016,7 @@ pub fn f_slate_color__get_specified_color(this: blood_ark_client_core.FSlateColo
 
 /// @derived ShooterGame.exe FSlateDataPayload::SetLinesPayloadProperties
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FSlateDataPayload.set_lines_payload_properties(mut this: blood_ark_client_core.FSlateDataPayload, arg0: blood_ark_client_core.TArray_FVector2D_TSizedDefaultAllocator_32, arg1: blood_ark_client_core.FLinearColor, arg2: bool, arg3: u32, mut heard: blood_ark_client_core.Heard) {
+pub fn f_slate_data_payload__set_lines_payload_properties(mut this: blood_ark_client_core.FSlateDataPayload, arg0: blood_ark_client_core.TArray_FVector2D_TSizedDefaultAllocator_32, arg1: blood_ark_client_core.FLinearColor, arg2: bool, arg3: u32, mut heard: blood_ark_client_core.Heard) {
     let v1 = blood_ark_client_core.ark_place(1, 144) == blood_ark_client_core.ark_place(16, 0)
     let v2 = this.points_data == 0u64
     let v3 = arg0.count == 0i32
@@ -1124,7 +1124,7 @@ pub fn f_slate_font_atlas_rhi__get_engine_texture(this: blood_ark_client_core.FS
 /// @derived ShooterGame.exe FSlateFontCache::ReleaseResources
 /// Holds where a `FSlateFontAtlasRHI` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `FSlateFontAtlas` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.FSlateFontCache.release_resources(this: blood_ark_client_core.FSlateFontCache, mut heard: blood_ark_client_core.Heard) {
+pub fn f_slate_font_cache__release_resources(this: blood_ark_client_core.FSlateFontCache, mut heard: blood_ark_client_core.Heard) {
     let round1: u64 = 0
     if 0i32 < this.font_atlases_count {
         round1 = 0u64
@@ -1138,7 +1138,7 @@ pub fn blood_ark_client_core.FSlateFontCache.release_resources(this: blood_ark_c
 
 /// @derived ShooterGame.exe FSlateFontInfo::GetFontProvider
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.FSlateFontInfo.get_font_provider(this: blood_ark_client_core.FSlateFontInfo, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn f_slate_font_info__get_font_provider(this: blood_ark_client_core.FSlateFontInfo, mut heard: blood_ark_client_core.Heard) -> u64 {
     if this.font_object != 0u64 {
         heard.call(">UObjectBaseUtility::GetInterfaceAddress(${heard.thing(this.font_object)},${heard.thing(blood_ark_client_core.ark_place(5, 139))})")
     }
@@ -1157,7 +1157,7 @@ pub fn blood_ark_client_core.FSlateFontTextureRHIResource.get_friendly_name(this
 }
 
 /// @derived ShooterGame.exe FSlateHyperlinkRun::GetChildren
-pub fn blood_ark_client_core.FSlateHyperlinkRun.get_children(this: blood_ark_client_core.FSlateHyperlinkRun) -> u64 {
+pub fn f_slate_hyperlink_run__get_children(this: blood_ark_client_core.FSlateHyperlinkRun) -> u64 {
     blood_ark_client_core.ark_place(1, 1072)
 }
 
@@ -1243,7 +1243,7 @@ pub fn blood_ark_client_core.FSlateRHIRenderer.get_viewport_resource(this: blood
 }
 
 /// @derived ShooterGame.exe FSlateRHIRenderer::PrepareToTakeScreenshot
-pub fn blood_ark_client_core.FSlateRHIRenderer.prepare_to_take_screenshot(mut this: blood_ark_client_core.FSlateRHIRenderer, arg0: blood_ark_client_core.FIntRect, arg1: u64) {
+pub fn f_slate_rhi_renderer__prepare_to_take_screenshot(mut this: blood_ark_client_core.FSlateRHIRenderer, arg0: blood_ark_client_core.FIntRect, arg1: u64) {
     this.b_taking_a_screen_shot = true
     this.screenshot_rect_min_x = arg0.min_x
     this.screenshot_rect_min_y = arg0.min_y
@@ -1361,7 +1361,7 @@ pub fn f_slate_rhi_rendering_policy__end_drawing_windows(mut this: blood_ark_cli
 /// @derived ShooterGame.exe FSlateRHIRenderingPolicy::GetMaterialPixelShader
 /// Holds where a number that picks one of a row of a known length picks one that is there.
 /// Holds where it runs on the game's own thread.
-pub fn blood_ark_client_core.FSlateRHIRenderingPolicy.get_material_pixel_shader(this: blood_ark_client_core.FSlateRHIRenderingPolicy, arg0: u64, arg1: u8, arg2: u8, arg0_at: blood_ark_client_core.FMaterial, arg0_at_rendering_thread_shader_map: blood_ark_client_core.FMaterialShaderMap, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn f_slate_rhi_rendering_policy__get_material_pixel_shader(this: blood_ark_client_core.FSlateRHIRenderingPolicy, arg0: u64, arg1: u8, arg2: u8, arg0_at: blood_ark_client_core.FMaterial, arg0_at_rendering_thread_shader_map: blood_ark_client_core.FMaterialShaderMap, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let x2: u32 = 0
@@ -1613,7 +1613,7 @@ pub fn f_spin_box_style__set_text_padding(mut this: blood_ark_client_core.FSpinB
 
 /// @derived ShooterGame.exe FString::Append
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FString.append(mut this: blood_ark_client_core.FString, arg0: u64, arg1: i32, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn f_string__append(mut this: blood_ark_client_core.FString, arg0: u64, arg1: i32, mut heard: blood_ark_client_core.Heard) -> u64 {
     let was_count = this.count
     let was_room = this.room
     let v1 = arg1 == 0i32
@@ -1726,7 +1726,7 @@ pub fn blood_ark_client_core.FString.chr(arg0: u16, mut heard: blood_ark_client_
 }
 
 /// @derived ShooterGame.exe FTSFActivationProxy::AddRef
-pub fn blood_ark_client_core.FTSFActivationProxy.add_ref(mut this: blood_ark_client_core.FTSFActivationProxy) -> u32 {
+pub fn ftsf_activation_proxy__add_ref(mut this: blood_ark_client_core.FTSFActivationProxy) -> u32 {
     let was_reference_count = this.reference_count
     let v1 = was_reference_count.wrapping_add(1u32)
     this.reference_count = v1
@@ -1784,7 +1784,7 @@ pub fn f_text_layout__clear_wrapping_cache(mut this: blood_ark_client_core.FText
 }
 
 /// @derived ShooterGame.exe FTextLayout::FRunModel::BinarySearchForBeginIndex
-pub fn blood_ark_client_core.FTextLayout_FRunModel.binary_search_for_begin_index(arg0: blood_ark_client_core.TArray_FTextRange_TSizedDefaultAllocator_32, arg1: i32) -> i32 {
+pub fn f_text_layout_f_run_model__binary_search_for_begin_index(arg0: blood_ark_client_core.TArray_FTextRange_TSizedDefaultAllocator_32, arg1: i32) -> i32 {
     let x1: u32 = 0
     let x2: u32 = 0
     let v1 = arg0.count.to_u32().wrapping_add(0xffffffffu32)
@@ -1811,7 +1811,7 @@ pub fn blood_ark_client_core.FTextLayout_FRunModel.binary_search_for_begin_index
 }
 
 /// @derived ShooterGame.exe FTextLayout::FRunModel::BinarySearchForEndIndex
-pub fn blood_ark_client_core.FTextLayout_FRunModel.binary_search_for_end_index(arg0: blood_ark_client_core.TArray_FTextRange_TSizedDefaultAllocator_32, arg1: i32, arg2: i32) -> i32 {
+pub fn f_text_layout_f_run_model__binary_search_for_end_index(arg0: blood_ark_client_core.TArray_FTextRange_TSizedDefaultAllocator_32, arg1: i32, arg2: i32) -> i32 {
     let x1: u32 = 0
     let x2: u32 = 0
     let v1 = arg0.count.to_u32().wrapping_add(0xffffffffu32)
@@ -1893,7 +1893,7 @@ pub fn f_text_layout__is_empty(this: blood_ark_client_core.FTextLayout, this_lin
 }
 
 /// @derived ShooterGame.exe FTextStoreACP::AddRef
-pub fn blood_ark_client_core.FTextStoreACP.add_ref(mut this: blood_ark_client_core.FTextStoreACP) -> u32 {
+pub fn f_text_store_acp__add_ref(mut this: blood_ark_client_core.FTextStoreACP) -> u32 {
     let was_reference_count = this.reference_count
     let v1 = was_reference_count.wrapping_add(1u32)
     this.reference_count = v1
@@ -1901,23 +1901,23 @@ pub fn blood_ark_client_core.FTextStoreACP.add_ref(mut this: blood_ark_client_co
 }
 
 /// @derived ShooterGame.exe FTextStoreACP::FindNextAttrTransition
-pub fn blood_ark_client_core.FTextStoreACP.find_next_attr_transition(this: blood_ark_client_core.FTextStoreACP, arg0: i32, arg1: i32, arg2: u32, arg3: u64, arg4: u32, arg5: u64, arg6: u64, arg7: u64) -> i32 {
+pub fn f_text_store_acp__find_next_attr_transition(this: blood_ark_client_core.FTextStoreACP, arg0: i32, arg1: i32, arg2: u32, arg3: u64, arg4: u32, arg5: u64, arg6: u64, arg7: u64) -> i32 {
     (-2147467263i32)
 }
 
 /// @derived ShooterGame.exe FTextStoreACP::GetActiveView
-pub fn blood_ark_client_core.FTextStoreACP.get_active_view(this: blood_ark_client_core.FTextStoreACP, arg0: u64, mut arg0_at: u32) -> i32 {
+pub fn f_text_store_acp__get_active_view(this: blood_ark_client_core.FTextStoreACP, arg0: u64, mut arg0_at: u32) -> i32 {
     arg0_at = 0u32
     0i32
 }
 
 /// @derived ShooterGame.exe FTextStoreACP::GetEmbedded
-pub fn blood_ark_client_core.FTextStoreACP.get_embedded(this: blood_ark_client_core.FTextStoreACP, arg0: i32, arg1: blood_ark_client_core.GUID, arg2: blood_ark_client_core.GUID, arg3: u64) -> i32 {
+pub fn f_text_store_acp__get_embedded(this: blood_ark_client_core.FTextStoreACP, arg0: i32, arg1: blood_ark_client_core.GUID, arg2: blood_ark_client_core.GUID, arg3: u64) -> i32 {
     (if ((this.lock_manager_lock_type & 0x2u32) != 0u32) { (-2147467263i32) } else { (-2147220991i32) })
 }
 
 /// @derived ShooterGame.exe FTextStoreACP::InsertEmbedded
-pub fn blood_ark_client_core.FTextStoreACP.insert_embedded(this: blood_ark_client_core.FTextStoreACP, arg0: u32, arg1: i32, arg2: i32, arg3: u64, arg4: u64) -> i32 {
+pub fn f_text_store_acp__insert_embedded(this: blood_ark_client_core.FTextStoreACP, arg0: u32, arg1: i32, arg2: i32, arg3: u64, arg4: u64) -> i32 {
     (if (((this.lock_manager_lock_type >> 1u32).to_u8() & 0x3u8) == 3u8) { (-2147467263i32) } else { (-2147220991i32) })
 }
 
@@ -1955,7 +1955,7 @@ pub fn f_widget_layout_block__set_location_offset(mut this: blood_ark_client_cor
 
 /// @derived ShooterGame.exe FWidgetPath::MoveFocus
 /// Holds where a `SWidget` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.FWidgetPath.move_focus(this: blood_ark_client_core.FWidgetPath, arg0: i32, arg1: u32) -> bool {
+pub fn f_widget_path__move_focus(this: blood_ark_client_core.FWidgetPath, arg0: i32, arg1: u32) -> bool {
     false
 }
 
@@ -1987,12 +1987,12 @@ pub fn f_windows_application__is_input_message(arg0: u32) -> bool {
 }
 
 /// @derived ShooterGame.exe FWindowsWindow::IsVisible
-pub fn blood_ark_client_core.FWindowsWindow.is_visible(this: blood_ark_client_core.FWindowsWindow) -> bool {
+pub fn f_windows_window__is_visible(this: blood_ark_client_core.FWindowsWindow) -> bool {
     this.b_is_visible
 }
 
 /// @derived ShooterGame.exe SAppIconWidget::GetWindowZoneOverride
-pub fn blood_ark_client_core.SAppIconWidget.get_window_zone_override(this: blood_ark_client_core.SAppIconWidget) -> u32 {
+pub fn s_app_icon_widget__get_window_zone_override(this: blood_ark_client_core.SAppIconWidget) -> u32 {
     14u32
 }
 
@@ -2011,7 +2011,7 @@ pub fn blood_ark_client_core.SBorder.compute_desired_size(this: blood_ark_client
 }
 
 /// @derived ShooterGame.exe SBorder::FArguments::VAlign
-pub fn blood_ark_client_core.SBorder_FArguments.v_align(mut this: blood_ark_client_core.SBorder_FArguments, arg0: u32, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn s_border_f_arguments__v_align(mut this: blood_ark_client_core.SBorder_FArguments, arg0: u32, mut heard: blood_ark_client_core.Heard) -> u64 {
     heard.call(">TSlateBaseNamedArgs<SBorder%3e::Me(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     this.v_align = arg0
     blood_ark_client_core.ark_place(1, 0)
@@ -2140,7 +2140,7 @@ pub fn s_check_box__on_mouse_leave(mut this: blood_ark_client_core.SCheckBox, ar
 
 /// @derived ShooterGame.exe SCheckBox::ToggleCheckedState
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.SCheckBox.toggle_checked_state(mut this: blood_ark_client_core.SCheckBox, mut heard: blood_ark_client_core.Heard) {
+pub fn s_check_box__toggle_checked_state(mut this: blood_ark_client_core.SCheckBox, mut heard: blood_ark_client_core.Heard) {
     let was_is_checkbox_checked_value = this.is_checkbox_checked_value
     let v1 = was_is_checkbox_checked_value == 1u32
     let v2 = was_is_checkbox_checked_value == 2u32
@@ -2218,7 +2218,7 @@ pub fn blood_ark_client_core.SCompoundWidget.compute_desired_size(this: blood_ar
 }
 
 /// @derived ShooterGame.exe SConstraintCanvas::GetChildren
-pub fn blood_ark_client_core.SConstraintCanvas.get_children(this: blood_ark_client_core.SConstraintCanvas) -> u64 {
+pub fn s_constraint_canvas__get_children(this: blood_ark_client_core.SConstraintCanvas) -> u64 {
     blood_ark_client_core.ark_place(1, 512)
 }
 
@@ -2336,7 +2336,7 @@ pub fn blood_ark_client_core.SCustomCanvasWidget.on_mouse_wheel(this: blood_ark_
 
 /// @derived ShooterGame.exe SCustomCanvasWidget::Tick
 /// Holds where a `UCustomCanvasWidget` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.SCustomCanvasWidget.tick(this: blood_ark_client_core.SCustomCanvasWidget, arg0: blood_ark_client_core.FGeometry, arg1: f64, arg2: f32, mut heard: blood_ark_client_core.Heard) {
+pub fn s_custom_canvas_widget__tick(this: blood_ark_client_core.SCustomCanvasWidget, arg0: blood_ark_client_core.FGeometry, arg1: f64, arg2: f32, mut heard: blood_ark_client_core.Heard) {
     heard.call(">folded%5bCheckVA/+2502%5d()")
     if this.custom_canvas_widget != 0u64 {
         heard.call(">UCustomCanvasWidget::NativeTick(${heard.thing(this.custom_canvas_widget)},${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.f32(arg2)})")
@@ -2385,7 +2385,7 @@ pub fn s_grid_panel__compute_partial_sums(mut arg0: blood_ark_client_core.TArray
 
 /// @derived ShooterGame.exe SGridPanel::SetColumnFill
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.SGridPanel.set_column_fill(mut this: blood_ark_client_core.SGridPanel, arg0: i32, arg1: f32, mut heard: blood_ark_client_core.Heard) {
+pub fn s_grid_panel__set_column_fill(mut this: blood_ark_client_core.SGridPanel, arg0: i32, arg1: f32, mut heard: blood_ark_client_core.Heard) {
     let was_col_fill_coefficients_count = this.col_fill_coefficients_count
     let was_col_fill_coefficients_room = this.col_fill_coefficients_room
     let v1 = arg0 < was_col_fill_coefficients_count
@@ -2470,7 +2470,7 @@ pub fn blood_ark_client_core.SGridPanel.set_column_fill(mut this: blood_ark_clie
 
 /// @derived ShooterGame.exe SGridPanel::SetRowFill
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.SGridPanel.set_row_fill(mut this: blood_ark_client_core.SGridPanel, arg0: i32, arg1: f32, mut heard: blood_ark_client_core.Heard) {
+pub fn s_grid_panel__set_row_fill(mut this: blood_ark_client_core.SGridPanel, arg0: i32, arg1: f32, mut heard: blood_ark_client_core.Heard) {
     let was_row_fill_coefficients_count = this.row_fill_coefficients_count
     let was_row_fill_coefficients_room = this.row_fill_coefficients_room
     let v1 = arg0 < was_row_fill_coefficients_count
@@ -2604,14 +2604,14 @@ pub fn blood_ark_client_core.SKeyInputWidget.on_mouse_wheel(this: blood_ark_clie
 }
 
 /// @derived ShooterGame.exe SListView<UObject_*___ptr64>::GetNumItemsBeingObserved
-pub fn blood_ark_client_core.SListView_UObject.get_num_items_being_observed(this: blood_ark_client_core.SListView_UObject, this_items_source: blood_ark_client_core.TArray_UObject_TSizedDefaultAllocator_32) -> i32 {
+pub fn s_list_view_u_object__get_num_items_being_observed(this: blood_ark_client_core.SListView_UObject, this_items_source: blood_ark_client_core.TArray_UObject_TSizedDefaultAllocator_32) -> i32 {
     (if (this.items_source == 0u64) { this.items_source.to_u32().to_i32() } else { this_items_source.count })
 }
 
 /// @derived ShooterGame.exe SMultiLineEditableText::FTextCompositionHighlighter::OnPaint
 /// Holds where a `ISlateStyle` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the name table and collision profiles are initialized.
-pub fn blood_ark_client_core.SMultiLineEditableText_FTextCompositionHighlighter.on_paint(this: blood_ark_client_core.SMultiLineEditableText_FTextCompositionHighlighter, arg0: blood_ark_client_core.FPaintArgs, arg1: blood_ark_client_core.FTextLayout_FLineView, arg2: f32, arg3: f32, arg4: blood_ark_client_core.FTextBlockStyle, arg5: blood_ark_client_core.FGeometry, arg6: blood_ark_client_core.FSlateRect, arg7: blood_ark_client_core.FSlateWindowElementList, arg8: i32, arg9: blood_ark_client_core.FWidgetStyle, arg10: bool) -> i32 {
+pub fn s_multi_line_editable_text_f_text_composition_highlighter__on_paint(this: blood_ark_client_core.SMultiLineEditableText_FTextCompositionHighlighter, arg0: blood_ark_client_core.FPaintArgs, arg1: blood_ark_client_core.FTextLayout_FLineView, arg2: f32, arg3: f32, arg4: blood_ark_client_core.FTextBlockStyle, arg5: blood_ark_client_core.FGeometry, arg6: blood_ark_client_core.FSlateRect, arg7: blood_ark_client_core.FSlateWindowElementList, arg8: i32, arg9: blood_ark_client_core.FWidgetStyle, arg10: bool) -> i32 {
     arg8
 }
 
@@ -2654,7 +2654,7 @@ pub fn blood_ark_client_core.SMultiLineEditableText.on_mouse_wheel(mut this: blo
 }
 
 /// @derived ShooterGame.exe SNullWidgetContent::OnPaint
-pub fn blood_ark_client_core.SNullWidgetContent.on_paint(this: blood_ark_client_core.SNullWidgetContent, arg0: blood_ark_client_core.FPaintArgs, arg1: blood_ark_client_core.FGeometry, arg2: blood_ark_client_core.FSlateRect, arg3: blood_ark_client_core.FSlateRect, arg4: blood_ark_client_core.FSlateWindowElementList, arg5: i32, arg6: blood_ark_client_core.FWidgetStyle, arg7: bool) -> i32 {
+pub fn s_null_widget_content__on_paint(this: blood_ark_client_core.SNullWidgetContent, arg0: blood_ark_client_core.FPaintArgs, arg1: blood_ark_client_core.FGeometry, arg2: blood_ark_client_core.FSlateRect, arg3: blood_ark_client_core.FSlateRect, arg4: blood_ark_client_core.FSlateWindowElementList, arg5: i32, arg6: blood_ark_client_core.FWidgetStyle, arg7: bool) -> i32 {
     arg5
 }
 
@@ -2667,7 +2667,7 @@ pub fn blood_ark_client_core.SObjectWidget.on_cursor_query(this: blood_ark_clien
 /// Holds where a `FDragDropOperation` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where its statics are taken as set up, as they are from the second call on.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.SObjectWidget.on_drag_cancelled(this: blood_ark_client_core.SObjectWidget, arg0: blood_ark_client_core.FDragDropEvent, arg1: u64, mut heard: blood_ark_client_core.Heard) {
+pub fn s_object_widget__on_drag_cancelled(this: blood_ark_client_core.SObjectWidget, arg0: blood_ark_client_core.FDragDropEvent, arg1: u64, mut heard: blood_ark_client_core.Heard) {
     if arg0.content_object != 0u64 {
         heard.call(">FUMGDragDropOp::GetTypeId()")
         heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(blood_ark_client_core.ark_place(3, 656))})")
@@ -2678,7 +2678,7 @@ pub fn blood_ark_client_core.SObjectWidget.on_drag_cancelled(this: blood_ark_cli
 /// Holds where a `FDragDropOperation` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where its statics are taken as set up, as they are from the second call on.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.SObjectWidget.on_drag_enter(this: blood_ark_client_core.SObjectWidget, arg0: blood_ark_client_core.FGeometry, arg1: blood_ark_client_core.FDragDropEvent, mut heard: blood_ark_client_core.Heard) {
+pub fn s_object_widget__on_drag_enter(this: blood_ark_client_core.SObjectWidget, arg0: blood_ark_client_core.FGeometry, arg1: blood_ark_client_core.FDragDropEvent, mut heard: blood_ark_client_core.Heard) {
     if arg1.content_object != 0u64 {
         heard.call(">FUMGDragDropOp::GetTypeId()")
         heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg1.content_object)},${heard.thing(blood_ark_client_core.ark_place(3, 656))})")
@@ -2689,7 +2689,7 @@ pub fn blood_ark_client_core.SObjectWidget.on_drag_enter(this: blood_ark_client_
 /// Holds where a `FDragDropOperation` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where its statics are taken as set up, as they are from the second call on.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.SObjectWidget.on_drag_leave(this: blood_ark_client_core.SObjectWidget, arg0: blood_ark_client_core.FDragDropEvent, mut heard: blood_ark_client_core.Heard) {
+pub fn s_object_widget__on_drag_leave(this: blood_ark_client_core.SObjectWidget, arg0: blood_ark_client_core.FDragDropEvent, mut heard: blood_ark_client_core.Heard) {
     if arg0.content_object != 0u64 {
         heard.call(">FUMGDragDropOp::GetTypeId()")
         heard.call(">FDragDropOperation::IsOfTypeImpl(${heard.thing(arg0.content_object)},${heard.thing(blood_ark_client_core.ark_place(3, 656))})")
@@ -3023,7 +3023,7 @@ pub fn s_progress_bar__compute_desired_size(this: blood_ark_client_core.SProgres
 }
 
 /// @derived ShooterGame.exe SRichTextBlock::FArguments::CenterVertically
-pub fn blood_ark_client_core.SRichTextBlock_FArguments.center_vertically(mut this: blood_ark_client_core.SRichTextBlock_FArguments, arg0: bool, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn s_rich_text_block_f_arguments__center_vertically(mut this: blood_ark_client_core.SRichTextBlock_FArguments, arg0: bool, mut heard: blood_ark_client_core.Heard) -> u64 {
     heard.call(">TSlateBaseNamedArgs<SRichTextBlock%3e::Me(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     this.center_vertically = arg0
     blood_ark_client_core.ark_place(1, 0)
@@ -3046,11 +3046,11 @@ pub fn s_scissor_rect_box__compute_desired_size(this: blood_ark_client_core.SSci
 /// @derived ShooterGame.exe SScrollBox::SetOrientation
 /// Holds where a `ISlateStyle` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the name table and collision profiles are initialized.
-pub fn blood_ark_client_core.SScrollBox.set_orientation(this: blood_ark_client_core.SScrollBox, arg0: u32) {}
+pub fn s_scroll_box__set_orientation(this: blood_ark_client_core.SScrollBox, arg0: u32) {}
 
 /// @derived ShooterGame.exe SScrollBox::SetWidgetOffsets
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.SScrollBox.set_widget_offsets(mut this: blood_ark_client_core.SScrollBox, arg0: blood_ark_client_core.TArray_int_TSizedDefaultAllocator_32, mut this_scroll_panel_object: blood_ark_client_core.SScrollPanel, mut heard: blood_ark_client_core.Heard) {
+pub fn s_scroll_box__set_widget_offsets(mut this: blood_ark_client_core.SScrollBox, arg0: blood_ark_client_core.TArray_int_TSizedDefaultAllocator_32, mut this_scroll_panel_object: blood_ark_client_core.SScrollPanel, mut heard: blood_ark_client_core.Heard) {
     let v1 = blood_ark_client_core.ark_place(1, 896) == blood_ark_client_core.ark_place(16, 0)
     let v2 = this.widget_offsets_data == 0u64
     let v3 = arg0.count == 0i32
@@ -3172,7 +3172,7 @@ pub fn s_separator__compute_desired_size(this: blood_ark_client_core.SSeparator)
 
 /// @derived ShooterGame.exe SSlider::CommitValue
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.SSlider.commit_value(mut this: blood_ark_client_core.SSlider, arg0: f32, mut heard: blood_ark_client_core.Heard) {
+pub fn s_slider__commit_value(mut this: blood_ark_client_core.SSlider, arg0: f32, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.value_attribute_getter_delegate_instance == 0u64
     if this.value_attribute_getter_delegate_instance != 0u64 {
         heard.call(">folded%5bIDelegateInstance::`scalar deleting destructor'/+697%5d(${heard.thing(this.value_attribute_getter_delegate_instance)},${"${1u32}"})")
@@ -3230,7 +3230,7 @@ pub fn s_spin_box_float__fraction(arg0: f64, arg1: f32, arg2: f32) -> f32 {
 
 /// @derived ShooterGame.exe SSpinBox<float>::GetMaxSliderValue
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.SSpinBox_float.get_max_slider_value(this: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) -> f32 {
+pub fn s_spin_box_float__get_max_slider_value(this: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) -> f32 {
     heard.call(">TAttribute<TOptional<float%3e %3e::Get(${heard.thing(blood_ark_client_core.ark_place(1, 896))})")
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     std.f32.from_bits(((if this.max_slider_value_value_b_is_set { this.max_slider_value_value_value_padding_pad_0 } else { 255u8 }).to_u32() | ((if this.max_slider_value_value_b_is_set { this.max_slider_value_value_value_padding_pad_1 } else { 255u8 }).to_u32() << 8u32) | ((if this.max_slider_value_value_b_is_set { (this.max_slider_value_value_value_padding_pad_2 & 0x7fu8) } else { 127u8 }).to_u32() << 16u32) | ((if (this.max_slider_value_value_b_is_set && ((this.max_slider_value_value_value_padding_pad_2 & 0x80u8) != 0u8)) { 1u8 } else { 0u8 }).to_u32() << 23u32) | ((if this.max_slider_value_value_b_is_set { (this.max_slider_value_value_value_padding_pad_3 & 0x7fu8) } else { 127u8 }).to_u32() << 24u32) | ((if (this.max_slider_value_value_b_is_set && ((this.max_slider_value_value_value_padding_pad_3 & 0x80u8) != 0u8)) { 1u8 } else { 0u8 }).to_u32() << 31u32)))
@@ -3238,7 +3238,7 @@ pub fn blood_ark_client_core.SSpinBox_float.get_max_slider_value(this: blood_ark
 
 /// @derived ShooterGame.exe SSpinBox<float>::GetMinSliderValue
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.SSpinBox_float.get_min_slider_value(this: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) -> f32 {
+pub fn s_spin_box_float__get_min_slider_value(this: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) -> f32 {
     heard.call(">TAttribute<TOptional<float%3e %3e::Get(${heard.thing(blood_ark_client_core.ark_place(1, 872))})")
     heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     std.f32.from_bits(((if this.min_slider_value_value_b_is_set { this.min_slider_value_value_value_padding_pad_0 } else { 255u8 }).to_u32() | ((if this.min_slider_value_value_b_is_set { this.min_slider_value_value_value_padding_pad_1 } else { 255u8 }).to_u32() << 8u32) | ((if this.min_slider_value_value_b_is_set { (this.min_slider_value_value_value_padding_pad_2 & 0x7fu8) } else { 127u8 }).to_u32() << 16u32) | ((if (this.min_slider_value_value_b_is_set && ((this.min_slider_value_value_value_padding_pad_2 & 0x80u8) != 0u8)) { 1u8 } else { 0u8 }).to_u32() << 23u32) | ((if this.min_slider_value_value_b_is_set { this.min_slider_value_value_value_padding_pad_3 } else { 255u8 }).to_u32() << 24u32)))
@@ -3246,7 +3246,7 @@ pub fn blood_ark_client_core.SSpinBox_float.get_min_slider_value(this: blood_ark
 
 /// @derived ShooterGame.exe SSpinBox<float>::NotifyValueCommitted
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.SSpinBox_float.notify_value_committed(this: blood_ark_client_core.SSpinBox_float) {}
+pub fn s_spin_box_float__notify_value_committed(this: blood_ark_client_core.SSpinBox_float) {}
 
 /// @derived ShooterGame.exe SSpinBox<unsigned_char>::Fraction
 pub fn s_spin_box_unsigned_char__fraction(arg0: f64, arg1: u8, arg2: u8) -> f32 {
@@ -3257,17 +3257,17 @@ pub fn s_spin_box_unsigned_char__fraction(arg0: f64, arg1: u8, arg2: u8) -> f32 
 
 /// @derived ShooterGame.exe SSpinBox<unsigned_char>::NotifyValueCommitted
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.SSpinBox_unsigned_char.notify_value_committed(this: blood_ark_client_core.SSpinBox_unsigned_char) {}
+pub fn s_spin_box_unsigned_char__notify_value_committed(this: blood_ark_client_core.SSpinBox_unsigned_char) {}
 
 /// @derived ShooterGame.exe SSplitter::OnMouseLeave
-pub fn blood_ark_client_core.SSplitter.on_mouse_leave(mut this: blood_ark_client_core.SSplitter, arg0: blood_ark_client_core.FPointerEvent) {
+pub fn s_splitter__on_mouse_leave(mut this: blood_ark_client_core.SSplitter, arg0: blood_ark_client_core.FPointerEvent) {
     if !this.b_is_resizing {
         this.hovered_handle_index = (-1i32)
     }
 }
 
 /// @derived ShooterGame.exe STableViewBase::OnKeyboardFocusLost
-pub fn blood_ark_client_core.STableViewBase.on_keyboard_focus_lost(mut this: blood_ark_client_core.STableViewBase, arg0: blood_ark_client_core.FKeyboardFocusEvent) {
+pub fn s_table_view_base__on_keyboard_focus_lost(mut this: blood_ark_client_core.STableViewBase, arg0: blood_ark_client_core.FKeyboardFocusEvent) {
     this.b_show_software_cursor = false
 }
 
@@ -3293,7 +3293,7 @@ pub fn blood_ark_client_core.SViewport.compute_desired_size(this: blood_ark_clie
 
 /// @derived ShooterGame.exe SVirtualJoystick::OnPaint
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.SVirtualJoystick.on_paint(this: blood_ark_client_core.SVirtualJoystick, arg0: blood_ark_client_core.FPaintArgs, arg1: blood_ark_client_core.FGeometry, arg2: blood_ark_client_core.FSlateRect, arg3: blood_ark_client_core.FSlateRect, mut arg4: blood_ark_client_core.FSlateWindowElementList, arg5: i32, arg6: blood_ark_client_core.FWidgetStyle, arg7: bool, mut heard: blood_ark_client_core.Heard) -> i32 {
+pub fn s_virtual_joystick__on_paint(this: blood_ark_client_core.SVirtualJoystick, arg0: blood_ark_client_core.FPaintArgs, arg1: blood_ark_client_core.FGeometry, arg2: blood_ark_client_core.FSlateRect, arg3: blood_ark_client_core.FSlateRect, mut arg4: blood_ark_client_core.FSlateWindowElementList, arg5: i32, arg6: blood_ark_client_core.FWidgetStyle, arg7: bool, mut heard: blood_ark_client_core.Heard) -> i32 {
     let round1: u64 = 0
     let draw_elements_max1: u32 = 0
     let draw_elements_max2: bool = false
@@ -3619,12 +3619,12 @@ pub fn blood_ark_client_core.SVirtualJoystick.on_paint(this: blood_ark_client_co
 }
 
 /// @derived ShooterGame.exe SWidget::OnMouseEnter
-pub fn blood_ark_client_core.SWidget.on_mouse_enter(mut this: blood_ark_client_core.SWidget, arg0: blood_ark_client_core.FGeometry, arg1: blood_ark_client_core.FPointerEvent) {
+pub fn s_widget__on_mouse_enter(mut this: blood_ark_client_core.SWidget, arg0: blood_ark_client_core.FGeometry, arg1: blood_ark_client_core.FPointerEvent) {
     this.b_is_hovered = true
 }
 
 /// @derived ShooterGame.exe SWidget::OnMouseLeave
-pub fn blood_ark_client_core.SWidget.on_mouse_leave(mut this: blood_ark_client_core.SWidget, arg0: blood_ark_client_core.FPointerEvent) {
+pub fn s_widget__on_mouse_leave(mut this: blood_ark_client_core.SWidget, arg0: blood_ark_client_core.FPointerEvent) {
     this.b_is_hovered = false
 }
 
@@ -3638,7 +3638,7 @@ pub fn s_widget__should_be_enabled(this: blood_ark_client_core.SWidget, arg0: bo
 
 /// @derived ShooterGame.exe SWindow::IsVisible
 /// Holds where a `FGenericWindow` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.SWindow.is_visible(this: blood_ark_client_core.SWindow, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn s_window__is_visible(this: blood_ark_client_core.SWindow, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this.native_window_object == 0u64
     if this.native_window_object != 0u64 {
         if v1 {
@@ -3652,7 +3652,7 @@ pub fn blood_ark_client_core.SWindow.is_visible(this: blood_ark_client_core.SWin
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FScreenPS>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_screen_ps(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_f_screen_ps(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -3679,7 +3679,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_screen_ps
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<FSlateElementVS>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_slate_element_vs(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_f_slate_element_vs(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -3706,7 +3706,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_f_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,0,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_0_0_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_0_0_0_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -3733,7 +3733,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,0,1,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_0_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_0_0_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -3760,7 +3760,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,1,0,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_1_0_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_0_1_0_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -3787,7 +3787,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<0,1,1,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_0_1_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_0_1_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -3814,7 +3814,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,0,0,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_0_0_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_1_0_0_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -3841,7 +3841,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,0,1,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_0_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_1_0_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -3868,7 +3868,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,1,0,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_1_0_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_1_1_0_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -3895,7 +3895,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<1,1,1,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_1_1_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_1_1_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -3922,7 +3922,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,0,1,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_0_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_2_0_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -3949,7 +3949,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,0,1,1,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_0_1_1_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_2_0_1_1_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -3976,7 +3976,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,1,1,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_1_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_2_1_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -4003,7 +4003,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<2,1,1,1,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_2_1_1_1_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_2_1_1_1_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -4030,7 +4030,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<3,0,1,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_3_0_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_3_0_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -4057,7 +4057,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<3,1,1,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_3_1_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_3_1_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -4084,7 +4084,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_0_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_0_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -4111,7 +4111,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,0,1>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_0_1_0_1(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_0_1_0_1(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -4138,7 +4138,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,1,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_0_1_1_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_0_1_1_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -4165,7 +4165,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,0,1,1,1>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_0_1_1_1(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_0_1_1_1(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -4192,7 +4192,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,0,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_1_1_0_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -4219,7 +4219,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,0,1>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_0_1(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_1_1_0_1(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -4246,7 +4246,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,1,0>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_1_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_1_1_1_0(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -4273,7 +4273,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe TShaderMap<FGlobalShaderType>::GetShader<TSlateElementPS<4,1,1,1,1>_>
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_element_ps_4_1_1_1_1(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn t_shader_map_f_global_shader_type__get_shader_t_slate_element_ps_4_1_1_1_1(this: blood_ark_client_core.TShaderMap_FGlobalShaderType, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.shaders_pairs_hash_size == 0i32
@@ -4300,7 +4300,7 @@ pub fn blood_ark_client_core.TShaderMap_FGlobalShaderType.get_shader_t_slate_ele
 
 /// @derived ShooterGame.exe UBorderSlot::SynchronizeProperties
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UBorderSlot.synchronize_properties(this: blood_ark_client_core.UBorderSlot, mut this_parent: blood_ark_client_core.UBorder, mut this_parent_my_border_object: blood_ark_client_core.SBorder, mut heard: blood_ark_client_core.Heard) {
+pub fn u_border_slot__synchronize_properties(this: blood_ark_client_core.UBorderSlot, mut this_parent: blood_ark_client_core.UBorder, mut this_parent_my_border_object: blood_ark_client_core.SBorder, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.border_object == 0u64
     let v2 = this_parent.my_border_object == 0u64
     let v3 = this_parent.my_border_object.wrapping_add(528u64)
@@ -4343,7 +4343,7 @@ pub fn blood_ark_client_core.UBorderSlot.synchronize_properties(this: blood_ark_
 
 /// @derived ShooterGame.exe UButton::IsPressed
 /// Holds where a `SButton` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UButton.is_pressed(this: blood_ark_client_core.UButton, this_my_button_object: blood_ark_client_core.SButton, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_button__is_pressed(this: blood_ark_client_core.UButton, this_my_button_object: blood_ark_client_core.SButton, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this.my_button_object == 0u64
     if this.my_button_object != 0u64 {
         heard.call(">SButton::IsPressed(${heard.thing(this.my_button_object)})")
@@ -4353,7 +4353,7 @@ pub fn blood_ark_client_core.UButton.is_pressed(this: blood_ark_client_core.UBut
 
 /// @derived ShooterGame.exe UButtonSlot::SynchronizeProperties
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UButtonSlot.synchronize_properties(this: blood_ark_client_core.UButtonSlot, mut this_button_object: blood_ark_client_core.SButton, mut heard: blood_ark_client_core.Heard) {
+pub fn u_button_slot__synchronize_properties(this: blood_ark_client_core.UButtonSlot, mut this_button_object: blood_ark_client_core.SButton, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.button_object == 0u64
     let v2 = this.button_object.wrapping_add(840u64)
     if this.button_object != 0u64 {
@@ -4384,7 +4384,7 @@ pub fn blood_ark_client_core.UButtonSlot.synchronize_properties(this: blood_ark_
 
 /// @derived ShooterGame.exe UCanvasPanelSlot::SynchronizeProperties
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UCanvasPanelSlot.synchronize_properties(this: blood_ark_client_core.UCanvasPanelSlot, this_parent: blood_ark_client_core.UCanvasPanel, mut this_slot: blood_ark_client_core.SConstraintCanvas_FSlot, mut heard: blood_ark_client_core.Heard) {
+pub fn u_canvas_panel_slot__synchronize_properties(this: blood_ark_client_core.UCanvasPanelSlot, this_parent: blood_ark_client_core.UCanvasPanel, mut this_slot: blood_ark_client_core.SConstraintCanvas_FSlot, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.slot == 0u64
     let v2 = this.parent == 0u64
     let v3 = v2 || (!heard.is_a(this_parent.class, "UCanvasPanel") || v2)
@@ -4561,7 +4561,7 @@ pub fn blood_ark_client_core.UComboBoxString.find_option_index(this: blood_ark_c
 }
 
 /// @derived ShooterGame.exe UComboBoxString::RefreshOptions
-pub fn blood_ark_client_core.UComboBoxString.refresh_options(this: blood_ark_client_core.UComboBoxString, this_my_combo_box_object: blood_ark_client_core.SComboBox_TSharedPtr_FString_0, mut this_my_combo_box_object_combo_list_view_object: blood_ark_client_core.SListView_TSharedPtr_FString_0, mut this_my_combo_box_object_combo_list_view_object_items_panel_object: blood_ark_client_core.SListPanel, mut heard: blood_ark_client_core.Heard) {
+pub fn u_combo_box_string__refresh_options(this: blood_ark_client_core.UComboBoxString, this_my_combo_box_object: blood_ark_client_core.SComboBox_TSharedPtr_FString_0, mut this_my_combo_box_object_combo_list_view_object: blood_ark_client_core.SListView_TSharedPtr_FString_0, mut this_my_combo_box_object_combo_list_view_object_items_panel_object: blood_ark_client_core.SListPanel, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.my_combo_box_object == 0u64
     if this.my_combo_box_object != 0u64 {
         heard.call(">STableViewBase::RequestListRefresh(${heard.thing(this_my_combo_box_object.combo_list_view_object)})")
@@ -4571,7 +4571,7 @@ pub fn blood_ark_client_core.UComboBoxString.refresh_options(this: blood_ark_cli
 }
 
 /// @derived ShooterGame.exe UContextMenuItem_Spinner::GetValue
-pub fn blood_ark_client_core.UContextMenuItem_Spinner.get_value(this: blood_ark_client_core.UContextMenuItem_Spinner) -> i32 {
+pub fn u_context_menu_item_spinner__get_value(this: blood_ark_client_core.UContextMenuItem_Spinner) -> i32 {
     this.value
 }
 
@@ -4602,7 +4602,7 @@ pub fn u_dragged_decorator_widget__set_use_texture(mut this: blood_ark_client_co
 
 /// @derived ShooterGame.exe UEditableText::SetIsReadOnly
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UEditableText.set_is_read_only(mut this: blood_ark_client_core.UEditableText, arg0: bool, mut this_my_editable_text_object: blood_ark_client_core.SEditableText, mut heard: blood_ark_client_core.Heard) {
+pub fn u_editable_text__set_is_read_only(mut this: blood_ark_client_core.UEditableText, arg0: bool, mut this_my_editable_text_object: blood_ark_client_core.SEditableText, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.my_editable_text_object == 0u64
     let v2 = this.my_editable_text_object.wrapping_add(808u64)
     if this.my_editable_text_object != 0u64 {
@@ -4628,13 +4628,13 @@ pub fn blood_ark_client_core.UEditableText.set_is_read_only(mut this: blood_ark_
 }
 
 /// @derived ShooterGame.exe UEngine::GetSmallFont
-pub fn blood_ark_client_core.UEngine.get_small_font(program_g_engine: blood_ark_client_core.UEngine) -> u64 {
+pub fn u_engine__get_small_font(program_g_engine: blood_ark_client_core.UEngine) -> u64 {
     program_g_engine.small_font
 }
 
 /// @derived ShooterGame.exe UHorizontalBoxSlot::SynchronizeProperties
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UHorizontalBoxSlot.synchronize_properties(this: blood_ark_client_core.UHorizontalBoxSlot, mut this_slot: blood_ark_client_core.SHorizontalBox_FSlot, mut heard: blood_ark_client_core.Heard) {
+pub fn u_horizontal_box_slot__synchronize_properties(this: blood_ark_client_core.UHorizontalBoxSlot, mut this_slot: blood_ark_client_core.SHorizontalBox_FSlot, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.slot == 0u64
     let v2 = this.size_size_rule == 1u8
     let v3 = this.slot.wrapping_add(80u64)
@@ -4722,7 +4722,7 @@ pub fn blood_ark_client_core.UHorizontalBoxSlot.synchronize_properties(this: blo
 
 /// @derived ShooterGame.exe UKeyInputWidget::HandleFocusLost
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UKeyInputWidget.handle_focus_lost(this: blood_ark_client_core.UKeyInputWidget, arg0: blood_ark_client_core.FKeyboardFocusEvent, mut heard: blood_ark_client_core.Heard) {
+pub fn u_key_input_widget__handle_focus_lost(this: blood_ark_client_core.UKeyInputWidget, arg0: blood_ark_client_core.FKeyboardFocusEvent, mut heard: blood_ark_client_core.Heard) {
     heard.call(">FDelegateBase<FWeakObjectPtr%3e::IsBound(${heard.thing(blood_ark_client_core.ark_place(1, 1248))})")
 }
 
@@ -4753,7 +4753,7 @@ pub fn u_menu_anchor__set_ignore_clicks_outside(mut this: blood_ark_client_core.
 
 /// @derived ShooterGame.exe UMovieSceneBindings::SetRootMovieScene
 /// Holds where a `UMovieSceneBindings` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UMovieSceneBindings.set_root_movie_scene(mut this: blood_ark_client_core.UMovieSceneBindings, arg0: u64, mut heard: blood_ark_client_core.Heard) {
+pub fn u_movie_scene_bindings__set_root_movie_scene(mut this: blood_ark_client_core.UMovieSceneBindings, arg0: u64, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0 == this.root_movie_scene
     if arg0 != this.root_movie_scene {
         heard.call(">UObject::Modify(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${(if true { "T" } else { "F" })})")
@@ -4764,7 +4764,7 @@ pub fn blood_ark_client_core.UMovieSceneBindings.set_root_movie_scene(mut this: 
 }
 
 /// @derived ShooterGame.exe UObjectBaseUtility::IsA<UMaterialInterface>
-pub fn blood_ark_client_core.UObjectBaseUtility.is_a_u_material_interface(this: blood_ark_client_core.UObjectBaseUtility, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_object_base_utility__is_a_u_material_interface(this: blood_ark_client_core.UObjectBaseUtility, mut heard: blood_ark_client_core.Heard) -> bool {
     heard.call(">folded%5bUMaterialInterface::StaticClass/+2%5d(${"~"})")
     heard.call(">UObjectBaseUtility::IsA(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(5, 141))})")
     heard.is_a(this.class, "UMaterialInterface")
@@ -4772,7 +4772,7 @@ pub fn blood_ark_client_core.UObjectBaseUtility.is_a_u_material_interface(this: 
 
 /// @derived ShooterGame.exe UOverlaySlot::SynchronizeProperties
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UOverlaySlot.synchronize_properties(this: blood_ark_client_core.UOverlaySlot, mut this_slot: blood_ark_client_core.SOverlay_FOverlaySlot, mut heard: blood_ark_client_core.Heard) {
+pub fn u_overlay_slot__synchronize_properties(this: blood_ark_client_core.UOverlaySlot, mut this_slot: blood_ark_client_core.SOverlay_FOverlaySlot, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.slot == 0u64
     let v2 = this.slot.wrapping_add(48u64)
     if this.slot != 0u64 {
@@ -4810,7 +4810,7 @@ pub fn blood_ark_client_core.UScaleBox.get_s_widget(this: blood_ark_client_core.
 }
 
 /// @derived ShooterGame.exe UScaleBoxSlot::SynchronizeProperties
-pub fn blood_ark_client_core.UScaleBoxSlot.synchronize_properties(this: blood_ark_client_core.UScaleBoxSlot, mut this_scale_box_object: blood_ark_client_core.SScaleBox) {
+pub fn u_scale_box_slot__synchronize_properties(this: blood_ark_client_core.UScaleBoxSlot, mut this_scale_box_object: blood_ark_client_core.SScaleBox) {
     let v1 = this.scale_box_object == 0u64
     this_scale_box_object.child_slot_h_alignment = ((if v1 { this_scale_box_object.child_slot_h_alignment.to_u8() } else { this.horizontal_alignment }).to_u32() | ((if v1 { (this_scale_box_object.child_slot_h_alignment >> 8u32) } else { 0u32 }) << 8u32))
     this_scale_box_object.child_slot_v_alignment = ((if v1 { this_scale_box_object.child_slot_v_alignment.to_u8() } else { this.vertical_alignment }).to_u32() | ((if v1 { (this_scale_box_object.child_slot_v_alignment >> 8u32) } else { 0u32 }) << 8u32))
@@ -4818,7 +4818,7 @@ pub fn blood_ark_client_core.UScaleBoxSlot.synchronize_properties(this: blood_ar
 
 /// @derived ShooterGame.exe UScrollBoxSlot::SynchronizeProperties
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UScrollBoxSlot.synchronize_properties(this: blood_ark_client_core.UScrollBoxSlot, mut this_slot: blood_ark_client_core.SScrollBox_FSlot, mut heard: blood_ark_client_core.Heard) {
+pub fn u_scroll_box_slot__synchronize_properties(this: blood_ark_client_core.UScrollBoxSlot, mut this_slot: blood_ark_client_core.SScrollBox_FSlot, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.slot == 0u64
     let v2 = this.slot.wrapping_add(40u64)
     if this.slot != 0u64 {
@@ -5068,7 +5068,7 @@ pub fn u_size_box__set_min_desired_width(mut this: blood_ark_client_core.USizeBo
 
 /// @derived ShooterGame.exe USizeBoxSlot::SynchronizeProperties
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.USizeBoxSlot.synchronize_properties(this: blood_ark_client_core.USizeBoxSlot, mut this_size_box_object: blood_ark_client_core.SBox, mut heard: blood_ark_client_core.Heard) {
+pub fn u_size_box_slot__synchronize_properties(this: blood_ark_client_core.USizeBoxSlot, mut this_size_box_object: blood_ark_client_core.SBox, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.size_box_object == 0u64
     let v2 = this.size_box_object.wrapping_add(528u64)
     if this.size_box_object != 0u64 {
@@ -5099,7 +5099,7 @@ pub fn blood_ark_client_core.USizeBoxSlot.synchronize_properties(this: blood_ark
 
 /// @derived ShooterGame.exe USpinBox::ClearMaxValue
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.USpinBox.clear_max_value(mut this: blood_ark_client_core.USpinBox, mut this_my_spin_box_object: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) {
+pub fn u_spin_box__clear_max_value(mut this: blood_ark_client_core.USpinBox, mut this_my_spin_box_object: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.my_spin_box_object == 0u64
     let v2 = this.my_spin_box_object.wrapping_add(848u64)
     let v3 = this.my_spin_box_object.wrapping_add(856u64)
@@ -5156,7 +5156,7 @@ pub fn blood_ark_client_core.USpinBox.clear_max_value(mut this: blood_ark_client
 
 /// @derived ShooterGame.exe USpinBox::ClearMinValue
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.USpinBox.clear_min_value(mut this: blood_ark_client_core.USpinBox, mut this_my_spin_box_object: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) {
+pub fn u_spin_box__clear_min_value(mut this: blood_ark_client_core.USpinBox, mut this_my_spin_box_object: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.my_spin_box_object == 0u64
     let v2 = this.my_spin_box_object.wrapping_add(824u64)
     let v3 = this.my_spin_box_object.wrapping_add(832u64)
@@ -5200,7 +5200,7 @@ pub fn blood_ark_client_core.USpinBox.clear_min_value(mut this: blood_ark_client
 
 /// @derived ShooterGame.exe USpinBox::SetMaxSliderValue
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.USpinBox.set_max_slider_value(mut this: blood_ark_client_core.USpinBox, arg0: f32, mut this_my_spin_box_object: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) {
+pub fn u_spin_box__set_max_slider_value(mut this: blood_ark_client_core.USpinBox, arg0: f32, mut this_my_spin_box_object: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.my_spin_box_object == 0u64
     let v2 = this.my_spin_box_object == 0xfffffffffffffc7cu64
     let v3 = this.my_spin_box_object.wrapping_add(896u64)
@@ -5268,7 +5268,7 @@ pub fn blood_ark_client_core.USpinBox.set_max_slider_value(mut this: blood_ark_c
 
 /// @derived ShooterGame.exe USpinBox::SetMaxValue
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.USpinBox.set_max_value(mut this: blood_ark_client_core.USpinBox, arg0: f32, mut this_my_spin_box_object: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) {
+pub fn u_spin_box__set_max_value(mut this: blood_ark_client_core.USpinBox, arg0: f32, mut this_my_spin_box_object: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.my_spin_box_object == 0u64
     let v2 = this.my_spin_box_object == 0xfffffffffffffcacu64
     let v3 = this.my_spin_box_object.wrapping_add(848u64)
@@ -5323,7 +5323,7 @@ pub fn blood_ark_client_core.USpinBox.set_max_value(mut this: blood_ark_client_c
 
 /// @derived ShooterGame.exe USpinBox::SetMinSliderValue
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.USpinBox.set_min_slider_value(mut this: blood_ark_client_core.USpinBox, arg0: f32, mut this_my_spin_box_object: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) {
+pub fn u_spin_box__set_min_slider_value(mut this: blood_ark_client_core.USpinBox, arg0: f32, mut this_my_spin_box_object: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.my_spin_box_object == 0u64
     let v2 = this.my_spin_box_object == 0xfffffffffffffc94u64
     let v3 = this.my_spin_box_object.wrapping_add(872u64)
@@ -5387,7 +5387,7 @@ pub fn blood_ark_client_core.USpinBox.set_min_slider_value(mut this: blood_ark_c
 
 /// @derived ShooterGame.exe USpinBox::SetMinValue
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.USpinBox.set_min_value(mut this: blood_ark_client_core.USpinBox, arg0: f32, mut this_my_spin_box_object: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) {
+pub fn u_spin_box__set_min_value(mut this: blood_ark_client_core.USpinBox, arg0: f32, mut this_my_spin_box_object: blood_ark_client_core.SSpinBox_float, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.my_spin_box_object == 0u64
     let v2 = this.my_spin_box_object == 0xfffffffffffffcc4u64
     let v3 = this.my_spin_box_object.wrapping_add(824u64)
@@ -5440,13 +5440,13 @@ pub fn blood_ark_client_core.USpinBox.set_min_value(mut this: blood_ark_client_c
 }
 
 /// @derived ShooterGame.exe UUMGSequencePlayer::GetAnimation
-pub fn blood_ark_client_core.UUMGSequencePlayer.get_animation(this: blood_ark_client_core.UUMGSequencePlayer) -> u64 {
+pub fn uumg_sequence_player__get_animation(this: blood_ark_client_core.UUMGSequencePlayer) -> u64 {
     this.animation
 }
 
 /// @derived ShooterGame.exe UUniformGridSlot::ReleaseSlateResources
 /// Holds where a `UWidget` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UUniformGridSlot.release_slate_resources(mut this: blood_ark_client_core.UUniformGridSlot, arg0: bool, mut heard: blood_ark_client_core.Heard) {
+pub fn u_uniform_grid_slot__release_slate_resources(mut this: blood_ark_client_core.UUniformGridSlot, arg0: bool, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.content == 0u64
     if this.content != 0u64 {
         if v1 {
@@ -5459,7 +5459,7 @@ pub fn blood_ark_client_core.UUniformGridSlot.release_slate_resources(mut this: 
 }
 
 /// @derived ShooterGame.exe UUniformGridSlot::SynchronizeProperties
-pub fn blood_ark_client_core.UUniformGridSlot.synchronize_properties(this: blood_ark_client_core.UUniformGridSlot, mut this_slot: blood_ark_client_core.SUniformGridPanel_FSlot) {
+pub fn u_uniform_grid_slot__synchronize_properties(this: blood_ark_client_core.UUniformGridSlot, mut this_slot: blood_ark_client_core.SUniformGridPanel_FSlot) {
     let v1 = this.slot == 0u64
     this_slot.h_alignment = ((if v1 { this_slot.h_alignment.to_u8() } else { this.horizontal_alignment }).to_u32() | ((if v1 { (this_slot.h_alignment >> 8u32) } else { 0u32 }) << 8u32))
     this_slot.v_alignment = ((if v1 { this_slot.v_alignment.to_u8() } else { this.vertical_alignment }).to_u32() | ((if v1 { (this_slot.v_alignment >> 8u32) } else { 0u32 }) << 8u32))
@@ -5655,7 +5655,7 @@ pub fn u_user_widget__get_owning_player_pawn(this: blood_ark_client_core.UUserWi
 }
 
 /// @derived ShooterGame.exe UUserWidget::GetPlayerContext
-pub fn blood_ark_client_core.UUserWidget.get_player_context(this: blood_ark_client_core.UUserWidget) -> u64 {
+pub fn u_user_widget__get_player_context(this: blood_ark_client_core.UUserWidget) -> u64 {
     blood_ark_client_core.ark_place(1, 552)
 }
 
@@ -5778,7 +5778,7 @@ pub fn u_user_widget__is_added_to_viewport(this: blood_ark_client_core.UUserWidg
 
 /// @derived ShooterGame.exe UUserWidget::OnAnimationFinishedPlaying
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UUserWidget.on_animation_finished_playing(mut this: blood_ark_client_core.UUserWidget, arg0: blood_ark_client_core.UUMGSequencePlayer, mut heard: blood_ark_client_core.Heard) {
+pub fn u_user_widget__on_animation_finished_playing(mut this: blood_ark_client_core.UUserWidget, arg0: blood_ark_client_core.UUMGSequencePlayer, mut heard: blood_ark_client_core.Heard) {
     let was_stopped_sequence_players_count = this.stopped_sequence_players_count
     let was_stopped_sequence_players_room = this.stopped_sequence_players_room
     let v1 = was_stopped_sequence_players_count.to_u32().wrapping_add(1u32)
@@ -5920,7 +5920,7 @@ pub fn blood_ark_client_core.UUserWidget.on_keyboard_focus_received_implementati
 
 /// @derived ShooterGame.exe UUserWidget::PostInitProperties
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UUserWidget.post_init_properties(mut this: blood_ark_client_core.UUserWidget, mut heard: blood_ark_client_core.Heard) {
+pub fn u_user_widget__post_init_properties(mut this: blood_ark_client_core.UUserWidget, mut heard: blood_ark_client_core.Heard) {
     let was_components_room = this.components_room
     let v1 = was_components_room == 0i32
     let v2 = this.components_data == 0u64
@@ -6062,7 +6062,7 @@ pub fn blood_ark_client_core.UWidget.convert_visibility(this: blood_ark_client_c
 
 /// @derived ShooterGame.exe UWidget::ForceLayoutPrepass
 /// Holds where a `SWidget` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UWidget.force_layout_prepass(this: blood_ark_client_core.UWidget, mut this_my_gc_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, this_my_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, mut heard: blood_ark_client_core.Heard) {
+pub fn u_widget__force_layout_prepass(this: blood_ark_client_core.UWidget, mut this_my_gc_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, this_my_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.my_widget_weak_reference_count_reference_controller == 0u64
     let v2 = this.my_gc_widget_object == 0u64
     let v3 = this.my_gc_widget_weak_reference_count_reference_controller == 0u64
@@ -6181,7 +6181,7 @@ pub fn u_widget__is_design_time(this: blood_ark_client_core.UWidget) -> bool {
 }
 
 /// @derived ShooterGame.exe UWidget::IsHighlighted
-pub fn blood_ark_client_core.UWidget.is_highlighted(this: blood_ark_client_core.UWidget, this_my_gc_widget_object: blood_ark_client_core.SWidget, this_my_gc_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, this_my_widget_object: blood_ark_client_core.SWidget, mut this_my_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_widget__is_highlighted(this: blood_ark_client_core.UWidget, this_my_gc_widget_object: blood_ark_client_core.SWidget, this_my_gc_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, this_my_widget_object: blood_ark_client_core.SWidget, mut this_my_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, mut heard: blood_ark_client_core.Heard) -> bool {
     let was_shared_reference_count = this_my_widget_weak_reference_count_reference_controller.shared_reference_count
     let v1 = this.my_gc_widget_object == 0u64
     let v2 = this.my_widget_weak_reference_count_reference_controller == 0u64
@@ -6297,7 +6297,7 @@ pub fn blood_ark_client_core.UWidget.is_highlighted(this: blood_ark_client_core.
 
 /// @derived ShooterGame.exe UWidget::IsHovered
 /// Holds where a `SWidget` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UWidget.is_hovered(this: blood_ark_client_core.UWidget, this_my_gc_widget_object: blood_ark_client_core.SWidget, this_my_gc_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, this_my_widget_object: blood_ark_client_core.SWidget, mut this_my_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_widget__is_hovered(this: blood_ark_client_core.UWidget, this_my_gc_widget_object: blood_ark_client_core.SWidget, this_my_gc_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, this_my_widget_object: blood_ark_client_core.SWidget, mut this_my_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState, mut heard: blood_ark_client_core.Heard) -> bool {
     let was_shared_reference_count = this_my_widget_weak_reference_count_reference_controller.shared_reference_count
     let v1 = this.my_gc_widget_object == 0u64
     let v2 = this.my_widget_weak_reference_count_reference_controller == 0u64
@@ -6419,7 +6419,7 @@ pub fn blood_ark_client_core.UWidget.is_hovered(this: blood_ark_client_core.UWid
 
 /// @derived ShooterGame.exe UWidget::Modify
 /// Holds where a `UPanelSlot` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UWidget.modify(this: blood_ark_client_core.UWidget, arg0: bool, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_widget__modify(this: blood_ark_client_core.UWidget, arg0: bool, mut heard: blood_ark_client_core.Heard) -> bool {
     heard.call(">UObject::Modify(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${(if arg0 { "T" } else { "F" })})")
     if this.slot != 0u64 {
         heard.call(">UObject::Modify(${heard.thing(this.slot)},${(if arg0 { "T" } else { "F" })})")
@@ -7251,7 +7251,7 @@ pub fn blood_ark_client_core.UWidgetBlueprintLibrary.unhandled(mut heard: blood_
 }
 
 /// @derived ShooterGame.exe UWidgetSwitcher::GetSlotClass
-pub fn blood_ark_client_core.UWidgetSwitcher.get_slot_class(this: blood_ark_client_core.UWidgetSwitcher) -> u64 {
+pub fn u_widget_switcher__get_slot_class(this: blood_ark_client_core.UWidgetSwitcher) -> u64 {
     blood_ark_client_core.ark_place(5, 142)
 }
 

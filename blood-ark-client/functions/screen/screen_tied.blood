@@ -133,14 +133,14 @@ pub fn screen_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this_search_settings_object = blood_ark_client_core.FShooterOnlineSearchSettings { search_results_count: f.number(["this.SearchSettings.Object.SearchResults#num"]).to_i32(), search_state: f.number(["this.SearchSettings.Object.SearchState"]).to_u32() }
             let was_0 = arg0
             let was_1 = arg1
-            let given = blood_ark_client_core.AShooterGameSession.get_search_result_status(this, mut arg0, mut arg1, this_search_settings_object)
+            let given = a_shooter_game_session__get_search_result_status(this, mut arg0, mut arg1, this_search_settings_object)
             if arg0 != was_0 { f.put(["arg0"], "${arg0}") }
             if arg1 != was_1 { f.put(["arg1"], "${arg1}") }
             f.give("${given}")
         }
         "AShooterGameSession::OnFoundSessionEvent" => {
             let this = blood_ark_client_core.AShooterGameSession {  }
-            let given = blood_ark_client_core.AShooterGameSession.on_found_session_event(this)
+            let given = a_shooter_game_session__on_found_session_event(this)
             f.give(f.heard.thing(given))
         }
         "AShooterGameState::GetServerFramerate" => {
@@ -357,7 +357,7 @@ pub fn screen_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = blood_ark_client_core.FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let arg1 = blood_ark_client_core.FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
             let arg2 = blood_ark_client_core.FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
-            let given = blood_ark_client_core.FMath.point_dist_to_segment(arg0, arg1, arg2, mut f.heard)
+            let given = f_math__point_dist_to_segment(arg0, arg1, arg2, mut f.heard)
             f.give(f.heard.f32(given))
         }
         "FMath::SegmentDistToSegment" => {
@@ -395,7 +395,7 @@ pub fn screen_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FNameEntry::GetAnsiName" => {
             let this = blood_ark_client_core.FNameEntry {  }
-            let given = blood_ark_client_core.FNameEntry.get_ansi_name(this)
+            let given = f_name_entry__get_ansi_name(this)
             f.give(f.heard.thing(given))
         }
         "FPointerEvent::GetWheelDelta" => {
@@ -495,7 +495,7 @@ pub fn screen_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.UWorld { game_state: f.thing(["arg0*.GameState"]) }
             let arg0_at_game_state = blood_ark_client_core.AShooterGameState { day_number: f.number(["arg0*.GameState.DayNumber"]).to_i32(), day_time: f.f32(["arg0*.GameState.DayTime"]) }
-            let given = blood_ark_client_core.FTribeWar.is_valid_war(this, arg0, arg0_at, arg0_at_game_state, mut f.heard)
+            let given = f_tribe_war__is_valid_war(this, arg0, arg0_at, arg0_at_game_state, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "SConstraintCanvas::GetCachedGeometry" => {
@@ -506,7 +506,7 @@ pub fn screen_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "SCustomButtonWidget::SetButtonExtendedStyle" => {
             let this = blood_ark_client_core.SCustomButtonWidget { extended_style: f.thing(["this.ExtendedStyle"]) }
             let arg0 = f.thing(["arg0"])
-            blood_ark_client_core.SCustomButtonWidget.set_button_extended_style(mut this, arg0, mut f.heard)
+            s_custom_button_widget__set_button_extended_style(mut this, arg0, mut f.heard)
             f.put(["this.ExtendedStyle"], f.heard.thing(this.extended_style))
             f.give("-")
         }
@@ -519,19 +519,19 @@ pub fn screen_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = blood_ark_client_core.FGeometry {  }
             let arg1 = f.f64(["arg1"])
             let arg2 = f.f32(["arg2"])
-            blood_ark_client_core.SShooterGameSubtitleOverlay.tick(mut this, arg0, arg1, arg2)
+            s_shooter_game_subtitle_overlay__tick(mut this, arg0, arg1, arg2)
             f.put(["this.MediaCurrentTime"], f.heard.f64(this.media_current_time))
             f.put(["this.CurrentSubtitleEntry"], "${this.current_subtitle_entry}")
             f.give("-")
         }
         "SWidget::GetRenderTransform" => {
             let this = blood_ark_client_core.SWidget {  }
-            let given = blood_ark_client_core.SWidget.get_render_transform(this, mut f.heard)
+            let given = s_widget__get_render_transform(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "SWidget::GetRenderTransformPivot" => {
             let this = blood_ark_client_core.SWidget {  }
-            let given = blood_ark_client_core.SWidget.get_render_transform_pivot(this, mut f.heard)
+            let given = s_widget__get_render_transform_pivot(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "SWidget::IsEnabled" => {
@@ -541,7 +541,7 @@ pub fn screen_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UActorComponent::InvalidateLightingCache" => {
             let this = blood_ark_client_core.UActorComponent {  }
-            blood_ark_client_core.UActorComponent.invalidate_lighting_cache(this, mut f.heard)
+            u_actor_component__invalidate_lighting_cache(this, mut f.heard)
             f.give("-")
         }
         "UButton::GetButtonRef" => {
@@ -572,7 +572,7 @@ pub fn screen_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row1.push(blood_ark_client_core.TSharedPtr_FString_0 { object: f.thing(["this.Options.$i.Object"]) })
             }
             let this = blood_ark_client_core.UComboBoxString { options: row1, options_data: f.thing(["this.Options#data"]), options_count: f.number(["this.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.CurrentOptionPtr.Object"]) }
-            let given = blood_ark_client_core.UComboBoxString.get_selected_index(this)
+            let given = u_combo_box_string__get_selected_index(this)
             f.give("${given}")
         }
         _ => return false
@@ -605,7 +605,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let arg1 = f.thing(["arg1"])
             let arg2 = f.thing(["arg2"])
-            blood_ark_client_core.UContextMenu.initialize_me(mut this, arg0, arg1, arg2)
+            u_context_menu__initialize_me(mut this, arg0, arg1, arg2)
             f.put(["this.ParentMenuAnchor"], f.heard.thing(this.parent_menu_anchor))
             f.put(["this.ParentContextWidget"], f.heard.thing(this.parent_context_widget))
             f.put(["this.ParentContextMenu"], f.heard.thing(this.parent_context_menu))
@@ -618,12 +618,12 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UContextMenuItem::GetSubmenuEnabled" => {
             let this = blood_ark_client_core.UContextMenuItem { submenu_enabled: f.bool(["this.SubmenuEnabled"]) }
-            let given = blood_ark_client_core.UContextMenuItem.get_submenu_enabled(this)
+            let given = u_context_menu_item__get_submenu_enabled(this)
             f.give(if given { "T" } else { "F" })
         }
         "UCustomButtonWidget::GetParentScrollBox" => {
             let this = blood_ark_client_core.UCustomButtonWidget { parent_scroll_box: f.thing(["this.ParentScrollBox"]) }
-            let given = blood_ark_client_core.UCustomButtonWidget.get_parent_scroll_box(this)
+            let given = u_custom_button_widget__get_parent_scroll_box(this)
             f.give(f.heard.thing(given))
         }
         "UDataListEntryButton::CanBeClicked" => {
@@ -772,7 +772,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UDataListEntryButton { context_menu_anchor: f.thing(["this.ContextMenuAnchor"]) }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.UContextMenu { class: f.thing(["arg0*.Class"]), parent_menu_anchor: f.thing(["arg0*.ParentMenuAnchor"]), parent_context_widget: f.thing(["arg0*.ParentContextWidget"]), parent_context_menu: f.thing(["arg0*.ParentContextMenu"]) }
-            blood_ark_client_core.UDataListEntryButton.on_after_context_menu_created(this, arg0, mut arg0_at, mut f.heard)
+            u_data_list_entry_button__on_after_context_menu_created(this, arg0, mut arg0_at, mut f.heard)
             f.put(["arg0*.ParentMenuAnchor"], f.heard.thing(arg0_at.parent_menu_anchor))
             f.put(["arg0*.ParentContextWidget"], f.heard.thing(arg0_at.parent_context_widget))
             f.put(["arg0*.ParentContextMenu"], f.heard.thing(arg0_at.parent_context_menu))
@@ -806,7 +806,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let this_item_icon = blood_ark_client_core.UImage { brush_resource_object: f.thing(["this.ItemIcon.Brush.ResourceObject"]), my_image_object: f.thing(["this.ItemIcon.MyImage.Object"]) }
             let this_item_icon_my_image_object = blood_ark_client_core.SImage { image_value: f.thing(["this.ItemIcon.MyImage.Object.Image.Value"]), image_getter_delegate_instance: f.thing(["this.ItemIcon.MyImage.Object.Image.Getter.DelegateInstance"]), image_b_is_set: f.bool(["this.ItemIcon.MyImage.Object.Image.bIsSet"]) }
-            blood_ark_client_core.UDataListEntryButton_DyeResources.set_item_icon(this, arg0, mut this_item_icon, mut this_item_icon_my_image_object, mut f.heard)
+            u_data_list_entry_button_dye_resources__set_item_icon(this, arg0, mut this_item_icon, mut this_item_icon_my_image_object, mut f.heard)
             f.put(["this.ItemIcon.Brush.ResourceObject"], f.heard.thing(this_item_icon.brush_resource_object))
             f.put(["this.ItemIcon.MyImage.Object.Image.Value"], f.heard.thing(this_item_icon_my_image_object.image_value))
             f.put(["this.ItemIcon.MyImage.Object.Image.Getter.DelegateInstance"], f.heard.thing(this_item_icon_my_image_object.image_getter_delegate_instance))
@@ -832,7 +832,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UDataListEntryButton_HostSession { button: f.thing(["this.Button"]) }
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            let given = blood_ark_client_core.UDataListEntryButton_HostSession.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
+            let given = u_data_list_entry_button_host_session__is_selected(this, this_button, this_button_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UDataListEntryButton_HostSession::SetHasSaveData" => {
@@ -906,7 +906,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.number(["arg0"]).to_u32()
             let this_text_border = blood_ark_client_core.UBorder { horizontal_alignment: f.number(["this.TextBorder.HorizontalAlignment"]).to_u8(), my_border_object: f.thing(["this.TextBorder.MyBorder.Object"]) }
             let this_text_border_my_border_object = blood_ark_client_core.SBorder { child_slot_h_alignment: f.number(["this.TextBorder.MyBorder.Object.ChildSlot.HAlignment"]).to_u32() }
-            blood_ark_client_core.UDataListEntryButton_HostSession.set_text_justification(this, arg0, mut this_text_border, mut this_text_border_my_border_object, mut f.heard)
+            u_data_list_entry_button_host_session__set_text_justification(this, arg0, mut this_text_border, mut this_text_border_my_border_object, mut f.heard)
             f.put(["this.TextBorder.HorizontalAlignment"], "${this_text_border.horizontal_alignment}")
             f.put(["this.TextBorder.MyBorder.Object.ChildSlot.HAlignment"], "${this_text_border_my_border_object.child_slot_h_alignment}")
             f.give("-")
@@ -916,7 +916,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UDataListEntryButton_ListSession.clicked_button(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_data_list_entry_button_list_session__clicked_button(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -930,7 +930,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UDataListEntryButton_ListSession { button: f.thing(["this.Button"]) }
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            let given = blood_ark_client_core.UDataListEntryButton_ListSession.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
+            let given = u_data_list_entry_button_list_session__is_selected(this, this_button, this_button_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UDataListEntryButton_ListSession::SetParentScrollBox" => {
@@ -939,7 +939,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this_button = blood_ark_client_core.UCustomButtonWidget { parent_scroll_box: f.thing(["this.Button.ParentScrollBox"]) }
             let was_0 = this.parent_scroll_box
             let was_1 = this_button.parent_scroll_box
-            blood_ark_client_core.UDataListEntryButton_ListSession.set_parent_scroll_box(mut this, arg0, mut this_button, mut f.heard)
+            u_data_list_entry_button_list_session__set_parent_scroll_box(mut this, arg0, mut this_button, mut f.heard)
             if this.parent_scroll_box != was_0 { f.put(["this.ParentScrollBox"], f.heard.thing(this.parent_scroll_box)) }
             if this_button.parent_scroll_box != was_1 { f.put(["this.Button.ParentScrollBox"], f.heard.thing(this_button.parent_scroll_box)) }
             f.give("-")
@@ -949,7 +949,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.bool(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UDataListEntryButton_ListSession.set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_data_list_entry_button_list_session__set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -992,7 +992,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UDataListEntryButton_MainMenu.clicked_button(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_data_list_entry_button_main_menu__clicked_button(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -1006,7 +1006,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UDataListEntryButton_MainMenu { button: f.thing(["this.Button"]) }
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            let given = blood_ark_client_core.UDataListEntryButton_MainMenu.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
+            let given = u_data_list_entry_button_main_menu__is_selected(this, this_button, this_button_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UDataListEntryButton_MainMenu::SetSelected" => {
@@ -1014,7 +1014,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.bool(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UDataListEntryButton_MainMenu.set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_data_list_entry_button_main_menu__set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -1218,13 +1218,13 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UDataListEntryButton_PrimalItem::IsDurabilityBarVisible" => {
             let this = blood_ark_client_core.UDataListEntryButton_PrimalItem {  }
             let arg0 = blood_ark_client_core.UPrimalItem { b_is_repairing: f.bool(["arg0.bIsRepairing"]), b_use_item_durability: f.bool(["arg0.bUseItemDurability"]), b_is_blueprint: f.bool(["arg0.bIsBlueprint"]), b_is_egg: f.bool(["arg0.bIsEgg"]), craft_queue: f.number(["arg0.CraftQueue"]).to_u16(), egg_dino_class_to_spawn_class: f.thing(["arg0.EggDinoClassToSpawn.Class"]), max_durabiltiy_override: f.f32(["arg0.MaxDurabiltiyOverride"]) }
-            let given = blood_ark_client_core.UDataListEntryButton_PrimalItem.is_durability_bar_visible(this, arg0, mut f.heard)
+            let given = u_data_list_entry_button_primal_item__is_durability_bar_visible(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UDataListEntryButton_PrimalItem::IsEggIncubationBarVisible" => {
             let this = blood_ark_client_core.UDataListEntryButton_PrimalItem {  }
             let arg0 = blood_ark_client_core.UPrimalItem { b_is_egg: f.bool(["arg0.bIsEgg"]), egg_dino_class_to_spawn_class: f.thing(["arg0.EggDinoClassToSpawn.Class"]) }
-            let given = blood_ark_client_core.UDataListEntryButton_PrimalItem.is_egg_incubation_bar_visible(this, arg0, mut f.heard)
+            let given = u_data_list_entry_button_primal_item__is_egg_incubation_bar_visible(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UDataListEntryButton_PrimalItem::IsRepairingBarVisible" => {
@@ -1251,7 +1251,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UDataListEntryWidget::AllowDragging" => {
             let this = blood_ark_client_core.UDataListEntryWidget { my_data_list_button: f.thing(["this.MyDataListButton"]) }
-            let given = blood_ark_client_core.UDataListEntryWidget.allow_dragging(this, mut f.heard)
+            let given = u_data_list_entry_widget__allow_dragging(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UDataListEntryWidget::DoesDataListPanelUseListWidgets" => {
@@ -1284,7 +1284,7 @@ pub fn screen_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UDataListEntryWidget::GetDataListButton" => {
             let this = blood_ark_client_core.UDataListEntryWidget { my_data_list_button: f.thing(["this.MyDataListButton"]) }
-            let given = blood_ark_client_core.UDataListEntryWidget.get_data_list_button(this)
+            let given = u_data_list_entry_widget__get_data_list_button(this)
             f.give(f.heard.thing(given))
         }
         "UDataListEntryWidget::GetDataListObjectForTooltip" => {
@@ -1568,7 +1568,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UDataListPanel::DoubleClickedEntryButton" => {
             let this = blood_ark_client_core.UDataListPanel {  }
             let arg0 = f.thing(["arg0"])
-            blood_ark_client_core.UDataListPanel.double_clicked_entry_button(this, arg0, mut f.heard)
+            u_data_list_panel__double_clicked_entry_button(this, arg0, mut f.heard)
             f.give("-")
         }
         "UDataListPanel::GetButtonForEntry" => {
@@ -1643,7 +1643,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(f.thing(["arg0.$i"]))
             }
             let arg0 = blood_ark_client_core.TArray_IDataListEntryInterface_TSizedDefaultAllocator_32 { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32(), room: f.number(["arg0#max"]).to_i32() }
-            blood_ark_client_core.UDataListPanel.get_raw_data_list_entries(this, mut arg0, mut f.heard)
+            u_data_list_panel__get_raw_data_list_entries(this, mut arg0, mut f.heard)
             f.grow_list("arg0", arg0.items.len())
             for i in 0..arg0.items.len() {
                 f.put(["arg0.$i"], f.heard.thing(arg0.items[i]))
@@ -1811,13 +1811,13 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = blood_ark_client_core.FString { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
             let arg1 = f.thing(["arg1"])
             let arg2 = f.thing(["arg2"])
-            blood_ark_client_core.UDataListPanel.on_add_item_to_custom_folder(this, arg0, arg1, arg2, mut f.heard)
+            u_data_list_panel__on_add_item_to_custom_folder(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "UDataListPanel::OnFolderOperationFailed" => {
             let this = blood_ark_client_core.UDataListPanel {  }
             let arg0 = blood_ark_client_core.FString { data: f.thing(["arg0#data"]) }
-            blood_ark_client_core.UDataListPanel.on_folder_operation_failed(this, arg0, mut f.heard)
+            u_data_list_panel__on_folder_operation_failed(this, arg0, mut f.heard)
             f.give("-")
         }
         "UDataListPanel::OnTransferItemToRemoteFolder" => {
@@ -1825,7 +1825,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = blood_ark_client_core.FString { data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
             let arg1 = f.thing(["arg1"])
             let arg2 = f.thing(["arg2"])
-            blood_ark_client_core.UDataListPanel.on_transfer_item_to_remote_folder(this, arg0, arg1, arg2, mut f.heard)
+            u_data_list_panel__on_transfer_item_to_remote_folder(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "UDataListPanel::SelectedButton" => {
@@ -1887,7 +1887,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UDataListPanel::SetMinimalRefreshMode" => {
             let this = blood_ark_client_core.UDataListPanel { b_minimal_refresh_mode: f.bool(["this.bMinimalRefreshMode"]), b_pending_normal_refresh: f.bool(["this.bPendingNormalRefresh"]) }
             let arg0 = f.bool(["arg0"])
-            blood_ark_client_core.UDataListPanel.set_minimal_refresh_mode(mut this, arg0, mut f.heard)
+            u_data_list_panel__set_minimal_refresh_mode(mut this, arg0, mut f.heard)
             f.put(["this.bMinimalRefreshMode"], if this.b_minimal_refresh_mode { "T" } else { "F" })
             f.give("-")
         }
@@ -1971,7 +1971,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row7.push(blood_ark_client_core.FString { data: f.thing(["this.MyDataListProviderInterface.CurrentFolderPath.$i#data"]) })
             }
             let this_my_data_list_provider_interface = blood_ark_client_core.IDataListProviderInterface { current_folder_path: row7, current_folder_path_data: f.thing(["this.MyDataListProviderInterface.CurrentFolderPath#data"]), current_folder_path_count: f.number(["this.MyDataListProviderInterface.CurrentFolderPath#num"]).to_i32(), current_folder_path_room: f.number(["this.MyDataListProviderInterface.CurrentFolderPath#max"]).to_i32(), b_ignore_folders: f.bool(["this.MyDataListProviderInterface.bIgnoreFolders"]) }
-            blood_ark_client_core.UDataListPanel.update_folder_status(mut this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, mut this_my_data_list_provider_interface, mut f.heard)
+            u_data_list_panel__update_folder_status(mut this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, mut this_my_data_list_provider_interface, mut f.heard)
             for i in 0..this.custom_folders.len() {
                 for j in 0..this.custom_folders[i].items_______.len() {
                     f.put(["this.CustomFolders.$i.$j"], "${this.custom_folders[i].items_______[j]}")
@@ -2032,7 +2032,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UDinoListButtonWidget.clicked_button(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_dino_list_button_widget__clicked_button(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -2075,7 +2075,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UDinoListButtonWidget { button: f.thing(["this.Button"]) }
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            let given = blood_ark_client_core.UDinoListButtonWidget.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
+            let given = u_dino_list_button_widget__is_selected(this, this_button, this_button_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UDinoListButtonWidget::IsValidForUpload" => {
@@ -2087,7 +2087,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UDinoListButtonWidget { context_menu_anchor: f.thing(["this.ContextMenuAnchor"]) }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.UContextMenu { class: f.thing(["arg0*.Class"]), parent_menu_anchor: f.thing(["arg0*.ParentMenuAnchor"]), parent_context_widget: f.thing(["arg0*.ParentContextWidget"]), parent_context_menu: f.thing(["arg0*.ParentContextMenu"]) }
-            blood_ark_client_core.UDinoListButtonWidget.on_after_context_menu_created(this, arg0, mut arg0_at, mut f.heard)
+            u_dino_list_button_widget__on_after_context_menu_created(this, arg0, mut arg0_at, mut f.heard)
             f.put(["arg0*.ParentMenuAnchor"], f.heard.thing(arg0_at.parent_menu_anchor))
             f.put(["arg0*.ParentContextWidget"], f.heard.thing(arg0_at.parent_context_widget))
             f.put(["arg0*.ParentContextMenu"], f.heard.thing(arg0_at.parent_context_menu))
@@ -2097,7 +2097,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UDinoListButtonWidget { context_menu_anchor: f.thing(["this.ContextMenuAnchor"]) }
             let arg0 = blood_ark_client_core.TSubclassOf_UUserWidget { class: f.thing(["arg0.Class"]) }
             let this_context_menu_anchor = blood_ark_client_core.UMenuAnchor { menu_class_class: f.thing(["this.ContextMenuAnchor.MenuClass.Class"]) }
-            blood_ark_client_core.UDinoListButtonWidget.set_context_menu_class(this, arg0, mut this_context_menu_anchor)
+            u_dino_list_button_widget__set_context_menu_class(this, arg0, mut this_context_menu_anchor)
             f.put(["this.ContextMenuAnchor.MenuClass.Class"], f.heard.thing(this_context_menu_anchor.menu_class_class))
             f.give("-")
         }
@@ -2106,7 +2106,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.bool(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UDinoListButtonWidget.set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_dino_list_button_widget__set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -2148,7 +2148,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UDyeRegionButtonWidget.clicked_button(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_dye_region_button_widget__clicked_button(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -2160,7 +2160,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this_button_my_gc_widget_weak_reference_count_reference_controller = blood_ark_client_core.SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.Button.MyGCWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
             let this_button_my_widget_object = blood_ark_client_core.SWidget { enabled_state_value: f.bool(["this.Button.MyWidget.Object.EnabledState.Value"]) }
             let this_button_my_widget_weak_reference_count_reference_controller = blood_ark_client_core.SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.Button.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
-            let given = blood_ark_client_core.UDyeRegionButtonWidget.is_enabled(this, this_button, this_button_my_gc_widget_object, this_button_my_gc_widget_weak_reference_count_reference_controller, this_button_my_widget_object, mut this_button_my_widget_weak_reference_count_reference_controller, mut f.heard)
+            let given = u_dye_region_button_widget__is_enabled(this, this_button, this_button_my_gc_widget_object, this_button_my_gc_widget_weak_reference_count_reference_controller, this_button_my_widget_object, mut this_button_my_widget_weak_reference_count_reference_controller, mut f.heard)
             f.put(["this.Button.MyWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"], "${this_button_my_widget_weak_reference_count_reference_controller.shared_reference_count}")
             f.give(if given { "T" } else { "F" })
         }
@@ -2187,7 +2187,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UHUDOVerlayWidget::UsedScreenProjectionTransform" => {
             let this = blood_ark_client_core.UHUDOVerlayWidget { f_last_used_transform_m_0: f.f32(["this.FLastUsedTransform.M.0"]), f_last_used_transform_m_1: f.f32(["this.FLastUsedTransform.M.1"]), f_last_used_transform_m_2: f.f32(["this.FLastUsedTransform.M.2"]), f_last_used_transform_m_3: f.f32(["this.FLastUsedTransform.M.3"]), f_last_used_transform_m_4: f.f32(["this.FLastUsedTransform.M.4"]), f_last_used_transform_m_5: f.f32(["this.FLastUsedTransform.M.5"]), f_last_used_transform_m_6: f.f32(["this.FLastUsedTransform.M.6"]), f_last_used_transform_m_7: f.f32(["this.FLastUsedTransform.M.7"]), f_last_used_transform_m_8: f.f32(["this.FLastUsedTransform.M.8"]), f_last_used_transform_m_9: f.f32(["this.FLastUsedTransform.M.9"]), f_last_used_transform_m_10: f.f32(["this.FLastUsedTransform.M.10"]), f_last_used_transform_m_11: f.f32(["this.FLastUsedTransform.M.11"]), f_last_used_transform_m_12: f.f32(["this.FLastUsedTransform.M.12"]), f_last_used_transform_m_13: f.f32(["this.FLastUsedTransform.M.13"]), f_last_used_transform_m_14: f.f32(["this.FLastUsedTransform.M.14"]), f_last_used_transform_m_15: f.f32(["this.FLastUsedTransform.M.15"]) }
             let arg0 = blood_ark_client_core.FScaleRotationTranslationMatrix { m_0: f.f32(["arg0.M.0"]), m_1: f.f32(["arg0.M.1"]), m_2: f.f32(["arg0.M.2"]), m_3: f.f32(["arg0.M.3"]), m_4: f.f32(["arg0.M.4"]), m_5: f.f32(["arg0.M.5"]), m_6: f.f32(["arg0.M.6"]), m_7: f.f32(["arg0.M.7"]), m_8: f.f32(["arg0.M.8"]), m_9: f.f32(["arg0.M.9"]), m_10: f.f32(["arg0.M.10"]), m_11: f.f32(["arg0.M.11"]), m_12: f.f32(["arg0.M.12"]), m_13: f.f32(["arg0.M.13"]), m_14: f.f32(["arg0.M.14"]), m_15: f.f32(["arg0.M.15"]) }
-            blood_ark_client_core.UHUDOVerlayWidget.used_screen_projection_transform(mut this, arg0)
+            uhudo_verlay_widget__used_screen_projection_transform(mut this, arg0)
             f.put(["this.FLastUsedTransform.M.0"], f.heard.f32(this.f_last_used_transform_m_0))
             f.put(["this.FLastUsedTransform.M.1"], f.heard.f32(this.f_last_used_transform_m_1))
             f.put(["this.FLastUsedTransform.M.2"], f.heard.f32(this.f_last_used_transform_m_2))
@@ -2344,7 +2344,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UInventoryPanelWidget::GetCreaturesTabButton" => {
             let this = blood_ark_client_core.UInventoryPanelWidget { creatures_button: f.thing(["this.CreaturesButton"]) }
-            let given = blood_ark_client_core.UInventoryPanelWidget.get_creatures_tab_button(this)
+            let given = u_inventory_panel_widget__get_creatures_tab_button(this)
             f.give(f.heard.thing(given))
         }
         "UInventoryPanelWidget::GetInventoryDataList" => {
@@ -2354,7 +2354,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UInventoryPanelWidget::GetParentPrimalUI" => {
             let this = blood_ark_client_core.UInventoryPanelWidget { inventory_ui: f.thing(["this.InventoryUI"]) }
-            let given = blood_ark_client_core.UInventoryPanelWidget.get_parent_primal_ui(this)
+            let given = u_inventory_panel_widget__get_parent_primal_ui(this)
             f.give(f.heard.thing(given))
         }
         "UInventoryPanelWidget::GetSearchTextBox" => {
@@ -2424,7 +2424,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this_data_list_switcher = blood_ark_client_core.UWidgetSwitcher { active_widget_index: f.number(["this.DataListSwitcher.ActiveWidgetIndex"]).to_i32(), my_widget_switcher_object: f.thing(["this.DataListSwitcher.MyWidgetSwitcher.Object"]) }
             let this_data_list_switcher_my_widget_switcher_object = blood_ark_client_core.SWidgetSwitcher { widget_index_value: f.number(["this.DataListSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Value"]).to_i32() }
             let this_inventory_data_list = blood_ark_client_core.UDataListPanel { sort_type: f.number(["this.InventoryDataList.SortType"]).to_i8() }
-            let given = blood_ark_client_core.UInventoryPanelWidget.get_sort_type(this, this_crafting_data_list, this_data_list_switcher, this_data_list_switcher_my_widget_switcher_object, this_inventory_data_list, mut f.heard)
+            let given = u_inventory_panel_widget__get_sort_type(this, this_crafting_data_list, this_data_list_switcher, this_data_list_switcher_my_widget_switcher_object, this_inventory_data_list, mut f.heard)
             f.give("${given}")
         }
         "UInventoryPanelWidget::GetTooltipToggleButton" => {
@@ -2436,21 +2436,21 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UInventoryPanelWidget { data_list_switcher: f.thing(["this.DataListSwitcher"]) }
             let this_data_list_switcher = blood_ark_client_core.UWidgetSwitcher { active_widget_index: f.number(["this.DataListSwitcher.ActiveWidgetIndex"]).to_i32(), my_widget_switcher_object: f.thing(["this.DataListSwitcher.MyWidgetSwitcher.Object"]) }
             let this_data_list_switcher_my_widget_switcher_object = blood_ark_client_core.SWidgetSwitcher { widget_index_value: f.number(["this.DataListSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Value"]).to_i32() }
-            let given = blood_ark_client_core.UInventoryPanelWidget.is_showing_craftables(this, this_data_list_switcher, this_data_list_switcher_my_widget_switcher_object, mut f.heard)
+            let given = u_inventory_panel_widget__is_showing_craftables(this, this_data_list_switcher, this_data_list_switcher_my_widget_switcher_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UInventoryPanelWidget::IsShowingCreatures" => {
             let this = blood_ark_client_core.UInventoryPanelWidget { data_list_switcher: f.thing(["this.DataListSwitcher"]) }
             let this_data_list_switcher = blood_ark_client_core.UWidgetSwitcher { active_widget_index: f.number(["this.DataListSwitcher.ActiveWidgetIndex"]).to_i32(), my_widget_switcher_object: f.thing(["this.DataListSwitcher.MyWidgetSwitcher.Object"]) }
             let this_data_list_switcher_my_widget_switcher_object = blood_ark_client_core.SWidgetSwitcher { widget_index_value: f.number(["this.DataListSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Value"]).to_i32() }
-            let given = blood_ark_client_core.UInventoryPanelWidget.is_showing_creatures(this, this_data_list_switcher, this_data_list_switcher_my_widget_switcher_object, mut f.heard)
+            let given = u_inventory_panel_widget__is_showing_creatures(this, this_data_list_switcher, this_data_list_switcher_my_widget_switcher_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UInventoryPanelWidget::IsShowingItems" => {
             let this = blood_ark_client_core.UInventoryPanelWidget { data_list_switcher: f.thing(["this.DataListSwitcher"]) }
             let this_data_list_switcher = blood_ark_client_core.UWidgetSwitcher { active_widget_index: f.number(["this.DataListSwitcher.ActiveWidgetIndex"]).to_i32(), my_widget_switcher_object: f.thing(["this.DataListSwitcher.MyWidgetSwitcher.Object"]) }
             let this_data_list_switcher_my_widget_switcher_object = blood_ark_client_core.SWidgetSwitcher { widget_index_value: f.number(["this.DataListSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Value"]).to_i32() }
-            let given = blood_ark_client_core.UInventoryPanelWidget.is_showing_items(this, this_data_list_switcher, this_data_list_switcher_my_widget_switcher_object, mut f.heard)
+            let given = u_inventory_panel_widget__is_showing_items(this, this_data_list_switcher, this_data_list_switcher_my_widget_switcher_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UInventoryPanelWidget::OnCraftingItemSelected" => {
@@ -2713,7 +2713,7 @@ pub fn screen_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UInventoryStatsPanel { stats_widget_switcher: f.thing(["this.StatsWidgetSwitcher"]), player_stats_tab_button: f.thing(["this.PlayerStatsTabButton"]), remote_stats_tab_button: f.thing(["this.RemoteStatsTabButton"]) }
             let this_stats_widget_switcher = blood_ark_client_core.UWidgetSwitcher { active_widget_index: f.number(["this.StatsWidgetSwitcher.ActiveWidgetIndex"]).to_i32(), my_widget_switcher_object: f.thing(["this.StatsWidgetSwitcher.MyWidgetSwitcher.Object"]) }
             let this_stats_widget_switcher_my_widget_switcher_object = blood_ark_client_core.SWidgetSwitcher { widget_index_value: f.number(["this.StatsWidgetSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Value"]).to_i32() }
-            let given = blood_ark_client_core.UInventoryStatsPanel.get_active_tab_button(this, this_stats_widget_switcher, this_stats_widget_switcher_my_widget_switcher_object, mut f.heard)
+            let given = u_inventory_stats_panel__get_active_tab_button(this, this_stats_widget_switcher, this_stats_widget_switcher_my_widget_switcher_object, mut f.heard)
             f.give(f.heard.thing(given))
         }
         _ => return false
@@ -2809,7 +2809,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UMissionBiomeCompletionWidget { button: f.thing(["this.Button"]) }
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            let given = blood_ark_client_core.UMissionBiomeCompletionWidget.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
+            let given = u_mission_biome_completion_widget__is_selected(this, this_button, this_button_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UMissionBiomeCompletionWidget::SetSelected" => {
@@ -2817,7 +2817,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.bool(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UMissionBiomeCompletionWidget.set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_mission_biome_completion_widget__set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -2836,7 +2836,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UMissionListEntryWidget { button: f.thing(["this.Button"]) }
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            let given = blood_ark_client_core.UMissionListEntryWidget.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
+            let given = u_mission_list_entry_widget__is_selected(this, this_button, this_button_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UMissionListEntryWidget::SetDistanceToDispatcher" => {
@@ -2883,7 +2883,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.bool(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UMissionListEntryWidget.set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_mission_list_entry_widget__set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -2923,7 +2923,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UMissionRequirementEntryWidget::SetCustomTag" => {
             let this = blood_ark_client_core.UMissionRequirementEntryWidget { custom_tag: f.name(["this.CustomTag"]) }
             let arg0 = f.name(["arg0"])
-            blood_ark_client_core.UMissionRequirementEntryWidget.set_custom_tag(mut this, arg0)
+            u_mission_requirement_entry_widget__set_custom_tag(mut this, arg0)
             f.put(["this.CustomTag"], f.heard.name(this.custom_tag))
             f.give("-")
         }
@@ -2974,7 +2974,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UPaintingTexture::MarkForSaving" => {
             let this = blood_ark_client_core.UPaintingTexture { b_needs_saving: f.bool(["this.bNeedsSaving"]) }
-            blood_ark_client_core.UPaintingTexture.mark_for_saving(mut this)
+            u_painting_texture__mark_for_saving(mut this)
             f.put(["this.bNeedsSaving"], if this.b_needs_saving { "T" } else { "F" })
             f.give("-")
         }
@@ -3029,7 +3029,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let arg1 = blood_ark_client_core.FString {  }
             let arg2 = f.thing(["arg2"])
-            blood_ark_client_core.UPrimalItemInventoryToolTipWidget.init_tool_tip(mut this, arg0, arg1, arg2, mut f.heard)
+            u_primal_item_inventory_tool_tip_widget__init_tool_tip(mut this, arg0, arg1, arg2, mut f.heard)
             f.put(["this.MyItem.ObjectIndex"], "${this.my_item_object_index}")
             f.put(["this.MyItem.ObjectSerialNumber"], "${this.my_item_object_serial_number}")
             f.put(["this.MyEngramEntry"], f.heard.thing(this.my_engram_entry))
@@ -3040,7 +3040,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let arg1 = blood_ark_client_core.FString {  }
             let arg2 = f.thing(["arg2"])
-            blood_ark_client_core.UPrimalItemToolTipWidget.init_tool_tip(mut this, arg0, arg1, arg2, mut f.heard)
+            u_primal_item_tool_tip_widget__init_tool_tip(mut this, arg0, arg1, arg2, mut f.heard)
             f.put(["this.MyItem.ObjectIndex"], "${this.my_item_object_index}")
             f.put(["this.MyItem.ObjectSerialNumber"], "${this.my_item_object_serial_number}")
             f.give("-")
@@ -3052,7 +3052,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UPrimalUI::AddedToViewport" => {
             let this = blood_ark_client_core.UPrimalUI {  }
-            blood_ark_client_core.UPrimalUI.added_to_viewport(this, mut f.heard)
+            u_primal_ui__added_to_viewport(this, mut f.heard)
             f.give("-")
         }
         "UPrimalUI::CacheLastHighlightedWidget" => {
@@ -3105,7 +3105,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UPrimalUI::CheckGamepadActiveChanged" => {
             let this = blood_ark_client_core.UPrimalUI { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]) }
             let arg0 = f.bool(["arg0"])
-            blood_ark_client_core.UPrimalUI.check_gamepad_active_changed(mut this, arg0, mut f.heard)
+            u_primal_ui__check_gamepad_active_changed(mut this, arg0, mut f.heard)
             f.put(["this.bCachedIsGamepadActive"], if this.b_cached_is_gamepad_active { "T" } else { "F" })
             f.give("-")
         }
@@ -3311,7 +3311,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UPrimalUI::GetTopLevelParentPrimalUI" => {
             let this = blood_ark_client_core.UPrimalUI {  }
-            let given = blood_ark_client_core.UPrimalUI.get_top_level_parent_primal_ui(this, mut f.heard)
+            let given = u_primal_ui__get_top_level_parent_primal_ui(this, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UPrimalUI::GetWidgetParentScrollBox" => {
@@ -3336,7 +3336,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg1 = f.thing(["arg1"])
             let arg2 = f.number(["arg2"]).to_u32()
             let arg3 = f.number(["arg3"]).to_u32()
-            blood_ark_client_core.UPrimalUI.init_for_objects(this, arg0, arg1, arg2, arg3)
+            u_primal_ui__init_for_objects(this, arg0, arg1, arg2, arg3)
             f.give("-")
         }
         "UPrimalUI::InitializeButtonNameWithClick" => {
@@ -3422,13 +3422,13 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let arg1 = blood_ark_client_core.FString { data: f.thing(["arg1#data"]) }
             let arg2 = f.number(["arg2"]).to_i32()
-            blood_ark_client_core.UPrimalUI.notify_inventory_folder_added(this, arg0, arg1, arg2, mut f.heard)
+            u_primal_ui__notify_inventory_folder_added(this, arg0, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "UPrimalUI::OnConfirmationDialogClosed" => {
             let this = blood_ark_client_core.UPrimalUI {  }
             let arg0 = f.bool(["arg0"])
-            blood_ark_client_core.UPrimalUI.on_confirmation_dialog_closed(this, arg0, mut f.heard)
+            u_primal_ui__on_confirmation_dialog_closed(this, arg0, mut f.heard)
             f.give("-")
         }
         "UPrimalUI::OnGamepadActiveChanged" => {
@@ -3496,7 +3496,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UPrimalUI::RemovedFromViewport" => {
             let this = blood_ark_client_core.UPrimalUI {  }
-            blood_ark_client_core.UPrimalUI.removed_from_viewport(this, mut f.heard)
+            u_primal_ui__removed_from_viewport(this, mut f.heard)
             f.give("-")
         }
         "UPrimalUI::SetItemContainer" => {
@@ -3562,7 +3562,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UPrimalUI {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.UWidget { adjacent_up_object_index: f.number(["arg0*.AdjacentUp.ObjectIndex"]).to_i32(), adjacent_up_object_serial_number: f.number(["arg0*.AdjacentUp.ObjectSerialNumber"]).to_i32(), adjacent_down_object_index: f.number(["arg0*.AdjacentDown.ObjectIndex"]).to_i32(), adjacent_down_object_serial_number: f.number(["arg0*.AdjacentDown.ObjectSerialNumber"]).to_i32(), adjacent_right_object_index: f.number(["arg0*.AdjacentRight.ObjectIndex"]).to_i32(), adjacent_right_object_serial_number: f.number(["arg0*.AdjacentRight.ObjectSerialNumber"]).to_i32(), adjacent_left_object_index: f.number(["arg0*.AdjacentLeft.ObjectIndex"]).to_i32(), adjacent_left_object_serial_number: f.number(["arg0*.AdjacentLeft.ObjectSerialNumber"]).to_i32() }
-            blood_ark_client_core.UPrimalUI.setup_special_widget_adjacents(this, arg0, mut arg0_at, mut f.heard)
+            u_primal_ui__setup_special_widget_adjacents(this, arg0, mut arg0_at, mut f.heard)
             f.put(["arg0*.AdjacentUp.ObjectIndex"], "${arg0_at.adjacent_up_object_index}")
             f.put(["arg0*.AdjacentUp.ObjectSerialNumber"], "${arg0_at.adjacent_up_object_serial_number}")
             f.put(["arg0*.AdjacentDown.ObjectIndex"], "${arg0_at.adjacent_down_object_index}")
@@ -3593,7 +3593,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UPrimalUI::StadiaDetermineIfButtonShouldTriggerHeldActivation" => {
             let this = blood_ark_client_core.UPrimalUI { b_is_holding_select_button: f.bool(["this.bIsHoldingSelectButton"]) }
-            blood_ark_client_core.UPrimalUI.stadia_determine_if_button_should_trigger_held_activation(mut this, mut f.heard)
+            u_primal_ui__stadia_determine_if_button_should_trigger_held_activation(mut this, mut f.heard)
             f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" })
             f.give("-")
         }
@@ -3639,7 +3639,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UPrimalUI::UpdateHighlightedWidgets" => {
             let this = blood_ark_client_core.UPrimalUI {  }
             let arg0 = blood_ark_client_core.TArray_UWidget_TSizedDefaultAllocator_32 { data: f.thing(["arg0#data"]) }
-            blood_ark_client_core.UPrimalUI.update_highlighted_widgets(this, arg0, mut f.heard)
+            u_primal_ui__update_highlighted_widgets(this, arg0, mut f.heard)
             f.give("-")
         }
         "UPrimalUI::WantsVisible" => {
@@ -3706,7 +3706,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UScriptStruct_TCppStructOps_FKeyBindingItem {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.FKeyBindingItem { widget_name: f.name(["arg0*.WidgetName"]), action_name_data: f.thing(["arg0*.ActionName#data"]), action_name_count: f.number(["arg0*.ActionName#num"]).to_i32(), action_name_room: f.number(["arg0*.ActionName#max"]).to_i32() }
-            blood_ark_client_core.UScriptStruct_TCppStructOps_FKeyBindingItem.construct(this, arg0, mut arg0_at, mut f.heard)
+            u_script_struct_t_cpp_struct_ops_f_key_binding_item__construct(this, arg0, mut arg0_at, mut f.heard)
             f.put(["arg0*.WidgetName"], f.heard.name(arg0_at.widget_name))
             f.put(["arg0*.ActionName#data"], f.heard.thing(arg0_at.action_name_data))
             f.put(["arg0*.ActionName#num"], "${arg0_at.action_name_count}")
@@ -3717,7 +3717,7 @@ pub fn screen_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.FLeaderboardColumnDefinition { column_padding_left: f.f32(["arg0*.ColumnPadding.Left"]), column_padding_top: f.f32(["arg0*.ColumnPadding.Top"]), column_padding_right: f.f32(["arg0*.ColumnPadding.Right"]), column_padding_bottom: f.f32(["arg0*.ColumnPadding.Bottom"]), font_font_object: f.thing(["arg0*.Font.FontObject"]), font_font_draw_scalar: f.f32(["arg0*.Font.FontDrawScalar"]), font_enable_outline_and_glow_in_shader: f.bool(["arg0*.Font.EnableOutlineAndGlowInShader"]), font_font_name: f.name(["arg0*.Font.FontName"]), font_size: f.number(["arg0*.Font.Size"]).to_i32(), font_hinting: f.number(["arg0*.Font.Hinting"]).to_u8() }
-            blood_ark_client_core.UScriptStruct_TCppStructOps_FLeaderboardColumnDefinition.construct(this, arg0, mut arg0_at, mut f.heard)
+            u_script_struct_t_cpp_struct_ops_f_leaderboard_column_definition__construct(this, arg0, mut arg0_at, mut f.heard)
             f.put(["arg0*.ColumnPadding.Left"], f.heard.f32(arg0_at.column_padding_left))
             f.put(["arg0*.ColumnPadding.Top"], f.heard.f32(arg0_at.column_padding_top))
             f.put(["arg0*.ColumnPadding.Right"], f.heard.f32(arg0_at.column_padding_right))
@@ -3801,7 +3801,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UScriptStruct::TCppStructOps<FPrimalFolderIcons>::Construct" => {
             let this = blood_ark_client_core.UScriptStruct_TCppStructOps_FPrimalFolderIcons {  }
             let arg0 = f.thing(["arg0"])
-            blood_ark_client_core.UScriptStruct_TCppStructOps_FPrimalFolderIcons.construct(this, arg0, mut f.heard)
+            u_script_struct_t_cpp_struct_ops_f_primal_folder_icons__construct(this, arg0, mut f.heard)
             f.give("-")
         }
         "UScrollBox::GetVisibleChildrenOffset" => {
@@ -3864,7 +3864,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.USizeBox { b_override_max_desired_height: f.bool(["this.bOverride_MaxDesiredHeight"]), max_desired_height: f.f32(["this.MaxDesiredHeight"]) }
             let arg0 = f.thing(["arg0"])
             let arg0_at = f.f32(["arg0*"])
-            let given = blood_ark_client_core.USizeBox.get_max_desired_height(this, arg0, mut arg0_at)
+            let given = u_size_box__get_max_desired_height(this, arg0, mut arg0_at)
             f.put(["arg0*"], f.heard.f32(arg0_at))
             f.give(if given { "T" } else { "F" })
         }
@@ -3888,7 +3888,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.USpawnMapWidget { spawn_ui: f.thing(["this.SpawnUI"]) }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.UPrimalUI { class: f.thing(["arg0*.Class"]) }
-            blood_ark_client_core.USpawnMapWidget.assign_spawn_ui(mut this, arg0, arg0_at, mut f.heard)
+            u_spawn_map_widget__assign_spawn_ui(mut this, arg0, arg0_at, mut f.heard)
             f.put(["this.SpawnUI"], f.heard.thing(this.spawn_ui))
             f.give("-")
         }
@@ -3903,7 +3903,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(f.number(["arg0.$i"]).to_u16())
             }
             let arg0 = blood_ark_client_core.FString { items__: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
-            blood_ark_client_core.USpawnMapWidget.set_bed_name_filter(mut this, arg0, mut f.heard)
+            u_spawn_map_widget__set_bed_name_filter(mut this, arg0, mut f.heard)
             f.grow_list("this.BedNameFilter", this.bed_name_filter.len())
             for i in 0..this.bed_name_filter.len() {
                 f.put(["this.BedNameFilter.$i"], "${this.bed_name_filter[i]}")
@@ -3923,7 +3923,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.bool(["arg0"])
             let this_pulsating_switcher = blood_ark_client_core.UWidgetSwitcher { slots_count: f.number(["this.PulsatingSwitcher.Slots#num"]).to_i32(), active_widget_index: f.number(["this.PulsatingSwitcher.ActiveWidgetIndex"]).to_i32(), my_widget_switcher_object: f.thing(["this.PulsatingSwitcher.MyWidgetSwitcher.Object"]) }
             let this_pulsating_switcher_my_widget_switcher_object = blood_ark_client_core.SWidgetSwitcher { widget_index_value: f.number(["this.PulsatingSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Value"]).to_i32(), widget_index_getter_delegate_instance: f.thing(["this.PulsatingSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Getter.DelegateInstance"]), widget_index_b_is_set: f.bool(["this.PulsatingSwitcher.MyWidgetSwitcher.Object.WidgetIndex.bIsSet"]) }
-            blood_ark_client_core.UStatWidget.set_pulsating_mode(this, arg0, mut this_pulsating_switcher, mut this_pulsating_switcher_my_widget_switcher_object, mut f.heard)
+            u_stat_widget__set_pulsating_mode(this, arg0, mut this_pulsating_switcher, mut this_pulsating_switcher_my_widget_switcher_object, mut f.heard)
             f.put(["this.PulsatingSwitcher.ActiveWidgetIndex"], "${this_pulsating_switcher.active_widget_index}")
             f.put(["this.PulsatingSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Value"], "${this_pulsating_switcher_my_widget_switcher_object.widget_index_value}")
             f.put(["this.PulsatingSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Getter.DelegateInstance"], f.heard.thing(this_pulsating_switcher_my_widget_switcher_object.widget_index_getter_delegate_instance))
@@ -4120,7 +4120,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UStructurePaintingComponent::BeginBulkUpdates" => {
             let this = blood_ark_client_core.UStructurePaintingComponent { bulk_updating_counter: f.number(["this.BulkUpdatingCounter"]).to_i32() }
-            blood_ark_client_core.UStructurePaintingComponent.begin_bulk_updates(mut this)
+            u_structure_painting_component__begin_bulk_updates(mut this)
             f.put(["this.BulkUpdatingCounter"], "${this.bulk_updating_counter}")
             f.give("-")
         }
@@ -4147,7 +4147,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UTradeItemButtonWidget.clicked_button(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_trade_item_button_widget__clicked_button(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -4161,7 +4161,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UTradeItemButtonWidget { button: f.thing(["this.Button"]) }
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            let given = blood_ark_client_core.UTradeItemButtonWidget.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
+            let given = u_trade_item_button_widget__is_selected(this, this_button, this_button_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UTradeItemButtonWidget::SetItemImageBrush#1" => {
@@ -4193,7 +4193,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.bool(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UTradeItemButtonWidget.set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_trade_item_button_widget__set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -4203,7 +4203,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UTribeManagerListButton.clicked_button(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_tribe_manager_list_button__clicked_button(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -4212,7 +4212,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UTribeManagerListButton { button: f.thing(["this.Button"]) }
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            let given = blood_ark_client_core.UTribeManagerListButton.is_selected(this, this_button, this_button_my_button_object, mut f.heard)
+            let given = u_tribe_manager_list_button__is_selected(this, this_button, this_button_my_button_object, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UTribeManagerListButton::SetSelected" => {
@@ -4220,7 +4220,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.bool(["arg0"])
             let this_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.Button.MyButton.Object"]), is_toggled_on: f.bool(["this.Button.IsToggledOn"]) }
             let this_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.Button.MyButton.Object.bIsToggledOn"]) }
-            blood_ark_client_core.UTribeManagerListButton.set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
+            u_tribe_manager_list_button__set_selected(this, arg0, mut this_button, mut this_button_my_button_object, mut f.heard)
             f.put(["this.Button.IsToggledOn"], if this_button.is_toggled_on { "T" } else { "F" })
             f.put(["this.Button.MyButton.Object.bIsToggledOn"], if this_button_my_button_object.b_is_toggled_on { "T" } else { "F" })
             f.give("-")
@@ -4516,7 +4516,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UUI_ChatBox::IsChatEditBoxVisible" => {
             let this = blood_ark_client_core.UUI_ChatBox { chat_editable_box: f.thing(["this.ChatEditableBox"]) }
             let this_chat_editable_box = blood_ark_client_core.UEditableTextBox { visiblity: f.number(["this.ChatEditableBox.Visiblity"]).to_u8() }
-            let given = blood_ark_client_core.UUI_ChatBox.is_chat_edit_box_visible(this, this_chat_editable_box, mut f.heard)
+            let given = uui_chat_box__is_chat_edit_box_visible(this, this_chat_editable_box, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UUI_ChatBox::SetPanelLocation" => {
@@ -4530,7 +4530,7 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this_panel_container_slot = blood_ark_client_core.UCanvasPanelSlot { parent: f.thing(["this.PanelContainer.Slot.Parent"]), layout_data_offsets_left: f.f32(["this.PanelContainer.Slot.LayoutData.Offsets.Left"]), layout_data_offsets_top: f.f32(["this.PanelContainer.Slot.LayoutData.Offsets.Top"]), layout_data_offsets_right: f.f32(["this.PanelContainer.Slot.LayoutData.Offsets.Right"]), layout_data_offsets_bottom: f.f32(["this.PanelContainer.Slot.LayoutData.Offsets.Bottom"]), layout_data_anchors_minimum_x: f.f32(["this.PanelContainer.Slot.LayoutData.Anchors.Minimum.X"]), layout_data_anchors_minimum_y: f.f32(["this.PanelContainer.Slot.LayoutData.Anchors.Minimum.Y"]), layout_data_anchors_maximum_x: f.f32(["this.PanelContainer.Slot.LayoutData.Anchors.Maximum.X"]), layout_data_anchors_maximum_y: f.f32(["this.PanelContainer.Slot.LayoutData.Anchors.Maximum.Y"]), slot: f.thing(["this.PanelContainer.Slot.Slot"]) }
             let this_panel_container_slot_parent = blood_ark_client_core.UCanvasPanel { class: f.thing(["this.PanelContainer.Slot.Parent.Class"]), b_dont_update_slot: f.bool(["this.PanelContainer.Slot.Parent.bDontUpdateSlot"]) }
             let this_panel_container_slot_slot = blood_ark_client_core.SConstraintCanvas_FSlot { offset_attr_value_left: f.f32(["this.PanelContainer.Slot.Slot.OffsetAttr.Value.Left"]), offset_attr_value_top: f.f32(["this.PanelContainer.Slot.Slot.OffsetAttr.Value.Top"]), offset_attr_value_right: f.f32(["this.PanelContainer.Slot.Slot.OffsetAttr.Value.Right"]), offset_attr_value_bottom: f.f32(["this.PanelContainer.Slot.Slot.OffsetAttr.Value.Bottom"]), offset_attr_getter_delegate_instance: f.thing(["this.PanelContainer.Slot.Slot.OffsetAttr.Getter.DelegateInstance"]), offset_attr_b_is_set: f.bool(["this.PanelContainer.Slot.Slot.OffsetAttr.bIsSet"]), anchors_attr_value_minimum_x: f.f32(["this.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.X"]), anchors_attr_value_minimum_y: f.f32(["this.PanelContainer.Slot.Slot.AnchorsAttr.Value.Minimum.Y"]), anchors_attr_value_maximum_x: f.f32(["this.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.X"]), anchors_attr_value_maximum_y: f.f32(["this.PanelContainer.Slot.Slot.AnchorsAttr.Value.Maximum.Y"]), anchors_attr_getter_delegate_instance: f.thing(["this.PanelContainer.Slot.Slot.AnchorsAttr.Getter.DelegateInstance"]), anchors_attr_b_is_set: f.bool(["this.PanelContainer.Slot.Slot.AnchorsAttr.bIsSet"]) }
-            blood_ark_client_core.UUI_ChatBox.set_panel_location(this, arg0, this_chat_marker_default, this_chat_marker_default_slot, this_chat_marker_inventory, this_chat_marker_inventory_slot, this_panel_container, mut this_panel_container_slot, this_panel_container_slot_parent, mut this_panel_container_slot_slot, mut f.heard)
+            uui_chat_box__set_panel_location(this, arg0, this_chat_marker_default, this_chat_marker_default_slot, this_chat_marker_inventory, this_chat_marker_inventory_slot, this_panel_container, mut this_panel_container_slot, this_panel_container_slot_parent, mut this_panel_container_slot_slot, mut f.heard)
             f.put(["this.PanelContainer.Slot.LayoutData.Offsets.Left"], f.heard.f32(this_panel_container_slot.layout_data_offsets_left))
             f.put(["this.PanelContainer.Slot.LayoutData.Offsets.Top"], f.heard.f32(this_panel_container_slot.layout_data_offsets_top))
             f.put(["this.PanelContainer.Slot.LayoutData.Anchors.Minimum.X"], f.heard.f32(this_panel_container_slot.layout_data_anchors_minimum_x))
@@ -4553,13 +4553,13 @@ pub fn screen_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UUI_ClusterServersListSessions::GetGameSession" => {
             let this = blood_ark_client_core.UUI_ClusterServersListSessions { clusters_servers_list_game_session: f.thing(["this.ClustersServersListGameSession"]) }
-            let given = blood_ark_client_core.UUI_ClusterServersListSessions.get_game_session(this)
+            let given = uui_cluster_servers_list_sessions__get_game_session(this)
             f.give(f.heard.thing(given))
         }
         "UUI_ClusterServersListSessions::SetArkTributeLimits" => {
             let this = blood_ark_client_core.UUI_ClusterServersListSessions { b_limit_characters: f.bool(["this.bLimitCharacters"]) }
             let arg0 = f.bool(["arg0"])
-            blood_ark_client_core.UUI_ClusterServersListSessions.set_ark_tribute_limits(mut this, arg0)
+            uui_cluster_servers_list_sessions__set_ark_tribute_limits(mut this, arg0)
             f.put(["this.bLimitCharacters"], if this.b_limit_characters { "T" } else { "F" })
             f.give("-")
         }
@@ -4959,7 +4959,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UUI_DyeItem::IsErasing" => {
             let this = blood_ark_client_core.UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), preview_widget: f.thing(["this.PreviewWidget"]), gamepad_is_erasing: f.bool(["this.Gamepad_IsErasing"]) }
             let this_preview_widget = blood_ark_client_core.UUI_PreviewWidget { b_right_mouse_button_down: f.bool(["this.PreviewWidget.bRightMouseButtonDown"]), b_left_shift_down: f.bool(["this.PreviewWidget.bLeftShiftDown"]), b_ctrl_down: f.bool(["this.PreviewWidget.bCtrlDown"]) }
-            let given = blood_ark_client_core.UUI_DyeItem.is_erasing(this, this_preview_widget, mut f.heard)
+            let given = uui_dye_item__is_erasing(this, this_preview_widget, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UUI_DyeItem::IsGamepadMode" => {
@@ -4970,7 +4970,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UUI_DyeItem::IsPainting" => {
             let this = blood_ark_client_core.UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), preview_widget: f.thing(["this.PreviewWidget"]), gamepad_is_painting: f.bool(["this.Gamepad_IsPainting"]) }
             let this_preview_widget = blood_ark_client_core.UUI_PreviewWidget { b_left_mouse_button_down: f.bool(["this.PreviewWidget.bLeftMouseButtonDown"]), b_ctrl_down: f.bool(["this.PreviewWidget.bCtrlDown"]) }
-            let given = blood_ark_client_core.UUI_DyeItem.is_painting(this, this_preview_widget, mut f.heard)
+            let given = uui_dye_item__is_painting(this, this_preview_widget, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UUI_DyeItem::IsTargetCharacter" => {
@@ -5018,13 +5018,13 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UUI_DyeItem::IsUsingThickStroke" => {
             let this = blood_ark_client_core.UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), preview_widget: f.thing(["this.PreviewWidget"]), gamepad_is_thick_stroke: f.bool(["this.Gamepad_IsThickStroke"]) }
             let this_preview_widget = blood_ark_client_core.UUI_PreviewWidget { b_left_mouse_button_down: f.bool(["this.PreviewWidget.bLeftMouseButtonDown"]), b_right_mouse_button_down: f.bool(["this.PreviewWidget.bRightMouseButtonDown"]), b_left_shift_down: f.bool(["this.PreviewWidget.bLeftShiftDown"]), b_ctrl_down: f.bool(["this.PreviewWidget.bCtrlDown"]) }
-            let given = blood_ark_client_core.UUI_DyeItem.is_using_thick_stroke(this, this_preview_widget, mut f.heard)
+            let given = uui_dye_item__is_using_thick_stroke(this, this_preview_widget, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UUI_DyeItem::ResetCamera" => {
             let this = blood_ark_client_core.UUI_DyeItem { preview_widget: f.thing(["this.PreviewWidget"]) }
             let this_preview_widget = blood_ark_client_core.UUI_PreviewWidget { b_auto_rotate_widget: f.bool(["this.PreviewWidget.bAutoRotateWidget"]), zoom_multiplier: f.f32(["this.PreviewWidget.ZoomMultiplier"]), target_zoom_multiplier: f.f32(["this.PreviewWidget.TargetZoomMultiplier"]), pan_x: f.f32(["this.PreviewWidget.Pan.X"]), pan_y: f.f32(["this.PreviewWidget.Pan.Y"]), orbit_rotation_pitch: f.f32(["this.PreviewWidget.OrbitRotation.Pitch"]), orbit_rotation_yaw: f.f32(["this.PreviewWidget.OrbitRotation.Yaw"]), orbit_rotation_roll: f.f32(["this.PreviewWidget.OrbitRotation.Roll"]) }
-            blood_ark_client_core.UUI_DyeItem.reset_camera(this, mut this_preview_widget, mut f.heard)
+            uui_dye_item__reset_camera(this, mut this_preview_widget, mut f.heard)
             f.put(["this.PreviewWidget.bAutoRotateWidget"], if this_preview_widget.b_auto_rotate_widget { "T" } else { "F" })
             f.put(["this.PreviewWidget.ZoomMultiplier"], f.heard.f32(this_preview_widget.zoom_multiplier))
             f.put(["this.PreviewWidget.TargetZoomMultiplier"], f.heard.f32(this_preview_widget.target_zoom_multiplier))
@@ -5037,19 +5037,19 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UUI_DyeItem::WasErasingLastFrame" => {
             let this = blood_ark_client_core.UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), b_was_right_mouse_button_down_last_frame: f.bool(["this.bWasRightMouseButtonDownLastFrame"]), gamepad_was_erasing_last_frame: f.bool(["this.Gamepad_WasErasingLastFrame"]) }
-            let given = blood_ark_client_core.UUI_DyeItem.was_erasing_last_frame(this, mut f.heard)
+            let given = uui_dye_item__was_erasing_last_frame(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UUI_DyeItem::WasPaintingLastFrame" => {
             let this = blood_ark_client_core.UUI_DyeItem { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), b_was_left_mouse_button_down_last_frame: f.bool(["this.bWasLeftMouseButtonDownLastFrame"]), gamepad_was_painting_last_frame: f.bool(["this.Gamepad_WasPaintingLastFrame"]) }
-            let given = blood_ark_client_core.UUI_DyeItem.was_painting_last_frame(this, mut f.heard)
+            let given = uui_dye_item__was_painting_last_frame(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UUI_EngramsMenu::ConfirmationDialogCancelled" => {
             let this = blood_ark_client_core.UUI_EngramsMenu { engrams_data_list: f.thing(["this.EngramsDataList"]), scroll_offset: f.f32(["this.ScrollOffset"]), b_force_scroll_offset: f.bool(["this.bForceScrollOffset"]) }
             let this_engrams_data_list = blood_ark_client_core.UDataListPanel { desired_scroll_offset: f.f32(["this.EngramsDataList.DesiredScrollOffset"]), my_scroll_box_object: f.thing(["this.EngramsDataList.MyScrollBox.Object"]) }
             let this_engrams_data_list_my_scroll_box_object = blood_ark_client_core.SScrollBox { desired_scroll_offset: f.f32(["this.EngramsDataList.MyScrollBox.Object.DesiredScrollOffset"]) }
-            blood_ark_client_core.UUI_EngramsMenu.confirmation_dialog_cancelled(mut this, this_engrams_data_list, this_engrams_data_list_my_scroll_box_object, mut f.heard)
+            uui_engrams_menu__confirmation_dialog_cancelled(mut this, this_engrams_data_list, this_engrams_data_list_my_scroll_box_object, mut f.heard)
             f.put(["this.ScrollOffset"], f.heard.f32(this.scroll_offset))
             f.put(["this.bForceScrollOffset"], if this.b_force_scroll_offset { "T" } else { "F" })
             f.give("-")
@@ -5074,7 +5074,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this_tek_engrams_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.TekEngramsButton.MyButton.Object.bIsToggledOn"]) }
             let this_unlearned_engrams_button = blood_ark_client_core.UCustomButtonWidget { my_button_object: f.thing(["this.UnlearnedEngramsButton.MyButton.Object"]), is_toggled_on: f.bool(["this.UnlearnedEngramsButton.IsToggledOn"]) }
             let this_unlearned_engrams_button_my_button_object = blood_ark_client_core.SCustomButtonWidget { b_is_toggled_on: f.bool(["this.UnlearnedEngramsButton.MyButton.Object.bIsToggledOn"]) }
-            let given = blood_ark_client_core.UUI_EngramsMenu.get_engrams_filter_bitmask(this, this_ark_prime_engrams_button, this_ark_prime_engrams_button_my_button_object, this_aberration_engrams_button, this_aberration_engrams_button_my_button_object, this_aquatica_engram_button, this_aquatica_engram_button_my_button_object, this_extinction_engrams_button, this_extinction_engrams_button_my_button_object, this_gen2_engram_button, this_gen2_engram_button_my_button_object, this_genesis_engrams_button, this_genesis_engrams_button_my_button_object, this_scorched_earth_engrams_button, this_scorched_earth_engrams_button_my_button_object, this_tek_engrams_button, this_tek_engrams_button_my_button_object, this_unlearned_engrams_button, this_unlearned_engrams_button_my_button_object, mut f.heard)
+            let given = uui_engrams_menu__get_engrams_filter_bitmask(this, this_ark_prime_engrams_button, this_ark_prime_engrams_button_my_button_object, this_aberration_engrams_button, this_aberration_engrams_button_my_button_object, this_aquatica_engram_button, this_aquatica_engram_button_my_button_object, this_extinction_engrams_button, this_extinction_engrams_button_my_button_object, this_gen2_engram_button, this_gen2_engram_button_my_button_object, this_genesis_engrams_button, this_genesis_engrams_button_my_button_object, this_scorched_earth_engrams_button, this_scorched_earth_engrams_button_my_button_object, this_tek_engrams_button, this_tek_engrams_button_my_button_object, this_unlearned_engrams_button, this_unlearned_engrams_button_my_button_object, mut f.heard)
             f.give("${given}")
         }
         "UUI_GenericConfirmationDialog::OnGamepadActiveChanged" => {
@@ -5223,7 +5223,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UUI_Hairstyle::ResetCamera" => {
             let this = blood_ark_client_core.UUI_Hairstyle { preview_widget: f.thing(["this.PreviewWidget"]) }
             let this_preview_widget = blood_ark_client_core.UUI_PreviewWidget { b_auto_rotate_widget: f.bool(["this.PreviewWidget.bAutoRotateWidget"]), zoom_multiplier: f.f32(["this.PreviewWidget.ZoomMultiplier"]), target_zoom_multiplier: f.f32(["this.PreviewWidget.TargetZoomMultiplier"]), pan_x: f.f32(["this.PreviewWidget.Pan.X"]), pan_y: f.f32(["this.PreviewWidget.Pan.Y"]), orbit_rotation_pitch: f.f32(["this.PreviewWidget.OrbitRotation.Pitch"]), orbit_rotation_yaw: f.f32(["this.PreviewWidget.OrbitRotation.Yaw"]), orbit_rotation_roll: f.f32(["this.PreviewWidget.OrbitRotation.Roll"]) }
-            blood_ark_client_core.UUI_Hairstyle.reset_camera(this, mut this_preview_widget, mut f.heard)
+            uui_hairstyle__reset_camera(this, mut this_preview_widget, mut f.heard)
             f.put(["this.PreviewWidget.bAutoRotateWidget"], if this_preview_widget.b_auto_rotate_widget { "T" } else { "F" })
             f.put(["this.PreviewWidget.ZoomMultiplier"], f.heard.f32(this_preview_widget.zoom_multiplier))
             f.put(["this.PreviewWidget.TargetZoomMultiplier"], f.heard.f32(this_preview_widget.target_zoom_multiplier))
@@ -5603,7 +5603,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UUI_HostSession {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.UDataListEntryButton { b_override_tint_color: f.bool(["arg0*.bOverrideTintColor"]), b_selected: f.bool(["arg0*.bSelected"]) }
-            blood_ark_client_core.UUI_HostSession.engram_double_clicked(this, arg0, mut arg0_at, mut f.heard)
+            uui_host_session__engram_double_clicked(this, arg0, mut arg0_at, mut f.heard)
             f.put(["arg0*.bOverrideTintColor"], if arg0_at.b_override_tint_color { "T" } else { "F" })
             f.put(["arg0*.bSelected"], if arg0_at.b_selected { "T" } else { "F" })
             f.give("-")
@@ -5821,7 +5821,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.number(["arg0"]).to_u32()
             let this_right_panel_switcher = blood_ark_client_core.UWidgetSwitcher { slots_count: f.number(["this.RightPanelSwitcher.Slots#num"]).to_i32(), active_widget_index: f.number(["this.RightPanelSwitcher.ActiveWidgetIndex"]).to_i32(), my_widget_switcher_object: f.thing(["this.RightPanelSwitcher.MyWidgetSwitcher.Object"]) }
             let this_right_panel_switcher_my_widget_switcher_object = blood_ark_client_core.SWidgetSwitcher { widget_index_value: f.number(["this.RightPanelSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Value"]).to_i32(), widget_index_getter_delegate_instance: f.thing(["this.RightPanelSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Getter.DelegateInstance"]), widget_index_b_is_set: f.bool(["this.RightPanelSwitcher.MyWidgetSwitcher.Object.WidgetIndex.bIsSet"]) }
-            blood_ark_client_core.UUI_HostSession.show_right_column_sub_panel(this, arg0, mut this_right_panel_switcher, mut this_right_panel_switcher_my_widget_switcher_object, mut f.heard)
+            uui_host_session__show_right_column_sub_panel(this, arg0, mut this_right_panel_switcher, mut this_right_panel_switcher_my_widget_switcher_object, mut f.heard)
             f.put(["this.RightPanelSwitcher.ActiveWidgetIndex"], "${this_right_panel_switcher.active_widget_index}")
             f.put(["this.RightPanelSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Value"], "${this_right_panel_switcher_my_widget_switcher_object.widget_index_value}")
             f.put(["this.RightPanelSwitcher.MyWidgetSwitcher.Object.WidgetIndex.Getter.DelegateInstance"], f.heard.thing(this_right_panel_switcher_my_widget_switcher_object.widget_index_getter_delegate_instance))
@@ -5830,13 +5830,13 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UUI_Hub::GetActiveSubMenu" => {
             let this = blood_ark_client_core.UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
-            let given = blood_ark_client_core.UUI_Hub.get_active_sub_menu(this)
+            let given = uui_hub__get_active_sub_menu(this)
             f.give(f.heard.thing(given))
         }
         "UUI_Hub::GetButtonForSubMenu" => {
             let this = blood_ark_client_core.UUI_Hub { inventory_menu_button: f.thing(["this.InventoryMenuButton"]), tribe_manager_menu_button: f.thing(["this.TribeManagerMenuButton"]), engrams_menu_button: f.thing(["this.EngramsMenuButton"]), tame_groups_menu_button: f.thing(["this.TameGroupsMenuButton"]), survival_profile_menu_button: f.thing(["this.SurvivalProfileMenuButton"]), mission_list_menu_button: f.thing(["this.MissionListMenuButton"]), taming_list_button: f.thing(["this.TamingListButton"]) }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = blood_ark_client_core.UUI_Hub.get_button_for_sub_menu(this, arg0)
+            let given = uui_hub__get_button_for_sub_menu(this, arg0)
             f.give(f.heard.thing(given))
         }
         "UUI_Hub::IsSubMenuActive" => {
@@ -5872,7 +5872,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             }
             let this = blood_ark_client_core.UUI_Hub { loaded_sub_menu_indices_pairs_elements_data: row1, loaded_sub_menu_indices_pairs_elements_data_data: f.thing(["this.LoadedSubMenuIndices.Pairs.Elements.Data#data"]), loaded_sub_menu_indices_pairs_hash_inline_data_0: f.number(["this.LoadedSubMenuIndices.Pairs.Hash.InlineData.0"]).to_i32(), loaded_sub_menu_indices_pairs_hash_secondary_data_data_: row2, loaded_sub_menu_indices_pairs_hash_secondary_data_data: f.thing(["this.LoadedSubMenuIndices.Pairs.Hash.SecondaryData.Data"]), loaded_sub_menu_indices_pairs_hash_size: f.number(["this.LoadedSubMenuIndices.Pairs.HashSize"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_u32()
-            let given = blood_ark_client_core.UUI_Hub.is_sub_menu_loaded(this, arg0, mut f.heard)
+            let given = uui_hub__is_sub_menu_loaded(this, arg0, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UUI_Hub::NotifyInventoryFolderAdded" => {
@@ -5881,13 +5881,13 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg1 = blood_ark_client_core.FString { data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
             let arg2 = f.number(["arg2"]).to_i32()
             let this_active_sub_menu = blood_ark_client_core.UPrimalSubMenuUI { b_wants_primal_item_notifications: f.bool(["this.ActiveSubMenu.bWantsPrimalItemNotifications"]) }
-            blood_ark_client_core.UUI_Hub.notify_inventory_folder_added(this, arg0, arg1, arg2, this_active_sub_menu, mut f.heard)
+            uui_hub__notify_inventory_folder_added(this, arg0, arg1, arg2, this_active_sub_menu, mut f.heard)
             f.give("-")
         }
         "UUI_Hub::NotifyInventoryPrimalArkItemAdded" => {
             let this = blood_ark_client_core.UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
             let this_active_sub_menu = blood_ark_client_core.UPrimalSubMenuUI { b_wants_primal_item_notifications: f.bool(["this.ActiveSubMenu.bWantsPrimalItemNotifications"]) }
-            blood_ark_client_core.UUI_Hub.notify_inventory_primal_ark_item_added(this, this_active_sub_menu, mut f.heard)
+            uui_hub__notify_inventory_primal_ark_item_added(this, this_active_sub_menu, mut f.heard)
             f.give("-")
         }
         "UUI_Hub::NotifyInventoryPrimalItemAdded" => {
@@ -5896,7 +5896,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg1 = f.thing(["arg1"])
             let arg2 = f.bool(["arg2"])
             let this_active_sub_menu = blood_ark_client_core.UPrimalSubMenuUI { b_wants_primal_item_notifications: f.bool(["this.ActiveSubMenu.bWantsPrimalItemNotifications"]) }
-            blood_ark_client_core.UUI_Hub.notify_inventory_primal_item_added(this, arg0, arg1, arg2, this_active_sub_menu, mut f.heard)
+            uui_hub__notify_inventory_primal_item_added(this, arg0, arg1, arg2, this_active_sub_menu, mut f.heard)
             f.give("-")
         }
         "UUI_Hub::NotifyInventoryPrimalItemRemoved" => {
@@ -5904,7 +5904,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let arg1 = f.thing(["arg1"])
             let this_active_sub_menu = blood_ark_client_core.UPrimalSubMenuUI { b_wants_primal_item_notifications: f.bool(["this.ActiveSubMenu.bWantsPrimalItemNotifications"]) }
-            blood_ark_client_core.UUI_Hub.notify_inventory_primal_item_removed(this, arg0, arg1, this_active_sub_menu, mut f.heard)
+            uui_hub__notify_inventory_primal_item_removed(this, arg0, arg1, this_active_sub_menu, mut f.heard)
             f.give("-")
         }
         "UUI_Hub::NotifyInventoryPrimalItemStatus" => {
@@ -5921,7 +5921,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg9 = f.bool(["arg9"])
             let arg10 = f.bool(["arg10"])
             let this_active_sub_menu = blood_ark_client_core.UPrimalSubMenuUI { b_wants_primal_item_notifications: f.bool(["this.ActiveSubMenu.bWantsPrimalItemNotifications"]) }
-            blood_ark_client_core.UUI_Hub.notify_inventory_primal_item_status(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, this_active_sub_menu, mut f.heard)
+            uui_hub__notify_inventory_primal_item_status(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, this_active_sub_menu, mut f.heard)
             f.give("-")
         }
         "UUI_Hub::NotifyInventoryPrimalItemSwapped" => {
@@ -5930,7 +5930,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg1 = f.thing(["arg1"])
             let arg2 = f.thing(["arg2"])
             let this_active_sub_menu = blood_ark_client_core.UPrimalSubMenuUI { b_wants_primal_item_notifications: f.bool(["this.ActiveSubMenu.bWantsPrimalItemNotifications"]) }
-            blood_ark_client_core.UUI_Hub.notify_inventory_primal_item_swapped(this, arg0, arg1, arg2, this_active_sub_menu, mut f.heard)
+            uui_hub__notify_inventory_primal_item_swapped(this, arg0, arg1, arg2, this_active_sub_menu, mut f.heard)
             f.give("-")
         }
         "UUI_Hub::OnHoldSelectButton" => {
@@ -5938,7 +5938,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this_active_sub_menu = blood_ark_client_core.UPrimalSubMenuUI { b_is_holding_select_button: f.bool(["this.ActiveSubMenu.bIsHoldingSelectButton"]) }
             let was_0 = this.b_is_holding_select_button
             let was_1 = this_active_sub_menu.b_is_holding_select_button
-            blood_ark_client_core.UUI_Hub.on_hold_select_button(mut this, mut this_active_sub_menu, mut f.heard)
+            uui_hub__on_hold_select_button(mut this, mut this_active_sub_menu, mut f.heard)
             if this.b_is_holding_select_button != was_0 { f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" }) }
             if this_active_sub_menu.b_is_holding_select_button != was_1 { f.put(["this.ActiveSubMenu.bIsHoldingSelectButton"], if this_active_sub_menu.b_is_holding_select_button { "T" } else { "F" }) }
             f.give("-")
@@ -5947,7 +5947,7 @@ pub fn screen_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UUI_Hub { active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.UWidget { adjacent_up_object_index: f.number(["arg0*.AdjacentUp.ObjectIndex"]).to_i32(), adjacent_up_object_serial_number: f.number(["arg0*.AdjacentUp.ObjectSerialNumber"]).to_i32(), adjacent_down_object_index: f.number(["arg0*.AdjacentDown.ObjectIndex"]).to_i32(), adjacent_down_object_serial_number: f.number(["arg0*.AdjacentDown.ObjectSerialNumber"]).to_i32(), adjacent_right_object_index: f.number(["arg0*.AdjacentRight.ObjectIndex"]).to_i32(), adjacent_right_object_serial_number: f.number(["arg0*.AdjacentRight.ObjectSerialNumber"]).to_i32(), adjacent_left_object_index: f.number(["arg0*.AdjacentLeft.ObjectIndex"]).to_i32(), adjacent_left_object_serial_number: f.number(["arg0*.AdjacentLeft.ObjectSerialNumber"]).to_i32() }
-            blood_ark_client_core.UUI_Hub.setup_special_widget_adjacents(this, arg0, mut arg0_at, mut f.heard)
+            uui_hub__setup_special_widget_adjacents(this, arg0, mut arg0_at, mut f.heard)
             f.put(["arg0*.AdjacentUp.ObjectIndex"], "${arg0_at.adjacent_up_object_index}")
             f.put(["arg0*.AdjacentUp.ObjectSerialNumber"], "${arg0_at.adjacent_up_object_serial_number}")
             f.put(["arg0*.AdjacentDown.ObjectIndex"], "${arg0_at.adjacent_down_object_index}")
@@ -6418,7 +6418,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UUI_Inventory::RenameFolder" => {
             let this = blood_ark_client_core.UUI_Inventory {  }
             let arg0 = f.thing(["arg0"])
-            blood_ark_client_core.UUI_Inventory.rename_folder(this, arg0)
+            uui_inventory__rename_folder(this, arg0)
             f.give("-")
         }
         "UUI_Inventory::SetLastSelectedDataList" => {
@@ -6820,7 +6820,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UUI_ListSessions::FindSessions" => {
             let this = blood_ark_client_core.UUI_ListSessions { b_find_sessions: f.bool(["this.bFindSessions"]) }
-            blood_ark_client_core.UUI_ListSessions.find_sessions(mut this)
+            uui_list_sessions__find_sessions(mut this)
             f.put(["this.bFindSessions"], if this.b_find_sessions { "T" } else { "F" })
             f.give("-")
         }
@@ -6835,7 +6835,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.TSharedPtr_FString_0 { object: f.thing(["this.MapComboBox.Options.$i.Object"]) })
             }
             let this_map_combo_box = blood_ark_client_core.UComboBoxString { options_: row2, options_data: f.thing(["this.MapComboBox.Options#data"]), options_count: f.number(["this.MapComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.MapComboBox.CurrentOptionPtr.Object"]) }
-            let given = blood_ark_client_core.UUI_ListSessions.get_current_dlc_search_type(this, this_map_combo_box, mut f.heard)
+            let given = uui_list_sessions__get_current_dlc_search_type(this, this_map_combo_box, mut f.heard)
             f.give("${given}")
         }
         "UUI_ListSessions::GetSelectedGameModeType" => {
@@ -6849,7 +6849,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.TSharedPtr_FString_0 { object: f.thing(["this.GameModeComboBox.Options.$i.Object"]) })
             }
             let this_game_mode_combo_box = blood_ark_client_core.UComboBoxString { options__: row2, options_data: f.thing(["this.GameModeComboBox.Options#data"]), options_count: f.number(["this.GameModeComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.GameModeComboBox.CurrentOptionPtr.Object"]) }
-            let given = blood_ark_client_core.UUI_ListSessions.get_selected_game_mode_type(this, this_game_mode_combo_box, mut f.heard)
+            let given = uui_list_sessions__get_selected_game_mode_type(this, this_game_mode_combo_box, mut f.heard)
             f.give("${given}")
         }
         "UUI_ListSessions::GetSelectedMapType" => {
@@ -6863,7 +6863,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.TSharedPtr_FString_0 { object: f.thing(["this.MapComboBox.Options.$i.Object"]) })
             }
             let this_map_combo_box = blood_ark_client_core.UComboBoxString { options_: row2, options_data: f.thing(["this.MapComboBox.Options#data"]), options_count: f.number(["this.MapComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.MapComboBox.CurrentOptionPtr.Object"]) }
-            let given = blood_ark_client_core.UUI_ListSessions.get_selected_map_type(this, this_map_combo_box, mut f.heard)
+            let given = uui_list_sessions__get_selected_map_type(this, this_map_combo_box, mut f.heard)
             f.give("${given}")
         }
         "UUI_ListSessions::GetSelectedSlotButtonIndex" => {
@@ -6898,13 +6898,13 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(blood_ark_client_core.TSharedPtr_FString_0 { object: f.thing(["this.SortComboBox.Options.$i.Object"]) })
             }
             let this_sort_combo_box = blood_ark_client_core.UComboBoxString { options___: row2, options_data: f.thing(["this.SortComboBox.Options#data"]), options_count: f.number(["this.SortComboBox.Options#num"]).to_i32(), current_option_ptr_object: f.thing(["this.SortComboBox.CurrentOptionPtr.Object"]) }
-            let given = blood_ark_client_core.UUI_ListSessions.get_selected_sort_type(this, this_sort_combo_box, mut f.heard)
+            let given = uui_list_sessions__get_selected_sort_type(this, this_sort_combo_box, mut f.heard)
             f.give("${given}")
         }
         "UUI_ListSessions::OnCheckBoxChecked" => {
             let this = blood_ark_client_core.UUI_ListSessions { b_find_sessions: f.bool(["this.bFindSessions"]) }
             let arg0 = f.bool(["arg0"])
-            blood_ark_client_core.UUI_ListSessions.on_check_box_checked(mut this, arg0, mut f.heard)
+            uui_list_sessions__on_check_box_checked(mut this, arg0, mut f.heard)
             f.put(["this.bFindSessions"], if this.b_find_sessions { "T" } else { "F" })
             f.give("-")
         }
@@ -7048,7 +7048,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg1_at = blood_ark_client_core.AMissionType { b_list_entry_only: f.bool(["arg1*.bListEntryOnly"]) }
             let was_0 = arg2
             let was_1 = arg3
-            blood_ark_client_core.UUI_MissionList.get_list_only_info(this, arg0, arg1, mut arg2, mut arg3, arg0_at, arg1_at)
+            uui_mission_list__get_list_only_info(this, arg0, arg1, mut arg2, mut arg3, arg0_at, arg1_at)
             if arg2 != was_0 { f.put(["arg2"], if arg2 { "T" } else { "F" }) }
             if arg3 != was_1 { f.put(["arg3"], if arg3 { "T" } else { "F" }) }
             f.give("-")
@@ -7060,7 +7060,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             }
             let this = blood_ark_client_core.UUI_MissionList { mission_list: row1, mission_list_count: f.number(["this.MissionList#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = blood_ark_client_core.UUI_MissionList.get_mission_index_at_sort_order(this, arg0)
+            let given = uui_mission_list__get_mission_index_at_sort_order(this, arg0)
             f.give("${given}")
         }
         "UUI_MissionList::GetMissionRequirementEntryByTag" => {
@@ -7083,7 +7083,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row1.push(blood_ark_client_core.UUI_MissionList_FMissionWidgetInfo { b_is_selected: f.bool(["this.MissionList.$i.bIsSelected"]) })
             }
             let this = blood_ark_client_core.UUI_MissionList { mission_list: row1, mission_list_count: f.number(["this.MissionList#num"]).to_i32() }
-            let given = blood_ark_client_core.UUI_MissionList.get_selected_mission_index(this)
+            let given = uui_mission_list__get_selected_mission_index(this)
             f.give("${given}")
         }
         "UUI_MissionList::OnHide" => {
@@ -7093,7 +7093,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             }
             let this = blood_ark_client_core.UUI_MissionList { parent_hub_ui: f.thing(["this.ParentHubUI"]), mission_list: row1, mission_list_count: f.number(["this.MissionList#num"]).to_i32(), biome_filter_mask: f.number(["this.BiomeFilterMask"]).to_i32() }
             let this_parent_hub_ui = blood_ark_client_core.UUI_Hub { selected_mission_entry_index: f.number(["this.ParentHubUI.SelectedMissionEntryIndex"]).to_i32(), selected_biome_filter_mask: f.number(["this.ParentHubUI.SelectedBiomeFilterMask"]).to_i32() }
-            blood_ark_client_core.UUI_MissionList.on_hide(this, mut this_parent_hub_ui, mut f.heard)
+            uui_mission_list__on_hide(this, mut this_parent_hub_ui, mut f.heard)
             f.put(["this.ParentHubUI.SelectedMissionEntryIndex"], "${this_parent_hub_ui.selected_mission_entry_index}")
             f.put(["this.ParentHubUI.SelectedBiomeFilterMask"], "${this_parent_hub_ui.selected_biome_filter_mask}")
             f.give("-")
@@ -7152,7 +7152,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UUI_OptionsMenu { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg0 = blood_ark_client_core.FGeometry { size_x: f.f32(["arg0.Size.X"]), size_y: f.f32(["arg0.Size.Y"]), scale: f.f32(["arg0.Scale"]), absolute_position_x: f.f32(["arg0.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg0.AbsolutePosition.Y"]), position_x: f.f32(["arg0.Position.X"]), position_y: f.f32(["arg0.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg0.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_m_m_1: f.f32(["arg0.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg0.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg0.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg0.AccumulatedRenderTransform.Trans.X"]), accumulated_render_transform_trans_y: f.f32(["arg0.AccumulatedRenderTransform.Trans.Y"]) }
             let arg1 = f.f32(["arg1"])
-            blood_ark_client_core.UUI_OptionsMenu.options_graph_tick(this, arg0, arg1, mut f.heard)
+            uui_options_menu__options_graph_tick(this, arg0, arg1, mut f.heard)
             f.give("-")
         }
         "UUI_PaintingsList::UpdatePreview" => {
@@ -7176,7 +7176,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row4.push(f.number(["this.Preview.ColorBuffer.$i"]).to_u8())
             }
             let this_preview = blood_ark_client_core.UPaintingTexture { size_x: f.number(["this.Preview.SizeX"]).to_i32(), size_y: f.number(["this.Preview.SizeY"]).to_i32(), b_is_dirty: f.bool(["this.Preview.bIsDirty"]), b_needs_saving: f.bool(["this.Preview.bNeedsSaving"]), color_buffer_: row4 }
-            blood_ark_client_core.UUI_PaintingsList.update_preview(this, arg0, arg0_pairs_elements_allocation_flags_secondary_data_data, mut this_preview, mut f.heard)
+            uui_paintings_list__update_preview(this, arg0, arg0_pairs_elements_allocation_flags_secondary_data_data, mut this_preview, mut f.heard)
             for i in 0..this_preview.color_buffer_.len() {
                 f.put(["this.Preview.ColorBuffer.$i"], "${this_preview.color_buffer_[i]}")
             }
@@ -7214,7 +7214,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UUI_PreviewWidget {  }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.USkeletalMeshComponent { class: f.thing(["arg0*.Class"]), forced_lod_model: f.number(["arg0*.ForcedLodModel"]).to_i32() }
-            blood_ark_client_core.UUI_PreviewWidget.force_lod0(this, arg0, mut arg0_at, mut f.heard)
+            uui_preview_widget__force_lod0(this, arg0, mut arg0_at, mut f.heard)
             f.put(["arg0*.ForcedLodModel"], "${arg0_at.forced_lod_model}")
             f.give("-")
         }
@@ -7288,7 +7288,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UUI_ProceduralSettings::SetHostSessionUI" => {
             let this = blood_ark_client_core.UUI_ProceduralSettings { host_session_ui: f.thing(["this.HostSessionUI"]) }
             let arg0 = f.thing(["arg0"])
-            blood_ark_client_core.UUI_ProceduralSettings.set_host_session_ui(mut this, arg0)
+            uui_procedural_settings__set_host_session_ui(mut this, arg0)
             f.put(["this.HostSessionUI"], f.heard.thing(this.host_session_ui))
             f.give("-")
         }
@@ -7296,7 +7296,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UUI_SessionSortArrow { parent_ui: f.thing(["this.ParentUI"]), up_image: f.thing(["this.UpImage"]), down_image: f.thing(["this.DownImage"]), arrow_image: f.thing(["this.ArrowImage"]), current_state: f.number(["this.CurrentState"]).to_u32() }
             let this_arrow_image = blood_ark_client_core.UImage { brush_resource_object: f.thing(["this.ArrowImage.Brush.ResourceObject"]), my_image_object: f.thing(["this.ArrowImage.MyImage.Object"]) }
             let this_arrow_image_my_image_object = blood_ark_client_core.SImage { image_value: f.thing(["this.ArrowImage.MyImage.Object.Image.Value"]), image_getter_delegate_instance: f.thing(["this.ArrowImage.MyImage.Object.Image.Getter.DelegateInstance"]), image_b_is_set: f.bool(["this.ArrowImage.MyImage.Object.Image.bIsSet"]) }
-            blood_ark_client_core.UUI_SessionSortArrow.on_session_arrow_clicked(mut this, mut this_arrow_image, mut this_arrow_image_my_image_object, mut f.heard)
+            uui_session_sort_arrow__on_session_arrow_clicked(mut this, mut this_arrow_image, mut this_arrow_image_my_image_object, mut f.heard)
             f.put(["this.CurrentState"], "${this.current_state}")
             f.put(["this.ArrowImage.Brush.ResourceObject"], f.heard.thing(this_arrow_image.brush_resource_object))
             f.put(["this.ArrowImage.MyImage.Object.Image.Value"], f.heard.thing(this_arrow_image_my_image_object.image_value))
@@ -7308,7 +7308,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UUI_SessionSortArrow { down_image: f.thing(["this.DownImage"]), arrow_image: f.thing(["this.ArrowImage"]), current_state: f.number(["this.CurrentState"]).to_u32() }
             let this_arrow_image = blood_ark_client_core.UImage { brush_resource_object: f.thing(["this.ArrowImage.Brush.ResourceObject"]), my_image_object: f.thing(["this.ArrowImage.MyImage.Object"]) }
             let this_arrow_image_my_image_object = blood_ark_client_core.SImage { image_value: f.thing(["this.ArrowImage.MyImage.Object.Image.Value"]), image_getter_delegate_instance: f.thing(["this.ArrowImage.MyImage.Object.Image.Getter.DelegateInstance"]), image_b_is_set: f.bool(["this.ArrowImage.MyImage.Object.Image.bIsSet"]) }
-            blood_ark_client_core.UUI_SessionSortArrow.set_down_image(mut this, mut this_arrow_image, mut this_arrow_image_my_image_object, mut f.heard)
+            uui_session_sort_arrow__set_down_image(mut this, mut this_arrow_image, mut this_arrow_image_my_image_object, mut f.heard)
             f.put(["this.CurrentState"], "${this.current_state}")
             f.put(["this.ArrowImage.Brush.ResourceObject"], f.heard.thing(this_arrow_image.brush_resource_object))
             f.put(["this.ArrowImage.MyImage.Object.Image.Value"], f.heard.thing(this_arrow_image_my_image_object.image_value))
@@ -7320,7 +7320,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UUI_SessionSortArrow { up_image: f.thing(["this.UpImage"]), arrow_image: f.thing(["this.ArrowImage"]), current_state: f.number(["this.CurrentState"]).to_u32() }
             let this_arrow_image = blood_ark_client_core.UImage { brush_resource_object: f.thing(["this.ArrowImage.Brush.ResourceObject"]), my_image_object: f.thing(["this.ArrowImage.MyImage.Object"]) }
             let this_arrow_image_my_image_object = blood_ark_client_core.SImage { image_value: f.thing(["this.ArrowImage.MyImage.Object.Image.Value"]), image_getter_delegate_instance: f.thing(["this.ArrowImage.MyImage.Object.Image.Getter.DelegateInstance"]), image_b_is_set: f.bool(["this.ArrowImage.MyImage.Object.Image.bIsSet"]) }
-            blood_ark_client_core.UUI_SessionSortArrow.set_up_image(mut this, mut this_arrow_image, mut this_arrow_image_my_image_object, mut f.heard)
+            uui_session_sort_arrow__set_up_image(mut this, mut this_arrow_image, mut this_arrow_image_my_image_object, mut f.heard)
             f.put(["this.CurrentState"], "${this.current_state}")
             f.put(["this.ArrowImage.Brush.ResourceObject"], f.heard.thing(this_arrow_image.brush_resource_object))
             f.put(["this.ArrowImage.MyImage.Object.Image.Value"], f.heard.thing(this_arrow_image_my_image_object.image_value))
@@ -7408,7 +7408,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row2.push(f.number(["arg0.$i"]).to_u16())
             }
             let arg0 = blood_ark_client_core.FString { items__: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
-            blood_ark_client_core.UUI_SpawnPoint.set_display_string(mut this, arg0, mut f.heard)
+            uui_spawn_point__set_display_string(mut this, arg0, mut f.heard)
             f.grow_list("this.CustomToolTipString", this.custom_tool_tip_string.len())
             for i in 0..this.custom_tool_tip_string.len() {
                 f.put(["this.CustomToolTipString.$i"], "${this.custom_tool_tip_string[i]}")
@@ -7452,7 +7452,7 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UUI_Subtitles { currently_loaded_icon_name: f.name(["this.CurrentlyLoadedIconName"]) }
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.UMaterialInterface { name: f.name(["arg0*.Name"]) }
-            let given = blood_ark_client_core.UUI_Subtitles.is_current_icon_equal_to_given_icon(this, arg0, arg0_at, mut f.heard)
+            let given = uui_subtitles__is_current_icon_equal_to_given_icon(this, arg0, arg0_at, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UUI_Subtitles::IsIconVisible" => {
@@ -7463,12 +7463,12 @@ pub fn screen_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UUI_Subtitles::OnHideSubtitles" => {
             let this = blood_ark_client_core.UUI_Subtitles {  }
-            blood_ark_client_core.UUI_Subtitles.on_hide_subtitles(this, mut f.heard)
+            uui_subtitles__on_hide_subtitles(this, mut f.heard)
             f.give("-")
         }
         "UUI_Subtitles::OnShowSubtitles" => {
             let this = blood_ark_client_core.UUI_Subtitles {  }
-            blood_ark_client_core.UUI_Subtitles.on_show_subtitles(this, mut f.heard)
+            uui_subtitles__on_show_subtitles(this, mut f.heard)
             f.give("-")
         }
         _ => return false
@@ -7898,7 +7898,7 @@ pub fn screen_tied_8(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UUI_TribeManager::GetSourceOfTextEntry" => {
             let this = blood_ark_client_core.UUI_TribeManager { source_of_text_entry: f.number(["this.SourceOfTextEntry"]).to_u32() }
-            let given = blood_ark_client_core.UUI_TribeManager.get_source_of_text_entry(this)
+            let given = uui_tribe_manager__get_source_of_text_entry(this)
             f.give("${given}")
         }
         "UUI_TribeManager::IsPlayerOnline" => {
@@ -7909,7 +7909,7 @@ pub fn screen_tied_8(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             }
             let arg0 = blood_ark_client_core.TArray_unsigned_int64_TSizedDefaultAllocator_32 { items: row1, count: f.number(["arg0#num"]).to_i32() }
             let arg1 = f.number(["arg1"]).to_i32()
-            let given = blood_ark_client_core.UUI_TribeManager.is_player_online(this, arg0, arg1)
+            let given = uui_tribe_manager__is_player_online(this, arg0, arg1)
             f.give(if given { "T" } else { "F" })
         }
         "UUI_TribeManager::TribeAllianceEntryButtonSelected" => {
@@ -8005,7 +8005,7 @@ pub fn screen_tied_8(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UVictoryCore::GetClassFName" => {
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.UClass { name: f.name(["arg0*.Name"]) }
-            let given = blood_ark_client_core.UVictoryCore.get_class_f_name(arg0, arg0_at, mut f.heard)
+            let given = u_victory_core__get_class_f_name(arg0, arg0_at, mut f.heard)
             f.give("${f.heard.name(given)}")
         }
         "UVictoryCore::GetMissionActorOfType" => {

@@ -4,7 +4,7 @@ namespace blood_ark_client_fx_sky
 
 /// @derived ShooterGame.exe FComposableDistribution::QuantizeVector4
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FComposableDistribution.quantize_vector4(mut arg0: blood_ark_client_core.TArray_FColor_TSizedDefaultAllocator_32, mut arg1: blood_ark_client_core.FVector4, mut arg2: blood_ark_client_core.FVector4, arg3: blood_ark_client_core.FVector4Distribution, mut heard: blood_ark_client_core.Heard) {
+pub fn f_composable_distribution__quantize_vector4(mut arg0: blood_ark_client_core.TArray_FColor_TSizedDefaultAllocator_32, mut arg1: blood_ark_client_core.FVector4, mut arg2: blood_ark_client_core.FVector4, arg3: blood_ark_client_core.FVector4Distribution, mut heard: blood_ark_client_core.Heard) {
     let was_room = arg0.room
     let x1: u8 = 0
     let x2: u64 = 0
@@ -330,7 +330,7 @@ pub fn f_dynamic_beam2_emitter_data__get_source(this: blood_ark_client_core.FDyn
 /// @derived ShooterGame.exe FDynamicEmitterReplayDataBase::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FDynamicEmitterReplayDataBase.serialize(mut this: blood_ark_client_core.FDynamicEmitterReplayDataBase, arg0: blood_ark_client_core.FArchive, mut heard: blood_ark_client_core.Heard) {
+pub fn f_dynamic_emitter_replay_data_base__serialize(mut this: blood_ark_client_core.FDynamicEmitterReplayDataBase, arg0: blood_ark_client_core.FArchive, mut heard: blood_ark_client_core.Heard) {
     let was_particle_data_count = this.particle_data_count
     let was_particle_indices_room = this.particle_indices_room
     let round1: u64 = 0
@@ -700,7 +700,7 @@ pub fn f_dynamic_mesh_emitter_data__get_dynamic_vertex_stride(this: blood_ark_cl
 /// @derived ShooterGame.exe FDynamicMeshEmitterReplayData::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FDynamicMeshEmitterReplayData.serialize(mut this: blood_ark_client_core.FDynamicMeshEmitterReplayData, arg0: blood_ark_client_core.FArchive, mut heard: blood_ark_client_core.Heard) {
+pub fn f_dynamic_mesh_emitter_replay_data__serialize(mut this: blood_ark_client_core.FDynamicMeshEmitterReplayData, arg0: blood_ark_client_core.FArchive, mut heard: blood_ark_client_core.Heard) {
     let was_particle_data_count = this.particle_data_count
     let was_particle_indices_room = this.particle_indices_room
     let round1: u64 = 0
@@ -1126,7 +1126,7 @@ pub fn f_dynamic_ribbon_emitter_data__should_use_prerender_view(this: blood_ark_
 /// @derived ShooterGame.exe FDynamicRibbonEmitterReplayData::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FDynamicRibbonEmitterReplayData.serialize(mut this: blood_ark_client_core.FDynamicRibbonEmitterReplayData, arg0: blood_ark_client_core.FArchive, mut heard: blood_ark_client_core.Heard) {
+pub fn f_dynamic_ribbon_emitter_replay_data__serialize(mut this: blood_ark_client_core.FDynamicRibbonEmitterReplayData, arg0: blood_ark_client_core.FArchive, mut heard: blood_ark_client_core.Heard) {
     let was_particle_data_count = this.particle_data_count
     let was_particle_indices_room = this.particle_indices_room
     let round1: u64 = 0
@@ -1546,14 +1546,14 @@ pub fn f_dynamic_sprite_emitter_data__get_dynamic_vertex_stride(this: blood_ark_
 
 /// @derived ShooterGame.exe FDynamicSpriteEmitterDataBase::GetMaterialRenderProxy
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.FDynamicSpriteEmitterDataBase.get_material_render_proxy(this: blood_ark_client_core.FDynamicSpriteEmitterDataBase, arg0: bool) -> u64 {
+pub fn f_dynamic_sprite_emitter_data_base__get_material_render_proxy(this: blood_ark_client_core.FDynamicSpriteEmitterDataBase, arg0: bool) -> u64 {
     (if arg0 { this.material_resource_1 } else { this.material_resource_0 })
 }
 
 /// @derived ShooterGame.exe FDynamicSpriteEmitterReplayData::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FDynamicSpriteEmitterReplayData.serialize(mut this: blood_ark_client_core.FDynamicSpriteEmitterReplayData, arg0: blood_ark_client_core.FArchive, mut heard: blood_ark_client_core.Heard) {
+pub fn f_dynamic_sprite_emitter_replay_data__serialize(mut this: blood_ark_client_core.FDynamicSpriteEmitterReplayData, arg0: blood_ark_client_core.FArchive, mut heard: blood_ark_client_core.Heard) {
     let was_particle_data_count = this.particle_data_count
     let was_particle_indices_room = this.particle_indices_room
     let round1: u64 = 0
@@ -1950,7 +1950,7 @@ pub fn blood_ark_client_core.FDynamicSpriteEmitterReplayData.serialize(mut this:
 /// @derived ShooterGame.exe FDynamicSpriteEmitterReplayDataBase::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FDynamicSpriteEmitterReplayDataBase.serialize(mut this: blood_ark_client_core.FDynamicSpriteEmitterReplayDataBase, arg0: blood_ark_client_core.FArchive, mut heard: blood_ark_client_core.Heard) {
+pub fn f_dynamic_sprite_emitter_replay_data_base__serialize(mut this: blood_ark_client_core.FDynamicSpriteEmitterReplayDataBase, arg0: blood_ark_client_core.FArchive, mut heard: blood_ark_client_core.Heard) {
     let was_particle_data_count = this.particle_data_count
     let was_particle_indices_room = this.particle_indices_room
     let round1: u64 = 0
@@ -2346,7 +2346,7 @@ pub fn blood_ark_client_core.FDynamicSpriteEmitterReplayDataBase.serialize(mut t
 /// @derived ShooterGame.exe FDynamicTrailsEmitterReplayData::Serialize
 /// Holds where a `FArchive` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FDynamicTrailsEmitterReplayData.serialize(mut this: blood_ark_client_core.FDynamicTrailsEmitterReplayData, arg0: blood_ark_client_core.FArchive, mut heard: blood_ark_client_core.Heard) {
+pub fn f_dynamic_trails_emitter_replay_data__serialize(mut this: blood_ark_client_core.FDynamicTrailsEmitterReplayData, arg0: blood_ark_client_core.FArchive, mut heard: blood_ark_client_core.Heard) {
     let was_particle_data_count = this.particle_data_count
     let was_particle_indices_room = this.particle_indices_room
     let round1: u64 = 0
@@ -2768,7 +2768,7 @@ pub fn blood_ark_client_core.FDynamicVertexBuffer.get_friendly_name(this: blood_
 }
 
 /// @derived ShooterGame.exe FInterpCurve<FTwoVectors>::AutoSetTangents
-pub fn blood_ark_client_core.FInterpCurve_FTwoVectors.auto_set_tangents(mut this: blood_ark_client_core.FInterpCurve_FTwoVectors, arg0: f32, arg1: bool, mut heard: blood_ark_client_core.Heard) {
+pub fn f_interp_curve_f_two_vectors__auto_set_tangents(mut this: blood_ark_client_core.FInterpCurve_FTwoVectors, arg0: f32, arg1: bool, mut heard: blood_ark_client_core.Heard) {
     let round1: u64 = 0
     let v1 = this.points_count.to_u32().wrapping_add(0xffffffffu32)
     let v2 = 1.0f32 - 0.0f32
@@ -3033,7 +3033,7 @@ pub fn blood_ark_client_core.FInterpCurve_FTwoVectors.auto_set_tangents(mut this
 }
 
 /// @derived ShooterGame.exe FInterpCurve<FTwoVectors>::CalcBounds
-pub fn blood_ark_client_core.FInterpCurve_FTwoVectors.calc_bounds(this: blood_ark_client_core.FInterpCurve_FTwoVectors, mut arg0: blood_ark_client_core.FTwoVectors, mut arg1: blood_ark_client_core.FTwoVectors, arg2: blood_ark_client_core.FTwoVectors, mut heard: blood_ark_client_core.Heard) {
+pub fn f_interp_curve_f_two_vectors__calc_bounds(this: blood_ark_client_core.FInterpCurve_FTwoVectors, mut arg0: blood_ark_client_core.FTwoVectors, mut arg1: blood_ark_client_core.FTwoVectors, arg2: blood_ark_client_core.FTwoVectors, mut heard: blood_ark_client_core.Heard) {
     let v1_x1: f32 = 0.0
     let v1_x2: f32 = 0.0
     let v1_y1: f32 = 0.0
@@ -4959,7 +4959,7 @@ pub fn blood_ark_client_core.FInterpCurve_FTwoVectors.eval(this: blood_ark_clien
 }
 
 /// @derived ShooterGame.exe FInterpCurve<FVector2D>::AutoSetTangents
-pub fn blood_ark_client_core.FInterpCurve_FVector2D.auto_set_tangents(mut this: blood_ark_client_core.FInterpCurve_FVector2D, arg0: f32, arg1: bool, mut heard: blood_ark_client_core.Heard) {
+pub fn f_interp_curve_f_vector2_d__auto_set_tangents(mut this: blood_ark_client_core.FInterpCurve_FVector2D, arg0: f32, arg1: bool, mut heard: blood_ark_client_core.Heard) {
     let round1: u64 = 0
     let v1 = this.points_count.to_u32().wrapping_add(0xffffffffu32)
     let v2 = ((v1 & 0x80000000u32) != 0u32) || (this.points_count == 1i32)
@@ -5099,7 +5099,7 @@ pub fn blood_ark_client_core.FInterpCurve_FVector2D.auto_set_tangents(mut this: 
 }
 
 /// @derived ShooterGame.exe FInterpCurve<FVector2D>::CalcBounds
-pub fn blood_ark_client_core.FInterpCurve_FVector2D.calc_bounds(this: blood_ark_client_core.FInterpCurve_FVector2D, mut arg0: blood_ark_client_core.FVector2D, mut arg1: blood_ark_client_core.FVector2D, arg2: blood_ark_client_core.FVector2D, mut heard: blood_ark_client_core.Heard) {
+pub fn f_interp_curve_f_vector2_d__calc_bounds(this: blood_ark_client_core.FInterpCurve_FVector2D, mut arg0: blood_ark_client_core.FVector2D, mut arg1: blood_ark_client_core.FVector2D, arg2: blood_ark_client_core.FVector2D, mut heard: blood_ark_client_core.Heard) {
     let x1: f32 = 0.0
     let x2: f32 = 0.0
     let y1: f32 = 0.0
@@ -5836,7 +5836,7 @@ pub fn f_particle_anim_trail_emitter_instance__has_completed(this: blood_ark_cli
 
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::PrintAllActiveParticles
 /// Holds where a `FParticleAnimTrailEmitterInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.FParticleAnimTrailEmitterInstance.print_all_active_particles(this: blood_ark_client_core.FParticleAnimTrailEmitterInstance, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_anim_trail_emitter_instance__print_all_active_particles(this: blood_ark_client_core.FParticleAnimTrailEmitterInstance, mut heard: blood_ark_client_core.Heard) {
     let round1: u64 = 0
     if 0i32 < this.active_particles {
         round1 = 0u64
@@ -5851,7 +5851,7 @@ pub fn blood_ark_client_core.FParticleAnimTrailEmitterInstance.print_all_active_
 
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::RecalculateTangentAndInterpolationParam
 /// Holds where its statics are taken as set up, as they are from the second call on.
-pub fn blood_ark_client_core.FParticleAnimTrailEmitterInstance.recalculate_tangent_and_interpolation_param(this: blood_ark_client_core.FParticleAnimTrailEmitterInstance, arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg0_at: blood_ark_client_core.FBaseParticle, arg2_at: blood_ark_client_core.FBaseParticle, mut arg3_at: blood_ark_client_core.FAnimTrailTypeDataPayload, arg4_at: blood_ark_client_core.FBaseParticle) {
+pub fn f_particle_anim_trail_emitter_instance__recalculate_tangent_and_interpolation_param(this: blood_ark_client_core.FParticleAnimTrailEmitterInstance, arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg0_at: blood_ark_client_core.FBaseParticle, arg2_at: blood_ark_client_core.FBaseParticle, mut arg3_at: blood_ark_client_core.FAnimTrailTypeDataPayload, arg4_at: blood_ark_client_core.FBaseParticle) {
     let v1 = arg0 == 0u64
     let v2 = arg2_at.location_y - arg4_at.location_y
     let v3 = arg2_at.location_x - arg4_at.location_x
@@ -5955,12 +5955,12 @@ pub fn f_particle_anim_trail_emitter_instance__set_trail_source_data(mut this: b
 
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::UpdateDynamicData
 /// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.FParticleAnimTrailEmitterInstance.update_dynamic_data(this: blood_ark_client_core.FParticleAnimTrailEmitterInstance, arg0: u64, arg1: bool) -> bool {
+pub fn f_particle_anim_trail_emitter_instance__update_dynamic_data(this: blood_ark_client_core.FParticleAnimTrailEmitterInstance, arg0: u64, arg1: bool) -> bool {
     false
 }
 
 /// @derived ShooterGame.exe FParticleBeam2EmitterInstance::ApplyWorldOffset
-pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.apply_world_offset(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: blood_ark_client_core.FVector, arg1: bool, this_component: blood_ark_client_core.UParticleSystemComponent, this_current_lod_level_required_module: blood_ark_client_core.UParticleModuleRequired, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_beam2_emitter_instance__apply_world_offset(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: blood_ark_client_core.FVector, arg1: bool, this_component: blood_ark_client_core.UParticleSystemComponent, this_current_lod_level_required_module: blood_ark_client_core.UParticleModuleRequired, mut heard: blood_ark_client_core.Heard) {
     let x1: u32 = 0
     let x2: u32 = 0
     let v1 = this_current_lod_level_required_module.emitter_rotation_yaw * 0.017453292f32
@@ -6164,7 +6164,7 @@ pub fn f_particle_beam2_emitter_instance__get_allocated_size(this: blood_ark_cli
 }
 
 /// @derived ShooterGame.exe FParticleBeam2EmitterInstance::OnEmitterInstanceKilled
-pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.on_emitter_instance_killed(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: u64) {
+pub fn f_particle_beam2_emitter_instance__on_emitter_instance_killed(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: u64) {
     if this.source_emitter == arg0 {
         this.source_emitter = 0u64
     }
@@ -6489,7 +6489,7 @@ pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.resolve_target(mut th
 
 /// @derived ShooterGame.exe FParticleBeam2EmitterInstance::SetBeamEndPoint
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_end_point(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: blood_ark_client_core.FVector, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_beam2_emitter_instance__set_beam_end_point(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: blood_ark_client_core.FVector, mut heard: blood_ark_client_core.Heard) {
     let was_user_set_target_array_count = this.user_set_target_array_count
     let was_user_set_target_array_room = this.user_set_target_array_room
     let v1 = was_user_set_target_array_count < 1i32
@@ -6576,7 +6576,7 @@ pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_end_point(mu
 
 /// @derived ShooterGame.exe FParticleBeam2EmitterInstance::SetBeamSourcePoint
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_source_point(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: blood_ark_client_core.FVector, arg1: i32, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_beam2_emitter_instance__set_beam_source_point(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: blood_ark_client_core.FVector, arg1: i32, mut heard: blood_ark_client_core.Heard) {
     let was_user_set_source_array_count = this.user_set_source_array_count
     let was_user_set_source_array_room = this.user_set_source_array_room
     let v1 = was_user_set_source_array_count < arg1.wrapping_add(1i32)
@@ -6671,7 +6671,7 @@ pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_source_point
 
 /// @derived ShooterGame.exe FParticleBeam2EmitterInstance::SetBeamSourceStrength
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_source_strength(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: f32, arg1: i32, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_beam2_emitter_instance__set_beam_source_strength(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: f32, arg1: i32, mut heard: blood_ark_client_core.Heard) {
     let was_user_set_source_strength_array_count = this.user_set_source_strength_array_count
     let was_user_set_source_strength_array_room = this.user_set_source_strength_array_room
     let v1 = was_user_set_source_strength_array_count < arg1.wrapping_add(1i32)
@@ -6752,7 +6752,7 @@ pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_source_stren
 
 /// @derived ShooterGame.exe FParticleBeam2EmitterInstance::SetBeamSourceTangent
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_source_tangent(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: blood_ark_client_core.FVector, arg1: i32, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_beam2_emitter_instance__set_beam_source_tangent(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: blood_ark_client_core.FVector, arg1: i32, mut heard: blood_ark_client_core.Heard) {
     let was_user_set_source_tangent_array_count = this.user_set_source_tangent_array_count
     let was_user_set_source_tangent_array_room = this.user_set_source_tangent_array_room
     let v1 = was_user_set_source_tangent_array_count < arg1.wrapping_add(1i32)
@@ -6847,7 +6847,7 @@ pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_source_tange
 
 /// @derived ShooterGame.exe FParticleBeam2EmitterInstance::SetBeamTargetPoint
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_target_point(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: blood_ark_client_core.FVector, arg1: i32, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_beam2_emitter_instance__set_beam_target_point(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: blood_ark_client_core.FVector, arg1: i32, mut heard: blood_ark_client_core.Heard) {
     let was_user_set_target_array_count = this.user_set_target_array_count
     let was_user_set_target_array_room = this.user_set_target_array_room
     let v1 = was_user_set_target_array_count < arg1.wrapping_add(1i32)
@@ -6942,7 +6942,7 @@ pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_target_point
 
 /// @derived ShooterGame.exe FParticleBeam2EmitterInstance::SetBeamTargetStrength
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_target_strength(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: f32, arg1: i32, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_beam2_emitter_instance__set_beam_target_strength(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: f32, arg1: i32, mut heard: blood_ark_client_core.Heard) {
     let was_user_set_target_strength_array_count = this.user_set_target_strength_array_count
     let was_user_set_target_strength_array_room = this.user_set_target_strength_array_room
     let v1 = was_user_set_target_strength_array_count < arg1.wrapping_add(1i32)
@@ -7023,7 +7023,7 @@ pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_target_stren
 
 /// @derived ShooterGame.exe FParticleBeam2EmitterInstance::SetBeamTargetTangent
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.set_beam_target_tangent(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: blood_ark_client_core.FVector, arg1: i32, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_beam2_emitter_instance__set_beam_target_tangent(mut this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: blood_ark_client_core.FVector, arg1: i32, mut heard: blood_ark_client_core.Heard) {
     let was_user_set_target_tangent_array_count = this.user_set_target_tangent_array_count
     let was_user_set_target_tangent_array_room = this.user_set_target_tangent_array_room
     let v1 = was_user_set_target_tangent_array_count < arg1.wrapping_add(1i32)
@@ -7829,7 +7829,7 @@ pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.setup_beam_modules(mu
 
 /// @derived ShooterGame.exe FParticleBeam2EmitterInstance::UpdateDynamicData
 /// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.update_dynamic_data(this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: u64, arg1: bool) -> bool {
+pub fn f_particle_beam2_emitter_instance__update_dynamic_data(this: blood_ark_client_core.FParticleBeam2EmitterInstance, arg0: u64, arg1: bool) -> bool {
     false
 }
 
@@ -7841,7 +7841,7 @@ pub fn f_particle_beam_trail_vertex_factory__get_type(this: blood_ark_client_cor
 /// @derived ShooterGame.exe FParticleDynamicData::ClearEmitterDataArray
 /// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FParticleDynamicData.clear_emitter_data_array(mut this: blood_ark_client_core.FParticleDynamicData, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_dynamic_data__clear_emitter_data_array(mut this: blood_ark_client_core.FParticleDynamicData, mut heard: blood_ark_client_core.Heard) {
     let was_dynamic_emitter_data_array_room = this.dynamic_emitter_data_array_room
     let round1: u64 = 0
     let v1 = was_dynamic_emitter_data_array_room == 0i32
@@ -7876,7 +7876,7 @@ pub fn blood_ark_client_core.FParticleDynamicData.clear_emitter_data_array(mut t
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::ApplyWorldOffset
-pub fn blood_ark_client_core.FParticleEmitterInstance.apply_world_offset(mut this: blood_ark_client_core.FParticleEmitterInstance, arg0: blood_ark_client_core.FVector, arg1: bool, this_component: blood_ark_client_core.UParticleSystemComponent, this_current_lod_level_required_module: blood_ark_client_core.UParticleModuleRequired, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_emitter_instance__apply_world_offset(mut this: blood_ark_client_core.FParticleEmitterInstance, arg0: blood_ark_client_core.FVector, arg1: bool, this_component: blood_ark_client_core.UParticleSystemComponent, this_current_lod_level_required_module: blood_ark_client_core.UParticleModuleRequired, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_current_lod_level_required_module.emitter_rotation_yaw * 0.017453292f32
     let v2 = v1 * 0.15915494f32
     let v3 = v1 - (blood_ark_client_core.ark_whole_32_32((if (0.0f32 <= v1) { (v2 + 0.5f32) } else { (v2 - 0.5f32) })).to_f32() * 6.2831855f32)
@@ -8036,7 +8036,7 @@ pub fn blood_ark_client_core.FParticleEmitterInstance.apply_world_offset(mut thi
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::CalculateOrbitOffset
-pub fn blood_ark_client_core.FParticleEmitterInstance.calculate_orbit_offset(this: blood_ark_client_core.FParticleEmitterInstance, mut arg0: blood_ark_client_core.FOrbitChainModuleInstancePayload, mut arg1: blood_ark_client_core.FVector, mut arg2: blood_ark_client_core.FVector, mut arg3: blood_ark_client_core.FVector, arg4: f32, mut arg5: blood_ark_client_core.FVector, mut arg6: blood_ark_client_core.FMatrix, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_emitter_instance__calculate_orbit_offset(this: blood_ark_client_core.FParticleEmitterInstance, mut arg0: blood_ark_client_core.FOrbitChainModuleInstancePayload, mut arg1: blood_ark_client_core.FVector, mut arg2: blood_ark_client_core.FVector, mut arg3: blood_ark_client_core.FVector, arg4: f32, mut arg5: blood_ark_client_core.FVector, mut arg6: blood_ark_client_core.FMatrix, mut heard: blood_ark_client_core.Heard) {
     let was_x = arg1.x
     let was_y = arg1.y
     let was_z = arg1.z
@@ -8234,7 +8234,7 @@ pub fn f_particle_emitter_instance__get_current_lod_level_checked(this: blood_ar
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::GetModuleInstanceData
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.FParticleEmitterInstance.get_module_instance_data(this: blood_ark_client_core.FParticleEmitterInstance, arg0: u64, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn f_particle_emitter_instance__get_module_instance_data(this: blood_ark_client_core.FParticleEmitterInstance, arg0: u64, mut heard: blood_ark_client_core.Heard) -> u64 {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.instance_data == 0u64
@@ -8349,7 +8349,7 @@ pub fn blood_ark_client_core.FParticleEmitterInstance.get_orbit_payload_offset(t
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::GetParticle
-pub fn blood_ark_client_core.FParticleEmitterInstance.get_particle(this: blood_ark_client_core.FParticleEmitterInstance, arg0: i32) -> u64 {
+pub fn f_particle_emitter_instance__get_particle(this: blood_ark_client_core.FParticleEmitterInstance, arg0: i32) -> u64 {
     (if (arg0 < this.active_particles) { (if (arg0 < 0i32) { 0u64 } else { (this.particle_indices.get_cloned(arg0.to_i64().to_u64()) ?? 0u16).to_u32().to_i32().wrapping_mul(this.particle_stride).to_i64().to_u64().wrapping_add(this.particle_data) }) } else { 0u64 })
 }
 
@@ -8364,7 +8364,7 @@ pub fn f_particle_emitter_instance__get_type_data_module_instance_data(this: blo
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::HasCompleted
-pub fn blood_ark_client_core.FParticleEmitterInstance.has_completed(this: blood_ark_client_core.FParticleEmitterInstance, this_current_lod_level_required_module: blood_ark_client_core.UParticleModuleRequired, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn f_particle_emitter_instance__has_completed(this: blood_ark_client_core.FParticleEmitterInstance, this_current_lod_level_required_module: blood_ark_client_core.UParticleModuleRequired, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this.sprite_template == 0u64
     if this.sprite_template != 0u64 {
         heard.call(">FParticleEmitterInstance::GetCurrentLODLevelChecked(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
@@ -8373,13 +8373,13 @@ pub fn blood_ark_client_core.FParticleEmitterInstance.has_completed(this: blood_
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::IsDynamicDataRequired
-pub fn blood_ark_client_core.FParticleEmitterInstance.is_dynamic_data_required(this: blood_ark_client_core.FParticleEmitterInstance, arg0: u64, arg0_at: blood_ark_client_core.UParticleLODLevel, arg0_at_required_module: blood_ark_client_core.UParticleModuleRequired, this_sprite_template: blood_ark_client_core.UParticleSpriteEmitter) -> bool {
+pub fn f_particle_emitter_instance__is_dynamic_data_required(this: blood_ark_client_core.FParticleEmitterInstance, arg0: u64, arg0_at: blood_ark_client_core.UParticleLODLevel, arg0_at_required_module: blood_ark_client_core.UParticleModuleRequired, this_sprite_template: blood_ark_client_core.UParticleSpriteEmitter) -> bool {
     let v1 = (arg0 != 0u64) && (arg0_at.b_enabled && (if arg0_at_required_module.b_use_max_draw_count { ((arg0_at_required_module.max_draw_count != 0i32) && (this.component != 0u64)) } else { (this.component != 0u64) }))
     ((0i32 < this.active_particles) && (if (this.sprite_template == 0u64) { v1 } else { ((this_sprite_template.emitter_render_mode != 4u8) && v1) }))
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::ParticlePrefetch
-pub fn blood_ark_client_core.FParticleEmitterInstance.particle_prefetch(this: blood_ark_client_core.FParticleEmitterInstance) {}
+pub fn f_particle_emitter_instance__particle_prefetch(this: blood_ark_client_core.FParticleEmitterInstance) {}
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::ProcessParticleEvents
 /// Holds where a `UParticleModuleEventReceiverBase` is taken to be of that class itself: one of a class made from it may do something else.
@@ -8519,7 +8519,7 @@ pub fn blood_ark_client_core.FParticleEmitterInstance.required_bytes(mut this: b
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::ResetBurstList
-pub fn blood_ark_client_core.FParticleEmitterInstance.reset_burst_list(mut this: blood_ark_client_core.FParticleEmitterInstance) {
+pub fn f_particle_emitter_instance__reset_burst_list(mut this: blood_ark_client_core.FParticleEmitterInstance) {
     let round1: u64 = 0
     let round2: u64 = 0
     if 0i32 < this.burst_fired_count {
@@ -8612,7 +8612,7 @@ pub fn f_particle_emitter_instance__set_halt_spawning(mut this: blood_ark_client
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::Tick_MaterialOverrides
-pub fn blood_ark_client_core.FParticleEmitterInstance.tick_material_overrides(mut this: blood_ark_client_core.FParticleEmitterInstance, this_component: blood_ark_client_core.UParticleSystemComponent, this_component_template: blood_ark_client_core.UParticleSystem, this_current_lod_level: blood_ark_client_core.UParticleLODLevel, this_current_lod_level_required_module: blood_ark_client_core.UParticleModuleRequired) -> bool {
+pub fn f_particle_emitter_instance__tick_material_overrides(mut this: blood_ark_client_core.FParticleEmitterInstance, this_component: blood_ark_client_core.UParticleSystemComponent, this_component_template: blood_ark_client_core.UParticleSystem, this_current_lod_level: blood_ark_client_core.UParticleLODLevel, this_current_lod_level_required_module: blood_ark_client_core.UParticleModuleRequired) -> bool {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = this.current_lod_level == 0u64
@@ -8678,7 +8678,7 @@ pub fn blood_ark_client_core.FParticleEmitterInstance.tick_material_overrides(mu
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::Tick_ModulePostUpdate
 /// Holds where a `UParticleModuleTypeDataBase` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.FParticleEmitterInstance.tick_module_post_update(this: blood_ark_client_core.FParticleEmitterInstance, arg0: f32, arg1: u64, arg1_at: blood_ark_client_core.UParticleLODLevel, arg1_at_type_data_module: blood_ark_client_core.UParticleModuleTypeDataBase, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_emitter_instance__tick_module_post_update(this: blood_ark_client_core.FParticleEmitterInstance, arg0: f32, arg1: u64, arg1_at: blood_ark_client_core.UParticleLODLevel, arg1_at_type_data_module: blood_ark_client_core.UParticleModuleTypeDataBase, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg1_at.type_data_module == 0u64
     if arg1_at.type_data_module != 0u64 {
         if arg1_at_type_data_module.class != 0u64 {
@@ -8783,7 +8783,7 @@ pub fn blood_ark_client_core.FParticleMeshEmitterInstance.required_bytes(mut thi
 
 /// @derived ShooterGame.exe FParticleMeshEmitterInstance::SetMeshMaterials
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FParticleMeshEmitterInstance.set_mesh_materials(mut this: blood_ark_client_core.FParticleMeshEmitterInstance, arg0: blood_ark_client_core.TArray_UMaterialInterface_TSizedDefaultAllocator_32, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_mesh_emitter_instance__set_mesh_materials(mut this: blood_ark_client_core.FParticleMeshEmitterInstance, arg0: blood_ark_client_core.TArray_UMaterialInterface_TSizedDefaultAllocator_32, mut heard: blood_ark_client_core.Heard) {
     let v1 = blood_ark_client_core.ark_place(1, 632) == blood_ark_client_core.ark_place(16, 0)
     let v2 = this.current_materials_data == 0u64
     let v3 = arg0.count == 0i32
@@ -8828,7 +8828,7 @@ pub fn blood_ark_client_core.FParticleMeshEmitterInstance.set_mesh_materials(mut
 
 /// @derived ShooterGame.exe FParticleMeshEmitterInstance::Tick_MaterialOverrides
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.FParticleMeshEmitterInstance.tick_material_overrides(mut this: blood_ark_client_core.FParticleMeshEmitterInstance, this_component: blood_ark_client_core.UParticleSystemComponent, this_component_template: blood_ark_client_core.UParticleSystem, this_current_lod_level: blood_ark_client_core.UParticleLODLevel, this_current_lod_level_required_module: blood_ark_client_core.UParticleModuleRequired, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn f_particle_mesh_emitter_instance__tick_material_overrides(mut this: blood_ark_client_core.FParticleMeshEmitterInstance, this_component: blood_ark_client_core.UParticleSystemComponent, this_component_template: blood_ark_client_core.UParticleSystem, this_current_lod_level: blood_ark_client_core.UParticleLODLevel, this_current_lod_level_required_module: blood_ark_client_core.UParticleModuleRequired, mut heard: blood_ark_client_core.Heard) -> bool {
     let was_current_materials_count = this.current_materials_count
     let was_current_materials_room = this.current_materials_room
     let round1: u64 = 0
@@ -9047,7 +9047,7 @@ pub fn blood_ark_client_core.FParticleMeshEmitterInstance.tick_material_override
 
 /// @derived ShooterGame.exe FParticleMeshEmitterInstance::UpdateDynamicData
 /// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.FParticleMeshEmitterInstance.update_dynamic_data(this: blood_ark_client_core.FParticleMeshEmitterInstance, arg0: u64, arg1: bool) -> bool {
+pub fn f_particle_mesh_emitter_instance__update_dynamic_data(this: blood_ark_client_core.FParticleMeshEmitterInstance, arg0: u64, arg1: bool) -> bool {
     false
 }
 
@@ -9060,7 +9060,7 @@ pub fn f_particle_ribbon_emitter_instance__get_allocated_size(this: blood_ark_cl
 }
 
 /// @derived ShooterGame.exe FParticleRibbonEmitterInstance::IsDynamicDataRequired
-pub fn blood_ark_client_core.FParticleRibbonEmitterInstance.is_dynamic_data_required(this: blood_ark_client_core.FParticleRibbonEmitterInstance, arg0: u64, arg0_at: blood_ark_client_core.UParticleLODLevel, arg0_at_required_module: blood_ark_client_core.UParticleModuleRequired, this_sprite_template: blood_ark_client_core.UParticleSpriteEmitter) -> bool {
+pub fn f_particle_ribbon_emitter_instance__is_dynamic_data_required(this: blood_ark_client_core.FParticleRibbonEmitterInstance, arg0: u64, arg0_at: blood_ark_client_core.UParticleLODLevel, arg0_at_required_module: blood_ark_client_core.UParticleModuleRequired, this_sprite_template: blood_ark_client_core.UParticleSpriteEmitter) -> bool {
     let v1 = if (this.component == 0u64) { 1u8 } else { (if (this.active_particles < 2i32) { 0u8 } else { 1u8 }) }
     let v2 = if (arg0 == 0u64) { 1u8 } else { (if arg0_at.b_enabled { (if arg0_at_required_module.b_use_max_draw_count { (if (arg0_at_required_module.max_draw_count == 0i32) { 1u8 } else { v1 }) } else { v1 }) } else { 1u8 }) }
     (((this.active_particles < 0i32) || (this.active_particles == 0i32)) || !(if (this.sprite_template == 0u64) { ((arg0 != 0u64) && (arg0_at.b_enabled && (if arg0_at_required_module.b_use_max_draw_count { ((arg0_at_required_module.max_draw_count != 0i32) && ((this.component != 0u64) && (this.active_particles < 2i32))) } else { ((this.component != 0u64) && (this.active_particles < 2i32)) }))) } else { ((this_sprite_template.emitter_render_mode != 4u8) && ((arg0 != 0u64) && (arg0_at.b_enabled && (if arg0_at_required_module.b_use_max_draw_count { ((arg0_at_required_module.max_draw_count != 0i32) && ((this.component != 0u64) && (this.active_particles < 2i32))) } else { ((this.component != 0u64) && (this.active_particles < 2i32)) })))) }))
@@ -9075,7 +9075,7 @@ pub fn f_particle_ribbon_emitter_instance__on_emitter_instance_killed(mut this: 
 
 /// @derived ShooterGame.exe FParticleRibbonEmitterInstance::UpdateDynamicData
 /// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.FParticleRibbonEmitterInstance.update_dynamic_data(this: blood_ark_client_core.FParticleRibbonEmitterInstance, arg0: u64, arg1: bool) -> bool {
+pub fn f_particle_ribbon_emitter_instance__update_dynamic_data(this: blood_ark_client_core.FParticleRibbonEmitterInstance, arg0: u64, arg1: bool) -> bool {
     false
 }
 
@@ -9113,14 +9113,14 @@ pub fn f_particle_system_occlusion_scene_proxy__has_custom_occlusion_bounds(this
 }
 
 /// @derived ShooterGame.exe FParticleSystemSceneProxy::GetMemoryFootprint
-pub fn blood_ark_client_core.FParticleSystemSceneProxy.get_memory_footprint(this: blood_ark_client_core.FParticleSystemSceneProxy, mut heard: blood_ark_client_core.Heard) -> u32 {
+pub fn f_particle_system_scene_proxy__get_memory_footprint(this: blood_ark_client_core.FParticleSystemSceneProxy, mut heard: blood_ark_client_core.Heard) -> u32 {
     heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetAllocatedSize(${heard.thing(blood_ark_client_core.ark_place(1, 232))},${"${this.owners_room}"},${"${8u64}"})")
     ((this.owners_room.to_u32() & 0x1fffffffu32) << 3u32).wrapping_add(928u32)
 }
 
 /// @derived ShooterGame.exe FParticleSystemSceneProxy::PreRenderView
 /// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.FParticleSystemSceneProxy.pre_render_view(mut this: blood_ark_client_core.FParticleSystemSceneProxy, arg0: u64, arg1: u32, arg2: i32, mut this_dynamic_data: blood_ark_client_core.FParticleDynamicData, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_system_scene_proxy__pre_render_view(mut this: blood_ark_client_core.FParticleSystemSceneProxy, arg0: u64, arg1: u32, arg2: i32, mut this_dynamic_data: blood_ark_client_core.FParticleDynamicData, mut heard: blood_ark_client_core.Heard) {
     let round1: u64 = 0
     let emitter_index1: u32 = 0
     let v1 = this.dynamic_data == 0u64
@@ -9165,7 +9165,7 @@ pub fn blood_ark_client_core.FParticleSystemSceneProxy.pre_render_view(mut this:
 
 /// @derived ShooterGame.exe FParticleSystemSceneProxy::ReleaseRenderThreadResourcesForEmitterData
 /// Holds where a `FDynamicEmitterDataBase` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.FParticleSystemSceneProxy.release_render_thread_resources_for_emitter_data(this: blood_ark_client_core.FParticleSystemSceneProxy, this_dynamic_data: blood_ark_client_core.FParticleDynamicData, mut heard: blood_ark_client_core.Heard) {
+pub fn f_particle_system_scene_proxy__release_render_thread_resources_for_emitter_data(this: blood_ark_client_core.FParticleSystemSceneProxy, this_dynamic_data: blood_ark_client_core.FParticleDynamicData, mut heard: blood_ark_client_core.Heard) {
     let round1: u64 = 0
     if this.dynamic_data != 0u64 {
         if 0i32 < this_dynamic_data.dynamic_emitter_data_array_count {
@@ -9201,7 +9201,7 @@ pub fn f_raw_distribution_vector__get_fast_raw_distribution(this: blood_ark_clie
 
 /// @derived ShooterGame.exe UDistributionFloatParameterBase::GetValue
 /// Holds where a `UDistributionFloatParameterBase` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UDistributionFloatParameterBase.get_value(this: blood_ark_client_core.UDistributionFloatParameterBase, arg0: f32, arg1: u64, arg2: u64, mut heard: blood_ark_client_core.Heard) -> f32 {
+pub fn u_distribution_float_parameter_base__get_value(this: blood_ark_client_core.UDistributionFloatParameterBase, arg0: f32, arg1: u64, arg2: u64, mut heard: blood_ark_client_core.Heard) -> f32 {
     let v1 = if (this.param_mode == 1u8) { std.f32.from_bits(std.f32.to_bits(this.constant) & 0x7fffffffu32) } else { this.constant }
     heard.call(">UDistributionFloatParameterBase::GetParamValue(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg1)},${heard.name(this.parameter_name)},${"@stack65528;"})")
     (if (this.param_mode == 2u8) { this.constant } else { ((((if (this.min_input <= v1) { (if (this.max_input <= v1) { this.max_input } else { v1 }) } else { this.min_input }) - this.min_input) * (if (this.min_input < this.max_input) { ((this.max_output - this.min_output) / (this.max_input - this.min_input)) } else { 0.0f32 })) + this.min_output) })
@@ -9456,7 +9456,7 @@ pub fn blood_ark_client_core.UDistributionFloatUniformCurve.get_value(this: bloo
 }
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::DeleteKey
-pub fn blood_ark_client_core.UDistributionVectorConstant.delete_key(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32) {}
+pub fn u_distribution_vector_constant__delete_key(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32) {}
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::GetKeyColor
 pub fn blood_ark_client_core.UDistributionVectorConstant.get_key_color(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32, arg1: i32, arg2: blood_ark_client_core.FColor) -> blood_ark_client_core.FColor {
@@ -9466,17 +9466,17 @@ pub fn blood_ark_client_core.UDistributionVectorConstant.get_key_color(this: blo
 }
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::GetKeyIn
-pub fn blood_ark_client_core.UDistributionVectorConstant.get_key_in(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32) -> f32 {
+pub fn u_distribution_vector_constant__get_key_in(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32) -> f32 {
     0.0f32
 }
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::GetKeyInterpMode
-pub fn blood_ark_client_core.UDistributionVectorConstant.get_key_interp_mode(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32) -> u32 {
+pub fn u_distribution_vector_constant__get_key_interp_mode(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32) -> u32 {
     2u32
 }
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::GetNumSubCurves
-pub fn blood_ark_client_core.UDistributionVectorConstant.get_num_sub_curves(this: blood_ark_client_core.UDistributionVectorConstant) -> i32 {
+pub fn u_distribution_vector_constant__get_num_sub_curves(this: blood_ark_client_core.UDistributionVectorConstant) -> i32 {
     (if (this.outer.to_u8() == 0u8) { 3i32 } else { (if (3i32 < this.outer.to_u8().to_u32().to_i32()) { (if (this.outer.to_u8() == 4u8) { 1i32 } else { 3i32 }) } else { 2i32 }) })
 }
 
@@ -9491,7 +9491,7 @@ pub fn u_distribution_vector_constant__get_range(this: blood_ark_client_core.UDi
 }
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::GetTangents
-pub fn blood_ark_client_core.UDistributionVectorConstant.get_tangents(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32, arg1: i32, mut arg2: f32, mut arg3: f32) {
+pub fn u_distribution_vector_constant__get_tangents(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32, arg1: i32, mut arg2: f32, mut arg3: f32) {
     arg2 = 0.0f32
     arg3 = 0.0f32
 }
@@ -9506,7 +9506,7 @@ pub fn u_distribution_vector_constant__get_value(this: blood_ark_client_core.UDi
 }
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::PostInitProperties
-pub fn blood_ark_client_core.UDistributionVectorConstant.post_init_properties(mut this: blood_ark_client_core.UDistributionVectorConstant, this_outer: blood_ark_client_core.UObject, mut heard: blood_ark_client_core.Heard) {
+pub fn u_distribution_vector_constant__post_init_properties(mut this: blood_ark_client_core.UDistributionVectorConstant, this_outer: blood_ark_client_core.UObject, mut heard: blood_ark_client_core.Heard) {
     let v1 = this_outer.class == 0u64
     let v2 = heard.is_a(this_outer.class, "UParticleModule")
     let v3 = heard.is_a(this_outer.class, "USoundNode")
@@ -9541,15 +9541,15 @@ pub fn blood_ark_client_core.UDistributionVectorConstant.post_init_properties(mu
 }
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::SetKeyIn
-pub fn blood_ark_client_core.UDistributionVectorConstant.set_key_in(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32, arg1: f32) -> i32 {
+pub fn u_distribution_vector_constant__set_key_in(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32, arg1: f32) -> i32 {
     0i32
 }
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::SetKeyInterpMode
-pub fn blood_ark_client_core.UDistributionVectorConstant.set_key_interp_mode(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32, arg1: u32) {}
+pub fn u_distribution_vector_constant__set_key_interp_mode(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32, arg1: u32) {}
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::SetTangents
-pub fn blood_ark_client_core.UDistributionVectorConstant.set_tangents(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32, arg1: i32, arg2: f32, arg3: f32) {}
+pub fn u_distribution_vector_constant__set_tangents(this: blood_ark_client_core.UDistributionVectorConstant, arg0: i32, arg1: i32, arg2: f32, arg3: f32) {}
 
 /// @derived ShooterGame.exe UDistributionVectorParameterBase::GetValue
 /// Holds where a `UDistributionVectorParameterBase` is taken to be of that class itself: one of a class made from it may do something else.
@@ -9773,7 +9773,7 @@ pub fn blood_ark_client_core.UDistributionVectorUniformCurve.get_value(this: blo
 }
 
 /// @derived ShooterGame.exe UDistributionVectorUniformCurve::LockAndMirror
-pub fn blood_ark_client_core.UDistributionVectorUniformCurve.lock_and_mirror(this: blood_ark_client_core.UDistributionVectorUniformCurve, mut arg0: blood_ark_client_core.FTwoVectors) {
+pub fn u_distribution_vector_uniform_curve__lock_and_mirror(this: blood_ark_client_core.UDistributionVectorUniformCurve, mut arg0: blood_ark_client_core.FTwoVectors) {
     let was_v1_y = arg0.v1_y
     let was_v1_z = arg0.v1_z
     let was_v2_x = arg0.v2_x
@@ -9887,7 +9887,7 @@ pub fn u_particle_lod_level__get_module_at_index(this: blood_ark_client_core.UPa
 
 /// @derived ShooterGame.exe UParticleModule::CompileModule
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UParticleModule.compile_module(this: blood_ark_client_core.UParticleModule, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo, mut heard: blood_ark_client_core.Heard) {
+pub fn u_particle_module__compile_module(this: blood_ark_client_core.UParticleModule, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo, mut heard: blood_ark_client_core.Heard) {
     let was_spawn_modules_count = arg0.spawn_modules_count
     let was_spawn_modules_room = arg0.spawn_modules_room
     let v1 = was_spawn_modules_count.to_u32().wrapping_add(1u32)
@@ -10202,19 +10202,19 @@ pub fn u_particle_module__will_generated_module_be_identical(this: blood_ark_cli
 }
 
 /// @derived ShooterGame.exe UParticleModuleAccelerationBase::SetToSensibleDefaults
-pub fn blood_ark_client_core.UParticleModuleAccelerationBase.set_to_sensible_defaults(mut this: blood_ark_client_core.UParticleModuleAccelerationBase, arg0: u64) {
+pub fn u_particle_module_acceleration_base__set_to_sensible_defaults(mut this: blood_ark_client_core.UParticleModuleAccelerationBase, arg0: u64) {
     this.b_always_in_world_space = true
 }
 
 /// @derived ShooterGame.exe UParticleModuleAccelerationConstant::CompileModule
-pub fn blood_ark_client_core.UParticleModuleAccelerationConstant.compile_module(this: blood_ark_client_core.UParticleModuleAccelerationConstant, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
+pub fn u_particle_module_acceleration_constant__compile_module(this: blood_ark_client_core.UParticleModuleAccelerationConstant, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
     arg0.constant_acceleration_x = this.acceleration_x
     arg0.constant_acceleration_y = this.acceleration_y
     arg0.constant_acceleration_z = this.acceleration_z
 }
 
 /// @derived ShooterGame.exe UParticleModuleBeamNoise::SetToSensibleDefaults
-pub fn blood_ark_client_core.UParticleModuleBeamNoise.set_to_sensible_defaults(mut this: blood_ark_client_core.UParticleModuleBeamNoise, arg0: u64) {
+pub fn u_particle_module_beam_noise__set_to_sensible_defaults(mut this: blood_ark_client_core.UParticleModuleBeamNoise, arg0: u64) {
     this.b_noise_lock = (this.noise_lock_time < 0.0f32)
 }
 
@@ -10224,7 +10224,7 @@ pub fn u_particle_module_camera_offset__required_bytes(this: blood_ark_client_co
 }
 
 /// @derived ShooterGame.exe UParticleModuleCollision::SetToSensibleDefaults
-pub fn blood_ark_client_core.UParticleModuleCollision.set_to_sensible_defaults(this: blood_ark_client_core.UParticleModuleCollision, arg0: u64, mut this_max_collisions_distribution: blood_ark_client_core.UDistributionFloatUniform, mut heard: blood_ark_client_core.Heard) {
+pub fn u_particle_module_collision__set_to_sensible_defaults(this: blood_ark_client_core.UParticleModuleCollision, arg0: u64, mut this_max_collisions_distribution: blood_ark_client_core.UDistributionFloatUniform, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.max_collisions_distribution == 0u64
     let v2 = this_max_collisions_distribution.class == 0u64
     let v3 = heard.is_a(this_max_collisions_distribution.class, "UDistributionFloatUniform")
@@ -10240,7 +10240,7 @@ pub fn blood_ark_client_core.UParticleModuleCollision.set_to_sensible_defaults(t
 }
 
 /// @derived ShooterGame.exe UParticleModuleColor::SetToSensibleDefaults
-pub fn blood_ark_client_core.UParticleModuleColor.set_to_sensible_defaults(this: blood_ark_client_core.UParticleModuleColor, arg0: u64, mut this_start_color_distribution: blood_ark_client_core.UDistributionVectorConstant, mut heard: blood_ark_client_core.Heard) {
+pub fn u_particle_module_color__set_to_sensible_defaults(this: blood_ark_client_core.UParticleModuleColor, arg0: u64, mut this_start_color_distribution: blood_ark_client_core.UDistributionVectorConstant, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.start_color_distribution == 0u64
     let v2 = this_start_color_distribution.class == 0u64
     let v3 = heard.is_a(this_start_color_distribution.class, "UDistributionVectorConstant")
@@ -10257,7 +10257,7 @@ pub fn blood_ark_client_core.UParticleModuleColor.set_to_sensible_defaults(this:
 }
 
 /// @derived ShooterGame.exe UParticleModuleColor_Seeded::GetRandomSeedInfo
-pub fn blood_ark_client_core.UParticleModuleColor_Seeded.get_random_seed_info(this: blood_ark_client_core.UParticleModuleColor_Seeded) -> u64 {
+pub fn u_particle_module_color_seeded__get_random_seed_info(this: blood_ark_client_core.UParticleModuleColor_Seeded) -> u64 {
     blood_ark_client_core.ark_place(1, 168)
 }
 
@@ -10272,7 +10272,7 @@ pub fn u_particle_module_event_receiver_base__will_process_particle_event(this: 
 }
 
 /// @derived ShooterGame.exe UParticleModuleLifetime::SetToSensibleDefaults
-pub fn blood_ark_client_core.UParticleModuleLifetime.set_to_sensible_defaults(this: blood_ark_client_core.UParticleModuleLifetime, arg0: u64, mut this_lifetime_distribution: blood_ark_client_core.UDistributionFloatUniform, mut heard: blood_ark_client_core.Heard) {
+pub fn u_particle_module_lifetime__set_to_sensible_defaults(this: blood_ark_client_core.UParticleModuleLifetime, arg0: u64, mut this_lifetime_distribution: blood_ark_client_core.UDistributionFloatUniform, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.lifetime_distribution == 0u64
     let v2 = this_lifetime_distribution.class == 0u64
     let v3 = heard.is_a(this_lifetime_distribution.class, "UDistributionFloatUniform")
@@ -10298,7 +10298,7 @@ pub fn u_particle_module_light__get_module_type(this: blood_ark_client_core.UPar
 }
 
 /// @derived ShooterGame.exe UParticleModuleLight_Seeded::GetRandomSeedInfo
-pub fn blood_ark_client_core.UParticleModuleLight_Seeded.get_random_seed_info(this: blood_ark_client_core.UParticleModuleLight_Seeded) -> u64 {
+pub fn u_particle_module_light_seeded__get_random_seed_info(this: blood_ark_client_core.UParticleModuleLight_Seeded) -> u64 {
     blood_ark_client_core.ark_place(1, 280)
 }
 
@@ -10400,7 +10400,7 @@ pub fn blood_ark_client_core.UParticleModuleLocationPrimitiveBase.determine_unit
 }
 
 /// @derived ShooterGame.exe UParticleModuleLocationPrimitiveCylinder_Seeded::GetRandomSeedInfo
-pub fn blood_ark_client_core.UParticleModuleLocationPrimitiveCylinder_Seeded.get_random_seed_info(this: blood_ark_client_core.UParticleModuleLocationPrimitiveCylinder_Seeded) -> u64 {
+pub fn u_particle_module_location_primitive_cylinder_seeded__get_random_seed_info(this: blood_ark_client_core.UParticleModuleLocationPrimitiveCylinder_Seeded) -> u64 {
     blood_ark_client_core.ark_place(1, 296)
 }
 
@@ -10410,7 +10410,7 @@ pub fn u_particle_module_location_primitive_cylinder_seeded__required_bytes_per_
 }
 
 /// @derived ShooterGame.exe UParticleModuleLocationPrimitiveSphere_Seeded::GetRandomSeedInfo
-pub fn blood_ark_client_core.UParticleModuleLocationPrimitiveSphere_Seeded.get_random_seed_info(this: blood_ark_client_core.UParticleModuleLocationPrimitiveSphere_Seeded) -> u64 {
+pub fn u_particle_module_location_primitive_sphere_seeded__get_random_seed_info(this: blood_ark_client_core.UParticleModuleLocationPrimitiveSphere_Seeded) -> u64 {
     blood_ark_client_core.ark_place(1, 224)
 }
 
@@ -10426,7 +10426,7 @@ pub fn u_particle_module_location_skel_vert_surface__required_bytes_per_instance
 
 /// @derived ShooterGame.exe UParticleModuleMeshMaterial::RequiredBytesPerInstance
 /// Holds where a `FParticleEmitterInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UParticleModuleMeshMaterial.required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleMeshMaterial, arg0: u64, mut heard: blood_ark_client_core.Heard) -> u32 {
+pub fn u_particle_module_mesh_material__required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleMeshMaterial, arg0: u64, mut heard: blood_ark_client_core.Heard) -> u32 {
     let v1 = arg0 == 0u64
     if arg0 != 0u64 {
         if this.b_enabled {
@@ -10441,7 +10441,7 @@ pub fn blood_ark_client_core.UParticleModuleMeshMaterial.required_bytes_per_inst
 }
 
 /// @derived ShooterGame.exe UParticleModuleMeshRotationRate::SetToSensibleDefaults
-pub fn blood_ark_client_core.UParticleModuleMeshRotationRate.set_to_sensible_defaults(this: blood_ark_client_core.UParticleModuleMeshRotationRate, arg0: u64, mut this_start_rotation_rate_distribution: blood_ark_client_core.UDistributionVectorUniform, mut heard: blood_ark_client_core.Heard) {
+pub fn u_particle_module_mesh_rotation_rate__set_to_sensible_defaults(this: blood_ark_client_core.UParticleModuleMeshRotationRate, arg0: u64, mut this_start_rotation_rate_distribution: blood_ark_client_core.UDistributionVectorUniform, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.start_rotation_rate_distribution == 0u64
     let v2 = this_start_rotation_rate_distribution.class == 0u64
     let v3 = heard.is_a(this_start_rotation_rate_distribution.class, "UDistributionVectorUniform")
@@ -10462,7 +10462,7 @@ pub fn blood_ark_client_core.UParticleModuleMeshRotationRate.set_to_sensible_def
 
 /// @derived ShooterGame.exe UParticleModuleMeshRotationRateOverLife::SetToSensibleDefaults
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UParticleModuleMeshRotationRateOverLife.set_to_sensible_defaults(this: blood_ark_client_core.UParticleModuleMeshRotationRateOverLife, arg0: u64, mut this_rot_rate_distribution: blood_ark_client_core.UDistributionVectorConstantCurve, mut heard: blood_ark_client_core.Heard) {
+pub fn u_particle_module_mesh_rotation_rate_over_life__set_to_sensible_defaults(this: blood_ark_client_core.UParticleModuleMeshRotationRateOverLife, arg0: u64, mut this_rot_rate_distribution: blood_ark_client_core.UDistributionVectorConstantCurve, mut heard: blood_ark_client_core.Heard) {
     let was_constant_curve_points_count = this_rot_rate_distribution.constant_curve_points_count
     let was_constant_curve_points_room = this_rot_rate_distribution.constant_curve_points_room
     let round1: u64 = 0
@@ -10949,7 +10949,7 @@ pub fn u_particle_module_pivot_offset__compile_module(this: blood_ark_client_cor
 }
 
 /// @derived ShooterGame.exe UParticleModulePivotOffset::PostInitProperties
-pub fn blood_ark_client_core.UParticleModulePivotOffset.post_init_properties(mut this: blood_ark_client_core.UParticleModulePivotOffset) {
+pub fn u_particle_module_pivot_offset__post_init_properties(mut this: blood_ark_client_core.UParticleModulePivotOffset) {
     let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((this.object_flags & 0x400u32) != 0u32)
     if !v1 {
         this.pivot_offset_x = 0.0f32
@@ -10958,7 +10958,7 @@ pub fn blood_ark_client_core.UParticleModulePivotOffset.post_init_properties(mut
 }
 
 /// @derived ShooterGame.exe UParticleModuleRequired::GenerateLODModuleValues
-pub fn blood_ark_client_core.UParticleModuleRequired.generate_lod_module_values(mut this: blood_ark_client_core.UParticleModuleRequired, arg0: u64, arg1: f32, arg2: u64, arg0_at: blood_ark_client_core.UParticleModuleRequired, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_particle_module_required__generate_lod_module_values(mut this: blood_ark_client_core.UParticleModuleRequired, arg0: u64, arg1: f32, arg2: u64, arg0_at: blood_ark_client_core.UParticleModuleRequired, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = arg0 == 0u64
     let v2 = arg0_at.class == 0u64
     let v3 = heard.is_a(arg0_at.class, "UParticleModuleRequired")
@@ -10974,12 +10974,12 @@ pub fn blood_ark_client_core.UParticleModuleRequired.generate_lod_module_values(
 }
 
 /// @derived ShooterGame.exe UParticleModuleRequired::SetToSensibleDefaults
-pub fn blood_ark_client_core.UParticleModuleRequired.set_to_sensible_defaults(mut this: blood_ark_client_core.UParticleModuleRequired, arg0: u64) {
+pub fn u_particle_module_required__set_to_sensible_defaults(mut this: blood_ark_client_core.UParticleModuleRequired, arg0: u64) {
     this.b_use_legacy_emitter_time = false
 }
 
 /// @derived ShooterGame.exe UParticleModuleSizeScaleBySpeed::CompileModule
-pub fn blood_ark_client_core.UParticleModuleSizeScaleBySpeed.compile_module(this: blood_ark_client_core.UParticleModuleSizeScaleBySpeed, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
+pub fn u_particle_module_size_scale_by_speed__compile_module(this: blood_ark_client_core.UParticleModuleSizeScaleBySpeed, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
     arg0.size_scale_by_speed_x = this.speed_scale_x
     arg0.size_scale_by_speed_y = this.speed_scale_y
     arg0.max_size_scale_by_speed_x = this.max_scale_x
@@ -10987,7 +10987,7 @@ pub fn blood_ark_client_core.UParticleModuleSizeScaleBySpeed.compile_module(this
 }
 
 /// @derived ShooterGame.exe UParticleModuleSpawn::GenerateLODModuleValues
-pub fn blood_ark_client_core.UParticleModuleSpawn.generate_lod_module_values(this: blood_ark_client_core.UParticleModuleSpawn, arg0: u64, arg1: f32, arg2: u64, arg0_at: blood_ark_client_core.UParticleModule, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_particle_module_spawn__generate_lod_module_values(this: blood_ark_client_core.UParticleModuleSpawn, arg0: u64, arg1: f32, arg2: u64, arg0_at: blood_ark_client_core.UParticleModule, mut heard: blood_ark_client_core.Heard) -> bool {
     !((arg0 == 0u64) || ((arg0_at.class == 0u64) || !heard.is_a(arg0_at.class, "UParticleModuleSpawn")))
 }
 
@@ -11013,24 +11013,24 @@ pub fn u_particle_module_spawn__get_maximum_burst_count(this: blood_ark_client_c
 }
 
 /// @derived ShooterGame.exe UParticleModuleSpawnBase::GetBurstCount
-pub fn blood_ark_client_core.UParticleModuleSpawnBase.get_burst_count(this: blood_ark_client_core.UParticleModuleSpawnBase, arg0: u64, arg1: i32, arg2: f32, arg3: f32, mut arg4: i32) -> bool {
+pub fn u_particle_module_spawn_base__get_burst_count(this: blood_ark_client_core.UParticleModuleSpawnBase, arg0: u64, arg1: i32, arg2: f32, arg3: f32, mut arg4: i32) -> bool {
     arg4 = 0i32
     this.b_process_burst_list
 }
 
 /// @derived ShooterGame.exe UParticleModuleSpawnBase::GetSpawnAmount
-pub fn blood_ark_client_core.UParticleModuleSpawnBase.get_spawn_amount(this: blood_ark_client_core.UParticleModuleSpawnBase, arg0: u64, arg1: i32, arg2: f32, arg3: f32, arg4: i32, arg5: f32) -> bool {
+pub fn u_particle_module_spawn_base__get_spawn_amount(this: blood_ark_client_core.UParticleModuleSpawnBase, arg0: u64, arg1: i32, arg2: f32, arg3: f32, arg4: i32, arg5: f32) -> bool {
     this.b_process_spawn_rate
 }
 
 /// @derived ShooterGame.exe UParticleModuleSpawnPerUnit::CompileModule
-pub fn blood_ark_client_core.UParticleModuleSpawnPerUnit.compile_module(this: blood_ark_client_core.UParticleModuleSpawnPerUnit, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
+pub fn u_particle_module_spawn_per_unit__compile_module(this: blood_ark_client_core.UParticleModuleSpawnPerUnit, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
     arg0.spawn_per_unit_module = blood_ark_client_core.ark_place(1, 0)
 }
 
 /// @derived ShooterGame.exe UParticleModuleTrailSource::AutoPopulateInstanceProperties
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UParticleModuleTrailSource.auto_populate_instance_properties(this: blood_ark_client_core.UParticleModuleTrailSource, arg0: u64, mut arg0_at: blood_ark_client_core.UParticleSystemComponent, mut heard: blood_ark_client_core.Heard) {
+pub fn u_particle_module_trail_source__auto_populate_instance_properties(this: blood_ark_client_core.UParticleModuleTrailSource, arg0: u64, mut arg0_at: blood_ark_client_core.UParticleSystemComponent, mut heard: blood_ark_client_core.Heard) {
     let was_instance_parameters_count = arg0_at.instance_parameters_count
     let was_instance_parameters_room = arg0_at.instance_parameters_room
     let round1: u64 = 0
@@ -11240,14 +11240,14 @@ pub fn blood_ark_client_core.UParticleModuleTrailSource.auto_populate_instance_p
 }
 
 /// @derived ShooterGame.exe UParticleModuleVectorFieldGlobal::CompileModule
-pub fn blood_ark_client_core.UParticleModuleVectorFieldGlobal.compile_module(this: blood_ark_client_core.UParticleModuleVectorFieldGlobal, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
+pub fn u_particle_module_vector_field_global__compile_module(this: blood_ark_client_core.UParticleModuleVectorFieldGlobal, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
     arg0.global_vector_field_scale = this.global_vector_field_scale
     arg0.global_vector_field_tightness = this.global_vector_field_tightness
 }
 
 /// @derived ShooterGame.exe UParticleModuleVectorFieldLocal::CompileModule
 /// Holds where its statics are taken as set up, as they are from the second call on.
-pub fn blood_ark_client_core.UParticleModuleVectorFieldLocal.compile_module(this: blood_ark_client_core.UParticleModuleVectorFieldLocal, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo, mut heard: blood_ark_client_core.Heard) {
+pub fn u_particle_module_vector_field_local__compile_module(this: blood_ark_client_core.UParticleModuleVectorFieldLocal, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo, mut heard: blood_ark_client_core.Heard) {
     let v1 = 0.008726646f32 * this.relative_rotation_roll
     let v2 = v1 * 0.15915494f32
     let v3 = v1 - (blood_ark_client_core.ark_whole_32_32((if (0.0f32 <= v1) { (v2 + 0.5f32) } else { (v2 - 0.5f32) })).to_f32() * 6.2831855f32)
@@ -11302,7 +11302,7 @@ pub fn blood_ark_client_core.UParticleModuleVectorFieldLocal.compile_module(this
 }
 
 /// @derived ShooterGame.exe UParticleModuleVectorFieldRotation::CompileModule
-pub fn blood_ark_client_core.UParticleModuleVectorFieldRotation.compile_module(this: blood_ark_client_core.UParticleModuleVectorFieldRotation, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
+pub fn u_particle_module_vector_field_rotation__compile_module(this: blood_ark_client_core.UParticleModuleVectorFieldRotation, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
     arg0.local_vector_field_min_initial_rotation_x = this.min_initial_rotation_x
     arg0.local_vector_field_min_initial_rotation_y = this.min_initial_rotation_y
     arg0.local_vector_field_min_initial_rotation_z = this.min_initial_rotation_z
@@ -11312,7 +11312,7 @@ pub fn blood_ark_client_core.UParticleModuleVectorFieldRotation.compile_module(t
 }
 
 /// @derived ShooterGame.exe UParticleModuleVectorFieldRotationRate::CompileModule
-pub fn blood_ark_client_core.UParticleModuleVectorFieldRotationRate.compile_module(this: blood_ark_client_core.UParticleModuleVectorFieldRotationRate, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
+pub fn u_particle_module_vector_field_rotation_rate__compile_module(this: blood_ark_client_core.UParticleModuleVectorFieldRotationRate, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
     arg0.local_vector_field_rotation_rate_x = (this.rotation_rate_x + arg0.local_vector_field_rotation_rate_x)
     arg0.local_vector_field_rotation_rate_y = (this.rotation_rate_y + arg0.local_vector_field_rotation_rate_y)
     arg0.local_vector_field_rotation_rate_z = (this.rotation_rate_z + arg0.local_vector_field_rotation_rate_z)
@@ -12116,7 +12116,7 @@ pub fn u_particle_system_component__find_replay_clip_for_id_number(this: blood_a
 }
 
 /// @derived ShooterGame.exe UParticleSystemComponent::GetActorParameter
-pub fn blood_ark_client_core.UParticleSystemComponent.get_actor_parameter(this: blood_ark_client_core.UParticleSystemComponent, arg0: u64, mut arg1: u64) -> bool {
+pub fn u_particle_system_component__get_actor_parameter(this: blood_ark_client_core.UParticleSystemComponent, arg0: u64, mut arg1: u64) -> bool {
     let round1: u64 = 0
     let way1: u8 = 0
     let round2: u64 = 0
@@ -12174,7 +12174,7 @@ pub fn blood_ark_client_core.UParticleSystemComponent.get_actor_parameter(this: 
 }
 
 /// @derived ShooterGame.exe UParticleSystemComponent::GetColorParameter
-pub fn blood_ark_client_core.UParticleSystemComponent.get_color_parameter(this: blood_ark_client_core.UParticleSystemComponent, arg0: u64, mut arg1: blood_ark_client_core.FLinearColor) -> bool {
+pub fn u_particle_system_component__get_color_parameter(this: blood_ark_client_core.UParticleSystemComponent, arg0: u64, mut arg1: blood_ark_client_core.FLinearColor) -> bool {
     let round1: u64 = 0
     let way1: u8 = 0
     let round2: u64 = 0
@@ -12350,7 +12350,7 @@ pub fn blood_ark_client_core.UParticleSystemComponent.get_material(this: blood_a
 }
 
 /// @derived ShooterGame.exe UParticleSystemComponent::GetMaterialParameter
-pub fn blood_ark_client_core.UParticleSystemComponent.get_material_parameter(this: blood_ark_client_core.UParticleSystemComponent, arg0: u64, mut arg1: u64) -> bool {
+pub fn u_particle_system_component__get_material_parameter(this: blood_ark_client_core.UParticleSystemComponent, arg0: u64, mut arg1: u64) -> bool {
     let round1: u64 = 0
     let way1: u8 = 0
     let round2: u64 = 0
@@ -12409,7 +12409,7 @@ pub fn blood_ark_client_core.UParticleSystemComponent.get_material_parameter(thi
 
 /// @derived ShooterGame.exe UParticleSystemComponent::GetNamedMaterial
 /// Holds where a `UParticleSystemComponent` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UParticleSystemComponent.get_named_material(this: blood_ark_client_core.UParticleSystemComponent, arg0: u64, this_template: blood_ark_client_core.UParticleSystem, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn u_particle_system_component__get_named_material(this: blood_ark_client_core.UParticleSystemComponent, arg0: u64, this_template: blood_ark_client_core.UParticleSystem, mut heard: blood_ark_client_core.Heard) -> u64 {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = (this_template.named_material_slots_count < 0i32) || (this_template.named_material_slots_count == 0i32)
@@ -12483,7 +12483,7 @@ pub fn u_particle_system_component__get_num_materials(this: blood_ark_client_cor
 
 /// @derived ShooterGame.exe UParticleSystemComponent::GetOwnedTrailEmitters
 /// Holds where a `FParticleEmitterInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UParticleSystemComponent.get_owned_trail_emitters(this: blood_ark_client_core.UParticleSystemComponent, arg0: blood_ark_client_core.TArray_FParticleAnimTrailEmitterInstance_TSizedDefaultAllocator_32, arg1: u64, arg2: bool, mut heard: blood_ark_client_core.Heard) {
+pub fn u_particle_system_component__get_owned_trail_emitters(this: blood_ark_client_core.UParticleSystemComponent, arg0: blood_ark_client_core.TArray_FParticleAnimTrailEmitterInstance_TSizedDefaultAllocator_32, arg1: u64, arg2: bool, mut heard: blood_ark_client_core.Heard) {
     let round1: u64 = 0
     round1 = 0u64
     loop {
@@ -12975,7 +12975,7 @@ pub fn blood_ark_client_core.UParticleSystemComponent.set_material(mut this: blo
 
 /// @derived ShooterGame.exe UParticleSystemComponent::SetTrailSourceData
 /// Holds where a `FParticleEmitterInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UParticleSystemComponent.set_trail_source_data(this: blood_ark_client_core.UParticleSystemComponent, arg0: u64, arg1: u64, arg2: u32, arg3: f32, mut heard: blood_ark_client_core.Heard) {
+pub fn u_particle_system_component__set_trail_source_data(this: blood_ark_client_core.UParticleSystemComponent, arg0: u64, arg1: u64, arg2: u32, arg3: f32, mut heard: blood_ark_client_core.Heard) {
     let round1: u64 = 0
     round1 = 0u64
     loop {
@@ -13215,7 +13215,7 @@ pub fn blood_ark_client_core.UParticleSystemComponent.should_compute_lod_from_ga
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FBeamModifierOptions>::Construct
-pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FBeamModifierOptions.construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FBeamModifierOptions, arg0: u64, mut arg0_at: blood_ark_client_core.FBeamModifierOptions) {
+pub fn u_script_struct_t_cpp_struct_ops_f_beam_modifier_options__construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FBeamModifierOptions, arg0: u64, mut arg0_at: blood_ark_client_core.FBeamModifierOptions) {
     let v1 = arg0 == 0u64
     arg0_at.b_modify = (v1 && arg0_at.b_modify)
     arg0_at.b_scale = (v1 && arg0_at.b_scale)
@@ -13223,7 +13223,7 @@ pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FBeamModifierOptions.co
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FEmitterDynamicParameter>::Construct
-pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FEmitterDynamicParameter.construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FEmitterDynamicParameter, arg0: u64, mut arg0_at: blood_ark_client_core.FEmitterDynamicParameter) {
+pub fn u_script_struct_t_cpp_struct_ops_f_emitter_dynamic_parameter__construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FEmitterDynamicParameter, arg0: u64, mut arg0_at: blood_ark_client_core.FEmitterDynamicParameter) {
     let v1 = arg0 == 0u64
     arg0_at.b_use_emitter_time = (v1 && arg0_at.b_use_emitter_time)
     arg0_at.b_spawn_time_only = (v1 && arg0_at.b_spawn_time_only)
@@ -13248,7 +13248,7 @@ pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FEmitterDynamicParamete
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FOrbitOptions>::Construct
-pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FOrbitOptions.construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FOrbitOptions, arg0: u64, mut arg0_at: blood_ark_client_core.FOrbitOptions) {
+pub fn u_script_struct_t_cpp_struct_ops_f_orbit_options__construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FOrbitOptions, arg0: u64, mut arg0_at: blood_ark_client_core.FOrbitOptions) {
     let v1 = arg0 == 0u64
     arg0_at.b_process_during_spawn = ((arg0 != 0u64) || arg0_at.b_process_during_spawn)
     arg0_at.b_process_during_update = (v1 && arg0_at.b_process_during_update)
@@ -13257,7 +13257,7 @@ pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FOrbitOptions.construct
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FParticleEmitterReplayFrame>::Destruct
 /// Holds where a `FDynamicEmitterReplayDataBase` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FParticleEmitterReplayFrame.destruct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FParticleEmitterReplayFrame, arg0: u64, mut arg0_at: blood_ark_client_core.FParticleEmitterReplayFrame, arg0_at_frame_state: blood_ark_client_core.FDynamicEmitterReplayDataBase, mut heard: blood_ark_client_core.Heard) {
+pub fn u_script_struct_t_cpp_struct_ops_f_particle_emitter_replay_frame__destruct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FParticleEmitterReplayFrame, arg0: u64, mut arg0_at: blood_ark_client_core.FParticleEmitterReplayFrame, arg0_at_frame_state: blood_ark_client_core.FDynamicEmitterReplayDataBase, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0_at.frame_state == 0u64
     let v2 = arg0_at.frame_state.wrapping_add(40u64)
     let v3 = arg0_at.frame_state.wrapping_add(24u64)
@@ -13282,7 +13282,7 @@ pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FParticleEmitterReplayF
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FParticleEvent_GenerateInfo>::Construct
-pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo.construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo, arg0: u64, mut arg0_at: blood_ark_client_core.FParticleEvent_GenerateInfo) {
+pub fn u_script_struct_t_cpp_struct_ops_f_particle_event_generate_info__construct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo, arg0: u64, mut arg0_at: blood_ark_client_core.FParticleEvent_GenerateInfo) {
     let v1 = arg0 == 0u64
     arg0_at.first_time_only = (v1 && arg0_at.first_time_only)
     arg0_at.last_time_only = (v1 && arg0_at.last_time_only)
@@ -13298,7 +13298,7 @@ pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FParticleEvent_Generate
 }
 
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FParticleEvent_GenerateInfo>::Destruct
-pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo.destruct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo, arg0: u64, arg0_at: blood_ark_client_core.FParticleEvent_GenerateInfo, mut heard: blood_ark_client_core.Heard) {
+pub fn u_script_struct_t_cpp_struct_ops_f_particle_event_generate_info__destruct(this: blood_ark_client_core.UScriptStruct_TCppStructOps_FParticleEvent_GenerateInfo, arg0: u64, arg0_at: blood_ark_client_core.FParticleEvent_GenerateInfo, mut heard: blood_ark_client_core.Heard) {
     let v1 = arg0.wrapping_add(24u64)
     heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(v1)})")
     heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d(${heard.thing(v1)},${"${0i32}"})")

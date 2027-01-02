@@ -1,0 +1,11 @@
+/// Live `TShaderMap<FGlobalShaderType>::GetShader<...>` router across the split
+/// `blood_ark_client_drawing`, `blood_ark_client_fx_sky`, and `blood_ark_client_ui_widgets` packages.
+namespace blood_ark_client
+
+/// Looks up a global shader pointer in a `TShaderMap<FGlobalShaderType>` by UE shader type name.
+pub fn global_shader_get_by_type(sm: blood_ark_client_core.TShaderMap_FGlobalShaderType, shader_type: str, mut heard: blood_ark_client_core.Heard) -> Option<u64> {
+    if blood_ark_client_drawing.global_shader_drawing_lookup(sm, shader_type, mut heard) is .Some(p) { return .Some(p) }
+    if blood_ark_client_fx_sky.global_shader_sky_lookup(sm, shader_type, mut heard) is .Some(p) { return .Some(p) }
+    if blood_ark_client_ui_widgets.global_shader_ui_lookup(sm, shader_type, mut heard) is .Some(p) { return .Some(p) }
+    .None
+}
