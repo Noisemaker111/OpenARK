@@ -3063,3 +3063,40 @@ pub fn render_target_and_material_usage_queries(
     }
     (refs, mask, uni_shadow, m_opt, mi.can_control_usage(), mi.get_used_with_flag_optimizations_opt_out_internal())
 }
+
+/// Evaluates UE4 texture sampler type from compression settings and sRGB flag, plus font sample
+/// texture lookup and material/instance render proxy selection via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UMaterialExpressionTextureBase::GetSamplerTypeForTexture
+@budget(max_heap_allocs: 0)
+pub fn material_sampler_and_proxy_queries(
+    has_tex: bool,
+    compression: u8,
+    srgb: bool,
+    use_secondary_proxy: bool,
+    mat_proxy_primary: u64,
+    mat_proxy_secondary: u64,
+) -> (u32, u64, u64) {
+    let tex = blood_ark_functions.UTexture { compression_settings: compression, srgb }
+    let sampler = blood_ark_functions.UMaterialExpressionTextureBase.get_sampler_type_for_texture(
+        if has_tex { 1u64 } else { 0u64 },
+        tex,
+    )
+    let m = blood_ark_functions.UMaterial {
+        default_material_instances_0: mat_proxy_primary,
+        default_material_instances_2: mat_proxy_secondary,
+    }
+    let mi = blood_ark_functions.UMaterialInstance {
+        resources_0: mat_proxy_primary,
+        resources_2: mat_proxy_secondary,
+    }
+    (sampler, m.get_render_proxy(false, use_secondary_proxy), mi.get_render_proxy(false, use_secondary_proxy))
+}
+
+/// Resolves a font sample expression's referenced texture page via lifted `ShooterGame.exe`
+/// `UMaterialExpressionFontSample::GetReferencedTexture`.
+/// @derived ShooterGame.exe UMaterialExpressionFontSample::GetReferencedTexture
+pub fn material_font_sample_texture(font_ptr: u64, page: i32, pages: Vec<u64>) -> u64 {
+    let expr = blood_ark_functions.UMaterialExpressionFontSample { font: font_ptr, font_texture_page: page }
+    let font = blood_ark_functions.UFont { textures_count: pages.len().to_i32(), textures__: pages.clone() }
+    expr.get_referenced_texture(font)
+}

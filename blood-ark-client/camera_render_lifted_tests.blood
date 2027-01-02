@@ -360,3 +360,17 @@ test "spot light shader params, pooled render target add_ref, uniform shadow cas
     )
     assert refs0 == 1u32 && !uni0 && !m_opt0 && !mi_ctrl0 && mi_opt0
 }
+
+test "material sampler type, render proxy selection, and font sample texture lookup" {
+    let (s_color, mp0, mip0) = material_sampler_and_proxy_queries(true, 0u8, true, false, 0x111u64, 0x222u64)
+    let (s_lin, mp1, mip1) = material_sampler_and_proxy_queries(true, 0u8, false, true, 0x111u64, 0x222u64)
+    let (s_norm, _, _) = material_sampler_and_proxy_queries(true, 1u8, false, false, 0u64, 0u64)
+    let (s_none, _, _) = material_sampler_and_proxy_queries(false, 1u8, false, false, 0u64, 0u64)
+    assert s_color == 0u32 && s_lin != s_color && s_norm != s_color && s_none == 0u32
+    assert mp0 == 0x111u64 && mip0 == 0x111u64 && mp1 == 0x222u64 && mip1 == 0x222u64
+
+    let pages: Vec<u64> = [0xaaau64, 0xbbbu64]
+    assert material_font_sample_texture(1u64, 1i32, pages.clone()) == 0xbbbu64
+    assert material_font_sample_texture(1u64, 5i32, pages.clone()) == 0u64
+    assert material_font_sample_texture(0u64, 0i32, pages) == 0u64
+}
