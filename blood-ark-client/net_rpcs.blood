@@ -801,6 +801,180 @@ pub fn build_beacon_pong_rpc_bunch() -> ClientBitWriter {
     wire_send("ATestBeaconClient", "ServerPong", [])
 }
 
+/// Encodes wire-exact Client -> Server `APrimalShip` / `APrimalStingerShip` / `UPrimalShipAbilityComponent` RPCs.
+pub fn build_ship_force_inventory_refresh_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalShip", "ServerRequestForceInventoryRefresh", [])
+}
+
+pub fn build_ship_consume_fuel_rpc_bunch(give_item: bool) -> ClientBitWriter {
+    wire_send("APrimalShip", "ServerRequestConsumeFuel", [wire_bit(give_item)])
+}
+
+pub fn build_ship_toggle_headlights_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalShip", "Server_ToggleHeadlights", [])
+}
+
+pub fn build_ship_reset_pitch_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalShip", "Server_ResetPitch", [])
+}
+
+pub fn build_ship_request_steering_wheel_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalShip", "Server_RequestCreateSteeringWheel", [])
+}
+
+pub fn build_ship_handle_pitch_rpc_bunch(pitch_dir: f32, return_neutral: bool) -> ClientBitWriter {
+    wire_send("APrimalShip", "Server_HandleShipPitch", [wire_float(pitch_dir), wire_bit(return_neutral)])
+}
+
+pub fn build_ship_fire_ability_rpc_bunch(slot: u8) -> ClientBitWriter {
+    let name = if slot == 0u8 { "Server_FireAbilityA" } else if slot == 1u8 { "Server_FireAbilityB" } else if slot == 2u8 { "Server_FireAbilityC" } else { "Server_FireAbilityD" }
+    wire_send("APrimalStingerShip", name, [])
+}
+
+pub fn build_ship_stop_ability_rpc_bunch(slot: u8) -> ClientBitWriter {
+    let name = if slot == 0u8 { "Server_StopAbilityA" } else if slot == 1u8 { "Server_StopAbilityB" } else if slot == 2u8 { "Server_StopAbilityC" } else { "Server_StopAbilityD" }
+    wire_send("APrimalStingerShip", name, [])
+}
+
+pub fn build_ship_strafe_input_rpc_bunch(val: f32) -> ClientBitWriter {
+    wire_send("APrimalStingerShip", "Server_SetStrafeInputMagnitude", [wire_float(val)])
+}
+
+pub fn build_ship_forward_input_rpc_bunch(val: f32) -> ClientBitWriter {
+    wire_send("APrimalStingerShip", "Server_SetForwardInputMagnitude", [wire_float(val)])
+}
+
+pub fn build_ship_activate_shield_rpc_bunch(active: bool) -> ClientBitWriter {
+    wire_send("APrimalShip", "Server_ActivateShield", [wire_bit(active)])
+}
+
+pub fn build_ship_ability_set_default_rpc_bunch(comp_guid: u32, slot_index: i32, class_guid: u32) -> ClientBitWriter {
+    wire_send_part(comp_guid, "UPrimalShipAbilityComponent", "Server_SetDefaultAbility", [wire_whole(slot_index), wire_object(class_guid)])
+}
+
+pub fn build_ship_ability_update_state_rpc_bunch(comp_guid: u32, index: i32, new_state: u8) -> ClientBitWriter {
+    wire_send_part(comp_guid, "UPrimalShipAbilityComponent", "Server_RequestUpdateAbilityState", [wire_whole(index), wire_whole(new_state.to_i32())])
+}
+
+/// Encodes wire-exact Client -> Server `APrimalBuff_MissionData` (7/7) & `APrimalBuff_Companion` (1/1) RPCs.
+pub fn build_mission_toggle_weapon_rpc_bunch(mission_guid: u32) -> ClientBitWriter {
+    wire_send("APrimalBuff_MissionData", "ServerRequestToggleWeapon", [wire_object(mission_guid)])
+}
+
+pub fn build_mission_start_by_tag_rpc_bunch(mission_tag: str, dispatcher_guid: u32) -> ClientBitWriter {
+    wire_send("APrimalBuff_MissionData", "ServerRequestStartMissionWithMissionTag", [wire_name(mission_tag), wire_object(dispatcher_guid)])
+}
+
+pub fn build_mission_start_rpc_bunch(mission_class_guid: u32, dispatcher_guid: u32) -> ClientBitWriter {
+    wire_send("APrimalBuff_MissionData", "ServerRequestStartMission", [wire_object(mission_class_guid), wire_object(dispatcher_guid)])
+}
+
+pub fn build_mission_eligibility_check_rpc_bunch(dispatcher_guid: u32) -> ClientBitWriter {
+    wire_send("APrimalBuff_MissionData", "ServerRequestMissionEligibilityCheck", [wire_object(dispatcher_guid)])
+}
+
+pub fn build_mission_equip_item_rpc_bunch(mission_guid: u32, id1: u32, id2: u32) -> ClientBitWriter {
+    wire_send("APrimalBuff_MissionData", "ServerRequestEquipMissionItem", [wire_object(mission_guid), wire_pair(id1, id2)])
+}
+
+pub fn build_mission_cancel_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalBuff_MissionData", "ServerRequestCancelMission", [])
+}
+
+pub fn build_mission_multicast_required_props_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalBuff_MissionData", "ServerMulticastRequiredProps", [])
+}
+
+pub fn build_companion_set_state_rpc_bunch(new_state: u8) -> ClientBitWriter {
+    wire_send("APrimalBuff_Companion", "Server_SetCompanionState", [wire_whole(new_state.to_i32())])
+}
+
+/// Encodes wire-exact Client -> Server weapon-subclass RPCs (Activated, ChainSaw, FlameThrower, InstantCharging, Climb, Projectile).
+pub fn build_weapon_activated_pre_fire_rpc_bunch(weapon_guid: u32, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_Activated", "ServerPreFire", [wire_vector(ox, oy, oz), wire_vector(dx, dy, dz)])
+}
+
+pub fn build_weapon_activated_cancel_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_Activated", "ServerCancelActivation", [])
+}
+
+pub fn build_weapon_activated_set_rpc_bunch(weapon_guid: u32, activate: bool, anim_index: i32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_Activated", "ServerActivateWeapon", [wire_bit(activate), wire_whole(anim_index)])
+}
+
+pub fn build_chainsaw_stop_fire_anim_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_ChainSaw", "ServerStopFireAnim", [])
+}
+
+pub fn build_chainsaw_reload_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_ChainSaw", "ServerReloadWeapon", [])
+}
+
+pub fn build_chainsaw_hit_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_ChainSaw", "ServerHit", [])
+}
+
+pub fn build_flamethrower_tick_fx_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_FlameThrower", "ServerTickShootFX", [])
+}
+
+pub fn build_flamethrower_stop_fx_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_FlameThrower", "ServerStopShootFX", [])
+}
+
+pub fn build_flamethrower_begin_fx_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_FlameThrower", "ServerBeginShootFX", [])
+}
+
+pub fn build_weapon_instant_charging_set_rpc_bunch(weapon_guid: u32, start_time: f64) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_InstantCharging", "ServerSetCharging", [wire_number(std.f64.to_bits(start_time))])
+}
+
+pub fn build_climb_set_left_arm_rpc_bunch(weapon_guid: u32, left_arm: bool) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_Climb", "ServerSetClimbingLeftArm", [wire_bit(left_arm)])
+}
+
+pub fn build_climb_request_move_rpc_bunch(weapon_guid: u32, move_type: u8, dx: f32, dy: f32, dz: f32, left_arm: bool) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_Climb", "ServerRequestClimbMove", [wire_whole(move_type.to_i32()), wire_vector(dx, dy, dz), wire_bit(left_arm)])
+}
+
+pub fn build_climb_release_anchor_rpc_bunch(weapon_guid: u32, with_jump: bool, ix: f32, iy: f32, iz: f32, force_min: bool) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_Climb", "ServerReleaseClimbingAnchor", [wire_bit(with_jump), wire_vector(ix, iy, iz), wire_bit(force_min)])
+}
+
+pub fn build_climb_perform_turn_rpc_bunch(weapon_guid: u32, left_arm: bool) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_Climb", "ServerPerformTurn", [wire_bit(left_arm)])
+}
+
+pub fn build_projectile_set_locked_target_rpc_bunch(weapon_guid: u32, actor_guid: u32, locked: bool) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_Projectile", "SetLockedTarget", [wire_object(actor_guid), wire_bit(locked)])
+}
+
+pub fn build_projectile_fire_rpc_bunch(weapon_guid: u32, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_Projectile", "ServerFireProjectile", [wire_vector(ox, oy, oz), wire_vector(dx, dy, dz)])
+}
+
+pub fn build_projectile_fire_ex_rpc_bunch(weapon_guid: u32, ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32, speed: f32, seed: i32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon_Projectile", "ServerFireProjectileEx", [wire_vector(ox, oy, oz), wire_vector(dx, dy, dz), wire_float(speed), wire_whole(seed)])
+}
+
+/// Encodes wire-exact Client -> Server `UPaintingStreamingComponent` (3/3) & `UCheatManager` (1/1) RPCs.
+pub fn build_painting_send_next_chunk_rpc_bunch(comp_guid: u32) -> ClientBitWriter {
+    wire_send("UPaintingStreamingComponent", "ServerSendNextChunk", [wire_object(comp_guid)])
+}
+
+pub fn build_painting_request_stream_rpc_bunch(comp_guid: u32) -> ClientBitWriter {
+    wire_send("UPaintingStreamingComponent", "ServerRequestPaintingStream", [wire_object(comp_guid)])
+}
+
+pub fn build_painting_cancel_stream_rpc_bunch(comp_guid: u32) -> ClientBitWriter {
+    wire_send("UPaintingStreamingComponent", "ServerCancelPaintingStream", [wire_object(comp_guid)])
+}
+
+pub fn build_cheat_toggle_ai_logging_rpc_bunch() -> ClientBitWriter {
+    wire_send("UCheatManager", "ServerToggleAILogging", [])
+}
+
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerStartWeaponAltFire` (RPC 342)
 /// to trigger authoritative foliage/resource harvesting on `blood-ark-server`.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerStartWeaponAltFire_Implementation

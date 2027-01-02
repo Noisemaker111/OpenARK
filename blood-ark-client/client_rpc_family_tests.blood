@@ -902,3 +902,53 @@ test "Outgoing admin, spectator, ARK transfer, GPS, bow, weapon-subclass, and st
     assert el_h.call.name == "ServerActivate"
     assert el_h.word("bForceDirection").n != 0u64
 }
+
+test "Outgoing ship, mission, weapon-subclass, painting, and cheat RPC builders encode cleanly" {
+    let bunches = [
+        build_ship_force_inventory_refresh_rpc_bunch(),
+        build_ship_consume_fuel_rpc_bunch(true),
+        build_ship_toggle_headlights_rpc_bunch(),
+        build_ship_reset_pitch_rpc_bunch(),
+        build_ship_request_steering_wheel_rpc_bunch(),
+        build_ship_handle_pitch_rpc_bunch(0.5f32, false),
+        build_ship_fire_ability_rpc_bunch(0u8),
+        build_ship_stop_ability_rpc_bunch(1u8),
+        build_ship_strafe_input_rpc_bunch(1.0f32),
+        build_ship_forward_input_rpc_bunch(1.0f32),
+        build_ship_activate_shield_rpc_bunch(true),
+        build_ship_ability_set_default_rpc_bunch(300u32, 0i32, 400u32),
+        build_ship_ability_update_state_rpc_bunch(300u32, 0i32, 1u8),
+        build_mission_toggle_weapon_rpc_bunch(600u32),
+        build_mission_start_by_tag_rpc_bunch("AlphaBoss", 601u32),
+        build_mission_start_rpc_bunch(602u32, 601u32),
+        build_mission_eligibility_check_rpc_bunch(601u32),
+        build_mission_equip_item_rpc_bunch(600u32, 65537u32, 1u32),
+        build_mission_cancel_rpc_bunch(),
+        build_mission_multicast_required_props_rpc_bunch(),
+        build_companion_set_state_rpc_bunch(2u8),
+        build_weapon_activated_pre_fire_rpc_bunch(700u32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32),
+        build_weapon_activated_cancel_rpc_bunch(700u32),
+        build_weapon_activated_set_rpc_bunch(700u32, true, 0i32),
+        build_chainsaw_stop_fire_anim_rpc_bunch(700u32),
+        build_chainsaw_reload_rpc_bunch(700u32),
+        build_chainsaw_hit_rpc_bunch(700u32),
+        build_flamethrower_tick_fx_rpc_bunch(700u32),
+        build_flamethrower_stop_fx_rpc_bunch(700u32),
+        build_flamethrower_begin_fx_rpc_bunch(700u32),
+        build_weapon_instant_charging_set_rpc_bunch(700u32, 12.5),
+        build_climb_set_left_arm_rpc_bunch(700u32, true),
+        build_climb_request_move_rpc_bunch(700u32, 1u8, 0.0f32, 0.0f32, 1.0f32, true),
+        build_climb_release_anchor_rpc_bunch(700u32, true, 0.0f32, 1.0f32, 0.0f32, false),
+        build_climb_perform_turn_rpc_bunch(700u32, false),
+        build_projectile_set_locked_target_rpc_bunch(700u32, 800u32, true),
+        build_projectile_fire_rpc_bunch(700u32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32),
+        build_projectile_fire_ex_rpc_bunch(700u32, 0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 2000.0f32, 7i32),
+        build_painting_send_next_chunk_rpc_bunch(900u32),
+        build_painting_request_stream_rpc_bunch(900u32),
+        build_painting_cancel_stream_rpc_bunch(900u32),
+        build_cheat_toggle_ai_logging_rpc_bunch(),
+    ]
+    for b in bunches {
+        assert b.num_bits > 0u64
+    }
+}
