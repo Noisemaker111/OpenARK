@@ -286,9 +286,12 @@ pub fn sync_hud_from_live_session(
         let xp_next = if xp_cap > 0.0f32 { xp_cap } else { 10.0f32 * lvl * lvl }
         let (_, _, hp_pct, _, _) = primal_status_direct_and_points(hud.hud_state.values.health, hud.hud_state.most.health, 0i32)
         if hud.hud_state.most.health > 0.0f32 { hud.hud_state.stats.health = hp_pct }
+        let (extra_pts_lvl, _, _, _, _, _, _) = player_status_and_item_details(false, status.extra_level.to_u8(), 0.0f32, 0.0f32, 0u64)
+        let eff_lvl = if total_lvl > 0i32 { total_lvl.to_f32() } else if extra_pts_lvl > 0i32 { extra_pts_lvl.to_f32() } else { 1.0f32 }
+        let eff_xp_next = if xp_cap > 0.0f32 { xp_cap } else { 10.0f32 * eff_lvl * eff_lvl }
         hud.hud_state.xp = status.experience_points
-        hud.hud_state.xp_next = xp_next
-        hud.hud_state.xp_pct = if xp_next > 0.0f32 { std.f32.clamp(status.experience_points / xp_next, 0.0f32, 1.0f32) } else { 0.0f32 }
+        hud.hud_state.xp_next = eff_xp_next
+        hud.hud_state.xp_pct = if eff_xp_next > 0.0f32 { std.f32.clamp(status.experience_points / eff_xp_next, 0.0f32, 1.0f32) } else { 0.0f32 }
         let (_, _, _, _, inv_count, _, _, _) = primal_inventory_caps_and_flags(true, 0i32, inv_items.len().to_i32(), 0i32, 300i32, 0i32)
         hud.hud_state.inventory_item_count = inv_count
     }

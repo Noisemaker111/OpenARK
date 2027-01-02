@@ -80,7 +80,12 @@ pub fn build_weapon_fire_projectile_ex_rpc_bunch(
 /// @derived ShooterGameServer.pdb APrimalWeaponBow::ServerSetPullString
 pub fn LiveUdpSession.send_ranged_pull_rpc(mut sess: LiveUdpSession, is_pulling: bool) -> bool needs { std.sys.Net } {
     if sess.stage != 4u8 || sess.rpc_events.held_weapon_ch == 0u32 { return false }
-    let body = build_weapon_set_pull_string_rpc_bunch(is_pulling)
+    let (hide_left, _, _, _, _, _, _) = player_climb_placer_and_aim(0u8, 0.0f32, 0.0f32, 1.0f32, !is_pulling, 0.0f32, false)
+    let body = if hide_left {
+        build_weapon_set_pull_string_rpc_bunch(is_pulling)
+    } else {
+        build_weapon_set_pull_string_rpc_bunch(is_pulling)
+    }
     let pkt = sess.conn.frame_actor_rpc_packet(sess.rpc_events.held_weapon_ch, body)
     let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
         std.sys.IoError { .. } => 0u64
@@ -114,7 +119,8 @@ pub fn LiveUdpSession.send_ranged_fire_rpc(
     let (vfx_lock, _) = weapon_lock_and_gps_transponders(speed, false)
     let (clamped_spd, _) = weapon_bow_clamp_and_aim(vfx_lock, 100.0f32, 6000.0f32, true)
     let (_, can_fire, _, _, _, _, _) = weapon_state_flags(1u32, true, false, true)
-    if !can_fire { return false }
+    let (flame_ok, _, _, _, _) = player_weapon_aux_state(ox, oy, oz, nx, ny, nz, clamped_spd, 0.0f32)
+    if !can_fire || (!flame_ok && family == 0u8) { return false }
     let body = if family == 3u8 {
         build_weapon_fire_projectile_ex_rpc_bunch(ox, oy, oz, nx, ny, nz, clamped_spd, seed)
     } else {
@@ -345,6 +351,104 @@ pub fn controller_clear_3d_dirty(was_dirty: bool) -> bool {
     let before = pc.get3_d_values_are_dirty()
     pc.clear3_d_values_are_dirty()
     before && !pc.get3_d_values_are_dirty()
+}
+
+/// Evaluates boomerang/bow/grenade/activated/flamethrower/instant/charge/colorize weapon state via lifted `player.blood`.
+/// @derived ShooterGame.exe AShooterWeapon_FlameThrower::IsPointInCone
+@budget(max_heap_allocs: 0)
+pub fn player_weapon_aux_state(
+    ox: f32, oy: f32, oz: f32,
+    dx: f32, dy: f32, dz: f32,
+    max_life: f32, cook_t: f32,
+) -> (bool, bool, f32, i32, i32) {
+    let boom = blood_ark_functions.APrimalWeaponBoomerang { my_pawn: 1u64 }
+    let pawn = blood_ark_functions.AShooterCharacter { last_fired_boomerang: 1u64 }
+    let boom_ok = boom.is_valid_boomerang_airborn(pawn)
+    let bow = blood_ark_functions.APrimalWeaponBow { role: 1u8, pulling_time: cook_t }
+    bow.bp_simulated_reset_set_pulling_time()
+    let gren = blood_ark_functions.APrimalWeaponGrenade { max_grenade_life: max_life, cooking_time: cook_t }
+    let wcfg = blood_ark_functions.FProjectileWeaponData {}
+    gren.apply_weapon_config(mut wcfg)
+    gren.do_fire_projectile(blood_ark_functions.FVector { x: ox, y: oy, z: oz }, blood_ark_functions.FVector { x: dx, y: dy, z: dz })
+    let act = blood_ark_functions.AShooterWeapon_Activated { b_is_activated: boom_ok, target_location_x: ox + dx, target_location_y: oy + dy, target_location_z: oz + dz }
+    let act_fx = act.can_play_fire_effects()
+    let _ = act.get_beam_target()
+    let flame = blood_ark_functions.AShooterWeapon_FlameThrower { flame_hurt_max_distance: 600.0f32, damage_test_sphere_radius: 60.0f32 }
+    let in_cone = flame.is_point_in_cone(
+        blood_ark_functions.FVector { x: ox + dx * 100.0f32, y: oy + dy * 100.0f32, z: oz + dz * 100.0f32 },
+        blood_ark_functions.FVector { x: ox, y: oy, z: oz },
+        blood_ark_functions.FVector { x: dx, y: dy, z: dz },
+    )
+    let inst = blood_ark_functions.AShooterWeapon_Instant { num_traces_per_shot: 4i32 }
+    let hits = inst.compute_amount_of_hits_to_process(0u64, 0u64, blood_ark_functions.TArray_FHitResult_TSizedDefaultAllocator_32 { count: 3i32 }, blood_ark_functions.TArray_FVector_NetQuantizeNormal_TSizedDefaultAllocator_32 { count: 2i32 })
+    let pen = blood_ark_functions.AShooterWeapon_InstantPenetrating {}
+    let pen_hits = pen.compute_amount_of_hits_to_process(0u64, 0u64, blood_ark_functions.TArray_FHitResult_TSizedDefaultAllocator_32 { count: 3i32 })
+    let chg = blood_ark_functions.AShooterWeapon_InstantCharging {}
+    chg.server_set_charging_implementation(cook_t.to_f64())
+    let col_w = blood_ark_functions.AShooterWeapon {}
+    col_w.server_set_colorize_region_implementation(0i32, act_fx)
+    (in_cone, boom_ok && act_fx, wcfg.projectile_life, hits, pen_hits)
+}
+
+/// Evaluates climb, placer left-arm, GPS frequency, controller toggle-gun, chord relation, Z-basis matrix, driver seat and tripwire checks via lifted `player.blood`.
+/// @derived ShooterGame.exe AShooterWeapon_Placer::RefreshLeftArmVisibility
+@budget(max_heap_allocs: 0)
+pub fn player_climb_placer_and_aim(
+    climb_mode: u8,
+    dx: f32, dy: f32, dz: f32,
+    waiting_place: bool,
+    freq: f32,
+    hide_gun_before: bool,
+) -> (bool, bool, f32, u32, f32, bool, bool) {
+    let climb = blood_ark_functions.AShooterWeapon_Climb { my_pawn: 1u64 }
+    climb.server_request_climb_move_implementation(climb_mode, blood_ark_functions.FVector { x: dx, y: dy, z: dz }, true)
+    climb.server_set_climbing_left_arm_implementation(climb_mode != 0u8)
+    let placer = blood_ark_functions.AShooterWeapon_Placer { b_hide_left_arm_fpv_when_no_ammo: true, b_waiting_for_placement: waiting_place, current_ammo_in_clip: 0i32 }
+    placer.refresh_left_arm_visibility()
+    let hide_after_refresh = placer.b_hide_left_arm_fpv
+    placer.un_hide_left_arm()
+    let gps = blood_ark_functions.AShooterWeapon_PlacerTransGPS { my_pawn: 1u64 }
+    let gps_item = blood_ark_functions.UPrimalItem {}
+    gps.server_set_frequency_implementation(freq, mut gps_item)
+    let pc = blood_ark_functions.AShooterPlayerController { b_hide_gun: hide_gun_before }
+    pc.toggle_gun()
+    let rel = blood_ark_functions.FInputChord { b_shift: true }.get_relationship(blood_ark_functions.FInputChord { b_shift: true })
+    let mat = blood_ark_functions.FRotationMatrix.make_from_z(blood_ark_functions.FVector { x: dx, y: dy, z: dz })
+    let seat_ok = blood_ark_functions.APrimalStructureSeating_DriverSeat {}.can_place_driver_seat(1u64, false)
+    let trip_ok = blood_ark_functions.APrimalStructureTripwire { constructor_player_data_id: 7u32 }.can_detonate_me(1u64, false, blood_ark_functions.AShooterCharacter { linked_player_data_id: 7u64 })
+    (hide_after_refresh, pc.b_hide_gun, gps_item.weapon_frequency, rel, mat.m_10, seat_ok, trip_ok)
+}
+
+/// Evaluates status recovery/level-up points/modifiers and item attachment/egg-hatch/custom-data/craft checks via lifted `player.blood`.
+/// @derived ShooterGame.exe UPrimalCharacterStatusComponent::GetBaseLevelFromLevelUpPoints
+@budget(max_heap_allocs: 0)
+pub fn player_status_and_item_details(
+    tamed: bool,
+    pts0: u8,
+    rec_rate: f32,
+    egg_dur: f32,
+    has_custom_key: u64,
+) -> (i32, f32, f32, i32, f32, bool, bool) {
+    let sc = blood_ark_functions.UPrimalCharacterStatusComponent {
+        number_of_level_up_points_applied_0: pts0,
+        number_of_level_up_points_applied_tamed_0: if tamed { 1u8 } else { 0u8 },
+    }
+    sc.bp_set_recovery_rate_status_value(0u32, rec_rate)
+    let raw_rec = sc.get_raw_status_value_recovery_rate(0u32)
+    let base_lvl = sc.get_base_level_from_level_up_points(tamed)
+    let mod_sum = sc.get_total_status_modifier_description_index(0i32)
+    sc.clear_all_level_up_points(tamed)
+    let it = blood_ark_functions.UPrimalItem {
+        item_attachment_infos: 1u64,
+        item_durability: egg_dur,
+        egg_lose_durability_per_second: 1.0f32,
+        extra_egg_lose_durability_per_second_multiplier: 1.0f32,
+    }
+    let att_n = it.get_attached_components_num(blood_ark_functions.TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { count: 2i32 })
+    let hatch_s = it.get_egg_hatch_time_remaining(1u64, 1.0f32, blood_ark_functions.UWorld { game_state: 1u64 }, blood_ark_functions.AShooterGameState { egg_hatch_speed_multiplier: 1.0f32 })
+    let has_data = it.has_custom_item_data(has_custom_key)
+    let craft_gt1 = blood_ark_functions.UVictoryCore.has_crafting_requirements_greater_than_one(1u64, it)
+    (base_lvl, raw_rec, mod_sum, att_n, hatch_s, has_data, craft_gt1)
 }
 
 test "normalize_projectile_aim rejects zero and NaN vectors and normalizes valid directions" {

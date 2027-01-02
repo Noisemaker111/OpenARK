@@ -282,4 +282,11 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert std.f32.abs(npose[0].rot_z - 0.6f32) < 0.001f32 && std.f32.abs(npose[0].rot_w - 0.8f32) < 0.001f32
     assert anim_montage_section_index([10u64, 20u64, 30u64], 20u64) == 1i32
     assert anim_montage_section_index([10u64, 20u64], 99u64) == -1i32
+
+    let (in_cone, aux_ok, gren_life, hits, pen_hits) = player_weapon_aux_state(0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32, 5.0f32, 2.0f32)
+    assert in_cone && aux_ok && std.f32.abs(gren_life - 3.0f32) < 0.001f32 && hits == 2i32 && pen_hits == 3i32
+    let (hide_l, hide_g, freq_v, _rel, mz, seat_ok, trip_ok) = player_climb_placer_and_aim(1u8, 0.0f32, 0.0f32, 1.0f32, true, 99.5f32, false)
+    assert hide_l && hide_g && std.f32.abs(freq_v - 99.5f32) < 0.001f32 && std.f32.abs(mz - 1.0f32) < 0.001f32 && seat_ok && trip_ok
+    let (b_lvl, raw_r, mod_s, att_n, hatch_s, has_d, craft_gt1) = player_status_and_item_details(true, 4u8, 1.5f32, 120.0f32, 42u64)
+    assert b_lvl == 5i32 && std.f32.abs(raw_r - 1.5f32) < 0.001f32 && mod_s == 0.0f32 && att_n == 2i32 && std.f32.abs(hatch_s - 120.0f32) < 0.001f32 && !has_d && !craft_gt1
 }
