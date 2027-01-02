@@ -234,3 +234,27 @@ test "stack merge and split enforce limits, smallest-stack selection, and refuse
     assert !inv.split_stack(egg_id, 1i32)
     assert !inv.merge_stack(egg_id, .Some(id_b), mods)
 }
+
+test "move_stack preserves whole-stack id when free and avoids colliding with an existing dst id" {
+    let mods = WorkshopModState.empty()
+    let src = ActorInventory.new(0u64, NetworkGuid.invalid(), 1000.0f32)
+    let dst = ActorInventory.new(1u64, NetworkGuid.invalid(), 1000.0f32)
+    let (s_id, _, _) = src.add_item(ITEM_WOOD, 25u32, -1i32)
+    let (_, _, _) = dst.add_item(ITEM_METAL, 10u32, -1i32)
+    dst.items[0].id = s_id
+    let d_id = s_id
+
+    // Collision: dst already holds Metal with the same ItemNetId, so moved Wood must get a distinct id.
+    let .Some(moved_collided) = src.move_stack(mut dst, s_id, 0u32, -1i32, mods) else { assert false; return }
+    assert moved_collided.dst_id != d_id
+    assert dst.items.len() == 2u64
+    assert dst.items[0].id != dst.items[1].id
+
+    // No collision: moving a whole stack into an empty destination preserves its original id.
+    let src2 = ActorInventory.new(0u64, NetworkGuid.invalid(), 1000.0f32)
+    let dst2 = ActorInventory.new(2u64, NetworkGuid.invalid(), 1000.0f32)
+    let (s2_id, _, _) = src2.add_item(ITEM_WOOD, 15u32, -1i32)
+    let .Some(moved_free) = src2.move_stack(mut dst2, s2_id, 0u32, -1i32, mods) else { assert false; return }
+    assert moved_free.dst_id == s2_id
+    assert dst2.find_by_id(s2_id).is_some()
+}

@@ -282,8 +282,8 @@ pub fn ActorInventory.move_stack(
     let (dst_id, _, was_new) = dst.add_item_modded(kind, moved, slot_index, mods)
     if was_new && dst.find_by_id(dst_id) is .Some(to) {
         dst.carry_over(to, item)
-        // A stack moved whole is the same item; only a part taken off it is a new one.
-        if moved == item.quantity {
+        // A stack moved whole keeps its id unless the destination already holds that id.
+        if moved == item.quantity && dst.find_by_id(id).is_none() {
             dst.items[to].id = id
             dst_id = id
         }
