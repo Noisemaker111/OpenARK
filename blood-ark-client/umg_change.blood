@@ -35,7 +35,6 @@ pub fn UmgDocument.visibility_of(doc: UmgDocument, id: u64) -> UmgVisibility { d
 pub fn UmgDocument.is_visible(doc: UmgDocument, id: u64) -> bool { doc.visibility_of(id) != .Hidden }
 
 /// The parent node index of a widget, when it sits inside a panel slot.
-/// @derived UWidget::GetParent (ShooterGame.pdb)
 pub fn UmgDocument.parent_of(doc: UmgDocument, id: u64) -> Option<u64> {
     if doc.nodes[id].parent_id is .Some(up) {
         let uw = blood_ark_client_core.UWidget { slot: 1u64 }
@@ -49,7 +48,6 @@ pub fn UmgDocument.parent_of(doc: UmgDocument, id: u64) -> Option<u64> {
 }
 
 /// Custom tooltip Blueprint override class handle for a widget.
-/// @derived UWidget::GetCustomToolTipBlueprintOverride (ShooterGame.pdb)
 pub fn UmgDocument.custom_tool_tip_override(doc: UmgDocument, id: u64, override_class: u64) -> u64 {
     let uw = blood_ark_client_core.UWidget {
         b_use_custom_tooltip: override_class != 0u64,
@@ -60,7 +58,6 @@ pub fn UmgDocument.custom_tool_tip_override(doc: UmgDocument, id: u64, override_
 }
 
 /// Updates whether a menu anchor ignores clicks outside its popup.
-/// @derived UMenuAnchor::SetIgnoreClicksOutside (ShooterGame.pdb)
 pub fn UmgDocument.set_menu_anchor_ignore_clicks_outside(doc: UmgDocument, id: u64, ignore: bool) -> (bool, bool) {
     let anchor = blood_ark_client_core.UMenuAnchor {
         ignore_clicks_outside: !ignore,
