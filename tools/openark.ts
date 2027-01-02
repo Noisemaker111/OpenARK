@@ -476,6 +476,7 @@ const INTERNAL: Record<string, { blurb: string; usage: string }> = {
   "hygiene-check": { blurb: "fail-closed root docs + docs/, doc-drift, rails ratchet, FString and new raw-offset-arithmetic gate (no line-count limits)", usage: "openark hygiene-check [--json] [--tighten] | --rules <path> (rails counts and banned patterns for one file)" },
   "maps-check": { blurb: "validate tools/have-map.json and panel static/dist freshness", usage: "openark maps-check [repo_root] [--json]" },
   "offset-lint": { blurb: "check branch diff vs origin/main for new raw offset arithmetic on game pointers", usage: "openark offset-lint [repo_root] [--json]" },
+  score: { blurb: "fast atomic flock-safe incremental rescore into scores/latest/ + history.jsonl (reuses cached scorers, dead-lint spans, and persisted verdicts)", usage: "openark score [--incremental|--full] [--side=server|client|both] [--refresh-answers] [--background] [--force] [--dry-run] [--json]" },
   pdb: { blurb: "native binary-decompile (zero Java) + pdbscan fallback for client|server|payload: src, struct, fields, symbols, search, disasm, sym, xrefs", usage: "openark pdb <client|server|payload> <src|struct|fields|symbols|search|disasm|sym|xrefs> <arg...> [--out <file>] | where (openark pdb help: verbs + examples)" },
   hook: { blurb: "native Blood runtime-hook (zero V8/Frida): inject, hook, trace, read/write memory, symbols, unhook in live processes", usage: "openark hook <inject|hook|trace|events|read|write|symbols|unhook|list|modules|ping|lib> [args...]" },
 };
@@ -846,6 +847,7 @@ const internalFlags: Record<string, string[]> = {
   commands: [], pack: [], symbols: ["--max"], files: [], artifacts: ["--all"], verify: ["--local", "--xwin"],
   search: ["--max", "--files"], env: ["--remote"], "prune-worktrees": ["--apply", "--dry-run", "--branch", "--min-age-min"], "fast-check": ["--remote", "--dry-run"],
   "hygiene-check": ["--tighten", "--rules"],
+  score: ["--incremental", "--full", "--side", "--refresh-answers", "--background", "--force", "--dry-run", "--scores-dir", "--tools-cache", "--scorers-cache", "--locked"],
   "maps-check": [],
   "offset-lint": [],
 };
@@ -987,7 +989,7 @@ export async function main(argv: string[]): Promise<number> {
   }
   const root = repo ? roots[repo] : undefined;
   if (repo && !root) return commandError(`engine ${engineName(repo)} not found`, json);
-  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check"].includes(cmd)) {
+  if (dryRun && !["handoff", "verify", "prune-worktrees", "fast-check", "score"].includes(cmd)) {
     return commandError(`${cmd} does not take --dry-run`, json);
   }
   if (cmd !== "handoff" && cmd !== "pdb" && cmd !== "hook") {
@@ -1061,6 +1063,8 @@ export async function main(argv: string[]): Promise<number> {
       return cmdMapsCheck(rest);
     case "offset-lint":
       return cmdOffsetLint(rest);
+    case "score":
+      return (await import("./score")).cmdScore(rest, repoRoot);
     case "pdb":
       return (await import("./openark-pdb")).cmdPdb(rest);
   }
