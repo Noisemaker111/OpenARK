@@ -607,6 +607,10 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
     assert native_character_can_ignore_trap(true, false, true, "/game/trap_a") == .Some((true, true))
     assert native_character_can_ignore_trap(false, true, false, "/game/trap_a") == .Some((true, false))
     assert native_character_can_ignore_trap(false, false, false, "/game/trap_a") == .Some((false, false))
+    assert native_item_is_dyed(true, true, false, false, true) == .Some(true)
+    assert native_item_is_dyed(true, true, false, false, false) == .Some(false)
+    assert native_item_is_dyed(false, true, true, true, true) == .Some(true)
+    assert native_item_is_dyed(true, false, false, false, true) == .Some(false)
 }
 
 test "step_charges stops on sharp turn and applies knock-back impulse on ram" {

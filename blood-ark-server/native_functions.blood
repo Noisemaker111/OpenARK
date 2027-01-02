@@ -1559,6 +1559,15 @@ pub fn native_inventory_is_crafting_allowed(crafting_enabled: bool, free_craftin
     .Some(out.starts_with("T"))
 }
 
+/// Evaluates `UPrimalItem::IsDyed` for whether an item shows dye colors.
+pub fn native_item_is_dyed(use_item_colors: bool, allow_custom: bool, force_skin_color: bool, has_colored_skin: bool, dyed: bool) -> Option<bool> {
+    let color0 = if dyed { 1i32 } else { 0i32 }
+    let skin = if has_colored_skin { "@skin;" } else { "@;" }
+    let frame = "member|.bUseItemColors=${if use_item_colors { "T" } else { "F" }}|.bAllowCustomColors=${if allow_custom { "T" } else { "F" }}|.bForceAllowSkinColorization=${if force_skin_color { "T" } else { "F" }}|.ItemColorID.0=$color0|.ItemColorID.1=0|.ItemColorID.2=0|.ItemColorID.3=0|.ItemColorID.4=0|.ItemColorID.5=0|.MyItemSkin=$skin|.MyItemSkin.bUseItemColors=${if has_colored_skin { "T" } else { "F" }}|.MyMapOverrideItemSkin=@;|.MyMapOverrideItemSkin.bUseItemColors=F"
+    let out = answer_server_native_frame("UPrimalItem::IsDyed", frame) ?? return .None
+    .Some(out.starts_with("T"))
+}
+
 /// Evaluates `APrimalCharacter::CanIgnoreImmobilizationTrap` flags, returning `(ignores, force_trigger)`.
 pub fn native_character_can_ignore_trap(ignore_all: bool, prevent_immob: bool, force_trigger: bool, trap_pkg: str) -> Option<(bool, bool)> {
     let frame = "member|@class $trap_pkg;|F|.bIgnoreAllImmobilizationTraps=${if ignore_all { "T" } else { "F" }}|.bForceTriggerIgnoredTraps=${if force_trigger { "T" } else { "F" }}|.bPreventImmobilization=${if prevent_immob { "T" } else { "F" }}|.ImmobilizationTrapsToIgnore#num=0"

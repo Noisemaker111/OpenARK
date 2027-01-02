@@ -192,4 +192,7 @@ pub fn item_rolled_durability(kind: u16, roll: ItemRoll) -> f32 {
 
 /// Whether an item that wears has nothing left; one that never wears is never spent.
 /// @derived ShooterGameServer.pdb UPrimalItem::IsBroken (0x007a8000) UsesDurability
-fn InventoryItem.is_spent(it: InventoryItem) -> bool { it.durability <= 0.0f32 && item_max_durability(it.kind) > 0.0f32 }
+fn InventoryItem.is_spent(it: InventoryItem) -> bool {
+    let uses_dur = item_max_durability(it.kind) > 0.0f32
+    native_item_is_broken(uses_dur, false, false, false, it.durability) ?? (it.durability <= 0.0f32 && uses_dur)
+}

@@ -51,7 +51,11 @@ fn goes_onto(s: ClassSettings, host: ClassSettings, on: DraggedOnto, unlocked: b
 
 /// Whether a colour of `it` shows, so that soap would take it off.
 /// @derived ShooterGameServer.pdb UPrimalItem::IsDyed (0x00822150)
-fn is_dyed(c: ClassSettings, coloured_skin: Option<bool>, coloured: bool, takes: bool) -> bool { coloured && shows_colours(c, coloured_skin) && takes }
+fn is_dyed(c: ClassSettings, coloured_skin: Option<bool>, coloured: bool, takes: bool) -> bool {
+    let has_skin = coloured_skin == .Some(true)
+    native_item_is_dyed(c.on("bUseItemColors"), takes, c.on("bForceAllowSkinColorization"), has_skin, coloured)
+        ?? (coloured && shows_colours(c, coloured_skin) && takes)
+}
 
 /// Whether things of class `c` have colours: of their own, or those of the skin on them, when that has any.
 /// @derived ShooterGameServer.pdb UPrimalItem::IsDyed (0x00822150), UPrimalItem_Dye::CanUseWithItemSource (0x00856d20) bUseItemColors, bForceAllowSkinColorization
