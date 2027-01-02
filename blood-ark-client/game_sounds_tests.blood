@@ -139,3 +139,10 @@ test "clamp_audio_eq_effect enforces lifted UE4 FAudioEQEffect frequency, bandwi
     assert std.f32.abs(mb_ok - 0.7f32) < 0.001f32
     assert std.f32.abs(mg_ok - 2.0f32) < 0.001f32
 }
+
+test "sound_wave_duration and audio_device_has_listener match lifted UE4 audio functions" {
+    assert std.f32.abs(sound_wave_duration(3.5f32, false) - 3.5f32) < 1.0e-5f32
+    assert std.f32.abs(sound_wave_duration(3.5f32, true) - 10000.0f32) < 1.0e-2f32
+    assert audio_device_has_listener(1i32)
+    assert !audio_device_has_listener(0i32)
+}

@@ -314,3 +314,23 @@ pub fn clamp_audio_eq_effect(
     blood_ark_functions.f_audio_eq_effect_clamp_values(mut eq, h)
     (eq.hf_frequency, eq.hf_gain, eq.mf_cutoff_frequency, eq.mf_bandwidth, eq.mf_gain)
 }
+
+/// Returns effective sound wave duration (`10000.0` when looping, else `duration`) via lifted
+/// `ShooterGame.exe` `USoundWave::GetDuration` (`blood_ark_functions`).
+/// @derived ShooterGame.exe USoundWave::GetDuration
+@budget(max_heap_allocs: 0)
+pub fn sound_wave_duration(duration: f32, looping: bool) -> f32 {
+    let sw = blood_ark_functions.Nl_USoundWave { duration, b_looping: looping }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sound_wave_get_duration(sw, h)
+}
+
+/// Checks whether an audio device has any active listener via lifted `ShooterGame.exe`
+/// `FAudioDevice::LocationIsAudible` (`blood_ark_functions`).
+/// @derived ShooterGame.exe FAudioDevice::LocationIsAudible
+@budget(max_heap_allocs: 0)
+pub fn audio_device_has_listener(listeners_count: i32) -> bool {
+    let dev = blood_ark_functions.Nl_FAudioDevice { listeners_count }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_audio_device_location_is_audible(dev, h)
+}
