@@ -463,3 +463,12 @@ test "sky atmosphere defaults, capture dirty, render state teardown, and instanc
     assert !atmo_fog_destroy_render_state(true)
     assert sky_light_instance_data_type() == 0x800000bau64
 }
+
+test "drawing_scene_queries matches lifted UE4 clutter, lightmap, scale, proxy, and batch mask logic" {
+    let (cd, lm, ms, occ, vd, vk, sm, vm, fl) = drawing_scene_queries(true, 10u64, 20u64, 2.0f32, 5.0f32, 3.0f32, 42u32, 4i32, 3u32)
+    assert cd && lm == 20u64 && std.f32.abs(ms - 5.0f32) < 1.0e-4f32
+    assert occ && vd == 0x1000u64 + 832u64 && vk == 42u32 && sm == 0x2000u64
+    assert vm == 0xfu64 && fl == 3u32
+    let (cd_no, _, _, _, _, _, _, vm0, _) = drawing_scene_queries(false, 10u64, 20u64, 1.0f32, 1.0f32, 1.0f32, 1u32, 0i32, 3u32)
+    assert !cd_no && vm0 == 0u64
+}

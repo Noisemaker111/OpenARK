@@ -1710,7 +1710,9 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     let (sm_sx, _, _, sm_ptr) = static_mesh_proxy_scale_and_mesh(1.0f32, 1.0f32, 1.0f32, 1u64)
     let (sm_occ, _, _, _) = static_mesh_proxy_flags(false, 1.0e6f32, 0.0f32, false, false)
     let expr_h = material_expression_height(0i32)
-    let shadow_ready = (df_pen > 0.0f32 && dyn_sh && sun_vis && prim_shadow && whole_dir_shadow && csm_max > 0.0f32 && csm_trans >= 0.0f32 && csm_cascades > 0i32 && clutter_r >= 0.0f32 && wind_w >= 0.0f32 && ao_arr > 0u32 && ao_clr >= 0u32 && dpg_v == 0u8 && sm_sx > 0.0f32 && sm_ptr != 0u64 && sm_occ && expr_h >= 130i32) || def_occ
+    let (clutter_draw, lm_tex, max_scale, sprite_occ, vert_decl, view_key, ctx_sm, vis_mask, feat_lvl) = drawing_scene_queries(true, 1u64, 2u64, 2.0f32, 3.0f32, 4.0f32, 7u32, 1i32, 3u32)
+    let scene_ok = clutter_draw && lm_tex == 2u64 && max_scale >= 1.0f32 && sprite_occ && vert_decl != 0u64 && view_key == 7u32 && ctx_sm != 0u64 && vis_mask == 1u64 && feat_lvl == 3u32
+    let shadow_ready = (df_pen > 0.0f32 && dyn_sh && sun_vis && prim_shadow && whole_dir_shadow && csm_max > 0.0f32 && csm_trans >= 0.0f32 && csm_cascades > 0i32 && clutter_r >= 0.0f32 && wind_w >= 0.0f32 && ao_arr > 0u32 && ao_clr >= 0u32 && dpg_v == 0u8 && sm_sx > 0.0f32 && sm_ptr != 0u64 && sm_occ && expr_h >= 130i32 && scene_ok) || def_occ
     let (occ_on, occ_dark, _occ_rng) = directional_light_shaft_occlusion(shadow_ready, df_pen, cam.z_far)
     write_f32_le(mut out, 256u64, dl_r)
     write_f32_le(mut out, 260u64, dl_g)
@@ -3618,4 +3620,52 @@ pub fn surface_camera_update_check(loc: math.Vec3) -> bool {
     let h = blood_ark_functions.Heard { on: false }
     mgr.update_surface_camera(q, mut pov, 0.016f32, false, mut h)
     std.f32.is_finite(pov.location_x) && std.f32.is_finite(pov.location_y) && std.f32.is_finite(pov.location_z)
+}
+
+/// Evaluates pure lifted `ShooterGame.exe` drawing queries (ground clutter draw gate, lightmap
+/// texture selection, matrix max axis scale, material sprite occlusion, mesh vertex declaration,
+/// view key, composite pass shader map, instanced batch visibility mask, and RHI feature level).
+/// @derived ShooterGame.exe FMatrix::GetMaximumAxisScale, FInstancedStaticMeshVertexFactory::GetStaticBatchElementVisibility
+@budget(max_heap_allocs: 0)
+pub fn drawing_scene_queries(
+    clutter_visible: bool,
+    lm_low: u64,
+    lm_high: u64,
+    sx: f32,
+    sy: f32,
+    sz: f32,
+    view_id: u32,
+    batch_elements: i32,
+    feature_level: u32,
+) -> (bool, u64, f32, bool, u64, u32, u64, u64, u32) {
+    let h = blood_ark_functions.Heard { on: false }
+    let clutter = blood_ark_functions.Nl_FGroundClutterRenderData_FMeshLayerResource { b_was_cleared: false }
+    let flag = blood_ark_functions.Nl_Bool { value: clutter_visible }
+    let can_draw = blood_ark_functions.f_ground_clutter_render_data_f_mesh_layer_resource_can_draw(clutter, flag, h)
+
+    let lmi = blood_ark_functions.Nl_FLightMapInteraction { low_quality_texture: lm_low, high_quality_texture: lm_high }
+    let lm_tex = blood_ark_functions.f_light_map_interaction_get_texture(lmi, 1u64, h)
+
+    let mat = blood_ark_functions.Nl_FMatrix { m_0: sx, m_5: sy, m_10: sz, m_15: 1.0f32 }
+    let max_scale = blood_ark_functions.f_matrix_get_maximum_axis_scale(mat, h)
+
+    let sprite_occ = blood_ark_functions.FMaterialSpriteSceneProxy { material_relevance_b_disable_depth_test: false }.can_be_occluded()
+
+    let pol = blood_ark_functions.Nl_FMeshDrawingPolicy { vertex_factory: 0x1000u64 }
+    let vdecl = blood_ark_functions.f_mesh_drawing_policy_get_vertex_declaration(pol, h)
+
+    let vs = blood_ark_functions.Nl_FSceneViewState { unique_id: view_id }
+    let vkey = blood_ark_functions.f_scene_view_state_get_view_key(vs, h)
+
+    let ctx = blood_ark_functions.Nl_FRenderingCompositePassContext { shader_map: 0x2000u64 }
+    let sm = blood_ark_functions.f_rendering_composite_pass_context_get_shader_map(ctx, h)
+
+    let sv = blood_ark_functions.FSceneView {}
+    let batch = blood_ark_functions.FMeshBatch { elements_array_num: batch_elements }
+    let vis_mask = blood_ark_functions.FInstancedStaticMeshVertexFactory {}.get_static_batch_element_visibility(sv, 0u64, batch)
+
+    let prog = blood_ark_functions.ArkProgram { g_max_rhi_feature_level: feature_level }
+    let fl = blood_ark_functions.FSceneInterface {}.get_feature_level(prog)
+
+    (can_draw, lm_tex, max_scale, sprite_occ, vdecl, vkey, sm, vis_mask, fl)
 }
