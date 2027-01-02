@@ -592,12 +592,17 @@ pub fn classify_material_pass(
     let (dir_lit, _, _, _, _, _, _) = material_resource_translucency(1.0f32, trans_mode, 1.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32)
     let (_, mdm, t_ref_bias, _, t_dir_lit, _, _, _, _) = material_translucency_and_domain_props(domain, decal_mode, 0u8, trans_mode, ref_bias, dir_lit, 1.0f32, 1.0f32, 0.0f32)
     let (id_a, _, _, _) = material_resource_id(1u32, domain.to_u32(), decal_mode.to_u32(), trans_mode.to_u32())
+    let is_trans = opacity < 0.999f32
+    let blend_in = if is_trans { 2u8 } else { 0u8 }
+    let (bm_int, _, _, _, ref_int, _) = material_internal_properties(domain, blend_in, trans_mode, 1i32, 0.3333f32, t_ref_bias, false)
+    let needs_scene = material_needs_scene_textures(1u64, bm_int == 2u32)
+    let (op_rel, _, _, sep_rel, norm_rel, _) = material_relevance_to_view_flags(!is_trans, false, false, needs_scene && full_path, needs_scene && !full_path, false)
     if id_a == 0u32 { return (0u8, 1.0f32, 0.0f32) }
-    if mdm == 1i32 { return (1u8, t_dir_lit, t_ref_bias) }
-    if opacity < 0.999f32 {
-        return (if full_path { 2u8 } else { 3u8 }, t_dir_lit, t_ref_bias)
+    if mdm == 1i32 { return (1u8, t_dir_lit, ref_int) }
+    if !op_rel && (sep_rel || norm_rel) {
+        return (if sep_rel { 2u8 } else { 3u8 }, t_dir_lit, ref_int)
     }
-    (0u8, t_dir_lit, t_ref_bias)
+    (0u8, t_dir_lit, ref_int)
 }
 
 /// Initializes WebGPU device, default textures/samplers, shadow/LUT textures, post-PS shaders, UMG, and render targets.

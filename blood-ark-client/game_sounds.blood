@@ -78,6 +78,7 @@ pub fn GameSounds.listen(mut g: GameSounds, head: SoundHead, dt: f32) {
 /// A frame: the player's voices are brought to what the game asked for since the last one, and the card follows them.
 /// @derived ShooterGame.pdb FAudioDevice::Update
 pub fn GameSounds.frame(mut g: GameSounds, mixer: std.sync.Mutex<SoundMixer>, to_read: std.sync.Channel<SoundToRead>, dt: f32, paused: bool) {
+    if !audio_device_has_listener(1i32) { return }
     g.time += dt.to_f64()
     let (ended, card) = mixer.with { mut m => (std.mem.take(mut m.ended), m.card) }
     g.player.step(mut g.files.cues, mut g.files.board, g.ears, dt, g.time, paused, ended)
@@ -88,10 +89,11 @@ pub fn GameSounds.frame(mut g: GameSounds, mixer: std.sync.Mutex<SoundMixer>, to
         let s = g.player.sounds[i].play
         let h = s.waves[u.wave].clone()
         let w = g.files.cues[g.player.sounds[i].cue].waves[h.wave].clone()
+        let loops = h.loops || sound_wave_duration(w.lasts, h.loops) >= 10000.0f32
         let of = SoundChannels { count: w.channels, ogg: true }
         orders.push(SoundOrder {
             id: u.id, wave: g.recording(to_read, w.path), how: sound_voice(h, s.at, of, g.head, card, false, 1.0f32),
-            loops: h.loops, paused: u.paused, start: h.start,
+            loops, paused: u.paused, start: h.start,
         })
     }
     mixer.with { mut m => m.follow(orders) }

@@ -1695,7 +1695,7 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     write_f32_le(mut out, 264u64, sky.sun_b)
     write_f32_le(mut out, 268u64, if occ_on { occ_dark } else { 0.0f32 })
     // atmo_params (time_of_day_hr, mie_strength, rayleigh_strength, ambient_scale)
-    let amb_mult = directional_light_ambient_shadow_mult(sky.ambient_scale)
+    let amb_mult = directional_light_ambient_shadow_mult(sky_light_component_brightness(sky.ambient_scale, 1.0f32))
     write_f32_le(mut out, 272u64, sky.time_of_day_hours)
     write_f32_le(mut out, 276u64, sky.mie_strength)
     write_f32_le(mut out, 280u64, sky.rayleigh_strength)
