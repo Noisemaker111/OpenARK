@@ -16,7 +16,7 @@ fn AskedDamage.new() -> AskedDamage {
     AskedDamage {}
 }
 
-priv fn AskedDamage.has_type_script(mut d: AskedDamage, roots: ArkMapRoots, pkg: str) -> bool needs { std.sys.Fs } {
+fn AskedDamage.has_type_script(mut d: AskedDamage, roots: ArkMapRoots, pkg: str) -> bool needs { std.sys.Fs } {
     if pkg.is_empty() { return false }
     if d.type_has_bp.lookup(pkg) is .Some(v) { return v }
     let own = d.book.find(roots, pkg)
@@ -80,10 +80,22 @@ fn AskedDamage.answer(mut d: AskedDamage, roots: ArkMapRoots, function: str, q: 
             let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(n[2] != 0.0f32) } else { .None }
             return [n[4] * hide.share(damage_given(facts.lookup("type ${type_pkg}") ?? "", n[4]), by_dino, n[3] != 0.0f32, n[5] != 0.0f32)].to_vec()
         }
-        if !d.hides.contains(q.subject) { d.hides.insert(q.subject.clone(), load_hide(roots, q.subject)) }
+        let is_settings = q.subject.contains("/DinoSettings_")
+        let hide_pkg = if is_settings { SETTINGS_WORN_BY } else { q.subject.clone() }
+        if !d.hides.contains(q.subject) {
+            let h = load_hide(roots, hide_pkg)
+            if is_settings {
+                let settings = Vec.new<ChainLink>()
+                push_class_chain(roots, q.subject, mut settings)
+                let rows = Vec.new<CreatureAdjuster>()
+                read_settings_adjusters(settings, mut rows)
+                h.rows = move rows
+            }
+            d.hides.insert(q.subject.clone(), move h)
+        }
         if !d.types.contains(type_pkg) { d.types.insert(type_pkg.clone(), damage_of_type(roots, type_pkg, 1.0f32)) }
         if !d.max_healths.contains(q.subject) {
-            let part = status_part(roots, q.subject)
+            let part = status_part(roots, hide_pkg)
             let mh = chain_f32(part.links, "MaxStatusValues", 0i32, 100.0f32)
             d.max_healths.insert(q.subject.clone(), mh)
         }
@@ -98,9 +110,9 @@ fn AskedDamage.answer(mut d: AskedDamage, roots: ArkMapRoots, function: str, q: 
         let .Some(srv) = std.mem.take(mut d.srv) else { return [std.f32.NAN].to_vec() }
         let rt = srv.script_runtime()
         rt.host.world_time = 1000.0
-        load_class_for_damage(mut rt, roots, q.subject, false)
-        if has_type { load_class_for_damage(mut rt, roots, type_pkg, false) }
-        let victim = rt.spawn_bp_actor(class_name_of(q.subject), Vec3.zero(), .None)
+        load_class_for_damage(mut rt, roots, hide_pkg, false)
+        if has_type { load_class_for_damage(mut rt, roots, type_pkg, true) }
+        let victim = rt.spawn_bp_actor(class_name_of(hide_pkg), Vec3.zero(), .None)
         let _ = rt.host.memory.try_set_property(victim, "MyCharacterStatusComponent", .Object(.Some(victim)))
         let v_team = if its { 1000001i32 } else { 50i32 }
         rt.host.keep(victim, "TargetingTeam", .Int(v_team))
@@ -153,9 +165,16 @@ fn AskedDamage.answer(mut d: AskedDamage, roots: ArkMapRoots, function: str, q: 
         rt.host.world_time = 1000.0
         if has_type || has_own {
             load_class_for_damage(mut rt, roots, q.subject, false)
-            if has_type { load_class_for_damage(mut rt, roots, type_pkg, false) }
+            if has_type { load_class_for_damage(mut rt, roots, type_pkg, true) }
         }
         let subj_class = class_name_of(q.subject)
+        if !rt.host.memory.classes.contains(ascii_lower_str(subj_class)) {
+            if target.ancestry.contains("primalstructure") || target.ancestry.contains("/script/shootergame.primalstructure") {
+                subj_class = "PrimalStructure"
+            } else {
+                subj_class = "PrimalTargetableActor"
+            }
+        }
         let victim = rt.spawn_bp_actor(subj_class, Vec3.zero(), .None)
         rt.host.keep(victim, "TargetingTeam", .Int(1000001i32))
         let causer: Option<blood_ark_bpvm.ObjectId> = if q.inputs[1] == "Player" {

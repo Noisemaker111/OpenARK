@@ -45,6 +45,9 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mi
     if c.of_kinds { return if c.available() { .Some(c.hit.answer(c.roots, function, q)) } else { .None } }
     if (function == "APrimalDinoCharacter::AdjustDamage" && !of_mission && q.inputs.len() >= 6u64) || function == "APrimalTargetableActor::AdjustDamage" {
         if !of_settings && c.available() { return .Some(c.damage.answer(c.roots, function, q, facts)) }
+        if of_settings && c.available() && c.damage.has_type_script(c.roots, q.inputs[0]) {
+            return .Some(c.damage.answer(c.roots, function, q, facts))
+        }
     }
     if asks_a_rule(function) { return if c.available() { .Some(c.answer_rules(function, q)) } else { .None } }
     if asks_who_is_told(function) { return if c.available() { .Some(c.answer_told(function, q)) } else { .None } }
