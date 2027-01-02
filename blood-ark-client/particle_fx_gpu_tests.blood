@@ -210,3 +210,12 @@ test "fx_replay_slot_and_primitive_seed_bytes finds replay clip, named slot, and
     let (clip_miss, slot_miss, cyl0, sph0) = fx_replay_slot_and_primitive_seed_bytes(ids, 99i32, names, 0x99u64, 0i32)
     assert clip_miss == 0u64 && slot_miss == -1i32 && cyl0 == 0u32 && sph0 == 0u32
 }
+
+test "fx_system_active_and_materials and fx_proxy_has_custom_occlusion match UE4" {
+    let (active, mats) = fx_system_active_and_materials(12i32, 3i32)
+    assert active == 12i32 && mats == 3i32
+    let (active0, mats0) = fx_system_active_and_materials(0i32, 0i32)
+    assert active0 == 0i32 && mats0 == 0i32
+    assert fx_proxy_has_custom_occlusion(true)
+    assert !fx_proxy_has_custom_occlusion(false)
+}

@@ -826,7 +826,9 @@ pub fn fx_upload_to_slot(slot: u32, data: FxMeshData, opacity: f32, emissive_boo
     let (beam_b, mesh_b, rib_b, spr_b, spr_vf) = fx_emitter_allocated_sizes(data.vertex_count.to_i32(), data.vertex_count.to_i32(), 80i32)
     let mesh_vf = fx_mesh_vertex_factory_type()
     let (trail_cur, _trail_max) = fx_trail_allocated_size(data.vertex_count.to_i32(), data.vertex_count.to_i32(), 80i32)
-    if !fx_system_should_activate(false, false, false) || beam_b <= 0i32 || mesh_b <= 0i32 || rib_b <= 0i32 || spr_b <= 0i32 || trail_cur <= 0i32 || spr_vf == 0u64 || mesh_vf == 0u64 {
+    let (active_p, num_mats) = fx_system_active_and_materials(data.vertex_count.to_i32(), 1i32)
+    let has_custom_occ = fx_proxy_has_custom_occlusion(false)
+    if !fx_system_should_activate(false, false, false) || active_p <= 0i32 || num_mats <= 0i32 || has_custom_occ || beam_b <= 0i32 || mesh_b <= 0i32 || rib_b <= 0i32 || spr_b <= 0i32 || trail_cur <= 0i32 || spr_vf == 0u64 || mesh_vf == 0u64 {
         return false
     }
     if ArkWgpuHost.upload_mesh_slot(slot, data.pos_verts_64b.view_of(), data.index_bytes.view_of(), data.index_count) != 0i32 {
@@ -980,4 +982,28 @@ pub fn fx_system_module_info(lod_level: i32, template_ptr: u64, spawn_mod: u64, 
         ax.lock_axis_flags,
         sp.get_maximum_burst_count(),
     )
+}
+
+/// Queries active particle count and material count for a particle system component via lifted
+/// `ShooterGame.exe` `UParticleSystemComponent::{GetNumActiveParticles, GetNumMaterials}`.
+/// @derived ShooterGame.exe UParticleSystemComponent::GetNumActiveParticles
+pub fn fx_system_active_and_materials(active_particles: i32, emitters_count: i32) -> (i32, i32) {
+    let insts: Vec<blood_ark_functions.FParticleEmitterInstance> = [
+        blood_ark_functions.FParticleEmitterInstance { active_particles },
+    ]
+    let psc = blood_ark_functions.UParticleSystemComponent {
+        template: if emitters_count > 0i32 { 1u64 } else { 0u64 },
+        emitter_instances_count: 1i32,
+        emitter_instances___: [1u64],
+    }
+    let sys = blood_ark_functions.UParticleSystem { emitters_count }
+    (psc.get_num_active_particles(insts), psc.get_num_materials(sys))
+}
+
+/// Checks whether a particle occlusion proxy uses custom occlusion bounds via lifted
+/// `ShooterGame.exe` `FParticleSystemOcclusionSceneProxy::HasCustomOcclusionBounds`.
+/// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::HasCustomOcclusionBounds
+@budget(max_heap_allocs: 0)
+pub fn fx_proxy_has_custom_occlusion(custom_bounds: bool) -> bool {
+    blood_ark_functions.FParticleSystemOcclusionSceneProxy { b_has_custom_occlusion_bounds: custom_bounds }.has_custom_occlusion_bounds()
 }
