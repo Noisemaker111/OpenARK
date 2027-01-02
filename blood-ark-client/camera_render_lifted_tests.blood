@@ -312,3 +312,29 @@ test "seeded particle module byte sizes and LOD identity check" {
     let (c0, l0, g0, id0) = fx_seeded_module_bytes_and_lod_identity(0i32, false, 50.0f32)
     assert c0 == 0u32 && l0 == 0u32 && g0 == 0u32 && !id0
 }
+
+test "directional and point light shader params, material relevance, and misc proxy/policy queries" {
+    let (dr, dg, db, dnx, dny, dnz, dro) = directional_light_shader_params(
+        1.0f32, 0.9f32, 0.8f32, 0.0f32, 1.0f32, 0.0f32, 0.15f32,
+    )
+    assert std.f32.abs(dr - 1.0f32) < 1.0e-5f32 && std.f32.abs(dg - 0.9f32) < 1.0e-5f32 && std.f32.abs(db - 0.8f32) < 1.0e-5f32
+    assert std.f32.abs(dnx) < 1.0e-5f32 && std.f32.abs(dny + 1.0f32) < 1.0e-5f32 && std.f32.abs(dnz) < 1.0e-5f32
+    assert std.f32.abs(dro - 0.15f32) < 1.0e-5f32
+
+    let (px, py, pz, pir, pr, pg, pb, pf, psr, psl, pro) = point_light_shader_params(
+        10.0f32, 20.0f32, 30.0f32, 0.05f32,
+        1.0f32, 0.5f32, 0.2f32, 2.0f32,
+        0.5f32, 1.0f32, 0.25f32,
+    )
+    assert px == 10.0f32 && py == 20.0f32 && pz == 30.0f32 && std.f32.abs(pir - 0.05f32) < 1.0e-5f32
+    assert pr == 1.0f32 && pg == 0.5f32 && std.f32.abs(pb - 0.2f32) < 1.0e-5f32 && pf == 2.0f32
+    assert psr == 0.5f32 && psl == 1.0f32 && std.f32.abs(pro - 0.25f32) < 1.0e-5f32
+
+    let (op, mk, di, st, nt, ss) = material_relevance_to_view_flags(true, false, true, false, true, false)
+    assert op && !mk && di && !st && nt && !ss
+
+    let (ok, lod, tex, h1) = render_misc_proxy_and_policy_queries(1u64, 2i32, 0xbeefu64, 0x1000u64)
+    assert ok && lod == 2i32 && tex == 0xbeefu64 && h1 != 0u32
+    let (ok0, lod0, _, h2) = render_misc_proxy_and_policy_queries(0u64, 2i32, 0u64, 0x2000u64)
+    assert !ok0 && lod0 == 0i32 && h1 != h2
+}

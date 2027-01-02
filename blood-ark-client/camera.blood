@@ -2903,3 +2903,105 @@ pub fn primitive_proxy_dpg_and_selected(dpg: u8, selected: bool) -> (u8, bool) {
     }
     (p.get_static_depth_priority_group(), p.is_selected())
 }
+
+/// Extracts directional light shader parameters via lifted `ShooterGame.exe`
+/// `FDirectionalLightSceneProxy::GetParameters`.
+/// Returns `(color_r, color_g, color_b, neg_dir_x, neg_dir_y, neg_dir_z, min_roughness)`.
+/// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetParameters
+@budget(max_heap_allocs: 0)
+pub fn directional_light_shader_params(
+    r: f32, g: f32, b: f32,
+    dx: f32, dy: f32, dz: f32,
+    min_roughness: f32,
+) -> (f32, f32, f32, f32, f32, f32, f32) {
+    let proxy = blood_ark_functions.FDirectionalLightSceneProxy {
+        color_r: r, color_g: g, color_b: b,
+        world_to_light_m_0: dx, world_to_light_m_4: dy, world_to_light_m_8: dz,
+        min_roughness,
+    }
+    let pos = blood_ark_functions.FVector4 {}
+    let col = blood_ark_functions.FVector4 {}
+    let dir = blood_ark_functions.FVector {}
+    let spot = blood_ark_functions.FVector2D {}
+    let src_r = 0.0f32
+    let src_l = 0.0f32
+    let rough = 0.0f32
+    proxy.get_parameters(mut pos, mut col, mut dir, mut spot, mut src_r, mut src_l, mut rough)
+    (col.x, col.y, col.z, dir.x, dir.y, dir.z, rough)
+}
+
+/// Extracts point light shader parameters via lifted `ShooterGame.exe`
+/// `FPointLightSceneProxy::GetParameters`.
+/// Returns `(pos_x, pos_y, pos_z, inv_radius, col_r, col_g, col_b, falloff_exp, src_radius, src_len, min_rough)`.
+/// @derived ShooterGame.exe FPointLightSceneProxy::GetParameters
+@budget(max_heap_allocs: 0)
+pub fn point_light_shader_params(
+    px: f32, py: f32, pz: f32, inv_radius: f32,
+    r: f32, g: f32, b: f32, falloff: f32,
+    src_r: f32, src_l: f32, min_roughness: f32,
+) -> (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) {
+    let proxy = blood_ark_functions.FPointLightSceneProxy {
+        light_to_world_m_12: px, light_to_world_m_13: py, light_to_world_m_14: pz,
+        inv_radius,
+        color_r: r, color_g: g, color_b: b, falloff_exponent: falloff,
+        source_radius: src_r, source_length: src_l, min_roughness,
+    }
+    let pos = blood_ark_functions.FVector4 {}
+    let col = blood_ark_functions.FVector4 {}
+    let dir = blood_ark_functions.FVector {}
+    let spot = blood_ark_functions.FVector2D {}
+    let out_sr = 0.0f32
+    let out_sl = 0.0f32
+    let out_r = 0.0f32
+    proxy.get_parameters(mut pos, mut col, mut dir, mut spot, mut out_sr, mut out_sl, mut out_r)
+    (pos.x, pos.y, pos.z, pos.w, col.x, col.y, col.z, col.w, out_sr, out_sl, out_r)
+}
+
+/// Transfers material relevance flags onto a `FPrimitiveViewRelevance` via lifted `ShooterGame.exe`
+/// `FMaterialRelevance::SetPrimitiveViewRelevance`.
+/// @derived ShooterGame.exe FMaterialRelevance::SetPrimitiveViewRelevance
+@budget(max_heap_allocs: 0)
+pub fn material_relevance_to_view_flags(
+    opaque: bool,
+    masked: bool,
+    distortion: bool,
+    sep_trans: bool,
+    norm_trans: bool,
+    sss_profile: bool,
+) -> (bool, bool, bool, bool, bool, bool) {
+    let mr = blood_ark_functions.FMaterialRelevance {
+        b_opaque: opaque,
+        b_masked: masked,
+        b_distortion: distortion,
+        b_separate_translucency: sep_trans,
+        b_normal_translucency: norm_trans,
+        b_subsurface_profile: sss_profile,
+    }
+    let vr = blood_ark_functions.FPrimitiveViewRelevance {}
+    mr.set_primitive_view_relevance(mut vr)
+    (
+        vr.b_opaque_relevance,
+        vr.b_masked_relevance,
+        vr.b_distortion_relevance,
+        vr.b_separate_translucency_relevance,
+        vr.b_normal_translucency_relevance,
+        vr.b_subsurface_profile_relevance,
+    )
+}
+
+/// Queries CPU-skin skeletal mesh dynamic data validity/LOD, shadow map texture pointer, and
+/// mesh drawing policy hash via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FSkeletalMeshObjectCPUSkin::GetLOD
+@budget(max_heap_allocs: 0)
+pub fn render_misc_proxy_and_policy_queries(
+    dyn_ptr: u64,
+    lod_index: i32,
+    shadow_tex: u64,
+    mat_proxy_ptr: u64,
+) -> (bool, i32, u64, u32) {
+    let cpu_skin = blood_ark_functions.FSkeletalMeshObjectCPUSkin { dynamic_data: dyn_ptr }
+    let dyn_data = blood_ark_functions.FDynamicSkelMeshObjectDataCPUSkin { lod_index }
+    let sm_tex = blood_ark_functions.FShadowMap2D { texture: shadow_tex }.get_texture()
+    let hash = blood_ark_functions.FMeshDrawingPolicy { material_render_proxy: mat_proxy_ptr }.get_type_hash()
+    (cpu_skin.have_valid_dynamic_data(), cpu_skin.get_lod(dyn_data), sm_tex, hash)
+}
