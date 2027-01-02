@@ -249,7 +249,12 @@ priv struct OfferSaid {
 
 /// @derived ShooterGameServer.pdb UHexagonTradableOption::GetItemCost (0x002d2180)
 priv fn ArkServer.offer_cost(mut srv: ArkServer, pi: u64, ai: u64, option: TradeOption) -> i32 needs { std.sys.Fs } {
-    if !option.asks_cost { return option.cost }
+    if !option.asks_cost {
+        if native_hexagon_item_cost(option.cost, false) is .Some(out) {
+            if parse_native_i32_prefix(out) is .Some(v) { return v }
+        }
+        return option.cost
+    }
     match srv.ask_offer(pi, ai, option, "BPGetItemCost") { .Some(said) => said.answer.as_i32(), .None => -1i32 }
 }
 
@@ -331,6 +336,8 @@ fn ArkServer.trade_hexagons(mut srv: ArkServer, pi: u64, index: i32, times: i32)
     if option.asks_allowed {
         let allowed = match srv.ask_offer(pi, ai, option, "BPAllowedToBePurchased") { .Some(said) => said.answer.as_bool(), .None => false }
         if !allowed { return }
+    } else if native_hexagon_allowed_to_purchase(false) == .Some(false) {
+        return
     }
     // ARK refuses to write down so odd a number, and hands the goods over all the same.
     // @derived ShooterGameServer.pdb AShooterCharacter::SetPlayerHexagonCount (0x00bb3590) -99999999, 0x7ffffff7

@@ -1471,6 +1471,26 @@ pub fn native_damage_type_victim_buff(buff_class: str) -> Option<str> {
     answer_server_native_frame("UShooterDamageType::OverrideBuffToGiveVictimCharacter_Implementation", frame)
 }
 
+/// Parses a leading signed 32-bit decimal integer from a native frame answer string.
+pub fn parse_native_i32_prefix(raw: str) -> Option<i32> {
+    let head = raw.split("|")[0].trim()
+    if head.is_empty() { return .None }
+    let at = 0u64
+    let raw_bytes = std.bytes.of_str(head)
+    let parsed = std.bytes.parse_i64(raw_bytes.view_of(), 10u8, mut at) catch { _ => return .None }
+    if at != head.len() || parsed < std.i32.MIN.to_i64() || parsed > std.i32.MAX.to_i64() { return .None }
+    .Some(parsed.to_i32())
+}
+
+/// Extracts the class path/name from a native frame `@class <name>;` token.
+pub fn parse_native_class_ref(raw: str) -> Option<str> {
+    let marker = "@class "
+    let at = raw.find(marker) catch { std.NotFound { .. } => return .Some("") }
+    let rest = raw[at + marker.len()..raw.len()].clone()
+    let end = rest.find(";") catch { std.NotFound { .. } => rest.len() }
+    .Some(rest[0u64..end].trim().clone())
+}
+
 /// Evaluates `UPrimitiveComponent::CanCharacterStepUp` for `ECB_Yes` (1) vs `ECB_No` (0).
 pub fn native_primitive_can_step_up(can_step_up_on: u8) -> Option<bool> {
     let frame = "member|@pawn;|.Outer=@owner;|.bHasCachedOwner=T|.CachedOwner=@owner;|.CanCharacterStepUpOn=$can_step_up_on"

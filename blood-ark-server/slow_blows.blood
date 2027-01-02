@@ -44,7 +44,12 @@ fn SlowChange.comes_to(c: SlowChange, damage: f32, asked: f32, class_most: Optio
 /// @derived ShooterGameServer.pdb APrimalCharacter::TakeDamage (0x004bc940) BuffToGiveVictimCharacter, bOnlyGiveBuffToPlayer, bOnlyGiveBuffToPlayerOrTamed, bOnlyGiveBuffToDino
 fn buff_left(kind: ClassSettings, survivor: bool, owned: bool) -> str {
     if kind.on("bOnlyGiveBuffToPlayerOrTamed") && !owned || kind.on("bOnlyGiveBuffToPlayer") && !survivor || kind.on("bOnlyGiveBuffToDino") && survivor { return "" }
-    package_of_class_path(kind.text("BuffToGiveVictimCharacter"))
+    let raw = kind.text("BuffToGiveVictimCharacter")
+    let resolved = match native_damage_type_victim_buff(raw.clone()) {
+        .Some(out) => parse_native_class_ref(out) ?? raw
+        .None => raw
+    }
+    package_of_class_path(resolved)
 }
 
 /// @derived ShooterGameServer.pdb EPrimalCharacterStatusValue

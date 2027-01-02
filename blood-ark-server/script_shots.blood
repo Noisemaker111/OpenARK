@@ -33,7 +33,12 @@ fn ArkServer.keep_ranged_profile(mut srv: ArkServer, move profile: RangedProfile
     let kind = profile.structure.type_package.clone()
     if !kind.is_empty() {
         let own = srv.class_book.find(srv.dino_registry.roots, kind)
-        let buff = package_of_class_path(srv.class_book.classes[own].text("BuffToGiveVictimCharacter"))
+        let raw = srv.class_book.classes[own].text("BuffToGiveVictimCharacter")
+        let resolved = match native_damage_type_victim_buff(raw.clone()) {
+            .Some(out) => parse_native_class_ref(out) ?? raw
+            .None => raw
+        }
+        let buff = package_of_class_path(resolved)
         if !buff.is_empty() { let _ = srv.buff_of_class(buff) }
     }
     srv.ranged.profiles.push(move profile)
