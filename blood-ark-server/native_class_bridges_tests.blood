@@ -1,0 +1,161 @@
+/// Tests for the 30 core UE4 class live-state bridges (`native_class_bridges.blood`).
+namespace blood_ark_server
+
+test "server live bridge registers unique handles" {
+    let b = ServerLiveBridge.new()
+    let (w, l, g) = b.register_world()
+    assert(w == BRIDGE_WORLD_PTR)
+    assert(l == BRIDGE_LEVEL_PTR)
+    assert(g == BRIDGE_GAME_STATE_PTR)
+
+    let h1 = b.ensure(bridge_actor_ptr(0u64))
+    let h2 = b.ensure(bridge_actor_ptr(0u64))
+    let h3 = b.ensure(bridge_actor_ptr(1u64))
+    assert(h1.0 == h2.0 && h1.1 == h2.1)
+    assert(h1.0 != h3.0)
+    assert(b.ensure(0u64).0 == -1i32)
+}
+
+test "server bridges actor character dino movement status roundtrip" {
+    let actors = spawn_dino_herd(2u64)
+    let srv = ArkServer.new("BridgeTest", "TheIsland", 17777u16, move actors)
+    let idx = 0u64
+    srv.gameplay.targeting_team[idx] = 777i32
+    srv.actors.px[idx] = 100.0f32
+    srv.actors.py[idx] = 200.0f32
+    srv.actors.pz[idx] = 300.0f32
+    srv.actors.yaw[idx] = 45.0f32
+
+    let world = bridge_to_world(srv)
+    let level = bridge_to_level(srv)
+    let gs = bridge_to_shooter_game_state(srv, 1i32, false)
+    assert(level.owning_world == BRIDGE_WORLD_PTR)
+    assert(world.persistent_level == BRIDGE_LEVEL_PTR)
+    assert(world.game_state == BRIDGE_GAME_STATE_PTR)
+    assert(gs.player_array_count == 1i32)
+
+    let ch = bridge_to_primal_character(srv, idx)
+    assert(ch.targeting_team == 777i32)
+    assert(ch.default_actor_location_x == 100.0f32)
+    ch.b_is_crouched = true
+    ch.default_actor_location_z = 350.0f32
+    bridge_apply_primal_character(mut srv, idx, ch)
+    assert((srv.actors.flags[idx] & FLAG_CROUCH) != 0u8)
+    assert(srv.actors.pz[idx] == 350.0f32)
+
+    let mov = bridge_to_character_movement(srv, idx)
+    mov.velocity_x = 123.5f32
+    mov.max_walk_speed = 800.0f32
+    bridge_apply_character_movement(mut srv, idx, mov)
+    assert(srv.actors.vx[idx] == 123.5f32)
+    assert(srv.actors.max_walk_speed[idx] == 800.0f32)
+
+    let st = bridge_to_status_component(srv, idx)
+    st.max_status_values_7 = 500.0f32
+    st.experience_points = 42.0f32
+    bridge_apply_status_component(mut srv, idx, st)
+    assert(srv.gameplay.max_weight[idx] == 500.0f32)
+    assert(srv.gameplay.xp[idx] == 42.0f32)
+
+    let sc = bridge_to_scene_component(srv, idx)
+    assert(sc.component_velocity_x == 123.5f32)
+    sc.component_to_world_translation_y = 250.0f32
+    bridge_apply_scene_component(mut srv, idx, sc)
+    assert(srv.actors.py[idx] == 250.0f32)
+
+    let pc = bridge_to_shooter_player_controller(srv, idx, true, 10.0f32)
+    assert(pc.b_is_admin)
+    assert(pc.control_rotation_yaw == 45.0f32)
+    pc.control_rotation_yaw = 90.0f32
+    bridge_apply_shooter_player_controller(mut srv, idx, pc)
+    assert(srv.actors.yaw[idx] == 90.0f32)
+
+    // Verify lifted native call runs cleanly on bridged status/character/inventory state.
+    let inv = bridge_to_inventory_component(srv.inventories[idx], idx)
+    let st_live = bridge_to_status_component(srv, idx)
+    let ch_live = bridge_to_primal_character(srv, idx)
+    let heard = blood_ark_server_functions.Heard { on: false }
+    st_live.update_inventory_weight(1u64, ch_live, mut inv, mut heard)
+    bridge_apply_inventory_component(mut srv.inventories[idx], inv)
+    assert(srv.inventories[idx].max_weight == 500.0f32)
+}
+
+test "server bridges item and structure roundtrip" {
+    let b = ServerLiveBridge.new()
+    let inv_h = b.ensure(bridge_inv_ptr(0u64))
+    let item = InventoryItem {
+        id: ItemNetId { item_id1: 11u32, item_id2: 22u32 },
+        kind: 1u16,
+        quantity: 5u32,
+        slot_index: 2i32,
+        durability: 75.0f32,
+        equipped: false,
+        in_hand: false,
+        is_blueprint: false,
+        is_engram: false,
+        allow_removal: true,
+        never_ground: false,
+        next_spoil: 120.0,
+        last_spoil: 60.0,
+        created: 0.0,
+        clip: WeaponClip.empty(),
+        skin: ITEM_NONE,
+        accessory: ITEM_NONE,
+        colors: ItemColors.none(),
+        own_colors: ItemColors.none(),
+        roll: ItemRoll.none(),
+        egg: 0u32,
+        pod: 0u32,
+    }
+    let ue_item = bridge_to_primal_item(item, inv_h, 60.0f32)
+    assert(ue_item.item_quantity == 5i32)
+    assert(ue_item.item_durability == 75.0f32)
+    assert(ue_item.owner_inventory_object_index == inv_h.0)
+
+    ue_item.item_quantity = 3i32
+    assert(ue_item.item_durability == 75.0f32)
+    bridge_apply_primal_item(mut item, ue_item)
+    assert(item.quantity == 3u32)
+
+    let clip = WeaponClip { rounds: 12u32, ammo_kind: ITEM_SIMPLE_BULLET }
+    let weap = bridge_to_shooter_weapon(clip, 0u64)
+    assert(weap.current_ammo_in_clip == 12i32)
+    weap.current_ammo_in_clip = 7i32
+    bridge_apply_shooter_weapon(mut clip, weap)
+    assert(clip.rounds == 7u32)
+}
+
+test "server bridges mission remaining time on live state" {
+    let actors = spawn_dino_herd(1u64)
+    let srv = ArkServer.new("BridgeMission", "TheIsland", 17777u16, move actors)
+    let level = bridge_to_level(srv)
+    let world = bridge_to_world(srv)
+    let gs = blood_ark_server_functions.AShooterGameState {
+        class: blood_ark_server_functions.ark_place(5u64, 11i64),
+        network_time: 12.5,
+        b_prevent_offline_pv_p: false,
+        player_array_count: 1i32,
+    }
+    let mission = bridge_to_mission_type(0.0, 60.0f32)
+    let heard = blood_ark_server_functions.Heard { on: false }
+    let rem = mission.get_remaining_time(level, world, gs, mut heard)
+    assert(rem > 47.0f32 && rem < 48.0f32)
+}
+
+test "server bridges invoke generated core-30 bundle methods on live state" {
+    let actors = spawn_dino_herd(2u64)
+    let srv = ArkServer.new("BridgeBundle", "TheIsland", 17777u16, move actors)
+    let b = ServerLiveBridge.new()
+    // Stock AActor::GetNetStasisAndRangeMultiplier returns 0.0 when multiplier is the default 1.0.
+    let mult = bridge_actor_net_stasis_multiplier(srv, mut b, 0u64)
+    assert(mult == 0.0f32)
+    assert(bridge_pc_validate_possession(srv, 0u64, false, 0.0f32))
+    let ack = bridge_pc_acknowledge_possession(srv, 0u64, false, 0.0f32, 1u64)
+    assert(ack == bridge_actor_ptr(1u64))
+    let _is_admin = bridge_spc_set_suppress_admin_icon(srv, 0u64, true, 0.0f32, true)
+    assert(_is_admin)
+    srv.gameplay.max_weight[0u64] = 350.0f32
+    assert(bridge_sync_inventory_weight_from_status(mut srv, 0u64) == 350.0f32)
+    let weap = bridge_weapon_set_colorize_region(WeaponClip { rounds: 6u32, ammo_kind: ITEM_SIMPLE_BULLET }, 0u64, 0i32, true)
+    assert(weap.current_ammo_in_clip == 6i32)
+}

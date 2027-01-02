@@ -307,14 +307,9 @@ pub fn ActorInventory.equip_item(mut inv: ActorInventory, id: ItemNetId) -> Opti
     }
     // A broken tool cannot be taken up again until it is repaired.
     let uses_durability = item_uses_stats(kind) && item_max_durability(kind) > 0.0f32
-    let native_item = blood_ark_server_functions.UPrimalItem {
-        b_use_item_durability: uses_durability,
-        b_is_egg: false,
-        b_prevent_native_item_broken: false,
-        item_durability: inv.items[idx].durability,
-    }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    if native_item.is_broken(mut heard) { return .None }
+    let native_item = bridge_to_primal_item(inv.items[idx], (-1i32, 0i32), 0.0f32)
+    native_item.b_use_item_durability = uses_durability
+    if bind_u_primal_item_is_broken(native_item) { return .None }
     for it in mut inv.items {
         if it.is_held() || it.id == id { it.equipped = it.id == id; it.in_hand = it.equipped }
     }

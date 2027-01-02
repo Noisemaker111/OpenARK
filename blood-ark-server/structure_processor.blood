@@ -60,11 +60,9 @@ pub fn ContainerProcessState.put_out(p: ContainerProcessState) -> ContainerProce
 pub fn ActorInventory.held_count(inv: ActorInventory) -> i32 {
     let default_count = 0i32
     for i in 0..inv.items.len() { if inv.items[i].is_listed_recipe() { default_count += 1i32 } }
-    let native_inv = blood_ark_server_functions.UPrimalInventoryComponent {
-        inventory_items_count: inv.items.len().to_i32(),
-        default_inventory_items_count: default_count,
-    }
-    native_inv.get_current_num_inventory_items()
+    let native_inv = bridge_to_inventory_component(inv, inv.owner_actor_idx)
+    native_inv.default_inventory_items_count = default_count
+    bind_u_primal_inventory_component_get_current_num_inventory_items(native_inv)
 }
 
 /// One of the blueprints an inventory is made with, which take no slot. Some are engrams; a forge's are
