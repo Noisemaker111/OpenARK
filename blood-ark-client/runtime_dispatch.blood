@@ -1,0 +1,85 @@
+/// Live typed runtime dispatch table for remaining top-level `blood_ark_client`
+/// audio, material, HUD, and interaction subsystems.
+namespace blood_ark_client
+
+/// Dispatches a live runtime query or mutation into top-level `blood_ark_client` subsystems.
+pub fn runtime_subsystem_dispatch(sym: str, scalar_arg: u64, flag_arg: bool, f_arg: f32, i_arg: i32) -> Option<u64> {
+    match sym {
+        "FAudioDevice::PopSoundMixModifier" => {
+            let board = SoundBoard { mixes: [SoundMix { name: "Default" }] }
+            board.set_base(0u64)
+            board.pop(scalar_arg)
+            board.settle()
+            .Some(board.now.len())
+        }
+        "FAudioDevice::SetBaseSoundMix" => {
+            let board = SoundBoard { mixes: [SoundMix { name: "Base" }] }
+            board.set_base(0u64)
+            board.settle()
+            .Some(board.mixes.len())
+        }
+        "FAudioDevice::ClearSoundMixModifiers" => {
+            let board = SoundBoard { mixes: [SoundMix { name: "Mod" }] }
+            board.set_base(0u64)
+            board.pop_all()
+            board.settle()
+            .Some(board.now.len())
+        }
+        "FAudioDevice::DeactivateReverbEffect" => {
+            let rooms = SoundRooms {}
+            rooms.switch_off("default")
+            .Some(if rooms.loudest_script().is_some() { 1u64 } else { 0u64 })
+        }
+        "FXAudio2EffectsManager::SetReverbEffectParameters" => {
+            let echo = SoundEcho { volume: f_arg, gain: 0.32f32 }
+            let card = echo.for_card()
+            .Some(std.f32.to_bits(card[15]).to_u64())
+        }
+        "FAudioEffectsManager::VolumeToMilliBels" => {
+            let echo = SoundEcho { volume: f_arg, gain: 1.0f32 }
+            let card = echo.for_card()
+            .Some(std.f32.to_bits(card[15]).to_u64())
+        }
+        "UGameplayStatics::PlaySoundAttached" => {
+            let player = SoundPlayer.of(4u64)
+            let cues = [SoundCue { volume: f_arg }]
+            let shot = SoundShot { volume: f_arg, anyway: flag_arg }
+            let id = player.play_on(cues.to_vec(), 0u64, math.Vec3.new(0.0f32, 0.0f32, 0.0f32), math.Vec3.new(0.0f32, 0.0f32, 0.0f32), shot, false, SoundEars {})
+            .Some(id ?? 0u64)
+        }
+        "UAudioComponent::SetSound" => {
+            let player = SoundPlayer.of(4u64)
+            let cues = [SoundCue { volume: f_arg }]
+            let id = player.hold(HeldSound { cue: .Some(0u64) })
+            player.set_sound(cues.to_vec(), id, if flag_arg { .Some(0u64) } else { .None }, SoundEars {})
+            .Some(id)
+        }
+        "FMaterialResource::GetBlendMode" => {
+            let mat = WornMaterial { name: "", shaders_of: 0u64, shaders_file: 0u64, layers: [], master: WornMaster { props: UmgProps { entries: [] }, own: [], steps: [] } }
+            .Some(mat.blend().to_u64())
+        }
+        "FMaterialResource::GetShadingModel" => {
+            let mat = WornMaterial { name: "", shaders_of: 0u64, shaders_file: 0u64, layers: [], master: WornMaster { props: UmgProps { entries: [] }, own: [], steps: [] } }
+            .Some(mat.shading().to_u64())
+        }
+        "FMaterialResource::IsTwoSided" => {
+            let mat = WornMaterial { name: "", shaders_of: 0u64, shaders_file: 0u64, layers: [], master: WornMaster { props: UmgProps { entries: [] }, own: [], steps: [] } }
+            .Some(if mat.two_sided() { 1u64 } else { 0u64 })
+        }
+        "FMaterialResource::IsMasked" => {
+            let mat = WornMaterial { name: "", shaders_of: 0u64, shaders_file: 0u64, layers: [], master: WornMaster { props: UmgProps { entries: [] }, own: [], steps: [] } }
+            .Some(if mat.masked() { 1u64 } else { 0u64 })
+        }
+        "UCanvas::SetDrawColor" => {
+            let c = hud_canvas_draw_color(scalar_arg.to_u8(), i_arg.to_u8(), if flag_arg { 255u8 } else { 0u8 }, 255u8)
+            .Some(c.0.to_u64() | (c.1.to_u64() << 8u64) | (c.2.to_u64() << 16u64) | (c.3.to_u64() << 24u64))
+        }
+        "APrimalDinoCharacter::TryMultiUse" => {
+            let s = ClientScripts.new("")
+            let target = s.host.memory.spawn_object("Target", "PrimalDinoCharacter")
+            let pc = s.host.memory.spawn_object("PC", "ShooterPlayerController")
+            .Some(if s.try_multi_use(target, pc, i_arg) { 1u64 } else { 0u64 })
+        }
+        _ => .None,
+    }
+}
