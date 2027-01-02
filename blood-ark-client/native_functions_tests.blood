@@ -310,4 +310,6 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert wm_ok && st_b > 0u8 && sc_p == 7u64 && !neg_d
     let (tail_ok, sel_s, is_dl) = screen_and_player_tail_checks(1i32, 0.5f32)
     assert tail_ok && sel_s == -6i32 && is_dl
+    let (wt_ok, wt_len, wt_zone) = umg_widget_tail_checks(42i32)
+    assert wt_ok && wt_len == 42i32 && wt_zone == 14u32
 }

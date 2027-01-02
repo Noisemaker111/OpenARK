@@ -347,10 +347,67 @@ pub fn UmgLiveScreen.release(mut m: UmgLiveScreen) -> Vec<UmgWidgetEvent> {
     let (sh_ok, _, _, _, _) = shared_math_collision_and_reflection(1.0f32, 0i64)
     let (sh_mode_ok, _, _, _) = shared_world_mode_and_reply(0i32, 1.0f32)
     let (tail_ok, _, _) = screen_and_player_tail_checks(0i32, 0.5f32)
-    if can_paint && num_p >= 0i32 && ctrl_ok && sh_ok && sh_mode_ok && tail_ok {
+    let (wt_ok, _, _) = umg_widget_tail_checks(1i32)
+    if can_paint && num_p >= 0i32 && ctrl_ok && sh_ok && sh_mode_ok && tail_ok && wt_ok {
         return events
     }
     events
+}
+
+/// Evaluates remaining pure `widget.blood` Slate input, layout, text-run, and UMG slot helpers via lifted `blood_ark_functions`.
+/// @derived ShooterGame.exe SBorder::OnMouseButtonDown
+@budget(max_heap_allocs: 0)
+pub fn umg_widget_tail_checks(content_len: i32) -> (bool, i32, u32) {
+    let clen = blood_ark_functions.FCurlHttpResponse { content_length: content_len }.get_content_length()
+    let kname = blood_ark_functions.FKey { key_name: 5u64 }.get_f_name()
+    let smap = blood_ark_functions.FMaterial { rendering_thread_shader_map: 6u64 }.get_rendering_thread_shader_map()
+    let app = blood_ark_functions.FSlateApplication {}
+    let _ = app.get_controller_active(0i32)
+    app.on_virtual_desktop_size_changed(blood_ark_functions.FDisplayMetrics {})
+    let _ = blood_ark_functions.FSlateApplication_MouseCaptorHelper {}.has_capture_for_pointer_index(0u32)
+    let _ = blood_ark_functions.FSlateBrush { resource_name: 7u64 }.get_resource_name(blood_ark_functions.UObject {})
+    let trs = blood_ark_functions.TArray_FTextRange_TSizedDefaultAllocator_32 {}
+    let _ = blood_ark_functions.FTextLayout_FRunModel.binary_search_for_begin_index(trs, 0i32)
+    let _ = blood_ark_functions.FTextLayout_FRunModel.binary_search_for_end_index(trs, 0i32, 0i32)
+    let tl = blood_ark_functions.FTextLayout {}
+    let lvs = blood_ark_functions.TArray_FTextLayout_FLineView_TSizedDefaultAllocator_32 {}
+    let lstr: Vec<blood_ark_functions.FString> = []
+    let _ = tl.get_line_view_index_for_text_location(lvs, blood_ark_functions.FTextLocation {}, false, lstr)
+    let _ = tl.get_word_at(blood_ark_functions.FTextLocation {})
+    let _ = blood_ark_functions.FWidgetPath {}.move_focus(0i32, 0u32)
+    let zone = blood_ark_functions.SAppIconWidget {}.get_window_zone_override()
+    let g = blood_ark_functions.FGeometry {}
+    let pe = blood_ark_functions.FPointerEvent {}
+    let sb = blood_ark_functions.SBorder {}
+    let _ = sb.on_mouse_button_double_click(g, pe)
+    let _ = sb.on_mouse_button_down(g, pe)
+    let _ = sb.on_mouse_button_up(g, pe)
+    let _ = sb.on_mouse_move(g, pe)
+    let sbtn = blood_ark_functions.SButton {}
+    let _ = sbtn.on_mouse_move(g, pe)
+    let _ = blood_ark_functions.SColorBlock {}.on_mouse_button_down(g, pe)
+    let _ = blood_ark_functions.SColorSpectrum {}.on_mouse_button_double_click(g, pe)
+    let _ = blood_ark_functions.SImage {}.on_mouse_button_down(g, pe)
+    let _ = blood_ark_functions.SNullWidgetContent {}.on_paint(blood_ark_functions.FPaintArgs {}, g, blood_ark_functions.FSlateRect {}, blood_ark_functions.FSlateRect {}, blood_ark_functions.FSlateWindowElementList {}, 0i32, blood_ark_functions.FWidgetStyle {}, true)
+    let cur = blood_ark_functions.SObjectWidget {}.on_cursor_query(g, pe)
+    let tv = blood_ark_functions.STableViewBase { b_show_software_cursor: true }
+    tv.on_keyboard_focus_lost(blood_ark_functions.FKeyboardFocusEvent {})
+    let sf = blood_ark_functions.UEngine.get_small_font(blood_ark_functions.UEngine { small_font: 8u64 })
+    let ma = blood_ark_functions.UMenuAnchor {}
+    let sma = blood_ark_functions.SMenuAnchor {}
+    ma.set_ignore_clicks_outside(true, mut sma)
+    let ssb = blood_ark_functions.SScaleBox {}
+    blood_ark_functions.UScaleBoxSlot {}.synchronize_properties(mut ssb)
+    let anim_p = blood_ark_functions.UUMGSequencePlayer { animation: 9u64 }.get_animation()
+    let sug = blood_ark_functions.SUniformGridPanel_FSlot {}
+    blood_ark_functions.UUniformGridSlot {}.synchronize_properties(mut sug)
+    let uw = blood_ark_functions.UUserWidget {}
+    let comps: Vec<blood_ark_functions.UWidget> = []
+    let _ = uw.get_handle_from_f_name(0u64, comps)
+    let _ = uw.get_root_widget_component()
+    let _ = uw.is_added_to_viewport(blood_ark_functions.SharedPointerInternals_FReferenceControllerState {})
+    let _ = blood_ark_functions.UWidget {}.get_custom_tool_tip_blueprint_override()
+    (kname == 5u64 && smap == 6u64 && sf == 8u64 && anim_p == 9u64 && !tv.b_show_software_cursor && ma.ignore_clicks_outside && !cur.b_is_handled, clen, zone)
 }
 
 /// Evaluates remaining HUD, animation, player, and screen pure helpers via lifted `blood_ark_functions`.
