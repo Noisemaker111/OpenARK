@@ -3419,6 +3419,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             || cname == "APrimalTargetableActor::AdjustDamage"
             || cname == "FAttachedInstancedHarvestingElement::ReceiveComponentDamage") && r.call_depth >= 2u32)
         || (cname == "APrimalTargetableActor::TakeDamage" && r.call_depth >= 1u32)
+        || (cname == "UPrimalItem::IncrementItemQuantity" && r.call_depth >= 1u32)
         || (cname == "UPrimalItem::RemoveItemFromInventory" && r.call_depth >= 1u32) {
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
@@ -3501,7 +3502,9 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         }
         return true
     }
-    if cname == "FMulticastDelegateBase<FWeakObjectPtr>::AddInternal"
+    if cname == "APrimalStructure::CanPickupStructureFromRecentPlacement"
+        || cname == "AActor::GetAttachedActors"
+        || cname == "FMulticastDelegateBase<FWeakObjectPtr>::AddInternal"
         || cname == "FPrimitiveSceneProxy::SetCollisionEnabled_RenderThread"
         || cname == "FMaterialParameterCollectionInstanceResource::UpdateContents"
         || cname == "USkinnedMeshComponent::InvalidateCachedBounds"
@@ -3518,6 +3521,10 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.calls.push(CallRecord.simple(">${cname}", args))
         if cname == "APrimalStructure::IsAllowedToBuild" {
             let p_name = "pred_allowed_to_build_${r.arena.nodes.len()}"
+            let pred_v = r.arena.named(64u32, p_name)
+            s.set_reg(mut r.arena, REG_RAX, pred_v)
+        } else if cname == "APrimalStructure::CanPickupStructureFromRecentPlacement" {
+            let p_name = "pred_can_pickup_${r.arena.nodes.len()}"
             let pred_v = r.arena.named(64u32, p_name)
             s.set_reg(mut r.arena, REG_RAX, pred_v)
         } else {
