@@ -31,28 +31,34 @@ priv fn Setting.effect_input(v: Setting, kind: str) -> Option<str> {
     }
 }
 
-/// Read an inline member from a registered struct. Cooked vectors and
-/// rotations store three floats in order instead of tagged fields.
+/// Read an inline member from a registered struct across one or more dots.
+/// Cooked vectors and rotations store three floats in order instead of tagged fields.
 /// @derived UE4.5 UStructProperty::SerializeItem, FVector and FRotator
 fn ClassSettings.member_property(s: ClassSettings, key: str) -> Option<Setting> {
-    let dot = key.find(".") catch { NotFound => return s.property(key) }
-    let root = s.property(key[0u64..dot].clone()) ?? return .None
-    let member = key[dot + 1u64..key.len()].clone()
-    if root is .Row { fields } {
-        for i in 0..fields.len() {
-            if same_field_name(fields[i].0, member) { return .Some(fields[i].1.clone()) }
+    let parts = key.split(".")
+    if parts.is_empty() { return .None }
+    let current = s.property(parts[0].clone()) ?? return .None
+    for p in 1u64..parts.len() {
+        let member = parts[p]
+        if current is .Row { fields } {
+            let next: Option<Setting> = for i in 0..fields.len() {
+                if same_field_name(fields[i].0, member) { break .Some(fields[i].1.clone()) }
+            } else { .None }
+            current = next ?? return .None
+            continue
         }
-        return .None
+        if p + 1u64 != parts.len() { return .None }
+        let index = match ascii_lower_str(member) {
+            "x" | "pitch" => 0u64
+            "y" | "yaw" => 1u64
+            "z" | "roll" => 2u64
+            "w" => 3u64
+            _ => return .None
+        }
+        let n = current.vector_field(member, index) ?? return .None
+        return .Some(.Number { v: n })
     }
-    let index = match ascii_lower_str(member) {
-        "x" | "pitch" => 0u64
-        "y" | "yaw" => 1u64
-        "z" | "roll" => 2u64
-        "w" => 3u64
-        _ => return .None
-    }
-    let n = root.vector_field(member, index) ?? return .None
-    .Some(.Number { v: n })
+    .Some(current)
 }
 
 /// Combine a native argument and actor-state frame with the settings of this

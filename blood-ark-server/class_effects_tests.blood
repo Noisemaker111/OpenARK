@@ -268,3 +268,13 @@ test "a socket call through the receiver uses its native component override" {
     assert blood_ark_server_functions.setting_self_body(method, "PrimalItem").is_none()
     assert mesh.method_effect(method, "$frame|@this;").is_none()
 }
+
+test "member_property traverses nested structs across multiple dots" {
+    let s = native_settings("ShooterProjectile")
+    let inner = Setting.Row { fields: [("Offset", Setting.List { items: [Setting.Number { v: 1.5f32 }, Setting.Number { v: 2.5f32 }, Setting.Number { v: 3.5f32 }] })].to_vec() }
+    s.values.insert("WeaponConfig", .Row { fields: [("Nested", inner)].to_vec() })
+    assert s.member_property("WeaponConfig.Nested.Offset.X") == .Some(.Number { v: 1.5f32 })
+    assert s.member_property("WeaponConfig.Nested.Offset.Z") == .Some(.Number { v: 3.5f32 })
+    assert s.member_property("WeaponConfig.Nested.Missing.X").is_none()
+    assert s.member_property("WeaponConfig.Nested.Offset.X.TooDeep").is_none()
+}

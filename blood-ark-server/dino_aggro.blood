@@ -677,16 +677,19 @@ pub fn melee_swing(mut actors: WorldActor.SoA, mut gp: ActorGameplay.SoA, i: u64
 
 /// Evaluates neighbor aggro notify range via the generated `APrimalDinoAIController::GetAggroNotifyNeighborsRange_Implementation`.
 pub fn native_dino_aggro_notify_range(base_range: f32) -> Option<str> {
-    let frame = "member|.AggroNotifyNeighborsRange=${frame_f32(base_range)}"
-    answer_server_native_frame("APrimalDinoAIController::GetAggroNotifyNeighborsRange_Implementation", frame)
+    let ai = blood_ark_server_functions.APrimalDinoAIController { aggro_notify_neighbors_range: base_range }
+    .Some(frame_f32(ai.get_aggro_notify_neighbors_range_implementation()))
 }
 
 /// Evaluates follow acceptance height and radius offsets via the generated `APrimalDinoAIController` accessors.
 pub fn native_dino_acceptance_offsets(reached_offset: f32, height_offset: f32, radius_offset: f32) -> (Option<str>, Option<str>) {
-    let fh = "member|.ReachedDestinationThresholdOffset=${frame_f32(reached_offset)}|.TamedFollowAcceptanceHeightOffset=${frame_f32(height_offset)}"
-    let fr = "member|.ReachedDestinationThresholdOffset=${frame_f32(reached_offset)}|.TamedFollowAcceptanceRadiusOffset=${frame_f32(radius_offset)}"
+    let ai = blood_ark_server_functions.APrimalDinoAIController {
+        reached_destination_threshold_offset: reached_offset,
+        tamed_follow_acceptance_height_offset: height_offset,
+        tamed_follow_acceptance_radius_offset: radius_offset,
+    }
     (
-        answer_server_native_frame("APrimalDinoAIController::GetAcceptanceHeightOffset", fh),
-        answer_server_native_frame("APrimalDinoAIController::GetAcceptanceRadiusOffset", fr),
+        .Some(frame_f32(ai.get_acceptance_height_offset())),
+        .Some(frame_f32(ai.get_acceptance_radius_offset())),
     )
 }

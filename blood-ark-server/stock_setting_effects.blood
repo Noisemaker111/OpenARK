@@ -14,7 +14,7 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
     let native = args[1]
     let field = args[2]
     let path = field.split(".")
-    if path.len() > 2u64 { return .None }
+    if path.is_empty() { return .None }
     let kind = args[3]
     let suffix = ".$field"
     if field.is_empty() || !method.ends_with(suffix) { return .None }
@@ -29,8 +29,7 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
     let loaded = if part == "-" { read_class_settings(roots, package) }
         else { read_part_of_kind(roots, package, part, native) }
     if loaded.native != native { return .None }
-    let before = if path.len() == 1u64 { loaded.saved_value(field) ?? return .None }
-        else { loaded.member_property(field) ?? return .None }
+    let before = loaded.member_property(field) ?? return .None
     let one = args[4] == "1"
     let replacement: Setting = match (kind, before) {
         ("count", .List { items }) => {
@@ -76,7 +75,7 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
         let value: Setting = match (ty, query_argument(control[1]) ?? return .None) {
             ("bool", .Bool { v }) => .Flag { v }
             ("f32", .Float { v }) => .Number { v }
-            ("u8", .Int32 { v }) | ("i32", .Int32 { v }) | ("u32", .Int32 { v }) => .Whole { v }
+            ("u8", .Int32 { v }) | ("u16", .Int32 { v }) | ("i32", .Int32 { v }) | ("u32", .Int32 { v }) => .Whole { v }
             _ => return .None
         }
         if control[0].contains(".") {
