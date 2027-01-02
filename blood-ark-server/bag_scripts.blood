@@ -314,7 +314,10 @@ fn ArkServer.bag_uses_itself(mut srv: ArkServer, at: InventoryRef, it: Inventory
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::OverrideItemMinimumUseInterval (0x00796280) bBPOverrideItemMinimumUseInterval
 /// @runs UPrimalInventoryComponent::BPOverrideItemMinimumUseInterval
 fn ArkServer.bag_use_wait(mut srv: ArkServer, at: InventoryRef, it: InventoryItem, usual: f32) -> f32 needs { std.sys.Fs } {
-    match srv.bag_says(at, .None, .Some(it), "bBPOverrideItemMinimumUseInterval", "BPOverrideItemMinimumUseInterval", [.Item]) { .Some(v) => v.as_f32(), .None => usual }
+    match srv.bag_says(at, .None, .Some(it), "bBPOverrideItemMinimumUseInterval", "BPOverrideItemMinimumUseInterval", [.Item]) {
+        .Some(v) => v.as_f32()
+        .None => native_inventory_override_min_use_interval(usual) ?? usual
+    }
 }
 
 // ---- what is told ----

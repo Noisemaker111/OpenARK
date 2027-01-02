@@ -634,6 +634,9 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
     assert native_character_can_be_dragged(false, true, false, false) == .Some(false)
     assert native_item_structure_to_build("PrimalStructure_Wall_Wood") == .Some("PrimalStructure_Wall_Wood")
     assert native_item_structure_to_build("") == .Some("")
+    assert native_item_set_engram_blueprint() == .Some((true, false))
+    assert native_inventory_override_min_use_interval(1.5f32) == .Some(1.5f32)
+    assert native_buff_template_allow_spawn(true) == .Some(true)
 }
 
 test "step_charges stops on sharp turn and applies knock-back impulse on ram" {

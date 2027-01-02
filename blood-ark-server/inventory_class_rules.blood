@@ -79,7 +79,16 @@ fn starts_with(s: ClassSettings) -> Vec<FirstThing> {
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GiveInitialItems (0x00761a10) bForceInventoryBlueprints, bForceInventoryNonRemovable, bHideDefaultInventoryItemsFromDisplay, UPrimalItem::SetEngramBlueprint
 fn FirstThing.lies(f: FirstThing, c: ClassSettings, bag: ClassSettings) -> StartsInBag {
     let how = starts_in_bag(c, bag.on("bForceInventoryBlueprints"), bag.on("bHideDefaultInventoryItemsFromDisplay"))
-    how.blueprint = how.blueprint || f.engram
-    how.fixed = f.engram || bag.on("bForceInventoryNonRemovable") || !c.on("bAllowRemovalFromInventory")
+    if f.engram {
+        if native_item_set_engram_blueprint() is .Some((bp, allow_rem)) {
+            how.blueprint = how.blueprint || bp
+            how.fixed = !allow_rem || bag.on("bForceInventoryNonRemovable") || !c.on("bAllowRemovalFromInventory")
+        } else {
+            how.blueprint = true
+            how.fixed = true
+        }
+    } else {
+        how.fixed = bag.on("bForceInventoryNonRemovable") || !c.on("bAllowRemovalFromInventory")
+    }
     how
 }

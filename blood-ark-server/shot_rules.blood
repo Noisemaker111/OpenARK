@@ -86,7 +86,9 @@ fn blast_gap(from: Vec3, point: Vec3, ball: f32) -> f32 { std.f32.max(point.sub(
 fn made_by_a_server(roots: ArkMapRoots, move package: str) -> str needs { std.sys.Fs } {
     if package.is_empty() { return "" }
     let s = read_class_settings(roots, package)
-    if s.is_a("PrimalEmitterSpawnable") && !s.is_a("PrimalBuff") { "" } else { package }
+    if s.is_a("PrimalBuff") {
+        if native_buff_template_allow_spawn(s.on("bReplicates")) ?? true { package } else { "" }
+    } else if s.is_a("PrimalEmitterSpawnable") { "" } else { package }
 }
 
 /// @derived cooked AShooterProjectile defaults and its ProjectileComp, over what the constructors set

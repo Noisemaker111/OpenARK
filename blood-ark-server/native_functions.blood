@@ -1636,6 +1636,29 @@ pub fn native_item_structure_to_build(structure_class: str) -> Option<str> {
     parse_native_class_ref(out)
 }
 
+/// Evaluates `UPrimalItem::SetEngramBlueprint`, returning `(is_blueprint, allow_removal)`.
+pub fn native_item_set_engram_blueprint() -> Option<(bool, bool)> {
+    let frame = "member|.bAllowEquppingItem=T|.bCanSlot=T|.bIsBlueprint=F|.bIsEngram=F|.bAllowRemovalFromInventory=T|.bHideFromRemoteInventoryDisplay=F"
+    let out = answer_server_native_frame("UPrimalItem::SetEngramBlueprint", frame) ?? return .None
+    let bp = out.contains(".bIsBlueprint=T")
+    let allow_rem = !out.contains(".bAllowRemovalFromInventory=F")
+    .Some((bp, allow_rem))
+}
+
+/// Evaluates `UPrimalInventoryComponent::OverrideItemMinimumUseInterval` when no Blueprint override runs.
+pub fn native_inventory_override_min_use_interval(usual: f32) -> Option<f32> {
+    let frame = "member|@item;|.bBPOverrideItemMinimumUseInterval=F|.item.MinimumUseInterval=${frame_f32(usual)}"
+    let out = answer_server_native_frame("UPrimalInventoryComponent::OverrideItemMinimumUseInterval", frame) ?? return .None
+    parse_native_f32_prefix(out)
+}
+
+/// Evaluates `APrimalBuff::TemplateAllowActorSpawn` for a server-replicated buff.
+pub fn native_buff_template_allow_spawn(replicates: bool) -> Option<bool> {
+    let frame = "member|@world;|(FVector X=f0)|(FRotator Pitch=f0)|(FActorSpawnParameters bRemoteOwned=F)|.bReplicates=${if replicates { "T" } else { "F" }}"
+    let out = answer_server_native_frame("APrimalBuff::TemplateAllowActorSpawn", frame) ?? return .None
+    .Some(out.starts_with("T"))
+}
+
 /// Evaluates `APrimalCharacter::CanIgnoreImmobilizationTrap` flags, returning `(ignores, force_trigger)`.
 pub fn native_character_can_ignore_trap(ignore_all: bool, prevent_immob: bool, force_trigger: bool, trap_pkg: str) -> Option<(bool, bool)> {
     let frame = "member|@class $trap_pkg;|F|.bIgnoreAllImmobilizationTraps=${if ignore_all { "T" } else { "F" }}|.bForceTriggerIgnoredTraps=${if force_trigger { "T" } else { "F" }}|.bPreventImmobilization=${if prevent_immob { "T" } else { "F" }}|.ImmobilizationTrapsToIgnore#num=0"
