@@ -82,7 +82,7 @@ fn TurnRules.of(body: ClassSettings, movement: ClassSettings) -> TurnRules {
         running_tamed: body.number("TamedRunningRotationRateModifier"),
         fighting: body.number("AICombatRotationRateModifier"),
         charging: body.number("chargingRotationRateModifier"),
-        extra: body.number("ExtraRotationRateModifier"),
+        extra: body.get_rotation_rate_modifier(),
         held: body.number("AttackForceWalkRotationRateMultiplier"),
     }
 }

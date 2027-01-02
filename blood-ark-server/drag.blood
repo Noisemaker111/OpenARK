@@ -18,7 +18,9 @@ pub fn add_drag_rpc(mut pawn: ClassNetCache) {
 
 /// @derived ShooterGameServer.pdb APrimalCharacter DragWeight
 fn ArkServer.drag_weight_of(srv: ArkServer, t: u64) -> f32 {
-    if srv.actors.kind[t] == KIND_PLAYER { SURVIVOR_DRAG_WEIGHT } else { srv.gameplay.ai[t].drag_weight }
+    let w = if srv.actors.kind[t] == KIND_PLAYER { SURVIVOR_DRAG_WEIGHT } else { srv.gameplay.ai[t].drag_weight }
+    let ch = APrimalCharacter { drag_weight: w }
+    ch.get_base_drag_weight()
 }
 
 /// Who drags character `t`.

@@ -76,7 +76,8 @@ pub fn CorpseLifespans.of_relevance(spans: CorpseLifespans, species_id: u16, is_
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
 pub fn CorpseLifespans.of(spans: CorpseLifespans, species_id: u16, is_tamed: bool) -> f32 {
     let i = if species_id.to_u64() < spans.wild.len() { species_id.to_u64() } else { SPECIES_PLAYER.to_u64() }
-    if is_tamed { spans.tamed[i] } else { spans.wild[i] }
+    let ch = APrimalCharacter { corpse_lifespan: if is_tamed { spans.tamed[i] } else { spans.wild[i] } }
+    ch.get_corpse_lifespan()
 }
 
 /// How long the body lies when the owner's setting is `scale`; zero or less counts as one.

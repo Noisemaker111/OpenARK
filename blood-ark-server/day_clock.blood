@@ -27,7 +27,10 @@ pub fn DayClock.native() -> DayClock {
 }
 
 /// @derived ShooterGameServer.pdb ADayCycleManager::IsDaytime (0x00289d40)
-fn DayClock.is_day(c: DayClock, now: f32) -> bool { now > c.day_start && now < c.day_end }
+fn DayClock.is_day(c: DayClock, now: f32) -> bool {
+    let mgr = ADayCycleManager { current_time: now, day_time_start: c.day_start, day_time_end: c.day_end, day_time_length_multiplier: 1.0f32 }
+    mgr.is_daytime()
+}
 
 /// Clock seconds one real second adds at `now`.
 /// @derived ShooterGameServer.pdb AShooterGameState::GetMatineePlayRate (0x00d8f890), ADayCycleManager::IsDaytime (0x00289d40)

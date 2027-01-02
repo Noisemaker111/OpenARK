@@ -443,15 +443,17 @@ priv fn ArkServer.fire_projectile(mut srv: ArkServer, pi: u64, args: Vec<RepProp
     let s = srv.ranged.profiles[p].stats
     let drawn = if state.pulled_at < 0.0 || s.pull_secs <= 0.0f32 { 0.0f32 } else { std.f32.min((srv.world_time_secs() - state.pulled_at).to_f32() / s.pull_secs, 1.0f32) }
     let top = s.speed_min + (s.speed_max - s.speed_min) * std.f32.max(drawn, 0.0f32)
+    let bow = APrimalWeaponBow { minimum_initial_speed: 0.0f32, maximum_initial_speed: top }
+    let launch_speed = bow.server_clamp_projectile_speed(speed)
     let damage_scale = if s.pull_secs > 0.0f32 { bow_speed_damage_factor(s.damage_slow, s.damage_fast, drawn) } else { 1.0f32 }
     let package = srv.ranged.profiles[p].projectile_package.clone()
     let class = class_name_of(package.clone())
     let (_, _, archetype) = srv.guid_cache.register_class_and_archetype(package, class.clone(), Guid.zero())
     srv.ready_creature_bodies(from)
     srv.ranged.launched += 1u64
-    srv.log_net("[net-shot] launch x=${from.x} y=${from.y} z=${from.z} dir=${dir.x / len},${dir.y / len},${dir.z / len} speed=${std.f32.min(speed, top)}")
+    srv.log_net("[net-shot] launch x=${from.x} y=${from.y} z=${from.z} dir=${dir.x / len},${dir.y / len},${dir.z / len} speed=$launch_speed")
     let guid = srv.guid_cache.assign_dynamic(NetworkGuid.invalid(), "${class}_${srv.ranged.launched}")
-    srv.launch(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(std.f32.min(speed, top) / len), left: s.life_secs, guid, archetype, from_structure: 0u32, damage_scale })
+    srv.launch(LiveProjectile { owner: ai, profile: p, pos: from, vel: dir.scale(launch_speed / len), left: s.life_secs, guid, archetype, from_structure: 0u32, damage_scale })
     if srv.ranged.shooters.lookup(pi) is .Some(after) {
         let a = after
         a.pulled_at = -1.0

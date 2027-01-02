@@ -426,9 +426,14 @@ struct Temper {
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController::APrimalDinoAIController (0x0058e310), UpdateAggro (0x005b37a0), GetAggroNotifyNeighborsRange_Implementation (0x005cd6b0), RunBehaviorTree (0x0058ebd0)
 fn Temper.of(mind: Vec<ChainLink>) -> Temper {
+    let base_calls = chain_f32(mind, "AggroNotifyNeighborsRange", 0i32, 3500.0f32)
+    let calls_within = match native_dino_aggro_notify_range(base_calls) {
+        .Some(out) => parse_native_f32_prefix(out) ?? base_calls
+        .None => base_calls
+    }
     Temper {
         keeps_none: !chain_mark(mind, "bUseAggro", true), grace: chain_f32(mind, "AggroFactorDecreaseGracePeriod", 0i32, 9.0f32), fade: chain_f32(mind, "AggroFactorDecreaseSpeed", 0i32, 0.1f32),
-        calls_within: chain_f32(mind, "AggroNotifyNeighborsRange", 0i32, 3500.0f32), flees_for: chain_f32(mind, "FleeFromAttackTimeLimit", 0i32, 30.0f32), flees_again: chain_f32(mind, "FleeFromAttackCoolDownTime", 0i32, 60.0f32),
+        calls_within, flees_for: chain_f32(mind, "FleeFromAttackTimeLimit", 0i32, 30.0f32), flees_again: chain_f32(mind, "FleeFromAttackCoolDownTime", 0i32, 60.0f32),
     }
 }
 
