@@ -2116,7 +2116,7 @@ pub fn LiveUdpSession.send_respawn_rpc(mut sess: LiveUdpSession, spawn_point_id:
     sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_request_respawn_at_point_rpc_bunch(spawn_point_id, spawn_region_index))
 }
 
-priv fn LiveUdpSession.send_framed_rpc(mut sess: LiveUdpSession, ch_index: u32, body: ClientBitWriter) -> bool needs { std.sys.Net } {
+pub fn LiveUdpSession.send_framed_rpc(mut sess: LiveUdpSession, ch_index: u32, body: ClientBitWriter) -> bool needs { std.sys.Net } {
     if sess.stage != 4u8 { return false }
     let pkt = sess.conn.frame_actor_rpc_packet(ch_index, body)
     let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {

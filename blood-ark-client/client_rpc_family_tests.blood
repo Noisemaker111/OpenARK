@@ -668,6 +668,15 @@ test "Chat send mode parsing and live RPC event drain into HudUiState chat lines
     // Idempotent on second drain with no new events.
     assert !drain_rpc_events_to_hud_chat(mut chat, ev, mut hud)
     assert hud.chat_lines.len() == 3u64
+
+    // Slash commands route to stock RPC actions.
+    assert parse_chat_command("/motd") == .ShowMotd
+    assert parse_chat_command("/tribe_log") == .RequestTribeLog
+    assert parse_chat_command("/tribe_online") == .RequestTribeOnline
+    assert parse_chat_command("/leave_tribe") == .LeaveTribe
+    assert parse_chat_command("/rename_tribe IronPact") == .RenameTribe { new_name: "IronPact" }
+    assert parse_chat_command("/dm 76561198000000000 rally") == .DirectMessage { steam_id: "76561198000000000", message: "rally" }
+    assert parse_chat_command("/t base clear") == .SendChat { mode: CHAT_MODE_TRIBE, text: "base clear" }
 }
 
 test "Outgoing weapon, dino, combat, craft-queue, and character RPC builders encode and round-trip" {

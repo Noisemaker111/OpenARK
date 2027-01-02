@@ -42,6 +42,41 @@ pub fn parse_chat_send_mode(raw: str) -> (u8, str) {
     }
 }
 
+/// Interactive slash command parsed from chat input before falling back to `ServerSendChatMessage`.
+@derive(Eq, Show)
+pub enum ChatCommand {
+    SendChat { mode: u8, text: str }
+    DirectMessage { steam_id: str, message: str }
+    ShowMotd
+    RequestTribeLog
+    RequestTribeOnline
+    LeaveTribe
+    RenameTribe { new_name: str }
+}
+
+/// Parses a committed chat line into either a stock action RPC or a `ServerSendChatMessage`.
+pub fn parse_chat_command(raw: str) -> ChatCommand {
+    if raw == "/motd" { return .ShowMotd }
+    if raw == "/tribe_log" { return .RequestTribeLog }
+    if raw == "/tribe_online" { return .RequestTribeOnline }
+    if raw == "/leave_tribe" { return .LeaveTribe }
+    if raw.starts_with("/rename_tribe ") {
+        return .RenameTribe { new_name: raw[14u64..raw.len()].clone() }
+    }
+    if raw.starts_with("/dm ") {
+        let rest = raw[4u64..raw.len()].clone()
+        let sp = rest.find(" ") catch { NotFound => rest.len() }
+        if sp > 0u64 && sp + 1u64 < rest.len() {
+            return .DirectMessage {
+                steam_id: rest[0u64..sp].clone(),
+                message: rest[sp + 1u64..rest.len()].clone(),
+            }
+        }
+    }
+    let (mode, text) = parse_chat_send_mode(raw)
+    .SendChat { mode, text }
+}
+
 /// Appends one line to `HudUiState.chat_lines`, keeping the latest 6 lines.
 pub fn push_hud_chat_line(mut st: HudUiState, line: str) {
     if line.is_empty() { return }
@@ -142,17 +177,23 @@ pub fn handle_live_chat(
                 let _ = ArkWin32Host.set_chat_mode(0i32)
             }
             if commit_opt is .Some(msg) {
-                let (send_mode, body_msg) = parse_chat_send_mode(msg)
-                if !body_msg.is_empty() {
-                    match std.mem.replace(mut live_sess_opt, .None) {
-                        .Some(sess) => {
-                            let sent = sess.send_chat_message_rpc(body_msg, send_mode)
-                            write_line("chat_send: mode=$send_mode msg='$body_msg' rpc_sent=$sent")
-                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                let cmd = parse_chat_command(msg)
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let sent = match cmd {
+                            .SendChat { mode, text } => if !text.is_empty() { sess.send_chat_message_rpc(text, mode) } else { false }
+                            .DirectMessage { steam_id, message } => sess.send_social_action(.DirectMessage { steam_id, message }, 0u32)
+                            .ShowMotd => sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_show_motd_rpc_bunch())
+                            .RequestTribeLog => sess.send_social_action(.TribeLog, 0u32)
+                            .RequestTribeOnline => sess.send_social_action(.TribeOnlineList, 0u32)
+                            .LeaveTribe => sess.send_social_action(.TribeLeave, 0u32)
+                            .RenameTribe { new_name } => sess.send_social_action(.TribeRename { new_name }, 0u32)
                         }
-                        .None => {
-                            write_line("chat_send: mode=$send_mode msg='$body_msg' (offline)")
-                        }
+                        write_line("chat_send: msg='$msg' rpc_sent=$sent")
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {
+                        write_line("chat_send: msg='$msg' (offline)")
                     }
                 }
             }
