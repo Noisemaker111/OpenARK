@@ -4629,6 +4629,15 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
 
     // 3. Recursive inter-procedural inlining for intra-binary callees
     let is_recursive = r.active_calls.contains(rva)
+    if !is_recursive && r.call_depth >= 4u32 && r.arena.nodes.len() > 131072u64 {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return
+    }
     if !is_recursive && (r.call_depth >= 20u32 || entry.size == 0u64 || entry.size > 32768u64) {
         fail .NotPlain { reason: "calls ${cname}" }
     }
