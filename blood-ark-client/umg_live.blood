@@ -185,6 +185,12 @@ pub fn UmgLiveScreen.hovered_scope(s: UmgLiveScreen) -> str {
 /// Whether an editable box on this screen holds keyboard focus.
 pub fn UmgLiveScreen.is_editing(s: UmgLiveScreen) -> bool { s.pointer.typed_in.is_some() }
 
+/// Checks whether a live mounted UMG widget supports keyboard focus via `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe SObjectWidget::SupportsKeyboardFocus
+pub fn UmgLiveScreen.supports_keyboard_focus(s: UmgLiveScreen, widget_ptr: u64) -> bool {
+    client_widget_supports_keyboard_focus(widget_ptr, false, s.pointer.typed_in.is_some(), false)
+}
+
 /// Drop capture and keyboard focus from the screen, returning the commit its focused box hears.
 pub fn UmgLiveScreen.release(mut m: UmgLiveScreen) -> Vec<UmgWidgetEvent> {
     let heard = m.pointer.focus_lost(mut m.doc)

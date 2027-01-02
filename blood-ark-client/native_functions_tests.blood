@@ -54,4 +54,21 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert client_radial_multi_use_target_actor(0x7000u64, false) == 0x7000u64
     assert client_radial_multi_use_target_actor(0x7000u64, true) == 0u64
     assert client_radial_multi_use_target_actor(0u64, false) == 0u64
+
+    assert client_widget_supports_keyboard_focus(0x8000u64, false, true, false)
+    assert !client_widget_supports_keyboard_focus(0x8000u64, true, true, false)
+    assert !client_widget_supports_keyboard_focus(0x8000u64, false, false, false)
+    assert !client_widget_supports_keyboard_focus(0x8000u64, false, true, true)
+
+    assert client_item_allow_use_in_inventory(true, false, false, false)
+    assert !client_item_allow_use_in_inventory(true, false, false, true)
+    assert client_item_allow_use_in_inventory(true, true, false, true)
+    assert client_item_allow_use_in_inventory(false, true, true, true)
+
+    assert client_item_cooldown_ready(0.0f32, 10.0, 10.0)
+    assert client_item_cooldown_ready(5.0f32, 15.0, 10.0)
+    assert !client_item_cooldown_ready(5.0f32, 12.0, 10.0)
+
+    assert client_inventory_equipped_armor_rating(0u8, 0u16, 40.0f32, 0.0f32, 1.0f32, 0.0f32) == 40.0f32
+    assert client_inventory_equipped_armor_rating(1u8, 100u16, 100.0f32, 0.01f32, 1.0f32, 0.0f32) == 200.0f32
 }
