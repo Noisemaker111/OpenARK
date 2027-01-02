@@ -521,3 +521,155 @@ pub fn client_item_spoiling_time(base_spoiling_time: f32) -> f32 {
     let heard = blood_ark_functions.Heard { on: false }
     item.get_spoiling_time(actors, containers, objs.items, classes, uobjs, mut invs, objs.program, mut heard)
 }
+
+/// Resolves an item's owning actor pointer directly through `ClientLiveObjectTable`
+/// via lifted `UPrimalItem::GetOwnerActor`.
+/// @derived ShooterGame.exe UPrimalItem::GetOwnerActor
+pub fn client_item_owner_actor(owner_ptr: u64, pending_kill: bool) -> u64 {
+    let objs = ClientLiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+        object_flags: if pending_kill { 0x100u32 } else { 0u32 },
+        b_has_cached_owner: true,
+        cached_owner: owner_ptr,
+    })
+    let item = blood_ark_functions.UPrimalItem {
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    item.get_owner_actor(objs.items, uobjs, mut invs, objs.program, mut heard)
+}
+
+/// Evaluates `UPrimalItem::GetRemainingCooldownTime` directly through `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe UPrimalItem::GetRemainingCooldownTime
+pub fn client_item_remaining_cooldown_time(wait: f32, now: f64, last_used: f64) -> f32 {
+    let objs = ClientLiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let world_ptr = 0x3000u64
+    let item_cls = blood_ark_functions.ark_place(5u64, 21i64)
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
+    let levels: Map<u64, blood_ark_functions.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
+    let worlds: Map<u64, blood_ark_functions.UWorld> = Map.new()
+    worlds.insert(world_ptr, blood_ark_functions.UWorld { time_seconds: now })
+    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+        object_flags: 0u32,
+        b_has_cached_owner: true,
+        cached_owner: 0u64,
+        world: world_ptr,
+        b_bp_override_item_minimum_use_interval: false,
+        last_used_item_classes_: [blood_ark_functions.TSubclassOf_UPrimalItem { class: item_cls }],
+        last_used_item_classes_count: 1i32,
+        last_used_item_times_: [last_used],
+    })
+    let item = blood_ark_functions.UPrimalItem {
+        class: item_cls,
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        minimum_use_interval: wait,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    item.get_remaining_cooldown_time(actors, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard)
+}
+
+/// Evaluates `UPrimalItem::IsReadyToUpload` directly through `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe UPrimalItem::IsReadyToUpload
+pub fn client_item_ready_to_upload(allow_removal: bool, official: bool, save_interval: f32, last_save: f64, creation_time: f64, upload_earliest: f64) -> bool {
+    let objs = ClientLiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let world_ptr = 0x3000u64
+    let gs_ptr = 0x4000u64
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+        object_flags: 0u32,
+        b_has_cached_owner: true,
+        cached_owner: 0u64,
+    })
+    let world = blood_ark_functions.UWorld { game_state: gs_ptr }
+    let gs = blood_ark_functions.AShooterGameState {
+        b_is_official_server: official,
+        server_save_interval: save_interval,
+        last_server_save_time: last_save,
+        network_time: last_save,
+    }
+    let item = blood_ark_functions.UPrimalItem {
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        b_allow_removal_from_inventory: allow_removal,
+        creation_time,
+        upload_earliest_valid_time: upload_earliest,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    item.is_ready_to_upload(world_ptr, objs.items, uobjs, mut invs, world, gs, objs.program, mut heard)
+}
+
+/// Evaluates `UPrimalItem::GetTimeUntilUploadAllowed` directly through `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe UPrimalItem::GetTimeUntilUploadAllowed
+pub fn client_item_time_until_upload(allow_removal: bool, official: bool, save_interval: f32, last_save: f64, network_time: f64, creation_time: f64, upload_earliest: f64) -> f32 {
+    let objs = ClientLiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let world_ptr = 0x3000u64
+    let gs_ptr = 0x4000u64
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+        object_flags: 0u32,
+        b_has_cached_owner: true,
+        cached_owner: 0u64,
+    })
+    let world = blood_ark_functions.UWorld { game_state: gs_ptr }
+    let gs = blood_ark_functions.AShooterGameState {
+        b_is_official_server: official,
+        server_save_interval: save_interval,
+        last_server_save_time: last_save,
+        network_time,
+    }
+    let item = blood_ark_functions.UPrimalItem {
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        b_allow_removal_from_inventory: allow_removal,
+        creation_time,
+        upload_earliest_valid_time: upload_earliest,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    item.get_time_until_upload_allowed(world_ptr, objs.items, uobjs, mut invs, world, gs, objs.program, mut heard)
+}
+
+/// Evaluates `UUserWidget::GetWorld` directly through `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe UUserWidget::GetWorld
+pub fn client_widget_world(local_player_ptr: u64, viewport_ptr: u64, world_ptr: u64, pc_ptr: u64, pending_kill: bool) -> u64 {
+    let objs = ClientLiveObjectTable.new()
+    let viewports: Map<u64, blood_ark_functions.UGameViewportClient> = Map.new()
+    let locals: Map<u64, blood_ark_functions.ULocalPlayer> = Map.new()
+    if viewport_ptr != 0u64 {
+        viewports.insert(viewport_ptr, blood_ark_functions.UGameViewportClient { world: world_ptr })
+    }
+    let (idx, sn) = if local_player_ptr != 0u64 {
+        locals.insert(local_player_ptr, blood_ark_functions.ULocalPlayer {
+            object_flags: if pending_kill { 0x100u32 } else { 0u32 },
+            viewport_client: viewport_ptr,
+            player_controller: pc_ptr,
+        })
+        objs.register(local_player_ptr, 1i32)
+    } else {
+        (-1i32, 0i32)
+    }
+    let w = blood_ark_functions.UUserWidget {
+        player_context_local_player_object_index: idx,
+        player_context_local_player_object_serial_number: sn,
+        outer: 0u64,
+    }
+    let gi = blood_ark_functions.UGameInstance {}
+    let ctx = blood_ark_functions.FWorldContext {}
+    let heard = blood_ark_functions.Heard { on: false }
+    w.get_world(objs.items, viewports, locals, objs.program, gi, ctx, mut heard)
+}

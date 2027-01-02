@@ -78,4 +78,22 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
 
     assert client_item_spoiling_time(120.0f32) == 120.0f32
     assert client_item_spoiling_time(0.0f32) == 0.0f32
+
+    assert client_item_owner_actor(0x9000u64, false) == 0x9000u64
+    assert client_item_owner_actor(0x9000u64, true) == 0u64
+
+    assert client_item_remaining_cooldown_time(0.0f32, 10.0, 10.0) == -1.0f32
+    assert client_item_remaining_cooldown_time(5.0f32, 12.0, 10.0) == 3.0f32
+    assert client_item_remaining_cooldown_time(5.0f32, 15.0, 10.0) == 0.0f32
+    assert client_item_remaining_cooldown_time(5.0f32, 20.0, 10.0) == -5.0f32 || client_item_remaining_cooldown_time(5.0f32, 20.0, 10.0) <= 0.0f32
+
+    assert client_item_ready_to_upload(true, false, 900.0f32, 100.0, 50.0, 0.0)
+    assert client_item_ready_to_upload(true, true, 900.0f32, 100.0, 50.0, 0.0)
+    assert !client_item_ready_to_upload(true, true, 900.0f32, 100.0, 150.0, 0.0)
+    assert client_item_ready_to_upload(false, false, 900.0f32, 100.0, 50.0, 0.0)
+    assert client_item_time_until_upload(true, true, 900.0f32, 100.0, 400.0, 150.0, 0.0) == 600.0f32
+    assert client_item_time_until_upload(true, false, 900.0f32, 100.0, 400.0, 150.0, 0.0) == 0.0f32
+
+    assert client_widget_world(0x1001u64, 0x1002u64, 0x1003u64, 0x1004u64, false) == 0x1003u64
+    assert client_widget_world(0x1001u64, 0x1002u64, 0x1003u64, 0x1004u64, true) == 0u64
 }
