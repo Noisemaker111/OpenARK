@@ -1,0 +1,191 @@
+namespace native_binder
+
+fn write_line(s: str) needs { std.sys.Stdio } {
+    let b = std.bytes.of_str("${s}\n")
+    std.sys.Stdio.write_out(b.view_of()) catch { _ => {} }
+}
+
+fn scan_side_functions(side: str) -> Vec<LiftedFn> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let dir = "blood-ark-${side}/functions"
+    let entries = std.sys.Fs.list(dir)?
+    let names = Vec.new<str>()
+    for e in entries {
+        if is_scannable_generated_file(e.name) {
+            names.push(e.name.clone())
+        }
+    }
+    names.sort()
+    let fns = Vec.new<LiftedFn>()
+    for i in 0..names.len() {
+        let path = "${dir}/${names[i]}"
+        let src = std.sys.Fs.read_text(path)?
+        parse_functions_source(path, src, side, mut fns)
+    }
+    fns
+}
+
+fn scan_side_handwritten(side: str) -> Vec<HandwrittenFn> needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let dir = "blood-ark-${side}"
+    let entries = std.sys.Fs.list(dir)?
+    let names = Vec.new<str>()
+    for e in entries {
+        if is_scannable_handwritten_file(e.name) {
+            names.push(e.name.clone())
+        }
+    }
+    names.sort()
+    let out = Vec.new<HandwrittenFn>()
+    for i in 0..names.len() {
+        let path = "${dir}/${names[i]}"
+        let src = std.sys.Fs.read_text(path)?
+        parse_handwritten_source(path, src, side, mut out)
+    }
+    out
+}
+
+fn run_side(side: str, out_dir: str, write_files: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let fns = scan_side_functions(side)?
+    let hw = scan_side_handwritten(side)?
+    let drop_ins = find_drop_ins(side, fns.clone(), hw)
+    let (class_names, grouped) = group_by_class(fns.clone())
+
+    let all_stats = Vec.new<ClassStats>()
+    let manifest_rows = Vec.new<str>()
+    manifest_rows.push("side\tclass\tsymbol\torigin\tshape\tbinding_kind\tblood_ident\temitted_fn\tsource")
+
+    let side_out = "${out_dir}/${side}"
+    if write_files {
+        std.sys.Fs.make_dir_all(side_out)?
+    }
+
+    let bound_classes = 0u64
+    let total_inspect = 0u64
+    let total_pure = 0u64
+    let total_live = 0u64
+    let total_ref = 0u64
+    let total_trace = 0u64
+    let total_empty = 0u64
+
+    for ci in 0..class_names.len() {
+        let cname = class_names[ci]
+        let list = grouped.lookup(cname) ?? continue
+        let (src, rows, stats) = emit_class_module(side, cname, list)
+        total_inspect += stats.total_inspect
+        total_pure += stats.pure_count
+        total_live += stats.live_table_count
+        total_ref += stats.ref_graph_count
+        total_trace += stats.trace_only_count
+        total_empty += stats.empty_count
+        if stats.total_inspect > 0u64 {
+            bound_classes += 1u64
+            if write_files && !src.is_empty() {
+                std.sys.write_text("${side_out}/${stats.emitted_file}", src)?
+            }
+        }
+        for ri in 0..rows.len() {
+            manifest_rows.push(rows[ri].clone())
+        }
+        all_stats.push(stats)
+    }
+
+    let wired_cnt = 0u64
+    let cand_cnt = 0u64
+    for di in 0..drop_ins.len() {
+        if drop_ins[di].status == "already_wired" { wired_cnt += 1u64 }
+        else { cand_cnt += 1u64 }
+    }
+
+    if write_files {
+        std.sys.write_text("${side_out}/bindings_manifest.tsv", "${std.text.join(manifest_rows, "\n")}\n")?
+        std.sys.write_text("${side_out}/classes.tsv", format_classes_tsv(side, all_stats))?
+        std.sys.write_text("${side_out}/drop_ins.tsv", format_drop_ins_tsv(drop_ins))?
+    }
+
+    write_line("${side}\tclasses=${bound_classes}\ttotal_fns=${fns.len()}\tinspect=${total_inspect}\tpure=${total_pure}\tlive_table=${total_live}\tref_graph=${total_ref}\ttrace_only=${total_trace}\tempty=${total_empty}\tdrop_in_candidates=${cand_cnt}\talready_wired=${wired_cnt}")
+    0u8
+}
+
+fn run_single_class(side: str, class_name: str, out_file: str) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let fns = scan_side_functions(side)?
+    let matched = Vec.new<LiftedFn>()
+    for i in 0..fns.len() {
+        if fns[i].class_name == class_name {
+            matched.push(fns[i].clone())
+        }
+    }
+    if matched.is_empty() {
+        write_line("error: no functions found for class ${class_name} on ${side}")
+        return 1u8
+    }
+    let (src, _rows, stats) = emit_class_module(side, class_name, matched)
+    if src.is_empty() {
+        write_line("error: class ${class_name} on ${side} has no inspect functions")
+        return 1u8
+    }
+    std.sys.write_text(out_file, src)?
+    write_line("${side}\tclass=${class_name}\tinspect=${stats.total_inspect}\tpure=${stats.pure_count}\tlive_table=${stats.live_table_count}\tref_graph=${stats.ref_graph_count}\tfile=${out_file}")
+    0u8
+}
+
+struct BinderError {
+    msg: str
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() < 2u64 {
+            write_line("usage: native-binder <summary|scan|class> ...")
+            write_line("  summary <server|client|both>")
+            write_line("  scan <server|client|both> <out_dir>")
+            write_line("  class <server|client> <ClassName> <out_file>")
+            return 1u8
+        }
+        let cmd = args[0u64].clone()
+        let res: Result<u8, str> = try {
+            if cmd == "summary" && args.len() == 2u64 {
+                let target = args[1u64]
+                if target != "server" && target != "client" && target != "both" {
+                    fail BinderError { msg: "invalid side: ${target}" }
+                }
+                if target == "server" || target == "both" {
+                    let _ = run_side("server", "", false)?
+                }
+                if target == "client" || target == "both" {
+                    let _ = run_side("client", "", false)?
+                }
+                .Ok(0u8)
+            } else if cmd == "scan" && args.len() == 3u64 {
+                let target = args[1u64]
+                let out_dir = args[2u64]
+                if target != "server" && target != "client" && target != "both" {
+                    fail BinderError { msg: "invalid side: ${target}" }
+                }
+                if target == "server" || target == "both" {
+                    let _ = run_side("server", out_dir, true)?
+                }
+                if target == "client" || target == "both" {
+                    let _ = run_side("client", out_dir, true)?
+                }
+                .Ok(0u8)
+            } else if cmd == "class" && args.len() == 4u64 {
+                let side = args[1u64]
+                if side != "server" && side != "client" {
+                    fail BinderError { msg: "invalid side: ${side}" }
+                }
+                .Ok(run_single_class(side, args[2u64], args[3u64])?)
+            } else {
+                write_line("usage: native-binder <summary|scan|class> ...")
+                .Ok(1u8)
+            }
+        } catch {
+            std.sys.IoError { kind, path } => .Err("${kind}: ${path}")
+            std.Malformed { .. } => .Err("invalid UTF-8 in source file")
+            BinderError { msg } => .Err(msg)
+        }
+        match res {
+            .Ok(code) => code
+            .Err(msg) => { write_line("error: ${msg}"); 2u8 }
+        }
+    }
+}

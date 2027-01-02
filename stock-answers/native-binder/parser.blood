@@ -1,0 +1,492 @@
+namespace native_binder
+
+/// One parsed parameter from a generated Blood `pub fn` declaration.
+pub struct BoundParam {
+    pub name: str
+    pub ty: str
+    pub is_mut: bool
+}
+
+/// One discovered lifted native function declaration across server or client generated packages.
+pub struct LiftedFn {
+    pub side: str
+    pub origin: str
+    pub symbol: str
+    pub class_name: str
+    pub method_name: str
+    pub blood_ident: str
+    pub is_method: bool
+    pub params: Vec<BoundParam>
+    pub ret_ty: str
+    pub body_shape: str
+    pub bind_kind: str
+    pub source: str
+}
+
+/// One handwritten `pub fn` entry from `blood-ark-server/` or `blood-ark-client/` for drop-in analysis.
+pub struct HandwrittenFn {
+    pub side: str
+    pub name: str
+    pub loc: str
+    pub derived_symbols: Vec<str>
+    pub body_text: str
+}
+
+/// One matched call-site drop-in or already-wired entry between handwritten code and a lifted function.
+pub struct DropInEntry {
+    pub side: str
+    pub status: str
+    pub match_kind: str
+    pub handwritten_fn: str
+    pub handwritten_loc: str
+    pub lifted_symbol: str
+    pub lifted_ident: str
+    pub bind_kind: str
+}
+
+/// Per-class aggregation statistics for `classes.tsv` and summary output.
+pub struct ClassStats {
+    pub class_name: str
+    pub total_inspect: u64
+    pub pure_count: u64
+    pub live_table_count: u64
+    pub ref_graph_count: u64
+    pub trace_only_count: u64
+    pub empty_count: u64
+    pub emitted_file: str
+}
+
+fn is_ascii_upper(b: u8) -> bool { b >= 65u8 && b <= 90u8 }
+fn is_ascii_lower(b: u8) -> bool { b >= 97u8 && b <= 122u8 }
+fn is_ascii_digit(b: u8) -> bool { b >= 48u8 && b <= 57u8 }
+
+/// Converts a C++ class or method name (PascalCase / camelCase / `::`) to deterministic `snake_case`.
+pub fn to_snake(s: str) -> str {
+    let out = ""
+    let prev_lower_or_digit = false
+    let prev_underscore = true
+    let i = 0u64
+    while i < s.len() {
+        let b = s.byte(i)
+        if is_ascii_upper(b) {
+            let next_lower = i + 1u64 < s.len() && is_ascii_lower(s.byte(i + 1u64))
+            if !prev_underscore && (prev_lower_or_digit || next_lower) {
+                out.push("_")
+            }
+            out.push(std.text.lower(s[i..i + 1u64]))
+            prev_lower_or_digit = false
+            prev_underscore = false
+        } else if is_ascii_lower(b) || is_ascii_digit(b) {
+            out.push(s[i..i + 1u64])
+            prev_lower_or_digit = true
+            prev_underscore = false
+        } else {
+            if !prev_underscore {
+                out.push("_")
+                prev_underscore = true
+            }
+            prev_lower_or_digit = false
+        }
+        i += 1u64
+    }
+    while out.ends_with("_") {
+        out = out[0u64..out.len() - 1u64].clone()
+    }
+    if out.is_empty() { "fn_unnamed".clone() } else { out }
+}
+
+/// Extracts the owning C++ class name from a symbol like `UPrimalItem::CanSpoil`.
+/// Handles templated outer scopes and `@derived` suffixes cleanly.
+pub fn extract_class_name(symbol: str) -> str {
+    let clean = symbol.clone()
+    if clean.contains("@") {
+        let at = clean.find("@") catch { _ => clean.len() }
+        let derived = clean[at + 1u64..clean.len()].clone()
+        if derived.ends_with("_self0") {
+            return derived[0u64..derived.len() - 6u64].clone()
+        }
+        if !derived.is_empty() {
+            return sanitize_ident(derived)
+        }
+    }
+    let sep = clean.find("::") catch { _ => return "Free".clone() }
+    let owner = clean[0u64..sep].trim()
+    if owner.is_empty() { "Free".clone() } else { sanitize_ident(owner) }
+}
+
+/// Extracts the method name after the first `::` in a C++ symbol.
+pub fn extract_method_name(symbol: str) -> str {
+    let clean = symbol.clone()
+    if clean.contains("@") {
+        let at = clean.find("@") catch { _ => clean.len() }
+        clean = clean[0u64..at].clone()
+    }
+    let sep = clean.find("::") catch { _ => return clean }
+    let rest = clean[sep + 2u64..clean.len()].trim()
+    if rest.is_empty() { clean } else { rest }
+}
+
+/// Sanitizes a C++ class name into a safe file/identifier token (keeps ASCII alnum and `_`).
+pub fn sanitize_ident(s: str) -> str {
+    let out = ""
+    let prev_us = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if is_ascii_upper(b) || is_ascii_lower(b) || is_ascii_digit(b) {
+            out.push(s[i..i + 1u64])
+            prev_us = false
+        } else if !prev_us && !out.is_empty() {
+            out.push("_")
+            prev_us = true
+        }
+    }
+    while out.ends_with("_") {
+        out = out[0u64..out.len() - 1u64].clone()
+    }
+    if out.is_empty() { "Free".clone() } else { out }
+}
+
+/// Splits a parameter list on top-level commas, respecting nested `<...>` generics.
+pub fn split_params(raw: str) -> Vec<str> {
+    let out = Vec.new<str>()
+    let trimmed = raw.trim()
+    if trimmed.is_empty() { return out }
+    let depth = 0i32
+    let start = 0u64
+    let i = 0u64
+    while i < trimmed.len() {
+        let b = trimmed.byte(i)
+        if b == 60u8 || b == 40u8 || b == 91u8 {
+            depth += 1i32
+        } else if b == 62u8 || b == 41u8 || b == 93u8 {
+            if depth > 0i32 { depth -= 1i32 }
+        } else if b == 44u8 && depth == 0i32 {
+            let part = trimmed[start..i].trim()
+            if !part.is_empty() { out.push(part) }
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    let last = trimmed[start..trimmed.len()].trim()
+    if !last.is_empty() { out.push(last) }
+    out
+}
+
+/// Parses a single parameter like `mut this: UPrimalItem` or `every_fu_object_item: Map<u64, FUObjectItem>`.
+pub fn parse_param(raw: str) -> Option<BoundParam> {
+    let s = raw.trim()
+    if s.is_empty() { return .None }
+    let is_mut = false
+    if s.starts_with("mut ") {
+        is_mut = true
+        s = s[4u64..s.len()].trim()
+    }
+    let colon = s.find(":") catch { _ => return .None }
+    let name = s[0u64..colon].trim()
+    let ty = s[colon + 1u64..s.len()].trim()
+    if name.is_empty() || ty.is_empty() { return .None }
+    .Some(BoundParam { name, ty, is_mut })
+}
+
+/// Returns true if `ty` is a Blood primitive scalar or common UE value struct.
+pub fn is_value_type(ty: str) -> bool {
+    let t = ty.trim()
+    if t == "bool" || t == "u8" || t == "u16" || t == "u32" || t == "u64" ||
+       t == "i8" || t == "i16" || t == "i32" || t == "i64" ||
+       t == "f32" || t == "f64" || t == "str" || t == "Heard" {
+        return true
+    }
+    if t == "FVector" || t == "FVector2D" || t == "FVector4" || t == "FRotator" ||
+       t == "FQuat" || t == "FTransform" || t == "FLinearColor" || t == "FColor" ||
+       t == "FString" || t == "FName" || t == "FText" || t == "FGuid" ||
+       t == "FBox" || t == "FBox2D" || t == "FPlane" || t == "FMatrix" {
+        return true
+    }
+    false
+}
+
+/// Returns true if `ty` is a `LiveObjectTable` / `GUObjectArray` parameter type.
+pub fn is_live_table_type(ty: str) -> bool {
+    let t = ty.trim()
+    t == "ArkProgram" || t == "Map<u64, FUObjectItem>" || t.starts_with("Map<u64, ")
+}
+
+/// Classifies a parsed function's binding kind from its body shape and parameter list.
+/// - `non_bindable`: `empty` or `trace-only` body
+/// - `live_table`: uses `ArkProgram`, `Map<u64, FUObjectItem>`, or `Map<u64, ...>`
+/// - `pure`: all non-`this`, non-`heard` params are value types
+/// - `ref_graph`: takes object reference structs / slices / vectors
+pub fn classify_bind_kind(body_shape: str, params: Vec<BoundParam>) -> str {
+    if body_shape != "inspect" { return "non_bindable".clone() }
+    let has_live_table = false
+    let has_ref_obj = false
+    for i in 0..params.len() {
+        let p = params[i]
+        if p.name == "this" || p.name == "heard" || p.ty == "Heard" { continue }
+        if is_live_table_type(p.ty) {
+            has_live_table = true
+        } else if !is_value_type(p.ty) {
+            has_ref_obj = true
+        }
+    }
+    if has_live_table { "live_table".clone() }
+    else if has_ref_obj { "ref_graph".clone() }
+    else { "pure".clone() }
+}
+
+/// Classifies a generated function body starting at `start` (the line after `pub fn ... {`).
+pub fn body_shape(lines: [str], start: u64) -> str {
+    let trace = false
+    let i = start
+    while i < lines.len() {
+        let raw = lines[i]
+        if raw == "}" { return if trace { "trace-only".clone() } else { "empty".clone() } }
+        let line = raw.trim()
+        i += 1u64
+        if line.is_empty() { continue }
+        if !line.starts_with("if heard.on { heard.call(") || !line.ends_with(") }") {
+            return "inspect".clone()
+        }
+        trace = true
+    }
+    "inspect".clone()
+}
+
+/// Parses a `pub fn ...(...) -> ... {` signature line (single-line) into `(ident, params, ret_ty)`.
+pub fn parse_pub_fn_sig(line: str) -> Option<(str, Vec<BoundParam>, str)> {
+    if !line.starts_with("pub fn ") { return .None }
+    let open = line.find("(") catch { _ => return .None }
+    let close = find_matching_paren(line, open) ?? return .None
+    let ident = line[7u64..open].trim()
+    let raw_params = line[open + 1u64..close].clone()
+    let parts = split_params(raw_params)
+    let params = Vec.new<BoundParam>()
+    for i in 0..parts.len() {
+        if parse_param(parts[i]) is .Some(bp) {
+            params.push(bp)
+        }
+    }
+    let after = line[close + 1u64..line.len()].trim()
+    let ret_ty = ""
+    if after.starts_with("->") {
+        let rt = after[2u64..after.len()].trim()
+        let brace = rt.find("{") catch { _ => rt.len() }
+        ret_ty = rt[0u64..brace].trim()
+    }
+    .Some((ident, params, ret_ty))
+}
+
+fn find_matching_paren(s: str, open_idx: u64) -> Option<u64> {
+    let depth = 0i32
+    let i = open_idx
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == 40u8 { depth += 1i32 }
+        else if b == 41u8 {
+            depth -= 1i32
+            if depth == 0i32 { return .Some(i) }
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Parses all generated lifted functions from a single `.blood` source file.
+pub fn parse_functions_source(path: str, source: str, side: str, mut out: Vec<LiftedFn>) {
+    let native_prefix = if side == "client" { "/// @derived ShooterGame.exe " } else { "/// @derived ShooterGameServer.exe " }
+    let lifted_prefix = "/// @derived pure-blood "
+    let lines = source.lines()
+    let i = 0u64
+    while i < lines.len() {
+        let line = lines[i]
+        i += 1u64
+        let origin = ""
+        let prefix_len = 0u64
+        if line.starts_with(native_prefix) {
+            origin = if side == "client" { "ShooterGame.exe".clone() } else { "ShooterGameServer.exe".clone() }
+            prefix_len = native_prefix.len()
+        } else if line.starts_with(lifted_prefix) {
+            origin = "pure-blood".clone()
+            prefix_len = lifted_prefix.len()
+        } else {
+            continue
+        }
+        let symbol = line[prefix_len..line.len()].trim()
+        while i < lines.len() && lines[i].starts_with("/// ") && !lines[i].starts_with("/// @derived ") {
+            i += 1u64
+        }
+        if i >= lines.len() || !lines[i].starts_with("pub fn ") { continue }
+        let sig_line = lines[i]
+        let fn_line_no = i + 1u64
+        let .Some((ident, params, ret_ty)) = parse_pub_fn_sig(sig_line) else { continue }
+        let shape = if sig_line.ends_with("{}") || sig_line.ends_with("{ }") {
+            "empty".clone()
+        } else {
+            body_shape(lines, i + 1u64)
+        }
+        let bind_kind = classify_bind_kind(shape, params.clone())
+        let class_name = extract_class_name(symbol)
+        let method_name = extract_method_name(symbol)
+        let is_method = ident.contains(".")
+        out.push(LiftedFn {
+            side: side.clone(),
+            origin,
+            symbol,
+            class_name,
+            method_name,
+            blood_ident: ident,
+            is_method,
+            params,
+            ret_ty,
+            body_shape: shape,
+            bind_kind,
+            source: "${path}:${fn_line_no}",
+        })
+    }
+}
+
+/// Parses a handwritten `.blood` file for `pub fn` declarations with nearby `@derived` comments
+/// and collects their body text to detect both already-wired calls and drop-in candidates.
+pub fn parse_handwritten_source(path: str, source: str, side: str, mut out: Vec<HandwrittenFn>) {
+    let lines = source.lines()
+    let pending_derived = Vec.new<str>()
+    let i = 0u64
+    while i < lines.len() {
+        let line = lines[i]
+        let trimmed = line.trim()
+        if trimmed.starts_with("/// @derived ") {
+            let body = trimmed[13u64..trimmed.len()].trim()
+            let tokens = body.split(" ")
+            for t in 0..tokens.len() {
+                let tok = tokens[t].replace(",", "").replace(";", "").trim()
+                if tok.contains("::") {
+                    pending_derived.push(tok)
+                }
+            }
+            i += 1u64
+            continue
+        }
+        if trimmed.starts_with("/// ") || trimmed.starts_with("@") {
+            i += 1u64
+            continue
+        }
+        if line.starts_with("pub fn ") {
+            let open = line.find("(") catch { _ => { pending_derived = Vec.new<str>(); i += 1u64; continue } }
+            let fn_name = line[7u64..open].trim()
+            let fn_line = i + 1u64
+            let body_end = i + 1u64
+            if !line.ends_with("{}") && !line.ends_with("{ }") {
+                while body_end < lines.len() && lines[body_end] != "}" {
+                    body_end += 1u64
+                }
+            }
+            let body_lines = Vec.new<str>()
+            let j = i
+            while j <= body_end && j < lines.len() {
+                body_lines.push(lines[j].clone())
+                j += 1u64
+            }
+            out.push(HandwrittenFn {
+                side: side.clone(),
+                name: fn_name,
+                loc: "${path}:${fn_line}",
+                derived_symbols: pending_derived,
+                body_text: std.text.join(body_lines, "\n"),
+            })
+            pending_derived = Vec.new<str>()
+            i = body_end + 1u64
+            continue
+        }
+        if !trimmed.is_empty() {
+            pending_derived = Vec.new<str>()
+        }
+        i += 1u64
+    }
+}
+
+/// Finds exact live call-site drop-ins where handwritten functions overlap a lifted `inspect` symbol.
+pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<HandwrittenFn>) -> Vec<DropInEntry> {
+    let pkg = if side == "client" { "blood_ark_functions" } else { "blood_ark_server_functions" }
+    let by_symbol = Map.new<str, LiftedFn>()
+    let by_method_snake = Map.new<str, LiftedFn>()
+    for i in 0..fns.len() {
+        let f = fns[i]
+        if f.body_shape != "inspect" { continue }
+        if !by_symbol.contains(f.symbol) {
+            by_symbol.insert(f.symbol.clone(), f.clone())
+        }
+        let ms = to_snake(f.method_name)
+        if ms.len() >= 10u64 && !by_method_snake.contains(ms) {
+            by_method_snake.insert(ms, f.clone())
+        }
+    }
+    let out = Vec.new<DropInEntry>()
+    let seen = Set.new<str>()
+    for h in 0..handwritten.len() {
+        let hw = handwritten[h]
+        // 1. Match via @derived Class::Method annotations
+        for d in 0..hw.derived_symbols.len() {
+            let sym = hw.derived_symbols[d]
+            if by_symbol.lookup(sym) is .Some(lf) {
+                let wired = hw.body_text.contains("${pkg}.${lf.blood_ident}") ||
+                            hw.body_text.contains(".${to_snake(lf.method_name)}(")
+                let key = "${hw.loc}|${lf.symbol}"
+                if !seen.contains(key) {
+                    let _ = seen.insert(key)
+                    out.push(DropInEntry {
+                        side: side.clone(),
+                        status: if wired { "already_wired".clone() } else { "drop_in_candidate".clone() },
+                        match_kind: "derived_symbol".clone(),
+                        handwritten_fn: hw.name.clone(),
+                        handwritten_loc: hw.loc.clone(),
+                        lifted_symbol: lf.symbol.clone(),
+                        lifted_ident: lf.blood_ident.clone(),
+                        bind_kind: lf.bind_kind.clone(),
+                    })
+                }
+            }
+        }
+        // 2. Match via exact method snake name suffix (for long unambiguous names)
+        let hw_short = if hw.name.contains(".") {
+            let dot = hw.name.find(".") catch { _ => 0u64 }
+            hw.name[dot + 1u64..hw.name.len()].clone()
+        } else {
+            hw.name.clone()
+        }
+        if hw_short.len() >= 10u64 && by_method_snake.lookup(hw_short) is .Some(lf) {
+            let key = "${hw.loc}|${lf.symbol}"
+            if !seen.contains(key) {
+                let _ = seen.insert(key)
+                let wired = hw.body_text.contains("${pkg}.${lf.blood_ident}") ||
+                            hw.body_text.contains("${lf.blood_ident}(")
+                out.push(DropInEntry {
+                    side: side.clone(),
+                    status: if wired { "already_wired".clone() } else { "drop_in_candidate".clone() },
+                    match_kind: "method_name".clone(),
+                    handwritten_fn: hw.name.clone(),
+                    handwritten_loc: hw.loc.clone(),
+                    lifted_symbol: lf.symbol.clone(),
+                    lifted_ident: lf.blood_ident.clone(),
+                    bind_kind: lf.bind_kind.clone(),
+                })
+            }
+        }
+    }
+    out
+}
+
+/// Returns true for generated `.blood` files we should scan inside `blood-ark-<side>/functions/`.
+pub fn is_scannable_generated_file(name: str) -> bool {
+    if !name.ends_with(".blood") { return false }
+    if name.ends_with("tied.blood") || name.ends_with("_tests.blood") { return false }
+    if name == "frame.blood" || name == "classes.blood" || name == "arguments.blood" { return false }
+    if name.starts_with("lifted_classes_") { return false }
+    true
+}
+
+/// Returns true for handwritten `.blood` files inside `blood-ark-<side>/`.
+pub fn is_scannable_handwritten_file(name: str) -> bool {
+    if !name.ends_with(".blood") { return false }
+    if name.ends_with("_tests.blood") || name == "package.blood" || name == "stock_answers.blood" { return false }
+    true
+}

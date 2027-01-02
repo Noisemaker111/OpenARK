@@ -1,0 +1,211 @@
+namespace native_binder
+
+/// Qualifies a bare generated type with the owning functions package namespace (`pkg.`).
+/// Recursively handles `Map<K, V>`, `Vec<T>`, `Option<T>`, and slice `[T]`.
+pub fn qualify_type(ty: str, pkg: str) -> str {
+    let t = ty.trim()
+    if t.is_empty() || is_primitive_type(t) { return t }
+    if t.starts_with("Map<") && t.ends_with(">") {
+        let inner = t[4u64..t.len() - 1u64].clone()
+        let parts = split_params(inner)
+        if parts.len() == 2u64 {
+            return "Map<${qualify_type(parts[0u64], pkg)}, ${qualify_type(parts[1u64], pkg)}>"
+        }
+    }
+    if t.starts_with("Vec<") && t.ends_with(">") {
+        let inner = t[4u64..t.len() - 1u64].clone()
+        return "Vec<${qualify_type(inner, pkg)}>"
+    }
+    if t.starts_with("Option<") && t.ends_with(">") {
+        let inner = t[7u64..t.len() - 1u64].clone()
+        return "Option<${qualify_type(inner, pkg)}>"
+    }
+    if t.starts_with("[") && t.ends_with("]") {
+        let inner = t[1u64..t.len() - 1u64].clone()
+        return "[${qualify_type(inner, pkg)}]"
+    }
+    "${pkg}.$t"
+}
+
+fn is_primitive_type(t: str) -> bool {
+    t == "bool" || t == "u8" || t == "u16" || t == "u32" || t == "u64" ||
+    t == "i8" || t == "i16" || t == "i32" || t == "i64" ||
+    t == "f32" || t == "f64" || t == "str"
+}
+
+/// Returns the deterministic emitted wrapper function name for a lifted function inside its class module.
+pub fn emitted_fn_name(class_name: str, f: LiftedFn, mut seen: Map<str, u32>) -> str {
+    let cls_sn = to_snake(class_name)
+    let m_sn = to_snake(f.method_name)
+    let base = if cls_sn == "free" { "bind_${m_sn}" } else { "bind_${cls_sn}_${m_sn}" }
+    let prev = seen.lookup(base.clone()) ?? 0u32
+    seen.insert(base.clone(), prev + 1u32)
+    if prev == 0u32 { base } else { "${base}_ov${prev + 1u32}" }
+}
+
+/// Emits one typed, zero-overhead Blood binding function for `f`.
+/// - `pure`: forwards directly with `Heard { on: false }`
+/// - `live_table`: accepts `objs: LiveObjectTable` (or `ClientLiveObjectTable`) and injects `objs.items` / `objs.program`
+/// - `ref_graph`: forwards explicit typed reference parameters directly with `Heard { on: false }`
+pub fn emit_binding_fn(f: LiftedFn, wrapper_name: str, pkg: str, table_ty: str) -> str {
+    let sig_params = Vec.new<str>()
+    let call_args = Vec.new<str>()
+    let needs_objs = false
+    let objs_is_mut = false
+    let needs_heard = false
+    let heard_is_mut = false
+
+    for i in 0..f.params.len() {
+        let p = f.params[i]
+        if p.name == "heard" || p.ty == "Heard" {
+            needs_heard = true
+            heard_is_mut = p.is_mut
+            call_args.push(if p.is_mut { "mut heard".clone() } else { "heard".clone() })
+            continue
+        }
+        if f.bind_kind == "live_table" && p.ty == "ArkProgram" {
+            needs_objs = true
+            if p.is_mut { objs_is_mut = true }
+            call_args.push(if p.is_mut { "mut objs.program".clone() } else { "objs.program".clone() })
+            continue
+        }
+        if f.bind_kind == "live_table" && p.ty == "Map<u64, FUObjectItem>" {
+            needs_objs = true
+            if p.is_mut { objs_is_mut = true }
+            call_args.push(if p.is_mut { "mut objs.items".clone() } else { "objs.items".clone() })
+            continue
+        }
+        let q_ty = qualify_type(p.ty, pkg)
+        let p_decl = if p.is_mut { "mut ${p.name}: ${q_ty}" } else { "${p.name}: ${q_ty}" }
+        sig_params.push(p_decl)
+        call_args.push(if p.is_mut { "mut ${p.name}".clone() } else { p.name.clone() })
+    }
+
+    if needs_objs {
+        sig_params.push(if objs_is_mut { "mut objs: ${table_ty}" } else { "objs: ${table_ty}" })
+    }
+
+    let ret_clause = if f.ret_ty.is_empty() { "".clone() } else { " -> ${qualify_type(f.ret_ty, pkg)}" }
+    let target = "${pkg}.${f.blood_ident}"
+    let lines = Vec.new<str>()
+    lines.push("/// @derived ${f.origin} ${f.symbol} (${f.bind_kind})")
+    lines.push("pub fn ${wrapper_name}(${std.text.join(sig_params, ", ")})${ret_clause} {")
+    if needs_heard {
+        lines.push("    let heard = ${pkg}.Heard { on: false }")
+    }
+    lines.push("    ${target}(${std.text.join(call_args, ", ")})")
+    lines.push("}")
+    std.text.join(lines, "\n")
+}
+
+/// Emits a complete per-class Blood binding module containing every bindable `inspect` function for `class_name`.
+/// Returns `(module_source, manifest_rows, stats)`.
+pub fn emit_class_module(
+    side: str,
+    class_name: str,
+    class_fns: Vec<LiftedFn>,
+) -> (str, Vec<str>, ClassStats) {
+    let pkg = if side == "client" { "blood_ark_functions" } else { "blood_ark_server_functions" }
+    let ns = if side == "client" { "blood_ark_client" } else { "blood_ark_server" }
+    let table_ty = if side == "client" { "ClientLiveObjectTable" } else { "LiveObjectTable" }
+    let file_name = "${to_snake(class_name)}.blood"
+
+    let total_inspect = 0u64
+    let pure_count = 0u64
+    let live_table_count = 0u64
+    let ref_graph_count = 0u64
+    let trace_only_count = 0u64
+    let empty_count = 0u64
+
+    let seen_names = Map.new<str, u32>()
+    let blocks = Vec.new<str>()
+    let manifest_rows = Vec.new<str>()
+
+    for i in 0..class_fns.len() {
+        let f = class_fns[i]
+        if f.body_shape == "empty" {
+            empty_count += 1u64
+            continue
+        }
+        if f.body_shape == "trace-only" {
+            trace_only_count += 1u64
+            continue
+        }
+        total_inspect += 1u64
+        if f.bind_kind == "pure" { pure_count += 1u64 }
+        else if f.bind_kind == "live_table" { live_table_count += 1u64 }
+        else { ref_graph_count += 1u64 }
+
+        let wname = emitted_fn_name(class_name, f, mut seen_names)
+        blocks.push(emit_binding_fn(f, wname, pkg, table_ty))
+        manifest_rows.push("${side}\t${class_name}\t${f.symbol}\t${f.origin}\t${f.body_shape}\t${f.bind_kind}\t${f.blood_ident}\t${wname}\t${f.source}")
+    }
+
+    let header = Vec.new<str>()
+    header.push("/// Generated by `stock-answers/native-binder` for C++ class `${class_name}` (${side}).")
+    header.push("/// Do not edit by hand: re-run `native-binder scan ${side} <out_dir>`.")
+    header.push("/// Bindings: ${total_inspect} inspect (pure=${pure_count}, live_table=${live_table_count}, ref_graph=${ref_graph_count})")
+    header.push("namespace ${ns}")
+    header.push("")
+
+    let src = if blocks.is_empty() {
+        "".clone()
+    } else {
+        "${std.text.join(header, "\n")}\n${std.text.join(blocks, "\n\n")}\n"
+    }
+    let stats = ClassStats {
+        class_name: class_name.clone(),
+        total_inspect,
+        pure_count,
+        live_table_count,
+        ref_graph_count,
+        trace_only_count,
+        empty_count,
+        emitted_file: if blocks.is_empty() { "".clone() } else { file_name },
+    }
+    (src, manifest_rows, stats)
+}
+
+/// Groups lifted functions deterministically by C++ class name.
+pub fn group_by_class(fns: Vec<LiftedFn>) -> (Vec<str>, Map<str, Vec<LiftedFn>>) {
+    let grouped = Map.new<str, Vec<LiftedFn>>()
+    let names = Vec.new<str>()
+    for i in 0..fns.len() {
+        let f = fns[i]
+        if grouped.contains(f.class_name) {
+            if grouped.remove(f.class_name) is .Some(list) {
+                list.push(f.clone())
+                grouped.insert(f.class_name.clone(), move list)
+            }
+        } else {
+            names.push(f.class_name.clone())
+            let list = Vec.new<LiftedFn>()
+            list.push(f.clone())
+            grouped.insert(f.class_name.clone(), move list)
+        }
+    }
+    names.sort()
+    (names, grouped)
+}
+
+/// Formats `classes.tsv` rows from per-class stats.
+pub fn format_classes_tsv(side: str, all_stats: Vec<ClassStats>) -> str {
+    let rows = Vec.new<str>()
+    rows.push("side\tclass\ttotal_inspect\tpure\tlive_table\tref_graph\ttrace_only\tempty\temitted_file")
+    for i in 0..all_stats.len() {
+        let s = all_stats[i]
+        rows.push("${side}\t${s.class_name}\t${s.total_inspect}\t${s.pure_count}\t${s.live_table_count}\t${s.ref_graph_count}\t${s.trace_only_count}\t${s.empty_count}\t${s.emitted_file}")
+    }
+    "${std.text.join(rows, "\n")}\n"
+}
+
+/// Formats `drop_ins.tsv` rows from matched handwritten/lifted entries.
+pub fn format_drop_ins_tsv(entries: Vec<DropInEntry>) -> str {
+    let rows = Vec.new<str>()
+    rows.push("side\tstatus\tmatch_kind\thandwritten_fn\thandwritten_loc\tlifted_symbol\tlifted_ident\tbinding_kind")
+    for i in 0..entries.len() {
+        let e = entries[i]
+        rows.push("${e.side}\t${e.status}\t${e.match_kind}\t${e.handwritten_fn}\t${e.handwritten_loc}\t${e.lifted_symbol}\t${e.lifted_ident}\t${e.bind_kind}")
+    }
+    "${std.text.join(rows, "\n")}\n"
+}

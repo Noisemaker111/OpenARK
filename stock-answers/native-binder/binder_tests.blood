@@ -1,0 +1,124 @@
+namespace native_binder
+
+test "to_snake handles UE class prefixes and acronyms" {
+    assert(to_snake("UPrimalItem") == "u_primal_item")
+    assert(to_snake("APrimalDinoCharacter") == "a_primal_dino_character")
+    assert(to_snake("AShooterHUD") == "a_shooter_hud")
+    assert(to_snake("GetCraftingPercent") == "get_crafting_percent")
+    assert(to_snake("UCharacterMovementComponent") == "u_character_movement_component")
+}
+
+test "extract class and method names" {
+    assert(extract_class_name("UPrimalItem::CanSpoil") == "UPrimalItem")
+    assert(extract_method_name("UPrimalItem::CanSpoil") == "CanSpoil")
+    assert(extract_class_name("APrimalDinoCharacter::AddFlyerTakeOffImpulse") == "APrimalDinoCharacter")
+    assert(extract_class_name("GlobalHelper") == "Free")
+    assert(extract_method_name("GlobalHelper") == "GlobalHelper")
+}
+
+test "split_params respects nested generic brackets" {
+    let parts = split_params("this: UPrimalItem, every_fu_object_item: Map<u64, FUObjectItem>, buffs: Vec<APrimalBuff>, mut heard: Heard")
+    assert(parts.len() == 4u64)
+    assert(parts[0u64] == "this: UPrimalItem")
+    assert(parts[1u64] == "every_fu_object_item: Map<u64, FUObjectItem>")
+    assert(parts[2u64] == "buffs: Vec<APrimalBuff>")
+    assert(parts[3u64] == "mut heard: Heard")
+}
+
+test "parse and classify pure vs live_table vs ref_graph vs empty" {
+    let src = "/// @derived ShooterGameServer.exe UPrimalItem::GetItemWeight\n"
+    src.push("pub fn UPrimalItem.get_item_weight(this: UPrimalItem, base: f32) -> f32 {\n")
+    src.push("    this.item_weight + base\n")
+    src.push("}\n")
+    src.push("/// @derived ShooterGameServer.exe UPrimalItem::CanSpoil\n")
+    src.push("pub fn UPrimalItem.can_spoil(this: UPrimalItem, every_fu_object_item: Map<u64, FUObjectItem>, every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent>, program: ArkProgram, mut heard: Heard) -> bool {\n")
+    src.push("    true\n")
+    src.push("}\n")
+    src.push("/// @derived ShooterGameServer.exe APrimalCharacter::ServerCallAggressive_Implementation\n")
+    src.push("pub fn APrimalCharacter.server_call_aggressive_implementation(this: APrimalCharacter) {}\n")
+    src.push("/// @derived pure-blood AActor::ActorPlaySound\n")
+    src.push("pub fn a_actor_actor_play_sound(this: AActor, mut heard: Heard) {\n")
+    src.push("    if heard.on { heard.call(\">UClass::FindFunctionByName()\") }\n")
+    src.push("}\n")
+
+    let fns = Vec.new<LiftedFn>()
+    parse_functions_source("sample.blood", src, "server", mut fns)
+    assert(fns.len() == 4u64)
+
+    assert(fns[0u64].class_name == "UPrimalItem")
+    assert(fns[0u64].body_shape == "inspect")
+    assert(fns[0u64].bind_kind == "pure")
+
+    assert(fns[1u64].class_name == "UPrimalItem")
+    assert(fns[1u64].body_shape == "inspect")
+    assert(fns[1u64].bind_kind == "live_table")
+
+    assert(fns[2u64].class_name == "APrimalCharacter")
+    assert(fns[2u64].body_shape == "empty")
+    assert(fns[2u64].bind_kind == "non_bindable")
+
+    assert(fns[3u64].class_name == "AActor")
+    assert(fns[3u64].body_shape == "trace-only")
+    assert(fns[3u64].bind_kind == "non_bindable")
+}
+
+test "emit_class_module emits typed LiveObjectTable wrapper and skips non-bindable" {
+    let src = "/// @derived ShooterGameServer.exe UPrimalItem::CanSpoil\n"
+    src.push("pub fn UPrimalItem.can_spoil(this: UPrimalItem, every_fu_object_item: Map<u64, FUObjectItem>, every_u_primal_inventory_component: Map<u64, UPrimalInventoryComponent>, program: ArkProgram, mut heard: Heard) -> bool {\n")
+    src.push("    true\n")
+    src.push("}\n")
+    src.push("/// @derived ShooterGameServer.exe UPrimalItem::NoOp\n")
+    src.push("pub fn UPrimalItem.no_op(this: UPrimalItem) {}\n")
+
+    let fns = Vec.new<LiftedFn>()
+    parse_functions_source("sample.blood", src, "server", mut fns)
+    let (code, rows, stats) = emit_class_module("server", "UPrimalItem", fns)
+
+    assert(stats.total_inspect == 1u64)
+    assert(stats.live_table_count == 1u64)
+    assert(stats.empty_count == 1u64)
+    assert(rows.len() == 1u64)
+    assert(code.contains("pub fn bind_u_primal_item_can_spoil("))
+    assert(code.contains("objs: LiveObjectTable"))
+    assert(code.contains("Map<u64, blood_ark_server_functions.UPrimalInventoryComponent>"))
+    assert(code.contains("blood_ark_server_functions.UPrimalItem.can_spoil(this, objs.items, every_u_primal_inventory_component, objs.program, mut heard)"))
+}
+
+test "overload deduplication appends _ov2" {
+    let src = "/// @derived ShooterGame.exe UPrimalItem::GetWeight\n"
+    src.push("pub fn UPrimalItem.get_weight(this: UPrimalItem) -> f32 { 1.0f32 }\n")
+    src.push("/// @derived ShooterGame.exe UPrimalItem::GetWeight\n")
+    src.push("pub fn UPrimalItem.get_weight_ov2(this: UPrimalItem, mult: f32) -> f32 { mult }\n")
+
+    let fns = Vec.new<LiftedFn>()
+    parse_functions_source("sample.blood", src, "client", mut fns)
+    let (code, _rows, stats) = emit_class_module("client", "UPrimalItem", fns)
+    assert(stats.total_inspect == 2u64)
+    assert(code.contains("pub fn bind_u_primal_item_get_weight("))
+    assert(code.contains("pub fn bind_u_primal_item_get_weight_ov2("))
+}
+
+test "find_drop_ins distinguishes already_wired vs drop_in_candidate" {
+    let gen_src = "/// @derived ShooterGameServer.exe UPrimalItem::CanSpoil\n"
+    gen_src.push("pub fn UPrimalItem.can_spoil(this: UPrimalItem, program: ArkProgram, mut heard: Heard) -> bool { true }\n")
+    gen_src.push("/// @derived ShooterGameServer.exe UPrimalItem::GetItemWeight\n")
+    gen_src.push("pub fn UPrimalItem.get_item_weight(this: UPrimalItem) -> f32 { 1.0f32 }\n")
+    let fns = Vec.new<LiftedFn>()
+    parse_functions_source("gen.blood", gen_src, "server", mut fns)
+
+    let hw_src = "/// @derived ShooterGameServer.pdb UPrimalItem::CanSpoil\n"
+    hw_src.push("pub fn native_item_can_spoil() -> bool {\n")
+    hw_src.push("    blood_ark_server_functions.UPrimalItem.can_spoil(item, objs.program, mut heard)\n")
+    hw_src.push("}\n")
+    hw_src.push("/// @derived ShooterGameServer.pdb UPrimalItem::GetItemWeight\n")
+    hw_src.push("pub fn compute_custom_weight() -> f32 {\n")
+    hw_src.push("    42.0f32\n")
+    hw_src.push("}\n")
+    let hw = Vec.new<HandwrittenFn>()
+    parse_handwritten_source("hw.blood", hw_src, "server", mut hw)
+
+    let drops = find_drop_ins("server", fns, hw)
+    assert(drops.len() == 2u64)
+    assert(drops[0u64].status == "already_wired")
+    assert(drops[1u64].status == "drop_in_candidate")
+}
