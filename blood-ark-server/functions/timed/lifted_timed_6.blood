@@ -496,15 +496,15 @@ pub fn a_true_sky_sequence_actor_tick_actor(mut this: blood_ark_server_core.ATru
 }
 
 /// @derived pure-blood UActorComponent::TickComponent
-pub fn u_actor_component_tick_component(this: blood_ark_server_core.UActorComponent, mut heard: blood_ark_server_core.Heard) {
+pub fn u_actor_component_tick_component(this: blood_ark_server_core.UActorComponent, arg2: u64, mut heard: blood_ark_server_core.Heard) {
     if heard.on && (this.b_use_bp_on_component_tick) {
-        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x495d4a8)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x800003a1u64)},~)")
     }
     if heard.on && (this.b_use_bp_on_component_tick) {
         heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, 8))})")
     }
     if heard.on && (!this.b_is_active) {
-        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})")
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0u64})")
     }
 }
 
@@ -2085,7 +2085,7 @@ pub fn u_nav_link_custom_component_broadcast_state_change(this: blood_ark_server
 
 /// @derived pure-blood UNewMissionModuleBase::TriggerHandleMissionModuleBegin
 pub fn u_new_mission_module_base_trigger_handle_mission_module_begin(this: blood_ark_server_core.UNewMissionModuleBase, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4936480)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800003a2u64)})") }
     if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 /// @derived pure-blood UPaintingCache::Tick
@@ -2093,46 +2093,255 @@ pub fn u_painting_cache_tick(this: blood_ark_server_core.UPaintingCache, heard: 
 }
 
 /// @derived pure-blood UPaintingStreamingComponent::TickComponent
-pub fn u_painting_streaming_component_tick_component(this: blood_ark_server_core.UPaintingStreamingComponent, arg2: u64, arg3: u64, xmm1: u64, world: blood_ark_server_core.UWorld, n16_23: blood_ark_server_core.AShooterGameState, mut heard: blood_ark_server_core.Heard) {
-    let b1 = (this.cached_owner == 0u64)
-    let b2 = (((world.game_state == 0u64) || !heard.is_a(world.game_state, "AShooterGameState")) || (n16_23.painting_cache == 0u64))
-    let b3 = (b1 || b2)
-    let b4 = (b3 && ((this.cached_owner != 0u64) && b2))
-    let b5 = !b3
-    if heard.on { heard.call(">UActorComponent::TickComponent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))},${arg2},${heard.thing(arg3)})") }
+pub fn u_painting_streaming_component_tick_component(this: blood_ark_server_core.UPaintingStreamingComponent, arg2: u64, arg3: u64, xmm1: u64, world: blood_ark_server_core.UWorld, n17_22: blood_ark_server_core.AShooterGameState, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30) = ((this.cached_owner == 0u64), (((world.game_state == 0u64) || !heard.is_a(world.game_state, "AShooterGameState")) || (n17_22.painting_cache == 0u64)), heard.is_a(this.outer, "UUserWidget"), heard.is_a(this.outer, "UGameViewportClient"), heard.is_a(this.outer, "ULocalPlayer"), heard.is_a(this.outer, "ULevel"), heard.is_a(this.outer, "UEnvQueryGenerator_BlueprintBase"), heard.is_a(this.outer, "UAISystem"), heard.is_a(this.outer, "UNavigationSystem"), heard.is_a(this.outer, "UPrimalAbility"), heard.is_a(this.outer, "UNetDriver"), heard.is_a(this.outer, "UWorld"), heard.is_a(this.outer, "UGameInstance"), heard.is_a(this.outer, "UActorComponent"), heard.is_a(this.outer, "UPlayerInput"), heard.is_a(this.outer, "UPhysicsCollisionHandler"), heard.is_a(this.outer, "UCameraModifier"), heard.is_a(this.outer, "UAnimNotify"), heard.is_a(this.outer, "UAnimInstance"), heard.is_a(this.outer, "UWorldComposition"), heard.is_a(this.outer, "AActor"), heard.is_a(this.outer, "ULevelStreaming"), heard.is_a(this.outer, "UInterpTrackInst"), heard.is_a(this.outer, "UCheatManager"), heard.is_a(this.outer, "UPawnAction"), heard.is_a(this.outer, "UBTNode"), heard.is_a(this.outer, "UPrimalWorldBuffCustomImplement"), heard.is_a(this.outer, "UPrimalAIState"), heard.is_a(this.outer, "UNewMissionModuleBase"), heard.is_a(this.outer, "UMissionModuleBase"))
+    let (b31, b32, b33, b34, b35, b36, b37, b38, b39, b40, b41, b42, b43, b44, b45, b46, b47, b48, b49, b50, b51, b52, b53, b54, b55, b56, b57, b58, b59) = ((b1 || b2), ((this.cached_owner != 0u64) && b2), !b3, !b4, !b5, !b6, !b7, !b8, !b9, !b10, !b11, !b12, !b13, !b14, !b15, !b16, !b17, !b18, !b19, !b20, !b21, !b22, !b23, !b24, !b25, !b26, !b27, !b28, !b29)
+    let (b60, b61, b62, b63, b64, b65, b66, b67, b68, b69, b70, b71, b72, b73, b74, b75, b76, b77, b78, b79, b80, b81, b82, b83, b84, b85, b86, b87, b88, b89, b90) = ((b31 && b32), (b32 && b3), (b33 && b4), (b33 && (b34 && b5)), (b33 && (b34 && (b35 && b6))), (b33 && (b34 && (b35 && (b36 && b7)))), (b34 && (b35 && (b36 && (b37 && b8)))), (b35 && (b36 && (b37 && (b38 && b9)))), (b36 && (b37 && (b38 && (b39 && b10)))), (b37 && (b38 && (b39 && (b40 && b11)))), (b38 && (b39 && (b40 && (b41 && b12)))), (b39 && (b40 && (b41 && (b42 && b13)))), (b40 && (b41 && (b42 && (b43 && b14)))), (b41 && (b42 && (b43 && (b44 && b15)))), (b42 && (b43 && (b44 && (b45 && b16)))), (b43 && (b44 && (b45 && (b46 && b17)))), (b44 && (b45 && (b46 && (b47 && b18)))), (b45 && (b46 && (b47 && (b48 && b19)))), (b46 && (b47 && (b48 && (b49 && b20)))), (b47 && (b48 && (b49 && (b50 && b21)))), (b48 && (b49 && (b50 && (b51 && b22)))), (b49 && (b50 && (b51 && (b52 && b23)))), (b50 && (b51 && (b52 && (b53 && b24)))), (b51 && (b52 && (b53 && (b54 && b25)))), (b52 && (b53 && (b54 && (b55 && b26)))), (b53 && (b54 && (b55 && (b56 && b27)))), (b54 && (b55 && (b56 && (b57 && b28)))), (b55 && (b56 && (b57 && (b58 && b29)))), (b56 && (b57 && (b58 && (b59 && b30)))), (b56 && (b57 && (b58 && (b59 && !b30)))), !b31)
+    let (b91, b92, b93, b94, b95, b96, b97, b98, b99, b100, b101, b102, b103, b104, b105, b106, b107, b108, b109, b110, b111, b112, b113, b114, b115, b116, b117, b118, b119, b120, b121, b122, b123, b124) = ((b31 && b61), (b32 && b62), (b32 && b63), (b32 && b64), (b32 && b65), (b33 && b66), (b34 && b67), (b35 && b68), (b36 && b69), (b37 && b70), (b38 && b71), (b39 && b72), (b40 && b73), (b41 && b74), (b42 && b75), (b43 && b76), (b44 && b77), (b45 && b78), (b46 && b79), (b47 && b80), (b48 && b81), (b49 && b82), (b50 && b83), (b51 && b84), (b52 && b85), (b53 && b86), (b54 && b87), (b55 && b88), (b55 && b89), (b90 && b3), (b90 && b62), (b90 && b63), (b90 && b64), (b90 && b65))
+    let (b125, b126, b127, b128, b129, b130, b131, b132, b133, b134, b135, b136, b137, b138, b139, b140, b141, b142, b143, b144, b145, b146, b147, b148, b149, b150, b151, b152, b153) = ((b31 && b92), (b31 && b93), (b31 && b94), (b31 && b95), (b32 && b96), (b33 && b97), (b34 && b98), (b35 && b99), (b36 && b100), (b37 && b101), (b38 && b102), (b39 && b103), (b40 && b104), (b41 && b105), (b42 && b106), (b43 && b107), (b44 && b108), (b45 && b109), (b46 && b110), (b47 && b111), (b48 && b112), (b49 && b113), (b50 && b114), (b51 && b115), (b52 && b116), (b53 && b117), (b54 && b118), (b54 && b119), (b90 && b96))
+    let (b154, b155, b156, b157, b158, b159, b160, b161, b162, b163, b164, b165, b166, b167, b168, b169, b170, b171, b172, b173, b174, b175, b176, b177, b178) = ((b31 && b129), (b32 && b130), (b33 && b131), (b34 && b132), (b35 && b133), (b36 && b134), (b37 && b135), (b38 && b136), (b39 && b137), (b40 && b138), (b41 && b139), (b42 && b140), (b43 && b141), (b44 && b142), (b45 && b143), (b46 && b144), (b47 && b145), (b48 && b146), (b49 && b147), (b50 && b148), (b51 && b149), (b52 && b150), (b53 && b151), (b53 && b152), (b90 && b130))
+    let (b179, b180, b181, b182, b183, b184, b185, b186, b187, b188, b189, b190, b191, b192, b193, b194, b195, b196, b197, b198, b199, b200, b201, b202) = ((b31 && b155), (b32 && b156), (b33 && b157), (b34 && b158), (b35 && b159), (b36 && b160), (b37 && b161), (b38 && b162), (b39 && b163), (b40 && b164), (b41 && b165), (b42 && b166), (b43 && b167), (b44 && b168), (b45 && b169), (b46 && b170), (b47 && b171), (b48 && b172), (b49 && b173), (b50 && b174), (b51 && b175), (b52 && b176), (b52 && b177), (b90 && b156))
+    let (b203, b204, b205, b206, b207, b208, b209, b210, b211, b212, b213, b214, b215, b216, b217, b218, b219, b220, b221, b222, b223, b224, b225) = ((b31 && b180), (b32 && b181), (b33 && b182), (b34 && b183), (b35 && b184), (b36 && b185), (b37 && b186), (b38 && b187), (b39 && b188), (b40 && b189), (b41 && b190), (b42 && b191), (b43 && b192), (b44 && b193), (b45 && b194), (b46 && b195), (b47 && b196), (b48 && b197), (b49 && b198), (b50 && b199), (b51 && b200), (b51 && b201), (b90 && b181))
+    let (b226, b227, b228, b229, b230, b231, b232, b233, b234, b235, b236, b237, b238, b239, b240, b241, b242, b243, b244, b245, b246, b247) = ((b31 && b204), (b32 && b205), (b33 && b206), (b34 && b207), (b35 && b208), (b36 && b209), (b37 && b210), (b38 && b211), (b39 && b212), (b40 && b213), (b41 && b214), (b42 && b215), (b43 && b216), (b44 && b217), (b45 && b218), (b46 && b219), (b47 && b220), (b48 && b221), (b49 && b222), (b50 && b223), (b50 && b224), (b90 && b205))
+    let (b248, b249, b250, b251, b252, b253, b254, b255, b256, b257, b258, b259, b260, b261, b262, b263, b264, b265, b266, b267, b268) = ((b31 && b227), (b32 && b228), (b33 && b229), (b34 && b230), (b35 && b231), (b36 && b232), (b37 && b233), (b38 && b234), (b39 && b235), (b40 && b236), (b41 && b237), (b42 && b238), (b43 && b239), (b44 && b240), (b45 && b241), (b46 && b242), (b47 && b243), (b48 && b244), (b49 && b245), (b49 && b246), (b90 && b228))
+    let (b269, b270, b271, b272, b273, b274, b275, b276, b277, b278, b279, b280, b281, b282, b283, b284, b285, b286, b287, b288) = ((b31 && b249), (b32 && b250), (b33 && b251), (b34 && b252), (b35 && b253), (b36 && b254), (b37 && b255), (b38 && b256), (b39 && b257), (b40 && b258), (b41 && b259), (b42 && b260), (b43 && b261), (b44 && b262), (b45 && b263), (b46 && b264), (b47 && b265), (b48 && b266), (b48 && b267), (b90 && b250))
+    let (b289, b290, b291, b292, b293, b294, b295, b296, b297, b298, b299, b300, b301, b302, b303, b304, b305, b306, b307) = ((b31 && b270), (b32 && b271), (b33 && b272), (b34 && b273), (b35 && b274), (b36 && b275), (b37 && b276), (b38 && b277), (b39 && b278), (b40 && b279), (b41 && b280), (b42 && b281), (b43 && b282), (b44 && b283), (b45 && b284), (b46 && b285), (b47 && b286), (b47 && b287), (b90 && b271))
+    let (b308, b309, b310, b311, b312, b313, b314, b315, b316, b317, b318, b319, b320, b321, b322, b323, b324, b325) = ((b31 && b290), (b32 && b291), (b33 && b292), (b34 && b293), (b35 && b294), (b36 && b295), (b37 && b296), (b38 && b297), (b39 && b298), (b40 && b299), (b41 && b300), (b42 && b301), (b43 && b302), (b44 && b303), (b45 && b304), (b46 && b305), (b46 && b306), (b90 && b291))
+    let (b326, b327, b328, b329, b330, b331, b332, b333, b334, b335, b336, b337, b338, b339, b340, b341, b342) = ((b31 && b309), (b32 && b310), (b33 && b311), (b34 && b312), (b35 && b313), (b36 && b314), (b37 && b315), (b38 && b316), (b39 && b317), (b40 && b318), (b41 && b319), (b42 && b320), (b43 && b321), (b44 && b322), (b45 && b323), (b45 && b324), (b90 && b310))
+    let (b343, b344, b345, b346, b347, b348, b349, b350, b351, b352, b353, b354, b355, b356, b357, b358) = ((b31 && b327), (b32 && b328), (b33 && b329), (b34 && b330), (b35 && b331), (b36 && b332), (b37 && b333), (b38 && b334), (b39 && b335), (b40 && b336), (b41 && b337), (b42 && b338), (b43 && b339), (b44 && b340), (b44 && b341), (b90 && b328))
+    let (b359, b360, b361, b362, b363, b364, b365, b366, b367, b368, b369, b370, b371, b372, b373) = ((b31 && b344), (b32 && b345), (b33 && b346), (b34 && b347), (b35 && b348), (b36 && b349), (b37 && b350), (b38 && b351), (b39 && b352), (b40 && b353), (b41 && b354), (b42 && b355), (b43 && b356), (b43 && b357), (b90 && b345))
+    let (b374, b375, b376, b377, b378, b379, b380, b381, b382, b383, b384, b385, b386, b387) = ((b31 && b360), (b32 && b361), (b33 && b362), (b34 && b363), (b35 && b364), (b36 && b365), (b37 && b366), (b38 && b367), (b39 && b368), (b40 && b369), (b41 && b370), (b42 && b371), (b42 && b372), (b90 && b361))
+    let (b388, b389, b390, b391, b392, b393, b394, b395, b396, b397, b398, b399, b400) = ((b31 && b375), (b32 && b376), (b33 && b377), (b34 && b378), (b35 && b379), (b36 && b380), (b37 && b381), (b38 && b382), (b39 && b383), (b40 && b384), (b41 && b385), (b41 && b386), (b90 && b376))
+    let (b401, b402, b403, b404, b405, b406, b407, b408, b409, b410, b411, b412) = ((b31 && b389), (b32 && b390), (b33 && b391), (b34 && b392), (b35 && b393), (b36 && b394), (b37 && b395), (b38 && b396), (b39 && b397), (b40 && b398), (b40 && b399), (b90 && b390))
+    let (b413, b414, b415, b416, b417, b418, b419, b420, b421, b422, b423) = ((b31 && b402), (b32 && b403), (b33 && b404), (b34 && b405), (b35 && b406), (b36 && b407), (b37 && b408), (b38 && b409), (b39 && b410), (b39 && b411), (b90 && b403))
+    let (b424, b425, b426, b427, b428, b429, b430, b431, b432, b433) = ((b31 && b414), (b32 && b415), (b33 && b416), (b34 && b417), (b35 && b418), (b36 && b419), (b37 && b420), (b38 && b421), (b38 && b422), (b90 && b415))
+    let (b434, b435, b436, b437, b438, b439, b440, b441, b442) = ((b31 && b425), (b32 && b426), (b33 && b427), (b34 && b428), (b35 && b429), (b36 && b430), (b37 && b431), (b37 && b432), (b90 && b426))
+    let (b443, b444, b445, b446, b447, b448, b449, b450) = ((b31 && b435), (b32 && b436), (b33 && b437), (b34 && b438), (b35 && b439), (b36 && b440), (b36 && b441), (b90 && b436))
+    let (b451, b452, b453, b454, b455, b456, b457) = ((b31 && b444), (b32 && b445), (b33 && b446), (b34 && b447), (b35 && b448), (b35 && b449), (b90 && b445))
+    let (b458, b459, b460, b461, b462, b463) = ((b31 && b452), (b32 && b453), (b33 && b454), (b34 && b455), (b34 && b456), (b90 && b453))
+    let (b464, b465, b466, b467, b468) = ((b31 && b459), (b32 && b460), (b33 && b461), (b33 && b462), (b90 && b460))
+    let (b469, b470, b471, b472, b473) = ((b31 && b465), (b32 && b466), (b32 && b467), (b90 && b466), (b90 && b467))
+    let (b474, b475) = ((b31 && b470), (b31 && b471))
+    if heard.on { heard.call(">__chkstk(9304)") }
+    if heard.on { heard.call(">UActorComponent::TickComponent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))},${(arg2).to_i32()},${heard.thing(arg3)})") }
     if heard.on && (this.b_use_bp_on_component_tick) {
-        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x495d4a8)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x800003a1u64)},~)")
     }
     if heard.on && (this.b_use_bp_on_component_tick) {
         heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -9320))})")
     }
     if heard.on && (!this.b_is_active) {
-        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})")
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0u64})")
     }
-    if heard.on && (b4) {
+    if heard.on { heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if heard.on && (b60) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b60) {
         heard.call(">UPaintingStreamingComponent::PaintingCache(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b4) {
-        heard.call(">UPaintingCache::Instance(${heard.thing(blood_ark_server_core.ark_place(16, 0))})")
+    if heard.on && (b91) {
+        heard.call(">UUserWidget::GetWorld(${heard.thing(this.outer)})")
     }
-    if heard.on && (b4) {
+    if heard.on && (b125) {
+        heard.call(">UGameViewportClient::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b126) {
+        heard.call(">ULocalPlayer::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b127) {
+        heard.call(">ULevel::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b128) {
+        heard.call(">UEnvQueryGenerator_BlueprintBase::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b154) {
+        heard.call(">UAISystem::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b179) {
+        heard.call(">UNavigationSystem::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b203) {
+        heard.call(">UPrimalAbility::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b226) {
+        heard.call(">UNetDriver::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b248) {
+        heard.call(">UWorld::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b269) {
+        heard.call(">UGameInstance::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b289) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b308) {
+        heard.call(">UPlayerInput::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b326) {
+        heard.call(">UPhysicsCollisionHandler::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b343) {
+        heard.call(">UCameraModifier::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b359) {
+        heard.call(">UAnimNotify::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b374) {
+        heard.call(">UAnimInstance::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b388) {
+        heard.call(">UWorldComposition::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b401) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b413) {
+        heard.call(">ULevelStreaming::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b424) {
+        heard.call(">UInterpTrackInst::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b434) {
+        heard.call(">UCheatManager::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b443) {
+        heard.call(">UPawnAction::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b451) {
+        heard.call(">UBTNode::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b458) {
+        heard.call(">UPrimalWorldBuffCustomImplement::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b464) {
+        heard.call(">UPrimalAIState::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b469) {
+        heard.call(">UNewMissionModuleBase::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b474) {
+        heard.call(">UMissionModuleBase::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b475) {
+        heard.call(">UObject::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b60) {
+        heard.call(">UPaintingCache::Instance(${heard.thing(world_ptr)})")
+    }
+    if heard.on && (b60) {
         heard.call(">Cast<AShooterGameState%3e(${heard.thing(world.game_state)})")
     }
-    if heard.on && (b5) {
+    if heard.on && (b90) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b90) {
         heard.call(">UPaintingStreamingComponent::PaintingCache(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b5) {
-        heard.call(">UPaintingCache::Instance(${heard.thing(blood_ark_server_core.ark_place(16, 0))})")
+    if heard.on && (b120) {
+        heard.call(">UUserWidget::GetWorld(${heard.thing(this.outer)})")
     }
-    if heard.on && (b5) {
+    if heard.on && (b121) {
+        heard.call(">UGameViewportClient::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b122) {
+        heard.call(">ULocalPlayer::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b123) {
+        heard.call(">ULevel::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b124) {
+        heard.call(">UEnvQueryGenerator_BlueprintBase::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b153) {
+        heard.call(">UAISystem::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b178) {
+        heard.call(">UNavigationSystem::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b202) {
+        heard.call(">UPrimalAbility::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b225) {
+        heard.call(">UNetDriver::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b247) {
+        heard.call(">UWorld::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b268) {
+        heard.call(">UGameInstance::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b288) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b307) {
+        heard.call(">UPlayerInput::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b325) {
+        heard.call(">UPhysicsCollisionHandler::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b342) {
+        heard.call(">UCameraModifier::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b358) {
+        heard.call(">UAnimNotify::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b373) {
+        heard.call(">UAnimInstance::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b387) {
+        heard.call(">UWorldComposition::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b400) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b412) {
+        heard.call(">ULevelStreaming::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b423) {
+        heard.call(">UInterpTrackInst::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b433) {
+        heard.call(">UCheatManager::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b442) {
+        heard.call(">UPawnAction::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b450) {
+        heard.call(">UBTNode::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b457) {
+        heard.call(">UPrimalWorldBuffCustomImplement::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b463) {
+        heard.call(">UPrimalAIState::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b468) {
+        heard.call(">UNewMissionModuleBase::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b472) {
+        heard.call(">UMissionModuleBase::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b473) {
+        heard.call(">UObject::GetWorld(${heard.thing(this.outer)})")
+    }
+    if heard.on && (b90) {
+        heard.call(">UPaintingCache::Instance(${heard.thing(world_ptr)})")
+    }
+    if heard.on && (b90) {
         heard.call(">Cast<AShooterGameState%3e(${heard.thing(world.game_state)})")
     }
-    if heard.on && (b5) {
-        heard.call(">folded%5bAActor::GetNetMode/+70%5d()")
+    if heard.on && (b90) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
     }
-    if heard.on && (b5) {
-        heard.call(">TConstSetBitIterator<FDefaultBitArrayAllocator%3e::TConstSetBitIterator<FDefaultBitArrayAllocator%3e(${heard.thing(blood_ark_server_core.ark_place(4, -6688))},${heard.thing(blood_ark_server_core.ark_place(1, 232))})")
+    if heard.on && (b90) {
+        heard.call(">UWorld::GetNetMode(${heard.thing(world_ptr)})")
     }
+    if heard.on && (b90) {
+        heard.call(">TConstSetBitIterator<FDefaultBitArrayAllocator%3e::TConstSetBitIterator<FDefaultBitArrayAllocator%3e(${heard.thing(blood_ark_server_core.ark_place(4, -6688))},${heard.thing(blood_ark_server_core.ark_place(1, 232))},${(0u64).to_i32()})")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
 }
 
 /// @derived pure-blood UParticleSystemComponent::TickComponent
@@ -3243,78 +3452,70 @@ pub fn u_pawn_sensing_component_on_timer(this: blood_ark_server_core.UPawnSensin
 }
 
 /// @derived pure-blood UPhysicsThrusterComponent::TickComponent
-pub fn u_physics_thruster_component_tick_component(this: blood_ark_server_core.UPhysicsThrusterComponent, n1_21: blood_ark_server_core.UPrimitiveComponent, mut heard: blood_ark_server_core.Heard) {
-    let b1 = (this.attach_parent == 0u64)
-    let b2 = (this.b_is_active && (this.attach_parent != 0u64))
-    let b3 = heard.is_a(this.attach_parent, "UPrimitiveComponent")
-    let b4 = (b2 && b3)
-    let v5 = (if b3 { this.attach_parent } else { 0u64 })
-    let b6 = (n1_21.attach_parent == 0u64)
-    let b7 = heard.is_a(n1_21.attach_parent, "UPrimitiveComponent")
-    let b8 = ((n1_21.attach_parent != 0u64) && b7)
-    let b9 = (n1_21.body_instance_b_welded && b8)
-    let b10 = (b2 && (b3 && b9))
-    let b11 = (b6 || !b7)
-    let v12 = (if b11 { 0u64 } else { n1_21.attach_parent })
-    let b13 = !b9
-    let b14 = (n1_21.body_instance_b_welded && b11)
-    let b15 = (b2 && (b3 && (b13 && b14)))
+pub fn u_physics_thruster_component_tick_component(this: blood_ark_server_core.UPhysicsThrusterComponent, arg2: u64, n1_20: blood_ark_server_core.UPrimitiveComponent, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3, b4) = ((this.attach_parent == 0u64), heard.is_a(this.attach_parent, "UPrimitiveComponent"), (n1_20.attach_parent == 0u64), heard.is_a(n1_20.attach_parent, "UPrimitiveComponent"))
+    let (b5, v6, b7, b8) = ((this.b_is_active && (this.attach_parent != 0u64)), (if b2 { this.attach_parent } else { 0u64 }), ((n1_20.attach_parent != 0u64) && b4), (b3 || !b4))
+    let (b9, b10, v11, b12) = ((b5 && b2), (n1_20.body_instance_b_welded && b7), (if b8 { 0u64 } else { n1_20.attach_parent }), (n1_20.body_instance_b_welded && b8))
+    let (b13, b14, b15) = ((b5 && (b2 && b10)), (b2 && (b10 && b7)), !b10)
+    let (b16, b17, b18) = ((b5 && b14), (b15 && b12), (b15 && (b12 && b7)))
+    let (b19, b20) = ((b2 && b17), (b2 && b18))
+    let (b21, b22) = ((b5 && b19), (b5 && b20))
     if heard.on && (this.b_use_bp_on_component_tick) {
-        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x495d4a8)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x800003a1u64)},~)")
     }
     if heard.on && (this.b_use_bp_on_component_tick) {
         heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, 8))})")
     }
-    if heard.on && (b2) {
-        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d()")
+    if heard.on && (b5) {
+        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d(${heard.thing(this.attach_parent)})")
     }
-    if heard.on && ((b2 && (b3 && this.b_requires_custom_location))) {
-        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    if heard.on && ((b5 && (b2 && this.b_requires_custom_location))) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -120))})")
     }
-    if heard.on && (b4) {
-        heard.call(">UPrimitiveComponent::AddForceAtLocation(${heard.thing(v5)},${heard.thing(blood_ark_server_core.ark_place(4, -72))},${heard.thing(blood_ark_server_core.ark_place(4, -88))},${heard.name(0u64)})")
+    if heard.on && (b9) {
+        heard.call(">UPrimitiveComponent::AddForceAtLocation(${heard.thing(v6)},${heard.thing(blood_ark_server_core.ark_place(4, -72))},${heard.thing(blood_ark_server_core.ark_place(4, -88))},${heard.name(0u64)})")
     }
-    if heard.on && (b4) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v5)},${heard.name(0u64)},${if true { "T" } else { "F" }})")
+    if heard.on && (b9) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v6)},${heard.name(0u64)},${if true { "T" } else { "F" }})")
     }
-    if heard.on && (b10) {
-        heard.call(">GetRootWelded(${heard.thing(v5)},${heard.name(n1_21.attach_socket_name)},${heard.thing(blood_ark_server_core.ark_place(4, -176))},${if false { "T" } else { "F" }})")
+    if heard.on && (b13) {
+        heard.call(">GetRootWelded(${heard.thing(v6)},${heard.name(n1_20.attach_socket_name)},${heard.thing(blood_ark_server_core.ark_place(4, -176))},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b10) {
-        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d()")
+    if heard.on && (b13) {
+        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d(${heard.thing(n1_20.attach_parent)})")
     }
-    if heard.on && (b10) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v5)},${heard.name(n1_21.attach_socket_name)},${if false { "T" } else { "F" }})")
+    if heard.on && (b13) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v6)},${heard.name(n1_20.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b2 && (b3 && (b9 && b8)))) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v12)},${heard.name(n1_21.attach_socket_name)},${if false { "T" } else { "F" }})")
+    if heard.on && (b16) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v11)},${heard.name(n1_20.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b10) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v12)},${heard.name((if b11 { 0u64 } else { n1_21.attach_socket_name }))},${if true { "T" } else { "F" }})")
+    if heard.on && (b13) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v11)},${heard.name((if b8 { 0u64 } else { n1_20.attach_socket_name }))},${if true { "T" } else { "F" }})")
     }
-    if heard.on && (b15) {
-        heard.call(">GetRootWelded(${heard.thing(v5)},${heard.name(n1_21.attach_socket_name)},${heard.thing(blood_ark_server_core.ark_place(4, -176))},${if false { "T" } else { "F" }})")
+    if heard.on && (b21) {
+        heard.call(">GetRootWelded(${heard.thing(v6)},${heard.name(n1_20.attach_socket_name)},${heard.thing(blood_ark_server_core.ark_place(4, -176))},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b15) {
-        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d()")
+    if heard.on && (b21) {
+        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d(${heard.thing(n1_20.attach_parent)})")
     }
-    if heard.on && (b15) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v5)},${heard.name(n1_21.attach_socket_name)},${if false { "T" } else { "F" }})")
+    if heard.on && (b21) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v6)},${heard.name(n1_20.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b2 && (b3 && (b13 && (b14 && b8))))) {
-        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v12)},${heard.name(n1_21.attach_socket_name)},${if false { "T" } else { "F" }})")
+    if heard.on && (b22) {
+        heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v11)},${heard.name(n1_20.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b2 && (b3 && (this.attach_parent != 0xfffffffffffffc80u64)))) {
-        heard.call(">FBodyInstance::AddForceAtPosition(${v5.wrapping_add(896u64)},${heard.thing(blood_ark_server_core.ark_place(4, -72))})")
+    if heard.on && ((b5 && (b2 && (this.attach_parent != 0xfffffffffffffc80u64)))) {
+        heard.call(">FBodyInstance::AddForceAtPosition(${v6.wrapping_add(896u64)},${heard.thing(blood_ark_server_core.ark_place(4, -72))})")
     }
     if heard.on && (((!this.b_is_active || b1) && !(this.b_is_active && b1))) {
-        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})")
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0u64})")
     }
 }
 
 /// @derived pure-blood UPrimalAbility::Deactivate
 pub fn u_primal_ability_deactivate(this: blood_ark_server_core.UPrimalAbility, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4934bb8)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800003a3u64)})") }
     if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 

@@ -101,8 +101,7 @@ pub fn lifted_server_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterProjectile::ClientNetExplode" => {
             let this = blood_ark_server_core.AShooterProjectile {  }
-            let arg1 = f.number(["arg0"])
-            a_shooter_projectile_client_net_explode(this, arg1, mut f.heard)
+            a_shooter_projectile_client_net_explode(this, mut f.heard)
             f.give("-")
         }
         "AShooterProjectile::ClientNetExplode_Implementation" => {
@@ -187,13 +186,18 @@ pub fn lifted_server_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterProjectile_Swarm::MultiPrimaryProjectileDestroyed_Implementation" => {
             let this = blood_ark_server_core.AShooterProjectile_Swarm { b_primary_projectile_destroyed: f.bool(["this.bPrimaryProjectileDestroyed"]), root_component: f.thing(["this.RootComponent"]), b_explode_effect_on_destroy: f.bool(["this.bExplodeEffectOnDestroy"]), explosion_emitter_class: f.thing(["this.ExplosionEmitter.Class"]), b_spawn_explosion_template_on_client: f.bool(["this.bSpawnExplosionTemplateOnClient"]), role: f.number(["this.Role"]).to_u8(), b_explosion_orient_upwards: f.bool(["this.bExplosionOrientUpwards"]) }
             let xmm2 = std.f64.to_bits(f.f64(["arg1"]))
-            let n1_4 = blood_ark_server_core.USceneComponent { component_to_world_rotation_x: f.f32(["this.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_z: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_y: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_w: f.f32(["this.RootComponent.ComponentToWorld.Rotation.W"]) }
             let arg1_obj = blood_ark_server_core.FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
-            a_shooter_projectile_swarm_multi_primary_projectile_destroyed_implementation(this, xmm2, n1_4, arg1_obj, mut f.heard)
+            let n1_4 = blood_ark_server_core.USceneComponent { component_to_world_rotation_y: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_x: f.f32(["this.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_w: f.f32(["this.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_rotation_z: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Z"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_projectile_swarm_multi_primary_projectile_destroyed_implementation(mut this, xmm2, arg1_obj, n1_4, world_ptr, mut f.heard)
+            f.put(["this.PrimaryProjectileDestroyTime"], f.heard.f64(this.primary_projectile_destroy_time))
+            f.put(["this.PrimaryProjectileImpactLocation.X"], f.heard.f32(this.primary_projectile_impact_location_x))
+            f.put(["this.PrimaryProjectileImpactLocation.Y"], f.heard.f32(this.primary_projectile_impact_location_y))
+            f.put(["this.PrimaryProjectileImpactLocation.Z"], f.heard.f32(this.primary_projectile_impact_location_z))
             f.give("-")
         }
         "AShooterProjectile_Swarm::MultiSyncSwarm" => {
-            let this = blood_ark_server_core.AShooterProjectile_Swarm { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterProjectile_Swarm {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_projectile_swarm_multi_sync_swarm(this, arg1, mut f.heard)
             f.give("-")

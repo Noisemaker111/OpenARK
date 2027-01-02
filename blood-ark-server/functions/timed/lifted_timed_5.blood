@@ -794,32 +794,37 @@ pub fn a_shooter_player_controller_check_for_player_inventory(this: blood_ark_se
 }
 
 /// @derived pure-blood AShooterPlayerController::CheckforOrbiting
-pub fn a_shooter_player_controller_checkfor_orbiting(mut this: blood_ark_server_core.AShooterPlayerController, world: blood_ark_server_core.UWorld, mut heard: blood_ark_server_core.Heard) {
-    let b1 = (this.target_orbited_player_id == 0xffffffffffffffffu64)
-    let b2 = (this.target_orbited_player_id != 0xffffffffffffffffu64)
-    let b3 = (this.target_orbited_trial_count == 1u8)
-    let b4 = (b2 && b3)
-    let v5 = this.target_orbited_trial_count.wrapping_add(255u8)
-    let b6 = (this.target_orbited_trial_count != 1u8)
-    let b7 = (b2 && b6)
-    let b8 = ((b1 || b6) && b7)
-    if heard.on && (b4) {
-        heard.call(">UWorld::GetWorldSettings(${heard.thing(blood_ark_server_core.ark_place(16, 0))},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})")
+pub fn a_shooter_player_controller_checkfor_orbiting(mut this: blood_ark_server_core.AShooterPlayerController, world: blood_ark_server_core.UWorld, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, v3) = ((this.target_orbited_player_id == 0xffffffffffffffffu64), (this.target_orbited_trial_count == 1u8), this.target_orbited_trial_count.wrapping_add(255u8))
+    let (b4, b5) = ((this.target_orbited_player_id != 0xffffffffffffffffu64), (this.target_orbited_trial_count != 1u8))
+    let (b6, b7) = ((b4 && b2), (b4 && b5))
+    let b8 = ((b1 || b5) && b7)
+    if heard.on && (b6) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b4) {
+    if heard.on && (b6) {
+        heard.call(">UWorld::GetWorldSettings(${heard.thing(world_ptr)},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (b6) {
         heard.call(">AShooterPlayerController::ServerCycleSpectator(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if true { "T" } else { "F" }})")
     }
-    if heard.on && (b4) {
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4935b48)})")
+    if heard.on && (b6) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800001d0u64)})")
     }
-    if heard.on && (b4) {
+    if heard.on && (b6) {
         heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -311))})")
     }
     if heard.on && (b8) {
-        heard.call(">UWorld::GetWorldSettings(${heard.thing(blood_ark_server_core.ark_place(16, 0))},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b8) {
+        heard.call(">UWorld::GetWorldSettings(${heard.thing(world_ptr)},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})")
     }
     if heard.on && (b8) {
         heard.call(">AActor::GetWorldTimerManager(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b8) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
     if heard.on && (b8) {
         heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::CreateUObject<APrimalShip%3e/+40%5d()")
@@ -831,10 +836,10 @@ pub fn a_shooter_player_controller_checkfor_orbiting(mut this: blood_ark_server_
         heard.call(">IBaseDelegateInstance_NoParams<void%3e::IBaseDelegateInstance_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(6, 0))})")
     }
     if heard.on && (b8) {
-        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(6, 16))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">FDelegateHandle::FDelegateHandle(${heard.thing(blood_ark_server_core.ark_place(6, 8))},${(0u64).to_i32()})")
     }
     if heard.on && (b8) {
-        heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(blood_ark_server_core.ark_place(6, 16))},${this.internal_index.to_u32().to_u64()})")
+        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(6, 16))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
     if heard.on && (b8) {
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
@@ -849,24 +854,24 @@ pub fn a_shooter_player_controller_checkfor_orbiting(mut this: blood_ark_server_
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
     }
     if heard.on && (b8) {
-        heard.call(">folded%5bTScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e/+63%5d()")
+        heard.call(">folded%5bTScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e/+63%5d(${heard.thing(blood_ark_server_core.ark_place(4, -56))})")
     }
     if heard.on && (b8) {
-        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -56))},${heard.thing(0u64)})")
+        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -56))},${0u64})")
     }
     if heard.on && (b8) {
-        heard.call(">FDelegateBase<FWeakObjectPtr>::GetUObject(${heard.thing(blood_ark_server_core.ark_place(4, -184))},${0u64})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::GetUObject(${heard.thing(blood_ark_server_core.ark_place(4, -184))},${0u64})")
     }
     if heard.on && (b8) {
         heard.call(">FTimerManager::InternalSetTimer(${heard.thing(world.timer_manager)},${heard.thing(blood_ark_server_core.ark_place(4, -64))})")
     }
-    this.target_orbited_trial_count = (if b4 { v5 } else { (if b7 { v5 } else { this.target_orbited_trial_count }) })
+    this.target_orbited_trial_count = (if b6 { v3 } else { (if b7 { v3 } else { ((this.target_orbited_trial_count >> 0u8) & 255u8) }) })
 }
 
 /// @derived pure-blood AShooterPlayerController::DelayedTeamSpectatorSetup
 pub fn a_shooter_player_controller_delayed_team_spectator_setup(this: blood_ark_server_core.AShooterPlayerController, mut heard: blood_ark_server_core.Heard) {
     if heard.on { heard.call(">AShooterPlayerController::ServerCycleSpectator(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if true { "T" } else { "F" }})") }
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4935b48)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800001d0u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -71))})") }
 }
 
@@ -876,100 +881,66 @@ pub fn a_shooter_player_controller_disable_enemy_invisible(mut this: blood_ark_s
 }
 
 /// @derived pure-blood AShooterPlayerController::DoDestroyTribeIdStructures
-pub fn a_shooter_player_controller_do_destroy_tribe_id_structures(this: blood_ark_server_core.AShooterPlayerController, n1_0: blood_ark_server_core.UShooterCheatManager, n13_3: blood_ark_server_core.AShooterPlayerController, mut heard: blood_ark_server_core.Heard) {
-    let b1 = (this.cheat_manager == 0u64)
-    let b2 = (b1 || !heard.is_a(this.cheat_manager, "UShooterCheatManager"))
-    let b3 = !(b2 || b1)
-    let v4 = (if b2 { 0u64 } else { this.cheat_manager })
-    let b5 = (0i32 < n1_0.pending_tribe_team_id)
-    let v6 = n1_0.pending_tribe_team_id.to_u32().to_u64()
-    let b7 = (b3 && (b5 && !(n1_0.b_is_rcon_cheat_manager || (n1_0.my_pc == 0u64))))
-    let v8 = blood_ark_server_core.ark_place(5, 17)
+pub fn a_shooter_player_controller_do_destroy_tribe_id_structures(this: blood_ark_server_core.AShooterPlayerController, n1_0: blood_ark_server_core.UShooterCheatManager, n13_3: blood_ark_server_core.AShooterPlayerController, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, v3, v4) = ((this.cheat_manager == 0u64), (0i32 < n1_0.pending_tribe_team_id), n1_0.pending_tribe_team_id.to_u32().to_u64(), blood_ark_server_core.ark_place(3, 27))
+    let b5 = (b1 || !heard.is_a(this.cheat_manager, "UShooterCheatManager"))
+    let (b6, v7) = (!(b5 || b1), (if b5 { 0u64 } else { this.cheat_manager }))
+    let (b8, b9) = ((b6 && b2), (b6 && (b2 && !(n1_0.b_is_rcon_cheat_manager || (n1_0.my_pc == 0u64)))))
     if heard.on { heard.call(">Cast<UShooterCheatManager%3e(${heard.thing(this.cheat_manager)})") }
-    if heard.on && (b3) {
-        heard.call(">UShooterCheatManager::DoDestroyTribeIdStructures(${heard.thing(v4)})")
+    if heard.on && (b6) {
+        heard.call(">UShooterCheatManager::DoDestroyTribeIdStructures(${heard.thing(v7)})")
     }
-    if heard.on && ((b3 && b5)) {
-        heard.call(">UShooterCheatManager::DestroyTribeIdStructures(${heard.thing(v4)},${v6})")
+    if heard.on && (b8) {
+        heard.call(">UShooterCheatManager::DestroyTribeIdStructures(${heard.thing(v7)},${(v3).to_i32()})")
     }
-    if heard.on && (b7) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+483%5d()")
+    if heard.on && (b9) {
+        heard.call(">UCheatManager::GetWorld(${heard.thing(v7)})")
     }
-    if heard.on && (b7) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::GetInitialCapacity(${heard.thing(blood_ark_server_core.ark_place(4, -504))},${v6})")
+    if heard.on && (b9) {
+        heard.call(">TActorIterator<APrimalStructure%3e::TActorIterator<APrimalStructure%3e(${heard.thing(blood_ark_server_core.ark_place(4, -232))},${heard.thing(world_ptr)},(TSubclassOf<APrimalStructure> Class=${heard.thing(blood_ark_server_core.ark_place(5, 17))}))")
     }
-    if heard.on && (b7) {
-        heard.call(">TActorIterator<APrimalStructure%3e::TActorIterator<APrimalStructure%3e(${heard.thing(blood_ark_server_core.ark_place(4, -232))},${heard.thing(blood_ark_server_core.ark_place(16, 0))},${v8})")
+    if heard.on && (b9) {
+        heard.call(">FActorIteratorBase::FActorIteratorBase(${heard.thing(blood_ark_server_core.ark_place(4, -232))},${heard.thing(world_ptr)})")
     }
-    if heard.on && (b7) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(v8)},${heard.thing(v8)})")
-    }
-    if heard.on && (b7) {
-        heard.call(">FActorIteratorBase::FActorIteratorBase(${heard.thing(blood_ark_server_core.ark_place(4, -232))},${heard.thing(blood_ark_server_core.ark_place(16, 0))})")
-    }
-    if heard.on && (b7) {
+    if heard.on && (b9) {
         heard.call(">TActorIteratorBase<FActorFilter%2cFDefaultLevelFilter%3e::operator++(${heard.thing(blood_ark_server_core.ark_place(4, -232))})")
     }
-    if heard.on && (b7) {
+    if heard.on && (b9) {
         heard.call(">FActorIteratorBase::~FActorIteratorBase(${heard.thing(blood_ark_server_core.ark_place(4, -232))})")
     }
-    if heard.on { heard.call(">TBaseMulticastDelegate_NoParams<void>::RemoveDelegateInstance()") }
-    if heard.on && (b7) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+203%5d()")
+    if heard.on { heard.call(">TBaseMulticastDelegate_NoParams<void%3e::RemoveDelegateInstance()") }
+    if heard.on && (b9) {
+        heard.call(">UShooterCheatManager::DestroyTribeIdStructures(${heard.thing(v7)},${(v3).to_i32()})")
     }
-    if heard.on && (b7) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+204%5d()")
+    if heard.on && (b9) {
+        heard.call(">UShooterCheatManager::DestroyTribeIdStructures(${heard.thing(v7)},${(v3).to_i32()})")
     }
-    if heard.on && (b7) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+203%5d()")
+    if heard.on && (b9) {
+        heard.call(">folded%5bFString::Printf<int%2cint%2cint%3e/FString::Printf<unsigned int%2cunsigned int%2cunsigned int%3e%5d()")
     }
-    if heard.on && (b7) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+204%5d()")
+    if heard.on && (b9) {
+        heard.call(">FString::Printf__VA(${heard.thing(blood_ark_server_core.ark_place(4, -320))},${0x143a69fa0u64})")
     }
-    if heard.on && (b7) {
-        heard.call(">UShooterCheatManager::DestroyTribeIdStructures(${heard.thing(v4)},${v6})")
+    if heard.on && (b9) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
-    if heard.on && (b7) {
-        heard.call(">UShooterCheatManager::DestroyTribeIdStructures(${heard.thing(v4)},${v6})")
-    }
-    if heard.on && (b7) {
-        heard.call(">folded%5bFString::Printf<int%2cint%2cint%3e/FString::Printf<unsigned int%2cunsigned int%2cunsigned int%3e%5d(${heard.thing(blood_ark_server_core.ark_place(4, -320))},${0x143a69fa0u64},${0u64},${0u64})")
-    }
-    if heard.on && (b7) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
-    }
-    if heard.on && (b7) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
-    }
-    if heard.on && (b7) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
-    }
-    if heard.on && (b7) {
-        heard.call(">FString::Printf__VA(${heard.thing(blood_ark_server_core.ark_place(4, -320))})")
-    }
-    if heard.on && (b7) {
+    if heard.on && (b9) {
         heard.call(">APlayerController::ClientMessage(${heard.thing(n1_0.my_pc)},${heard.thing(blood_ark_server_core.ark_place(4, -320))},${heard.name(0u64)},${heard.f32(std.f32.from_bits(0x0u32))})")
     }
-    if heard.on && (b7) {
-        heard.call(">UClass::FindFunctionByName(${heard.thing(n13_3.class)},${heard.name(this.f_0x495d5b0)})")
+    if heard.on && (b9) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -672))},${(0u32).to_i32()},${(0u32).to_i32()},${2u64})")
     }
-    if heard.on && (b7) {
-        heard.call(">AActor::ProcessEvent(${heard.thing(n1_0.my_pc)},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -672))})")
+    if heard.on && (b9) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${0u64})")
     }
-    if heard.on && (b7) {
-        heard.call(">folded%5bFString::~FString/+1185%5d()")
+    if heard.on && (b9) {
+        heard.call(">UClass::FindFunctionByName(${heard.thing(n13_3.class)},${heard.name(0x80000011u64)},${0u64})")
     }
-    if heard.on && (b7) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+203%5d()")
+    if heard.on && (b9) {
+        heard.call(">AActor::ProcessEvent(${heard.thing(n1_0.my_pc)},${heard.thing(v4)},${heard.thing(blood_ark_server_core.ark_place(4, -672))})")
     }
-    if heard.on && (b7) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+204%5d()")
-    }
-    if heard.on && (b7) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
-    }
-    if heard.on && (b7) {
-        heard.call(">FMalloc::Free(${heard.thing(1u64)})")
+    if heard.on && (b9) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -320))},${heard.thing(v4)})")
     }
 }
 
@@ -2558,7 +2529,7 @@ pub fn a_shooter_player_controller_save_profile(this: blood_ark_server_core.ASho
 
 /// @derived pure-blood AShooterPlayerController::ServerRequestTamingInfoList
 pub fn a_shooter_player_controller_server_request_taming_info_list(this: blood_ark_server_core.AShooterPlayerController, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4935f80)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000039bu64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 
@@ -3079,17 +3050,16 @@ pub fn a_shooter_player_controller_try_load_profile(this: blood_ark_server_core.
 
 /// @derived pure-blood AShooterPlayerController::UnFreeze
 pub fn a_shooter_player_controller_un_freeze(this: blood_ark_server_core.AShooterPlayerController, n1_1: blood_ark_server_core.APlayerState, mut heard: blood_ark_server_core.Heard) {
-    let b1 = (this.state_name.to_u32() == 322u32)
-    let b2 = ((this.state_name >> 32u64).to_u32() == 0u32)
-    let b3 = (this.player_state == 0u64)
-    let b4 = (((((this.state_name.to_u32() != 322u32) || ((this.state_name >> 32u64).to_u32() != 0u32)) || b3) || (((b1 && b2) && (this.player_state != 0u64)) && !n1_1.b_is_spectator)) && (this.pawn == 0u64))
-    if heard.on && (b4) {
+    let (b1, b2, b3) = ((this.state_name.to_u32() == 322u32), ((this.state_name >> 32u64).to_u32() == 0u32), (this.player_state == 0u64))
+    let b4 = ((((this.state_name.to_u32() != 322u32) || ((this.state_name >> 32u64).to_u32() != 0u32)) || b3) || (((b1 && b2) && (this.player_state != 0u64)) && !n1_1.b_is_spectator))
+    let b5 = (b4 && (this.pawn == 0u64))
+    if heard.on && (b5) {
         heard.call(">AShooterPlayerController::ServerCheckUnfreeze(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b4) {
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4935b28)})")
+    if heard.on && (b5) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800001ccu64)})")
     }
-    if heard.on && (b4) {
+    if heard.on && (b5) {
         heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})")
     }
 }
@@ -3889,41 +3859,20 @@ pub fn a_shooter_projectile_update_target_physics(mut this: blood_ark_server_cor
 /// @derived pure-blood AShooterProjectile_Swarm::DoSwarmSync
 pub fn a_shooter_projectile_swarm_do_swarm_sync(this: blood_ark_server_core.AShooterProjectile_Swarm, mut heard: blood_ark_server_core.Heard) {
     let b1 = (this.role == 3u8)
-    let b2 = (this.swarm_data_count.to_u32().to_u64().wrapping_mul(84u64) == 0u64)
-    let b3 = (b1 && (this.swarm_data_count.to_u32().to_u64().wrapping_mul(84u64) != 0u64))
-    let v4 = (if b2 { 0u64 } else { blood_ark_server_core.ark_place(6, 0) })
     if heard.on && (b1) {
         heard.call(">AShooterProjectile_Swarm::MultiSyncSwarm(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(1, 1896))})")
     }
     if heard.on && (b1) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+483%5d()")
+        heard.call(">TArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FBoid%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${heard.thing(blood_ark_server_core.ark_place(1, 1896))},${(0u64).to_i32()})")
     }
     if heard.on && (b1) {
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${heard.thing(blood_ark_server_core.ark_place(1, 1896))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${(0u32).to_i32()},${(this.swarm_data_count.to_u32()).to_i32()},${84u64})")
     }
     if heard.on && (b1) {
-        heard.call(">TArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FBoid%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${heard.thing(blood_ark_server_core.ark_place(1, 1896))},${0u64})")
-    }
-    if heard.on && (b1) {
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${0u32},${this.swarm_data_count.to_u32()},${84u64})")
-    }
-    if heard.on && (b1) {
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x49351f8)})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000371u64)})")
     }
     if heard.on && (b1) {
         heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -88))})")
-    }
-    if heard.on && (b1) {
-        heard.call(">folded%5bTArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e/TArray<FDebugTraceInfo%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FDebugTraceInfo%2cTSizedDefaultAllocator<32%3e %3e%5d(${heard.thing(blood_ark_server_core.ark_place(4, -88))})")
-    }
-    if heard.on && (b1) {
-        heard.call(">folded%5bTArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/TArray<FDebugTraceInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet%5d(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${0u64})")
-    }
-    if heard.on && (b3) {
-        heard.call(">folded%5bEOSFree/+8%5d(${heard.thing(v4)})")
-    }
-    if heard.on && (b3) {
-        heard.call(">FMalloc::Free(${heard.thing(v4)})")
     }
 }
 /// @derived pure-blood AShooterProjectile_Swarm::SpawnSwarm
@@ -5335,180 +5284,101 @@ pub fn a_shooter_weapon_attach_mesh_to_pawn(mut this: blood_ark_server_core.ASho
 
 /// @derived pure-blood AShooterWeapon::DoHandleFiring
 pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_server_core.AShooterWeapon, n1_8: blood_ark_server_core.AShooterCharacter, n14_9: blood_ark_server_core.AController, mut heard: blood_ark_server_core.Heard) {
-    let b1 = (this.my_pawn == 0u64)
-    let b2 = (n1_8.controller == 0u64)
-    let b3 = (n14_9.remote_role == 2u8)
-    let b4 = (n14_9.role == 3u8)
-    let b5 = (n14_9.role != 3u8)
-    let b6 = (b3 || b5)
-    let b7 = (b2 || b6)
-    let b8 = (b1 || b7)
-    let b9 = (((this.b_can_fire && b8) && (this.role == 3u8)) && this.b_client_triggers_handle_firing)
-    let b10 = (!this.b_can_fire || b9)
-    let b11 = ((this.my_pawn != 0u64) && b7)
-    let b12 = (b8 && b11)
-    let b13 = ((n1_8.controller != 0u64) && b6)
-    let b14 = (b7 && b13)
-    let b15 = (b8 && (b11 && b14))
-    let b16 = (b10 && (b9 && b15))
-    let b17 = (n14_9.remote_role != 2u8)
-    let b18 = (b6 && (b17 && b5))
-    let b19 = (b7 && (b13 && b18))
-    let b20 = (b8 && (b11 && b19))
-    let b21 = (b17 && b4)
-    let b22 = (b7 && (b13 && b21))
-    let b23 = (b8 && (b11 && b22))
-    let b24 = !b7
-    let b25 = (b8 && (b11 && b24))
-    let b26 = (b10 && (b9 && b25))
-    let b27 = (b24 && b18)
-    let b28 = (b8 && (b11 && b27))
-    let b29 = (b24 && b21)
-    let b30 = (b8 && (b11 && b29))
-    let b31 = !b8
-    let b32 = (b31 && b14)
-    let b33 = (b10 && (b9 && b32))
-    let b34 = (b31 && b19)
-    let b35 = (b31 && b22)
-    let b36 = (b31 && b24)
-    let b37 = (b10 && (b9 && b36))
-    let b38 = (b31 && b27)
-    let b39 = (b31 && b29)
-    let b40 = (this.b_can_fire && !b9)
-    let b41 = (b40 && b15)
-    let b42 = (b40 && b25)
-    let b43 = (b40 && b32)
-    let b44 = (b40 && b36)
+    let (b1, b2, b3, v4) = ((this.my_pawn == 0u64), (n1_8.controller == 0u64), ((n14_9.remote_role == 2u8) || (n14_9.role != 3u8)), n1_8.controller.wrapping_add(149u64))
+    let b5 = (b2 || b3)
+    let (b6, b7, b8, b9) = ((b1 || b5), ((this.my_pawn != 0u64) && b5), (b5 && ((n1_8.controller != 0u64) && b3)), !b5)
+    let (b10, b11, b12, b13, b14) = ((this.b_can_fire && b6), (b6 && b7), (b7 && b8), (b7 && b9), !b6)
+    let (b15, b16, b17, b18, b19) = ((b10 && (this.role == 3u8)), (b6 && b12), (b6 && b13), (b14 && b8), (b14 && b9))
+    let b20 = (b15 && this.b_client_triggers_handle_firing)
+    let (b21, b22, b23, b24, b25, b26, b27, b28) = ((!this.b_can_fire || b20), (b20 && b11), (b20 && b16), (b20 && b17), (b20 && b14), (b20 && b18), (b20 && b19), !b20)
+    let (b29, b30, b31, b32, b33, b34, b35, b36) = ((b21 && b20), (b21 && b22), (b21 && b23), (b21 && b24), (b21 && b25), (b21 && b26), (b21 && b27), (this.b_can_fire && b28))
+    let (b37, b38, b39, b40, b41, b42) = ((b36 && b11), (b36 && b16), (b36 && b17), (b36 && b14), (b36 && b18), (b36 && b19))
     if heard.on { heard.call(">AShooterWeapon::HandleFiring(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})") }
-    if heard.on && ((b10 && b9)) {
+    if heard.on && (b29) {
         heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b10 && (b9 && b12))) {
+    if heard.on && (b30) {
         heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
     }
-    if heard.on && (b16) {
+    if heard.on && (b31) {
         heard.call(">AController::IsLocalController(${heard.thing(n1_8.controller)})")
     }
-    if heard.on && (b16) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
+    if heard.on && (b31) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v4)})")
     }
-    if heard.on && ((b10 && (b9 && b20))) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && ((b10 && (b9 && b23))) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && (b26) {
+    if heard.on && (b32) {
         heard.call(">AController::IsLocalController(${heard.thing(n1_8.controller)})")
     }
-    if heard.on && (b26) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
+    if heard.on && (b32) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v4)})")
     }
-    if heard.on && ((b10 && (b9 && b28))) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && ((b10 && (b9 && b30))) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && ((b10 && (b9 && b31))) {
+    if heard.on && (b33) {
         heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
     }
-    if heard.on && (b33) {
+    if heard.on && (b34) {
         heard.call(">AController::IsLocalController(${heard.thing(n1_8.controller)})")
     }
-    if heard.on && (b33) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
+    if heard.on && (b34) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v4)})")
     }
-    if heard.on && ((b10 && (b9 && b34))) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && ((b10 && (b9 && b35))) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && (b37) {
+    if heard.on && (b35) {
         heard.call(">AController::IsLocalController(${heard.thing(n1_8.controller)})")
     }
+    if heard.on && (b35) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v4)})")
+    }
+    if heard.on && (b36) {
+        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
     if heard.on && (b37) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
     }
-    if heard.on && ((b10 && (b9 && b38))) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
+    if heard.on && (b38) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_8.controller)})")
     }
-    if heard.on && ((b10 && (b9 && b39))) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
+    if heard.on && (b38) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v4)})")
+    }
+    if heard.on && (b39) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_8.controller)})")
+    }
+    if heard.on && (b39) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v4)})")
     }
     if heard.on && (b40) {
-        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
-    }
-    if heard.on && ((b40 && b12)) {
         heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
     }
     if heard.on && (b41) {
         heard.call(">AController::IsLocalController(${heard.thing(n1_8.controller)})")
     }
     if heard.on && (b41) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
-    }
-    if heard.on && ((b40 && b20)) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && ((b40 && b23)) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v4)})")
     }
     if heard.on && (b42) {
         heard.call(">AController::IsLocalController(${heard.thing(n1_8.controller)})")
     }
     if heard.on && (b42) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v4)})")
     }
-    if heard.on && ((b40 && b28)) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && ((b40 && b30)) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && ((b40 && b31)) {
-        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
-    }
-    if heard.on && (b43) {
-        heard.call(">AController::IsLocalController(${heard.thing(n1_8.controller)})")
-    }
-    if heard.on && (b43) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
-    }
-    if heard.on && ((b40 && b34)) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && ((b40 && b35)) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && (b44) {
-        heard.call(">AController::IsLocalController(${heard.thing(n1_8.controller)})")
-    }
-    if heard.on && (b44) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
-    }
-    if heard.on && ((b40 && b38)) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && ((b40 && b39)) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && (b40) {
+    if heard.on && (b36) {
         heard.call(">AShooterWeapon::TryFireWeapon(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b40) {
+    if heard.on && (b36) {
         heard.call(">AShooterWeapon::BPTryFireWeapon(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b40) {
-        heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d()")
+    if heard.on && (b36) {
+        heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${heard.thing(blood_ark_server_core.ark_place(4, -2424))})")
     }
-    if heard.on && (b40) {
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x49343a8)})")
+    if heard.on && (b36) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800003a0u64)})")
     }
-    if heard.on && (b40) {
+    if heard.on && (b36) {
         heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -2424))})")
     }
+    if heard.on && (b36) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
 }
 
 /// @derived pure-blood AShooterWeapon::DoReregisterAllComponents

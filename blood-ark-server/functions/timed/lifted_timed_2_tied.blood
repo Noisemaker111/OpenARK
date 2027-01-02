@@ -6,16 +6,18 @@ pub fn lifted_timed_2_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
     match function {
         "APrimalDinoCharacter::AutoDrag" => {
             let this = blood_ark_server_core.APrimalDinoCharacter { auto_drag_by_pawn_object_serial_number: f.number(["this.AutoDragByPawn.ObjectSerialNumber"]).to_i32(), auto_drag_by_pawn_object_index: f.number(["this.AutoDragByPawn.ObjectIndex"]).to_i32(), b_is_being_dragged: f.bool(["this.bIsBeingDragged"]), b_is_baby: f.bool(["this.bIsBaby"]), baby_age: f.f32(["this.BabyAge"]), baby_scale: f.f32(["this.BabyScale"]), drag_weight: f.f32(["this.DragWeight"]), b_can_be_dragged: f.bool(["this.bCanBeDragged"]), b_is_dead: f.bool(["this.bIsDead"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_in_ragdoll: f.bool(["this.bInRagdoll"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), controller: f.thing(["this.Controller"]) }
-            let e_15_4294967295 = blood_ark_server_core.APrimalCharacter {}
-            let n16_51 = blood_ark_server_core.UPrimalCharacterStatusComponent {}
-            let n18_114 = blood_ark_server_core.AShooterGameState { b_prevent_offline_pv_p: f.bool(["world.GameState.bPreventOfflinePvP"]), b_server_pve: f.bool(["world.GameState.bServerPVE"]), role: f.number(["world.GameState.Role"]).to_u8(), prevent_offline_pv_p_live_times_pairs_hash_size: f.number(["world.GameState.PreventOfflinePvPLiveTimes.Pairs.HashSize"]).to_i32() }
+            let e_15_6 = blood_ark_server_core.APrimalCharacter {}
+            let n16_56 = blood_ark_server_core.UPrimalCharacterStatusComponent {}
+            let n18_119 = blood_ark_server_core.AShooterGameState { b_prevent_offline_pv_p: f.bool(["world.GameState.bPreventOfflinePvP"]), b_server_pve: f.bool(["world.GameState.bServerPVE"]), role: f.number(["world.GameState.Role"]).to_u8() }
             let world = blood_ark_server_core.UWorld { time_seconds: f.f64(["world.TimeSeconds"]), game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
-            let n18_126 = blood_ark_server_core.AShooterGameMode { b_server_pve: f.bool(["world.AuthorityGameMode.bServerPVE"]), b_pv_e_allow_tribe_war: f.bool(["world.AuthorityGameMode.bPvEAllowTribeWar"]), pv_e_active_tribe_wars_pairs_hash_size: f.number(["world.AuthorityGameMode.PvEActiveTribeWars.Pairs.HashSize"]).to_i32() }
-            let n1_134 = blood_ark_server_core.USkeletalMeshComponent { root_body_index: f.number(["this.Mesh.Object.RootBodyIndex"]).to_i32() }
+            let pred_is_tribe_war_2913 = f.number(["pred_is_tribe_war_2913"])
+            let n1_129 = blood_ark_server_core.USkeletalMeshComponent { root_body_index: f.number(["this.Mesh.Object.RootBodyIndex"]).to_i32() }
             let arr_150_u64: Vec<u64> = []
-            let arr_160_u32: Vec<u32> = []
+            let arr_160_i32: Vec<i32> = []
             let arr_160_u64: Vec<u64> = []
-            a_primal_dino_character_auto_drag(this, e_15_4294967295, n16_51, n18_114, world, n18_126, n1_134, arr_150_u64, arr_160_u32, arr_160_u64, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            let program = blood_ark_server_core.ArkProgram {}
+            a_primal_dino_character_auto_drag(this, e_15_6, n16_56, n18_119, world, pred_is_tribe_war_2913, n1_129, arr_150_u64, arr_160_i32, arr_160_u64, world_ptr, program, mut f.heard)
             f.give("-")
         }
         "APrimalDinoCharacter::DeferredDeprecationCheck" => {

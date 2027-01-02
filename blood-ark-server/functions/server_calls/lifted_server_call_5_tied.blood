@@ -17,8 +17,7 @@ pub fn lifted_server_call_5_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::ClientNotifyMessageOfTheDay" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_notify_message_of_the_day(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_notify_message_of_the_day(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientNotifyPlayerDeath" => {
@@ -53,9 +52,7 @@ pub fn lifted_server_call_5_tied_1(function: str, mut f: blood_ark_server_core.F
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_shooter_player_controller_client_notify_remote_player_death(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            a_shooter_player_controller_client_notify_remote_player_death(this, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientNotifyRemotePlayerDeath_Implementation" => {
@@ -160,8 +157,7 @@ pub fn lifted_server_call_5_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::ClientOnEndDownloadTransferredPlayerCharacter" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg3 = f.thing(["arg2"])
-            let arg3_obj = blood_ark_server_core.FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
-            a_shooter_player_controller_client_on_end_download_transferred_player_character(this, arg3, arg3_obj, mut f.heard)
+            a_shooter_player_controller_client_on_end_download_transferred_player_character(this, arg3, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientOnStartDownloadTransferredPlayerCharacter" => {
@@ -177,32 +173,30 @@ pub fn lifted_server_call_5_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerController::ClientPlayerIsValidToDownload" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
-            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
             let arg2 = f.thing(["arg1"])
-            let arg2_obj = blood_ark_server_core.FArkTributePlayerData { player_data_bytes_count: f.number(["arg1.PlayerDataBytes#num"]).to_i32(), player_data_bytes_data: f.thing(["arg1.PlayerDataBytes#data"]), player_name_count: f.number(["arg1.PlayerName#num"]).to_i32(), player_name_data: f.thing(["arg1.PlayerName#data"]), player_stats_0_count: f.number(["arg1.PlayerStats.0#num"]).to_i32(), player_stats_0_data: f.thing(["arg1.PlayerStats.0#data"]), player_stats_1_count: f.number(["arg1.PlayerStats.1#num"]).to_i32(), player_stats_1_data: f.thing(["arg1.PlayerStats.1#data"]), player_stats_2_count: f.number(["arg1.PlayerStats.2#num"]).to_i32(), player_stats_2_data: f.thing(["arg1.PlayerStats.2#data"]), player_stats_3_count: f.number(["arg1.PlayerStats.3#num"]).to_i32(), player_stats_3_data: f.thing(["arg1.PlayerStats.3#data"]), player_stats_4_count: f.number(["arg1.PlayerStats.4#num"]).to_i32(), player_stats_4_data: f.thing(["arg1.PlayerStats.4#data"]), player_stats_5_count: f.number(["arg1.PlayerStats.5#num"]).to_i32(), player_stats_5_data: f.thing(["arg1.PlayerStats.5#data"]), player_stats_6_count: f.number(["arg1.PlayerStats.6#num"]).to_i32(), player_stats_6_data: f.thing(["arg1.PlayerStats.6#data"]), player_stats_7_count: f.number(["arg1.PlayerStats.7#num"]).to_i32(), player_stats_7_data: f.thing(["arg1.PlayerStats.7#data"]), player_stats_8_count: f.number(["arg1.PlayerStats.8#num"]).to_i32(), player_stats_8_data: f.thing(["arg1.PlayerStats.8#data"]), player_stats_9_count: f.number(["arg1.PlayerStats.9#num"]).to_i32(), player_stats_9_data: f.thing(["arg1.PlayerStats.9#data"]), player_stats_10_count: f.number(["arg1.PlayerStats.10#num"]).to_i32(), player_stats_10_data: f.thing(["arg1.PlayerStats.10#data"]), player_stats_11_count: f.number(["arg1.PlayerStats.11#num"]).to_i32(), player_stats_11_data: f.thing(["arg1.PlayerStats.11#data"]), uploading_server_map_name_count: f.number(["arg1.UploadingServerMapName#num"]).to_i32(), uploading_server_map_name_data: f.thing(["arg1.UploadingServerMapName#data"]), uploading_server_name_count: f.number(["arg1.UploadingServerName#num"]).to_i32(), uploading_server_name_data: f.thing(["arg1.UploadingServerName#data"]) }
-            a_shooter_player_controller_client_player_is_valid_to_download(this, arg1, arg2, arg2_obj, mut f.heard)
+            let arg2_obj = blood_ark_server_core.FArkTributePlayerData { player_data_bytes_count: f.number(["arg1.PlayerDataBytes#num"]).to_i32(), player_data_bytes_data: f.thing(["arg1.PlayerDataBytes#data"]), uploading_server_name_data: f.thing(["arg1.UploadingServerName#data"]), uploading_server_map_name_data: f.thing(["arg1.UploadingServerMapName#data"]), player_name_data: f.thing(["arg1.PlayerName#data"]) }
+            a_shooter_player_controller_client_player_is_valid_to_download(this, arg2, arg2_obj, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientProcessItemNetExecCommandBP" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
-            let arg5 = f.number(["arg4"])
+            let arg5 = f.thing(["arg4"])
             let arg5_obj = blood_ark_server_core.FBPNetExecParams {}
             a_shooter_player_controller_client_process_item_net_exec_command_bp(this, arg5, arg5_obj, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientProcessItemNetExecCommandUnreliableBP" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
-            let arg5 = f.number(["arg4"])
+            let arg5 = f.thing(["arg4"])
             let arg5_obj = blood_ark_server_core.FBPNetExecParams {}
             a_shooter_player_controller_client_process_item_net_exec_command_unreliable_bp(this, arg5, arg5_obj, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientReceiveDinoAncestors" => {
-            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg1 = f.thing(["arg0"])
+            let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg2 = f.thing(["arg1"])
-            let arg3 = f.number(["arg2"])
-            a_shooter_player_controller_client_receive_dino_ancestors(this, arg1, arg2, arg3, mut f.heard)
+            let arg3 = f.thing(["arg2"])
+            a_shooter_player_controller_client_receive_dino_ancestors(this, arg2, arg3, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientReceiveMyTribeOnlineList" => {
@@ -223,7 +217,7 @@ pub fn lifted_server_call_5_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientReceiveStructuresPlacedOnFloor" => {
-            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_controller_client_receive_structures_placed_on_floor(this, arg1, mut f.heard)
             f.give("-")
@@ -234,7 +228,7 @@ pub fn lifted_server_call_5_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientReceiveTamingInfoList" => {
-            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_controller_client_receive_taming_info_list(this, arg1, mut f.heard)
             f.give("-")
@@ -251,8 +245,7 @@ pub fn lifted_server_call_5_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::ClientReceiveTribeLog" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_receive_tribe_log(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_receive_tribe_log(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientReceiveTribeLog_Implementation" => {
@@ -314,15 +307,14 @@ pub fn lifted_server_call_5_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::ClientRequestSpectatorLocationAndRotation_Implementation" => {
             let this = blood_ark_server_core.AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]) }
             let n1_0 = blood_ark_server_core.ASpectatorPawn { root_component: f.thing(["this.SpectatorPawn.RootComponent"]) }
-            let n14_1 = blood_ark_server_core.USceneComponent { b_requires_custom_location: f.bool(["this.SpectatorPawn.RootComponent.bRequiresCustomLocation"]) }
+            let n14_1 = blood_ark_server_core.USceneComponent { component_to_world_rotation_y: f.f32(["this.SpectatorPawn.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_x: f.f32(["this.SpectatorPawn.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_w: f.f32(["this.SpectatorPawn.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_rotation_z: f.f32(["this.SpectatorPawn.RootComponent.ComponentToWorld.Rotation.Z"]), b_requires_custom_location: f.bool(["this.SpectatorPawn.RootComponent.bRequiresCustomLocation"]) }
             a_shooter_player_controller_client_request_spectator_location_and_rotation_implementation(this, n1_0, n14_1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientRunLocalConsoleCommand" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_run_local_console_command(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_run_local_console_command(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientSendArkDataPayload" => {
@@ -334,15 +326,12 @@ pub fn lifted_server_call_5_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientSendArkDataPayloadBegin" => {
-            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg3 = f.thing(["arg2"])
-            let arg3_obj = blood_ark_server_core.FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
             let arg4 = f.thing(["arg3"])
-            let arg4_obj = blood_ark_server_core.FString {}
             let arg5 = f.thing(["arg4"])
-            let arg5_obj = blood_ark_server_core.FString {}
             let arg6 = f.thing(["arg5"])
-            a_shooter_player_controller_client_send_ark_data_payload_begin(this, arg3, arg3_obj, arg4, arg4_obj, arg5, arg5_obj, arg6, mut f.heard)
+            a_shooter_player_controller_client_send_ark_data_payload_begin(this, arg3, arg4, arg5, arg6, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientSendArkDataPayloadBegin_Implementation" => {
@@ -402,24 +391,21 @@ pub fn lifted_server_call_5_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientSendFolderData" => {
-            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg1 = f.thing(["arg0"])
+            let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg2 = f.thing(["arg1"])
-            a_shooter_player_controller_client_send_folder_data(this, arg1, arg2, mut f.heard)
+            a_shooter_player_controller_client_send_folder_data(this, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientServerChatDirectMessage" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_server_chat_direct_message(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_server_chat_direct_message(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientServerChatMessage" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_server_chat_message(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_server_chat_message(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientServerSOTFNotification_Implementation" => {
@@ -466,10 +452,11 @@ pub fn lifted_server_call_5_tied_2(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::ClientSetControlRotation_Implementation" => {
             let this = blood_ark_server_core.AShooterPlayerController { pawn: f.thing(["this.Pawn"]), root_component: f.thing(["this.RootComponent"]) }
             let arg1 = f.thing(["arg0"])
+            let pred_is_first_person_918 = f.number(["pred_is_first_person_918"])
             let arg1_obj = blood_ark_server_core.FRotator { pitch: f.f32(["arg0.Pitch"]), yaw: f.f32(["arg0.Yaw"]), roll: f.f32(["arg0.Roll"]) }
             let n1_3 = blood_ark_server_core.APrimalDinoCharacter { b_use_bp_modify_control_rotation: f.bool(["this.Pawn.bUseBPModifyControlRotation"]) }
             let n1_10 = blood_ark_server_core.USceneComponent { b_absolute_rotation: f.bool(["this.RootComponent.bAbsoluteRotation"]) }
-            a_shooter_player_controller_client_set_control_rotation_implementation(mut this, arg1, arg1_obj, n1_3, n1_10, mut f.heard)
+            a_shooter_player_controller_client_set_control_rotation_implementation(mut this, arg1, pred_is_first_person_918, arg1_obj, n1_3, n1_10, mut f.heard)
             f.put(["this.ControlRotation.Pitch"], f.heard.f32(this.control_rotation_pitch))
             f.put(["this.ControlRotation.Yaw"], f.heard.f32(this.control_rotation_yaw))
             f.put(["this.ControlRotation.Roll"], f.heard.f32(this.control_rotation_roll))
@@ -510,11 +497,11 @@ pub fn lifted_server_call_5_tied_2(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientShowLeaderboard" => {
-            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), primary_actor_tick_actual_tick_group: f.number(["this.PrimaryActorTick.ActualTickGroup"]).to_u8(), primary_actor_tick_tick_visited_g_frame_counter: f.number(["this.PrimaryActorTick.TickVisitedGFrameCounter"]).to_i32(), primary_actor_tick_tick_queued_g_frame_counter: f.number(["this.PrimaryActorTick.TickQueuedGFrameCounter"]).to_i32() }
-            let arg1 = f.number(["arg0"])
-            let arg3 = f.number(["arg2"])
-            let arg5 = f.number(["arg4"])
-            a_shooter_player_controller_client_show_leaderboard(this, arg1, arg3, arg5, mut f.heard)
+            let this = blood_ark_server_core.AShooterPlayerController {  }
+            let arg3 = f.thing(["arg2"])
+            let arg5 = f.thing(["arg4"])
+            let arg5_obj = blood_ark_server_core.FLeaderboardRow {}
+            a_shooter_player_controller_client_show_leaderboard(this, arg3, arg5, arg5_obj, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientShowLeaderboard_Implementation" => {
@@ -655,8 +642,7 @@ pub fn lifted_server_call_5_tied_2(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::ClientUnlockAchievement" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_unlock_achievement(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_unlock_achievement(this, arg1, mut f.heard)
             f.give("-")
         }
         _ => return false

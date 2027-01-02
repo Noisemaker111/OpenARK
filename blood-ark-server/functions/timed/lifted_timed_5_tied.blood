@@ -27,9 +27,10 @@ pub fn lifted_timed_5_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "AShooterPlayerController::CheckforOrbiting" => {
-            let this = blood_ark_server_core.AShooterPlayerController { target_orbited_player_id: f.number(["this.TargetOrbitedPlayerId"]), target_orbited_trial_count: f.number(["this.TargetOrbitedTrialCount"]).to_u8(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let this = blood_ark_server_core.AShooterPlayerController { target_orbited_player_id: f.number(["this.TargetOrbitedPlayerId"]), target_orbited_trial_count: f.number(["this.TargetOrbitedTrialCount"]).to_u8() }
             let world = blood_ark_server_core.UWorld { timer_manager: f.thing(["world.TimerManager"]) }
-            a_shooter_player_controller_checkfor_orbiting(mut this, world, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_player_controller_checkfor_orbiting(mut this, world, world_ptr, mut f.heard)
             f.put(["this.TargetOrbitedTrialCount"], "${this.target_orbited_trial_count}")
             f.give("-")
         }
@@ -48,7 +49,8 @@ pub fn lifted_timed_5_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             let this = blood_ark_server_core.AShooterPlayerController { cheat_manager: f.thing(["this.CheatManager"]) }
             let n1_0 = blood_ark_server_core.UShooterCheatManager { pending_tribe_team_id: f.number(["this.CheatManager.PendingTribeTeamID"]).to_i32(), b_is_rcon_cheat_manager: f.bool(["this.CheatManager.bIsRCONCheatManager"]), my_pc: f.thing(["this.CheatManager.MyPC"]) }
             let n13_3 = blood_ark_server_core.AShooterPlayerController { class: f.thing(["this.CheatManager.MyPC.Class"]) }
-            a_shooter_player_controller_do_destroy_tribe_id_structures(this, n1_0, n13_3, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_player_controller_do_destroy_tribe_id_structures(this, n1_0, n13_3, world_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::DoFlushLevelStreaming" => {

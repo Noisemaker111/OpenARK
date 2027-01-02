@@ -7,8 +7,7 @@ pub fn lifted_client_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         "ABasePlayerController::ServerCheat" => {
             let this = blood_ark_server_core.ABasePlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_base_player_controller_server_cheat(this, arg1, arg1_obj, mut f.heard)
+            a_base_player_controller_server_cheat(this, arg1, mut f.heard)
             f.give("-")
         }
         "ABasePlayerController::ServerCheat_Implementation" => {
@@ -83,8 +82,9 @@ pub fn lifted_client_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         "APlayerController::ServerChangeName" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
             let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
             let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_player_controller_server_change_name(this, arg1, arg1_obj, mut f.heard)
+            a_player_controller_server_change_name(this, arg1, arg2, arg1_obj, mut f.heard)
             f.give("-")
         }
         "APlayerController::ServerChangeName_Implementation" => {
@@ -121,41 +121,44 @@ pub fn lifted_client_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ServerProcessNetExecCommand" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            let arg3 = f.number(["arg2"])
-            let arg3_obj = blood_ark_server_core.FBPNetExecParams { string_param1_count: f.number(["arg2.StringParam1#num"]).to_i32(), string_param1_data: f.thing(["arg2.StringParam1#data"]) }
-            a_player_controller_server_process_net_exec_command(this, arg3, arg3_obj, mut f.heard)
+            let arg2 = f.name(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = blood_ark_server_core.FBPNetExecParams { string_param1_data: f.thing(["arg2.StringParam1#data"]) }
+            a_player_controller_server_process_net_exec_command(this, arg2, arg3, arg3_obj, mut f.heard)
             f.give("-")
         }
         "APlayerController::ServerProcessNetExecCommandUnreliable" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            let arg3 = f.number(["arg2"])
-            let arg3_obj = blood_ark_server_core.FBPNetExecParams { string_param1_count: f.number(["arg2.StringParam1#num"]).to_i32(), string_param1_data: f.thing(["arg2.StringParam1#data"]) }
-            a_player_controller_server_process_net_exec_command_unreliable(this, arg3, arg3_obj, mut f.heard)
+            let arg2 = f.name(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = blood_ark_server_core.FBPNetExecParams { string_param1_data: f.thing(["arg2.StringParam1#data"]) }
+            a_player_controller_server_process_net_exec_command_unreliable(this, arg2, arg3, arg3_obj, mut f.heard)
             f.give("-")
         }
         "APlayerController::ServerProcessNetExecCommandUnreliable_Implementation" => {
             let this = blood_ark_server_core.APlayerController {  }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.name(["arg1"])
-            let arg3 = f.number(["arg2"])
-            let arg3_obj = blood_ark_server_core.FBPNetExecParams { string_param1_count: f.number(["arg2.StringParam1#num"]).to_i32(), string_param1_data: f.thing(["arg2.StringParam1#data"]) }
+            let arg3 = f.thing(["arg2"])
             let arg1_obj = blood_ark_server_core.AActor { class: f.thing(["arg0*.Class"]) }
-            a_player_controller_server_process_net_exec_command_unreliable_implementation(this, arg1, arg2, arg3, arg3_obj, arg1_obj, mut f.heard)
+            let arg3_obj = blood_ark_server_core.FBPNetExecParams { string_param1_data: f.thing(["arg2.StringParam1#data"]) }
+            a_player_controller_server_process_net_exec_command_unreliable_implementation(this, arg1, arg2, arg3, arg1_obj, arg3_obj, mut f.heard)
             f.give("-")
         }
         "APlayerController::ServerProcessNetExecCommand_Implementation" => {
             let this = blood_ark_server_core.APlayerController {  }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.name(["arg1"])
-            let arg3 = f.number(["arg2"])
-            let arg3_obj = blood_ark_server_core.FBPNetExecParams { string_param1_count: f.number(["arg2.StringParam1#num"]).to_i32(), string_param1_data: f.thing(["arg2.StringParam1#data"]) }
+            let arg3 = f.thing(["arg2"])
             let arg1_obj = blood_ark_server_core.AActor { class: f.thing(["arg0*.Class"]) }
-            a_player_controller_server_process_net_exec_command_implementation(this, arg1, arg2, arg3, arg3_obj, arg1_obj, mut f.heard)
+            let arg3_obj = blood_ark_server_core.FBPNetExecParams { string_param1_data: f.thing(["arg2.StringParam1#data"]) }
+            a_player_controller_server_process_net_exec_command_implementation(this, arg1, arg2, arg3, arg1_obj, arg3_obj, mut f.heard)
             f.give("-")
         }
         "APlayerController::ServerRestartPlayer" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            a_player_controller_server_restart_player(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            a_player_controller_server_restart_player(this, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::ServerSetSpectatorLocation_Implementation" => {
@@ -170,8 +173,9 @@ pub fn lifted_client_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ServerToggleAILogging_Implementation" => {
             let this = blood_ark_server_core.APlayerController { cheat_manager: f.thing(["this.CheatManager"]) }
+            let arg2 = f.number(["arg1"])
             let n1_0 = blood_ark_server_core.UCheatManager { class: f.thing(["this.CheatManager.Class"]) }
-            a_player_controller_server_toggle_ai_logging_implementation(this, n1_0, mut f.heard)
+            a_player_controller_server_toggle_ai_logging_implementation(this, arg2, n1_0, mut f.heard)
             f.give("-")
         }
         "APlayerController::ServerToggleAILogging_Validate" => {
@@ -264,8 +268,9 @@ pub fn lifted_client_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         "APrimalBuff_Grappled::Server_SetGrappleState_Implementation" => {
             let this = blood_ark_server_core.APrimalBuff_Grappled {  }
             let arg1 = f.number(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
             let n1_0 = blood_ark_server_core.APrimalCharacter { role: f.number(["this.MyOwner.Role"]).to_u8() }
-            a_primal_buff_grappled_server_set_grapple_state_implementation(this, arg1, n1_0, mut f.heard)
+            a_primal_buff_grappled_server_set_grapple_state_implementation(this, arg1, arg2, n1_0, mut f.heard)
             f.give("-")
         }
         "APrimalBuff_Grappled::Server_SuggestTetherLength" => {

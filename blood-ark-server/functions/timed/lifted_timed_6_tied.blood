@@ -85,7 +85,8 @@ pub fn lifted_timed_6_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
         }
         "UActorComponent::TickComponent" => {
             let this = blood_ark_server_core.UActorComponent { b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), class: f.thing(["this.Class"]), b_is_active: f.bool(["this.bIsActive"]) }
-            u_actor_component_tick_component(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            u_actor_component_tick_component(this, arg2, mut f.heard)
             f.give("-")
         }
         "UAllClustersInventory::Tick" => {
@@ -248,13 +249,14 @@ pub fn lifted_timed_6_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "UPaintingStreamingComponent::TickComponent" => {
-            let this = blood_ark_server_core.UPaintingStreamingComponent { b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), class: f.thing(["this.Class"]), b_is_active: f.bool(["this.bIsActive"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            let this = blood_ark_server_core.UPaintingStreamingComponent { b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), class: f.thing(["this.Class"]), b_is_active: f.bool(["this.bIsActive"]), cached_owner: f.thing(["this.CachedOwner"]), outer: f.thing(["this.Outer"]) }
             let arg2 = f.number(["arg1"])
             let arg3 = f.thing(["arg2"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
             let world = blood_ark_server_core.UWorld { game_state: f.thing(["world.GameState"]) }
-            let n16_23 = blood_ark_server_core.AShooterGameState { painting_cache: f.thing(["world.GameState.PaintingCache"]) }
-            u_painting_streaming_component_tick_component(this, arg2, arg3, xmm1, world, n16_23, mut f.heard)
+            let n17_22 = blood_ark_server_core.AShooterGameState { painting_cache: f.thing(["world.GameState.PaintingCache"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            u_painting_streaming_component_tick_component(this, arg2, arg3, xmm1, world, n17_22, world_ptr, mut f.heard)
             f.give("-")
         }
         "UParticleSystemComponent::TickComponent" => {
@@ -316,8 +318,9 @@ pub fn lifted_timed_6_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
         }
         "UPhysicsThrusterComponent::TickComponent" => {
             let this = blood_ark_server_core.UPhysicsThrusterComponent { b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), class: f.thing(["this.Class"]), b_is_active: f.bool(["this.bIsActive"]), attach_parent: f.thing(["this.AttachParent"]), b_requires_custom_location: f.bool(["this.bRequiresCustomLocation"]) }
-            let n1_21 = blood_ark_server_core.UPrimitiveComponent { body_instance_b_welded: f.bool(["this.AttachParent.BodyInstance.bWelded"]), attach_parent: f.thing(["this.AttachParent.AttachParent"]), attach_socket_name: f.name(["this.AttachParent.AttachSocketName"]) }
-            u_physics_thruster_component_tick_component(this, n1_21, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_20 = blood_ark_server_core.UPrimitiveComponent { body_instance_b_welded: f.bool(["this.AttachParent.BodyInstance.bWelded"]), attach_parent: f.thing(["this.AttachParent.AttachParent"]), attach_socket_name: f.name(["this.AttachParent.AttachSocketName"]) }
+            u_physics_thruster_component_tick_component(this, arg2, n1_20, mut f.heard)
             f.give("-")
         }
         "UPrimalAbility::Deactivate" => {

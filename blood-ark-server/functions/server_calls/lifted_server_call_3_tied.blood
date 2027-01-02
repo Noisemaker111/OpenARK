@@ -7,11 +7,64 @@ pub fn lifted_server_call_3_tied_1(function: str, mut f: blood_ark_server_core.F
         "APrimalStructure::SetEnabledPrimarySnappedStructureParent_Implementation" => {
             let this = blood_ark_server_core.APrimalStructure { primary_snapped_structure_parent: f.thing(["this.PrimarySnappedStructureParent"]), root_component: f.thing(["this.RootComponent"]) }
             let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
-            let arg3 = f.number(["arg2"])
+            let n1_0 = blood_ark_server_core.APrimalStructure { b_hidden: f.bool(["this.PrimarySnappedStructureParent.bHidden"]), b_net_temporary: f.bool(["this.PrimarySnappedStructureParent.bNetTemporary"]), b_is_map_actor: f.bool(["this.PrimarySnappedStructureParent.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.PrimarySnappedStructureParent.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.PrimarySnappedStructureParent.bNetStartup"]), b_prevent_character_basing: f.bool(["this.PrimarySnappedStructureParent.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.PrimarySnappedStructureParent.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.PrimarySnappedStructureParent.bOnlyRelevantToOwner"]), b_use_bp_handle_structure_enabled: f.bool(["this.PrimarySnappedStructureParent.bUseBPHandleStructureEnabled"]), b_always_relevant: f.bool(["this.PrimarySnappedStructureParent.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.PrimarySnappedStructureParent.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.PrimarySnappedStructureParent.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.PrimarySnappedStructureParent.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.PrimarySnappedStructureParent.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.PrimarySnappedStructureParent.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.PrimarySnappedStructureParent.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.PrimarySnappedStructureParent.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.PrimarySnappedStructureParent.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.PrimarySnappedStructureParent.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.PrimarySnappedStructureParent.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.PrimarySnappedStructureParent.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.PrimarySnappedStructureParent.bWantsServerThrottledTick"]), b_added_server_throttled_tick: f.bool(["this.PrimarySnappedStructureParent.bAddedServerThrottledTick"]), b_replicate_instigator: f.bool(["this.PrimarySnappedStructureParent.bReplicateInstigator"]), b_suppress_destroyed_event: f.bool(["this.PrimarySnappedStructureParent.bSuppressDestroyedEvent"]), b_use_only_point_for_level_bounds: f.bool(["this.PrimarySnappedStructureParent.bUseOnlyPointForLevelBounds"]), b_replicate_movement: f.bool(["this.PrimarySnappedStructureParent.bReplicateMovement"]), b_tear_off: f.bool(["this.PrimarySnappedStructureParent.bTearOff"]), b_exchanged_roles: f.bool(["this.PrimarySnappedStructureParent.bExchangedRoles"]), b_stasised: f.bool(["this.PrimarySnappedStructureParent.bStasised"]), b_pending_unstasis: f.bool(["this.PrimarySnappedStructureParent.bPendingUnstasis"]), b_actor_enable_collision: f.bool(["this.PrimarySnappedStructureParent.bActorEnableCollision"]), b_pending_net_update: f.bool(["this.PrimarySnappedStructureParent.bPendingNetUpdate"]), b_net_load_on_client: f.bool(["this.PrimarySnappedStructureParent.bNetLoadOnClient"]), b_net_use_owner_relevancy: f.bool(["this.PrimarySnappedStructureParent.bNetUseOwnerRelevancy"]), b_net_use_client_relevancy: f.bool(["this.PrimarySnappedStructureParent.bNetUseClientRelevancy"]), b_do_not_cook: f.bool(["this.PrimarySnappedStructureParent.bDoNotCook"]), b_hibernate_change: f.bool(["this.PrimarySnappedStructureParent.bHibernateChange"]), b_block_input: f.bool(["this.PrimarySnappedStructureParent.bBlockInput"]), b_auto_stasis: f.bool(["this.PrimarySnappedStructureParent.bAutoStasis"]), b_blueprint_multi_use_entries: f.bool(["this.PrimarySnappedStructureParent.bBlueprintMultiUseEntries"]), b_enable_multi_use: f.bool(["this.PrimarySnappedStructureParent.bEnableMultiUse"]), b_use_bp_get_multi_use_center_text: f.bool(["this.PrimarySnappedStructureParent.bUseBPGetMultiUseCenterText"]), b_prevent_saving: f.bool(["this.PrimarySnappedStructureParent.bPreventSaving"]), b_multi_use_center_hud: f.bool(["this.PrimarySnappedStructureParent.bMultiUseCenterHUD"]), b_only_initial_replication: f.bool(["this.PrimarySnappedStructureParent.bOnlyInitialReplication"]), b_use_attachment_replication: f.bool(["this.PrimarySnappedStructureParent.bUseAttachmentReplication"]), b_use_network_spatialization: f.bool(["this.PrimarySnappedStructureParent.bUseNetworkSpatialization"]), b_network_spatialization_force_relevancy_check: f.bool(["this.PrimarySnappedStructureParent.bNetworkSpatializationForceRelevancyCheck"]), b_replicates: f.bool(["this.PrimarySnappedStructureParent.bReplicates"]), b_running_user_construction_script: f.bool(["this.PrimarySnappedStructureParent.bRunningUserConstructionScript"]), b_has_finished_spawning: f.bool(["this.PrimarySnappedStructureParent.bHasFinishedSpawning"]), b_deferred_begin_play: f.bool(["this.PrimarySnappedStructureParent.bDeferredBeginPlay"]), b_has_replicated_properties: f.bool(["this.PrimarySnappedStructureParent.bHasReplicatedProperties"]) }
             let n1_1 = blood_ark_server_core.USceneComponent { b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]) }
             let world = blood_ark_server_core.UWorld { physics_scene: f.thing(["world.PhysicsScene"]) }
-            let n1_0 = blood_ark_server_core.APrimalStructure { b_use_bp_handle_structure_enabled: f.bool(["this.PrimarySnappedStructureParent.bUseBPHandleStructureEnabled"]), b_hidden: f.bool(["this.PrimarySnappedStructureParent.bHidden"]), owned_components_count: f.number(["this.PrimarySnappedStructureParent.OwnedComponents#num"]).to_i32(), b_actor_enable_collision: f.bool(["this.PrimarySnappedStructureParent.bActorEnableCollision"]) }
-            a_primal_structure_set_enabled_primary_snapped_structure_parent_implementation(this, arg1, arg3, n1_1, world, n1_0, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_primal_structure_set_enabled_primary_snapped_structure_parent_implementation(this, arg1, mut n1_0, n1_1, world, world_ptr, mut f.heard)
+            f.put(["this.PrimarySnappedStructureParent.bHidden"], if n1_0.b_hidden { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bNetTemporary"], if n1_0.b_net_temporary { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bIsMapActor"], if n1_0.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bHasHighVolumeRPCs"], if n1_0.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bNetStartup"], if n1_0.b_net_startup { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bPreventCharacterBasing"], if n1_0.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bPreventCharacterBasingAllowSteppingUp"], if n1_0.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bOnlyRelevantToOwner"], if n1_0.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bAlwaysRelevant"], if n1_0.b_always_relevant { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bForceHiddenReplication"], if n1_0.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bUseBPChangedActorTeam"], if n1_0.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bHasExecutedActorConstruction"], if n1_0.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bEverSetTimer"], if n1_0.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bIgnoredByCharacterEncroachment"], if n1_0.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bClimbable"], if n1_0.b_climbable { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bAttachmentReplicationUseNetworkParent"], if n1_0.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bUnstreamComponentsUseEndOverlap"], if n1_0.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bUseBPOverrideUILocation"], if n1_0.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bForceBasedActorsOutOfFastTick"], if n1_0.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bUseBPGetShowDebugAnimationComponents"], if n1_0.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bWantsServerThrottledTick"], if n1_0.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bAddedServerThrottledTick"], if n1_0.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bReplicateInstigator"], if n1_0.b_replicate_instigator { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bSuppressDestroyedEvent"], if n1_0.b_suppress_destroyed_event { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bUseOnlyPointForLevelBounds"], if n1_0.b_use_only_point_for_level_bounds { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bReplicateMovement"], if n1_0.b_replicate_movement { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bTearOff"], if n1_0.b_tear_off { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bExchangedRoles"], if n1_0.b_exchanged_roles { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bStasised"], if n1_0.b_stasised { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bPendingUnstasis"], if n1_0.b_pending_unstasis { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bPendingNetUpdate"], if n1_0.b_pending_net_update { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bNetLoadOnClient"], if n1_0.b_net_load_on_client { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bNetUseOwnerRelevancy"], if n1_0.b_net_use_owner_relevancy { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bNetUseClientRelevancy"], if n1_0.b_net_use_client_relevancy { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bDoNotCook"], if n1_0.b_do_not_cook { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bHibernateChange"], if n1_0.b_hibernate_change { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bBlockInput"], if n1_0.b_block_input { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bAutoStasis"], if n1_0.b_auto_stasis { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bBlueprintMultiUseEntries"], if n1_0.b_blueprint_multi_use_entries { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bEnableMultiUse"], if n1_0.b_enable_multi_use { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bUseBPGetMultiUseCenterText"], if n1_0.b_use_bp_get_multi_use_center_text { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bPreventSaving"], if n1_0.b_prevent_saving { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bMultiUseCenterHUD"], if n1_0.b_multi_use_center_hud { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bOnlyInitialReplication"], if n1_0.b_only_initial_replication { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bUseAttachmentReplication"], if n1_0.b_use_attachment_replication { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bUseNetworkSpatialization"], if n1_0.b_use_network_spatialization { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bNetworkSpatializationForceRelevancyCheck"], if n1_0.b_network_spatialization_force_relevancy_check { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bReplicates"], if n1_0.b_replicates { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bRunningUserConstructionScript"], if n1_0.b_running_user_construction_script { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bHasFinishedSpawning"], if n1_0.b_has_finished_spawning { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bDeferredBeginPlay"], if n1_0.b_deferred_begin_play { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bHasReplicatedProperties"], if n1_0.b_has_replicated_properties { "T" } else { "F" })
+            f.put(["this.PrimarySnappedStructureParent.bActorEnableCollision"], if n1_0.b_actor_enable_collision { "T" } else { "F" })
             f.give("-")
         }
         "APrimalStructureExplosiveTransGPS::NetSetLocation" => {
@@ -222,7 +275,7 @@ pub fn lifted_server_call_3_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APrimalTargetableActor::PlayDyingGeneric" => {
             let this = blood_ark_server_core.APrimalTargetableActor {  }
-            let arg2 = f.number(["arg1"])
+            let arg2 = f.thing(["arg1"])
             a_primal_targetable_actor_play_dying_generic(this, arg2, mut f.heard)
             f.give("-")
         }
@@ -256,7 +309,7 @@ pub fn lifted_server_call_3_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APrimalTargetableActor::PlayDyingPoint" => {
             let this = blood_ark_server_core.APrimalTargetableActor {  }
-            let arg2 = f.number(["arg1"])
+            let arg2 = f.thing(["arg1"])
             a_primal_targetable_actor_play_dying_point(this, arg2, mut f.heard)
             f.give("-")
         }
@@ -290,10 +343,9 @@ pub fn lifted_server_call_3_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APrimalTargetableActor::PlayDyingRadial" => {
             let this = blood_ark_server_core.APrimalTargetableActor {  }
-            let arg1 = 0u64
-            let arg2 = f.number(["arg1"])
-            let arg2_obj = blood_ark_server_core.FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
-            a_primal_targetable_actor_play_dying_radial(this, arg1, arg2, arg2_obj, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = blood_ark_server_core.FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32() }
+            a_primal_targetable_actor_play_dying_radial(this, arg2, arg2_obj, mut f.heard)
             f.give("-")
         }
         "APrimalTargetableActor::PlayDyingRadial_Implementation" => {
@@ -326,7 +378,7 @@ pub fn lifted_server_call_3_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APrimalTargetableActor::PlayHitEffectGeneric" => {
             let this = blood_ark_server_core.APrimalTargetableActor {  }
-            let arg2 = f.number(["arg1"])
+            let arg2 = f.thing(["arg1"])
             a_primal_targetable_actor_play_hit_effect_generic(this, arg2, mut f.heard)
             f.give("-")
         }
@@ -346,7 +398,7 @@ pub fn lifted_server_call_3_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APrimalTargetableActor::PlayHitEffectPoint" => {
             let this = blood_ark_server_core.APrimalTargetableActor {  }
-            let arg2 = f.number(["arg1"])
+            let arg2 = f.thing(["arg1"])
             a_primal_targetable_actor_play_hit_effect_point(this, arg2, mut f.heard)
             f.give("-")
         }
@@ -366,10 +418,9 @@ pub fn lifted_server_call_3_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APrimalTargetableActor::PlayHitEffectRadial" => {
             let this = blood_ark_server_core.APrimalTargetableActor {  }
-            let arg1 = 0u64
-            let arg2 = f.number(["arg1"])
-            let arg2_obj = blood_ark_server_core.FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32(), component_hits_data: f.thing(["arg1.ComponentHits#data"]) }
-            a_primal_targetable_actor_play_hit_effect_radial(this, arg1, arg2, arg2_obj, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = blood_ark_server_core.FRadialDamageEvent { component_hits_count: f.number(["arg1.ComponentHits#num"]).to_i32() }
+            a_primal_targetable_actor_play_hit_effect_radial(this, arg2, arg2_obj, mut f.heard)
             f.give("-")
         }
         "APrimalTargetableActor::PlayHitEffectRadial_Implementation" => {

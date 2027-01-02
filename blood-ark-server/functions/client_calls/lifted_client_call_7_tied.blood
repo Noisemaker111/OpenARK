@@ -19,9 +19,8 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerState::ServerTribeRequestApplyRankGroupSettings" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
-            let arg2 = f.number(["arg1"])
-            let arg2_obj = blood_ark_server_core.FTribeRankGroup { rank_group_name_count: f.number(["arg1.RankGroupName#num"]).to_i32(), rank_group_name_data: f.thing(["arg1.RankGroupName#data"]) }
-            a_shooter_player_state_server_tribe_request_apply_rank_group_settings(this, arg2, arg2_obj, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            a_shooter_player_state_server_tribe_request_apply_rank_group_settings(this, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ServerTribeRequestApplyRankGroupSettings_Implementation" => {
@@ -40,8 +39,7 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerState::ServerTribeRequestNewAlliance" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_state_server_tribe_request_new_alliance(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_state_server_tribe_request_new_alliance(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ServerTribeRequestNewAlliance_Implementation" => {
@@ -162,19 +160,11 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterWeapon_Activated::ServerPreFire_Implementation" => {
-            let this = blood_ark_server_core.AShooterWeapon_Activated { tpv_muzzle_location_offset_z: f.f32(["this.TPVMuzzleLocationOffset.Z"]), tpv_muzzle_location_offset_y: f.f32(["this.TPVMuzzleLocationOffset.Y"]), tpv_muzzle_location_offset_x: f.f32(["this.TPVMuzzleLocationOffset.X"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), passive_durability_cost_interval: f.f32(["this.PassiveDurabilityCostInterval"]), vr_targeting_model_offset_x: f.f32(["this.VRTargetingModelOffset.X"]), vr_targeting_model_offset_y: f.f32(["this.VRTargetingModelOffset.Y"]), vr_targeting_model_offset_z: f.f32(["this.VRTargetingModelOffset.Z"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), muzzle_attach_point: f.number(["this.MuzzleAttachPoint"]) }
-            let n1_13 = blood_ark_server_core.USkeletalMeshComponent { component_to_world_translation_x: f.f32(["this.Mesh3P.Object.ComponentToWorld.Translation.X"]), component_to_world_rotation_x: f.f32(["this.Mesh3P.Object.ComponentToWorld.Rotation.X"]), component_to_world_rotation_z: f.f32(["this.Mesh3P.Object.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_y: f.f32(["this.Mesh3P.Object.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_w: f.f32(["this.Mesh3P.Object.ComponentToWorld.Rotation.W"]), component_to_world_translation_y: f.f32(["this.Mesh3P.Object.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.Mesh3P.Object.ComponentToWorld.Translation.Z"]), skeletal_mesh: f.thing(["this.Mesh3P.Object.SkeletalMesh"]) }
-            let n1_0 = blood_ark_server_core.AShooterCharacter { b_is_targeting: f.bool(["this.MyPawn.bIsTargeting"]), current_weapon: f.thing(["this.MyPawn.CurrentWeapon"]), b_is_riding: f.bool(["this.MyPawn.bIsRiding"]), controller: f.thing(["this.MyPawn.Controller"]), b_force_ik_on_dedicated_server: f.bool(["this.MyPawn.bForceIKOnDedicatedServer"]), b_ignore_all_immobilization_traps: f.bool(["this.MyPawn.bIgnoreAllImmobilizationTraps"]), b_force_trigger_ignored_traps: f.bool(["this.MyPawn.bForceTriggerIgnoredTraps"]), b_is_immobilized: f.bool(["this.MyPawn.bIsImmobilized"]), b_can_ignore_water: f.bool(["this.MyPawn.bCanIgnoreWater"]), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), replicate_all_bones: f.bool(["this.MyPawn.ReplicateAllBones"]), auto_stop_replication_when_sleeping: f.bool(["this.MyPawn.AutoStopReplicationWhenSleeping"]), seating_structure_object_serial_number: f.number(["this.MyPawn.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["this.MyPawn.SeatingStructure.ObjectIndex"]).to_i32(), buffs_count: f.number(["this.MyPawn.Buffs#num"]).to_i32() }
-            let n13_35 = blood_ark_server_core.AShooterWeapon { b_force_targeting: f.bool(["this.MyPawn.CurrentWeapon.bForceTargeting"]), b_force_targeting_on_dino: f.bool(["this.MyPawn.CurrentWeapon.bForceTargetingOnDino"]), b_allow_targeting: f.bool(["this.MyPawn.CurrentWeapon.bAllowTargeting"]), next_allowed_melee_time: f.f64(["this.MyPawn.CurrentWeapon.NextAllowedMeleeTime"]), b_allow_targeting_during_melee_swing: f.bool(["this.MyPawn.CurrentWeapon.bAllowTargetingDuringMeleeSwing"]), current_state: f.number(["this.MyPawn.CurrentWeapon.CurrentState"]).to_u32(), b_allow_targeting_while_reloading: f.bool(["this.MyPawn.CurrentWeapon.bAllowTargetingWhileReloading"]), current_ammo: f.number(["this.MyPawn.CurrentWeapon.CurrentAmmo"]).to_i32() }
-            let n13_12 = blood_ark_server_core.AController { remote_role: f.number(["this.MyPawn.Controller.RemoteRole"]).to_u8(), role: f.number(["this.MyPawn.Controller.Role"]).to_u8() }
+            let this = blood_ark_server_core.AShooterWeapon_Activated { my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]) }
             let arg1_obj = blood_ark_server_core.FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let arg2_obj = blood_ark_server_core.FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
-            let world = blood_ark_server_core.UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
-            let n20_102 = blood_ark_server_core.USkeletalMesh { ref_skeleton_name_to_index_map_pairs_hash_size: f.number(["this.Mesh3P.Object.SkeletalMesh.RefSkeleton.NameToIndexMap.Pairs.HashSize"]).to_i32() }
-            let arr_325_u64: Vec<u64> = []
-            let arr_335_u32: Vec<u32> = []
-            let arr_335_u64: Vec<u64> = []
-            a_shooter_weapon_activated_server_pre_fire_implementation(this, n1_13, n1_0, n13_35, n13_12, arg1_obj, arg2_obj, world, n20_102, arr_325_u64, arr_335_u32, arr_335_u64, mut f.heard)
+            let pred_is_first_person_121 = f.number(["pred_is_first_person_121"])
+            a_shooter_weapon_activated_server_pre_fire_implementation(this, arg1_obj, arg2_obj, pred_is_first_person_121, mut f.heard)
             f.give("-")
         }
         "AShooterWeapon_ChainSaw::ServerHit" => {
@@ -356,12 +346,14 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "ATestBeaconClient::ServerPong" => {
             let this = blood_ark_server_core.ATestBeaconClient { class: f.thing(["this.Class"]) }
-            a_test_beacon_client_server_pong(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            a_test_beacon_client_server_pong(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ServerJumpOutOfWater" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { class: f.thing(["this.Class"]) }
-            u_character_movement_component_server_jump_out_of_water(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            u_character_movement_component_server_jump_out_of_water(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ServerJumpOutOfWater_Implementation" => {
@@ -374,17 +366,20 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "UCharacterMovementComponent::ServerMove" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { class: f.thing(["this.Class"]) }
-            u_character_movement_component_server_move(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            u_character_movement_component_server_move(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ServerMoveDual" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { class: f.thing(["this.Class"]) }
-            u_character_movement_component_server_move_dual(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            u_character_movement_component_server_move_dual(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ServerMoveDualOnlyRotation" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { class: f.thing(["this.Class"]) }
-            u_character_movement_component_server_move_dual_only_rotation(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            u_character_movement_component_server_move_dual_only_rotation(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ServerMoveDualOnlyRotation_Implementation" => {
@@ -402,7 +397,8 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "UCharacterMovementComponent::ServerMoveDualWithRotation" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { class: f.thing(["this.Class"]) }
-            u_character_movement_component_server_move_dual_with_rotation(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            u_character_movement_component_server_move_dual_with_rotation(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ServerMoveDual_Implementation" => {
@@ -425,12 +421,14 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "UCharacterMovementComponent::ServerMoveOld" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { class: f.thing(["this.Class"]) }
-            u_character_movement_component_server_move_old(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            u_character_movement_component_server_move_old(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ServerMoveOldWithRotation" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { class: f.thing(["this.Class"]) }
-            u_character_movement_component_server_move_old_with_rotation(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            u_character_movement_component_server_move_old_with_rotation(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ServerMoveOldWithRotation_Implementation" => {
@@ -458,7 +456,8 @@ pub fn lifted_client_call_7_tied_2(function: str, mut f: blood_ark_server_core.F
     match function {
         "UCharacterMovementComponent::ServerMoveOnlyRotation" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { class: f.thing(["this.Class"]) }
-            u_character_movement_component_server_move_only_rotation(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            u_character_movement_component_server_move_only_rotation(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ServerMoveOnlyRotation_Implementation" => {
@@ -471,7 +470,8 @@ pub fn lifted_client_call_7_tied_2(function: str, mut f: blood_ark_server_core.F
         }
         "UCharacterMovementComponent::ServerMoveWithRotation" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { class: f.thing(["this.Class"]) }
-            u_character_movement_component_server_move_with_rotation(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            u_character_movement_component_server_move_with_rotation(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ServerMoveWithRotation_Implementation" => {
@@ -489,7 +489,8 @@ pub fn lifted_client_call_7_tied_2(function: str, mut f: blood_ark_server_core.F
         }
         "UCheatManager::ServerToggleAILogging" => {
             let this = blood_ark_server_core.UCheatManager { class: f.thing(["this.Class"]) }
-            u_cheat_manager_server_toggle_ai_logging(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            u_cheat_manager_server_toggle_ai_logging(this, arg2, mut f.heard)
             f.give("-")
         }
         "UPaintingStreamingComponent::ServerCancelPaintingStream" => {

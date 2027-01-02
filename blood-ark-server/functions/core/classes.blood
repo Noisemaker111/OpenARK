@@ -159,6 +159,23 @@ pub struct AActor {
     pub b_exchanged_roles: bool = false
     pub b_multi_use_center_hud: bool = false
     pub b_use_attachment_replication: bool = false
+    pub b_net_temporary: bool = false
+    pub b_has_high_volume_rp_cs: bool = false
+    pub b_net_startup: bool = false
+    pub b_prevent_character_basing_allow_stepping_up: bool = false
+    pub b_only_relevant_to_owner: bool = false
+    pub b_always_relevant: bool = false
+    pub b_force_hidden_replication: bool = false
+    pub b_use_bp_changed_actor_team: bool = false
+    pub b_ever_set_timer: bool = false
+    pub b_ignored_by_character_encroachment: bool = false
+    pub b_climbable: bool = false
+    pub b_unstream_components_use_end_overlap: bool = false
+    pub b_use_bp_override_ui_location: bool = false
+    pub b_force_based_actors_out_of_fast_tick: bool = false
+    pub b_use_bp_get_show_debug_animation_components: bool = false
+    pub b_wants_server_throttled_tick: bool = false
+    pub b_added_server_throttled_tick: bool = false
 }
 
 /// @derived ShooterGameServer.pdb ABasePlayerController
@@ -234,6 +251,7 @@ pub struct ABasePlayerController {
     pub f_0x3433f: u8 = 0u8
     pub primary_actor_tick_prerequisites_data: u64 = 0u64
     pub primary_actor_tick_prerequisites_count: i32 = 0i32
+    pub controlling_dir_track_inst: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb ABiomeZoneSettings
@@ -587,6 +605,8 @@ pub struct AGameState {
     pub player_array_room: i32 = 0i32
     pub player_array_data: u64 = 0u64
     pub role: u8 = 0u8
+    pub last_frame_force_net_update: i32 = 0i32
+    pub net_update_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGameServer.pdb AHazardTrigger
@@ -719,6 +739,8 @@ pub struct AMissionDispatcher {
     pub f_0x495d978: u64 = 0u64
     pub b_auto_destroy_when_finished: bool = false
     pub owned_components_count: i32 = 0i32
+    pub my_inventory_component: u64 = 0u64
+    pub running_mission: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb AMissionTrigger
@@ -824,6 +846,14 @@ pub struct AMissionType {
     pub path_results_pairs_elements_first_free_index: i32 = 0i32
     pub path_results_pairs_elements_num_free_indices: i32 = 0i32
     pub b_use_structure_events: bool = false
+    pub b_prevent_regular_force_net_update: bool = false
+    pub net_dormancy: u8 = 0u8
+    pub last_frame_force_net_update: i32 = 0i32
+    pub b_net_use_client_relevancy: bool = false
+    pub b_use_network_spatialization: bool = false
+    pub b_only_relevant_to_owner: bool = false
+    pub net_update_time: f64 = 0.0f64
+    pub b_net_multicasting: bool = false
 }
 
 /// @derived ShooterGameServer.pdb AMissionType_ModularMissionBase
@@ -926,6 +956,31 @@ pub struct APawn {
     pub b_replicates: bool = false
     pub primary_actor_tick_prerequisites_count: i32 = 0i32
     pub player_state: u64 = 0u64
+    pub b_net_temporary: bool = false
+    pub b_is_map_actor: bool = false
+    pub b_has_high_volume_rp_cs: bool = false
+    pub b_net_startup: bool = false
+    pub b_prevent_character_basing: bool = false
+    pub b_prevent_character_basing_allow_stepping_up: bool = false
+    pub b_only_relevant_to_owner: bool = false
+    pub b_always_relevant: bool = false
+    pub b_force_hidden_replication: bool = false
+    pub b_use_bp_changed_actor_team: bool = false
+    pub b_has_executed_actor_construction: bool = false
+    pub b_ever_set_timer: bool = false
+    pub b_ignored_by_character_encroachment: bool = false
+    pub b_climbable: bool = false
+    pub b_attachment_replication_use_network_parent: bool = false
+    pub b_unstream_components_use_end_overlap: bool = false
+    pub b_use_bp_override_ui_location: bool = false
+    pub b_force_based_actors_out_of_fast_tick: bool = false
+    pub b_use_bp_get_show_debug_animation_components: bool = false
+    pub b_wants_server_throttled_tick: bool = false
+    pub b_added_server_throttled_tick: bool = false
+    pub primary_actor_tick_prerequisites_data: u64 = 0u64
+    pub primary_actor_tick_prerequisites_room: i32 = 0i32
+    pub last_frame_force_net_update: i32 = 0i32
+    pub net_update_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGameServer.pdb APlayerCameraManager
@@ -982,6 +1037,632 @@ pub struct APlayerCameraManager {
     pub active_anims_data: u64 = 0u64
     pub b_client_simulating_view_target: bool = false
     pub view_target_player_state: u64 = 0u64
+    pub view_target_pov_location_x: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_location_x: f32 = 0.0f32
+    pub view_target_pov_location_y: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_location_y: f32 = 0.0f32
+    pub view_target_pov_location_z: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_location_z: f32 = 0.0f32
+    pub view_target_pov_rotation_pitch: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_rotation_pitch: f32 = 0.0f32
+    pub view_target_pov_rotation_yaw: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_rotation_yaw: f32 = 0.0f32
+    pub view_target_pov_rotation_roll: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_rotation_roll: f32 = 0.0f32
+    pub view_target_pov_aim_rotation_pitch: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_aim_rotation_pitch: f32 = 0.0f32
+    pub view_target_pov_aim_rotation_yaw: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_aim_rotation_yaw: f32 = 0.0f32
+    pub view_target_pov_aim_rotation_roll: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_aim_rotation_roll: f32 = 0.0f32
+    pub view_target_pov_b_use_tpv_aim: bool = false
+    pub last_frame_camera_cache_pov_b_use_tpv_aim: bool = false
+    pub view_target_pov_fov: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_fov: f32 = 0.0f32
+    pub view_target_pov_ortho_width: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_ortho_width: f32 = 0.0f32
+    pub view_target_pov_aspect_ratio: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_aspect_ratio: f32 = 0.0f32
+    pub view_target_pov_b_constrain_aspect_ratio: bool = false
+    pub last_frame_camera_cache_pov_b_constrain_aspect_ratio: bool = false
+    pub view_target_pov_projection_mode: u8 = 0u8
+    pub last_frame_camera_cache_pov_projection_mode: u8 = 0u8
+    pub view_target_pov_post_process_blend_weight: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_blend_weight: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_b_override_film_white_point: bool = false
+    pub view_target_pov_post_process_settings_b_override_film_saturation: bool = false
+    pub view_target_pov_post_process_settings_b_override_film_channel_mixer_red: bool = false
+    pub view_target_pov_post_process_settings_b_override_film_channel_mixer_green: bool = false
+    pub view_target_pov_post_process_settings_b_override_film_channel_mixer_blue: bool = false
+    pub view_target_pov_post_process_settings_b_override_film_contrast: bool = false
+    pub view_target_pov_post_process_settings_b_override_film_dynamic_range: bool = false
+    pub view_target_pov_post_process_settings_b_override_film_heal_amount: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_film_white_point: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_film_saturation: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_film_channel_mixer_red: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_film_channel_mixer_green: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_film_channel_mixer_blue: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_film_contrast: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_film_dynamic_range: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_film_heal_amount: bool = false
+    pub view_target_pov_post_process_settings_b_override_film_toe_amount: bool = false
+    pub view_target_pov_post_process_settings_b_override_min_exposure_film_toe_amount: bool = false
+    pub view_target_pov_post_process_settings_b_override_min_film_toe_amount: bool = false
+    pub view_target_pov_post_process_settings_b_override_max_exposure_film_toe_amount: bool = false
+    pub view_target_pov_post_process_settings_b_override_max_film_toe_amount: bool = false
+    pub view_target_pov_post_process_settings_b_override_film_shadow_tint: bool = false
+    pub view_target_pov_post_process_settings_b_override_film_shadow_tint_blend: bool = false
+    pub view_target_pov_post_process_settings_b_override_film_shadow_tint_amount: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_film_toe_amount: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_min_exposure_film_toe_amount: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_min_film_toe_amount: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_max_exposure_film_toe_amount: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_max_film_toe_amount: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_film_shadow_tint: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_film_shadow_tint_blend: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_film_shadow_tint_amount: bool = false
+    pub view_target_pov_post_process_settings_b_override_scene_color_tint: bool = false
+    pub view_target_pov_post_process_settings_b_override_scene_fringe_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_scene_fringe_saturation: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_cubemap_tint: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_cubemap_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom_threshold: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom1_tint: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_scene_color_tint: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_scene_fringe_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_scene_fringe_saturation: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_cubemap_tint: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_cubemap_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom_threshold: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom1_tint: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom1_size: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom2_size: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom2_tint: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom3_tint: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom3_size: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom4_tint: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom4_size: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom5_tint: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom1_size: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom2_size: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom2_tint: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom3_tint: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom3_size: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom4_tint: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom4_size: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom5_tint: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom5_size: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom_dirt_mask_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom_dirt_mask_tint: bool = false
+    pub view_target_pov_post_process_settings_b_override_bloom_dirt_mask: bool = false
+    pub view_target_pov_post_process_settings_b_override_auto_exposure_low_percent: bool = false
+    pub view_target_pov_post_process_settings_b_override_auto_exposure_high_percent: bool = false
+    pub view_target_pov_post_process_settings_b_override_auto_exposure_min_brightness: bool = false
+    pub view_target_pov_post_process_settings_b_override_auto_exposure_max_brightness: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom5_size: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom_dirt_mask_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom_dirt_mask_tint: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_bloom_dirt_mask: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_auto_exposure_low_percent: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_auto_exposure_high_percent: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_auto_exposure_min_brightness: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_auto_exposure_max_brightness: bool = false
+    pub view_target_pov_post_process_settings_b_override_auto_exposure_speed_up: bool = false
+    pub view_target_pov_post_process_settings_b_override_auto_exposure_speed_down: bool = false
+    pub view_target_pov_post_process_settings_b_override_auto_exposure_bias: bool = false
+    pub view_target_pov_post_process_settings_b_override_histogram_log_min: bool = false
+    pub view_target_pov_post_process_settings_b_override_histogram_log_max: bool = false
+    pub view_target_pov_post_process_settings_b_override_lens_flare_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_lens_flare_tint: bool = false
+    pub view_target_pov_post_process_settings_b_override_lens_flare_tints: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_auto_exposure_speed_up: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_auto_exposure_speed_down: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_auto_exposure_bias: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_histogram_log_min: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_histogram_log_max: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lens_flare_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lens_flare_tint: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lens_flare_tints: bool = false
+    pub view_target_pov_post_process_settings_b_override_lens_flare_bokeh_size: bool = false
+    pub view_target_pov_post_process_settings_b_override_lens_flare_bokeh_shape: bool = false
+    pub view_target_pov_post_process_settings_b_override_lens_flare_threshold: bool = false
+    pub view_target_pov_post_process_settings_b_override_vignette_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_vignette_color: bool = false
+    pub view_target_pov_post_process_settings_b_override_grain_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_grain_jitter: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lens_flare_bokeh_size: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lens_flare_bokeh_shape: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lens_flare_threshold: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_vignette_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_vignette_color: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_grain_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_grain_jitter: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_static_fraction: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_radius: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_fade_distance: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_fade_radius: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_distance: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_radius_in_ws: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_power: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_bias: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_static_fraction: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_radius: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_fade_distance: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_fade_radius: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_distance: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_radius_in_ws: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_power: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_bias: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_quality: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_mip_blend: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_mip_scale: bool = false
+    pub view_target_pov_post_process_settings_b_override_ambient_occlusion_mip_threshold: bool = false
+    pub view_target_pov_post_process_settings_b_override_lpv_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_lpv_warp_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_lpv_size: bool = false
+    pub view_target_pov_post_process_settings_b_override_lpv_secondary_occlusion_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_quality: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_mip_blend: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_mip_scale: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_ambient_occlusion_mip_threshold: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lpv_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lpv_warp_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lpv_size: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lpv_secondary_occlusion_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_lpv_secondary_bounce_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_lpv_geometry_volume_bias: bool = false
+    pub view_target_pov_post_process_settings_b_override_lpv_vpl_injection_bias: bool = false
+    pub view_target_pov_post_process_settings_b_override_lpv_emissive_injection_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_lpv_transmission_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_indirect_lighting_color: bool = false
+    pub view_target_pov_post_process_settings_b_override_indirect_lighting_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_color_grading_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lpv_secondary_bounce_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lpv_geometry_volume_bias: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lpv_vpl_injection_bias: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lpv_emissive_injection_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_lpv_transmission_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_indirect_lighting_color: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_indirect_lighting_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_color_grading_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_color_grading_lut: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_focal_distance: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_focal_region: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_near_transition_region: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_far_transition_region: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_scale: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_max_bokeh_size: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_near_blur_size: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_color_grading_lut: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_focal_distance: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_focal_region: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_near_transition_region: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_far_transition_region: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_scale: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_max_bokeh_size: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_near_blur_size: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_far_blur_size: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_method: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_bokeh_shape: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_occlusion: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_color_threshold: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_size_threshold: bool = false
+    pub view_target_pov_post_process_settings_b_override_depth_of_field_sky_focus_distance: bool = false
+    pub view_target_pov_post_process_settings_b_override_motion_blur_amount: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_far_blur_size: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_method: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_bokeh_shape: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_occlusion: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_color_threshold: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_size_threshold: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_depth_of_field_sky_focus_distance: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_motion_blur_amount: bool = false
+    pub view_target_pov_post_process_settings_b_override_motion_blur_max: bool = false
+    pub view_target_pov_post_process_settings_b_override_motion_blur_per_object_size: bool = false
+    pub view_target_pov_post_process_settings_b_override_screen_percentage: bool = false
+    pub view_target_pov_post_process_settings_b_override_anti_aliasing_method: bool = false
+    pub view_target_pov_post_process_settings_b_override_screen_space_reflection_intensity: bool = false
+    pub view_target_pov_post_process_settings_b_override_screen_space_reflection_quality: bool = false
+    pub view_target_pov_post_process_settings_b_override_screen_space_reflection_max_roughness: bool = false
+    pub view_target_pov_post_process_settings_b_override_screen_space_reflection_roughness_scale: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_motion_blur_max: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_motion_blur_per_object_size: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_screen_percentage: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_anti_aliasing_method: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_screen_space_reflection_intensity: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_screen_space_reflection_quality: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_screen_space_reflection_max_roughness: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_screen_space_reflection_roughness_scale: bool = false
+    pub view_target_pov_post_process_settings_b_override_use_ibl_driven_ssr: bool = false
+    pub view_target_pov_post_process_settings_b_override_additional_material_set_sky_light_multiplier: bool = false
+    pub view_target_pov_post_process_settings_b_override_clutter_layers: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_use_ibl_driven_ssr: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_additional_material_set_sky_light_multiplier: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_b_override_clutter_layers: bool = false
+    pub view_target_pov_post_process_settings_film_white_point_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_white_point_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_white_point_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_white_point_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_white_point_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_white_point_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_white_point_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_white_point_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_shadow_tint_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_shadow_tint_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_shadow_tint_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_shadow_tint_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_shadow_tint_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_shadow_tint_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_shadow_tint_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_shadow_tint_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_shadow_tint_blend: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_shadow_tint_blend: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_shadow_tint_amount: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_shadow_tint_amount: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_saturation: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_saturation: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_channel_mixer_red_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_channel_mixer_red_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_channel_mixer_red_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_channel_mixer_red_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_channel_mixer_red_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_channel_mixer_red_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_channel_mixer_red_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_channel_mixer_red_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_channel_mixer_green_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_channel_mixer_green_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_channel_mixer_green_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_channel_mixer_green_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_channel_mixer_green_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_channel_mixer_green_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_channel_mixer_green_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_channel_mixer_green_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_channel_mixer_blue_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_channel_mixer_blue_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_channel_mixer_blue_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_channel_mixer_blue_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_channel_mixer_blue_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_channel_mixer_blue_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_channel_mixer_blue_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_channel_mixer_blue_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_contrast: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_contrast: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_toe_amount: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_toe_amount: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_heal_amount: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_heal_amount: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_film_dynamic_range: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_film_dynamic_range: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_min_exposure_film_toe_amount: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_min_exposure_film_toe_amount: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_min_film_toe_amount: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_min_film_toe_amount: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_max_exposure_film_toe_amount: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_max_exposure_film_toe_amount: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_max_film_toe_amount: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_max_film_toe_amount: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_scene_color_tint_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_scene_color_tint_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_scene_color_tint_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_scene_color_tint_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_scene_color_tint_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_scene_color_tint_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_scene_color_tint_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_scene_color_tint_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_scene_fringe_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_scene_fringe_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_scene_fringe_saturation: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_scene_fringe_saturation: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom_threshold: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom_threshold: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom1_size: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom1_size: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom2_size: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom2_size: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom3_size: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom3_size: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom4_size: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom4_size: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom5_size: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom5_size: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom1_tint_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom1_tint_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom1_tint_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom1_tint_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom1_tint_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom1_tint_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom1_tint_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom1_tint_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom2_tint_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom2_tint_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom2_tint_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom2_tint_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom2_tint_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom2_tint_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom2_tint_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom2_tint_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom3_tint_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom3_tint_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom3_tint_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom3_tint_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom3_tint_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom3_tint_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom3_tint_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom3_tint_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom4_tint_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom4_tint_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom4_tint_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom4_tint_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom4_tint_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom4_tint_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom4_tint_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom4_tint_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom5_tint_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom5_tint_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom5_tint_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom5_tint_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom5_tint_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom5_tint_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom5_tint_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom5_tint_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom_dirt_mask_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom_dirt_mask_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom_dirt_mask_tint_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom_dirt_mask_tint_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom_dirt_mask_tint_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom_dirt_mask_tint_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom_dirt_mask_tint_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom_dirt_mask_tint_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom_dirt_mask_tint_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_bloom_dirt_mask_tint_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_bloom_dirt_mask: u64 = 0u64
+    pub last_frame_camera_cache_pov_post_process_settings_bloom_dirt_mask: u64 = 0u64
+    pub view_target_pov_post_process_settings_lpv_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lpv_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lpv_warp_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lpv_warp_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lpv_vpl_injection_bias: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lpv_vpl_injection_bias: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lpv_size: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lpv_size: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lpv_secondary_occlusion_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lpv_secondary_occlusion_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lpv_secondary_bounce_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lpv_secondary_bounce_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lpv_geometry_volume_bias: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lpv_geometry_volume_bias: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lpv_emissive_injection_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lpv_emissive_injection_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lpv_transmission_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lpv_transmission_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_cubemap_tint_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_cubemap_tint_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_cubemap_tint_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_cubemap_tint_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_cubemap_tint_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_cubemap_tint_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_cubemap_tint_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_cubemap_tint_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_cubemap_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_cubemap_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_cubemap: u64 = 0u64
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_cubemap: u64 = 0u64
+    pub view_target_pov_post_process_settings_auto_exposure_low_percent: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_auto_exposure_low_percent: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_auto_exposure_high_percent: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_auto_exposure_high_percent: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_auto_exposure_min_brightness: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_auto_exposure_min_brightness: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_auto_exposure_max_brightness: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_auto_exposure_max_brightness: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_auto_exposure_speed_up: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_auto_exposure_speed_up: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_auto_exposure_speed_down: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_auto_exposure_speed_down: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_auto_exposure_bias: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_auto_exposure_bias: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_histogram_log_min: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_histogram_log_min: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_histogram_log_max: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_histogram_log_max: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tint_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tint_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tint_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tint_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tint_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tint_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tint_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tint_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_bokeh_size: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_bokeh_size: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_threshold: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_threshold: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_bokeh_shape: u64 = 0u64
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_bokeh_shape: u64 = 0u64
+    pub view_target_pov_post_process_settings_lens_flare_tints_0_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_0_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_0_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_0_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_0_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_0_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_0_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_0_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_1_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_1_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_1_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_1_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_1_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_1_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_1_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_1_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_2_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_2_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_2_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_2_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_2_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_2_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_2_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_2_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_3_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_3_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_3_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_3_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_3_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_3_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_3_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_3_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_4_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_4_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_4_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_4_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_4_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_4_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_4_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_4_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_5_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_5_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_5_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_5_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_5_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_5_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_5_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_5_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_6_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_6_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_6_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_6_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_6_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_6_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_6_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_6_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_7_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_7_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_7_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_7_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_7_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_7_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_lens_flare_tints_7_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_lens_flare_tints_7_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_vignette_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_vignette_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_vignette_color_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_vignette_color_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_vignette_color_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_vignette_color_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_vignette_color_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_vignette_color_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_vignette_color_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_vignette_color_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_grain_jitter: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_grain_jitter: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_grain_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_grain_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_occlusion_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_occlusion_static_fraction: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_static_fraction: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_occlusion_radius: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_radius: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_occlusion_radius_in_ws: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_radius_in_ws: bool = false
+    pub view_target_pov_post_process_settings_ambient_occlusion_fade_distance: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_fade_distance: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_occlusion_fade_radius: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_fade_radius: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_occlusion_distance: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_distance: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_occlusion_power: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_power: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_occlusion_bias: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_bias: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_occlusion_quality: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_quality: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_occlusion_mip_blend: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_mip_blend: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_occlusion_mip_scale: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_mip_scale: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ambient_occlusion_mip_threshold: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_ambient_occlusion_mip_threshold: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_indirect_lighting_color_r: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_indirect_lighting_color_r: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_indirect_lighting_color_g: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_indirect_lighting_color_g: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_indirect_lighting_color_b: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_indirect_lighting_color_b: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_indirect_lighting_color_a: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_indirect_lighting_color_a: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_indirect_lighting_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_indirect_lighting_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_color_grading_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_color_grading_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_color_grading_lut: u64 = 0u64
+    pub last_frame_camera_cache_pov_post_process_settings_color_grading_lut: u64 = 0u64
+    pub view_target_pov_post_process_settings_depth_of_field_method: u8 = 0u8
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_method: u8 = 0u8
+    pub view_target_pov_post_process_settings_depth_of_field_focal_distance: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_focal_distance: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_depth_of_field_focal_region: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_focal_region: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_depth_of_field_near_transition_region: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_near_transition_region: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_depth_of_field_far_transition_region: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_far_transition_region: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_depth_of_field_scale: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_scale: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_depth_of_field_max_bokeh_size: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_max_bokeh_size: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_depth_of_field_near_blur_size: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_near_blur_size: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_depth_of_field_far_blur_size: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_far_blur_size: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_depth_of_field_bokeh_shape: u64 = 0u64
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_bokeh_shape: u64 = 0u64
+    pub view_target_pov_post_process_settings_depth_of_field_occlusion: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_occlusion: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_depth_of_field_color_threshold: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_color_threshold: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_depth_of_field_size_threshold: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_size_threshold: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_depth_of_field_sky_focus_distance: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_depth_of_field_sky_focus_distance: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_motion_blur_amount: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_motion_blur_amount: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_motion_blur_max: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_motion_blur_max: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_motion_blur_per_object_size: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_motion_blur_per_object_size: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_screen_percentage: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_screen_percentage: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_anti_aliasing_method: u8 = 0u8
+    pub last_frame_camera_cache_pov_post_process_settings_anti_aliasing_method: u8 = 0u8
+    pub view_target_pov_post_process_settings_screen_space_reflection_intensity: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_screen_space_reflection_intensity: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_screen_space_reflection_quality: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_screen_space_reflection_quality: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_screen_space_reflection_max_roughness: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_screen_space_reflection_max_roughness: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_ibl_driven_ssr: bool = false
+    pub last_frame_camera_cache_pov_post_process_settings_ibl_driven_ssr: bool = false
+    pub view_target_pov_post_process_settings_additional_material_set_sky_light_multiplier: f32 = 0.0f32
+    pub last_frame_camera_cache_pov_post_process_settings_additional_material_set_sky_light_multiplier: f32 = 0.0f32
+    pub view_target_pov_post_process_settings_post_process_ambient_sound: u64 = 0u64
+    pub last_frame_camera_cache_pov_post_process_settings_post_process_ambient_sound: u64 = 0u64
+    pub blend_params_blend_time: f32 = 0.0f32
+    pub blend_params_blend_function: u8 = 0u8
+    pub blend_params_blend_exp: f32 = 0.0f32
+    pub blend_params_b_lock_outgoing: bool = false
+    pub blend_time_to_go: f32 = 0.0f32
+    pub camera_cache_pov_rotation_pitch: f32 = 0.0f32
+    pub camera_cache_pov_rotation_yaw: f32 = 0.0f32
+    pub camera_cache_pov_rotation_roll: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb APlayerController
@@ -1240,6 +1921,7 @@ pub struct APlayerController {
     pub f_0x3433f: u8 = 0u8
     pub start_spot_object_index: i32 = 0i32
     pub start_spot_object_serial_number: i32 = 0i32
+    pub controlling_dir_track_inst: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb APointOfInterestActor
@@ -2235,6 +2917,8 @@ pub struct APrimalBuff {
     pub f_0x4936258: u64 = 0u64
     pub f_0x4936288: u64 = 0u64
     pub f_0x49364d0: u64 = 0u64
+    pub b_forced_on_spectator_player_controller: bool = false
+    pub b_enabled_collision_notify: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalBuff_Companion
@@ -6391,6 +7075,7 @@ pub struct APrimalCharacter {
     pub f_0x4935b80: u64 = 0u64
     pub f_0x4935e40: u64 = 0u64
     pub f_0x499a128: u64 = 0u64
+    pub b_force_simple_teleport_fade: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController
@@ -9659,6 +10344,14 @@ pub struct APrimalDinoCharacter {
     pub tame_ineffectiveness_modifier: f32 = 0.0f32
     pub taming_ineffectiveness_modifier_increase_by_damage_percent: f32 = 0.0f32
     pub replicated_based_movement_location_x: f32 = 0.0f32
+    pub allow_painting_color_regions_0: u8 = 0u8
+    pub allow_painting_color_regions_1: u8 = 0u8
+    pub allow_painting_color_regions_2: u8 = 0u8
+    pub allow_painting_color_regions_3: u8 = 0u8
+    pub allow_painting_color_regions_4: u8 = 0u8
+    pub allow_painting_color_regions_5: u8 = 0u8
+    pub follow_stopping_distance: u8 = 0u8
+    pub tamed_ai_targeting_range: u8 = 0u8
 }
 
 /// @derived ShooterGameServer.pdb APrimalEmitterSpawnable
@@ -13923,6 +14616,8 @@ pub struct APrimalShip {
     pub f_0x49359f0: u64 = 0u64
     pub primary_actor_tick_b_saved_actor_tick_state: bool = false
     pub primary_actor_tick_b_saved_actor_tick_state_value: bool = false
+    pub owning_player_id: i32 = 0i32
+    pub net_update_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGameServer.pdb APrimalStingerShip
@@ -19446,6 +20141,10 @@ pub struct APrimalStructureDoor {
     pub f_0x5f7: u8 = 0u8
     pub bed_id: i32 = 0i32
     pub f_0x497f430: u64 = 0u64
+    pub net_update_time: f64 = 0.0f64
+    pub second_door_default_rot_pitch: f32 = 0.0f32
+    pub second_door_default_rot_yaw: f32 = 0.0f32
+    pub second_door_default_rot_roll: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureElevatorPlatform
@@ -20193,6 +20892,7 @@ pub struct APrimalStructureElevatorPlatform {
     pub current_pin_code: u32 = 0u32
     pub f_0x497f318: u64 = 0u64
     pub f_0x4935a00: u64 = 0u64
+    pub net_update_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureElevatorTrack
@@ -39865,6 +40565,12 @@ pub struct AShooterCharacter {
     pub f_0x49361a8: u64 = 0u64
     pub f_0x4936260: u64 = 0u64
     pub ladder_lateral_jump_velocity: f32 = 0.0f32
+    pub net_update_time: f64 = 0.0f64
+    pub buffs_room: i32 = 0i32
+    pub buff_extra_damage_multiplier: f32 = 0.0f32
+    pub notify_input_event_invocation_list_room: i32 = 0i32
+    pub b_use_blueprint_jump_input_events: bool = false
+    pub local_last_viewing_inventory_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGameServer.pdb AShooterGameMode
@@ -42513,6 +43219,7 @@ pub struct AShooterHUD {
     pub current_opened_inventory: u64 = 0u64
     pub f_0x497e068: u64 = 0u64
     pub f_0x4934d00: u64 = 0u64
+    pub killed_icon: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerCameraManager
@@ -46647,6 +47354,7 @@ pub struct AShooterPlayerController {
     pub f_0x19f6: u8 = 0u8
     pub f_0x19f7: u8 = 0u8
     pub f_0x499a128: u64 = 0u64
+    pub last_large_quantity_transer_all_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerState
@@ -47561,6 +48269,15 @@ pub struct AShooterPlayerState {
     pub f_0xb14: u8 = 0u8
     pub f_0xb15: u8 = 0u8
     pub f_0xb16: u8 = 0u8
+    pub default_item_slot_engrams_0: u8 = 0u8
+    pub default_item_slot_engrams_1: u8 = 0u8
+    pub default_item_slot_engrams_2: u8 = 0u8
+    pub default_item_slot_engrams_3: u8 = 0u8
+    pub default_item_slot_engrams_4: u8 = 0u8
+    pub default_item_slot_engrams_5: u8 = 0u8
+    pub default_item_slot_engrams_6: u8 = 0u8
+    pub default_item_slot_engrams_7: u8 = 0u8
+    pub net_update_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGameServer.pdb AShooterProjectile
@@ -49518,6 +50235,20 @@ pub struct AShooterWeapon {
     pub f_0x49363d0: u64 = 0u64
     pub f_0x49363d8: u64 = 0u64
     pub net_update_time: f64 = 0.0f64
+    pub harvest_anim_pawn1_p: u64 = 0u64
+    pub equip_anim_pawn1_p: u64 = 0u64
+    pub alternate_inventory_equip_anim: u64 = 0u64
+    pub shield_hit_anim_pawn1_p: u64 = 0u64
+    pub fire_anim_pawn1_p: u64 = 0u64
+    pub targeting_fire_anim_pawn1_p: u64 = 0u64
+    pub muzzle_fx_fpv: u64 = 0u64
+    pub alt_muzzle_fx_fpv: u64 = 0u64
+    pub b_instant_reload_requested: bool = false
+    pub reload_anim_pawn1_p: u64 = 0u64
+    pub partial_reload_anim_pawn1_p: u64 = 0u64
+    pub targeting_reload_anim_pawn1_p: u64 = 0u64
+    pub reload_camera_shake_speed_scale: f32 = 0.0f32
+    pub weapon_break_anim_pawn1_p: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_Activated
@@ -51051,6 +51782,12 @@ pub struct AShooterWeapon_Climb {
     pub f_0x49343e8: u64 = 0u64
     pub f_0x4935de8: u64 = 0u64
     pub f_0x4936020: u64 = 0u64
+    pub turn_right_anim_pawn1_p: u64 = 0u64
+    pub turn_left_anim_pawn1_p: u64 = 0u64
+    pub turn_right_anim_hanging_pawn1_p: u64 = 0u64
+    pub turn_left_anim_hanging_pawn1_p: u64 = 0u64
+    pub equip_anim_pawn1_p: u64 = 0u64
+    pub alternate_inventory_equip_anim: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_FlameThrower
@@ -54697,6 +55434,12 @@ pub struct FActiveSound {
     pub b_center_channel_only: bool = false
     pub b_got_interior_settings: bool = false
     pub b_is_ui_sound: bool = false
+    pub b_has_attenuation_settings: bool = false
+    pub b_should_remain_active_if_dropped: bool = false
+    pub b_finished: bool = false
+    pub target_adjust_volume_multiplier: f32 = 0.0f32
+    pub target_adjust_volume_stop_time: f32 = 0.0f32
+    pub b_fading_out: bool = false
 }
 
 /// @derived ShooterGameServer.pdb FActorSpawnParameters
@@ -54805,6 +55548,7 @@ pub struct FBodyInstance {
     pub rigid_actor_async: u64 = 0u64
     pub b_simulate_physics: bool = false
     pub sync_bodies_link_prev_link: u64 = 0u64
+    pub collision_enabled: u8 = 0u8
 }
 
 /// @derived ShooterGameServer.pdb FBoid
@@ -55269,6 +56013,8 @@ pub struct FItemNetInfo {
     pub egg_random_mutations_male: i32 = 0i32
     pub egg_gender_override: i32 = 0i32
     pub weapon_clip_ammo: u32 = 0u32
+    pub b_is_equipped: bool = false
+    pub b_is_slot: bool = false
 }
 
 /// @derived ShooterGameServer.pdb FKBoxElem
@@ -56520,6 +57266,23 @@ pub struct UBrushComponent {
     pub b_hidden_in_game: bool = false
     pub b_solid_when_shown_in_game: bool = false
     pub move_ignore_actors_data: u64 = 0u64
+    pub object_flags: u32 = 0u32
+    pub relative_location_x: f32 = 0.0f32
+    pub relative_location_y: f32 = 0.0f32
+    pub relative_location_z: f32 = 0.0f32
+    pub relative_rotation_pitch: f32 = 0.0f32
+    pub relative_rotation_yaw: f32 = 0.0f32
+    pub relative_rotation_roll: f32 = 0.0f32
+    pub scoped_movement_stack_count: i32 = 0i32
+    pub overlapping_components_count: i32 = 0i32
+    pub body_instance_b_simulate_physics: bool = false
+    pub body_instance_rigid_actor_sync: u64 = 0u64
+    pub body_instance_rigid_actor_async: u64 = 0u64
+    pub b_generate_overlap_events: bool = false
+    pub b_force_overlap_events: bool = false
+    pub component_velocity_x: f32 = 0.0f32
+    pub component_velocity_y: f32 = 0.0f32
+    pub component_velocity_z: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb UCameraComponent
@@ -56602,6 +57365,9 @@ pub struct UCapsuleComponent {
     pub b_use_attach_parent_bound: bool = false
     pub b_client_sync_always_update_physics_collision: bool = false
     pub b_auto_register: bool = false
+    pub body_instance_b_simulate_physics: bool = false
+    pub body_instance_rigid_actor_sync: u64 = 0u64
+    pub body_instance_rigid_actor_async: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UChannel
@@ -56773,6 +57539,27 @@ pub struct UCharacterMovementComponent {
     pub b_shrink_proxy_capsule: bool = false
     pub b_defer_update_move_component: bool = false
     pub b_use_root_motion_for_locomotion: bool = false
+    pub last_client_move_time: f64 = 0.0f64
+    pub pending_launch_velocity_x: f32 = 0.0f32
+    pub pending_launch_velocity_y: f32 = 0.0f32
+    pub b_was_avoidance_updated: bool = false
+    pub b_use_rvo_post_process: bool = false
+    pub b_defer_update_based_movement: bool = false
+    pub b_prevent_exiting_water: bool = false
+    pub b_force_prevent_exiting_water: bool = false
+    pub b_prevent_entering_water: bool = false
+    pub b_pending_launch_no_lower_velocity: bool = false
+    pub b_force_next_tick_update: bool = false
+    pub pending_launch_velocity_z: f32 = 0.0f32
+    pub pending_async_traces_count: i32 = 0i32
+    pub b_always_check_for_invallid_floor: bool = false
+    pub b_falling_ai_temp_ignore_dino_rider_mesh: bool = false
+    pub b_disable_timestamp_verification: bool = false
+    pub max_impulse_velocity_z: f32 = 0.0f32
+    pub pending_impulse_to_apply_x: f32 = 0.0f32
+    pub pending_impulse_to_apply_y: f32 = 0.0f32
+    pub pending_impulse_to_apply_z: f32 = 0.0f32
+    pub low_quality_ticking_modulus: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb UCheatManager
@@ -56832,6 +57619,24 @@ pub struct UClass {
     pub internal_index: i32 = 0i32
     pub property_link: u64 = 0u64
     pub b_is_game_class: bool = false
+    pub func_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_2_padding_pad_0: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_2_padding_pad_1: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_2_padding_pad_2: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_2_padding_pad_3: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_3_padding_pad_0: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_3_padding_pad_1: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_3_padding_pad_2: u8 = 0u8
+    pub func_map_pairs_elements_allocation_flags_inline_data_3_padding_pad_3: u8 = 0u8
+    pub interfaces_count: i32 = 0i32
+    pub class_generated_by: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UControlPointMeshComponent
@@ -57628,6 +58433,8 @@ pub struct UMaterialInstanceDynamic {
     pub reentrant_flag: bool = false
     pub parent: u64 = 0u64
     pub value: u64 = 0u64
+    pub b_has_static_permutation_resource: bool = false
+    pub b_override_subsurface_profile: bool = false
 }
 
 /// @derived ShooterGameServer.pdb UMeshComponent
@@ -57774,6 +58581,7 @@ pub struct UNetConnection {
     pub send_buffer_num: i64 = 0i64
     pub queued_bytes: i32 = 0i32
     pub value: u64 = 0u64
+    pub actor_channels_pairs_elements_data_data: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UNetDriver
@@ -58019,6 +58827,7 @@ pub struct UParticleSystemComponent {
     pub primary_component_tick_b_tick_enabled: bool = false
     pub scoped_movement_stack_count: i32 = 0i32
     pub scoped_movement_stack_data: u64 = 0u64
+    pub primary_component_tick_tick_task_level: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UPawnAction_BlueprintBase
@@ -58119,6 +58928,7 @@ pub struct UPlayer {
     pub transferring_player_data_id: u64 = 0u64
     pub outer: u64 = 0u64
     pub current_net_speed: i32 = 0i32
+    pub internal_index: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb UPointLightComponent
@@ -59466,6 +60276,8 @@ pub struct UPrimalCharacterStatusComponent {
     pub recovery_rate_status_value_4: f32 = 0.0f32
     pub f_0x497fe68: u64 = 0u64
     pub f_0x4933118: u64 = 0u64
+    pub default_hypothermic_insulation: f32 = 0.0f32
+    pub default_hyperthermic_insulation: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb UPrimalDinoStatusComponent
@@ -61104,6 +61916,7 @@ pub struct UPrimalInventoryComponent {
     pub f_0x4935cc0: u64 = 0u64
     pub f_0x4935d88: u64 = 0u64
     pub f_0x49360e0: u64 = 0u64
+    pub item_crafting_sound_override: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent_Static
@@ -63382,6 +64195,7 @@ pub struct UPrimitiveComponent {
     pub scoped_movement_stack_count: i32 = 0i32
     pub b_allow_actor_update_callback: bool = false
     pub body_instance_b_update_mass_when_scale_changes: bool = false
+    pub collision_enabled: u8 = 0u8
 }
 
 /// @derived ShooterGameServer.pdb UProjectileMovementComponent
@@ -63695,6 +64509,8 @@ pub struct UShapeComponent {
     pub b_absolute_rotation: bool = false
     pub b_absolute_scale: bool = false
     pub attach_socket_name: u64 = 0
+    pub body_instance_owner_component_object_serial_number: i32 = 0i32
+    pub body_instance_owner_component_object_index: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb UShipModuleComponent
@@ -63738,6 +64554,37 @@ pub struct UShooterCharacterMovement {
     pub acceleration_x: f32 = 0.0
     pub acceleration_y: f32 = 0.0
     pub acceleration_z: f32 = 0.0
+    pub b_prevent_physics_mode_change: bool = false
+    pub pending_async_traces_count: i32 = 0i32
+    pub pending_async_traces_room: i32 = 0i32
+    pub pending_async_traces_data: u64 = 0u64
+    pub custom_movement_mode: u8 = 0u8
+    pub b_maintain_horizontal_ground_velocity: bool = false
+    pub b_impart_base_velocity_x: bool = false
+    pub b_impart_base_velocity_y: bool = false
+    pub b_impart_base_velocity_z: bool = false
+    pub b_impart_base_angular_velocity: bool = false
+    pub b_can_slide: bool = false
+    pub b_just_teleported: bool = false
+    pub b_network_update_received: bool = false
+    pub b_network_movement_mode_changed: bool = false
+    pub b_notify_apex: bool = false
+    pub b_cheat_flying: bool = false
+    pub b_wants_to_crouch: bool = false
+    pub b_wants_to_prone: bool = false
+    pub b_crouch_maintains_base_location: bool = false
+    pub b_ignore_base_rotation: bool = false
+    pub b_fast_attached_move: bool = false
+    pub b_always_check_floor: bool = false
+    pub b_use_flat_base_for_floor_checks: bool = false
+    pub b_performing_jump_off: bool = false
+    pub b_requested_move_use_acceleration: bool = false
+    pub b_acceleration_follows_rotation: bool = false
+    pub b_prevent_water_surface_hopping: bool = false
+    pub b_check_falling_ai_temp_ignore_dino_rider_mesh: bool = false
+    pub b_always_check_for_invallid_floor: bool = false
+    pub b_falling_ai_temp_ignore_dino_rider_mesh: bool = false
+    pub b_disable_timestamp_verification: bool = false
 }
 
 /// @derived ShooterGameServer.pdb UShooterCheatManager
@@ -65267,6 +66114,15 @@ pub struct USkeletalMeshComponent {
     pub b_use_attach_parent_bound: bool = false
     pub b_client_sync_always_update_physics_collision: bool = false
     pub b_ignore_parent_transform_update: bool = false
+    pub tick_pose_delegate_delegate_instance: u64 = 0u64
+    pub primary_component_tick_tick_group: u8 = 0u8
+    pub scoped_movement_stack_count: i32 = 0i32
+    pub scoped_movement_stack_data: u64 = 0u64
+    pub prevent_sound_cues_time: f64 = 0.0f64
+    pub master_bone_map_count: i32 = 0i32
+    pub master_bone_map_room: i32 = 0i32
+    pub master_bone_map_data: u64 = 0u64
+    pub collision_enabled: u8 = 0u8
 }
 
 /// @derived ShooterGameServer.pdb USkeletalMeshSocket
@@ -65416,6 +66272,7 @@ pub struct USkinnedMeshComponent {
     pub on_component_begin_overlap_invocation_list_data: u64 = 0u64
     pub b_render_dynamic_data_dirty: bool = false
     pub move_ignore_actors_data: u64 = 0u64
+    pub b_pose_ticked: bool = false
 }
 
 /// @derived ShooterGameServer.pdb USkyLightComponent
@@ -65671,6 +66528,18 @@ pub struct USpotLightComponent {
     pub b_use_bp_on_component_tick: bool = false
     pub b_render_transform_dirty: bool = false
     pub primary_component_tick_b_run_on_any_thread: bool = false
+    pub b_allow_actor_update_callback: bool = false
+    pub b_absolute_translation_deprecated: bool = false
+    pub b_visible: bool = false
+    pub b_hidden_in_game: bool = false
+    pub b_attached_sounds_force_high_priority: bool = false
+    pub b_should_update_physics_volume: bool = false
+    pub b_update_child_overlaps: bool = false
+    pub b_bounds_change_triggers_streaming_data_rebuild: bool = false
+    pub b_use_attach_parent_bound: bool = false
+    pub b_world_to_component_updated: bool = false
+    pub b_client_sync_always_update_physics_collision: bool = false
+    pub b_ignore_parent_transform_update: bool = false
 }
 
 /// @derived ShooterGameServer.pdb USpringArmComponent
@@ -66389,6 +67258,32 @@ pub struct APlayerState {
     pub old_name_data: u64 = 0u64
     pub b_is_a_bot: bool = false
     pub b_from_previous_level: bool = false
+    pub last_frame_force_net_update: i32 = 0i32
+    pub net_update_time: f64 = 0.0f64
+    pub b_net_multicasting: bool = false
+    pub b_prevent_regular_force_net_update: bool = false
+    pub net_dormancy: u8 = 0u8
+    pub b_net_use_client_relevancy: bool = false
+    pub b_use_network_spatialization: bool = false
+    pub b_only_relevant_to_owner: bool = false
+    pub b_force_replicate_dormant_children_without_spatial_relevancy: bool = false
+    pub b_find_camera_component_when_view_target: bool = false
+    pub b_bp_pre_initialize_components: bool = false
+    pub b_bp_post_initialize_components: bool = false
+    pub b_force_network_spatialization: bool = false
+    pub b_stasis_component_radius_force_distance_check: bool = false
+    pub b_use_bp_inventory_item_used: bool = false
+    pub b_use_bp_inventory_item_dropped: bool = false
+    pub b_bp_inventory_item_used_handles_durability: bool = false
+    pub b_use_bp_force_allows_inventory_use: bool = false
+    pub b_always_create_physics_state: bool = false
+    pub b_replicate_rotation_high_quality: bool = false
+    pub b_replicate_velocity_high_quality: bool = false
+    pub b_only_replicate_on_net_forced_update: bool = false
+    pub b_actor_initialized: bool = false
+    pub b_actor_seamless_traveled: bool = false
+    pub b_ignores_origin_shifting: bool = false
+    pub b_replicate_hidden: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalRift
@@ -69131,6 +70026,9 @@ pub struct FTribeData {
     pub tribe_wars_data: u64 = 0u64
     pub members_configs_data: u64 = 0u64
     pub tribe_alliances_data: u64 = 0u64
+    pub members_player_data_id_set_server_elements_allocation_flags_num_bits: i32 = 0i32
+    pub members_player_data_id_set_server_elements_first_free_index: i32 = 0i32
+    pub members_player_data_id_set_server_hash_size: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb FTribeGovernment
@@ -69156,6 +70054,9 @@ pub struct FUniqueNetIdUInt64 {
 /// @derived ShooterGameServer.pdb FViewTargetTransitionParams
 pub struct FViewTargetTransitionParams {
     pub blend_time: f32 = 0.0f32
+    pub blend_function: u8 = 0u8
+    pub blend_exp: f32 = 0.0f32
+    pub b_lock_outgoing: bool = false
 }
 
 /// @derived ShooterGameServer.pdb SharedPointerInternals_FReferenceControllerState
@@ -69446,6 +70347,23 @@ pub struct UInputComponent {
     pub b_render_state_dirty: bool = false
     pub b_render_transform_dirty: bool = false
     pub b_render_dynamic_data_dirty: bool = false
+    pub b_auto_register: bool = false
+    pub b_tick_in_editor: bool = false
+    pub b_never_needs_render_update: bool = false
+    pub b_allow_concurrent_tick: bool = false
+    pub b_created_by_construction_script: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_wants_initialize_component: bool = false
+    pub b_has_been_created: bool = false
+    pub b_has_been_initialized: bool = false
+    pub b_always_replicate_property_conditional: bool = false
+    pub b_use_bp_on_component_tick: bool = false
+    pub b_use_bp_on_component_created: bool = false
+    pub b_only_initial_replication: bool = false
+    pub object_flags: u32 = 0u32
+    pub axis_bindings_room: i32 = 0i32
+    pub axis_bindings_data: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UInputSettings
@@ -69634,6 +70552,7 @@ pub struct UParticleSystem {
     pub b_orient_z_axis_toward_camera: bool = false
     pub b_force_high_quality_emitter: bool = false
     pub b_use_fixed_relative_bounding_box: bool = false
+    pub warmup_time: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb UPawnAction_Move
@@ -72333,6 +73252,22 @@ pub struct UUI_Hub {
     pub current_highlighted_object_index: i32 = 0i32
     pub current_highlighted_object_serial_number: i32 = 0i32
     pub active_sub_menu: u64 = 0u64
+    pub b_capture_mouse_input: bool = false
+    pub b_is_gameplay_ui: bool = false
+    pub overlay_widget_object_serial_number: i32 = 0i32
+    pub overlay_widget_object_index: i32 = 0i32
+    pub top_recentering_spacer_name: u64 = 0u64
+    pub inventory_menu_button_name: u64 = 0u64
+    pub tribe_manager_menu_button_name: u64 = 0u64
+    pub engrams_menu_button_name: u64 = 0u64
+    pub tame_groups_menu_button_name: u64 = 0u64
+    pub survivor_profile_menu_button_name: u64 = 0u64
+    pub mission_list_menu_button_name: u64 = 0u64
+    pub options_menu_button_name: u64 = 0u64
+    pub close_hub_button_name: u64 = 0u64
+    pub hexagon_currency_value_panel_name: u64 = 0u64
+    pub hexagon_currency_value_text_block_name: u64 = 0u64
+    pub sub_menu_widget_switcher_name: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UUI_Inventory
@@ -72419,6 +73354,9 @@ pub struct UUserWidget {
     pub object_flags: u32 = 0u32
     pub class: u64 = 0u64
     pub components_room: i32 = 0i32
+    pub player_context_local_player_object_serial_number: i32 = 0i32
+    pub player_context_local_player_object_index: i32 = 0i32
+    pub widget_tree: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UWidget
@@ -72834,4 +73772,45 @@ pub struct UPrimalColorSet {
 
 pub struct UPrimalStructureSettings {
     pub decay_destruction_period_multiplier: f32 = 0.0f32
+}
+
+pub struct FScopedMovementUpdate {
+    pub b_defer_updates: bool = false
+    pub b_has_valid_overlaps_at_end: bool = false
+    pub pending_overlaps_room: i32 = 0i32
+    pub pending_overlaps_count: i32 = 0i32
+    pub pending_overlaps_data: u64 = 0u64
+    pub overlaps_at_end_data: u64 = 0u64
+    pub overlaps_at_end_room: i32 = 0i32
+    pub overlaps_at_end_count: i32 = 0i32
+}
+
+pub struct TSetElement_TPair_FClassMapKey_FMaxItemQuantityOverride {}
+
+pub struct UGameUserSettings {}
+
+pub struct UInterpTrackInstDirector {
+    pub old_view_target: u64 = 0u64
+}
+
+pub struct UPanelSlot {
+    pub content: u64 = 0u64
+}
+
+pub struct UPlayerHUDUI {
+    pub slot_items_data_list: u64 = 0u64
+    pub class: u64 = 0u64
+    pub alt_modifier_ref: u64 = 0u64
+    pub gamepad_active_background: u64 = 0u64
+}
+
+pub struct UPrimalSubMenuUI {
+    pub widget_tree: u64 = 0u64
+    pub overlay_widget_object_serial_number: i32 = 0i32
+    pub overlay_widget_object_index: i32 = 0i32
+}
+
+pub struct UWidgetSwitcher {
+    pub active_widget_index: i32 = 0i32
+    pub slots_count: i32 = 0i32
 }

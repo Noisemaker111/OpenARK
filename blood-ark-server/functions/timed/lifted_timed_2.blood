@@ -2,546 +2,958 @@
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_server_timed
 
-/// @derived pure-blood APrimalDinoCharacter::AutoDrag
-pub fn a_primal_dino_character_auto_drag(this: blood_ark_server_core.APrimalDinoCharacter, e_15_4294967295: blood_ark_server_core.APrimalCharacter, n16_51: blood_ark_server_core.UPrimalCharacterStatusComponent, n18_114: blood_ark_server_core.AShooterGameState, world: blood_ark_server_core.UWorld, n18_126: blood_ark_server_core.AShooterGameMode, n1_134: blood_ark_server_core.USkeletalMeshComponent, arr_150_u64: Vec<u64>, arr_160_u32: Vec<u32>, arr_160_u64: Vec<u64>, mut heard: blood_ark_server_core.Heard) {
-    let b1 = (this.auto_drag_by_pawn_object_serial_number == 0i32)
-    let b2 = ((this.auto_drag_by_pawn_object_serial_number != 0i32) && !((this.auto_drag_by_pawn_object_index.to_u32() & 0x80000000u32) != 0u32))
-    let b3 = (this.auto_drag_by_pawn_object_index < this.f_0x493d494.to_i32())
-    let b4 = (b2 && b3)
-    let v5 = (if ((this.auto_drag_by_pawn_object_index.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32()
-    let v6 = this.auto_drag_by_pawn_object_index.to_u32().wrapping_add(v5)
-    let v7 = (v6 & 0xffffu32).wrapping_sub(v5)
-    let v8 = ((v7.to_i32().to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64)
-    let v9 = (arr_150_u64.get_cloned((v6 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64)
-    let b10 = (v8.wrapping_add(v9) == 0u64)
-    let b11 = (b4 && (v8.wrapping_add(v9) != 0u64))
-    let b12 = (b1 || ((this.auto_drag_by_pawn_object_index.to_u32() & 0x80000000u32) != 0u32))
-    let b13 = !b3
-    let b14 = ((b12 || (b2 && b13)) || (b4 && b10))
-    let b15 = (b11 || b14)
-    let v16 = v7.to_i32().to_i64().to_u64()
-    let b17 = ((arr_160_u32.get_cloned(v16) ?? 0u32).to_i32() == this.auto_drag_by_pawn_object_serial_number)
-    let b18 = ((arr_160_u32.get_cloned(v16) ?? 0u32).to_i32() != this.auto_drag_by_pawn_object_serial_number)
-    let b19 = (b14 || (b18 || b10))
-    let v20 = (arr_160_u64.get_cloned(v16) ?? 0u64)
-    let b21 = (v20 == 0u64)
-    let b22 = (v20 != 0u64)
-    let b23 = ((b15 && !b19) && b22)
-    let b24 = !(((if e_15_4294967295.b_death_keep_capsule_collision { 1u8 } else { 0u8 }) & 0x1u8) != 0u8)
-    let b25 = !(((b15 && b19) || (b23 && (((if e_15_4294967295.b_death_keep_capsule_collision { 1u8 } else { 0u8 }) & 0x1u8) != 0u8))) || ((b23 && b24) && (((if e_15_4294967295.b_death_keep_capsule_collision { 1u8 } else { 0u8 }) & 0x40u8) != 0u8)))
-    let b26 = ((b12 || b13) || b10)
-    let b27 = ((b11 || b26) && (b26 || b18))
-    let b28 = (b15 && (!b26 && b17))
-    let b29 = (b28 && b21)
-    let b30 = (b28 && b22)
-    let b31 = (b27 || (((b29 || (b30 && b24)) || (b30 && (((if e_15_4294967295.b_death_keep_capsule_collision { 1u8 } else { 0u8 }) & 0x1u8) != 0u8))) && (b22 && (((if e_15_4294967295.b_death_keep_capsule_collision { 1u8 } else { 0u8 }) & 0x1u8) != 0u8))))
-    let b32 = (b25 && !b31)
-    let b33 = (v9.wrapping_add(v8) == 0u64)
-    let b34 = (b13 || b33)
-    let b35 = (b3 && (v9.wrapping_add(v8) != 0u64))
-    let b36 = (b32 && b35)
-    let b37 = (b36 && b22)
-    let b38 = ((((b32 && b34) || (b36 && b21)) || (b37 && !(((if e_15_4294967295.b_death_keep_capsule_collision { 1u8 } else { 0u8 }) & 0x40u8) != 0u8))) || (b37 && (((if e_15_4294967295.b_death_keep_capsule_collision { 1u8 } else { 0u8 }) & 0x40u8) != 0u8)))
-    let b39 = ((b25 && b31) || b38)
-    let b40 = ((b39 && !e_15_4294967295.b_is_dragging) && !this.b_is_being_dragged)
-    let b41 = (((b29 || (b30 && !((e_15_4294967295.object_flags & 0x100u32) != 0u32))) || (b30 && ((e_15_4294967295.object_flags & 0x100u32) != 0u32))) && (b22 && ((e_15_4294967295.object_flags & 0x100u32) != 0u32)))
-    let b42 = (b27 || b41)
-    let b43 = !b42
-    let b44 = (b40 && b43)
-    let b45 = (b44 && b35)
-    let b46 = (b45 && b22)
-    let b47 = !((e_15_4294967295.object_flags & 0x4000u32) != 0u32)
-    let b48 = ((((b44 && b34) || (b45 && b21)) || (b46 && b47)) || (b46 && ((e_15_4294967295.object_flags & 0x4000u32) != 0u32)))
-    let b49 = ((b40 && b42) || b48)
-    let b50 = ((e_15_4294967295.b_can_drag && !e_15_4294967295.b_is_immobilized) && !e_15_4294967295.b_is_carried)
-    let b51 = (b50 && !e_15_4294967295.b_is_mounted)
-    let b52 = (e_15_4294967295.my_character_status_component == 0u64)
-    let b53 = (b51 && (e_15_4294967295.my_character_status_component != 0u64))
-    let b54 = (e_15_4294967295.b_is_dead || e_15_4294967295.b_is_sleeping)
-    let b55 = (b53 && b54)
-    let b56 = (((((!e_15_4294967295.b_can_drag || e_15_4294967295.b_is_immobilized) || e_15_4294967295.b_is_carried) || (b50 && e_15_4294967295.b_is_mounted)) || (b51 && b52)) || b55)
-    let b57 = (b53 && !b54)
-    let v58 = std.f32.to_bits(((if this.b_is_baby { (((std.f32.from_bits(0x3f800000u32) - this.baby_age) * (this.baby_scale * this.drag_weight)) + (this.baby_age * this.drag_weight)) } else { this.drag_weight }) + (n16_51.current_status_values_7 + n16_51.additional_status_values_7)))
-    let b59 = (std.f32.is_nan(std.f32.from_bits(v58)) || std.f32.is_nan(n16_51.max_status_values_7))
-    let b60 = (std.f32.from_bits(v58) < n16_51.max_status_values_7)
-    let b61 = (b57 && (!b59 && !b60))
-    let b62 = (b57 && (b59 || b60))
-    let b63 = (this.b_is_dead || this.b_is_sleeping)
-    let b64 = !b63
-    let b65 = !this.b_in_ragdoll
-    let b66 = ((!n18_114.b_prevent_offline_pv_p || (this.targeting_team < 50000i32)) || (this.targeting_team == 2000000000i32))
-    let b67 = !b66
-    let b68 = (((!this.b_can_be_dragged || b64) || b65) || b67)
-    let b69 = (b62 && b68)
-    let b70 = (this.b_can_be_dragged && b63)
-    let b71 = (b70 && this.b_in_ragdoll)
-    let b72 = (b71 && b66)
-    let b73 = (b62 && b72)
-    let v74 = std.f64.to_bits((world.time_seconds - e_15_4294967295.start_dragging_time))
-    let b75 = (std.f64.is_nan(std.f64.from_bits(v74)) || (std.f64.from_bits(v74) <= std.f64.from_bits(0x3ff0000000000000u64)))
-    let b76 = (b73 && b75)
-    let b77 = (((((b73 && !b75) && !this.b_is_dead) && (this.controller != 0u64)) && (world.game_state != 0u64)) && n18_114.b_server_pve)
-    let b78 = (this.targeting_team == e_15_4294967295.targeting_team)
-    let b79 = (b77 && (this.targeting_team != e_15_4294967295.targeting_team))
-    let b80 = ((((b56 || b61) || b69) || b76) || b79)
-    let b81 = !b80
-    let b82 = (b49 && b81)
-    let b83 = (b82 && b43)
-    let b84 = (b83 && b35)
-    let b85 = (b84 && b22)
-    let b86 = ((((b83 && b34) || (b84 && b21)) || (b85 && b47)) || (b85 && ((e_15_4294967295.object_flags & 0x4000u32) != 0u32)))
-    let b87 = ((b82 && b42) || b86)
-    let b88 = (b87 && b43)
-    let b89 = (b88 && b35)
-    let b90 = (b89 && b22)
-    let b91 = ((((b88 && b34) || (b89 && b21)) || (b90 && b47)) || (b90 && ((e_15_4294967295.object_flags & 0x4000u32) != 0u32)))
-    let b92 = ((b87 && b42) || b91)
-    let v93 = (if b38 { (if (((b35 && b22) && (((if e_15_4294967295.b_death_keep_capsule_collision { 1u8 } else { 0u8 }) & 0x40u8) != 0u8)) || b34) { 0u64 } else { v20 }) } else { 0u64 })
-    let v94 = (if b48 { (if ((((b39 && b35) && b22) && ((e_15_4294967295.object_flags & 0x4000u32) != 0u32)) || b34) { 0u64 } else { v20 }) } else { 0u64 })
-    let b95 = (b80 && b79)
-    let b96 = (b92 && b95)
-    let b97 = (b71 && b67)
-    let b98 = (b68 && b97)
-    let b99 = (b80 && (b79 && b98))
-    let b100 = (b92 && b99)
-    let v101 = this.targeting_team.to_u32().to_u64()
-    let b102 = (n18_114.role == 3u8)
-    let b103 = (b67 && (n18_114.role != 3u8))
-    let b104 = (b68 && (b97 && b103))
-    let v105 = world.game_state.wrapping_add(2048u64)
-    let b106 = (b67 && b102)
-    let b107 = (b68 && (b97 && b106))
-    let v108 = world.game_state.wrapping_add(2096u64)
-    let b109 = (b67 && (b102 && (n18_114.prevent_offline_pv_p_live_times_pairs_hash_size != 0i32)))
-    let b110 = (b68 && (b97 && b109))
-    let b111 = (b92 && (b80 && (b79 && b110)))
-    let b112 = (!b71 || b66)
-    let b113 = (b68 && (b112 && (b70 && b65)))
-    let b114 = (b68 && (b112 && ((!b70 || this.b_in_ragdoll) && (this.b_can_be_dragged && b64))))
-    let b115 = (b92 && (b80 && (b79 && b72)))
-    let b116 = (b72 && b103)
-    let b117 = (b72 && b106)
-    let b118 = (b72 && b109)
-    let b119 = (b92 && (b80 && (b79 && b118)))
-    let b120 = (world.authority_game_mode != 0u64)
-    let v121 = e_15_4294967295.targeting_team.to_u32().to_u64()
-    let b122 = (((e_15_4294967295.targeting_team != this.targeting_team) && n18_126.b_server_pve) && n18_126.b_pv_e_allow_tribe_war)
-    let b123 = (1000050000i32 < e_15_4294967295.targeting_team)
-    let b124 = !((b122 && !b123) || ((b122 && b123) && !(1000050000i32 < this.targeting_team)))
-    let b125 = (b120 && (b122 && b124))
-    let b126 = (b92 && (b80 && (b79 && b125)))
-    let b127 = (b120 && (b122 && (b124 && (n18_126.pv_e_active_tribe_wars_pairs_hash_size != 0i32))))
-    let b128 = (b92 && (b80 && (b79 && b127)))
-    let b129 = (!b77 || b78)
-    let b130 = (b92 && (b80 && (b129 && b76)))
-    let b131 = (b92 && (b80 && (b129 && (b76 && b98))))
-    let b132 = (b92 && (b80 && (b129 && (b76 && b110))))
-    let b133 = (b92 && (b80 && (b129 && (b76 && b72))))
-    let b134 = (b92 && (b80 && (b129 && (b76 && b118))))
-    let b135 = !b76
-    let b136 = (b92 && (b80 && (b129 && (b135 && b69))))
-    let b137 = (b92 && (b80 && (b129 && (b135 && (b69 && b98)))))
-    let b138 = (b92 && (b80 && (b129 && (b135 && (b69 && b110)))))
-    let b139 = (b92 && (b80 && (b129 && (b135 && (b69 && b72)))))
-    let b140 = (b92 && (b80 && (b129 && (b135 && (b69 && b118)))))
-    let b141 = !b69
-    let b142 = (b92 && (b80 && (b129 && (b135 && (b141 && b61)))))
-    let b143 = (b80 && (b129 && (b135 && (b141 && (!b61 && b55)))))
-    let b144 = (b92 && b81)
-    let b145 = (b92 && (b81 && b98))
-    let b146 = (b92 && (b81 && b110))
-    let b147 = (b92 && (b81 && b72))
-    let b148 = (b92 && (b81 && b118))
-    let b149 = (b77 && b78)
-    let b150 = (b92 && (b81 && (b149 && b125)))
-    let b151 = (b92 && (b81 && (b149 && b127)))
-    let v152 = (if b86 { (if ((((b48 && b35) && b22) && ((e_15_4294967295.object_flags & 0x4000u32) != 0u32)) || b34) { 0u64 } else { v20 }) } else { 0u64 })
-    let v153 = (if b91 { (if ((((b86 && b35) && b22) && ((e_15_4294967295.object_flags & 0x4000u32) != 0u32)) || b34) { 0u64 } else { v20 }) } else { 0u64 })
-    let b154 = !b92
-    let b155 = (b49 && b80)
-    let b156 = (b154 && b155)
-    let b157 = (b154 && (b155 && b95))
-    let b158 = (b154 && (b155 && b99))
-    if heard.on { heard.call(">folded%5boperator!%3d<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+32%5d()") }
+priv struct NlS_a_primal_dino_character_auto_drag {
+    pub v20: u64 = 0u64
+    pub v22: u64 = 0u64
+    pub v23: u64 = 0u64
+    pub v24: u64 = 0u64
+    pub v284: u64 = 0u64
+    pub v308: u64 = 0u64
+    pub v375: u64 = 0u64
+    pub b392: bool = false
+    pub v393: u64 = 0u64
+    pub b394: bool = false
+    pub b395: bool = false
+    pub b396: bool = false
+    pub b397: bool = false
+    pub b398: bool = false
+    pub b399: bool = false
+    pub b400: bool = false
+    pub b401: bool = false
+    pub b402: bool = false
+    pub b403: bool = false
+    pub b404: bool = false
+    pub b405: bool = false
+    pub b406: bool = false
+    pub b407: bool = false
+    pub b408: bool = false
+    pub b409: bool = false
+    pub b410: bool = false
+    pub b411: bool = false
+    pub b412: bool = false
+    pub b413: bool = false
+    pub b414: bool = false
+    pub b415: bool = false
+    pub b416: bool = false
+    pub b417: bool = false
+    pub b418: bool = false
+    pub b419: bool = false
+    pub b420: bool = false
+    pub b421: bool = false
+    pub b422: bool = false
+    pub b423: bool = false
+    pub b424: bool = false
+    pub b425: bool = false
+    pub b426: bool = false
+    pub b427: bool = false
+    pub b428: bool = false
+    pub b429: bool = false
+    pub b430: bool = false
+    pub b431: bool = false
+    pub b432: bool = false
+    pub b433: bool = false
+    pub b434: bool = false
+    pub b435: bool = false
+    pub b436: bool = false
+    pub b437: bool = false
+    pub b438: bool = false
+    pub b440: bool = false
+    pub b441: bool = false
+    pub b442: bool = false
+    pub b443: bool = false
+    pub b444: bool = false
+    pub b445: bool = false
+    pub b446: bool = false
+    pub b447: bool = false
+    pub b448: bool = false
+    pub b449: bool = false
+    pub b450: bool = false
+    pub b451: bool = false
+    pub b452: bool = false
+    pub b453: bool = false
+    pub b454: bool = false
+    pub b455: bool = false
+    pub b456: bool = false
+    pub b457: bool = false
+    pub b458: bool = false
+    pub b459: bool = false
+    pub b460: bool = false
+    pub b461: bool = false
+    pub b462: bool = false
+    pub b463: bool = false
+    pub b464: bool = false
+    pub b465: bool = false
+    pub b466: bool = false
+    pub b467: bool = false
+    pub b468: bool = false
+    pub b469: bool = false
+    pub b470: bool = false
+    pub b471: bool = false
+    pub b472: bool = false
+    pub b473: bool = false
+    pub b474: bool = false
+    pub b475: bool = false
+    pub b476: bool = false
+    pub b477: bool = false
+    pub b478: bool = false
+    pub b479: bool = false
+    pub b480: bool = false
+    pub b481: bool = false
+    pub b482: bool = false
+    pub b483: bool = false
+    pub b484: bool = false
+    pub b485: bool = false
+    pub b486: bool = false
+}
+
+priv fn a_primal_dino_character_auto_drag_s0(this: blood_ark_server_core.APrimalDinoCharacter, e_15_6: blood_ark_server_core.APrimalCharacter, n16_56: blood_ark_server_core.UPrimalCharacterStatusComponent, n18_119: blood_ark_server_core.AShooterGameState, world: blood_ark_server_core.UWorld, pred_is_tribe_war_2913: u64, n1_129: blood_ark_server_core.USkeletalMeshComponent, arr_150_u64: Vec<u64>, arr_160_i32: Vec<i32>, arr_160_u64: Vec<u64>, world_ptr: u64, program: blood_ark_server_core.ArkProgram, mut st: NlS_a_primal_dino_character_auto_drag, heard: blood_ark_server_core.Heard) {
+    let (b1, b2, v3, b4, b5, b6, b7, b8, v9, b10, b11, b12, b13, v14, b15, b16, b17, b18, b19, v20, b21, v22, v23, v24) = ((this.auto_drag_by_pawn_object_serial_number == 0i32), (this.auto_drag_by_pawn_object_index < program.gu_object_array_obj_objects_num_elements), (if ((this.auto_drag_by_pawn_object_index.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32(), !((e_15_6.object_flags & 0x100u32) != 0u32), !((e_15_6.object_flags & 0x4000u32) != 0u32), ((e_15_6.b_can_drag && !e_15_6.b_is_immobilized) && !e_15_6.b_is_carried), (e_15_6.my_character_status_component == 0u64), (e_15_6.b_is_dead || e_15_6.b_is_sleeping), std.f32.to_bits(((if this.b_is_baby { (((std.f32.from_bits(0x3f800000u32) - this.baby_age) * (this.baby_scale * this.drag_weight)) + (this.baby_age * this.drag_weight)) } else { this.drag_weight }) + (n16_56.current_status_values_7 + n16_56.additional_status_values_7))), (this.b_is_dead || this.b_is_sleeping), !this.b_in_ragdoll, (this.targeting_team < 50000i32), (this.targeting_team == 2000000000i32), std.f64.to_bits((world.time_seconds - e_15_6.start_dragging_time)), (this.controller == 0u64), (world.game_state == 0u64), (world.authority_game_mode == 0u64), (pred_is_tribe_war_2913.to_u8() == 0u8), (this.targeting_team == e_15_6.targeting_team), this.targeting_team.to_u32().to_u64(), (n18_119.role == 3u8), world.game_state.wrapping_add(2048u64), world.game_state.wrapping_add(2096u64), e_15_6.targeting_team.to_u32().to_u64())
+    let (b25, v26, b27, b28, b29, b30, b31, b32, b33, b34, b35) = (((this.auto_drag_by_pawn_object_serial_number != 0i32) && !((this.auto_drag_by_pawn_object_index.to_u32() & 0x80000000u32) != 0u32)), this.auto_drag_by_pawn_object_index.to_u32().wrapping_add(v3), (b1 || ((this.auto_drag_by_pawn_object_index.to_u32() & 0x80000000u32) != 0u32)), !b2, (b6 && !e_15_6.b_is_mounted), std.f32.is_nan(std.f32.from_bits(v9)), (std.f32.from_bits(v9) < n16_56.max_status_values_7), !b10, ((!n18_119.b_prevent_offline_pv_p || b12) || b13), (this.b_can_be_dragged && b10), (std.f64.is_nan(std.f64.from_bits(v14)) || (std.f64.from_bits(v14) <= std.f64.from_bits(0x3ff0000000000000u64))))
+    let (b36, v37, v38, b39, b40, b41, b42, b43, b44) = ((b25 && b2), (v26 & 0xffffu32), (v26 >> 16u32).to_u16().to_i16().to_i64().to_u64(), ((((!e_15_6.b_can_drag || e_15_6.b_is_immobilized) || e_15_6.b_is_carried) || (b6 && e_15_6.b_is_mounted)) || (b29 && b7)), (b29 && (e_15_6.my_character_status_component != 0u64)), (b30 || std.f32.is_nan(n16_56.max_status_values_7)), !b31, !b33, (b34 && this.b_in_ragdoll))
+    let (v45, v46, b47, b48, b49, b50, b51, b52, b53, b54, b55, b56) = (v37.wrapping_sub(v3), (arr_150_u64.get_cloned(v38) ?? 0u64), (b40 && b8), (b40 && !b8), !b41, (b41 || b31), (((!this.b_can_be_dragged || b32) || b11) || b43), (b44 && b33), (b44 && b43), (b43 && (((n18_119.b_prevent_offline_pv_p && !b12) && (this.targeting_team != 2000000000i32)) && (n18_119.role != 3u8))), (b43 && (b33 || b21)), (!b44 || b33))
+    let (v57, v58, b59, b60, b61, b62, b63, b64, b65, b66, b67, b68) = ((v45.to_i32().to_i64().to_u64() & 0xfffffffffffffffu64), v45.to_i32().to_i64().to_u64(), (b39 || b47), (b49 && b42), (b48 && b50), (b51 && b53), (b53 && b54), (b53 && b55), (b56 && (b34 && b11)), (b56 && ((!b34 || this.b_in_ragdoll) && (this.b_can_be_dragged && b32))), (b52 && b54), (b52 && b55))
+    let (v69, v70, v71, b72, b73, b74, b75, b76, b77, b78) = ((v57 << 4u64), (arr_160_i32.get_cloned(v58) ?? 0i32).to_u32(), (arr_160_u64.get_cloned(v58) ?? 0u64), (b48 && b60), (b61 && b51), (b61 && b52), (b51 && b63), (b51 && b64), (b51 && b65), (b51 && b66))
+    let (v79, b80, b81, v82, b83, b84, b85, b86, b87, b88, b89, b90, b91, b92, b93, b94, b95, b96) = (v69.wrapping_add(v46), (v70.to_i32() == this.auto_drag_by_pawn_object_serial_number), (v71 == 0u64), v46.wrapping_add(v69), (b59 || b72), (b74 && b35), (b74 && !b35), (b73 && b62), (b73 && b75), (b73 && b76), (b73 && b77), (b73 && b78), (b73 && b52), (b73 && b67), (b73 && b68), !b73, !b72, !b74)
+    let (b97, b98, b99, b100, b101, b102, b103, b104, b105, b106, b107, b108, b109, b110, b111, b112, b113, b114) = ((v79 == 0u64), (v70.to_i32() != this.auto_drag_by_pawn_object_serial_number), (v71 != 0u64), (v82 == 0u64), (b83 || b73), (b85 && !this.b_is_dead), (b84 && b62), (b84 && b75), (b84 && b76), (b84 && b77), (b84 && b78), (b84 && b52), (b84 && b67), (b84 && b68), !b84, (b94 && b72), (b95 && b47), (b96 || b35))
+    let (b115, b116, b117, b118, b119, b120, b121, b122, b123, b124, b125, b126, b127, b128, b129, b130, b131, b132, b133, b134, b135) = ((v79 != 0u64), (b36 && b97), (b98 || b97), ((b27 || b28) || b97), (b99 && ((e_15_6.object_flags & 0x100u32) != 0u32)), (b28 || b100), (v82 != 0u64), (b101 || b84), (b102 && (this.controller != 0u64)), (b111 && b73), (b111 && b86), (b111 && b87), (b111 && b88), (b111 && b89), (b111 && b90), (b111 && b91), (b111 && b92), (b111 && b93), (b111 && b112), (b94 && b113), (b114 || this.b_is_dead))
+    let (b136, b137, b138, b139, b140, b141, b142, b143, b144) = ((b36 && b115), ((b27 || (b25 && b28)) || b116), (b118 || b98), !b118, (b2 && b121), (b123 && (world.game_state != 0u64)), (b111 && b134), (b135 || b15), (b123 && b16))
+    let (b145, b146, b147, b148, b149, b150, b151, b152) = ((b136 || b137), (b137 || b117), (b136 || b118), (b139 && b80), (b141 && n18_119.b_server_pve), (b140 && b99), (b141 && !n18_119.b_server_pve), (b143 || b16))
+    let (b153, b154, b155, b156, b157, b158, b159, b160, b161) = ((b145 && b146), !b146, (b147 && b138), (b145 && b148), (b149 && b17), (b149 && (world.authority_game_mode != 0u64)), (b150 && ((e_15_6.object_flags & 0x4000u32) != 0u32)), !b149, (b152 || n18_119.b_server_pve))
+    let (b162, b163, b164, b165, b166, b167, b168, b169) = ((b145 && b154), (b156 && b81), (b156 && b99), (b158 && b18), (b159 || b120), (b158 && (pred_is_tribe_war_2913.to_u8() != 0u8)), (b160 || b17), (b161 && b144))
+    let (b170, b171, b172, b173, v174, b175) = ((b162 && b99), (b164 && b4), (b164 && ((e_15_6.object_flags & 0x100u32) != 0u32)), (b157 || b165), (if b166 { 0u64 } else { v71 }), (b168 || b18))
+    let (b176, b177, b178, b179, b180, b181, b182, b183) = ((b170 && ((e_15_6.object_flags & 0x100u32) != 0u32)), (b170 && b4), (b163 || b171), (b173 && (this.targeting_team != e_15_6.targeting_team)), !b173, (b173 && b19), (b175 && b151), (b175 && b169))
+    let (b184, b185, b186, b187, b188, b189, b190, b191, b192, b193, b194, b195, b196, b197, b198, b199) = ((b153 || b176), (b177 && ((e_15_6.object_flags & 0x4000u32) != 0u32)), (b178 || b172), (b122 || b179), (b179 && b62), (b179 && b75), (b179 && b76), (b179 && b77), (b179 && b78), (b179 && b52), (b179 && b67), (b179 && b68), (b179 && b165), (b180 || b19), (b181 && b165), !b181)
+    let (b200, b201, b202, b203, b204, b205, b206, b207, b208, b209, b210, b211, b212, b213, b214, b215, b216, b217, b218, b219, b220, b221, b222, b223, b224, b225, b226, b227, b228, b229, b230, b231, b232, b233, b234, b235) = ((b184 || b185), (b186 && b119), !b187, (b187 && b179), (b187 && b188), (b187 && b189), (b187 && b190), (b187 && b191), (b187 && b192), (b187 && b193), (b187 && b194), (b187 && b195), (b187 && b196), (b197 && b84), (b197 && b103), (b197 && b104), (b197 && b105), (b197 && b106), (b197 && b107), (b197 && b108), (b197 && b109), (b197 && b110), (b197 && b124), (b197 && b125), (b197 && b126), (b197 && b127), (b197 && b128), (b197 && b129), (b197 && b130), (b197 && b131), (b197 && b132), (b197 && b133), (b197 && b142), (b199 && b167), (b199 && b182), (b199 && b183))
+    let (b236, b237, b238, b239, b240, b241, b242, b243, b244, b245, b246, b247, b248, b249, b250, b251, b252, b253, b254, b255, b256, b257, b258, b259, b260, b261, b262, b263, b264, b265, b266, b267, b268, b269, b270) = (!b200, (b155 || b201), (b187 && b213), (b187 && b214), (b187 && b215), (b187 && b216), (b187 && b217), (b187 && b218), (b187 && b219), (b187 && b220), (b187 && b221), (b187 && b222), (b187 && b223), (b187 && b224), (b187 && b225), (b187 && b226), (b187 && b227), (b187 && b228), (b187 && b229), (b187 && b230), (b187 && b231), (b187 && b232), (b202 && b62), (b202 && b75), (b202 && b76), (b202 && b77), (b202 && b78), (b202 && b52), (b202 && b67), (b202 && b68), (b202 && b181), (b202 && b198), (b202 && b233), (b202 && b234), (b202 && b235))
+    let (b271, b272) = ((b236 && b237), !b237)
+    let b273 = (b236 && b272)
+    let (b274, b275) = ((b273 && b120), (b273 && b140))
+    let (b276, b277) = ((b275 && b81), (b275 && b99))
+    let (b278, b279, b280) = ((b274 || b276), (b277 && b5), (b277 && ((e_15_6.object_flags & 0x4000u32) != 0u32)))
+    let b281 = (b278 || b279)
+    let b282 = (b281 || b280)
+    let (b283, v284) = ((b271 || b282), (if b282 { v174 } else { 0u64 }))
+    let (b285, b286, b287) = ((b283 && !e_15_6.b_is_dragging), (b283 && b140), (b283 && e_15_6.b_is_dragging))
+    let (b288, b289, b290) = ((b285 && !this.b_is_being_dragged), (b286 && b99), (b285 && this.b_is_being_dragged))
+    let (b291, b292, b293, b294) = ((b288 && b237), (b288 && b272), (b289 && ((e_15_6.object_flags & 0x4000u32) != 0u32)), !b290)
+    let (b295, b296, b297, b298) = ((b292 && b120), (b292 && b140), (b293 || b120), (b294 && b287))
+    let (b299, b300, v301) = ((b296 && b81), (b296 && b99), (if b297 { 0u64 } else { v71 }))
+    let (b302, b303, b304) = ((b295 || b299), (b300 && b5), (b300 && ((e_15_6.object_flags & 0x4000u32) != 0u32)))
+    let b305 = (b302 || b303)
+    let b306 = (b305 || b304)
+    let (b307, v308, b309) = ((b291 || b306), (if b306 { v301 } else { 0u64 }), (b306 && b140))
+    let (b310, b311, b312) = ((b307 && b202), (b309 && b99), (b307 && b187))
+    let (b313, b314, b315, b316, b317, b318, b319, b320, b321, b322, b323, b324, b325, b326, b327, b328, b329, b330, b331, b332, b333, b334, b335, b336, b337, b338, b339, b340, b341, b342, b343, b344, b345, b346, b347, b348, b349, b350, b351, b352) = ((b310 && b237), (b310 && b272), (b311 && ((e_15_6.object_flags & 0x4000u32) != 0u32)), (b312 && b203), (b312 && b204), (b312 && b205), (b312 && b206), (b312 && b207), (b312 && b208), (b312 && b209), (b312 && b210), (b312 && b211), (b312 && b212), (b312 && b238), (b312 && b239), (b312 && b240), (b312 && b241), (b312 && b242), (b312 && b243), (b312 && b244), (b312 && b245), (b312 && b246), (b312 && b247), (b312 && b248), (b312 && b249), (b312 && b250), (b312 && b251), (b312 && b252), (b312 && b253), (b312 && b254), (b312 && b255), (b312 && b256), (b312 && b257), (b312 && b202), (b312 && b258), (b312 && b259), (b312 && b260), (b312 && b261), (b312 && b262), (b312 && b263))
+    let (b353, b354, b355, b356, b357, b358, b359, b360) = ((b312 && b264), (b312 && b265), (b312 && b266), (b312 && b267), (b312 && b268), (b312 && b269), (b312 && b270), !b312)
+    let (b361, b362, b363, b364, b365) = ((b314 && b120), (b314 && b140), (b315 || b120), (b360 && b290), (b360 && b298))
+    let (b366, b367, v368) = ((b362 && b81), (b362 && b99), (if b363 { 0u64 } else { v71 }))
+    let (b369, b370, b371) = ((b361 || b366), (b367 && b5), (b367 && ((e_15_6.object_flags & 0x4000u32) != 0u32)))
+    let b372 = (b369 || b370)
+    let b373 = (b372 || b371)
+    let (b374, v375, b376) = ((b313 || b373), (if b373 { v368 } else { 0u64 }), (b373 && b140))
+    let (b377, b378, b379) = ((b374 && b237), (b374 && b272), (b376 && b99))
+    let (b380, b381, b382) = ((b378 && b120), (b378 && b140), (b379 && ((e_15_6.object_flags & 0x4000u32) != 0u32)))
+    let (b383, b384, b385) = ((b381 && b81), (b381 && b99), (b382 || b120))
+    let (b386, b387, b388, v389) = ((b380 || b383), (b384 && b5), (b384 && ((e_15_6.object_flags & 0x4000u32) != 0u32)), (if b385 { 0u64 } else { v71 }))
+    let b390 = (b386 || b387)
+    let b391 = (b390 || b388)
+    let (b392, v393) = ((b377 || b391), (if b391 { v389 } else { 0u64 }))
+    let (b394, b395, b396, b397, b398, b399, b400, b401, b402, b403, b404, b405, b406, b407, b408, b409, b410, b411, b412, b413, b414, b415, b416, b417, b418, b419, b420, b421, b422, b423, b424, b425, b426, b427, b428, b429, b430, b431, b432, b433) = ((b392 && b203), (b392 && b204), (b392 && b205), (b392 && b206), (b392 && b207), (b392 && b208), (b392 && b209), (b392 && b210), (b392 && b211), (b392 && b212), (b392 && b238), (b392 && b239), (b392 && b240), (b392 && b241), (b392 && b242), (b392 && b243), (b392 && b244), (b392 && b245), (b392 && b246), (b392 && b247), (b392 && b248), (b392 && b249), (b392 && b250), (b392 && b251), (b392 && b252), (b392 && b253), (b392 && b254), (b392 && b255), (b392 && b256), (b392 && b257), (b392 && b202), (b392 && b258), (b392 && b259), (b392 && b260), (b392 && b261), (b392 && b262), (b392 && b263), (b392 && b264), (b392 && b265), (b392 && b266))
+    let (b434, b435, b436, b437, b438, b439) = ((b392 && b267), (b392 && b268), (b392 && b269), (b392 && b270), (b392 && !(e_15_6.role.to_u32().to_i32() < 3i32)), !b392)
+    let (b440, b441, b442, b443, b444, b445, b446, b447, b448, b449, b450, b451, b452, b453, b454, b455, b456, b457, b458, b459, b460, b461, b462, b463, b464, b465, b466, b467, b468, b469, b470, b471, b472, b473, b474, b475, b476, b477, b478, b479) = ((b439 && b312), (b439 && b316), (b439 && b317), (b439 && b318), (b439 && b319), (b439 && b320), (b439 && b321), (b439 && b322), (b439 && b323), (b439 && b324), (b439 && b325), (b439 && b326), (b439 && b327), (b439 && b328), (b439 && b329), (b439 && b330), (b439 && b331), (b439 && b332), (b439 && b333), (b439 && b334), (b439 && b335), (b439 && b336), (b439 && b337), (b439 && b338), (b439 && b339), (b439 && b340), (b439 && b341), (b439 && b342), (b439 && b343), (b439 && b344), (b439 && b345), (b439 && b346), (b439 && b347), (b439 && b348), (b439 && b349), (b439 && b350), (b439 && b351), (b439 && b352), (b439 && b353), (b439 && b354))
+    let (b480, b481, b482, b483, b484, b485, b486) = ((b439 && b355), (b439 && b356), (b439 && b357), (b439 && b358), (b439 && b359), (b439 && b364), (b439 && b365))
+    st.v20 = v20
+    st.v22 = v22
+    st.v23 = v23
+    st.v24 = v24
+    st.v284 = v284
+    st.v308 = v308
+    st.v375 = v375
+    st.b392 = b392
+    st.v393 = v393
+    st.b394 = b394
+    st.b395 = b395
+    st.b396 = b396
+    st.b397 = b397
+    st.b398 = b398
+    st.b399 = b399
+    st.b400 = b400
+    st.b401 = b401
+    st.b402 = b402
+    st.b403 = b403
+    st.b404 = b404
+    st.b405 = b405
+    st.b406 = b406
+    st.b407 = b407
+    st.b408 = b408
+    st.b409 = b409
+    st.b410 = b410
+    st.b411 = b411
+    st.b412 = b412
+    st.b413 = b413
+    st.b414 = b414
+    st.b415 = b415
+    st.b416 = b416
+    st.b417 = b417
+    st.b418 = b418
+    st.b419 = b419
+    st.b420 = b420
+    st.b421 = b421
+    st.b422 = b422
+    st.b423 = b423
+    st.b424 = b424
+    st.b425 = b425
+    st.b426 = b426
+    st.b427 = b427
+    st.b428 = b428
+    st.b429 = b429
+    st.b430 = b430
+    st.b431 = b431
+    st.b432 = b432
+    st.b433 = b433
+    st.b434 = b434
+    st.b435 = b435
+    st.b436 = b436
+    st.b437 = b437
+    st.b438 = b438
+    st.b440 = b440
+    st.b441 = b441
+    st.b442 = b442
+    st.b443 = b443
+    st.b444 = b444
+    st.b445 = b445
+    st.b446 = b446
+    st.b447 = b447
+    st.b448 = b448
+    st.b449 = b449
+    st.b450 = b450
+    st.b451 = b451
+    st.b452 = b452
+    st.b453 = b453
+    st.b454 = b454
+    st.b455 = b455
+    st.b456 = b456
+    st.b457 = b457
+    st.b458 = b458
+    st.b459 = b459
+    st.b460 = b460
+    st.b461 = b461
+    st.b462 = b462
+    st.b463 = b463
+    st.b464 = b464
+    st.b465 = b465
+    st.b466 = b466
+    st.b467 = b467
+    st.b468 = b468
+    st.b469 = b469
+    st.b470 = b470
+    st.b471 = b471
+    st.b472 = b472
+    st.b473 = b473
+    st.b474 = b474
+    st.b475 = b475
+    st.b476 = b476
+    st.b477 = b477
+    st.b478 = b478
+    st.b479 = b479
+    st.b480 = b480
+    st.b481 = b481
+    st.b482 = b482
+    st.b483 = b483
+    st.b484 = b484
+    st.b485 = b485
+    st.b486 = b486
+}
+
+priv fn a_primal_dino_character_auto_drag_c0(this: blood_ark_server_core.APrimalDinoCharacter, e_15_6: blood_ark_server_core.APrimalCharacter, n16_56: blood_ark_server_core.UPrimalCharacterStatusComponent, n18_119: blood_ark_server_core.AShooterGameState, world: blood_ark_server_core.UWorld, pred_is_tribe_war_2913: u64, n1_129: blood_ark_server_core.USkeletalMeshComponent, arr_150_u64: Vec<u64>, arr_160_i32: Vec<i32>, arr_160_u64: Vec<u64>, world_ptr: u64, program: blood_ark_server_core.ArkProgram, st: NlS_a_primal_dino_character_auto_drag, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">folded%5boperator%21%3d<APawn%2cFWeakObjectPtr%2cFIndexToObject%3e/+32%5d(${heard.thing(blood_ark_server_core.ark_place(1, 6956))},${heard.thing(0u64)})") }
     if heard.on { heard.call(">FWeakObjectPtr::IsValid(${heard.thing(blood_ark_server_core.ark_place(1, 6956))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})") }
-    if heard.on && (b92) {
+    if heard.on && (st.b392) {
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(blood_ark_server_core.ark_place(1, 6956))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b92) {
-        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(v93)})")
+    if heard.on && (st.b392) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(st.v284)})")
     }
-    if heard.on && (b92) {
+    if heard.on && (st.b392) {
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(blood_ark_server_core.ark_place(1, 6956))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b92) {
-        heard.call(">APrimalCharacter::CanDragCharacter(${heard.thing(v94)},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    if heard.on && (st.b392) {
+        heard.call(">APrimalCharacter::CanDragCharacter(${heard.thing(st.v308)},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b96) {
-        heard.call(">APrimalCharacter::IsConscious(${heard.thing(v94)})")
+    if heard.on && (st.b394) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(st.v308)})")
     }
-    if heard.on && (b96) {
+    if heard.on && (st.b394) {
         heard.call(">APrimalDinoCharacter::GetBaseDragWeight(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b96) {
+    if heard.on && (st.b394) {
         heard.call(">APrimalCharacter::CanBeDragged(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b100) {
+    if heard.on && (st.b395) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b100) {
+    if heard.on && (st.b395) {
         heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b100) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+    if heard.on && (st.b395) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b100) {
-        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${v101},${if false { "T" } else { "F" }})")
+    if heard.on && (st.b395) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && (b80 && (b79 && b104)))) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find/TArray<unsigned int%2cTSizedDefaultAllocator<32%3e %3e::Find%5d(${heard.thing(v105)},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    if heard.on && (st.b395) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b92 && (b80 && (b79 && b107)))) {
-        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v108)},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    if heard.on && (st.b396) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
     }
-    if heard.on && (b111) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (st.b397) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
     }
-    if heard.on && (b111) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
-    }
-    if heard.on && ((b92 && (b80 && (b79 && b113)))) {
+    if heard.on && (st.b398) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && (b80 && (b79 && b114)))) {
+    if heard.on && (st.b399) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b115) {
+    if heard.on && (st.b400) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b115) {
+    if heard.on && (st.b400) {
         heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b115) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+    if heard.on && (st.b400) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b115) {
-        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${v101},${if false { "T" } else { "F" }})")
+    if heard.on && (st.b400) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && (b80 && (b79 && b116)))) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find/TArray<unsigned int%2cTSizedDefaultAllocator<32%3e %3e::Find%5d(${heard.thing(v105)},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    if heard.on && (st.b400) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b92 && (b80 && (b79 && b117)))) {
-        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v108)},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    if heard.on && (st.b401) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
     }
-    if heard.on && (b119) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (st.b402) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
     }
-    if heard.on && (b119) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
+    if heard.on && (st.b394) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b96) {
-        heard.call(">UWorld::TimeSince(${heard.thing(blood_ark_server_core.ark_place(16, 0))},${heard.f64(e_15_4294967295.start_dragging_time)})")
+    if heard.on && (st.b394) {
+        heard.call(">UWorld::TimeSince(${heard.thing(world_ptr)},${heard.f64(e_15_6.start_dragging_time)})")
     }
-    if heard.on && ((b92 && (b80 && (b79 && b120)))) {
-        heard.call(">AShooterGameMode::IsTribeWar(${heard.thing(world.authority_game_mode)},${v121},${v101})")
+    if heard.on && (st.b394) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b126) {
-        heard.call(">folded%5bTSet<TPair<AtlasVoiceChannelType%2cChannelId%3e%2cTDefaultMapKeyFuncs<AtlasVoiceChannelType%2cChannelId%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+3%5d()")
+    if heard.on && (st.b394) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b128) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (st.b394) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b128) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
+    if heard.on && (st.b403) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b126) {
-        heard.call(">folded%5bTSet<TPair<AtlasVoiceChannelType%2cChannelId%3e%2cTDefaultMapKeyFuncs<AtlasVoiceChannelType%2cChannelId%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+3%5d()")
+    if heard.on && (st.b403) {
+        heard.call(">AShooterGameMode::IsTribeWar(${heard.thing(world.authority_game_mode)},${st.v24})")
     }
-    if heard.on && (b128) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (st.b404) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(st.v308)})")
     }
-    if heard.on && (b128) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
-    }
-    if heard.on && (b130) {
-        heard.call(">APrimalCharacter::IsConscious(${heard.thing(v94)})")
-    }
-    if heard.on && (b130) {
+    if heard.on && (st.b404) {
         heard.call(">APrimalDinoCharacter::GetBaseDragWeight(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b130) {
+    if heard.on && (st.b404) {
         heard.call(">APrimalCharacter::CanBeDragged(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b131) {
+    if heard.on && (st.b405) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b131) {
+    if heard.on && (st.b405) {
         heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b131) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+    if heard.on && (st.b405) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b131) {
-        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${v101},${if false { "T" } else { "F" }})")
+    if heard.on && (st.b405) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && (b80 && (b129 && (b76 && b104))))) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find/TArray<unsigned int%2cTSizedDefaultAllocator<32%3e %3e::Find%5d(${heard.thing(v105)},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    if heard.on && (st.b405) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b92 && (b80 && (b129 && (b76 && b107))))) {
-        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v108)},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    if heard.on && (st.b406) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
     }
-    if heard.on && (b132) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (st.b407) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
     }
-    if heard.on && (b132) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
-    }
-    if heard.on && ((b92 && (b80 && (b129 && (b76 && b113))))) {
+    if heard.on && (st.b408) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && (b80 && (b129 && (b76 && b114))))) {
+    if heard.on && (st.b409) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b133) {
+    if heard.on && (st.b410) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b133) {
+    if heard.on && (st.b410) {
         heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b133) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+    if heard.on && (st.b410) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b133) {
-        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${v101},${if false { "T" } else { "F" }})")
+    if heard.on && (st.b410) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && (b80 && (b129 && (b76 && b116))))) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find/TArray<unsigned int%2cTSizedDefaultAllocator<32%3e %3e::Find%5d(${heard.thing(v105)},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    if heard.on && (st.b410) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b92 && (b80 && (b129 && (b76 && b117))))) {
-        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v108)},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    if heard.on && (st.b411) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
     }
-    if heard.on && (b134) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (st.b412) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
     }
-    if heard.on && (b134) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
+    if heard.on && (st.b404) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b130) {
-        heard.call(">UWorld::TimeSince(${heard.thing(blood_ark_server_core.ark_place(16, 0))},${heard.f64(e_15_4294967295.start_dragging_time)})")
+    if heard.on && (st.b404) {
+        heard.call(">UWorld::TimeSince(${heard.thing(world_ptr)},${heard.f64(e_15_6.start_dragging_time)})")
     }
-    if heard.on && (b136) {
-        heard.call(">APrimalCharacter::IsConscious(${heard.thing(v94)})")
+    if heard.on && (st.b413) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(st.v308)})")
     }
-    if heard.on && (b136) {
+    if heard.on && (st.b413) {
         heard.call(">APrimalDinoCharacter::GetBaseDragWeight(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b136) {
+    if heard.on && (st.b413) {
         heard.call(">APrimalCharacter::CanBeDragged(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b137) {
+    if heard.on && (st.b414) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b137) {
+    if heard.on && (st.b414) {
         heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b137) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+    if heard.on && (st.b414) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b137) {
-        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${v101},${if false { "T" } else { "F" }})")
+    if heard.on && (st.b414) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && (b80 && (b129 && (b135 && (b69 && b104)))))) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find/TArray<unsigned int%2cTSizedDefaultAllocator<32%3e %3e::Find%5d(${heard.thing(v105)},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    if heard.on && (st.b414) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b92 && (b80 && (b129 && (b135 && (b69 && b107)))))) {
-        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v108)},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    if heard.on && (st.b415) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
     }
-    if heard.on && (b138) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (st.b416) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
     }
-    if heard.on && (b138) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
-    }
-    if heard.on && ((b92 && (b80 && (b129 && (b135 && (b69 && b113)))))) {
+    if heard.on && (st.b417) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && (b80 && (b129 && (b135 && (b69 && b114)))))) {
+    if heard.on && (st.b418) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b139) {
+    if heard.on && (st.b419) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b139) {
+    if heard.on && (st.b419) {
         heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b139) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+    if heard.on && (st.b419) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b139) {
-        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${v101},${if false { "T" } else { "F" }})")
+    if heard.on && (st.b419) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && (b80 && (b129 && (b135 && (b69 && b116)))))) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find/TArray<unsigned int%2cTSizedDefaultAllocator<32%3e %3e::Find%5d(${heard.thing(v105)},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    if heard.on && (st.b419) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b92 && (b80 && (b129 && (b135 && (b69 && b117)))))) {
-        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v108)},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    if heard.on && (st.b420) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
     }
-    if heard.on && (b140) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (st.b421) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
     }
-    if heard.on && (b140) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
+    if heard.on && (st.b422) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(st.v308)})")
     }
-    if heard.on && (b142) {
-        heard.call(">APrimalCharacter::IsConscious(${heard.thing(v94)})")
-    }
-    if heard.on && (b142) {
+    if heard.on && (st.b422) {
         heard.call(">APrimalDinoCharacter::GetBaseDragWeight(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && b143)) {
-        heard.call(">APrimalCharacter::IsConscious(${heard.thing(v94)})")
+    if heard.on && (st.b423) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(st.v308)})")
     }
-    if heard.on && (b144) {
-        heard.call(">APrimalCharacter::IsConscious(${heard.thing(v94)})")
+    if heard.on && (st.b424) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(st.v308)})")
     }
-    if heard.on && (b144) {
+    if heard.on && (st.b424) {
         heard.call(">APrimalDinoCharacter::GetBaseDragWeight(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b144) {
+    if heard.on && (st.b424) {
         heard.call(">APrimalCharacter::CanBeDragged(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b145) {
+    if heard.on && (st.b425) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b145) {
+    if heard.on && (st.b425) {
         heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b145) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+    if heard.on && (st.b425) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b145) {
-        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${v101},${if false { "T" } else { "F" }})")
+    if heard.on && (st.b425) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && (b81 && b104))) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find/TArray<unsigned int%2cTSizedDefaultAllocator<32%3e %3e::Find%5d(${heard.thing(v105)},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    if heard.on && (st.b425) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b92 && (b81 && b107))) {
-        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v108)},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    if heard.on && (st.b426) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
     }
-    if heard.on && (b146) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (st.b427) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
     }
-    if heard.on && (b146) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
-    }
-    if heard.on && ((b92 && (b81 && b113))) {
+    if heard.on && (st.b428) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && (b81 && b114))) {
+    if heard.on && (st.b429) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b147) {
+    if heard.on && (st.b430) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b147) {
+    if heard.on && (st.b430) {
         heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b147) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+    if heard.on && (st.b430) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b147) {
-        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${v101},${if false { "T" } else { "F" }})")
+    if heard.on && (st.b430) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b92 && (b81 && b116))) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find/TArray<unsigned int%2cTSizedDefaultAllocator<32%3e %3e::Find%5d(${heard.thing(v105)},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    if heard.on && (st.b430) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b92 && (b81 && b117))) {
-        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(v108)},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    if heard.on && (st.b431) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
     }
-    if heard.on && (b148) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (st.b432) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
     }
-    if heard.on && (b148) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
+    if heard.on && (st.b424) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b144) {
-        heard.call(">UWorld::TimeSince(${heard.thing(blood_ark_server_core.ark_place(16, 0))},${heard.f64(e_15_4294967295.start_dragging_time)})")
+    if heard.on && (st.b424) {
+        heard.call(">UWorld::TimeSince(${heard.thing(world_ptr)},${heard.f64(e_15_6.start_dragging_time)})")
     }
-    if heard.on && ((b92 && (b81 && (b149 && b120)))) {
-        heard.call(">AShooterGameMode::IsTribeWar(${heard.thing(world.authority_game_mode)},${v121},${v101})")
+    if heard.on && (st.b433) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b150) {
-        heard.call(">folded%5bTSet<TPair<AtlasVoiceChannelType%2cChannelId%3e%2cTDefaultMapKeyFuncs<AtlasVoiceChannelType%2cChannelId%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+3%5d()")
+    if heard.on && (st.b433) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b151) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (st.b433) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b151) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
+    if heard.on && (st.b434) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b150) {
-        heard.call(">folded%5bTSet<TPair<AtlasVoiceChannelType%2cChannelId%3e%2cTDefaultMapKeyFuncs<AtlasVoiceChannelType%2cChannelId%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+3%5d()")
+    if heard.on && (st.b434) {
+        heard.call(">AShooterGameMode::IsTribeWar(${heard.thing(world.authority_game_mode)},${st.v24})")
     }
-    if heard.on && (b151) {
-        heard.call(">folded%5bCheckVA/+5%5d()")
+    if heard.on && (st.b435) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b151) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
+    if heard.on && (st.b435) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
     }
-    if heard.on && (b92) {
+    if heard.on && (st.b435) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b435) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b435) {
+        heard.call(">AShooterGameMode::IsTribeWar(${heard.thing(world.authority_game_mode)},${st.v24})")
+    }
+    if heard.on && (st.b436) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b436) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b437) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b392) {
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(blood_ark_server_core.ark_place(1, 6956))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b92) {
-        heard.call(">APrimalCharacter::EndDragCharacter(${heard.thing(v152)})")
+    if heard.on && (st.b392) {
+        heard.call(">APrimalCharacter::EndDragCharacter(${heard.thing(st.v375)})")
     }
-    if heard.on && ((b92 && !(e_15_4294967295.role.to_u32().to_i32() < 3i32))) {
-        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(v152)})")
+    if heard.on && (st.b438) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(st.v375)})")
     }
-    if heard.on && (b92) {
+    if heard.on && (st.b392) {
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(blood_ark_server_core.ark_place(1, 6956))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b92) {
-        heard.call(">APrimalCharacter::OnBeginDrag(${heard.thing(v153)},${heard.thing(blood_ark_server_core.ark_place(1, 0))},${n1_134.root_body_index.to_u32().to_u64()},${if false { "T" } else { "F" }})")
+    if heard.on && (st.b392) {
+        heard.call(">APrimalCharacter::OnBeginDrag(${heard.thing(st.v393)},${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(n1_129.root_body_index.to_u32().to_u64()).to_i32()},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b92) {
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(v153)},${heard.name(this.f_0x4935490)})")
+    if heard.on && (st.b392) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(st.v393)},${heard.name(0x800002f3u64)})")
     }
-    if heard.on && (b92) {
-        heard.call(">AActor::ProcessEvent(${heard.thing(v153)},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -424))})")
+    if heard.on && (st.b392) {
+        heard.call(">AActor::ProcessEvent(${heard.thing(st.v393)},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -424))})")
     }
-    if heard.on && (b156) {
+    if heard.on && (st.b440) {
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(blood_ark_server_core.ark_place(1, 6956))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b156) {
-        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(v93)})")
+    if heard.on && (st.b440) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(st.v284)})")
     }
-    if heard.on && (b156) {
+    if heard.on && (st.b440) {
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(blood_ark_server_core.ark_place(1, 6956))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b156) {
-        heard.call(">APrimalCharacter::CanDragCharacter(${heard.thing(v94)},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    if heard.on && (st.b440) {
+        heard.call(">APrimalCharacter::CanDragCharacter(${heard.thing(st.v308)},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b157) {
-        heard.call(">APrimalCharacter::IsConscious(${heard.thing(v94)})")
+    if heard.on && (st.b441) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(st.v308)})")
     }
-    if heard.on && (b157) {
+    if heard.on && (st.b441) {
         heard.call(">APrimalDinoCharacter::GetBaseDragWeight(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b157) {
+    if heard.on && (st.b441) {
         heard.call(">APrimalCharacter::CanBeDragged(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b158) {
+    if heard.on && (st.b442) {
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b158) {
+    if heard.on && (st.b442) {
         heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b158) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+    if heard.on && (st.b442) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b158) {
-        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${v101},${if false { "T" } else { "F" }})")
+    if heard.on && (st.b442) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
+    if heard.on && (st.b442) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b443) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    }
+    if heard.on && (st.b444) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    }
+    if heard.on && (st.b445) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b446) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b447) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b447) {
+        heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b447) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b447) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b447) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b448) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    }
+    if heard.on && (st.b449) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    }
+    if heard.on && (st.b441) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b441) {
+        heard.call(">UWorld::TimeSince(${heard.thing(world_ptr)},${heard.f64(e_15_6.start_dragging_time)})")
+    }
+    if heard.on && (st.b441) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b441) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b441) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b450) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b450) {
+        heard.call(">AShooterGameMode::IsTribeWar(${heard.thing(world.authority_game_mode)},${st.v24})")
+    }
+    if heard.on && (st.b451) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b451) {
+        heard.call(">APrimalDinoCharacter::GetBaseDragWeight(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b451) {
+        heard.call(">APrimalCharacter::CanBeDragged(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b452) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b452) {
+        heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b452) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b452) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b452) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b453) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    }
+    if heard.on && (st.b454) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    }
+    if heard.on && (st.b455) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b456) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b457) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b457) {
+        heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b457) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b457) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b457) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b458) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    }
+    if heard.on && (st.b459) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    }
+    if heard.on && (st.b451) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b451) {
+        heard.call(">UWorld::TimeSince(${heard.thing(world_ptr)},${heard.f64(e_15_6.start_dragging_time)})")
+    }
+    if heard.on && (st.b460) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b460) {
+        heard.call(">APrimalDinoCharacter::GetBaseDragWeight(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b460) {
+        heard.call(">APrimalCharacter::CanBeDragged(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b461) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b461) {
+        heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b461) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b461) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b461) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b462) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    }
+    if heard.on && (st.b463) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    }
+    if heard.on && (st.b464) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b465) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b466) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+}
+
+priv fn a_primal_dino_character_auto_drag_c1(this: blood_ark_server_core.APrimalDinoCharacter, e_15_6: blood_ark_server_core.APrimalCharacter, n16_56: blood_ark_server_core.UPrimalCharacterStatusComponent, n18_119: blood_ark_server_core.AShooterGameState, world: blood_ark_server_core.UWorld, pred_is_tribe_war_2913: u64, n1_129: blood_ark_server_core.USkeletalMeshComponent, arr_150_u64: Vec<u64>, arr_160_i32: Vec<i32>, arr_160_u64: Vec<u64>, world_ptr: u64, program: blood_ark_server_core.ArkProgram, st: NlS_a_primal_dino_character_auto_drag, mut heard: blood_ark_server_core.Heard) {
+    if heard.on && (st.b466) {
+        heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b466) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b466) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b466) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b467) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    }
+    if heard.on && (st.b468) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    }
+    if heard.on && (st.b469) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b469) {
+        heard.call(">APrimalDinoCharacter::GetBaseDragWeight(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b470) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b471) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b471) {
+        heard.call(">APrimalDinoCharacter::GetBaseDragWeight(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b471) {
+        heard.call(">APrimalCharacter::CanBeDragged(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b472) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b472) {
+        heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b472) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b472) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b472) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b473) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    }
+    if heard.on && (st.b474) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    }
+    if heard.on && (st.b475) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b476) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b477) {
+        heard.call(">APrimalCharacter::IsConscious(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b477) {
+        heard.call(">APrimalCharacter::IsInvincible(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b477) {
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b477) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b477) {
+        heard.call(">AShooterGameState::IsTeamIDInvincible(${heard.thing(world.game_state)},${(st.v20).to_i32()},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b478) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Find(${st.v22},${heard.thing(blood_ark_server_core.ark_place(4, -592))})")
+    }
+    if heard.on && (st.b479) {
+        heard.call(">TSet<TPair<int%2cdouble%3e%2cTDefaultMapKeyFuncs<int%2cdouble%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${st.v23},${heard.thing(blood_ark_server_core.ark_place(4, -732))})")
+    }
+    if heard.on && (st.b471) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b471) {
+        heard.call(">UWorld::TimeSince(${heard.thing(world_ptr)},${heard.f64(e_15_6.start_dragging_time)})")
+    }
+    if heard.on && (st.b480) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b480) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b480) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b481) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b481) {
+        heard.call(">AShooterGameMode::IsTribeWar(${heard.thing(world.authority_game_mode)},${st.v24})")
+    }
+    if heard.on && (st.b482) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b482) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b482) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b482) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b482) {
+        heard.call(">AShooterGameMode::IsTribeWar(${heard.thing(world.authority_game_mode)},${st.v24})")
+    }
+    if heard.on && (st.b483) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b483) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b484) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v308)})")
+    }
+    if heard.on && (st.b485) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(blood_ark_server_core.ark_place(1, 6956))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b485) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(st.v284)})")
+    }
+    if heard.on && (st.b486) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(blood_ark_server_core.ark_place(1, 6956))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b486) {
+        heard.call(">APrimalCharacter::IsDraggingCharacter(${heard.thing(st.v284)})")
+    }
+}
+
+/// @derived pure-blood APrimalDinoCharacter::AutoDrag
+pub fn a_primal_dino_character_auto_drag(this: blood_ark_server_core.APrimalDinoCharacter, e_15_6: blood_ark_server_core.APrimalCharacter, n16_56: blood_ark_server_core.UPrimalCharacterStatusComponent, n18_119: blood_ark_server_core.AShooterGameState, world: blood_ark_server_core.UWorld, pred_is_tribe_war_2913: u64, n1_129: blood_ark_server_core.USkeletalMeshComponent, arr_150_u64: Vec<u64>, arr_160_i32: Vec<i32>, arr_160_u64: Vec<u64>, world_ptr: u64, program: blood_ark_server_core.ArkProgram, mut heard: blood_ark_server_core.Heard) {
+    let st = NlS_a_primal_dino_character_auto_drag {}
+    a_primal_dino_character_auto_drag_s0(this, e_15_6, n16_56, n18_119, world, pred_is_tribe_war_2913, n1_129, arr_150_u64, arr_160_i32, arr_160_u64, world_ptr, program, mut st, heard)
+    a_primal_dino_character_auto_drag_c0(this, e_15_6, n16_56, n18_119, world, pred_is_tribe_war_2913, n1_129, arr_150_u64, arr_160_i32, arr_160_u64, world_ptr, program, st, mut heard)
+    a_primal_dino_character_auto_drag_c1(this, e_15_6, n16_56, n18_119, world, pred_is_tribe_war_2913, n1_129, arr_150_u64, arr_160_i32, arr_160_u64, world_ptr, program, st, mut heard)
 }
 
 /// @derived pure-blood APrimalDinoCharacter::DeferredDeprecationCheck
@@ -631,7 +1043,7 @@ pub fn a_primal_dino_character_deferred_deprecation_check(this: blood_ark_server
 /// @derived pure-blood APrimalDinoCharacter::DoDeathHarvestingFadeOut
 pub fn a_primal_dino_character_do_death_harvesting_fade_out(this: blood_ark_server_core.APrimalDinoCharacter, mut heard: blood_ark_server_core.Heard) {
     if heard.on { heard.call(">APrimalCharacter::DeathHarvestingFadeOut(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4934bc8)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800002ecu64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 
@@ -1274,7 +1686,7 @@ pub fn a_primal_dino_character_spawn_default_controller(this: blood_ark_server_c
 
 /// @derived pure-blood APrimalProjectileArrow::PickUpCheck
 pub fn a_primal_projectile_arrow_pick_up_check(this: blood_ark_server_core.APrimalProjectileArrow, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x49357a8)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000393u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 
@@ -2905,7 +3317,7 @@ pub fn a_primal_structure_deferred_deprecation_check(this: blood_ark_server_core
 /// @derived pure-blood APrimalStructure::DelayedDisableSnapParent
 pub fn a_primal_structure_delayed_disable_snap_parent(this: blood_ark_server_core.APrimalStructure, mut heard: blood_ark_server_core.Heard) {
     if heard.on { heard.call(">APrimalStructure::SetEnabledPrimarySnappedStructureParent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})") }
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4936280)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000030bu64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -71))})") }
 }
 

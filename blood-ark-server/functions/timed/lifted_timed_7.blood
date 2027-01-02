@@ -796,19 +796,20 @@ pub fn u_primal_inventory_component_tick_component(mut this: blood_ark_server_co
 }
 
 /// @derived pure-blood UPrimalShipAbilityComponent::TickComponent
-pub fn u_primal_ship_ability_component_tick_component(this: blood_ark_server_core.UPrimalShipAbilityComponent, arg2: u64, arg3: u64, xmm1: u64, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">UActorComponent::TickComponent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))},${arg2},${heard.thing(arg3)})") }
+pub fn u_primal_ship_ability_component_tick_component(this: blood_ark_server_core.UPrimalShipAbilityComponent, arg2: u64, arg3: u64, xmm1: u64, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">UActorComponent::TickComponent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))},${(arg2).to_i32()},${heard.thing(arg3)})") }
     if heard.on && (this.b_use_bp_on_component_tick) {
-        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x495d4a8)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x800003a1u64)},~)")
     }
     if heard.on && (this.b_use_bp_on_component_tick) {
         heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -40))})")
     }
     if heard.on && (!this.b_is_active) {
-        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})")
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0u64})")
     }
     if heard.on { heard.call(">UPrimalShipAbilityComponent::UpdateCooldowns(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
-    if heard.on { heard.call(">UWorld::GetTimeSeconds(${heard.thing(blood_ark_server_core.ark_place(16, 0))})") }
+    if heard.on { heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">UWorld::GetTimeSeconds(${heard.thing(world_ptr)})") }
 }
 
 /// @derived pure-blood UPrimalUI::DisableClipChildren
@@ -1423,261 +1424,217 @@ pub fn u_projectile_movement_component_tick_component(this: blood_ark_server_cor
 }
 
 /// @derived pure-blood URadialForceComponent::TickComponent
-pub fn u_radial_force_component_tick_component(this: blood_ark_server_core.URadialForceComponent, arg1: u64, arg2: u64, world: blood_ark_server_core.UWorld, mut heard: blood_ark_server_core.Heard) {
-    let v1 = blood_ark_server_core.ark_place(3, 27)
-    let b2 = (this.b_is_active && (world.physics_scene != 0u64))
+pub fn u_radial_force_component_tick_component(this: blood_ark_server_core.URadialForceComponent, arg1: u64, arg2: u64, world: blood_ark_server_core.UWorld, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let (v1, b2) = (blood_ark_server_core.ark_place(3, 27), (world.physics_scene == 0u64))
+    let b3 = (this.b_is_active && (world.physics_scene != 0u64))
     if heard.on && (this.b_use_bp_on_component_tick) {
-        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x495d4a8)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x800003a1u64)},~)")
     }
     if heard.on && (this.b_use_bp_on_component_tick) {
         heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -3560))})")
     }
     if heard.on && ((this.b_is_active && this.b_requires_custom_location)) {
-        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -3544))})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FName::StaticInit(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(if this.b_requires_custom_location { blood_ark_server_core.ark_place(4, -3544) } else { (if this.b_use_bp_on_component_tick { v1 } else { arg1 }) })})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FName::SplitNameWithCheck(${0x143e17718u64},${heard.thing(blood_ark_server_core.ark_place(4, -2104))},${(if this.b_use_bp_on_component_tick { blood_ark_server_core.ark_place(4, -3560) } else { arg2 })},${heard.thing(blood_ark_server_core.ark_place(4, -3560))})")
+        heard.call(">FName::SplitNameWithCheck(${0x143e17718u64},${heard.thing(blood_ark_server_core.ark_place(4, -2104))},${((if this.b_use_bp_on_component_tick { blood_ark_server_core.ark_place(4, -3560) } else { arg2 })).to_i32()},${heard.thing(blood_ark_server_core.ark_place(4, -3560))})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">StringCast<char%2cwchar_t%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3288))})")
+        heard.call(">StringCast<char%2cwchar_t%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3288))},${0x143e17718u64})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3288))},${0x143e17718u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::Init(${heard.thing(blood_ark_server_core.ark_place(4, -3288))},${0x143e17718u64},${15u64},${1u64})")
+        heard.call(">folded%5bFStoredID::FStoredID/+38%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">TSizedInlineAllocator<128%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<char%3e::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -3288))},${0u64},${16u64},${1u64})")
+        heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::Init(${heard.thing(blood_ark_server_core.ark_place(4, -3288))},${0x143e17718u64},${(15u64).to_i32()},${(1u64).to_i32()})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::Convert<wchar_t%2cchar%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3288))},${16u64},${0x143e17718u64},${16u64})")
+        heard.call(">FGenericPlatformString::Convert<wchar_t%2cchar%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3288))},${(16u64).to_i32()},${0x143e17718u64},${(16u64).to_i32()},${(63u8).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${65u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${65u64})")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${100u64})")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${100u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(65u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${100u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${100u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(100u64).to_i8()})")
+    }
+    if heard.on && (this.b_is_active) {
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${100u64})")
+    }
+    if heard.on && (this.b_is_active) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+    }
+    if heard.on && (this.b_is_active) {
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(100u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${70u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${70u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(70u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${111u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${111u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(111u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${114u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${114u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(114u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${99u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${99u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(99u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${101u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${101u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(101u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${79u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${79u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(79u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${118u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${118u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(118u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${101u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${101u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(101u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${114u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${114u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(114u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${108u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${108u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(108u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${97u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${97u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(97u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${112u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${112u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(112u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${0u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${0u64})")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(0u64).to_i8()})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+483%5d()")
+        heard.call(">MSVCR120%21strncpy(${heard.thing(blood_ark_server_core.ark_place(4, -3128))},${heard.thing(blood_ark_server_core.ark_place(4, -3288))},${1024u64})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::GetInitialCapacity(${heard.thing(blood_ark_server_core.ark_place(4, -3512))},${1u64})")
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d(${heard.thing(blood_ark_server_core.ark_place(4, -3424))})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d()")
+        heard.call(">folded%5bFStoredID::FStoredID/+38%5d()")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+483%5d()")
+        heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b3) {
+        heard.call(">FPhysXShapeAdaptor::FPhysXShapeAdaptor(${heard.thing(blood_ark_server_core.ark_place(4, -3336))},${heard.thing(blood_ark_server_core.ark_place(3, 29))},${heard.thing(blood_ark_server_core.ark_place(4, -3528))})")
+    }
+    if heard.on && (b3) {
+        heard.call(">GeomOverlapMulti_PhysX<0%3e(${heard.thing(world_ptr)},${heard.thing(blood_ark_server_core.ark_place(4, -3336))})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::GetInitialCapacity(${heard.thing(blood_ark_server_core.ark_place(4, -3424))},${1u64})")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3368))},${(if b2 { 0u64 } else { blood_ark_server_core.ark_place(4, -3336) })})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(blood_ark_server_core.ark_place(4, -3408))},${if false { "T" } else { "F" }},${0u64})")
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::~TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d(${heard.thing(blood_ark_server_core.ark_place(4, -3424))})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3368))})")
-    }
-    if heard.on && (b2) {
-        heard.call(">FPhysXShapeAdaptor::FPhysXShapeAdaptor(${heard.thing(blood_ark_server_core.ark_place(4, -3336))},${0x1448b3310u64},${heard.thing(blood_ark_server_core.ark_place(4, -3528))})")
-    }
-    if heard.on && (b2) {
-        heard.call(">GeomOverlapMulti_PhysX<0>(${heard.thing(blood_ark_server_core.ark_place(16, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -3336))})")
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty/+5%5d(${heard.thing(blood_ark_server_core.ark_place(4, -3424))},${(0u64).to_i32()})")
     }
     if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bTSizedInlineAllocator<2%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e/+2%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">FMalloc::Free(${heard.thing(1u64)})")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::~TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty/+5%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::Empty/+5%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">FMalloc::Free(${heard.thing(1u64)})")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e/+17%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+21%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">FMalloc::Free(${heard.thing(1u64)})")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bTArray<Line%2cTSizedDefaultAllocator<32%3e %3e::~TArray<Line%2cTSizedDefaultAllocator<32%3e %3e/+19%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
-    }
-    if heard.on && (this.b_is_active) {
-        heard.call(">FMalloc::Free(${heard.thing(1u64)})")
+        heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<12%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_server_core.ark_place(4, -3424))})")
     }
     if heard.on && (!this.b_is_active) {
-        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})")
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0u64})")
     }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
 }
 
 /// @derived pure-blood URotatingMovementComponent::TickComponent
@@ -1987,24 +1944,48 @@ pub fn u_rotating_movement_component_tick_component(this: blood_ark_server_core.
 }
 
 /// @derived pure-blood USceneCaptureComponent2D::TickComponent
-pub fn u_scene_capture_component2_d_tick_component(this: blood_ark_server_core.USceneCaptureComponent2D, mut heard: blood_ark_server_core.Heard) {
+pub fn u_scene_capture_component2_d_tick_component(this: blood_ark_server_core.USceneCaptureComponent2D, arg2: u64, n1_29: blood_ark_server_core.APrimalDinoCharacter, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2) = ((this.cached_owner == 0u64), heard.is_a(this.cached_owner, "APrimalDinoCharacter"))
+    let b3 = (this.b_allow_actor_update_callback && (this.cached_owner != 0u64))
+    let (b4, b5) = ((this.b_capture_every_frame && (b3 && b2)), (this.b_capture_every_frame && (b3 && (b2 && (n1_29.controller != 0u64)))))
     if heard.on && (this.b_use_bp_on_component_tick) {
-        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x495d4a8)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x800003a1u64)},~)")
     }
     if heard.on && (this.b_use_bp_on_component_tick) {
         heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, 8))})")
     }
     if heard.on && (!this.b_is_active) {
-        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})")
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0u64})")
     }
     if heard.on && (this.b_capture_every_frame) {
         heard.call(">USceneComponent::UpdateComponentToWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((this.b_capture_every_frame && (this.b_allow_actor_update_callback && (this.cached_owner != 0u64)))) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && ((this.b_capture_every_frame && b3)) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b4) {
+        heard.call(">APrimalDinoCharacter::IsUpdatingComponentTransforms(${heard.thing(this.cached_owner)},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b4) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b4) {
+        heard.call(">folded%5bAActor::GetNetMode/+68%5d()")
+    }
+    if heard.on && (b5) {
+        heard.call(">APrimalDinoCharacter::UseLowQualityMovementTick(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b5) {
+        heard.call(">AController::IsDinoController(${heard.thing(n1_29.controller)})")
+    }
+    if heard.on && ((this.b_capture_every_frame && (b3 && !b2))) {
+        heard.call(">AActor::IsUpdatingComponentTransforms(${heard.thing(this.cached_owner)},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && ((this.b_capture_every_frame && ((!this.b_allow_actor_update_callback || b1) && (this.b_allow_actor_update_callback && b1)))) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
     if heard.on && (this.b_capture_every_frame) {
-        heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_server_core.ark_place(1, 356))})")
+        heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_server_core.ark_place(1, 356))},${heard.thing(blood_ark_server_core.ark_place(4, -32))})")
     }
     if heard.on && (this.b_capture_every_frame) {
         heard.call(">USceneComponent::UpdateComponentToWorldWithParent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(this.attach_parent)})")

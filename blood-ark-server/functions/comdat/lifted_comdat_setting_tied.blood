@@ -31,7 +31,7 @@ pub fn lifted_comdat_setting_tied_1(function: str, mut f: blood_ark_server_core.
             let this = blood_ark_server_core.APrimalBuff { b_use_bp_on_instigator_capsule_component_hit: f.bool(["this.bUseBPOnInstigatorCapsuleComponentHit"]) }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            let arg3 = f.number(["arg2"])
+            let arg3 = f.thing(["arg2"])
             let arg4 = f.thing(["arg3"])
             a_primal_buff_on_capsule_hit_callback(this, arg1, arg2, arg3, arg4, mut f.heard)
             f.give("-")
@@ -188,57 +188,52 @@ pub fn lifted_comdat_setting_tied_1(function: str, mut f: blood_ark_server_core.
         "APrimalDinoCharacter::ShouldShowDinoTooltip" => {
             let this = blood_ark_server_core.APrimalDinoCharacter { b_is_dead: f.bool(["this.bIsDead"]), hud_overlay_tool_tip_widget_class: f.thing(["this.HUDOverlayToolTipWidget.Class"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_can_be_tamed: f.bool(["this.bCanBeTamed"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_always_set_taming_team_on_item_add: f.bool(["this.bAlwaysSetTamingTeamOnItemAdd"]), b_is_waking_tame: f.bool(["this.bIsWakingTame"]), taming_team_id: f.number(["this.TamingTeamID"]).to_i32(), b_use_bp_dino_tooltip_custom_progress_bar: f.bool(["this.bUseBPDinoTooltipCustomProgressBar"]) }
             let arg1_obj = blood_ark_server_core.AShooterHUD { my_overlay_hud: f.thing(["arg0*.MyOverlayHUD"]) }
-            let given = a_primal_dino_character_should_show_dino_tooltip(this, arg1_obj, f.native, mut f.heard)
+            let given = a_primal_dino_character_should_show_dino_tooltip(this, arg1_obj, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "APrimalShip::SetCharacterMeshesMaterialScalarParamValue" => {
-            let this = blood_ark_server_core.APrimalShip { b_use_bp_set_character_meshse_material_scalar_param_value: f.bool(["this.bUseBPSetCharacterMeshseMaterialScalarParamValue"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]) }
+            let this = blood_ark_server_core.APrimalShip { b_use_bp_set_character_meshse_material_scalar_param_value: f.bool(["this.bUseBPSetCharacterMeshseMaterialScalarParamValue"]), my_inventory_component: f.thing(["this.MyInventoryComponent"]), dynamic_material_map_pairs_elements_allocation_flags_num_bits: f.number(["this.DynamicMaterialMap.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
             let arg1 = f.name(["arg0"])
-            let arg2 = 0u64
-            let arg3 = f.number(["arg2"])
             let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
-            a_primal_ship_set_character_meshes_material_scalar_param_value(this, arg1, arg2, arg3, xmm2, mut f.heard)
+            a_primal_ship_set_character_meshes_material_scalar_param_value(this, arg1, xmm2, mut f.heard)
             f.give("-")
         }
         "APrimalStructure::PreventCharacterBasing" => {
             let this = blood_ark_server_core.APrimalStructure { b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), b_use_bp_prevent_character_basing: f.bool(["this.bUseBPPreventCharacterBasing"]) }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            let arg2_obj = blood_ark_server_core.UPrimitiveComponent { b_prevent_character_basing: f.bool(["arg1*.bPreventCharacterBasing"]), b_include_bounds_radius_in_draw_distances: f.bool(["arg1*.bIncludeBoundsRadiusInDrawDistances"]) }
-            let arg1_obj = blood_ark_server_core.AActor { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let arg2_obj = blood_ark_server_core.UPrimitiveComponent { b_prevent_character_basing: f.bool(["arg1*.bPreventCharacterBasing"]) }
+            let e_15_22 = blood_ark_server_core.APrimalDinoCharacter {}
+            let arg1_obj = blood_ark_server_core.APrimalDinoCharacter { b_supports_saddle_structures: f.bool(["arg0*.bSupportsSaddleStructures"]), drag_weight: f.f32(["arg0*.DragWeight"]), targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32() }
+            let world = blood_ark_server_core.UWorld { game_state: f.thing(["world.GameState"]) }
+            let n18_89 = blood_ark_server_core.AGameState {}
             let arr_239_u64: Vec<u64> = []
-            let arr_247_u32: Vec<u32> = []
+            let arr_247_i32: Vec<i32> = []
             let arr_247_u64: Vec<u64> = []
-            let arr_981_u32: Vec<u32> = []
-            let arr_1333_u32: Vec<u32> = []
-            let arr_1333_u64: Vec<u64> = []
-            let arr_1610_u32: Vec<u32> = []
-            let arr_1610_u64: Vec<u64> = []
-            let given = a_primal_structure_prevent_character_basing(this, arg1, arg2, arg2_obj, arg1_obj, arr_239_u64, arr_247_u32, arr_247_u64, arr_981_u32, arr_1333_u32, arr_1333_u64, arr_1610_u32, arr_1610_u64, mut f.heard)
+            let program = blood_ark_server_core.ArkProgram {}
+            let given = a_primal_structure_prevent_character_basing(this, arg1, arg2, arg2_obj, e_15_22, arg1_obj, world, n18_89, arr_239_u64, arr_247_i32, arr_247_u64, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "APrimalStructureDoor::PreventCharacterBasing" => {
             let this = blood_ark_server_core.APrimalStructureDoor { b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), saddle_dino_object_serial_number: f.number(["this.SaddleDino.ObjectSerialNumber"]).to_i32(), saddle_dino_object_index: f.number(["this.SaddleDino.ObjectIndex"]).to_i32(), b_prevent_basing_while_moving: f.bool(["this.bPreventBasingWhileMoving"]), b_is_door_moving: f.bool(["this.bIsDoorMoving"]), b_use_bp_prevent_character_basing: f.bool(["this.bUseBPPreventCharacterBasing"]) }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            let arg2_obj = blood_ark_server_core.UPrimitiveComponent { b_prevent_character_basing: f.bool(["arg1*.bPreventCharacterBasing"]), b_include_bounds_radius_in_draw_distances: f.bool(["arg1*.bIncludeBoundsRadiusInDrawDistances"]) }
-            let arg1_obj = blood_ark_server_core.AActor { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let arg2_obj = blood_ark_server_core.UPrimitiveComponent { b_prevent_character_basing: f.bool(["arg1*.bPreventCharacterBasing"]) }
+            let e_15_22 = blood_ark_server_core.APrimalDinoCharacter {}
+            let arg1_obj = blood_ark_server_core.APrimalDinoCharacter { b_supports_saddle_structures: f.bool(["arg0*.bSupportsSaddleStructures"]), drag_weight: f.f32(["arg0*.DragWeight"]), targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32() }
+            let world = blood_ark_server_core.UWorld { game_state: f.thing(["world.GameState"]) }
+            let n18_89 = blood_ark_server_core.AGameState {}
             let arr_248_u64: Vec<u64> = []
-            let arr_256_u32: Vec<u32> = []
+            let arr_256_i32: Vec<i32> = []
             let arr_256_u64: Vec<u64> = []
-            let arr_986_u32: Vec<u32> = []
-            let arr_1338_u32: Vec<u32> = []
-            let arr_1338_u64: Vec<u64> = []
-            let arr_1615_u32: Vec<u32> = []
-            let arr_1615_u64: Vec<u64> = []
-            let given = a_primal_structure_door_prevent_character_basing(this, arg1, arg2, arg2_obj, arg1_obj, arr_248_u64, arr_256_u32, arr_256_u64, arr_986_u32, arr_1338_u32, arr_1338_u64, arr_1615_u32, arr_1615_u64, mut f.heard)
+            let program = blood_ark_server_core.ArkProgram {}
+            let given = a_primal_structure_door_prevent_character_basing(this, arg1, arg2, arg2_obj, e_15_22, arg1_obj, world, n18_89, arr_248_u64, arr_256_i32, arr_256_u64, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "APrimalStructureItemContainer::ServerCloseRemoteInventory" => {
             let this = blood_ark_server_core.APrimalStructureItemContainer { b_bp_notify_remote_viewer_change: f.bool(["this.bBPNotifyRemoteViewerChange"]) }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.AShooterPlayerController { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
-            a_primal_structure_item_container_server_close_remote_inventory(this, arg1, arg1_obj, mut f.heard)
+            a_primal_structure_item_container_server_close_remote_inventory(this, arg1, mut f.heard)
             f.give("-")
         }
         "APrimalStructureSeaMine::OnTriggerBeginOverlap" => {
@@ -373,10 +368,11 @@ pub fn lifted_comdat_setting_tied_1(function: str, mut f: blood_ark_server_core.
             f.give(if given { "T" } else { "F" })
         }
         "UPrimalInventoryComponent::GetMultiUseEntries" => {
-            let this = blood_ark_server_core.UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["this.bRemoteInventoryAllowRemoveItems"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            let this = blood_ark_server_core.UPrimalInventoryComponent { b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_remote_inventory_allow_remove_items: f.bool(["this.bRemoteInventoryAllowRemoveItems"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]) }
             let arg1 = f.thing(["arg0"])
             let world = blood_ark_server_core.UWorld { game_state: f.thing(["world.GameState"]) }
-            u_primal_inventory_component_get_multi_use_entries(this, arg1, world, mut f.heard)
+            let n18_51 = blood_ark_server_core.AGameState { primary_actor_tick_target: f.thing(["world.GameState.PrimaryActorTick.Target"]) }
+            u_primal_inventory_component_get_multi_use_entries(this, arg1, world, n18_51, mut f.heard)
             f.give("-")
         }
         "UPrimitiveComponent::CreateRenderState_Concurrent" => {

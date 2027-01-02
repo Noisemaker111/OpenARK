@@ -6,17 +6,20 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
     match function {
         "AActor::ActorPlaySound" => {
             let this = blood_ark_server_core.AActor { class: f.thing(["this.Class"]) }
-            a_actor_actor_play_sound(this, mut f.heard)
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            a_actor_actor_play_sound(this, arg2, mut f.heard)
             f.give("-")
         }
         "AActor::ActorPlaySoundUnreliable" => {
             let this = blood_ark_server_core.AActor { class: f.thing(["this.Class"]) }
-            a_actor_actor_play_sound_unreliable(this, mut f.heard)
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            a_actor_actor_play_sound_unreliable(this, arg2, mut f.heard)
             f.give("-")
         }
         "AActor::MulticastDrawDebugBox" => {
             let this = blood_ark_server_core.AActor { class: f.thing(["this.Class"]) }
-            a_actor_multicast_draw_debug_box(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            a_actor_multicast_draw_debug_box(this, arg2, mut f.heard)
             f.give("-")
         }
         "AActor::MulticastDrawDebugBox_Implementation" => {
@@ -26,7 +29,8 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AActor::MulticastDrawDebugCamera" => {
             let this = blood_ark_server_core.AActor { class: f.thing(["this.Class"]) }
-            a_actor_multicast_draw_debug_camera(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            a_actor_multicast_draw_debug_camera(this, arg2, mut f.heard)
             f.give("-")
         }
         "AActor::MulticastDrawDebugCamera_Implementation" => {
@@ -36,7 +40,8 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AActor::MulticastDrawDebugCylinder" => {
             let this = blood_ark_server_core.AActor { class: f.thing(["this.Class"]) }
-            a_actor_multicast_draw_debug_cylinder(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            a_actor_multicast_draw_debug_cylinder(this, arg2, mut f.heard)
             f.give("-")
         }
         "AActor::MulticastDrawDebugCylinder_Implementation" => {
@@ -51,7 +56,8 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AActor::NetAttachRootComponentTo" => {
             let this = blood_ark_server_core.AActor { class: f.thing(["this.Class"]) }
-            a_actor_net_attach_root_component_to(this, mut f.heard)
+            let arg2 = f.name(["arg1"])
+            a_actor_net_attach_root_component_to(this, arg2, mut f.heard)
             f.give("-")
         }
         "AActor::NetAttachRootComponentTo_Implementation" => {
@@ -83,10 +89,10 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AActor::PropertyServerToClients" => {
-            let this = blood_ark_server_core.AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]) }
-            let arg1 = f.thing(["arg0"])
+            let this = blood_ark_server_core.AActor { class: f.thing(["this.Class"]) }
+            let arg2 = f.name(["arg1"])
             let arg3 = f.thing(["arg2"])
-            a_actor_property_server_to_clients(this, arg1, arg3, mut f.heard)
+            a_actor_property_server_to_clients(this, arg2, arg3, mut f.heard)
             f.give("-")
         }
         "ABasePlayerController::ClientEndOnlineGame" => {
@@ -113,9 +119,15 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "ABasePlayerController::ClientGameStarted_Implementation" => {
-            let this = blood_ark_server_core.ABasePlayerController { b_is_using_streaming_volumes: f.bool(["this.bIsUsingStreamingVolumes"]), b_player_is_waiting: f.bool(["this.bPlayerIsWaiting"]), b_cheat_player: f.bool(["this.bCheatPlayer"]), b_is_admin: f.bool(["this.bIsAdmin"]), b_cinema_disable_input_move: f.bool(["this.bCinemaDisableInputMove"]), ignore_move_input: f.number(["this.IgnoreMoveInput"]).to_u8(), b_acknowledged_client_received_actor: f.bool(["this.bAcknowledgedClientReceivedActor"]), b_input_enabled: f.bool(["this.bInputEnabled"]), b_should_perform_full_tick_when_paused: f.bool(["this.bShouldPerformFullTickWhenPaused"]), b_cinema_disable_input_look: f.bool(["this.bCinemaDisableInputLook"]), ignore_look_input: f.number(["this.IgnoreLookInput"]).to_u8(), pawn: f.thing(["this.Pawn"]), class: f.thing(["this.Class"]), player: f.thing(["this.Player"]) }
-            let n1_7 = blood_ark_server_core.APawn { b_hidden: f.bool(["this.Pawn.bHidden"]), owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32() }
-            a_base_player_controller_client_game_started_implementation(mut this, n1_7, mut f.heard)
+            let this = blood_ark_server_core.ABasePlayerController { b_is_using_streaming_volumes: f.bool(["this.bIsUsingStreamingVolumes"]), b_player_is_waiting: f.bool(["this.bPlayerIsWaiting"]), b_cheat_player: f.bool(["this.bCheatPlayer"]), b_is_admin: f.bool(["this.bIsAdmin"]), pawn: f.thing(["this.Pawn"]), b_cinema_disable_input_move: f.bool(["this.bCinemaDisableInputMove"]), ignore_move_input: f.number(["this.IgnoreMoveInput"]).to_u8(), b_cinema_disable_input_look: f.bool(["this.bCinemaDisableInputLook"]), b_acknowledged_client_received_actor: f.bool(["this.bAcknowledgedClientReceivedActor"]), b_input_enabled: f.bool(["this.bInputEnabled"]), b_should_perform_full_tick_when_paused: f.bool(["this.bShouldPerformFullTickWhenPaused"]), ignore_look_input: f.number(["this.IgnoreLookInput"]).to_u8(), class: f.thing(["this.Class"]), player: f.thing(["this.Player"]) }
+            let n1_7 = blood_ark_server_core.APawn { b_hidden: f.bool(["this.Pawn.bHidden"]), b_net_temporary: f.bool(["this.Pawn.bNetTemporary"]), b_is_map_actor: f.bool(["this.Pawn.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.Pawn.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.Pawn.bNetStartup"]), b_prevent_character_basing: f.bool(["this.Pawn.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.Pawn.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.Pawn.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.Pawn.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.Pawn.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.Pawn.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.Pawn.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.Pawn.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.Pawn.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.Pawn.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.Pawn.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.Pawn.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.Pawn.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.Pawn.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.Pawn.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.Pawn.bWantsServerThrottledTick"]), b_added_server_throttled_tick: f.bool(["this.Pawn.bAddedServerThrottledTick"]) }
+            let e_16_36 = blood_ark_server_core.APrimalDinoCharacter { b_hidden: f.bool(["*e_16_36.bHidden"]), b_net_temporary: f.bool(["*e_16_36.bNetTemporary"]), b_is_map_actor: f.bool(["*e_16_36.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["*e_16_36.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["*e_16_36.bNetStartup"]), b_prevent_character_basing: f.bool(["*e_16_36.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["*e_16_36.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["*e_16_36.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["*e_16_36.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["*e_16_36.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["*e_16_36.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["*e_16_36.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["*e_16_36.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["*e_16_36.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["*e_16_36.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["*e_16_36.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["*e_16_36.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["*e_16_36.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["*e_16_36.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["*e_16_36.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["*e_16_36.bWantsServerThrottledTick"]), b_added_server_throttled_tick: f.bool(["*e_16_36.bAddedServerThrottledTick"]) }
+            let n1_7_a_shooter_character = blood_ark_server_core.AShooterCharacter { mounted_dino_object_serial_number: f.number(["this.Pawn.MountedDino.ObjectSerialNumber"]).to_i32(), mounted_dino_object_index: f.number(["this.Pawn.MountedDino.ObjectIndex"]).to_i32() }
+            let arr_622_u64: Vec<u64> = []
+            let arr_630_i32: Vec<i32> = []
+            let arr_630_u64: Vec<u64> = []
+            let program = blood_ark_server_core.ArkProgram {}
+            a_base_player_controller_client_game_started_implementation(mut this, n1_7, mut e_16_36, mut n1_7_a_shooter_character, arr_622_u64, arr_630_i32, arr_630_u64, program, mut f.heard)
             f.put(["this.bCinematicMode"], if this.b_cinematic_mode { "T" } else { "F" })
             f.put(["this.bCinemaDisableInputMove"], if this.b_cinema_disable_input_move { "T" } else { "F" })
             f.put(["this.bCinemaDisableInputLook"], if this.b_cinema_disable_input_look { "T" } else { "F" })
@@ -126,6 +138,50 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
             f.put(["this.IgnoreLookInput"], "${this.ignore_look_input}")
             f.put(["this.bGameEndedFrame"], if this.b_game_ended_frame { "T" } else { "F" })
             f.put(["this.bAllowGameActions"], if this.b_allow_game_actions { "T" } else { "F" })
+            f.put(["this.Pawn.bHidden"], if n1_7_a_shooter_character.b_hidden { "T" } else { "F" })
+            f.put(["this.Pawn.bNetTemporary"], if n1_7_a_shooter_character.b_net_temporary { "T" } else { "F" })
+            f.put(["this.Pawn.bIsMapActor"], if n1_7_a_shooter_character.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.Pawn.bHasHighVolumeRPCs"], if n1_7_a_shooter_character.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.Pawn.bNetStartup"], if n1_7_a_shooter_character.b_net_startup { "T" } else { "F" })
+            f.put(["this.Pawn.bPreventCharacterBasing"], if n1_7_a_shooter_character.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.Pawn.bPreventCharacterBasingAllowSteppingUp"], if n1_7_a_shooter_character.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.Pawn.bOnlyRelevantToOwner"], if n1_7_a_shooter_character.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.Pawn.bAlwaysRelevant"], if n1_7_a_shooter_character.b_always_relevant { "T" } else { "F" })
+            f.put(["this.Pawn.bForceHiddenReplication"], if n1_7_a_shooter_character.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.Pawn.bUseBPChangedActorTeam"], if n1_7_a_shooter_character.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.Pawn.bHasExecutedActorConstruction"], if n1_7_a_shooter_character.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.Pawn.bEverSetTimer"], if n1_7_a_shooter_character.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.Pawn.bIgnoredByCharacterEncroachment"], if n1_7_a_shooter_character.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.Pawn.bClimbable"], if n1_7_a_shooter_character.b_climbable { "T" } else { "F" })
+            f.put(["this.Pawn.bAttachmentReplicationUseNetworkParent"], if n1_7_a_shooter_character.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.Pawn.bUnstreamComponentsUseEndOverlap"], if n1_7_a_shooter_character.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.Pawn.bUseBPOverrideUILocation"], if n1_7_a_shooter_character.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.Pawn.bForceBasedActorsOutOfFastTick"], if n1_7_a_shooter_character.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.Pawn.bUseBPGetShowDebugAnimationComponents"], if n1_7_a_shooter_character.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.Pawn.bWantsServerThrottledTick"], if n1_7_a_shooter_character.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.Pawn.bAddedServerThrottledTick"], if n1_7_a_shooter_character.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["*e_16_36.bHidden"], if e_16_36.b_hidden { "T" } else { "F" })
+            f.put(["*e_16_36.bNetTemporary"], if e_16_36.b_net_temporary { "T" } else { "F" })
+            f.put(["*e_16_36.bIsMapActor"], if e_16_36.b_is_map_actor { "T" } else { "F" })
+            f.put(["*e_16_36.bHasHighVolumeRPCs"], if e_16_36.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["*e_16_36.bNetStartup"], if e_16_36.b_net_startup { "T" } else { "F" })
+            f.put(["*e_16_36.bPreventCharacterBasing"], if e_16_36.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["*e_16_36.bPreventCharacterBasingAllowSteppingUp"], if e_16_36.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["*e_16_36.bOnlyRelevantToOwner"], if e_16_36.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["*e_16_36.bAlwaysRelevant"], if e_16_36.b_always_relevant { "T" } else { "F" })
+            f.put(["*e_16_36.bForceHiddenReplication"], if e_16_36.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["*e_16_36.bUseBPChangedActorTeam"], if e_16_36.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["*e_16_36.bHasExecutedActorConstruction"], if e_16_36.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["*e_16_36.bEverSetTimer"], if e_16_36.b_ever_set_timer { "T" } else { "F" })
+            f.put(["*e_16_36.bIgnoredByCharacterEncroachment"], if e_16_36.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["*e_16_36.bClimbable"], if e_16_36.b_climbable { "T" } else { "F" })
+            f.put(["*e_16_36.bAttachmentReplicationUseNetworkParent"], if e_16_36.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["*e_16_36.bUnstreamComponentsUseEndOverlap"], if e_16_36.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["*e_16_36.bUseBPOverrideUILocation"], if e_16_36.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["*e_16_36.bForceBasedActorsOutOfFastTick"], if e_16_36.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["*e_16_36.bUseBPGetShowDebugAnimationComponents"], if e_16_36.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["*e_16_36.bWantsServerThrottledTick"], if e_16_36.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["*e_16_36.bAddedServerThrottledTick"], if e_16_36.b_added_server_throttled_tick { "T" } else { "F" })
             f.give("-")
         }
         "ABasePlayerController::ClientSendRoundEndEvent" => {
@@ -313,7 +369,8 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AController::ClientSetRotation" => {
             let this = blood_ark_server_core.AController { class: f.thing(["this.Class"]) }
-            a_controller_client_set_rotation(this, mut f.heard)
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            a_controller_client_set_rotation(this, arg2, mut f.heard)
             f.give("-")
         }
         "AController::ClientSetRotation_Implementation" => {
@@ -413,22 +470,22 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AMissionType::SendMissionAlertToPlayer" => {
-            let this = blood_ark_server_core.AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg1 = f.thing(["arg0"])
+            let this = blood_ark_server_core.AMissionType {  }
             let arg3 = f.thing(["arg2"])
-            let arg3_obj = blood_ark_server_core.FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
             let arg4 = f.thing(["arg3"])
-            a_mission_type_send_mission_alert_to_player(this, arg1, arg3, arg3_obj, arg4, mut f.heard)
+            a_mission_type_send_mission_alert_to_player(this, arg3, arg4, mut f.heard)
             f.give("-")
         }
         "AMissionType_ModularMissionBase::MultiActivateWarmerColderHUD_Implementation" => {
             let this = blood_ark_server_core.AMissionType_ModularMissionBase {  }
-            let arg1 = f.number(["arg0"])
-            let arg2 = f.number(["arg1"])
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
             let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
-            let arg2_obj = blood_ark_server_core.FHUDElement { title_count: f.number(["arg1.Title#num"]).to_i32(), title_data: f.thing(["arg1.Title#data"]), label_count: f.number(["arg1.Label#num"]).to_i32(), label_data: f.thing(["arg1.Label#data"]) }
-            let arg1_obj = blood_ark_server_core.FHUDElement { title_count: f.number(["arg0.Title#num"]).to_i32(), title_data: f.thing(["arg0.Title#data"]), label_count: f.number(["arg0.Label#num"]).to_i32(), label_data: f.thing(["arg0.Label#data"]) }
-            a_mission_type_modular_mission_base_multi_activate_warmer_colder_hud_implementation(this, arg1, arg2, xmm3, arg2_obj, arg1_obj, mut f.heard)
+            let arg4 = std.f32.to_bits(f.f32(["arg3"])).to_u64()
+            let arg5 = std.f32.to_bits(f.f32(["arg4"])).to_u64()
+            let arg1_obj = blood_ark_server_core.FHUDElement { label_data: f.thing(["arg0.Label#data"]), title_data: f.thing(["arg0.Title#data"]) }
+            let arg2_obj = blood_ark_server_core.FHUDElement { label_data: f.thing(["arg1.Label#data"]), title_data: f.thing(["arg1.Title#data"]) }
+            a_mission_type_modular_mission_base_multi_activate_warmer_colder_hud_implementation(this, arg1, arg2, xmm3, arg4, arg5, arg1_obj, arg2_obj, mut f.heard)
             f.give("-")
         }
         "AMissionType_ModularMissionBase::MultiDeactivateWarmerColderHUD_Implementation" => {
@@ -448,7 +505,8 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AOnlineBeaconClient::ClientOnConnected" => {
             let this = blood_ark_server_core.AOnlineBeaconClient { class: f.thing(["this.Class"]) }
-            a_online_beacon_client_client_on_connected(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            a_online_beacon_client_client_on_connected(this, arg2, mut f.heard)
             f.give("-")
         }
         "AOnlineBeaconClient::ClientOnConnected_Implementation" => {
@@ -478,7 +536,8 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ClientClearCameraLensEffects" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            a_player_controller_client_clear_camera_lens_effects(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            a_player_controller_client_clear_camera_lens_effects(this, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientClearCameraLensEffects_Implementation" => {
@@ -513,7 +572,8 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ClientEnableNetworkVoice" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            a_player_controller_client_enable_network_voice(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            a_player_controller_client_enable_network_voice(this, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientFlushLevelStreaming_Implementation" => {
@@ -536,7 +596,8 @@ pub fn lifted_server_call_0_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ClientGotoState" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            a_player_controller_client_goto_state(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            a_player_controller_client_goto_state(this, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientIgnoreLookInput_Implementation" => {
@@ -570,7 +631,8 @@ pub fn lifted_server_call_0_tied_2(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ClientPlayCameraShake" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            a_player_controller_client_play_camera_shake(this, mut f.heard)
+            let arg2 = 0u64
+            a_player_controller_client_play_camera_shake(this, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientPlayCameraShake_Implementation" => {
@@ -609,7 +671,8 @@ pub fn lifted_server_call_0_tied_2(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ClientPlayForceFeedback" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            a_player_controller_client_play_force_feedback(this, mut f.heard)
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            a_player_controller_client_play_force_feedback(this, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientPlayForceFeedback_Implementation" => {

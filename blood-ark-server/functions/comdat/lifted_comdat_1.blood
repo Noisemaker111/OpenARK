@@ -396,9 +396,9 @@ pub fn u_exponential_height_fog_component_create_render_state_concurrent(mut thi
 }
 
 /// @derived pure-blood UInstancedStaticMeshComponent::MulticastShowInstance
-pub fn u_instanced_static_mesh_component_multicast_show_instance(this: blood_ark_server_core.UInstancedStaticMeshComponent, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x495d818)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 0))},${heard.thing(blood_ark_server_core.ark_place(4, 16))})") }
+pub fn u_instanced_static_mesh_component_multicast_show_instance(this: blood_ark_server_core.UInstancedStaticMeshComponent, arg2: u64, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x80000087u64)},~)") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, 16))})") }
 }
 
 /// @derived pure-blood UPaintingStreamingComponent::ServerRequestPaintingStream_Implementation
@@ -784,90 +784,100 @@ pub fn u_primal_character_status_component_net_sync_max_status_values(this: bloo
 
 /// @derived pure-blood UPrimalInventoryComponent::ClientItemMessageNotification
 pub fn u_primal_inventory_component_client_item_message_notification(this: blood_ark_server_core.UPrimalInventoryComponent, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x49346f8)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -32))})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000008bu64)})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -32))})") }
 }
 
 /// @derived pure-blood UPrimalInventoryComponent::ClientUpdateFreeCraftingMode
 pub fn u_primal_inventory_component_client_update_free_crafting_mode(this: blood_ark_server_core.UPrimalInventoryComponent, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4934b30)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -23))})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000008cu64)})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -23))})") }
 }
 
 /// @derived pure-blood UPrimalInventoryComponent::GetMultiUseEntries
-pub fn u_primal_inventory_component_get_multi_use_entries(this: blood_ark_server_core.UPrimalInventoryComponent, arg1: u64, world: blood_ark_server_core.UWorld, mut heard: blood_ark_server_core.Heard) {
-    let b1 = (arg1 == 0u64)
-    let b2 = (b1 || !heard.is_a(arg1, "AShooterPlayerController"))
-    let b3 = !(b2 || b1)
-    let v4 = (if b2 { 0u64 } else { arg1 })
-    let b5 = !this.b_bp_force_custom_remote_inventory_allow_remove_items
-    let b6 = (b5 && this.b_remote_inventory_allow_remove_items)
-    let b7 = (world.game_state == 0u64)
-    let b8 = (b6 && (world.game_state != 0u64))
-    let b9 = (((b5 && !this.b_remote_inventory_allow_remove_items) || (b6 && b7)) || b8)
-    let b10 = (b3 && (b9 && b8))
-    let b11 = (b3 && !b9)
+pub fn u_primal_inventory_component_get_multi_use_entries(this: blood_ark_server_core.UPrimalInventoryComponent, arg1: u64, world: blood_ark_server_core.UWorld, n18_51: blood_ark_server_core.AGameState, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3, b4, b5, b6) = ((arg1 == 0u64), !this.b_bp_force_custom_remote_inventory_allow_remove_items, !this.b_remote_inventory_allow_remove_items, (world.game_state == 0u64), !this.b_has_cached_owner, (this.cached_owner != 0u64))
+    let (b7, b8) = ((b1 || !heard.is_a(arg1, "AShooterPlayerController")), (b2 && this.b_remote_inventory_allow_remove_items))
+    let (b9, v10, b11, b12) = (!(b7 || b1), (if b7 { 0u64 } else { arg1 }), (b8 && b4), (b8 && (world.game_state != 0u64)))
+    let b13 = (((b2 && b3) || b11) || b12)
+    let (b14, b15, b16, b17, b18, b19) = ((b13 && b5), (b13 && (b6 && b5)), (b13 && b6), (b13 && b12), (b13 && (((this.b_bp_force_custom_remote_inventory_allow_remove_items || b3) || b4) && b11)), !b13)
+    let (b20, b21, b22, b23, b24, b25) = ((b9 && b14), (b9 && b15), (b9 && b16), (b9 && b17), (b9 && b18), (b9 && b19))
     if heard.on { heard.call(">FMultiUseEntry::FMultiUseEntry(${heard.thing(blood_ark_server_core.ark_place(4, -1752))})") }
     if heard.on { heard.call(">UPrimalInventoryComponent::IsAllowedInventoryAccess(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(arg1)})") }
-    if heard.on { heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d()") }
-    if heard.on && (b3) {
-        heard.call(">UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v4)},${heard.thing(0u64)},${heard.thing(0u64)})")
+    if heard.on { heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(arg1)})") }
+    if heard.on && (b9) {
+        heard.call(">UPrimalInventoryComponent::RemoteInventoryAllowRemoveItems(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v10)},${heard.thing(0u64)},${heard.thing(0u64)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b3 && (b9 && (this.cached_owner != 0u64)))) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+    if heard.on && (b20) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b10) {
+    if heard.on && (b21) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b22) {
+        heard.call(">AActor::IsPrimalDino(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b23) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b23) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b23) {
         heard.call(">FArchiveProxy::MarkScriptSerializationStart(${heard.thing(world.game_state)},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b10) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+    if heard.on && (b23) {
+        heard.call(">UObject::NeedsLoadForEditorGame(${heard.thing(n18_51.primary_actor_tick_target)})")
     }
-    if heard.on && (b11) {
-        heard.call(">UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v4)},${heard.thing(0u64)},${0u64})")
+    if heard.on && (b24) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b11) {
+    if heard.on && (b25) {
+        heard.call(">UPrimalInventoryComponent::BPCustomRemoteInventoryAllowRemoveItems(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v10)},${heard.thing(0u64)},${(0u64).to_i32()},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b25) {
         heard.call(">PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms::PrimalInventoryComponent_eventBPCustomRemoteInventoryAllowRemoveItems_Parms(${heard.thing(blood_ark_server_core.ark_place(4, -2232))})")
     }
-    if heard.on && (b11) {
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x49333f8)})")
+    if heard.on && (b25) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000075u64)})")
     }
-    if heard.on && (b11) {
-        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -2232))})")
+    if heard.on && (b25) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -2232))})")
     }
-    if heard.on { heard.call(">folded%5bCheckVA/+3290%5d()") }
-    if heard.on { heard.call(">folded%5bFString::~FString/+1185%5d()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -1744))},${arg1})") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
 }
 
 /// @derived pure-blood UPrimalInventoryComponent::SetNextItemConsumptionID
 pub fn u_primal_inventory_component_set_next_item_consumption_id(this: blood_ark_server_core.UPrimalInventoryComponent, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x49362a0)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000008du64)})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
 }
 
 /// @derived pure-blood UPrimalInventoryComponent::SetNextItemSpoilingID
 pub fn u_primal_inventory_component_set_next_item_spoiling_id(this: blood_ark_server_core.UPrimalInventoryComponent, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x49362a8)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000008eu64)})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
 }
 
 /// @derived pure-blood UPrimalInventoryComponent::UpdateTribeGroupInventoryRank
 pub fn u_primal_inventory_component_update_tribe_group_inventory_rank(this: blood_ark_server_core.UPrimalInventoryComponent, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x49364f8)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000044u64)})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
 }
 
 /// @derived pure-blood UPrimalShipAbilityComponent::Multicast_UpdateAbilityState
 pub fn u_primal_ship_ability_component_multicast_update_ability_state(this: blood_ark_server_core.UPrimalShipAbilityComponent, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4935168)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000008fu64)})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
 }
 
 /// @derived pure-blood UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState_Implementation
 pub fn u_primal_ship_ability_component_server_request_update_ability_state_implementation(this: blood_ark_server_core.UPrimalShipAbilityComponent, arg1: u64, arg2: u64, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">UPrimalShipAbilityComponent::Client_UpdateAbilityState(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${arg1},${arg2})") }
-    if heard.on { heard.call(">UPrimalShipAbilityComponent::Multicast_UpdateAbilityState(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${arg1},${arg2})") }
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4935168)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -72))})") }
+    if heard.on { heard.call(">UPrimalShipAbilityComponent::Client_UpdateAbilityState(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(arg1).to_i32()},${(arg2).to_i32()})") }
+    if heard.on { heard.call(">UPrimalShipAbilityComponent::Multicast_UpdateAbilityState(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(arg1).to_i32()},${(arg2).to_i32()})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000008fu64)})") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -72))})") }
 }
 
 /// @derived pure-blood UPrimitiveComponent::CreateRenderState_Concurrent

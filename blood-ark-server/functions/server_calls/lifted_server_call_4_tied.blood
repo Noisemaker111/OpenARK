@@ -65,7 +65,7 @@ pub fn lifted_server_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterCharacter::ClientUpdateTranspondersInfo" => {
-            let this = blood_ark_server_core.AShooterCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterCharacter {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_character_client_update_transponders_info(this, arg1, mut f.heard)
             f.give("-")
@@ -143,41 +143,36 @@ pub fn lifted_server_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerController::ClientAddActorItem" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
-            let arg1 = f.thing(["arg0"])
-            let arg2 = f.number(["arg1"])
-            let arg2_obj = blood_ark_server_core.FItemNetInfo { custom_item_name_count: f.number(["arg1.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg1.CustomItemName#data"]), custom_item_description_count: f.number(["arg1.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg1.CustomItemDescription#data"]), steam_user_item_id_count: f.number(["arg1.SteamUserItemID#num"]).to_i32(), steam_user_item_id_data: f.thing(["arg1.SteamUserItemID#data"]), crafter_character_name_count: f.number(["arg1.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg1.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg1.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg1.CrafterTribeName#data"]), custom_item_datas_count: f.number(["arg1.CustomItemDatas#num"]).to_i32(), custom_item_colors_count: f.number(["arg1.CustomItemColors#num"]).to_i32(), custom_item_colors_data: f.thing(["arg1.CustomItemColors#data"]), custom_resource_requirements_count: f.number(["arg1.CustomResourceRequirements#num"]).to_i32(), custom_resource_requirements_data: f.thing(["arg1.CustomResourceRequirements#data"]), egg_dino_ancestors_count: f.number(["arg1.EggDinoAncestors#num"]).to_i32(), egg_dino_ancestors_male_count: f.number(["arg1.EggDinoAncestorsMale#num"]).to_i32(), egg_dino_ancestors_male_data: f.thing(["arg1.EggDinoAncestorsMale#data"]), egg_dino_ancestors_data: f.thing(["arg1.EggDinoAncestors#data"]), custom_item_datas_data: f.thing(["arg1.CustomItemDatas#data"]) }
-            a_shooter_player_controller_client_add_actor_item(this, arg1, arg2, arg2_obj, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = blood_ark_server_core.FItemNetInfo { custom_item_name_count: f.number(["arg1.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg1.CustomItemName#data"]), custom_item_description_count: f.number(["arg1.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg1.CustomItemDescription#data"]), b_is_blueprint: f.bool(["arg1.bIsBlueprint"]), b_is_engram: f.bool(["arg1.bIsEngram"]), b_is_custom_recipe: f.bool(["arg1.bIsCustomRecipe"]), b_is_food_recipe: f.bool(["arg1.bIsFoodRecipe"]), b_is_repairing: f.bool(["arg1.bIsRepairing"]), b_allow_removal_from_inventory: f.bool(["arg1.bAllowRemovalFromInventory"]), b_hide_from_inventory_display: f.bool(["arg1.bHideFromInventoryDisplay"]), b_allow_removal_from_steam_inventory: f.bool(["arg1.bAllowRemovalFromSteamInventory"]), b_from_steam_inventory: f.bool(["arg1.bFromSteamInventory"]), b_is_from_all_clusters_inventory: f.bool(["arg1.bIsFromAllClustersInventory"]), b_force_prevent_grinding: f.bool(["arg1.bForcePreventGrinding"]), b_is_equipped: f.bool(["arg1.bIsEquipped"]), b_is_slot: f.bool(["arg1.bIsSlot"]), crafter_character_name_count: f.number(["arg1.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg1.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg1.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg1.CrafterTribeName#data"]) }
+            a_shooter_player_controller_client_add_actor_item(this, arg2, arg2_obj, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientAddActorItemToFolder" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
-            let arg1 = f.thing(["arg0"])
-            let arg2 = f.number(["arg1"])
-            let arg2_obj = blood_ark_server_core.FItemNetInfo { custom_item_name_count: f.number(["arg1.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg1.CustomItemName#data"]), custom_item_description_count: f.number(["arg1.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg1.CustomItemDescription#data"]), steam_user_item_id_count: f.number(["arg1.SteamUserItemID#num"]).to_i32(), steam_user_item_id_data: f.thing(["arg1.SteamUserItemID#data"]), crafter_character_name_count: f.number(["arg1.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg1.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg1.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg1.CrafterTribeName#data"]), custom_item_datas_count: f.number(["arg1.CustomItemDatas#num"]).to_i32(), custom_item_colors_count: f.number(["arg1.CustomItemColors#num"]).to_i32(), custom_item_colors_data: f.thing(["arg1.CustomItemColors#data"]), custom_resource_requirements_count: f.number(["arg1.CustomResourceRequirements#num"]).to_i32(), custom_resource_requirements_data: f.thing(["arg1.CustomResourceRequirements#data"]), egg_dino_ancestors_count: f.number(["arg1.EggDinoAncestors#num"]).to_i32(), egg_dino_ancestors_male_count: f.number(["arg1.EggDinoAncestorsMale#num"]).to_i32(), egg_dino_ancestors_male_data: f.thing(["arg1.EggDinoAncestorsMale#data"]), egg_dino_ancestors_data: f.thing(["arg1.EggDinoAncestors#data"]), custom_item_datas_data: f.thing(["arg1.CustomItemDatas#data"]) }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = blood_ark_server_core.FItemNetInfo { custom_item_name_count: f.number(["arg1.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg1.CustomItemName#data"]), custom_item_description_count: f.number(["arg1.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg1.CustomItemDescription#data"]), b_is_blueprint: f.bool(["arg1.bIsBlueprint"]), b_is_engram: f.bool(["arg1.bIsEngram"]), b_is_custom_recipe: f.bool(["arg1.bIsCustomRecipe"]), b_is_food_recipe: f.bool(["arg1.bIsFoodRecipe"]), b_is_repairing: f.bool(["arg1.bIsRepairing"]), b_allow_removal_from_inventory: f.bool(["arg1.bAllowRemovalFromInventory"]), b_hide_from_inventory_display: f.bool(["arg1.bHideFromInventoryDisplay"]), b_allow_removal_from_steam_inventory: f.bool(["arg1.bAllowRemovalFromSteamInventory"]), b_from_steam_inventory: f.bool(["arg1.bFromSteamInventory"]), b_is_from_all_clusters_inventory: f.bool(["arg1.bIsFromAllClustersInventory"]), b_force_prevent_grinding: f.bool(["arg1.bForcePreventGrinding"]), b_is_equipped: f.bool(["arg1.bIsEquipped"]), b_is_slot: f.bool(["arg1.bIsSlot"]), crafter_character_name_count: f.number(["arg1.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg1.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg1.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg1.CrafterTribeName#data"]) }
             let arg5 = f.thing(["arg4"])
-            let arg5_obj = blood_ark_server_core.FString {}
-            a_shooter_player_controller_client_add_actor_item_to_folder(this, arg1, arg2, arg2_obj, arg5, arg5_obj, mut f.heard)
+            a_shooter_player_controller_client_add_actor_item_to_folder(this, arg2, arg2_obj, arg5, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientAddFloatingText" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg2 = f.thing(["arg1"])
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_shooter_player_controller_client_add_floating_text(this, arg2, arg2_obj, mut f.heard)
+            a_shooter_player_controller_client_add_floating_text(this, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientAddItemToArk" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
-            let arg1 = f.thing(["arg0"])
-            let arg2 = f.number(["arg1"])
-            let arg2_obj = blood_ark_server_core.FItemNetInfo { custom_item_name_count: f.number(["arg1.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg1.CustomItemName#data"]), custom_item_description_count: f.number(["arg1.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg1.CustomItemDescription#data"]), steam_user_item_id_count: f.number(["arg1.SteamUserItemID#num"]).to_i32(), steam_user_item_id_data: f.thing(["arg1.SteamUserItemID#data"]), crafter_character_name_count: f.number(["arg1.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg1.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg1.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg1.CrafterTribeName#data"]), custom_item_datas_count: f.number(["arg1.CustomItemDatas#num"]).to_i32(), custom_item_colors_count: f.number(["arg1.CustomItemColors#num"]).to_i32(), custom_item_colors_data: f.thing(["arg1.CustomItemColors#data"]), custom_resource_requirements_count: f.number(["arg1.CustomResourceRequirements#num"]).to_i32(), custom_resource_requirements_data: f.thing(["arg1.CustomResourceRequirements#data"]), egg_dino_ancestors_count: f.number(["arg1.EggDinoAncestors#num"]).to_i32(), egg_dino_ancestors_male_count: f.number(["arg1.EggDinoAncestorsMale#num"]).to_i32(), egg_dino_ancestors_male_data: f.thing(["arg1.EggDinoAncestorsMale#data"]), egg_dino_ancestors_data: f.thing(["arg1.EggDinoAncestors#data"]), custom_item_datas_data: f.thing(["arg1.CustomItemDatas#data"]) }
-            a_shooter_player_controller_client_add_item_to_ark(this, arg1, arg2, arg2_obj, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = blood_ark_server_core.FItemNetInfo { custom_item_name_count: f.number(["arg1.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg1.CustomItemName#data"]), custom_item_description_count: f.number(["arg1.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg1.CustomItemDescription#data"]), b_is_blueprint: f.bool(["arg1.bIsBlueprint"]), b_is_engram: f.bool(["arg1.bIsEngram"]), b_is_custom_recipe: f.bool(["arg1.bIsCustomRecipe"]), b_is_food_recipe: f.bool(["arg1.bIsFoodRecipe"]), b_is_repairing: f.bool(["arg1.bIsRepairing"]), b_allow_removal_from_inventory: f.bool(["arg1.bAllowRemovalFromInventory"]), b_hide_from_inventory_display: f.bool(["arg1.bHideFromInventoryDisplay"]), b_allow_removal_from_steam_inventory: f.bool(["arg1.bAllowRemovalFromSteamInventory"]), b_from_steam_inventory: f.bool(["arg1.bFromSteamInventory"]), b_is_from_all_clusters_inventory: f.bool(["arg1.bIsFromAllClustersInventory"]), b_force_prevent_grinding: f.bool(["arg1.bForcePreventGrinding"]), b_is_equipped: f.bool(["arg1.bIsEquipped"]), b_is_slot: f.bool(["arg1.bIsSlot"]), crafter_character_name_count: f.number(["arg1.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg1.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg1.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg1.CrafterTribeName#data"]) }
+            a_shooter_player_controller_client_add_item_to_ark(this, arg2, arg2_obj, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientChatMessage" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
-            let arg1 = f.number(["arg0"])
-            let arg1_obj = blood_ark_server_core.FChatMessage { sender_name_count: f.number(["arg0.SenderName#num"]).to_i32(), sender_name_data: f.thing(["arg0.SenderName#data"]), sender_steam_name_count: f.number(["arg0.SenderSteamName#num"]).to_i32(), sender_steam_name_data: f.thing(["arg0.SenderSteamName#data"]), sender_tribe_name_count: f.number(["arg0.SenderTribeName#num"]).to_i32(), sender_tribe_name_data: f.thing(["arg0.SenderTribeName#data"]), message_count: f.number(["arg0.Message#num"]).to_i32(), message_data: f.thing(["arg0.Message#data"]), receiver_count: f.number(["arg0.Receiver#num"]).to_i32(), receiver_data: f.thing(["arg0.Receiver#data"]), user_id_count: f.number(["arg0.UserId#num"]).to_i32(), user_id_data: f.thing(["arg0.UserId#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_server_core.FChatMessage { user_id_data: f.thing(["arg0.UserId#data"]), receiver_data: f.thing(["arg0.Receiver#data"]), message_data: f.thing(["arg0.Message#data"]), sender_tribe_name_data: f.thing(["arg0.SenderTribeName#data"]), sender_steam_name_data: f.thing(["arg0.SenderSteamName#data"]), sender_name_data: f.thing(["arg0.SenderName#data"]) }
             a_shooter_player_controller_client_chat_message(this, arg1, arg1_obj, mut f.heard)
             f.give("-")
         }
@@ -205,7 +200,7 @@ pub fn lifted_server_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientDataSetRPC_Implementation" => {
-            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_controller_client_data_set_rpc_implementation(this, arg1, mut f.heard)
             f.give("-")
@@ -214,9 +209,7 @@ pub fn lifted_server_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_shooter_player_controller_client_display_notification_dialog(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            a_shooter_player_controller_client_display_notification_dialog(this, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientDisplayNotificationDialog_Implementation" => {
@@ -320,31 +313,27 @@ pub fn lifted_server_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerController::ClientInsertActorItem" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
-            let arg1 = f.thing(["arg0"])
-            let arg2 = f.number(["arg1"])
-            let arg2_obj = blood_ark_server_core.FItemNetInfo { custom_item_name_count: f.number(["arg1.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg1.CustomItemName#data"]), custom_item_description_count: f.number(["arg1.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg1.CustomItemDescription#data"]), steam_user_item_id_count: f.number(["arg1.SteamUserItemID#num"]).to_i32(), steam_user_item_id_data: f.thing(["arg1.SteamUserItemID#data"]), crafter_character_name_count: f.number(["arg1.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg1.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg1.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg1.CrafterTribeName#data"]), custom_item_datas_count: f.number(["arg1.CustomItemDatas#num"]).to_i32(), custom_item_colors_count: f.number(["arg1.CustomItemColors#num"]).to_i32(), custom_item_colors_data: f.thing(["arg1.CustomItemColors#data"]), custom_resource_requirements_count: f.number(["arg1.CustomResourceRequirements#num"]).to_i32(), custom_resource_requirements_data: f.thing(["arg1.CustomResourceRequirements#data"]), egg_dino_ancestors_count: f.number(["arg1.EggDinoAncestors#num"]).to_i32(), egg_dino_ancestors_male_count: f.number(["arg1.EggDinoAncestorsMale#num"]).to_i32(), egg_dino_ancestors_male_data: f.thing(["arg1.EggDinoAncestorsMale#data"]), egg_dino_ancestors_data: f.thing(["arg1.EggDinoAncestors#data"]), custom_item_datas_data: f.thing(["arg1.CustomItemDatas#data"]) }
-            a_shooter_player_controller_client_insert_actor_item(this, arg1, arg2, arg2_obj, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = blood_ark_server_core.FItemNetInfo { custom_item_name_count: f.number(["arg1.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg1.CustomItemName#data"]), custom_item_description_count: f.number(["arg1.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg1.CustomItemDescription#data"]), b_is_blueprint: f.bool(["arg1.bIsBlueprint"]), b_is_engram: f.bool(["arg1.bIsEngram"]), b_is_custom_recipe: f.bool(["arg1.bIsCustomRecipe"]), b_is_food_recipe: f.bool(["arg1.bIsFoodRecipe"]), b_is_repairing: f.bool(["arg1.bIsRepairing"]), b_allow_removal_from_inventory: f.bool(["arg1.bAllowRemovalFromInventory"]), b_hide_from_inventory_display: f.bool(["arg1.bHideFromInventoryDisplay"]), b_allow_removal_from_steam_inventory: f.bool(["arg1.bAllowRemovalFromSteamInventory"]), b_from_steam_inventory: f.bool(["arg1.bFromSteamInventory"]), b_is_from_all_clusters_inventory: f.bool(["arg1.bIsFromAllClustersInventory"]), b_force_prevent_grinding: f.bool(["arg1.bForcePreventGrinding"]), b_is_equipped: f.bool(["arg1.bIsEquipped"]), b_is_slot: f.bool(["arg1.bIsSlot"]), crafter_character_name_count: f.number(["arg1.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg1.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg1.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg1.CrafterTribeName#data"]) }
+            a_shooter_player_controller_client_insert_actor_item(this, arg2, arg2_obj, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientJoinVivoxChannel" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_join_vivox_channel(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_join_vivox_channel(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientLoadArkItems" => {
-            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg1 = f.thing(["arg0"])
+            let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg2 = f.thing(["arg1"])
-            a_shooter_player_controller_client_load_ark_items(this, arg1, arg2, mut f.heard)
+            a_shooter_player_controller_client_load_ark_items(this, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientLoginToVivox" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_login_to_vivox(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_login_to_vivox(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientNotifyDefeatedDino" => {
@@ -373,9 +362,7 @@ pub fn lifted_server_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_shooter_player_controller_client_notify_dino_death(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            a_shooter_player_controller_client_notify_dino_death(this, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientNotifyDinoDeath_Implementation" => {
@@ -391,17 +378,13 @@ pub fn lifted_server_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientNotifyDinoKill_Implementation" => {
-            let this = blood_ark_server_core.AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]), primal_local_profile: f.thing(["this.PrimalLocalProfile"]) }
+            let this = blood_ark_server_core.AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]), pawn: f.thing(["this.Pawn"]) }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            let xmm1 = f.number(["xmm1"])
-            let arg2_obj = blood_ark_server_core.APrimalDinoCharacter { b_can_be_tamed: f.bool(["arg1*.bCanBeTamed"]), b_is_vehicle: f.bool(["arg1*.bIsVehicle"]), wild_random_scale: f.f32(["arg1*.WildRandomScale"]), my_character_status_component: f.thing(["arg1*.MyCharacterStatusComponent"]), b_is_baby: f.bool(["arg1*.bIsBaby"]), baby_age: f.f32(["arg1*.BabyAge"]), tamed_name_count: f.number(["arg1*.TamedName#num"]).to_i32(), tamed_name_data: f.thing(["arg1*.TamedName#data"]), descriptive_name_count: f.number(["arg1*.DescriptiveName#num"]).to_i32(), descriptive_name_data: f.thing(["arg1*.DescriptiveName#data"]), b_use_bp_override_dino_name: f.bool(["arg1*.bUseBP_OverrideDinoName"]) }
-            let n3_38 = blood_ark_server_core.UPrimalCharacterStatusComponent { extra_character_level: f.number(["arg1*.MyCharacterStatusComponent.ExtraCharacterLevel"]).to_u16(), base_character_level: f.number(["arg1*.MyCharacterStatusComponent.BaseCharacterLevel"]).to_i32() }
-            let arr_48800_u16: Vec<u16> = []
-            let arr_48539_u16: Vec<u16> = []
-            let arr_48633_u16: Vec<u16> = []
-            let arr_49474_u16: Vec<u16> = []
-            a_shooter_player_controller_client_notify_dino_kill_implementation(this, arg1, arg2, xmm1, arg2_obj, n3_38, arr_48800_u16, arr_48539_u16, arr_48633_u16, arr_49474_u16, mut f.heard)
+            let arg2_obj = blood_ark_server_core.APrimalDinoCharacter { b_is_vehicle: f.bool(["arg1*.bIsVehicle"]), class: f.thing(["arg1*.Class"]) }
+            let n1_0 = blood_ark_server_core.AShooterHUD { killed_icon: f.thing(["this.MyHUD.KilledIcon"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_player_controller_client_notify_dino_kill_implementation(this, arg1, arg2, arg2_obj, n1_0, world_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientNotifyEditText" => {

@@ -145,23 +145,10 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterCharacter::ServerClearSwitchingWeapon_Implementation" => {
-            let this = blood_ark_server_core.AShooterCharacter { current_weapon: f.thing(["this.CurrentWeapon"]), override_default_weapon_class: f.thing(["this.OverrideDefaultWeapon.Class"]), default_weapon_class: f.thing(["this.DefaultWeapon.Class"]), timer_stasis_store_count: f.number(["this.TimerStasisStore#num"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), next_weapon_item_id_item_id1: f.number(["this.NextWeaponItemID.ItemID1"]).to_u32(), next_weapon_item_id_item_id2: f.number(["this.NextWeaponItemID.ItemID2"]).to_u32() }
+            let this = blood_ark_server_core.AShooterCharacter { current_weapon: f.thing(["this.CurrentWeapon"]), override_default_weapon_class: f.thing(["this.OverrideDefaultWeapon.Class"]), default_weapon_class: f.thing(["this.DefaultWeapon.Class"]) }
             let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
-            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
             let n1_0 = blood_ark_server_core.AShooterWeapon { class: f.thing(["this.CurrentWeapon.Class"]) }
-            let n18_4 = blood_ark_server_core.FTimerManager { active_timer_delegate_map_pairs_elements_data_count: f.number(["world.TimerManager.ActiveTimerDelegateMap.Pairs.Elements.Data#num"]).to_i32(), active_timer_delegate_map_pairs_elements_num_free_indices: f.number(["world.TimerManager.ActiveTimerDelegateMap.Pairs.Elements.NumFreeIndices"]).to_i32(), active_timer_delegate_map_pairs_hash_size: f.number(["world.TimerManager.ActiveTimerDelegateMap.Pairs.HashSize"]).to_i32(), active_timer_delegate_map_pairs_hash_secondary_data_data: f.thing(["world.TimerManager.ActiveTimerDelegateMap.Pairs.Hash.SecondaryData.Data"]), paused_timer_list_data: f.thing(["world.TimerManager.PausedTimerList#data"]), active_timer_delegate_map_pairs_elements_data_data: f.thing(["world.TimerManager.ActiveTimerDelegateMap.Pairs.Elements.Data#data"]) }
-            let n19_15 = blood_ark_server_core.FTimerData { status: f.number(["world.TimerManager.PausedTimerList#data.Status"]).to_u32() }
-            let n19_11 = blood_ark_server_core.TSetElement_TPair_void_FTimerDataLink { value_value_link_id: f.number(["world.TimerManager.ActiveTimerDelegateMap.Pairs.Elements.Data#data.Value.Value.LinkID"]).to_u32() }
-            let world = blood_ark_server_core.UWorld { timer_manager: f.thing(["world.TimerManager"]) }
-            let e_26_14 = blood_ark_server_core.FTimerData {}
-            let arr_524_u32: Vec<u32> = []
-            let arr_1826_i32: Vec<i32> = []
-            let arr_694_u32: Vec<u32> = []
-            let arr_684_u64: Vec<u64> = []
-            let arr_694_u64: Vec<u64> = []
-            let arr_2426_u64: Vec<u64> = []
-            let arr_2426_u32: Vec<u32> = []
-            a_shooter_character_server_clear_switching_weapon_implementation(this, arg1, arg2, n1_0, n18_4, n19_15, n19_11, world, e_26_14, arr_524_u32, arr_1826_i32, arr_694_u32, arr_684_u64, arr_694_u64, arr_2426_u64, arr_2426_u32, mut f.heard)
+            a_shooter_character_server_clear_switching_weapon_implementation(this, arg1, n1_0, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ServerDetachGrapHookCable" => {
@@ -173,11 +160,12 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
             let this = blood_ark_server_core.AShooterCharacter { last_fired_grap_hook: f.thing(["this.LastFiredGrapHook"]), grap_hook_pulled_rope_distance: f.f32(["this.GrapHookPulledRopeDistance"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), character_movement_object: f.thing(["this.CharacterMovement.Object"]) }
             let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
             let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
-            let n1_2 = blood_ark_server_core.USceneComponent { component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]), b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]) }
-            let n1_0 = blood_ark_server_core.APrimalStructure { root_component: f.thing(["this.LastFiredGrapHook.RootComponent"]), default_actor_location_z: f.f32(["this.LastFiredGrapHook.DefaultActorLocation.Z"]), repair_amount_remaining: f.f32(["this.LastFiredGrapHook.RepairAmountRemaining"]), b_allow_attach_to_pawn: f.bool(["this.LastFiredGrapHook.bAllowAttachToPawn"]), b_allow_attach_to_saddle: f.bool(["this.LastFiredGrapHook.bAllowAttachToSaddle"]), b_allow_attach_to_ship_saddle: f.bool(["this.LastFiredGrapHook.bAllowAttachToShipSaddle"]), b_placement_trace_ignore_pawns: f.bool(["this.LastFiredGrapHook.bPlacementTraceIgnorePawns"]), b_require_free_primary_snapped_structure: f.bool(["this.LastFiredGrapHook.bRequireFreePrimarySnappedStructure"]), b_only_allow_placement_in_water: f.bool(["this.LastFiredGrapHook.bOnlyAllowPlacementInWater"]), b_force_placing_on_ground: f.bool(["this.LastFiredGrapHook.bForcePlacingOnGround"]), b_take_anything_as_ground: f.bool(["this.LastFiredGrapHook.bTakeAnythingAsGround"]), b_is_foundation: f.bool(["this.LastFiredGrapHook.bIsFoundation"]), b_force_check_nearby_enemy_foundation: f.bool(["this.LastFiredGrapHook.bForceCheckNearbyEnemyFoundation"]), b_is_floor: f.bool(["this.LastFiredGrapHook.bIsFloor"]), b_force_floor_collision_group: f.bool(["this.LastFiredGrapHook.bForceFloorCollisionGroup"]), b_is_wall: f.bool(["this.LastFiredGrapHook.bIsWall"]), b_disallow_prevent_crops_biomes: f.bool(["this.LastFiredGrapHook.bDisallowPreventCropsBiomes"]), b_can_be_repaired: f.bool(["this.LastFiredGrapHook.bCanBeRepaired"]), b_return_damage_on_hit_from_pawn: f.bool(["this.LastFiredGrapHook.bReturnDamageOnHitFromPawn"]), b_prevent_stasis: f.bool(["this.LastFiredGrapHook.bPreventStasis"]), b_allow_use_from_riding_dino: f.bool(["this.LastFiredGrapHook.bAllowUseFromRidingDino"]), b_is_fence_foundation: f.bool(["this.LastFiredGrapHook.bIsFenceFoundation"]), b_use_fence_foundation: f.bool(["this.LastFiredGrapHook.bUseFenceFoundation"]), b_use_only_block_self_trace_channel: f.bool(["this.LastFiredGrapHook.bUseOnlyBlockSelfTraceChannel"]), b_was_placement_snapped: f.bool(["this.LastFiredGrapHook.bWasPlacementSnapped"]), b_is_core_structure: f.bool(["this.LastFiredGrapHook.bIsCoreStructure"]), b_deprecate_structure: f.bool(["this.LastFiredGrapHook.bDeprecateStructure"]), b_requires_to_be_inside_zone_volume: f.bool(["this.LastFiredGrapHook.bRequiresToBeInsideZoneVolume"]), b_allow_load_bearing: f.bool(["this.LastFiredGrapHook.bAllowLoadBearing"]), b_is_environment_structure: f.bool(["this.LastFiredGrapHook.bIsEnvironmentStructure"]), b_demolished: f.bool(["this.LastFiredGrapHook.bDemolished"]), b_set_static_mobility: f.bool(["this.LastFiredGrapHook.bSetStaticMobility"]), b_is_pv_e: f.bool(["this.LastFiredGrapHook.bIsPvE"]), b_begin_play_ignore_apply_scale: f.bool(["this.LastFiredGrapHook.bBeginPlayIgnoreApplyScale"]), b_use_bp_on_variant_switch: f.bool(["this.LastFiredGrapHook.bUseBPOnVariantSwitch"]), snapping_rotation_offset_roll: f.f32(["this.LastFiredGrapHook.SnappingRotationOffset.Roll"]) }
-            let n15_26 = blood_ark_server_core.USceneComponent { component_to_world_translation_z: f.f32(["this.LastFiredGrapHook.RootComponent.ComponentToWorld.Translation.Z"]), component_to_world_rotation_x: f.f32(["this.LastFiredGrapHook.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_z: f.f32(["this.LastFiredGrapHook.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_y: f.f32(["this.LastFiredGrapHook.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_w: f.f32(["this.LastFiredGrapHook.RootComponent.ComponentToWorld.Rotation.W"]), b_requires_custom_location: f.bool(["this.LastFiredGrapHook.RootComponent.bRequiresCustomLocation"]) }
-            let n1_80 = blood_ark_server_core.UCharacterMovementComponent { movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8() }
-            a_shooter_character_server_detach_grap_hook_cable_implementation(this, arg1, xmm2, n1_2, n1_0, n15_26, n1_80, mut f.heard)
+            let n1_2 = blood_ark_server_core.USceneComponent { b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n1_2_u_brush_component = blood_ark_server_core.UBrushComponent { component_to_world_rotation_x: f.f32(["this.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_scale3_d_w: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.W"]), component_to_world_rotation_w: f.f32(["this.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_scale3_d_x: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.X"]), component_to_world_rotation_y: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_scale3_d_z: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.Z"]), component_to_world_rotation_z: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_scale3_d_y: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.Y"]) }
+            let n1_0 = blood_ark_server_core.APrimalProjectileGrapplingHook { root_component: f.thing(["this.LastFiredGrapHook.RootComponent"]), default_actor_location_z: f.f32(["this.LastFiredGrapHook.DefaultActorLocation.Z"]), grap_hook_end_point_offset_z: f.f32(["this.LastFiredGrapHook.GrapHookEndPointOffset.Z"]), grap_hook_end_point_offset_y: f.f32(["this.LastFiredGrapHook.GrapHookEndPointOffset.Y"]), grap_hook_end_point_offset_x: f.f32(["this.LastFiredGrapHook.GrapHookEndPointOffset.X"]) }
+            let n16_37 = blood_ark_server_core.USceneComponent { component_to_world_translation_z: f.f32(["this.LastFiredGrapHook.RootComponent.ComponentToWorld.Translation.Z"]), component_to_world_rotation_x: f.f32(["this.LastFiredGrapHook.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_z: f.f32(["this.LastFiredGrapHook.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_y: f.f32(["this.LastFiredGrapHook.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_w: f.f32(["this.LastFiredGrapHook.RootComponent.ComponentToWorld.Rotation.W"]), b_requires_custom_location: f.bool(["this.LastFiredGrapHook.RootComponent.bRequiresCustomLocation"]) }
+            let n1_60 = blood_ark_server_core.UCharacterMovementComponent { movement_mode: f.number(["this.CharacterMovement.Object.MovementMode"]).to_u8(), pending_launch_velocity_x: f.f32(["this.CharacterMovement.Object.PendingLaunchVelocity.X"]), pending_launch_velocity_y: f.f32(["this.CharacterMovement.Object.PendingLaunchVelocity.Y"]), b_last_has_requested_velocity: f.bool(["this.CharacterMovement.Object.bLastHasRequestedVelocity"]), b_has_requested_velocity: f.bool(["this.CharacterMovement.Object.bHasRequestedVelocity"]), b_requested_move_with_max_speed: f.bool(["this.CharacterMovement.Object.bRequestedMoveWithMaxSpeed"]), b_was_avoidance_updated: f.bool(["this.CharacterMovement.Object.bWasAvoidanceUpdated"]), b_use_rvo_post_process: f.bool(["this.CharacterMovement.Object.bUseRVOPostProcess"]), b_defer_update_based_movement: f.bool(["this.CharacterMovement.Object.bDeferUpdateBasedMovement"]), b_prevent_exiting_water: f.bool(["this.CharacterMovement.Object.bPreventExitingWater"]), b_force_prevent_exiting_water: f.bool(["this.CharacterMovement.Object.bForcePreventExitingWater"]), b_prevent_entering_water: f.bool(["this.CharacterMovement.Object.bPreventEnteringWater"]), b_pending_launch_no_lower_velocity: f.bool(["this.CharacterMovement.Object.bPendingLaunchNoLowerVelocity"]), b_force_next_tick_update: f.bool(["this.CharacterMovement.Object.bForceNextTickUpdate"]), pending_launch_velocity_z: f.f32(["this.CharacterMovement.Object.PendingLaunchVelocity.Z"]) }
+            a_shooter_character_server_detach_grap_hook_cable_implementation(this, arg1, xmm2, n1_2, n1_2_u_brush_component, n1_0, n16_37, n1_60, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ServerFireBallistaProjectile" => {
@@ -215,8 +203,7 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterCharacter::ServerNotifyBallistaShot" => {
             let this = blood_ark_server_core.AShooterCharacter {  }
-            let arg1 = f.number(["arg0"])
-            a_shooter_character_server_notify_ballista_shot(this, arg1, mut f.heard)
+            a_shooter_character_server_notify_ballista_shot(this, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ServerPlayFireBallistaAnimation" => {
@@ -225,14 +212,17 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterCharacter::ServerPlayFireBallistaAnimation_Implementation" => {
-            let this = blood_ark_server_core.AShooterCharacter { seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), my_inventory_component: f.thing(["this.MyInventoryComponent"]) }
-            let e_15_4294967295 = blood_ark_server_core.APrimalStructureTurretBallista {}
+            let this = blood_ark_server_core.AShooterCharacter { seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32() }
+            let e_15_6 = blood_ark_server_core.APrimalStructureSeating {}
+            let e_15_6_a_primal_structure_turret_ballista = blood_ark_server_core.APrimalStructureTurretBallista {}
+            let e_25_33 = blood_ark_server_core.AShooterCharacter {}
             let arr_135_u64: Vec<u64> = []
-            let arr_145_u32: Vec<u32> = []
+            let arr_145_i32: Vec<i32> = []
             let arr_145_u64: Vec<u64> = []
-            let arr_2055_u32: Vec<u32> = []
-            let arr_2055_u64: Vec<u64> = []
-            a_shooter_character_server_play_fire_ballista_animation_implementation(this, e_15_4294967295, arr_135_u64, arr_145_u32, arr_145_u64, arr_2055_u32, arr_2055_u64, mut f.heard)
+            let arr_2079_i32: Vec<i32> = []
+            let arr_2079_u64: Vec<u64> = []
+            let program = blood_ark_server_core.ArkProgram {}
+            a_shooter_character_server_play_fire_ballista_animation_implementation(this, e_15_6, e_15_6_a_primal_structure_turret_ballista, e_25_33, arr_135_u64, arr_145_i32, arr_145_u64, arr_2079_i32, arr_2079_u64, program, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ServerPrepareMountedDinoForLaunch" => {
@@ -266,12 +256,14 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterCharacter::ServerSetBallistaTargeting_Implementation" => {
-            let this = blood_ark_server_core.AShooterCharacter { seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterCharacter { seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32() }
             let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let e_15_6 = blood_ark_server_core.APrimalStructureSeating {}
             let arr_138_u64: Vec<u64> = []
-            let arr_148_u32: Vec<u32> = []
+            let arr_148_i32: Vec<i32> = []
             let arr_148_u64: Vec<u64> = []
-            a_shooter_character_server_set_ballista_targeting_implementation(this, arg1, arr_138_u64, arr_148_u32, arr_148_u64, mut f.heard)
+            let program = blood_ark_server_core.ArkProgram {}
+            a_shooter_character_server_set_ballista_targeting_implementation(this, arg1, e_15_6, arr_138_u64, arr_148_i32, arr_148_u64, program, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ServerSetIsVoiceActive" => {
@@ -316,11 +308,13 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterCharacter::ServerStopFireBallista_Implementation" => {
             let this = blood_ark_server_core.AShooterCharacter { seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32() }
-            let e_15_4294967295 = blood_ark_server_core.APrimalStructureTurretBallista {}
+            let e_15_6 = blood_ark_server_core.APrimalStructureSeating {}
+            let e_15_6_a_primal_structure_turret_ballista = blood_ark_server_core.APrimalStructureTurretBallista {}
             let arr_135_u64: Vec<u64> = []
-            let arr_145_u32: Vec<u32> = []
+            let arr_145_i32: Vec<i32> = []
             let arr_145_u64: Vec<u64> = []
-            a_shooter_character_server_stop_fire_ballista_implementation(this, e_15_4294967295, arr_135_u64, arr_145_u32, arr_145_u64, mut f.heard)
+            let program = blood_ark_server_core.ArkProgram {}
+            a_shooter_character_server_stop_fire_ballista_implementation(this, e_15_6, mut e_15_6_a_primal_structure_turret_ballista, arr_135_u64, arr_145_i32, arr_145_u64, program, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ServerSwitchBallistaAmmo" => {
@@ -329,11 +323,13 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterCharacter::ServerSwitchBallistaAmmo_Implementation" => {
-            let this = blood_ark_server_core.AShooterCharacter { seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterCharacter { seating_structure_object_serial_number: f.number(["this.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["this.SeatingStructure.ObjectIndex"]).to_i32() }
+            let e_15_6 = blood_ark_server_core.APrimalStructureSeating {}
             let arr_135_u64: Vec<u64> = []
-            let arr_145_u32: Vec<u32> = []
+            let arr_145_i32: Vec<i32> = []
             let arr_145_u64: Vec<u64> = []
-            a_shooter_character_server_switch_ballista_ammo_implementation(this, arr_135_u64, arr_145_u32, arr_145_u64, mut f.heard)
+            let program = blood_ark_server_core.ArkProgram {}
+            a_shooter_character_server_switch_ballista_ammo_implementation(this, e_15_6, arr_135_u64, arr_145_i32, arr_145_u64, program, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ServerSwitchMap" => {
@@ -354,8 +350,7 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::CheckCheatsPassword" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_check_cheats_password(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_check_cheats_password(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::CheckCheatsPassword_Implementation" => {
@@ -367,8 +362,7 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::CheckRequestSpectator" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_check_request_spectator(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_check_request_spectator(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::InitCharacterPainting" => {
@@ -401,11 +395,12 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ServerActorCloseRemoteInventory_Implementation" => {
-            let this = blood_ark_server_core.AShooterPlayerController { internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.UPrimalInventoryComponent { internal_index: f.number(["arg0*.InternalIndex"]).to_i32(), cached_owner: f.thing(["arg0*.CachedOwner"]) }
-            let n2_6 = blood_ark_server_core.APrimalStructureItemContainer { b_bp_notify_remote_viewer_change: f.bool(["arg0*.CachedOwner.bBPNotifyRemoteViewerChange"]) }
-            a_shooter_player_controller_server_actor_close_remote_inventory_implementation(this, arg1, arg1_obj, n2_6, mut f.heard)
+            let arg1_obj = blood_ark_server_core.UPrimalInventoryComponent { cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let n2_0 = blood_ark_server_core.APrimalStructureItemContainer { b_bp_notify_remote_viewer_change: f.bool(["arg0*.CachedOwner.bBPNotifyRemoteViewerChange"]) }
+            let cdo_u_primal_inventory_component_ptr = f.thing(["cdo_UPrimalInventoryComponent"])
+            a_shooter_player_controller_server_actor_close_remote_inventory_implementation(this, arg1, arg1_obj, n2_0, cdo_u_primal_inventory_component_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ServerActorViewRemoteInventory" => {
@@ -444,8 +439,7 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::ServerAddAchievementID" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_server_add_achievement_id(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_server_add_achievement_id(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ServerAddAchievementID_Implementation" => {
@@ -467,17 +461,20 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
 pub fn lifted_client_call_2_tied_2(function: str, mut f: blood_ark_server_core.Frame) -> bool {
     match function {
         "AShooterPlayerController::ServerAddItemFromArkInventory_Implementation" => {
-            let this = blood_ark_server_core.AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]) }
+            let this = blood_ark_server_core.AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32() }
             let arg1 = f.thing(["arg0"])
             let world = blood_ark_server_core.UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
             let n16_0 = blood_ark_server_core.AShooterGameMode { b_server_allow_ark_download: f.bool(["world.AuthorityGameMode.bServerAllowArkDownload"]) }
             let n16_1 = blood_ark_server_core.AShooterGameState { b_is_ark_tribute_available: f.bool(["world.GameState.bIsArkTributeAvailable"]), cluster_id_count: f.number(["world.GameState.ClusterId#num"]).to_i32() }
             let n1_5 = blood_ark_server_core.UPrimalLocalProfile { current_saving_state: f.number(["this.PrimalLocalProfile.CurrentSavingState"]).to_u32(), s3_downloader: f.thing(["this.PrimalLocalProfile.S3Downloader"]) }
-            let e_23_4294967295 = blood_ark_server_core.AShooterCharacter {}
+            let e_23_14 = blood_ark_server_core.AShooterCharacter {}
             let arr_703_u64: Vec<u64> = []
-            let arr_713_u32: Vec<u32> = []
+            let arr_713_i32: Vec<i32> = []
             let arr_713_u64: Vec<u64> = []
-            a_shooter_player_controller_server_add_item_from_ark_inventory_implementation(this, arg1, world, n16_0, n16_1, n1_5, e_23_4294967295, arr_703_u64, arr_713_u32, arr_713_u64, mut f.heard)
+            let cdo_u_primal_inventory_component_ptr = f.thing(["cdo_UPrimalInventoryComponent"])
+            let world_ptr = f.thing(["program.GWorld.World"])
+            let program = blood_ark_server_core.ArkProgram {}
+            a_shooter_player_controller_server_add_item_from_ark_inventory_implementation(this, arg1, world, n16_0, n16_1, n1_5, e_23_14, arr_703_u64, arr_713_i32, arr_713_u64, cdo_u_primal_inventory_component_ptr, world_ptr, program, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ServerAddItemToArkInventory" => {
@@ -501,8 +498,7 @@ pub fn lifted_client_call_2_tied_2(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::ServerAddItemToCustomFolder" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg2 = f.thing(["arg1"])
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_shooter_player_controller_server_add_item_to_custom_folder(this, arg2, arg2_obj, mut f.heard)
+            a_shooter_player_controller_server_add_item_to_custom_folder(this, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ServerAddItemToCustomFolder_Implementation" => {
@@ -516,8 +512,7 @@ pub fn lifted_client_call_2_tied_2(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::ServerAllowPlayerToJoinNoCheck" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_server_allow_player_to_join_no_check(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_server_allow_player_to_join_no_check(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ServerAllowPlayerToJoinNoCheck_Implementation" => {

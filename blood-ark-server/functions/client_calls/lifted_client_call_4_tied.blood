@@ -120,26 +120,27 @@ pub fn lifted_client_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerController::ServerRequestDownloadDino" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
-            let arg1 = f.number(["arg0"])
-            let arg1_obj = blood_ark_server_core.FARKTributeDino { dino_class_name_count: f.number(["arg0.DinoClassName#num"]).to_i32(), dino_class_name_data: f.thing(["arg0.DinoClassName#data"]), dino_data_count: f.number(["arg0.DinoData#num"]).to_i32(), dino_data_data: f.thing(["arg0.DinoData#data"]), dino_name_count: f.number(["arg0.DinoName#num"]).to_i32(), dino_name_data: f.thing(["arg0.DinoName#data"]), dino_name_in_map_count: f.number(["arg0.DinoNameInMap#num"]).to_i32(), dino_name_in_map_data: f.thing(["arg0.DinoNameInMap#data"]), dino_stats_0_count: f.number(["arg0.DinoStats.0#num"]).to_i32(), dino_stats_0_data: f.thing(["arg0.DinoStats.0#data"]), dino_stats_1_count: f.number(["arg0.DinoStats.1#num"]).to_i32(), dino_stats_1_data: f.thing(["arg0.DinoStats.1#data"]), dino_stats_2_count: f.number(["arg0.DinoStats.2#num"]).to_i32(), dino_stats_2_data: f.thing(["arg0.DinoStats.2#data"]), dino_stats_3_count: f.number(["arg0.DinoStats.3#num"]).to_i32(), dino_stats_3_data: f.thing(["arg0.DinoStats.3#data"]), dino_stats_4_count: f.number(["arg0.DinoStats.4#num"]).to_i32(), dino_stats_4_data: f.thing(["arg0.DinoStats.4#data"]), dino_stats_5_count: f.number(["arg0.DinoStats.5#num"]).to_i32(), dino_stats_5_data: f.thing(["arg0.DinoStats.5#data"]), dino_stats_6_count: f.number(["arg0.DinoStats.6#num"]).to_i32(), dino_stats_6_data: f.thing(["arg0.DinoStats.6#data"]), dino_stats_7_count: f.number(["arg0.DinoStats.7#num"]).to_i32(), dino_stats_7_data: f.thing(["arg0.DinoStats.7#data"]), dino_stats_8_count: f.number(["arg0.DinoStats.8#num"]).to_i32(), dino_stats_8_data: f.thing(["arg0.DinoStats.8#data"]), dino_stats_9_count: f.number(["arg0.DinoStats.9#num"]).to_i32(), dino_stats_9_data: f.thing(["arg0.DinoStats.9#data"]), dino_stats_10_count: f.number(["arg0.DinoStats.10#num"]).to_i32(), dino_stats_10_data: f.thing(["arg0.DinoStats.10#data"]), dino_stats_11_count: f.number(["arg0.DinoStats.11#num"]).to_i32(), dino_stats_11_data: f.thing(["arg0.DinoStats.11#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_server_core.FARKTributeDino { dino_data_count: f.number(["arg0.DinoData#num"]).to_i32(), dino_data_data: f.thing(["arg0.DinoData#data"]), dino_name_in_map_data: f.thing(["arg0.DinoNameInMap#data"]), dino_name_data: f.thing(["arg0.DinoName#data"]), dino_class_name_data: f.thing(["arg0.DinoClassName#data"]) }
             a_shooter_player_controller_server_request_download_dino(this, arg1, arg1_obj, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ServerRequestDownloadDino_Implementation" => {
             let this = blood_ark_server_core.AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]), last_client_modified_ark_inventory_time: f.f64(["this.LastClientModifiedARKInventoryTime"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32() }
-            let arg1 = f.number(["arg0"])
+            let arg1 = f.thing(["arg0"])
             let n1_0 = blood_ark_server_core.UPrimalLocalProfile { current_saving_state: f.number(["this.PrimalLocalProfile.CurrentSavingState"]).to_u32(), last_loaded_or_saved_time: f.f64(["this.PrimalLocalProfile.LastLoadedOrSavedTime"]), outer: f.thing(["this.PrimalLocalProfile.Outer"]) }
             let world = blood_ark_server_core.UWorld { time_seconds: f.f64(["world.TimeSeconds"]), game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
             let n15_5 = blood_ark_server_core.AShooterGameState { cluster_id_count: f.number(["world.GameState.ClusterId#num"]).to_i32(), b_is_ark_tribute_available: f.bool(["world.GameState.bIsArkTributeAvailable"]), b_prevent_download_dinos: f.bool(["world.GameState.bPreventDownloadDinos"]) }
             let n15_10 = blood_ark_server_core.AShooterGameMode { tribute_dino_expiration_seconds: f.number(["world.AuthorityGameMode.TributeDinoExpirationSeconds"]).to_i32() }
-            let arg1_obj = blood_ark_server_core.FARKTributeDino { dino_stats_11_data: f.thing(["arg0.DinoStats.11#data"]), dino_stats_10_data: f.thing(["arg0.DinoStats.10#data"]), dino_stats_9_data: f.thing(["arg0.DinoStats.9#data"]), dino_stats_8_data: f.thing(["arg0.DinoStats.8#data"]), dino_stats_7_data: f.thing(["arg0.DinoStats.7#data"]), dino_stats_6_data: f.thing(["arg0.DinoStats.6#data"]), dino_stats_5_data: f.thing(["arg0.DinoStats.5#data"]), dino_stats_4_data: f.thing(["arg0.DinoStats.4#data"]), dino_stats_3_data: f.thing(["arg0.DinoStats.3#data"]), dino_stats_2_data: f.thing(["arg0.DinoStats.2#data"]), dino_stats_1_data: f.thing(["arg0.DinoStats.1#data"]), dino_stats_0_data: f.thing(["arg0.DinoStats.0#data"]), dino_name_in_map_data: f.thing(["arg0.DinoNameInMap#data"]), dino_name_data: f.thing(["arg0.DinoName#data"]), dino_data_data: f.thing(["arg0.DinoData#data"]), dino_class_name_data: f.thing(["arg0.DinoClassName#data"]) }
-            a_shooter_player_controller_server_request_download_dino_implementation(this, arg1, n1_0, world, n15_5, n15_10, arg1_obj, mut f.heard)
+            let arg1_obj = blood_ark_server_core.FARKTributeDino { dino_name_in_map_data: f.thing(["arg0.DinoNameInMap#data"]), dino_name_data: f.thing(["arg0.DinoName#data"]), dino_class_name_data: f.thing(["arg0.DinoClassName#data"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_player_controller_server_request_download_dino_implementation(this, arg1, n1_0, world, n15_5, n15_10, arg1_obj, world_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ServerRequestDownloadPlayerCharacter" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
-            let arg1 = f.number(["arg0"])
-            let arg1_obj = blood_ark_server_core.FArkTributePlayerData { player_data_bytes_count: f.number(["arg0.PlayerDataBytes#num"]).to_i32(), player_data_bytes_data: f.thing(["arg0.PlayerDataBytes#data"]), player_name_count: f.number(["arg0.PlayerName#num"]).to_i32(), player_name_data: f.thing(["arg0.PlayerName#data"]), player_stats_0_count: f.number(["arg0.PlayerStats.0#num"]).to_i32(), player_stats_0_data: f.thing(["arg0.PlayerStats.0#data"]), player_stats_1_count: f.number(["arg0.PlayerStats.1#num"]).to_i32(), player_stats_1_data: f.thing(["arg0.PlayerStats.1#data"]), player_stats_2_count: f.number(["arg0.PlayerStats.2#num"]).to_i32(), player_stats_2_data: f.thing(["arg0.PlayerStats.2#data"]), player_stats_3_count: f.number(["arg0.PlayerStats.3#num"]).to_i32(), player_stats_3_data: f.thing(["arg0.PlayerStats.3#data"]), player_stats_4_count: f.number(["arg0.PlayerStats.4#num"]).to_i32(), player_stats_4_data: f.thing(["arg0.PlayerStats.4#data"]), player_stats_5_count: f.number(["arg0.PlayerStats.5#num"]).to_i32(), player_stats_5_data: f.thing(["arg0.PlayerStats.5#data"]), player_stats_6_count: f.number(["arg0.PlayerStats.6#num"]).to_i32(), player_stats_6_data: f.thing(["arg0.PlayerStats.6#data"]), player_stats_7_count: f.number(["arg0.PlayerStats.7#num"]).to_i32(), player_stats_7_data: f.thing(["arg0.PlayerStats.7#data"]), player_stats_8_count: f.number(["arg0.PlayerStats.8#num"]).to_i32(), player_stats_8_data: f.thing(["arg0.PlayerStats.8#data"]), player_stats_9_count: f.number(["arg0.PlayerStats.9#num"]).to_i32(), player_stats_9_data: f.thing(["arg0.PlayerStats.9#data"]), player_stats_10_count: f.number(["arg0.PlayerStats.10#num"]).to_i32(), player_stats_10_data: f.thing(["arg0.PlayerStats.10#data"]), player_stats_11_count: f.number(["arg0.PlayerStats.11#num"]).to_i32(), player_stats_11_data: f.thing(["arg0.PlayerStats.11#data"]), uploading_server_map_name_count: f.number(["arg0.UploadingServerMapName#num"]).to_i32(), uploading_server_map_name_data: f.thing(["arg0.UploadingServerMapName#data"]), uploading_server_name_count: f.number(["arg0.UploadingServerName#num"]).to_i32(), uploading_server_name_data: f.thing(["arg0.UploadingServerName#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_server_core.FArkTributePlayerData { player_data_bytes_count: f.number(["arg0.PlayerDataBytes#num"]).to_i32(), player_data_bytes_data: f.thing(["arg0.PlayerDataBytes#data"]), uploading_server_name_data: f.thing(["arg0.UploadingServerName#data"]), uploading_server_map_name_data: f.thing(["arg0.UploadingServerMapName#data"]), player_name_data: f.thing(["arg0.PlayerName#data"]) }
             a_shooter_player_controller_server_request_download_player_character(this, arg1, arg1_obj, mut f.heard)
             f.give("-")
         }
@@ -168,9 +169,7 @@ pub fn lifted_client_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_shooter_player_controller_server_request_drop_all_items(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            a_shooter_player_controller_server_request_drop_all_items(this, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ServerRequestDropAllItems_Implementation" => {
@@ -319,9 +318,7 @@ pub fn lifted_client_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg2 = f.thing(["arg1"])
             let arg3 = f.thing(["arg2"])
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            let arg3_obj = blood_ark_server_core.FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
-            a_shooter_player_controller_server_request_remote_drop_all_items(this, arg2, arg3, arg2_obj, arg3_obj, mut f.heard)
+            a_shooter_player_controller_server_request_remote_drop_all_items(this, arg2, arg3, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ServerRequestRemoteDropAllItems_Implementation" => {
@@ -427,9 +424,9 @@ pub fn lifted_client_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ServerRequestShowLeaderboards_Implementation" => {
-            let this = blood_ark_server_core.AShooterPlayerController { primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32(), last_repeat_use_consumable_time_1: f.f64(["this.LastRepeatUseConsumableTime.1"]) }
-            let arg1 = f.number(["arg0"])
-            let arg2 = f.number(["arg1"])
+            let this = blood_ark_server_core.AShooterPlayerController { last_controlled_player_character_object_serial_number: f.number(["this.LastControlledPlayerCharacter.ObjectSerialNumber"]).to_i32(), last_controlled_player_character_object_index: f.number(["this.LastControlledPlayerCharacter.ObjectIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0.Class"])
+            let arg2 = f.name(["arg1"])
             let world = blood_ark_server_core.UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), persistent_level: f.thing(["world.PersistentLevel"]), streaming_levels_count: f.number(["world.StreamingLevels#num"]).to_i32() }
             let n15_8 = blood_ark_server_core.ULevelStreaming { value: f.thing(["world.StreamingLevels#data"]) }
             let n26_9 = blood_ark_server_core.ULevelStreaming { class: f.thing(["world.StreamingLevels#data.Class"]), loaded_level: f.thing(["world.StreamingLevels#data.LoadedLevel"]) }
@@ -438,10 +435,16 @@ pub fn lifted_client_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
             let n23_5 = blood_ark_server_core.AActor { class: f.thing(["world.PersistentLevel.Actors.Items.Data#data.Class"]) }
             let n29_12 = blood_ark_server_core.AActor { value: f.thing(["world.StreamingLevels#data.LoadedLevel.Actors.Items.Data#data"]) }
             let n30_13 = blood_ark_server_core.AActor { class: f.thing(["world.StreamingLevels#data.LoadedLevel.Actors.Items.Data#data.Class"]) }
-            let arr_3064_u64: Vec<u64> = []
-            let arr_3074_u32: Vec<u32> = []
-            let arr_3074_u64: Vec<u64> = []
-            a_shooter_player_controller_server_request_show_leaderboards_implementation(this, arg1, arg2, world, n15_8, n26_9, n15_2, n22_4, n23_5, n29_12, n30_13, arr_3064_u64, arr_3074_u32, arr_3074_u64, mut f.heard)
+            let n18_1 = blood_ark_server_core.UObject {}
+            let e_37_22 = blood_ark_server_core.AShooterCharacter {}
+            let arr_2454_u64: Vec<u64> = []
+            let arr_2464_i32: Vec<i32> = []
+            let arr_2464_u64: Vec<u64> = []
+            let engine_ptr = f.thing(["program.GEngine"])
+            let world_ptr = f.thing(["program.GWorld.World"])
+            let cdo_u_object_ptr = f.thing(["cdo_UObject"])
+            let program = blood_ark_server_core.ArkProgram {}
+            a_shooter_player_controller_server_request_show_leaderboards_implementation(this, arg1, arg2, world, n15_8, n26_9, n15_2, n22_4, n23_5, n29_12, n30_13, n18_1, e_37_22, arr_2454_u64, arr_2464_i32, arr_2464_u64, engine_ptr, world_ptr, cdo_u_object_ptr, program, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ServerRequestStructuresPlacedOnFloor_Implementation" => {
@@ -478,9 +481,11 @@ pub fn lifted_client_call_4_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::ServerRequestUpdateActiveMissionTags_Implementation" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let world = blood_ark_server_core.UWorld { game_state: f.thing(["world.GameState"]), persistent_level: f.thing(["world.PersistentLevel"]) }
-            let n17_4 = blood_ark_server_core.AActor { value: f.thing(["world.PersistentLevel.Actors.Items.Data#data"]) }
-            let n18_5 = blood_ark_server_core.AWorldSettings { actor_lists_26_count: f.number(["world.PersistentLevel.Actors.Items.Data#data.ActorLists.26#num"]).to_i32(), actor_lists_26_data: f.thing(["world.PersistentLevel.Actors.Items.Data#data.ActorLists.26#data"]) }
-            a_shooter_player_controller_server_request_update_active_mission_tags_implementation(this, world, n17_4, n18_5, mut f.heard)
+            let n14_0 = blood_ark_server_core.AGameState {}
+            let n17_2 = blood_ark_server_core.AActor { value: f.thing(["world.PersistentLevel.Actors.Items.Data#data"]) }
+            let n18_3 = blood_ark_server_core.AWorldSettings { actor_lists_26_count: f.number(["world.PersistentLevel.Actors.Items.Data#data.ActorLists.26#num"]).to_i32(), actor_lists_26_data: f.thing(["world.PersistentLevel.Actors.Items.Data#data.ActorLists.26#data"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_player_controller_server_request_update_active_mission_tags_implementation(this, world, n14_0, n17_2, n18_3, world_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ServerSaveWorld_Implementation" => {

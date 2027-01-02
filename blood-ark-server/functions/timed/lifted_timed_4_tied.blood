@@ -152,9 +152,18 @@ pub fn lifted_timed_4_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "APrimalStructureSkeletalDoor::Tick" => {
-            let this = blood_ark_server_core.APrimalStructureSkeletalDoor { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), door_collision_component: f.thing(["this.DoorCollisionComponent"]), door_open_state: f.number(["this.DoorOpenState"]).to_i8() }
+            let this = blood_ark_server_core.APrimalStructureSkeletalDoor { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), door_collision_component: f.thing(["this.DoorCollisionComponent"]), door_open_state: f.number(["this.DoorOpenState"]).to_i8() }
+            let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            a_primal_structure_skeletal_door_tick(this, xmm1, mut f.heard)
+            let n1_33 = blood_ark_server_core.UShapeComponent { body_instance_owner_component_object_serial_number: f.number(["this.DoorCollisionComponent.BodyInstance.OwnerComponent.ObjectSerialNumber"]).to_i32(), body_instance_owner_component_object_index: f.number(["this.DoorCollisionComponent.BodyInstance.OwnerComponent.ObjectIndex"]).to_i32() }
+            let e_19_41 = blood_ark_server_core.UPrimitiveComponent {}
+            let n20_43 = blood_ark_server_core.AActor {}
+            let arr_462_u64: Vec<u64> = []
+            let arr_489_i32: Vec<i32> = []
+            let arr_489_u64: Vec<u64> = []
+            let world_ptr = f.thing(["program.GWorld.World"])
+            let program = blood_ark_server_core.ArkProgram {}
+            a_primal_structure_skeletal_door_tick(this, arg2, xmm1, n1_33, e_19_41, n20_43, arr_462_u64, arr_489_i32, arr_489_u64, world_ptr, program, mut f.heard)
             f.give("-")
         }
         "APrimalStructureTripwire::WireCheck" => {
@@ -173,10 +182,11 @@ pub fn lifted_timed_4_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "APrimalTargetableActor::Suicide" => {
-            let this = blood_ark_server_core.APrimalTargetableActor { b_is_dead: f.bool(["this.bIsDead"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), last_control_input_vector_x: f.f32(["this.LastControlInputVector.X"]) }
+            let this = blood_ark_server_core.APrimalTargetableActor { b_is_dead: f.bool(["this.bIsDead"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), b_use_bp_died: f.bool(["this.bUseBPDied"]) }
             let world = blood_ark_server_core.UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
-            let n15_10 = blood_ark_server_core.AGameMode { match_state: f.name(["world.AuthorityGameMode.MatchState"]) }
-            a_primal_targetable_actor_suicide(this, world, n15_10, mut f.heard)
+            let n15_18 = blood_ark_server_core.AGameMode { match_state: f.name(["world.AuthorityGameMode.MatchState"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_primal_targetable_actor_suicide(this, world, n15_18, world_ptr, mut f.heard)
             f.give("-")
         }
         "APrimalWeaponBoomerang::CheckForBoomerangDesync" => {
@@ -273,12 +283,46 @@ pub fn lifted_timed_4_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "APrimalWeaponGPS::SetGPSMeshHidden" => {
-            let this = blood_ark_server_core.APrimalWeaponGPS { my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), compass_mesh3_p_object: f.thing(["this.CompassMesh3P.Object"]) }
-            let n1_0 = blood_ark_server_core.AShooterCharacter { b_is_dead: f.bool(["this.MyPawn.bIsDead"]), seating_structure_object_serial_number: f.number(["this.MyPawn.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["this.MyPawn.SeatingStructure.ObjectIndex"]).to_i32(), controller: f.thing(["this.MyPawn.Controller"]) }
-            let arr_283_u64: Vec<u64> = []
-            let arr_293_u32: Vec<u32> = []
-            let arr_293_u64: Vec<u64> = []
-            a_primal_weapon_gps_set_gps_mesh_hidden(this, n1_0, arr_283_u64, arr_293_u32, arr_293_u64, mut f.heard)
+            let this = blood_ark_server_core.APrimalWeaponGPS { my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), compass_mesh3_p_object: f.thing(["this.CompassMesh3P.Object"]) }
+            let arg1 = f.number(["arg0"])
+            let pred_is_first_person_80 = f.number(["pred_is_first_person_80"])
+            let n1_1 = blood_ark_server_core.USkeletalMeshComponent { b_requires_custom_location: f.bool(["this.Mesh3P.Object.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.Mesh3P.Object.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.Mesh3P.Object.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.Mesh3P.Object.bAbsoluteTranslation_DEPRECATED"]), b_absolute_rotation: f.bool(["this.Mesh3P.Object.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.Mesh3P.Object.bAbsoluteScale"]), b_visible: f.bool(["this.Mesh3P.Object.bVisible"]), b_hidden_in_game: f.bool(["this.Mesh3P.Object.bHiddenInGame"]), b_attached_sounds_force_high_priority: f.bool(["this.Mesh3P.Object.bAttachedSoundsForceHighPriority"]), b_should_update_physics_volume: f.bool(["this.Mesh3P.Object.bShouldUpdatePhysicsVolume"]), b_update_child_overlaps: f.bool(["this.Mesh3P.Object.bUpdateChildOverlaps"]), b_bounds_change_triggers_streaming_data_rebuild: f.bool(["this.Mesh3P.Object.bBoundsChangeTriggersStreamingDataRebuild"]), b_use_attach_parent_bound: f.bool(["this.Mesh3P.Object.bUseAttachParentBound"]), b_world_to_component_updated: f.bool(["this.Mesh3P.Object.bWorldToComponentUpdated"]), b_client_sync_always_update_physics_collision: f.bool(["this.Mesh3P.Object.bClientSyncAlwaysUpdatePhysicsCollision"]), b_ignore_parent_transform_update: f.bool(["this.Mesh3P.Object.bIgnoreParentTransformUpdate"]) }
+            let n1_2 = blood_ark_server_core.USkeletalMeshComponent { b_requires_custom_location: f.bool(["this.Mesh1P.Object.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.Mesh1P.Object.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.Mesh1P.Object.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.Mesh1P.Object.bAbsoluteTranslation_DEPRECATED"]), b_absolute_rotation: f.bool(["this.Mesh1P.Object.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.Mesh1P.Object.bAbsoluteScale"]), b_visible: f.bool(["this.Mesh1P.Object.bVisible"]), b_hidden_in_game: f.bool(["this.Mesh1P.Object.bHiddenInGame"]), b_attached_sounds_force_high_priority: f.bool(["this.Mesh1P.Object.bAttachedSoundsForceHighPriority"]), b_should_update_physics_volume: f.bool(["this.Mesh1P.Object.bShouldUpdatePhysicsVolume"]), b_update_child_overlaps: f.bool(["this.Mesh1P.Object.bUpdateChildOverlaps"]), b_bounds_change_triggers_streaming_data_rebuild: f.bool(["this.Mesh1P.Object.bBoundsChangeTriggersStreamingDataRebuild"]), b_use_attach_parent_bound: f.bool(["this.Mesh1P.Object.bUseAttachParentBound"]), b_world_to_component_updated: f.bool(["this.Mesh1P.Object.bWorldToComponentUpdated"]), b_client_sync_always_update_physics_collision: f.bool(["this.Mesh1P.Object.bClientSyncAlwaysUpdatePhysicsCollision"]), b_ignore_parent_transform_update: f.bool(["this.Mesh1P.Object.bIgnoreParentTransformUpdate"]) }
+            let n1_35 = blood_ark_server_core.USkeletalMeshComponent { b_requires_custom_location: f.bool(["this.CompassMesh3P.Object.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.CompassMesh3P.Object.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.CompassMesh3P.Object.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.CompassMesh3P.Object.bAbsoluteTranslation_DEPRECATED"]), b_absolute_rotation: f.bool(["this.CompassMesh3P.Object.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.CompassMesh3P.Object.bAbsoluteScale"]), b_hidden_in_game: f.bool(["this.CompassMesh3P.Object.bHiddenInGame"]), b_attached_sounds_force_high_priority: f.bool(["this.CompassMesh3P.Object.bAttachedSoundsForceHighPriority"]), b_should_update_physics_volume: f.bool(["this.CompassMesh3P.Object.bShouldUpdatePhysicsVolume"]), b_update_child_overlaps: f.bool(["this.CompassMesh3P.Object.bUpdateChildOverlaps"]), b_bounds_change_triggers_streaming_data_rebuild: f.bool(["this.CompassMesh3P.Object.bBoundsChangeTriggersStreamingDataRebuild"]), b_use_attach_parent_bound: f.bool(["this.CompassMesh3P.Object.bUseAttachParentBound"]), b_world_to_component_updated: f.bool(["this.CompassMesh3P.Object.bWorldToComponentUpdated"]), b_client_sync_always_update_physics_collision: f.bool(["this.CompassMesh3P.Object.bClientSyncAlwaysUpdatePhysicsCollision"]), b_ignore_parent_transform_update: f.bool(["this.CompassMesh3P.Object.bIgnoreParentTransformUpdate"]) }
+            a_primal_weapon_gps_set_gps_mesh_hidden(this, arg1, pred_is_first_person_80, mut n1_1, mut n1_2, mut n1_35, mut f.heard)
+            f.put(["this.Mesh3P.Object.bRequiresCustomLocation"], if n1_1.b_requires_custom_location { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bAbsoluteLocation"], if n1_1.b_absolute_location { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bAllowActorUpdateCallback"], if n1_1.b_allow_actor_update_callback { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bAbsoluteTranslation_DEPRECATED"], if n1_1.b_absolute_translation_deprecated { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bAbsoluteRotation"], if n1_1.b_absolute_rotation { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bAbsoluteScale"], if n1_1.b_absolute_scale { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bVisible"], if n1_1.b_visible { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bHiddenInGame"], if n1_1.b_hidden_in_game { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bAttachedSoundsForceHighPriority"], if n1_1.b_attached_sounds_force_high_priority { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bShouldUpdatePhysicsVolume"], if n1_1.b_should_update_physics_volume { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bUpdateChildOverlaps"], if n1_1.b_update_child_overlaps { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bBoundsChangeTriggersStreamingDataRebuild"], if n1_1.b_bounds_change_triggers_streaming_data_rebuild { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bUseAttachParentBound"], if n1_1.b_use_attach_parent_bound { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bWorldToComponentUpdated"], if n1_1.b_world_to_component_updated { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bClientSyncAlwaysUpdatePhysicsCollision"], if n1_1.b_client_sync_always_update_physics_collision { "T" } else { "F" })
+            f.put(["this.Mesh3P.Object.bIgnoreParentTransformUpdate"], if n1_1.b_ignore_parent_transform_update { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bRequiresCustomLocation"], if n1_2.b_requires_custom_location { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bAbsoluteLocation"], if n1_2.b_absolute_location { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bAllowActorUpdateCallback"], if n1_2.b_allow_actor_update_callback { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bAbsoluteTranslation_DEPRECATED"], if n1_2.b_absolute_translation_deprecated { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bAbsoluteRotation"], if n1_2.b_absolute_rotation { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bAbsoluteScale"], if n1_2.b_absolute_scale { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bVisible"], if n1_2.b_visible { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bHiddenInGame"], if n1_2.b_hidden_in_game { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bAttachedSoundsForceHighPriority"], if n1_2.b_attached_sounds_force_high_priority { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bShouldUpdatePhysicsVolume"], if n1_2.b_should_update_physics_volume { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bUpdateChildOverlaps"], if n1_2.b_update_child_overlaps { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bBoundsChangeTriggersStreamingDataRebuild"], if n1_2.b_bounds_change_triggers_streaming_data_rebuild { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bUseAttachParentBound"], if n1_2.b_use_attach_parent_bound { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bWorldToComponentUpdated"], if n1_2.b_world_to_component_updated { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bClientSyncAlwaysUpdatePhysicsCollision"], if n1_2.b_client_sync_always_update_physics_collision { "T" } else { "F" })
+            f.put(["this.Mesh1P.Object.bIgnoreParentTransformUpdate"], if n1_2.b_ignore_parent_transform_update { "T" } else { "F" })
+            f.put(["this.CompassMesh3P.Object.bVisible"], if n1_35.b_visible { "T" } else { "F" })
             f.give("-")
         }
         "APrimalWeaponGPS::SetMapMeshHidden" => {
@@ -307,9 +351,11 @@ pub fn lifted_timed_4_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "ASOTFNotificationDisplay::Tick" => {
-            let this = blood_ark_server_core.ASOTFNotificationDisplay { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.ASOTFNotificationDisplay { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]) }
+            let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            asotf_notification_display_tick(this, xmm1, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            asotf_notification_display_tick(this, arg2, xmm1, world_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::DedicatedServerBoneFixup" => {

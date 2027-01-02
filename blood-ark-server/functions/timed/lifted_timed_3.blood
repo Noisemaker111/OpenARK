@@ -1173,179 +1173,85 @@ pub fn a_primal_structure_elevator_track_tick(this: blood_ark_server_core.APrima
 
 /// @derived pure-blood APrimalStructureExplosive::ApplyPlacementPreview
 pub fn a_primal_structure_explosive_apply_placement_preview(mut this: blood_ark_server_core.APrimalStructureExplosive, mut heard: blood_ark_server_core.Heard) {
-    let b1 = (0i32 < this.owned_components_count)
-    let b2 = (this.b_hidden && b1)
-    let v3 = (this.owned_components_count.to_u32().to_u64() << 3u64)
-    let b4 = (this.b_actor_enable_collision && b1)
-    let b5 = (this.preview_material != 0u64)
+    let (v1, v2, v3, v4, v5, v6, v7, b8) = (((if this.b_hidden { 1u8 } else { 0u8 }) | ((if this.b_net_temporary { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_is_map_actor { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_has_high_volume_rp_cs { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_net_startup { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_prevent_character_basing { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_prevent_character_basing_allow_stepping_up { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_only_relevant_to_owner { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_always_relevant { 1u8 } else { 0u8 }) | ((if this.b_force_hidden_replication { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_use_bp_changed_actor_team { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_has_executed_actor_construction { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_ever_set_timer { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_ignored_by_character_encroachment { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_climbable { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_attachment_replication_use_network_parent { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_unstream_components_use_end_overlap { 1u8 } else { 0u8 }) | ((if this.b_use_bp_override_ui_location { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_force_based_actors_out_of_fast_tick { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_use_bp_get_show_debug_animation_components { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_wants_server_throttled_tick { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_added_server_throttled_tick { 1u8 } else { 0u8 }) << 5u8)), ((if this.b_replicate_instigator { 1u8 } else { 0u8 }) | ((if this.b_suppress_destroyed_event { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_use_only_point_for_level_bounds { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_replicate_movement { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_tear_off { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_exchanged_roles { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_stasised { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_pending_unstasis { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_pending_net_update { 1u8 } else { 0u8 }) | ((if this.b_net_load_on_client { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_net_use_owner_relevancy { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_net_use_client_relevancy { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_do_not_cook { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_hibernate_change { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_block_input { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_auto_stasis { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_blueprint_multi_use_entries { 1u8 } else { 0u8 }) | ((if this.b_enable_multi_use { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_use_bp_get_multi_use_center_text { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_prevent_saving { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_multi_use_center_hud { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_only_initial_replication { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_use_attachment_replication { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_use_network_spatialization { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_network_spatialization_force_relevancy_check { 1u8 } else { 0u8 }) | ((if this.b_replicates { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_running_user_construction_script { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_has_finished_spawning { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_deferred_begin_play { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_has_replicated_properties { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_actor_enable_collision { 1u8 } else { 0u8 }) << 6u8)), (this.preview_material != 0u64))
     if heard.on { heard.call(">AActor::SetActorHiddenInGame(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})") }
     if heard.on && (this.b_hidden) {
         heard.call(">AActor::MarkComponentsRenderStateDirty(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
     if heard.on && (this.b_hidden) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+483%5d()")
-    }
-    if heard.on && (this.b_hidden) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::GetInitialCapacity(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${0u64})")
-    }
-    if heard.on && (this.b_hidden) {
         heard.call(">AActor::GetComponents(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -88))})")
-    }
-    if heard.on && (b2) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::Empty/+74%5d()")
-    }
-    if heard.on && (b2) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(1u64)},${v3})")
-    }
-    if heard.on && (this.b_hidden) {
-        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+43%5d()")
-    }
-    if heard.on && (this.b_hidden) {
-        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+43%5d()")
-    }
-    if heard.on && (this.b_hidden) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+203%5d()")
-    }
-    if heard.on && (this.b_hidden) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+204%5d()")
-    }
-    if heard.on && (this.b_hidden) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
-    }
-    if heard.on && (this.b_hidden) {
-        heard.call(">FMalloc::Free(${heard.thing((if b1 { blood_ark_server_core.ark_place(6, 0) } else { 1u64 }))})")
     }
     if heard.on { heard.call(">APrimalStructure::PrepareAsPlacementPreview(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
     if heard.on { heard.call(">AActor::SetActorEnableCollision(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})") }
     if heard.on && (this.b_actor_enable_collision) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+483%5d()")
-    }
-    if heard.on && (this.b_actor_enable_collision) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::GetInitialCapacity(${heard.thing(blood_ark_server_core.ark_place(4, -288))},${0u64})")
-    }
-    if heard.on && (this.b_actor_enable_collision) {
         heard.call(">AActor::GetComponents(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -288))})")
     }
-    if heard.on && (b4) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::Empty/+74%5d()")
+    if heard.on && (b8) {
+        heard.call(">AActor::GetComponentsByClass(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -96))},(TSubclassOf<UActorComponent> Class=${heard.thing(blood_ark_server_core.ark_place(5, 159))}))")
     }
-    if heard.on && (b4) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(1u64)},${v3})")
+    if heard.on && (b8) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d()")
     }
-    if heard.on && (this.b_actor_enable_collision) {
-        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+43%5d()")
-    }
-    if heard.on && (this.b_actor_enable_collision) {
-        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+43%5d()")
-    }
-    if heard.on && (this.b_actor_enable_collision) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+203%5d()")
-    }
-    if heard.on && (this.b_actor_enable_collision) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+204%5d()")
-    }
-    if heard.on && (this.b_actor_enable_collision) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
-    }
-    if heard.on && (this.b_actor_enable_collision) {
-        heard.call(">FMalloc::Free(${heard.thing((if b1 { blood_ark_server_core.ark_place(6, 0) } else { 1u64 }))})")
-    }
-    if heard.on && (b5) {
-        heard.call(">AActor::GetComponentsByClass(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
-    }
-    if heard.on && (b5) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+483%5d()")
-    }
-    if heard.on && (b5) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::GetInitialCapacity(${heard.thing(blood_ark_server_core.ark_place(4, -344))},${heard.thing(blood_ark_server_core.ark_place(4, -96))})")
-    }
-    if heard.on && (b5) {
-        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+43%5d()")
-    }
-    if heard.on && (b5) {
-        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+43%5d()")
-    }
-    if heard.on && (b5) {
-        heard.call(">folded%5bTSizedHeapAllocator<32%2cFMemory%3e::ForElementType<int%3e::ForElementType<int%3e/+222%5d()")
-    }
-    if heard.on && (b5) {
-        heard.call(">FMalloc::Free(${heard.thing(1u64)})")
-    }
-    if heard.on && (b5) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+203%5d()")
-    }
-    if heard.on && (b5) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+204%5d()")
-    }
-    if heard.on && (b5) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+203%5d()")
-    }
-    if heard.on && (b5) {
-        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+204%5d()")
-    }
-    if heard.on && (b5) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
-    }
-    if heard.on && (b5) {
-        heard.call(">FMalloc::Free(${heard.thing(1u64)})")
+    if heard.on && (b8) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d()")
     }
     if heard.on { heard.call(">APrimalStructure::BPBeginPreview(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4933230)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000397u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
-    this.b_hidden = (!this.b_hidden && ((this.f_0x80 & 0x1u8) != 0u8))
-    this.b_net_temporary = (if this.b_hidden { this.b_net_temporary } else { ((this.f_0x80 & 0x2u8) != 0u8) })
-    this.b_is_map_actor = (if this.b_hidden { this.b_is_map_actor } else { ((this.f_0x80 & 0x4u8) != 0u8) })
-    this.b_has_high_volume_rp_cs = (if this.b_hidden { this.b_has_high_volume_rp_cs } else { ((this.f_0x80 & 0x8u8) != 0u8) })
-    this.b_net_startup = (if this.b_hidden { this.b_net_startup } else { ((this.f_0x80 & 0x10u8) != 0u8) })
-    this.b_prevent_character_basing = (if this.b_hidden { this.b_prevent_character_basing } else { ((this.f_0x80 & 0x20u8) != 0u8) })
-    this.b_prevent_character_basing_allow_stepping_up = (if this.b_hidden { this.b_prevent_character_basing_allow_stepping_up } else { ((this.f_0x80 & 0x40u8) != 0u8) })
-    this.b_only_relevant_to_owner = (if this.b_hidden { this.b_only_relevant_to_owner } else { ((this.f_0x80 & 0x80u8) != 0u8) })
-    this.b_always_relevant = (if this.b_hidden { this.b_always_relevant } else { ((this.f_0x81 & 0x1u8) != 0u8) })
-    this.b_force_hidden_replication = (if this.b_hidden { this.b_force_hidden_replication } else { ((this.f_0x81 & 0x2u8) != 0u8) })
-    this.b_use_bp_changed_actor_team = (if this.b_hidden { this.b_use_bp_changed_actor_team } else { ((this.f_0x81 & 0x4u8) != 0u8) })
-    this.b_has_executed_actor_construction = (if this.b_hidden { this.b_has_executed_actor_construction } else { ((this.f_0x81 & 0x8u8) != 0u8) })
-    this.b_ever_set_timer = (if this.b_hidden { this.b_ever_set_timer } else { ((this.f_0x81 & 0x10u8) != 0u8) })
-    this.b_ignored_by_character_encroachment = (if this.b_hidden { this.b_ignored_by_character_encroachment } else { ((this.f_0x81 & 0x20u8) != 0u8) })
-    this.b_climbable = (if this.b_hidden { this.b_climbable } else { ((this.f_0x81 & 0x40u8) != 0u8) })
-    this.b_attachment_replication_use_network_parent = (if this.b_hidden { this.b_attachment_replication_use_network_parent } else { ((this.f_0x81 & 0x80u8) != 0u8) })
-    this.b_unstream_components_use_end_overlap = (if this.b_hidden { this.b_unstream_components_use_end_overlap } else { ((this.f_0x82 & 0x1u8) != 0u8) })
-    // APrimalStructureExplosive::ApplyPlacementPreview
-    this.b_use_bp_override_ui_location = (if this.b_hidden { this.b_use_bp_override_ui_location } else { ((this.f_0x82 & 0x2u8) != 0u8) })
-    this.b_force_based_actors_out_of_fast_tick = (if this.b_hidden { this.b_force_based_actors_out_of_fast_tick } else { ((this.f_0x82 & 0x4u8) != 0u8) })
-    this.b_use_bp_get_show_debug_animation_components = (if this.b_hidden { this.b_use_bp_get_show_debug_animation_components } else { ((this.f_0x82 & 0x8u8) != 0u8) })
-    this.b_wants_server_throttled_tick = (if this.b_hidden { this.b_wants_server_throttled_tick } else { ((this.f_0x82 & 0x10u8) != 0u8) })
-    this.b_added_server_throttled_tick = (if this.b_hidden { this.b_added_server_throttled_tick } else { ((this.f_0x82 & 0x20u8) != 0u8) })
-    this.b_replicate_instigator = (if this.b_actor_enable_collision { this.b_replicate_instigator } else { ((this.f_0x90 & 0x1u8) != 0u8) })
-    this.b_suppress_destroyed_event = (if this.b_actor_enable_collision { this.b_suppress_destroyed_event } else { ((this.f_0x90 & 0x2u8) != 0u8) })
-    this.b_use_only_point_for_level_bounds = (if this.b_actor_enable_collision { this.b_use_only_point_for_level_bounds } else { ((this.f_0x90 & 0x4u8) != 0u8) })
-    this.b_replicate_movement = (if this.b_actor_enable_collision { this.b_replicate_movement } else { ((this.f_0x90 & 0x8u8) != 0u8) })
-    this.b_tear_off = (if this.b_actor_enable_collision { this.b_tear_off } else { ((this.f_0x90 & 0x10u8) != 0u8) })
-    this.b_exchanged_roles = (if this.b_actor_enable_collision { this.b_exchanged_roles } else { ((this.f_0x90 & 0x20u8) != 0u8) })
-    this.b_stasised = (if this.b_actor_enable_collision { this.b_stasised } else { ((this.f_0x90 & 0x40u8) != 0u8) })
-    this.b_pending_unstasis = (if this.b_actor_enable_collision { this.b_pending_unstasis } else { ((this.f_0x90 & 0x80u8) != 0u8) })
-    this.b_pending_net_update = (if this.b_actor_enable_collision { this.b_pending_net_update } else { ((this.f_0x91 & 0x1u8) != 0u8) })
-    this.b_net_load_on_client = (if this.b_actor_enable_collision { this.b_net_load_on_client } else { ((this.f_0x91 & 0x2u8) != 0u8) })
-    this.b_net_use_owner_relevancy = (if this.b_actor_enable_collision { this.b_net_use_owner_relevancy } else { ((this.f_0x91 & 0x4u8) != 0u8) })
-    this.b_net_use_client_relevancy = (if this.b_actor_enable_collision { this.b_net_use_client_relevancy } else { ((this.f_0x91 & 0x8u8) != 0u8) })
-    this.b_do_not_cook = (if this.b_actor_enable_collision { this.b_do_not_cook } else { ((this.f_0x91 & 0x10u8) != 0u8) })
-    this.b_hibernate_change = (if this.b_actor_enable_collision { this.b_hibernate_change } else { ((this.f_0x91 & 0x20u8) != 0u8) })
-    this.b_block_input = (if this.b_actor_enable_collision { this.b_block_input } else { ((this.f_0x91 & 0x40u8) != 0u8) })
-    this.b_auto_stasis = (if this.b_actor_enable_collision { this.b_auto_stasis } else { ((this.f_0x91 & 0x80u8) != 0u8) })
-    this.b_blueprint_multi_use_entries = (if this.b_actor_enable_collision { this.b_blueprint_multi_use_entries } else { ((this.f_0x92 & 0x1u8) != 0u8) })
-    this.b_enable_multi_use = (if this.b_actor_enable_collision { this.b_enable_multi_use } else { ((this.f_0x92 & 0x2u8) != 0u8) })
-    this.b_use_bp_get_multi_use_center_text = (if this.b_actor_enable_collision { this.b_use_bp_get_multi_use_center_text } else { ((this.f_0x92 & 0x4u8) != 0u8) })
-    this.b_prevent_saving = (if this.b_actor_enable_collision { this.b_prevent_saving } else { ((this.f_0x92 & 0x8u8) != 0u8) })
-    this.b_multi_use_center_hud = (if this.b_actor_enable_collision { this.b_multi_use_center_hud } else { ((this.f_0x92 & 0x10u8) != 0u8) })
-    this.b_only_initial_replication = (if this.b_actor_enable_collision { this.b_only_initial_replication } else { ((this.f_0x92 & 0x20u8) != 0u8) })
-    this.b_use_attachment_replication = (if this.b_actor_enable_collision { this.b_use_attachment_replication } else { ((this.f_0x92 & 0x40u8) != 0u8) })
-    this.b_use_network_spatialization = (if this.b_actor_enable_collision { this.b_use_network_spatialization } else { ((this.f_0x92 & 0x80u8) != 0u8) })
-    this.b_network_spatialization_force_relevancy_check = (if this.b_actor_enable_collision { this.b_network_spatialization_force_relevancy_check } else { ((this.f_0x93 & 0x1u8) != 0u8) })
-    this.b_replicates = (if this.b_actor_enable_collision { this.b_replicates } else { ((this.f_0x93 & 0x2u8) != 0u8) })
-    this.b_running_user_construction_script = (if this.b_actor_enable_collision { this.b_running_user_construction_script } else { ((this.f_0x93 & 0x4u8) != 0u8) })
-    this.b_has_finished_spawning = (if this.b_actor_enable_collision { this.b_has_finished_spawning } else { ((this.f_0x93 & 0x8u8) != 0u8) })
-    this.b_deferred_begin_play = (if this.b_actor_enable_collision { this.b_deferred_begin_play } else { ((this.f_0x93 & 0x10u8) != 0u8) })
-    this.b_has_replicated_properties = (if this.b_actor_enable_collision { this.b_has_replicated_properties } else { ((this.f_0x93 & 0x20u8) != 0u8) })
-    this.b_actor_enable_collision = (!this.b_actor_enable_collision && ((this.f_0x93 & 0x40u8) != 0u8))
+    this.b_hidden = (!this.b_hidden && ((v1 & 0x1u8) != 0u8))
+    this.b_net_temporary = (if this.b_hidden { this.b_net_temporary } else { ((v1 & 0x2u8) != 0u8) })
+    this.b_is_map_actor = (if this.b_hidden { this.b_is_map_actor } else { ((v1 & 0x4u8) != 0u8) })
+    this.b_has_high_volume_rp_cs = (if this.b_hidden { this.b_has_high_volume_rp_cs } else { ((v1 & 0x8u8) != 0u8) })
+    this.b_net_startup = (if this.b_hidden { this.b_net_startup } else { ((v1 & 0x10u8) != 0u8) })
+    this.b_prevent_character_basing = (if this.b_hidden { this.b_prevent_character_basing } else { ((v1 & 0x20u8) != 0u8) })
+    this.b_prevent_character_basing_allow_stepping_up = (if this.b_hidden { this.b_prevent_character_basing_allow_stepping_up } else { ((v1 & 0x40u8) != 0u8) })
+    this.b_only_relevant_to_owner = (if this.b_hidden { this.b_only_relevant_to_owner } else { ((v1 & 0x80u8) != 0u8) })
+    this.b_always_relevant = (if this.b_hidden { this.b_always_relevant } else { ((v2 & 0x1u8) != 0u8) })
+    this.b_force_hidden_replication = (if this.b_hidden { this.b_force_hidden_replication } else { ((v2 & 0x2u8) != 0u8) })
+    this.b_use_bp_changed_actor_team = (if this.b_hidden { this.b_use_bp_changed_actor_team } else { ((v2 & 0x4u8) != 0u8) })
+    this.b_has_executed_actor_construction = (if this.b_hidden { this.b_has_executed_actor_construction } else { ((v2 & 0x8u8) != 0u8) })
+    this.b_ever_set_timer = (if this.b_hidden { this.b_ever_set_timer } else { ((v2 & 0x10u8) != 0u8) })
+    this.b_ignored_by_character_encroachment = (if this.b_hidden { this.b_ignored_by_character_encroachment } else { ((v2 & 0x20u8) != 0u8) })
+    this.b_climbable = (if this.b_hidden { this.b_climbable } else { ((v2 & 0x40u8) != 0u8) })
+    this.b_attachment_replication_use_network_parent = (if this.b_hidden { this.b_attachment_replication_use_network_parent } else { ((v2 & 0x80u8) != 0u8) })
+    this.b_unstream_components_use_end_overlap = (if this.b_hidden { this.b_unstream_components_use_end_overlap } else { ((v3 & 0x1u8) != 0u8) })
+    // blood_ark_server_core.APrimalStructureExplosive::ApplyPlacementPreview
+    this.b_use_bp_override_ui_location = (if this.b_hidden { this.b_use_bp_override_ui_location } else { ((v3 & 0x2u8) != 0u8) })
+    this.b_force_based_actors_out_of_fast_tick = (if this.b_hidden { this.b_force_based_actors_out_of_fast_tick } else { ((v3 & 0x4u8) != 0u8) })
+    this.b_use_bp_get_show_debug_animation_components = (if this.b_hidden { this.b_use_bp_get_show_debug_animation_components } else { ((v3 & 0x8u8) != 0u8) })
+    this.b_wants_server_throttled_tick = (if this.b_hidden { this.b_wants_server_throttled_tick } else { ((v3 & 0x10u8) != 0u8) })
+    this.b_added_server_throttled_tick = (if this.b_hidden { this.b_added_server_throttled_tick } else { ((v3 & 0x20u8) != 0u8) })
+    this.b_replicate_instigator = (if this.b_actor_enable_collision { this.b_replicate_instigator } else { ((v4 & 0x1u8) != 0u8) })
+    this.b_suppress_destroyed_event = (if this.b_actor_enable_collision { this.b_suppress_destroyed_event } else { ((v4 & 0x2u8) != 0u8) })
+    this.b_use_only_point_for_level_bounds = (if this.b_actor_enable_collision { this.b_use_only_point_for_level_bounds } else { ((v4 & 0x4u8) != 0u8) })
+    this.b_replicate_movement = (if this.b_actor_enable_collision { this.b_replicate_movement } else { ((v4 & 0x8u8) != 0u8) })
+    this.b_tear_off = (if this.b_actor_enable_collision { this.b_tear_off } else { ((v4 & 0x10u8) != 0u8) })
+    this.b_exchanged_roles = (if this.b_actor_enable_collision { this.b_exchanged_roles } else { ((v4 & 0x20u8) != 0u8) })
+    this.b_stasised = (if this.b_actor_enable_collision { this.b_stasised } else { ((v4 & 0x40u8) != 0u8) })
+    this.b_pending_unstasis = (if this.b_actor_enable_collision { this.b_pending_unstasis } else { ((v4 & 0x80u8) != 0u8) })
+    this.b_pending_net_update = (if this.b_actor_enable_collision { this.b_pending_net_update } else { ((v5 & 0x1u8) != 0u8) })
+    this.b_net_load_on_client = (if this.b_actor_enable_collision { this.b_net_load_on_client } else { ((v5 & 0x2u8) != 0u8) })
+    this.b_net_use_owner_relevancy = (if this.b_actor_enable_collision { this.b_net_use_owner_relevancy } else { ((v5 & 0x4u8) != 0u8) })
+    this.b_net_use_client_relevancy = (if this.b_actor_enable_collision { this.b_net_use_client_relevancy } else { ((v5 & 0x8u8) != 0u8) })
+    this.b_do_not_cook = (if this.b_actor_enable_collision { this.b_do_not_cook } else { ((v5 & 0x10u8) != 0u8) })
+    this.b_hibernate_change = (if this.b_actor_enable_collision { this.b_hibernate_change } else { ((v5 & 0x20u8) != 0u8) })
+    this.b_block_input = (if this.b_actor_enable_collision { this.b_block_input } else { ((v5 & 0x40u8) != 0u8) })
+    this.b_auto_stasis = (if this.b_actor_enable_collision { this.b_auto_stasis } else { ((v5 & 0x80u8) != 0u8) })
+    this.b_blueprint_multi_use_entries = (if this.b_actor_enable_collision { this.b_blueprint_multi_use_entries } else { ((v6 & 0x1u8) != 0u8) })
+    this.b_enable_multi_use = (if this.b_actor_enable_collision { this.b_enable_multi_use } else { ((v6 & 0x2u8) != 0u8) })
+    this.b_use_bp_get_multi_use_center_text = (if this.b_actor_enable_collision { this.b_use_bp_get_multi_use_center_text } else { ((v6 & 0x4u8) != 0u8) })
+    this.b_prevent_saving = (if this.b_actor_enable_collision { this.b_prevent_saving } else { ((v6 & 0x8u8) != 0u8) })
+    this.b_multi_use_center_hud = (if this.b_actor_enable_collision { this.b_multi_use_center_hud } else { ((v6 & 0x10u8) != 0u8) })
+    this.b_only_initial_replication = (if this.b_actor_enable_collision { this.b_only_initial_replication } else { ((v6 & 0x20u8) != 0u8) })
+    this.b_use_attachment_replication = (if this.b_actor_enable_collision { this.b_use_attachment_replication } else { ((v6 & 0x40u8) != 0u8) })
+    this.b_use_network_spatialization = (if this.b_actor_enable_collision { this.b_use_network_spatialization } else { ((v6 & 0x80u8) != 0u8) })
+    this.b_network_spatialization_force_relevancy_check = (if this.b_actor_enable_collision { this.b_network_spatialization_force_relevancy_check } else { ((v7 & 0x1u8) != 0u8) })
+    this.b_replicates = (if this.b_actor_enable_collision { this.b_replicates } else { ((v7 & 0x2u8) != 0u8) })
+    this.b_running_user_construction_script = (if this.b_actor_enable_collision { this.b_running_user_construction_script } else { ((v7 & 0x4u8) != 0u8) })
+    this.b_has_finished_spawning = (if this.b_actor_enable_collision { this.b_has_finished_spawning } else { ((v7 & 0x8u8) != 0u8) })
+    this.b_deferred_begin_play = (if this.b_actor_enable_collision { this.b_deferred_begin_play } else { ((v7 & 0x10u8) != 0u8) })
+    this.b_has_replicated_properties = (if this.b_actor_enable_collision { this.b_has_replicated_properties } else { ((v7 & 0x20u8) != 0u8) })
+    this.b_actor_enable_collision = (!this.b_actor_enable_collision && ((v7 & 0x40u8) != 0u8))
     this.b_is_preview_structure = true
 }
 

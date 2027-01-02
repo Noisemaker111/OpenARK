@@ -255,7 +255,7 @@ pub fn lifted_client_call_8_tied_1(function: str, mut f: blood_ark_server_core.F
         "UPrimalShipAbilityComponent::Server_SetDefaultAbility_Implementation" => {
             let this = blood_ark_server_core.UPrimalShipAbilityComponent {  }
             let arg1 = f.number(["arg0"])
-            let arg2 = f.number(["arg1"])
+            let arg2 = f.thing(["arg1.Class"])
             u_primal_ship_ability_component_server_set_default_ability_implementation(this, arg1, arg2, mut f.heard)
             f.give("-")
         }

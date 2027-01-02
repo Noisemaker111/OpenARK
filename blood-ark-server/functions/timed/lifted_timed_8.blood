@@ -613,415 +613,637 @@ pub fn u_spectator_pawn_movement_tick_component(this: blood_ark_server_core.USpe
     }
 }
 
+priv struct NlS_u_spring_arm_component_tick_component {
+    pub v9: u32 = 0u32
+    pub v11: u32 = 0u32
+    pub v13: u32 = 0u32
+    pub v14: u32 = 0u32
+    pub v15: u32 = 0u32
+    pub v16: u32 = 0u32
+    pub v22: u32 = 0u32
+    pub v24: u32 = 0u32
+    pub b25: bool = false
+    pub v37: u32 = 0u32
+    pub v38: u32 = 0u32
+    pub b43: bool = false
+    pub v49: u32 = 0u32
+    pub v50: u32 = 0u32
+    pub b54: bool = false
+    pub v70: u64 = 0u64
+    pub b72: bool = false
+    pub b92: bool = false
+    pub b93: bool = false
+    pub v142: u32 = 0u32
+    pub v143: u32 = 0u32
+    pub v144: u32 = 0u32
+    pub v216: u32 = 0u32
+    pub v217: u32 = 0u32
+    pub v218: u32 = 0u32
+    pub v338: u32 = 0u32
+    pub v353: u32 = 0u32
+    pub b464: bool = false
+    pub b477: bool = false
+    pub b478: bool = false
+    pub b479: bool = false
+    pub b480: bool = false
+    pub b481: bool = false
+    pub b482: bool = false
+    pub b483: bool = false
+    pub b484: bool = false
+    pub b485: bool = false
+    pub b490: bool = false
+    pub b491: bool = false
+    pub b492: bool = false
+    pub b493: bool = false
+    pub b494: bool = false
+    pub b495: bool = false
+    pub b496: bool = false
+    pub b497: bool = false
+    pub b498: bool = false
+    pub b499: bool = false
+    pub b500: bool = false
+    pub v503: u32 = 0u32
+    pub b557: bool = false
+    pub b564: bool = false
+    pub b565: bool = false
+    pub b566: bool = false
+    pub v618: u32 = 0u32
+    pub v619: u32 = 0u32
+    pub v620: u32 = 0u32
+    pub v654: u32 = 0u32
+    pub v655: u32 = 0u32
+    pub v656: u32 = 0u32
+    pub b657: bool = false
+    pub b658: bool = false
+    pub b659: bool = false
+    pub b660: bool = false
+    pub b661: bool = false
+    pub b662: bool = false
+    pub b663: bool = false
+    pub b664: bool = false
+    pub b665: bool = false
+    pub v666: u32 = 0u32
+    pub v667: u32 = 0u32
+    pub v668: u32 = 0u32
+    pub v669: u32 = 0u32
+    pub v670: u32 = 0u32
+    pub v671: u32 = 0u32
+    pub v832: u32 = 0u32
+    pub v833: u32 = 0u32
+    pub v835: u32 = 0u32
+    pub v836: u32 = 0u32
+}
+
+priv fn u_spring_arm_component_tick_component_s0(this: blood_ark_server_core.USpringArmComponent, arg2: u64, xmm1: u64, n1_27: blood_ark_server_core.APawn, n16_32: blood_ark_server_core.USceneComponent, n16_28: blood_ark_server_core.AController, world_ptr: u64, mut st: NlS_u_spring_arm_component_tick_component, heard: blood_ark_server_core.Heard) {
+    let (b1, v2, v3, v4, v5, b6, b7, v8, v9, v10, v11, v12, v13, v14, v15, v16, b17, b18, b19, b20, v21, v22, v23, v24, b25) = ((!std.f32.is_nan(this.camera_lag_speed) && !(this.camera_lag_speed <= std.f32.from_bits(0x0u32))), std.f32.to_bits((this.component_to_world_translation_x + this.target_offset_x)), std.f32.to_bits((this.component_to_world_translation_y + this.target_offset_y)), std.f32.to_bits((this.component_to_world_translation_z + this.target_offset_z)), std.f32.to_bits((std.f32.from_bits(xmm1.to_u32()) * this.camera_lag_speed)), (std.f32.is_nan(std.f32.from_bits(xmm1.to_u32())) || (std.f32.from_bits(xmm1.to_u32()) == std.f32.from_bits(0x0u32))), !this.b_absolute_rotation, std.f32.to_bits(((this.component_to_world_rotation_x * this.component_to_world_rotation_z) - (this.component_to_world_rotation_y * this.component_to_world_rotation_w))), std.f32.to_bits((((this.component_to_world_rotation_y * this.component_to_world_rotation_x) + (this.component_to_world_rotation_w * this.component_to_world_rotation_z)) * std.f32.from_bits(0x40000000u32))), std.f32.to_bits((this.component_to_world_rotation_y * this.component_to_world_rotation_y)), std.f32.to_bits((((this.component_to_world_rotation_w * this.component_to_world_rotation_x) + (this.component_to_world_rotation_y * this.component_to_world_rotation_z)) * std.f32.from_bits(0xc0000000u32))), std.f32.to_bits((std.f32.from_bits(xmm1.to_u32()) * this.camera_rotation_lag_speed)), std.f32.to_bits((this.component_to_world_rotation_x * std.f32.from_bits(0x0u32))), std.f32.to_bits((this.component_to_world_rotation_w * std.f32.from_bits(0x0u32))), std.f32.to_bits((this.component_to_world_rotation_y * std.f32.from_bits(0x0u32))), std.f32.to_bits((this.component_to_world_rotation_z * std.f32.from_bits(0x0u32))), (this.cached_owner == 0u64), heard.is_a(this.cached_owner, "APawn"), (n1_27.controller == 0u64), (n1_27.root_component == 0u64), std.f32.to_bits(((n16_32.component_to_world_rotation_x * n16_32.component_to_world_rotation_z) - (n16_32.component_to_world_rotation_y * n16_32.component_to_world_rotation_w))), std.f32.to_bits((((n16_32.component_to_world_rotation_y * n16_32.component_to_world_rotation_x) + (n16_32.component_to_world_rotation_w * n16_32.component_to_world_rotation_z)) * std.f32.from_bits(0x40000000u32))), std.f32.to_bits((n16_32.component_to_world_rotation_y * n16_32.component_to_world_rotation_y)), std.f32.to_bits((((n16_32.component_to_world_rotation_w * n16_32.component_to_world_rotation_x) + (n16_32.component_to_world_rotation_y * n16_32.component_to_world_rotation_z)) * std.f32.from_bits(0xc0000000u32))), (this.b_do_collision_test && !(std.f32.is_nan(this.target_arm_length) || (this.target_arm_length == std.f32.from_bits(0x0u32)))))
+    let (v26, v27, v28, b29, b30, b31, b32, b33, b34, v35, b36, v37, v38, b39, b40, b41, v42, b43, b44, b45, b46, v47, b48, v49, v50, b51, b52) = (std.f32.to_bits((std.f32.from_bits(v2) - this.previous_desired_loc_x)), std.f32.to_bits((std.f32.from_bits(v3) - this.previous_desired_loc_y)), std.f32.to_bits((std.f32.from_bits(v4) - this.previous_desired_loc_z)), (std.f32.is_nan(std.f32.from_bits(v5)) || (std.f32.from_bits(v5) < std.f32.from_bits(0x0u32))), (std.f32.from_bits(v5) < std.f32.from_bits(0x3f800000u32)), !b6, (b7 && !this.b_inherit_roll), (!std.f32.is_nan(std.f32.from_bits(v8)) && !(std.f32.from_bits(v8) < std.f32.from_bits(0xbeffffefu32))), (std.f32.from_bits(v8) <= std.f32.from_bits(0x3effffefu32)), std.f32.to_bits((std.f32.from_bits(v8) * std.f32.from_bits(0x40000000u32))), (b7 && this.b_inherit_roll), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - (((this.component_to_world_rotation_z * this.component_to_world_rotation_z) + std.f32.from_bits(v10)) * std.f32.from_bits(0x40000000u32)))), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - ((std.f32.from_bits(v10) + (this.component_to_world_rotation_x * this.component_to_world_rotation_x)) * std.f32.from_bits(0x40000000u32)))), std.f32.is_nan(std.f32.from_bits(v12)), (std.f32.from_bits(v12) < std.f32.from_bits(0x0u32)), (std.f32.from_bits(v12) < std.f32.from_bits(0x3f800000u32)), std.f32.to_bits((((((std.f32.from_bits(0x0u32) * std.f32.from_bits(v13)) * std.f32.from_bits(0x0u32)) + (std.f32.from_bits(v14) * std.f32.from_bits(0x0u32))) + ((std.f32.from_bits(0x0u32) * std.f32.from_bits(v15)) * std.f32.from_bits(0x0u32))) + ((std.f32.from_bits(0x0u32) * std.f32.from_bits(v16)) * std.f32.from_bits(0x0u32)))), (this.cached_owner != 0u64), (b19 && (n1_27.root_component != 0u64)), (!std.f32.is_nan(std.f32.from_bits(v21)) && !(std.f32.from_bits(v21) < std.f32.from_bits(0xbeffffefu32))), (std.f32.from_bits(v21) <= std.f32.from_bits(0x3effffefu32)), std.f32.to_bits((std.f32.from_bits(v21) * std.f32.from_bits(0x40000000u32))), (b19 && b20), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - (((n16_32.component_to_world_rotation_z * n16_32.component_to_world_rotation_z) + std.f32.from_bits(v23)) * std.f32.from_bits(0x40000000u32)))), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - ((std.f32.from_bits(v23) + (n16_32.component_to_world_rotation_x * n16_32.component_to_world_rotation_x)) * std.f32.from_bits(0x40000000u32)))), (b17 || !b18), (b25 && (!std.f32.is_nan(this.probe_size) && !(this.probe_size <= std.f32.from_bits(0x38d1b717u32)))))
+    let (v53, b54, v55, b56, v57, v58, v59, v60, v61, v62, v63, v64, b65, b66, v67, b68, v69, v70, b71, b72, b73) = (std.f32.to_bits((((std.f32.from_bits(v26) * std.f32.from_bits(v26)) + (std.f32.from_bits(v27) * std.f32.from_bits(v27))) + (std.f32.from_bits(v28) * std.f32.from_bits(v28)))), (b33 && b34), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v35)) & 0x7fffffffu32)), (b33 && !b34), std.f32.to_bits(std.f32.atan2(std.f32.from_bits(v9), std.f32.from_bits(v37))), std.f32.to_bits((this.component_to_world_rotation_w * std.f32.from_bits(v42))), std.f32.to_bits((std.f32.from_bits(v42) * this.component_to_world_rotation_x)), std.f32.to_bits((this.component_to_world_rotation_z * std.f32.from_bits(v42))), std.f32.to_bits((this.component_to_world_rotation_y * std.f32.from_bits(v42))), std.f32.to_bits((std.f32.from_bits(v42) * this.component_to_world_rotation_y)), std.f32.to_bits((this.component_to_world_rotation_x * std.f32.from_bits(v42))), std.f32.to_bits((std.f32.from_bits(v42) * this.component_to_world_rotation_z)), (this.b_use_pawn_control_rotation && (b43 && b18)), (b45 && b46), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v47)) & 0x7fffffffu32)), (b45 && !b46), std.f32.to_bits(std.f32.atan2(std.f32.from_bits(v22), std.f32.from_bits(v49))), (if b51 { 0u64 } else { this.cached_owner }), !b48, (b25 && b52), !b52)
+    let (b74, b75, v76, v77, v78, v79, v80, v81, v82, v83, v84, v85, v86, v87, v88, v89, b90, b91, b92, b93) = (std.f32.is_nan(std.f32.from_bits(v53)), (std.f32.from_bits(v53) < std.f32.from_bits(0x38d1b717u32)), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - std.f32.from_bits(v55))), std.f32.to_bits((std.f32.from_bits(0x3bda90c5u32) - (std.f32.from_bits(v55) * std.f32.from_bits(0x3aa57a2cu32)))), (if b56 { 0x3fc90fdbu32 } else { 0x4096cbe4u32 }), std.f32.to_bits((std.f32.from_bits(v57) * std.f32.from_bits(0x0u32))), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v57)) ^ 0x80000000u32)), std.f32.to_bits((std.f32.from_bits(v58) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v60) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v61) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v63) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - std.f32.from_bits(v67))), std.f32.to_bits((std.f32.from_bits(0x3bda90c5u32) - (std.f32.from_bits(v67) * std.f32.from_bits(0x3aa57a2cu32)))), (if b68 { 0x3fc90fdbu32 } else { 0x4096cbe4u32 }), std.f32.to_bits((std.f32.from_bits(v69) * std.f32.from_bits(0x0u32))), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v69)) ^ 0x80000000u32)), (b71 && b66), !b66, !b54, (b25 && b73))
+    let (b94, b95, b96, b97, b98, v99, v100, v101, v102, v103, v104, b105, b106, v107, v108, v109, b110) = ((b74 || b75), !b74, !b75, std.f32.is_nan(std.f32.from_bits(v76)), (std.f32.from_bits(v76) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v77) * std.f32.from_bits(v55))), std.f32.to_bits((std.f32.from_bits(v79) / std.f32.from_bits(0x0u32))), (if b56 { v57 } else { v80 }), std.f32.to_bits((std.f32.from_bits(v81) + std.f32.from_bits(v59))), std.f32.to_bits((std.f32.from_bits(v82) + std.f32.from_bits(v62))), std.f32.to_bits((std.f32.from_bits(v83) + std.f32.from_bits(v64))), std.f32.is_nan(std.f32.from_bits(v85)), (std.f32.from_bits(v85) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v86) * std.f32.from_bits(v67))), std.f32.to_bits((std.f32.from_bits(v88) / std.f32.from_bits(0x0u32))), (if b68 { v69 } else { v89 }), (b71 && b91))
+    let (b111, b112, b113, v114, v115, v116, v117, v118, v119, b120, v121, v122, v123) = ((b1 && b94), (b95 && b96), (b97 || b98), std.f32.to_bits((std.f32.from_bits(v99) - std.f32.from_bits(0x3c8bfc66u32))), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v100)).to_u32(), std.f32.to_bits((std.f32.from_bits(v101) - (std.f32.atan2(this.component_to_world_rotation_x, this.component_to_world_rotation_w) * std.f32.from_bits(0x40000000u32)))), std.f32.to_bits((std.f32.from_bits(v102) + std.f32.from_bits(v82))), std.f32.to_bits((std.f32.from_bits(v103) + std.f32.from_bits(v81))), std.f32.to_bits((std.f32.from_bits(v104) + std.f32.from_bits(v84))), (b105 || b106), std.f32.to_bits((std.f32.from_bits(v107) - std.f32.from_bits(0x3c8bfc66u32))), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v108)).to_u32(), std.f32.to_bits((std.f32.from_bits(v109) - (std.f32.atan2(n16_32.component_to_world_rotation_x, n16_32.component_to_world_rotation_w) * std.f32.from_bits(0x40000000u32)))))
+    let (b124, v125, v126, v127, v128, v129, v130, v131, v132, v133, v134, v135) = ((b1 && b112), (if b113 { 0u32 } else { v76 }), std.f32.to_bits((std.f32.from_bits(v114) * std.f32.from_bits(v55))), std.f32.to_bits(v115.to_i32().to_f32()), (if b54 { std.f32.to_bits(std.f32.atan2(std.f32.from_bits(v11), std.f32.from_bits(v38))) } else { v116 }), std.f32.to_bits((std.f32.from_bits(v117) + std.f32.from_bits(v83))), std.f32.to_bits((std.f32.from_bits(v118) + std.f32.from_bits(v84))), std.f32.to_bits((std.f32.from_bits(v119) + std.f32.from_bits(v81))), (if b120 { 0u32 } else { v85 }), std.f32.to_bits((std.f32.from_bits(v121) * std.f32.from_bits(v67))), std.f32.to_bits(v122.to_i32().to_f32()), (if b66 { std.f32.to_bits(std.f32.atan2(std.f32.from_bits(v24), std.f32.from_bits(v50))) } else { v123 }))
+    let (b136, b137, v138, v139, v140, v141, v142, v143, v144, v145, v146, v147, v148) = ((b124 && b29), (b124 && !b29), std.f32.to_bits(std.f32.sqrt(std.f32.from_bits(v125))), std.f32.to_bits((std.f32.from_bits(v126) + std.f32.from_bits(0x3cfd10f8u32))), std.f32.to_bits((std.f32.from_bits(v127) - std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v128) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v129) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v130) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v131) * std.f32.from_bits(0x0u32))), std.f32.to_bits(std.f32.sqrt(std.f32.from_bits(v132))), std.f32.to_bits((std.f32.from_bits(v133) + std.f32.from_bits(0x3cfd10f8u32))), std.f32.to_bits((std.f32.from_bits(v134) - std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v135) * std.f32.from_bits(0x0u32))))
+    let (b149, b150, v151, v152, v153, v154, v155, v156) = ((b137 && !b30), (b137 && b30), std.f32.to_bits((std.f32.from_bits(v139) * std.f32.from_bits(v55))), std.f32.to_bits((std.f32.from_bits(v140) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v141) / std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v146) * std.f32.from_bits(v67))), std.f32.to_bits((std.f32.from_bits(v147) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v148) / std.f32.from_bits(0x0u32))))
+    let (b157, v158, v159, v160, v161, v162, v163, v164) = ((b136 || b149), (if b149 { 0x3f800000u32 } else { 0u32 }), std.f32.to_bits((std.f32.from_bits(v151) - std.f32.from_bits(0x3d4d8392u32))), std.f32.to_bits((std.f32.from_bits(v79) - std.f32.from_bits(v152))), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v153)).to_u32(), std.f32.to_bits((std.f32.from_bits(v154) - std.f32.from_bits(0x3d4d8392u32))), std.f32.to_bits((std.f32.from_bits(v88) - std.f32.from_bits(v155))), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v156)).to_u32())
+    let (b165, v166, v167, v168, b169, v170, v171, v172, b173, v174) = ((b157 || b150), (if b150 { v5 } else { v158 }), std.f32.to_bits((std.f32.from_bits(v159) * std.f32.from_bits(v55))), std.f32.to_bits((std.f32.from_bits(v160) + std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v160)), std.f32.to_bits(v161.to_i32().to_f32()), std.f32.to_bits((std.f32.from_bits(v162) * std.f32.from_bits(v67))), std.f32.to_bits((std.f32.from_bits(v163) + std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v163)), std.f32.to_bits(v164.to_i32().to_f32()))
+    let (b175, v176, v177, v178, v179, v180, v181, v182, v183, v184) = ((b111 || b165), std.f32.to_bits((std.f32.from_bits(v166) * std.f32.from_bits(v26))), std.f32.to_bits((std.f32.from_bits(v166) * std.f32.from_bits(v27))), std.f32.to_bits((std.f32.from_bits(v166) * std.f32.from_bits(v28))), std.f32.to_bits((std.f32.from_bits(v167) + std.f32.from_bits(0x3db63a9eu32))), (v160 ^ v168), std.f32.to_bits((std.f32.from_bits(v170) - std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v171) + std.f32.from_bits(0x3db63a9eu32))), (v163 ^ v172), std.f32.to_bits((std.f32.from_bits(v174) - std.f32.from_bits(0x0u32))))
+    let (v185, v186, v187, v188, v189, v190, v191, v192, v193) = (std.f32.to_bits((this.previous_desired_loc_x + std.f32.from_bits(v176))), std.f32.to_bits((this.previous_desired_loc_y + std.f32.from_bits(v177))), std.f32.to_bits((this.previous_desired_loc_z + std.f32.from_bits(v178))), std.f32.to_bits((std.f32.from_bits(v179) * std.f32.from_bits(v55))), (if b169 { v180 } else { 0u32 }), std.f32.to_bits((std.f32.from_bits(v181) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v182) * std.f32.from_bits(v67))), (if b173 { v183 } else { 0u32 }), std.f32.to_bits((std.f32.from_bits(v184) * std.f32.from_bits(0x0u32))))
+    let (v194, v195, v196, v197, v198, v199, v200, v201, v202) = ((if b165 { v185 } else { v2 }), (if b165 { v186 } else { v3 }), (if b165 { v187 } else { v4 }), std.f32.to_bits((std.f32.from_bits(v188) - std.f32.from_bits(0x3e5bbfcau32))), (v168 ^ v189), std.f32.to_bits((std.f32.from_bits(v141) - std.f32.from_bits(v190))), std.f32.to_bits((std.f32.from_bits(v191) - std.f32.from_bits(0x3e5bbfcau32))), (v172 ^ v192), std.f32.to_bits((std.f32.from_bits(v148) - std.f32.from_bits(v193))))
+    let (v203, v204, v205, v206, b207, v208, v209, b210, v211, b212, v213, v214, b215) = ((if b175 { v194 } else { v2 }), (if b175 { v195 } else { v3 }), (if b175 { v196 } else { v4 }), std.f32.to_bits((std.f32.from_bits(v197) * std.f32.from_bits(v55))), (std.f32.from_bits(0x0u32) < std.f32.from_bits(v198)), std.f32.to_bits((std.f32.from_bits(v198) - std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v199) + std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v199)), std.f32.to_bits((std.f32.from_bits(v200) * std.f32.from_bits(v67))), (std.f32.from_bits(0x0u32) < std.f32.from_bits(v201)), std.f32.to_bits((std.f32.from_bits(v201) - std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v202) + std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v202)))
+    let (v216, v217, v218, v219, v220, v221, v222, v223, v224) = ((if this.b_enable_camera_lag { v203 } else { v2 }), (if this.b_enable_camera_lag { v204 } else { v3 }), (if this.b_enable_camera_lag { v205 } else { v4 }), std.f32.to_bits((std.f32.from_bits(v206) + std.f32.from_bits(0x3fc90fdau32))), (v198 ^ v208), (v199 ^ v209), std.f32.to_bits((std.f32.from_bits(v211) + std.f32.from_bits(0x3fc90fdau32))), (v201 ^ v213), (v202 ^ v214))
+    let (v225, v226, v227, v228, v229, v230) = (std.f32.to_bits((std.f32.from_bits(v138) * std.f32.from_bits(v219))), (if b207 { v220 } else { 0u32 }), (if b210 { v221 } else { 0u32 }), std.f32.to_bits((std.f32.from_bits(v145) * std.f32.from_bits(v222))), (if b212 { v223 } else { 0u32 }), (if b215 { v224 } else { 0u32 }))
+    let (v231, v232, v233, v234, v235, v236, v237, v238) = (std.f32.to_bits((std.f32.from_bits(v225) - std.f32.from_bits(0x3fc90fdau32))), std.f32.to_bits((std.f32.from_bits(0x3fc90fdau32) - std.f32.from_bits(v225))), (v198 ^ v226), (v209 ^ v227), std.f32.to_bits((std.f32.from_bits(v228) - std.f32.from_bits(0x3fc90fdau32))), std.f32.to_bits((std.f32.from_bits(0x3fc90fdau32) - std.f32.from_bits(v228))), (v201 ^ v229), (v214 ^ v230))
+    let (v239, v240, b241, v242, v243, v244, b245, b246, v247) = ((if (std.f32.is_nan(std.f32.from_bits(v35)) || (std.f32.from_bits(v35) < std.f32.from_bits(0x0u32))) { v231 } else { v232 }), (if this.b_inherit_yaw { v233 } else { std.f32.to_bits(this.relative_rotation_yaw) }), (std.f32.from_bits(0x0u32) < std.f32.from_bits(v234)), std.f32.to_bits((std.f32.from_bits(v234) - std.f32.from_bits(0x0u32))), (if (std.f32.is_nan(std.f32.from_bits(v47)) || (std.f32.from_bits(v47) < std.f32.from_bits(0x0u32))) { v235 } else { v236 }), (if b48 { 0u32 } else { v237 }), std.f32.is_nan(std.f32.from_bits(v233)), (std.f32.from_bits(0x0u32) < std.f32.from_bits(v238)), std.f32.to_bits((std.f32.from_bits(v238) - std.f32.from_bits(0x0u32))))
+    let (v248, v249, v250, v251, v252) = ((if b54 { v239 } else { v78 }), (if b36 { v240 } else { v233 }), (v234 ^ v242), (if b66 { v243 } else { v87 }), (v238 ^ v247))
+    let (v253, v254, v255, v256, v257) = (std.f32.to_bits((std.f32.from_bits(v248) * std.f32.from_bits(0x0u32))), (if b32 { v240 } else { v249 }), (if b241 { v250 } else { 0u32 }), std.f32.to_bits((std.f32.from_bits(v251) * std.f32.from_bits(0x0u32))), (if b246 { v252 } else { 0u32 }))
+    let (v258, b259, b260, v261, v262, v263, v264) = (std.f32.to_bits((std.f32.from_bits(v253) / std.f32.from_bits(0x0u32))), std.f32.is_nan(std.f32.from_bits(v254)), (std.f32.from_bits(v254) == this.previous_desired_rot_yaw), (v234 ^ v255), std.f32.to_bits((std.f32.from_bits(v254) - this.previous_desired_rot_yaw)), std.f32.to_bits((std.f32.from_bits(v256) / std.f32.from_bits(0x0u32))), (v238 ^ v257))
+    let (v265, b266, v267, b268, v269, v270, v271, b272) = (blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v258)).to_u32(), (b259 || std.f32.is_nan(this.previous_desired_rot_yaw)), (if b32 { std.f32.to_bits(this.relative_rotation_roll) } else { v261 }), !b260, std.f32.to_bits((std.f32.from_bits(v262) / std.f32.from_bits(0x0u32))), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v263)).to_u32(), (if b48 { 0u32 } else { v264 }), std.f32.is_nan(std.f32.from_bits(v261)))
+    let (v273, b274, b275, b276, b277, v278, v279, v280) = (std.f32.to_bits(v265.to_i32().to_f32()), (b266 || b260), std.f32.is_nan(std.f32.from_bits(v267)), (std.f32.from_bits(v267) == this.previous_desired_rot_roll), !b266, blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v269)).to_u32(), std.f32.to_bits((std.f32.from_bits(v267) - this.previous_desired_rot_roll)), std.f32.to_bits(v270.to_i32().to_f32()))
+    let (v281, b282, b283, v284, v285, v286) = (std.f32.to_bits((std.f32.from_bits(v273) - std.f32.from_bits(0x0u32))), (b275 || std.f32.is_nan(this.previous_desired_rot_roll)), (b277 && b268), std.f32.to_bits(v278.to_i32().to_f32()), std.f32.to_bits((std.f32.from_bits(v279) / std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v280) - std.f32.from_bits(0x0u32))))
+    let (v287, b288, v289, v290, v291) = (std.f32.to_bits((std.f32.from_bits(v281) * std.f32.from_bits(0x0u32))), (b282 || b276), std.f32.to_bits((std.f32.from_bits(v284) - std.f32.from_bits(0x0u32))), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v285)).to_u32(), std.f32.to_bits((std.f32.from_bits(v286) * std.f32.from_bits(0x0u32))))
+    let (v292, b293, v294, v295, v296) = (std.f32.to_bits((std.f32.from_bits(v253) - std.f32.from_bits(v287))), !b288, std.f32.to_bits((std.f32.from_bits(v289) * std.f32.from_bits(0x0u32))), std.f32.to_bits(v290.to_i32().to_f32()), std.f32.to_bits((std.f32.from_bits(v256) - std.f32.from_bits(v291))))
+    let (v297, b298, v299, v300, v301, b302) = (std.f32.to_bits((std.f32.from_bits(v292) + std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v292)), std.f32.to_bits((std.f32.from_bits(v262) - std.f32.from_bits(v294))), std.f32.to_bits((std.f32.from_bits(v295) - std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v296) + std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v296)))
+    let (v303, v304, b305, v306, v307) = ((v292 ^ v297), std.f32.to_bits((std.f32.from_bits(0x0u32) + std.f32.from_bits(v299))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v299)), std.f32.to_bits((std.f32.from_bits(v300) * std.f32.from_bits(0x0u32))), (v296 ^ v301))
+    let (v308, v309, v310, v311) = ((if b298 { v303 } else { 0u32 }), (v299 ^ v304), std.f32.to_bits((std.f32.from_bits(v279) - std.f32.from_bits(v306))), (if b302 { v307 } else { 0u32 }))
+    let (v312, v313, v314, b315, v316) = ((v297 ^ v308), (if b305 { v309 } else { 0u32 }), std.f32.to_bits((std.f32.from_bits(0x0u32) + std.f32.from_bits(v310))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v310)), (v301 ^ v311))
+    let (b317, v318, v319, v320, b321, v322) = ((std.f32.from_bits(0x0u32) < std.f32.from_bits(v312)), std.f32.to_bits((std.f32.from_bits(v312) - std.f32.from_bits(0x0u32))), (v304 ^ v313), (v310 ^ v314), (std.f32.from_bits(0x0u32) < std.f32.from_bits(v316)), std.f32.to_bits((std.f32.from_bits(v316) - std.f32.from_bits(0x0u32))))
+    let (v323, b324, v325, v326, v327) = ((v312 ^ v318), (std.f32.from_bits(0x0u32) < std.f32.from_bits(v319)), std.f32.to_bits((std.f32.from_bits(v319) - std.f32.from_bits(0x0u32))), (if b315 { v320 } else { 0u32 }), (v316 ^ v322))
+    let (v328, v329, v330, v331) = ((if b317 { v323 } else { 0u32 }), (v319 ^ v325), (v314 ^ v326), (if b321 { v327 } else { 0u32 }))
+    let (v332, v333, b334, v335, v336) = ((v312 ^ v328), (if b324 { v329 } else { 0u32 }), (std.f32.from_bits(0x0u32) < std.f32.from_bits(v330)), std.f32.to_bits((std.f32.from_bits(v330) - std.f32.from_bits(0x0u32))), (v316 ^ v331))
+    let (v337, v338, v339, b340, b341, b342) = ((if this.b_inherit_pitch { v332 } else { std.f32.to_bits(this.relative_rotation_pitch) }), (v319 ^ v333), (v330 ^ v335), std.f32.is_nan(std.f32.from_bits(v336)), (std.f32.from_bits(v336) == std.f32.from_bits(0x0u32)), std.f32.is_nan(std.f32.from_bits(v332)))
+    let (v343, v344, v345, b346, b347, b348) = ((if b36 { v337 } else { v332 }), std.f32.to_bits((std.f32.from_bits(v338) % std.f32.from_bits(0x43b40000u32))), (if b334 { v339 } else { 0u32 }), !b340, !b341, (b340 || b341))
+    let (v349, b350, b351, v352, v353, b354, b355) = ((if b32 { v337 } else { v343 }), std.f32.is_nan(std.f32.from_bits(v344)), (std.f32.from_bits(v344) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v344) + std.f32.from_bits(0x43b40000u32))), (v330 ^ v345), (b346 && b347), (b44 && b348))
+    let (b356, b357, v358, b359, v360, b361, b362) = (std.f32.is_nan(std.f32.from_bits(v349)), (this.previous_desired_rot_pitch == std.f32.from_bits(v349)), std.f32.to_bits((std.f32.from_bits(v349) - this.previous_desired_rot_pitch)), (b350 || b351), std.f32.to_bits((std.f32.from_bits(v353) % std.f32.from_bits(0x43b40000u32))), (b44 && b354), (b355 || b48))
+    let (b363, b364, v365, v366, b367, b368, v369, b370, v371, v372, v373, b374, b375, b376, b377) = ((std.f32.is_nan(this.previous_desired_rot_pitch) || b356), !b357, std.f32.to_bits((std.f32.from_bits(v358) / std.f32.from_bits(0x0u32))), (if b359 { v352 } else { v344 }), std.f32.is_nan(std.f32.from_bits(v360)), (std.f32.from_bits(v360) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v360) + std.f32.from_bits(0x43b40000u32))), (b361 || b362), (if b362 { std.f32.to_bits(((n1_27.remote_view_pitch.to_u32().to_i32().to_f32() * std.f32.from_bits(0x43b40000u32)) * std.f32.from_bits(0x3b808081u32))) } else { v336 }), (if b362 { v244 } else { v237 }), (if b362 { v271 } else { v264 }), (b362 && b71), (b362 && b90), (b362 && b110), !b362)
+    let (b378, b379, v380, b381, b382, v383, b384, v385, v386, v387, b388, b389, b390, b391, b392, b393, b394) = ((b363 || b357), !b363, blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v365)).to_u32(), std.f32.is_nan(std.f32.from_bits(v366)), (std.f32.from_bits(v366) <= std.f32.from_bits(0x43340000u32)), std.f32.to_bits((std.f32.from_bits(v366) - std.f32.from_bits(0x43b40000u32))), (b367 || b368), (if b370 { v371 } else { std.f32.to_bits(n16_28.control_rotation_pitch) }), (if b370 { v372 } else { std.f32.to_bits(n16_28.control_rotation_yaw) }), (if b370 { v373 } else { std.f32.to_bits(n16_28.control_rotation_roll) }), (b370 && b374), (b370 && b375), (b370 && b376), (b370 && b377), (b377 && b66), (b377 && b91), !b370)
+    let (b395, b396, v397, b398, v399, b400, b401, b402, b403, b404, b405, b406, b407) = ((b31 && b378), (b379 && b364), std.f32.to_bits(v380.to_i32().to_f32()), (b381 || b382), (if b384 { v369 } else { v360 }), std.f32.is_nan(std.f32.from_bits(v385)), (std.f32.from_bits(v385) == std.f32.from_bits(v332)), std.f32.is_nan(std.f32.from_bits(v386)), (std.f32.from_bits(v386) == std.f32.from_bits(v233)), std.f32.is_nan(std.f32.from_bits(v387)), (std.f32.from_bits(v387) == std.f32.from_bits(v261)), (b370 && b392), (b370 && b393))
+    let (b408, b409, b410, v411, v412, b413, b414, v415, b416, b417, b418, b419, b420) = ((b395 && b274), (b31 && b396), (b395 && b283), std.f32.to_bits((std.f32.from_bits(v397) - std.f32.from_bits(0x0u32))), (if b398 { v366 } else { v383 }), std.f32.is_nan(std.f32.from_bits(v399)), (std.f32.from_bits(v399) <= std.f32.from_bits(0x43340000u32)), std.f32.to_bits((std.f32.from_bits(v399) - std.f32.from_bits(0x43b40000u32))), (b400 || b342), !b401, (b402 || b245), !b403, (b404 || b272))
+    let (b421, b422, b423, v424, v425, b426, b427, b428, b429, b430, b431) = ((b408 && b288), (b409 || b410), (b408 && b293), std.f32.to_bits((std.f32.from_bits(v411) * std.f32.from_bits(0x0u32))), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v412)) & 0x7fffffffu32)), (b413 || b414), !b416, (b416 || b401), !b418, (b418 || b403), (b420 || b405))
+    let (b432, b433, v434, b435, b436, v437, b438, b439, b440, b441) = ((b6 || b421), (b422 || b423), std.f32.to_bits((std.f32.from_bits(v358) - std.f32.from_bits(v424))), std.f32.is_nan(std.f32.from_bits(v425)), (std.f32.from_bits(v425) < std.f32.from_bits(0x38d1b717u32)), (if b426 { v399 } else { v415 }), (b427 && b417), (b65 && b428), (b429 && b419), !b431)
+    let (b442, v443, b444, b445, v446, b447, b448, b449, b450, b451, b452) = ((b433 && (!std.f32.is_nan(this.camera_rotation_lag_speed) && !(this.camera_rotation_lag_speed <= std.f32.from_bits(0x0u32)))), std.f32.to_bits((std.f32.from_bits(0x0u32) + std.f32.from_bits(v434))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v434)), (b435 || b436), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v437)) & 0x7fffffffu32)), !b435, !b436, (b65 && b438), (b439 && b440), (b439 && b430), !b432)
+    let (v453, b454, b455, b456, b457, b458, b459) = ((v434 ^ v443), std.f32.is_nan(std.f32.from_bits(v446)), (std.f32.from_bits(v446) < std.f32.from_bits(0x38d1b717u32)), (b447 && b448), (b449 || b450), (b451 && b441), (b451 && b431))
+    let (v460, b461, b462, b463, b464, b465, b466, b467, b468, b469, b470, b471, b472, b473, b474) = ((if b444 { v453 } else { 0u32 }), (b454 || b455), !b454, !b455, (b457 || b458), (b459 && b388), (b459 && b389), (b459 && b390), (b459 && b391), (b459 && b406), (b459 && b407), (b459 && b394), (b459 && b54), (b459 && b92), !b459)
+    let (v475, b476, b477, b478, b479, b480, b481, b482, b483, b484, b485, b486, b487) = ((v443 ^ v460), (b462 && b463), (b464 && b388), (b464 && b389), (b464 && b390), (b464 && b391), (b464 && b406), (b464 && b407), (b464 && b394), (b464 && b54), (b464 && b92), !b464, (b474 && (this.b_use_pawn_control_rotation && b51)))
+    let (b488, v489, b490, b491, b492, b493, b494, b495, b496, b497, b498, b499, b500) = ((std.f32.from_bits(0x0u32) < std.f32.from_bits(v475)), std.f32.to_bits((std.f32.from_bits(v475) - std.f32.from_bits(0x0u32))), (b486 && b459), (b486 && b465), (b486 && b466), (b486 && b467), (b486 && b468), (b486 && b469), (b486 && b470), (b486 && b471), (b486 && b472), (b486 && b473), (b486 && b487))
+    let v501 = (v475 ^ v489)
+    let v502 = (if b488 { v501 } else { 0u32 })
+    let v503 = (v475 ^ v502)
+    let v504 = std.f32.to_bits((std.f32.from_bits(v503) % std.f32.from_bits(0x43b40000u32)))
+    let (b505, b506, v507) = (std.f32.is_nan(std.f32.from_bits(v504)), (std.f32.from_bits(v504) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v504) + std.f32.from_bits(0x43b40000u32))))
+    let b508 = (b505 || b506)
+    let v509 = (if b508 { v507 } else { v504 })
+    let (b510, b511, v512) = (std.f32.is_nan(std.f32.from_bits(v509)), (std.f32.from_bits(v509) <= std.f32.from_bits(0x43340000u32)), std.f32.to_bits((std.f32.from_bits(v509) - std.f32.from_bits(0x43b40000u32))))
+    let b513 = (b510 || b511)
+    let v514 = (if b513 { v509 } else { v512 })
+    let v515 = std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v514)) & 0x7fffffffu32))
+    let (b516, b517) = (std.f32.is_nan(std.f32.from_bits(v515)), (std.f32.from_bits(v515) < std.f32.from_bits(0x38d1b717u32)))
+    let (b518, b519, b520) = ((b516 || b517), !b516, !b517)
+    let (b521, b522) = ((b442 && b518), (b519 && b520))
+    let (b523, b524, b525) = ((b521 && b445), (b442 && b522), (b521 && b456))
+    let (b526, b527, b528) = ((b523 && b461), (b524 || b525), (b523 && b476))
+    let (b529, b530) = ((b527 || b528), !b528)
+    let (b531, b532, b533) = ((b529 && (b39 || b40)), (b529 && (!b39 && !b40)), (b530 && b525))
+    let (b534, b535) = ((b532 && b41), (b532 && !b41))
+    let (b536, v537) = ((b531 || b534), (if b534 { v12 } else { 0u32 }))
+    let (b538, v539) = ((b536 || b535), (if b535 { 0x3f800000u32 } else { v537 }))
+    let (b540, v541, v542, v543, b544, b545, b546) = ((b526 || b538), std.f32.to_bits((std.f32.from_bits(v503) * std.f32.from_bits(v539))), std.f32.to_bits((std.f32.from_bits(v338) * std.f32.from_bits(v539))), std.f32.to_bits((std.f32.from_bits(v353) * std.f32.from_bits(v539))), (b538 && b528), (b538 && b533), !b538)
+    let (v547, v548, v549, b550, b551, b552, b553) = (std.f32.to_bits((std.f32.from_bits(v541) + this.previous_desired_rot_pitch)), std.f32.to_bits((std.f32.from_bits(v542) + this.previous_desired_rot_yaw)), std.f32.to_bits((std.f32.from_bits(v543) + this.previous_desired_rot_roll)), (b452 && b540), (b540 && b544), (b540 && b545), (b540 && b546))
+    let (v554, v555, v556, b557, b558, b559, b560) = (std.f32.to_bits((std.f32.from_bits(v547) / std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v548) / std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v549) / std.f32.from_bits(0x0u32))), (this.b_enable_camera_rotation_lag && b550), (b452 && b551), (b452 && b552), (b452 && b553))
+    let (v561, v562, v563, b564, b565, b566) = (blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v554)).to_u32(), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v555)).to_u32(), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v556)).to_u32(), (this.b_enable_camera_rotation_lag && b558), (this.b_enable_camera_rotation_lag && b559), (this.b_enable_camera_rotation_lag && b560))
+    let (v567, v568, v569) = (std.f32.to_bits(v561.to_i32().to_f32()), std.f32.to_bits(v562.to_i32().to_f32()), std.f32.to_bits(v563.to_i32().to_f32()))
+    let (v570, v571, v572) = (std.f32.to_bits((std.f32.from_bits(v567) - std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v568) - std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v569) - std.f32.from_bits(0x0u32))))
+    let (v573, v574, v575) = (std.f32.to_bits((std.f32.from_bits(v570) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v571) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v572) * std.f32.from_bits(0x0u32))))
+    let (v576, v577, v578) = (std.f32.to_bits((std.f32.from_bits(v547) - std.f32.from_bits(v573))), std.f32.to_bits((std.f32.from_bits(v548) - std.f32.from_bits(v574))), std.f32.to_bits((std.f32.from_bits(v549) - std.f32.from_bits(v575))))
+    let (v579, b580, v581, b582, v583, b584) = (std.f32.to_bits((std.f32.from_bits(v576) + std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v576)), std.f32.to_bits((std.f32.from_bits(v577) + std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v577)), std.f32.to_bits((std.f32.from_bits(v578) + std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v578)))
+    let (v585, v586, v587) = ((v576 ^ v579), (v577 ^ v581), (v578 ^ v583))
+    let (v588, v589, v590) = ((if b580 { v585 } else { 0u32 }), (if b582 { v586 } else { 0u32 }), (if b584 { v587 } else { 0u32 }))
+    let (v591, v592, v593) = ((v579 ^ v588), (v581 ^ v589), (v583 ^ v590))
+    let (b594, v595, b596, v597, b598, v599) = ((std.f32.from_bits(0x0u32) < std.f32.from_bits(v591)), std.f32.to_bits((std.f32.from_bits(v591) - std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) < std.f32.from_bits(v592)), std.f32.to_bits((std.f32.from_bits(v592) - std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) < std.f32.from_bits(v593)), std.f32.to_bits((std.f32.from_bits(v593) - std.f32.from_bits(0x0u32))))
+    let (v600, v601, v602) = ((v591 ^ v595), (v592 ^ v597), (v593 ^ v599))
+    let (v603, v604, v605) = ((if b594 { v600 } else { 0u32 }), (if b596 { v601 } else { 0u32 }), (if b598 { v602 } else { 0u32 }))
+    let (v606, v607, v608) = ((v591 ^ v603), (v592 ^ v604), (v593 ^ v605))
+    let (v609, v610, v611) = ((if b538 { v606 } else { v349 }), (if b538 { v607 } else { v254 }), (if b538 { v608 } else { v267 }))
+    let (v612, v613, v614) = ((if b540 { v609 } else { v349 }), (if b540 { v610 } else { v254 }), (if b540 { v611 } else { v267 }))
+    let (v615, v616, v617) = ((if b432 { std.f32.to_bits(this.previous_desired_rot_pitch) } else { v612 }), (if b432 { std.f32.to_bits(this.previous_desired_rot_yaw) } else { v613 }), (if b432 { std.f32.to_bits(this.previous_desired_rot_roll) } else { v614 }))
+    let (v618, v619, v620) = ((if this.b_enable_camera_rotation_lag { v615 } else { v349 }), (if this.b_enable_camera_rotation_lag { v616 } else { v254 }), (if this.b_enable_camera_rotation_lag { v617 } else { v267 }))
+    let (v621, v622, v623) = (std.f32.to_bits((std.f32.from_bits(0x0u32) * std.f32.from_bits(v618))), std.f32.to_bits((std.f32.from_bits(0x0u32) * std.f32.from_bits(v619))), std.f32.to_bits((std.f32.from_bits(0x0u32) * std.f32.from_bits(v620))))
+    let (b624, b625, v626, b627, b628, v629, b630, b631, v632) = (std.f32.is_nan(std.f32.from_bits(v621)), (std.f32.from_bits(v621) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v621) * std.f32.from_bits(0x3e22f983u32))), std.f32.is_nan(std.f32.from_bits(v622)), (std.f32.from_bits(v622) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v622) * std.f32.from_bits(0x3e22f983u32))), std.f32.is_nan(std.f32.from_bits(v623)), (std.f32.from_bits(v623) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v623) * std.f32.from_bits(0x3e22f983u32))))
+    let (b633, v634, v635, b636, v637, v638, b639, v640, v641) = ((b624 || b625), std.f32.to_bits((std.f32.from_bits(v626) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v626) + std.f32.from_bits(0x3f000000u32))), (b627 || b628), std.f32.to_bits((std.f32.from_bits(v629) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v629) + std.f32.from_bits(0x3f000000u32))), (b630 || b631), std.f32.to_bits((std.f32.from_bits(v632) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v632) + std.f32.from_bits(0x3f000000u32))))
+    let (v642, v643, v644) = ((if b633 { v634 } else { v635 }), (if b636 { v637 } else { v638 }), (if b639 { v640 } else { v641 }))
+    let (v645, v646, v647) = (blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v642)).to_u32(), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v643)).to_u32(), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v644)).to_u32())
+    let (v648, v649, v650) = (std.f32.to_bits(v645.to_i32().to_f32()), std.f32.to_bits(v646.to_i32().to_f32()), std.f32.to_bits(v647.to_i32().to_f32()))
+    let (v651, v652, v653) = (std.f32.to_bits((std.f32.from_bits(v648) * std.f32.from_bits(0x40c90fdbu32))), std.f32.to_bits((std.f32.from_bits(v649) * std.f32.from_bits(0x40c90fdbu32))), std.f32.to_bits((std.f32.from_bits(v650) * std.f32.from_bits(0x40c90fdbu32))))
+    let (v654, v655, v656) = (std.f32.to_bits((std.f32.from_bits(v621) - std.f32.from_bits(v651))), std.f32.to_bits((std.f32.from_bits(v622) - std.f32.from_bits(v652))), std.f32.to_bits((std.f32.from_bits(v623) - std.f32.from_bits(v653))))
+    let (b657, b658, b659, b660, b661, b662, b663, b664, b665, v666, v667, v668, v669, v670, v671) = (std.f32.is_nan(std.f32.from_bits(v654)), (std.f32.from_bits(v654) <= std.f32.from_bits(0x3fc90fdbu32)), (std.f32.from_bits(v654) < std.f32.from_bits(0xbfc90fdbu32)), std.f32.is_nan(std.f32.from_bits(v655)), (std.f32.from_bits(v655) <= std.f32.from_bits(0x3fc90fdbu32)), (std.f32.from_bits(v655) < std.f32.from_bits(0xbfc90fdbu32)), std.f32.is_nan(std.f32.from_bits(v656)), (std.f32.from_bits(v656) <= std.f32.from_bits(0x3fc90fdbu32)), (std.f32.from_bits(v656) < std.f32.from_bits(0xbfc90fdbu32)), std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v656))), std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v656))), std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v654))), std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v654))), std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v655))), std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v655))))
+    st.v9 = v9
+    st.v11 = v11
+    st.v13 = v13
+    st.v14 = v14
+    st.v15 = v15
+    st.v16 = v16
+    st.v22 = v22
+    st.v24 = v24
+    st.b25 = b25
+    st.v37 = v37
+    st.v38 = v38
+    st.b43 = b43
+    st.v49 = v49
+    st.v50 = v50
+    st.b54 = b54
+    st.v70 = v70
+    st.b72 = b72
+    st.b92 = b92
+    st.b93 = b93
+    st.v142 = v142
+    st.v143 = v143
+    st.v144 = v144
+    st.v216 = v216
+    st.v217 = v217
+    st.v218 = v218
+    st.v338 = v338
+    st.v353 = v353
+    st.b464 = b464
+    st.b477 = b477
+    st.b478 = b478
+    st.b479 = b479
+    st.b480 = b480
+    st.b481 = b481
+    st.b482 = b482
+    st.b483 = b483
+    st.b484 = b484
+    st.b485 = b485
+    st.b490 = b490
+    st.b491 = b491
+    st.b492 = b492
+    st.b493 = b493
+    st.b494 = b494
+    st.b495 = b495
+    st.b496 = b496
+    st.b497 = b497
+    st.b498 = b498
+    st.b499 = b499
+    st.b500 = b500
+    st.v503 = v503
+    st.b557 = b557
+    st.b564 = b564
+    st.b565 = b565
+    st.b566 = b566
+    st.v618 = v618
+    st.v619 = v619
+    st.v620 = v620
+    st.v654 = v654
+    st.v655 = v655
+    st.v656 = v656
+    st.b657 = b657
+    st.b658 = b658
+    st.b659 = b659
+    st.b660 = b660
+    st.b661 = b661
+    st.b662 = b662
+    st.b663 = b663
+    st.b664 = b664
+    st.b665 = b665
+    st.v666 = v666
+    st.v667 = v667
+    st.v668 = v668
+    st.v669 = v669
+    st.v670 = v670
+    st.v671 = v671
+}
+
+priv fn u_spring_arm_component_tick_component_s1(this: blood_ark_server_core.USpringArmComponent, arg2: u64, xmm1: u64, n1_27: blood_ark_server_core.APawn, n16_32: blood_ark_server_core.USceneComponent, n16_28: blood_ark_server_core.AController, world_ptr: u64, mut st: NlS_u_spring_arm_component_tick_component, heard: blood_ark_server_core.Heard) {
+    let (b672, b673, b674, b675, b676, b677, b678, b679, b680, b681, b682, b683) = ((st.b657 || st.b658), (st.b657 || st.b659), !st.b657, !st.b659, (st.b660 || st.b661), (st.b660 || st.b662), !st.b660, !st.b662, (st.b663 || st.b664), !st.b663, !st.b665, (st.b663 || st.b665))
+    let (b684, b685, b686, b687, b688, b689) = (!b672, (b674 && b675), !b676, (b678 && b679), (b681 && b682), (b672 && b673))
+    let (b690, b691, v692) = ((b684 || b673), (b672 && b685), (if b689 { st.v668 } else { st.v669 }))
+    let (b693, v694, v695) = ((b690 || b691), (if b691 { st.v654 } else { v692 }), (if b691 { 0x3f800000u32 } else { 0xbf800000u32 }))
+    let (b696, b697, v698) = ((b693 && b686), (b693 && b676), std.f32.to_bits((std.f32.from_bits(v694) * std.f32.from_bits(v694))))
+    let (b699, b700, v701, v702) = ((b697 && b677), (b697 && b687), std.f32.to_bits((std.f32.from_bits(v698) * std.f32.from_bits(0x348bdd11u32))), std.f32.to_bits((std.f32.from_bits(v698) * std.f32.from_bits(0x32cd365bu32))))
+    let (b703, v704, v705, v706, v707) = ((b696 || b699), std.f32.to_bits((std.f32.from_bits(0x37cfb4c2u32) - std.f32.from_bits(v701))), (if b699 { st.v670 } else { st.v671 }), (if b700 { 0x3f800000u32 } else { 0xbf800000u32 }), std.f32.to_bits((std.f32.from_bits(0x3638b88eu32) - std.f32.from_bits(v702))))
+    let (b708, v709, v710, v711) = ((b703 || b700), std.f32.to_bits((std.f32.from_bits(v704) * std.f32.from_bits(v698))), (if b700 { st.v655 } else { v705 }), std.f32.to_bits((std.f32.from_bits(v707) * std.f32.from_bits(v698))))
+    let (b712, v713, v714, v715) = ((b708 && b680), std.f32.to_bits((std.f32.from_bits(v709) - std.f32.from_bits(0x3ab609aau32))), std.f32.to_bits((std.f32.from_bits(v710) * std.f32.from_bits(v710))), std.f32.to_bits((std.f32.from_bits(v711) - std.f32.from_bits(0x39500bf1u32))))
+    let (b716, b717, v718, v719, v720, v721) = ((b712 && b688), (b712 && b683), std.f32.to_bits((std.f32.from_bits(v713) * std.f32.from_bits(v698))), std.f32.to_bits((std.f32.from_bits(v714) * std.f32.from_bits(0x348bdd11u32))), std.f32.to_bits((std.f32.from_bits(v715) * std.f32.from_bits(v698))), std.f32.to_bits((std.f32.from_bits(v714) * std.f32.from_bits(0x32cd365bu32))))
+    let (v722, v723, v724, v725, v726, v727) = ((if b717 { st.v666 } else { st.v667 }), (if b716 { 0x3f800000u32 } else { 0xbf800000u32 }), std.f32.to_bits((std.f32.from_bits(v718) + std.f32.from_bits(0x3d2aaaa3u32))), std.f32.to_bits((std.f32.from_bits(0x37cfb4c2u32) - std.f32.from_bits(v719))), std.f32.to_bits((std.f32.from_bits(v720) + std.f32.from_bits(0x3c088886u32))), std.f32.to_bits((std.f32.from_bits(0x3638b88eu32) - std.f32.from_bits(v721))))
+    let (v728, v729, v730, v731, v732) = ((if b716 { st.v656 } else { v722 }), std.f32.to_bits((std.f32.from_bits(v724) * std.f32.from_bits(v698))), std.f32.to_bits((std.f32.from_bits(v725) * std.f32.from_bits(v714))), std.f32.to_bits((std.f32.from_bits(v726) * std.f32.from_bits(v698))), std.f32.to_bits((std.f32.from_bits(v727) * std.f32.from_bits(v714))))
+    let (v733, v734, v735, v736, v737) = (std.f32.to_bits((std.f32.from_bits(v728) * std.f32.from_bits(v728))), std.f32.to_bits((std.f32.from_bits(v729) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v730) - std.f32.from_bits(0x3ab609aau32))), std.f32.to_bits((std.f32.from_bits(v731) - std.f32.from_bits(0x3e2aaaabu32))), std.f32.to_bits((std.f32.from_bits(v732) - std.f32.from_bits(0x39500bf1u32))))
+    let (v738, v739, v740, v741, v742, v743) = (std.f32.to_bits((std.f32.from_bits(v733) * std.f32.from_bits(0x348bdd11u32))), std.f32.to_bits((std.f32.from_bits(v734) * std.f32.from_bits(v698))), std.f32.to_bits((std.f32.from_bits(v735) * std.f32.from_bits(v714))), std.f32.to_bits((std.f32.from_bits(v733) * std.f32.from_bits(0x32cd365bu32))), std.f32.to_bits((std.f32.from_bits(v736) * std.f32.from_bits(v698))), std.f32.to_bits((std.f32.from_bits(v737) * std.f32.from_bits(v714))))
+    let (v744, v745, v746, v747, v748, v749) = (std.f32.to_bits((std.f32.from_bits(0x37cfb4c2u32) - std.f32.from_bits(v738))), std.f32.to_bits((std.f32.from_bits(v739) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v740) + std.f32.from_bits(0x3d2aaaa3u32))), std.f32.to_bits((std.f32.from_bits(0x3638b88eu32) - std.f32.from_bits(v741))), std.f32.to_bits((std.f32.from_bits(v742) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v743) + std.f32.from_bits(0x3c088886u32))))
+    let (v750, v751, v752, v753, v754, v755) = (std.f32.to_bits((std.f32.from_bits(v744) * std.f32.from_bits(v733))), std.f32.to_bits((std.f32.from_bits(v745) * std.f32.from_bits(v695))), std.f32.to_bits((std.f32.from_bits(v746) * std.f32.from_bits(v714))), std.f32.to_bits((std.f32.from_bits(v747) * std.f32.from_bits(v733))), std.f32.to_bits((std.f32.from_bits(v748) * std.f32.from_bits(v694))), std.f32.to_bits((std.f32.from_bits(v749) * std.f32.from_bits(v714))))
+    let (v756, v757, v758, v759) = (std.f32.to_bits((std.f32.from_bits(v750) - std.f32.from_bits(0x3ab609aau32))), std.f32.to_bits((std.f32.from_bits(v752) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v753) - std.f32.from_bits(0x39500bf1u32))), std.f32.to_bits((std.f32.from_bits(v755) - std.f32.from_bits(0x3e2aaaabu32))))
+    let (v760, v761, v762, v763) = (std.f32.to_bits((std.f32.from_bits(v756) * std.f32.from_bits(v733))), std.f32.to_bits((std.f32.from_bits(v757) * std.f32.from_bits(v714))), std.f32.to_bits((std.f32.from_bits(v758) * std.f32.from_bits(v733))), std.f32.to_bits((std.f32.from_bits(v759) * std.f32.from_bits(v714))))
+    let (v764, v765, v766, v767) = (std.f32.to_bits((std.f32.from_bits(v760) + std.f32.from_bits(0x3d2aaaa3u32))), std.f32.to_bits((std.f32.from_bits(v761) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v762) + std.f32.from_bits(0x3c088886u32))), std.f32.to_bits((std.f32.from_bits(v763) + std.f32.from_bits(0x3f800000u32))))
+    let (v768, v769, v770, v771) = (std.f32.to_bits((std.f32.from_bits(v764) * std.f32.from_bits(v733))), std.f32.to_bits((std.f32.from_bits(v765) * std.f32.from_bits(v706))), std.f32.to_bits((std.f32.from_bits(v766) * std.f32.from_bits(v733))), std.f32.to_bits((std.f32.from_bits(v767) * std.f32.from_bits(v710))))
+    let (v772, v773) = (std.f32.to_bits((std.f32.from_bits(v768) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v770) - std.f32.from_bits(0x3e2aaaabu32))))
+    let (v774, v775) = (std.f32.to_bits((std.f32.from_bits(v772) * std.f32.from_bits(v733))), std.f32.to_bits((std.f32.from_bits(v773) * std.f32.from_bits(v733))))
+    let (v776, v777) = (std.f32.to_bits((std.f32.from_bits(v774) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v775) + std.f32.from_bits(0x3f800000u32))))
+    let (v778, v779) = (std.f32.to_bits((std.f32.from_bits(v776) * std.f32.from_bits(v723))), std.f32.to_bits((std.f32.from_bits(v777) * std.f32.from_bits(v728))))
+    let (v780, v781, v782, v783) = (std.f32.to_bits((std.f32.from_bits(v778) * std.f32.from_bits(v751))), std.f32.to_bits((std.f32.from_bits(v779) * std.f32.from_bits(v754))), std.f32.to_bits((std.f32.from_bits(v778) * std.f32.from_bits(v754))), std.f32.to_bits((std.f32.from_bits(v779) * std.f32.from_bits(v751))))
+    let (v784, v785, v786, v787, v788, v789, v790, v791) = (std.f32.to_bits((std.f32.from_bits(v780) * std.f32.from_bits(v769))), std.f32.to_bits((std.f32.from_bits(v781) * std.f32.from_bits(v771))), std.f32.to_bits((std.f32.from_bits(v782) * std.f32.from_bits(v771))), std.f32.to_bits((std.f32.from_bits(v783) * std.f32.from_bits(v769))), std.f32.to_bits((std.f32.from_bits(v780) * std.f32.from_bits(v771))), std.f32.to_bits((std.f32.from_bits(v781) * std.f32.from_bits(v769))), std.f32.to_bits((std.f32.from_bits(v782) * std.f32.from_bits(v769))), std.f32.to_bits((std.f32.from_bits(v783) * std.f32.from_bits(v771))))
+    let (v792, v793, v794, v795) = (std.f32.to_bits((std.f32.from_bits(v784) + std.f32.from_bits(v785))), std.f32.to_bits((std.f32.from_bits(v786) - std.f32.from_bits(v787))), std.f32.to_bits((std.f32.from_bits(v788) - std.f32.from_bits(v789))), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v790)) ^ 0x80000000u32)))
+    let (v796, v797, v798, v799, v800, v801, v802, v803, v804, v805, v806, v807, v808) = (std.f32.to_bits((std.f32.from_bits(v792) * std.f32.from_bits(st.v13))), std.f32.to_bits((std.f32.from_bits(v793) * std.f32.from_bits(st.v14))), std.f32.to_bits((std.f32.from_bits(v794) * std.f32.from_bits(st.v15))), std.f32.to_bits((std.f32.from_bits(v795) - std.f32.from_bits(v791))), std.f32.to_bits((std.f32.from_bits(v794) * std.f32.from_bits(st.v13))), std.f32.to_bits((std.f32.from_bits(v792) * std.f32.from_bits(st.v15))), std.f32.to_bits((std.f32.from_bits(v793) * std.f32.from_bits(st.v16))), std.f32.to_bits((std.f32.from_bits(v794) * std.f32.from_bits(st.v14))), std.f32.to_bits((std.f32.from_bits(v793) * std.f32.from_bits(st.v15))), std.f32.to_bits((std.f32.from_bits(v792) * std.f32.from_bits(st.v16))), std.f32.to_bits((std.f32.from_bits(v793) * std.f32.from_bits(st.v13))), std.f32.to_bits((std.f32.from_bits(v792) * std.f32.from_bits(st.v14))), std.f32.to_bits((std.f32.from_bits(v794) * std.f32.from_bits(st.v16))))
+    let (v809, v810, v811, v812, v813, v814, v815, v816, v817, v818, v819, v820, v821) = (std.f32.to_bits((std.f32.from_bits(v796) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v798) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v799) * std.f32.from_bits(st.v16))), std.f32.to_bits((std.f32.from_bits(v800) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v799) * std.f32.from_bits(st.v14))), std.f32.to_bits((std.f32.from_bits(v801) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v802) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v799) * std.f32.from_bits(st.v13))), std.f32.to_bits((std.f32.from_bits(v804) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v805) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v806) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v799) * std.f32.from_bits(st.v15))), std.f32.to_bits((std.f32.from_bits(v808) * std.f32.from_bits(0x0u32))))
+    let (v822, v823, v824, v825, v826, v827) = (std.f32.to_bits((std.f32.from_bits(v809) + std.f32.from_bits(v797))), std.f32.to_bits((std.f32.from_bits(v811) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v812) + std.f32.from_bits(v813))), std.f32.to_bits((std.f32.from_bits(v816) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v819) + std.f32.from_bits(v807))), std.f32.to_bits((std.f32.from_bits(v820) * std.f32.from_bits(0x0u32))))
+    let (v828, v829, v830, v831) = (std.f32.to_bits((std.f32.from_bits(v822) + std.f32.from_bits(v810))), std.f32.to_bits((std.f32.from_bits(v824) + std.f32.from_bits(v814))), std.f32.to_bits((std.f32.from_bits(v825) + std.f32.from_bits(v803))), std.f32.to_bits((std.f32.from_bits(v826) + std.f32.from_bits(v827))))
+    let (v832, v833, v834, v835) = (std.f32.to_bits((std.f32.from_bits(v828) + std.f32.from_bits(v823))), std.f32.to_bits((std.f32.from_bits(v829) + std.f32.from_bits(v815))), std.f32.to_bits((std.f32.from_bits(v830) + std.f32.from_bits(v817))), std.f32.to_bits((std.f32.from_bits(v831) + std.f32.from_bits(v821))))
+    let v836 = std.f32.to_bits((std.f32.from_bits(v834) + std.f32.from_bits(v818)))
+    st.v832 = v832
+    st.v833 = v833
+    st.v835 = v835
+    st.v836 = v836
+}
+
 /// @derived pure-blood USpringArmComponent::TickComponent
-pub fn u_spring_arm_component_tick_component(mut this: blood_ark_server_core.USpringArmComponent, xmm1: u64, n1_28: blood_ark_server_core.APawn, n15_33: blood_ark_server_core.USceneComponent, n15_29: blood_ark_server_core.AController, mut heard: blood_ark_server_core.Heard) {
-    let b1 = (!std.f32.is_nan(this.camera_lag_speed) && !(this.camera_lag_speed <= std.f32.from_bits(0x0u32)))
-    let v2 = std.f32.to_bits((this.component_to_world_translation_x + this.target_offset_x))
-    let v3 = std.f32.to_bits((std.f32.from_bits(v2) - this.previous_desired_loc_x))
-    let v4 = std.f32.to_bits((this.component_to_world_translation_y + this.target_offset_y))
-    let v5 = std.f32.to_bits((std.f32.from_bits(v4) - this.previous_desired_loc_y))
-    let v6 = std.f32.to_bits((this.component_to_world_translation_z + this.target_offset_z))
-    let v7 = std.f32.to_bits((std.f32.from_bits(v6) - this.previous_desired_loc_z))
-    let v8 = std.f32.to_bits((((std.f32.from_bits(v3) * std.f32.from_bits(v3)) + (std.f32.from_bits(v5) * std.f32.from_bits(v5))) + (std.f32.from_bits(v7) * std.f32.from_bits(v7))))
-    let b9 = std.f32.is_nan(std.f32.from_bits(v8))
-    let b10 = (std.f32.from_bits(v8) < std.f32.from_bits(0x38d1b717u32))
-    let b11 = (b1 && (!b9 && !b10))
-    let v12 = std.f32.to_bits((std.f32.from_bits(xmm1.to_u32()) * this.camera_lag_speed))
-    let b13 = (std.f32.is_nan(std.f32.from_bits(v12)) || (std.f32.from_bits(v12) < std.f32.from_bits(0x0u32)))
-    let b14 = (b11 && !b13)
-    let b15 = (std.f32.from_bits(v12) < std.f32.from_bits(0x3f800000u32))
-    let b16 = (b14 && !b15)
-    let b17 = (b14 && b15)
-    let b18 = (((b11 && b13) || b16) || b17)
-    let b19 = ((b1 && (b9 || b10)) || b18)
-    let v20 = (if b17 { v12 } else { (if b16 { 0x3f800000u32 } else { 0u32 }) })
-    let b21 = (this.cached_owner == 0u64)
-    let b22 = (this.cached_owner != 0u64)
-    let b23 = heard.is_a(this.cached_owner, "APawn")
-    let b24 = (this.b_use_pawn_control_rotation && (b22 && b23))
-    let b25 = (n1_28.controller == 0u64)
-    let b26 = (n1_28.root_component == 0u64)
-    let b27 = (b25 && (n1_28.root_component != 0u64))
-    let v28 = std.f32.to_bits(((n15_33.component_to_world_rotation_x * n15_33.component_to_world_rotation_z) - (n15_33.component_to_world_rotation_y * n15_33.component_to_world_rotation_w)))
-    let b29 = (!std.f32.is_nan(std.f32.from_bits(v28)) && !(std.f32.from_bits(v28) < std.f32.from_bits(0xbeffffefu32)))
-    let b30 = (std.f32.from_bits(v28) <= std.f32.from_bits(0x3effffefu32))
-    let b31 = (b29 && b30)
-    let v32 = std.f32.to_bits((std.f32.from_bits(v28) * std.f32.from_bits(0x40000000u32)))
-    let v33 = std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v32)) & 0x7fffffffu32))
-    let v34 = std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - std.f32.from_bits(v33)))
-    let v35 = std.f32.to_bits((((((std.f32.from_bits(0x3bda90c5u32) - (std.f32.from_bits(v33) * std.f32.from_bits(0x3aa57a2cu32))) * std.f32.from_bits(v33)) - std.f32.from_bits(0x3c8bfc66u32)) * std.f32.from_bits(v33)) + std.f32.from_bits(0x3cfd10f8u32)))
-    let v36 = std.f32.to_bits(((((((std.f32.from_bits(v35) * std.f32.from_bits(v33)) - std.f32.from_bits(0x3d4d8392u32)) * std.f32.from_bits(v33)) + std.f32.from_bits(0x3db63a9eu32)) * std.f32.from_bits(v33)) - std.f32.from_bits(0x3e5bbfcau32)))
-    let v37 = std.f32.to_bits((std.f32.sqrt((if (std.f32.is_nan(std.f32.from_bits(v34)) || (std.f32.from_bits(v34) < std.f32.from_bits(0x0u32))) { std.f32.from_bits(0x0u32) } else { std.f32.from_bits(v34) })) * ((std.f32.from_bits(v36) * std.f32.from_bits(v33)) + std.f32.from_bits(0x3fc90fdau32))))
-    let b38 = (b29 && !b30)
-    let v39 = std.f32.to_bits(((if b31 { (if (std.f32.is_nan(std.f32.from_bits(v32)) || (std.f32.from_bits(v32) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v37) - std.f32.from_bits(0x3fc90fdau32)) } else { (std.f32.from_bits(0x3fc90fdau32) - std.f32.from_bits(v37)) }) } else { (if b38 { std.f32.from_bits(0x3fc90fdbu32) } else { std.f32.from_bits(0x4096cbe4u32) }) }) * std.f32.from_bits(0x0u32)))
-    let v40 = std.f32.to_bits((std.f32.from_bits(v39) - ((blood_ark_server_core.ark_whole_32_32((std.f32.from_bits(v39) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
-    let v41 = std.f32.to_bits((std.f32.from_bits(v40) + std.f32.from_bits(0x0u32)))
-    let v42 = (v41 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v40)) { (v40 ^ v41) } else { 0u32 }))
-    let v43 = (v42 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v42)) { (v42 ^ std.f32.to_bits((std.f32.from_bits(v42) - std.f32.from_bits(0x0u32)))) } else { 0u32 }))
-    let b44 = std.f32.is_nan(std.f32.from_bits(v43))
-    let b45 = (std.f32.from_bits(v43) == std.f32.from_bits(0x0u32))
-    let b46 = (b25 && b26)
-    let b47 = ((b27 && (b44 || b45)) || b46)
-    let b48 = ((b27 && (!b44 && !b45)) || b47)
-    let v49 = (if b48 { (if b47 { std.f32.to_bits(((n1_28.remote_view_pitch.to_u32().to_i32().to_f32() * std.f32.from_bits(0x43b40000u32)) * std.f32.from_bits(0x3b808081u32))) } else { v43 }) } else { std.f32.to_bits(n15_29.control_rotation_pitch) })
-    let v50 = std.f32.to_bits(((this.component_to_world_rotation_x * this.component_to_world_rotation_z) - (this.component_to_world_rotation_y * this.component_to_world_rotation_w)))
-    let b51 = (!std.f32.is_nan(std.f32.from_bits(v50)) && !(std.f32.from_bits(v50) < std.f32.from_bits(0xbeffffefu32)))
-    let b52 = (std.f32.from_bits(v50) <= std.f32.from_bits(0x3effffefu32))
-    let b53 = (b51 && b52)
-    let v54 = std.f32.to_bits((std.f32.from_bits(v50) * std.f32.from_bits(0x40000000u32)))
-    let v55 = std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v54)) & 0x7fffffffu32))
-    let v56 = std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - std.f32.from_bits(v55)))
-    let v57 = std.f32.to_bits((((((std.f32.from_bits(0x3bda90c5u32) - (std.f32.from_bits(v55) * std.f32.from_bits(0x3aa57a2cu32))) * std.f32.from_bits(v55)) - std.f32.from_bits(0x3c8bfc66u32)) * std.f32.from_bits(v55)) + std.f32.from_bits(0x3cfd10f8u32)))
-    let v58 = std.f32.to_bits(((((((std.f32.from_bits(v57) * std.f32.from_bits(v55)) - std.f32.from_bits(0x3d4d8392u32)) * std.f32.from_bits(v55)) + std.f32.from_bits(0x3db63a9eu32)) * std.f32.from_bits(v55)) - std.f32.from_bits(0x3e5bbfcau32)))
-    let v59 = std.f32.to_bits((std.f32.sqrt((if (std.f32.is_nan(std.f32.from_bits(v56)) || (std.f32.from_bits(v56) < std.f32.from_bits(0x0u32))) { std.f32.from_bits(0x0u32) } else { std.f32.from_bits(v56) })) * ((std.f32.from_bits(v58) * std.f32.from_bits(v55)) + std.f32.from_bits(0x3fc90fdau32))))
-    let b60 = (b51 && !b52)
-    let v61 = std.f32.to_bits(((if b53 { (if (std.f32.is_nan(std.f32.from_bits(v54)) || (std.f32.from_bits(v54) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v59) - std.f32.from_bits(0x3fc90fdau32)) } else { (std.f32.from_bits(0x3fc90fdau32) - std.f32.from_bits(v59)) }) } else { (if b60 { std.f32.from_bits(0x3fc90fdbu32) } else { std.f32.from_bits(0x4096cbe4u32) }) }) * std.f32.from_bits(0x0u32)))
-    let v62 = std.f32.to_bits((std.f32.from_bits(v61) - ((blood_ark_server_core.ark_whole_32_32((std.f32.from_bits(v61) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
-    let v63 = std.f32.to_bits((std.f32.from_bits(v62) + std.f32.from_bits(0x0u32)))
-    let v64 = (v63 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v62)) { (v62 ^ v63) } else { 0u32 }))
-    let v65 = (v64 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v64)) { (v64 ^ std.f32.to_bits((std.f32.from_bits(v64) - std.f32.from_bits(0x0u32)))) } else { 0u32 }))
-    let b66 = (std.f32.is_nan(std.f32.from_bits(v49)) || std.f32.is_nan(std.f32.from_bits(v65)))
-    let b67 = (std.f32.from_bits(v49) == std.f32.from_bits(v65))
-    let b68 = (b24 && (b66 || b67))
-    let v69 = std.f32.to_bits((n15_33.component_to_world_rotation_y * n15_33.component_to_world_rotation_y))
-    let v70 = std.f32.to_bits(std.f32.atan2((((n15_33.component_to_world_rotation_y * n15_33.component_to_world_rotation_x) + (n15_33.component_to_world_rotation_w * n15_33.component_to_world_rotation_z)) * std.f32.from_bits(0x40000000u32)), (std.f32.from_bits(0x3f800000u32) - (((n15_33.component_to_world_rotation_z * n15_33.component_to_world_rotation_z) + std.f32.from_bits(v69)) * std.f32.from_bits(0x40000000u32)))))
-    let v71 = std.f32.to_bits((std.f32.from_bits(v70) * std.f32.from_bits(0x0u32)))
-    let v72 = std.f32.to_bits((std.f32.from_bits(v71) - ((blood_ark_server_core.ark_whole_32_32((std.f32.from_bits(v71) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
-    let v73 = std.f32.to_bits((std.f32.from_bits(v72) + std.f32.from_bits(0x0u32)))
-    let v74 = (v73 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v72)) { (v72 ^ v73) } else { 0u32 }))
-    let v75 = (v74 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v74)) { (v74 ^ std.f32.to_bits((std.f32.from_bits(v74) - std.f32.from_bits(0x0u32)))) } else { 0u32 }))
-    let v76 = (if b48 { (if b47 { (if b46 { 0u32 } else { v75 }) } else { v75 }) } else { std.f32.to_bits(n15_29.control_rotation_yaw) })
-    let v77 = std.f32.to_bits((this.component_to_world_rotation_y * this.component_to_world_rotation_y))
-    let v78 = std.f32.to_bits(std.f32.atan2((((this.component_to_world_rotation_y * this.component_to_world_rotation_x) + (this.component_to_world_rotation_w * this.component_to_world_rotation_z)) * std.f32.from_bits(0x40000000u32)), (std.f32.from_bits(0x3f800000u32) - (((this.component_to_world_rotation_z * this.component_to_world_rotation_z) + std.f32.from_bits(v77)) * std.f32.from_bits(0x40000000u32)))))
-    let v79 = std.f32.to_bits((std.f32.from_bits(v78) * std.f32.from_bits(0x0u32)))
-    let v80 = std.f32.to_bits((std.f32.from_bits(v79) - ((blood_ark_server_core.ark_whole_32_32((std.f32.from_bits(v79) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
-    let v81 = std.f32.to_bits((std.f32.from_bits(v80) + std.f32.from_bits(0x0u32)))
-    let v82 = (v81 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v80)) { (v80 ^ v81) } else { 0u32 }))
-    let v83 = (v82 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v82)) { (v82 ^ std.f32.to_bits((std.f32.from_bits(v82) - std.f32.from_bits(0x0u32)))) } else { 0u32 }))
-    let b84 = (std.f32.is_nan(std.f32.from_bits(v76)) || std.f32.is_nan(std.f32.from_bits(v83)))
-    let b85 = (std.f32.from_bits(v76) == std.f32.from_bits(v83))
-    let b86 = (b68 && (b84 || b85))
-    let v87 = (if b31 { std.f32.to_bits(std.f32.atan2((((n15_33.component_to_world_rotation_w * n15_33.component_to_world_rotation_x) + (n15_33.component_to_world_rotation_y * n15_33.component_to_world_rotation_z)) * std.f32.from_bits(0xc0000000u32)), (std.f32.from_bits(0x3f800000u32) - ((std.f32.from_bits(v69) + (n15_33.component_to_world_rotation_x * n15_33.component_to_world_rotation_x)) * std.f32.from_bits(0x40000000u32))))) } else { std.f32.to_bits(((if b38 { std.f32.from_bits(v70) } else { std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v70)) ^ 0x80000000u32) }) - (std.f32.atan2(n15_33.component_to_world_rotation_x, n15_33.component_to_world_rotation_w) * std.f32.from_bits(0x40000000u32)))) })
-    let v88 = std.f32.to_bits((std.f32.from_bits(v87) * std.f32.from_bits(0x0u32)))
-    let v89 = std.f32.to_bits((std.f32.from_bits(v88) - ((blood_ark_server_core.ark_whole_32_32((std.f32.from_bits(v88) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
-    let v90 = std.f32.to_bits((std.f32.from_bits(v89) + std.f32.from_bits(0x0u32)))
-    let v91 = (v90 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v89)) { (v89 ^ v90) } else { 0u32 }))
-    let v92 = (v91 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v91)) { (v91 ^ std.f32.to_bits((std.f32.from_bits(v91) - std.f32.from_bits(0x0u32)))) } else { 0u32 }))
-    let v93 = (if b48 { (if b47 { (if b46 { 0u32 } else { v92 }) } else { v92 }) } else { std.f32.to_bits(n15_29.control_rotation_roll) })
-    let v94 = (if b53 { std.f32.to_bits(std.f32.atan2((((this.component_to_world_rotation_w * this.component_to_world_rotation_x) + (this.component_to_world_rotation_y * this.component_to_world_rotation_z)) * std.f32.from_bits(0xc0000000u32)), (std.f32.from_bits(0x3f800000u32) - ((std.f32.from_bits(v77) + (this.component_to_world_rotation_x * this.component_to_world_rotation_x)) * std.f32.from_bits(0x40000000u32))))) } else { std.f32.to_bits(((if b60 { std.f32.from_bits(v78) } else { std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v78)) ^ 0x80000000u32) }) - (std.f32.atan2(this.component_to_world_rotation_x, this.component_to_world_rotation_w) * std.f32.from_bits(0x40000000u32)))) })
-    let v95 = std.f32.to_bits((std.f32.from_bits(v94) * std.f32.from_bits(0x0u32)))
-    let v96 = std.f32.to_bits((std.f32.from_bits(v95) - ((blood_ark_server_core.ark_whole_32_32((std.f32.from_bits(v95) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
-    let v97 = std.f32.to_bits((std.f32.from_bits(v96) + std.f32.from_bits(0x0u32)))
-    let v98 = (v97 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v96)) { (v96 ^ v97) } else { 0u32 }))
-    let v99 = (v98 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v98)) { (v98 ^ std.f32.to_bits((std.f32.from_bits(v98) - std.f32.from_bits(0x0u32)))) } else { 0u32 }))
-    let b100 = ((std.f32.is_nan(std.f32.from_bits(v93)) || std.f32.is_nan(std.f32.from_bits(v99))) || (std.f32.from_bits(v93) == std.f32.from_bits(v99)))
-    let b101 = (((b24 && (!b66 && !b67)) || (b68 && (!b84 && !b85))) || (b86 && !b100))
-    let b102 = (b21 || !b23)
-    let v103 = (if b102 { 0u64 } else { this.cached_owner })
-    let b104 = (b48 && (b47 && !b46))
-    let b105 = (b48 && !b47)
-    let b106 = !b48
-    let b107 = !b101
-    let b108 = (b86 && b100)
-    let b109 = (b107 && b108)
-    let b110 = (this.b_do_collision_test && !(std.f32.is_nan(this.target_arm_length) || (this.target_arm_length == std.f32.from_bits(0x0u32))))
-    let b111 = (b110 && b22)
-    let b112 = (b110 && (!std.f32.is_nan(this.probe_size) && !(this.probe_size <= std.f32.from_bits(0x38d1b717u32))))
-    let b113 = (b21 || (blood_ark_server_core.ark_place(4, -3616).to_u32() == 0u32))
-    let b114 = (b110 && b21)
-    let b115 = (b110 && b113)
+pub fn u_spring_arm_component_tick_component(mut this: blood_ark_server_core.USpringArmComponent, arg2: u64, xmm1: u64, n1_27: blood_ark_server_core.APawn, n16_32: blood_ark_server_core.USceneComponent, n16_28: blood_ark_server_core.AController, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let st = NlS_u_spring_arm_component_tick_component {}
+    u_spring_arm_component_tick_component_s0(this, arg2, xmm1, n1_27, n16_32, n16_28, world_ptr, mut st, heard)
+    u_spring_arm_component_tick_component_s1(this, arg2, xmm1, n1_27, n16_32, n16_28, world_ptr, mut st, heard)
     if heard.on && (this.b_use_bp_on_component_tick) {
-        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x495d4a8)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x800003a1u64)},~)")
     }
     if heard.on && (this.b_use_bp_on_component_tick) {
         heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, 8))})")
     }
     if heard.on && (!this.b_is_active) {
-        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})")
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0u64})")
     }
-    if heard.on && (b101) {
+    if heard.on && (st.b464) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b464) {
         heard.call(">Cast<APawn%3e(${heard.thing(this.cached_owner)})")
     }
-    if heard.on && (b101) {
-        heard.call(">APawn::GetViewRotation(${heard.thing(v103)})")
+    if heard.on && (st.b464) {
+        heard.call(">APawn::GetViewRotation(${heard.thing(st.v70)},${heard.thing(blood_ark_server_core.ark_place(4, -72))})")
     }
-    if heard.on && ((b101 && b104)) {
-        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -168))})")
+    if heard.on && (st.b477) {
+        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -168))},${heard.thing(blood_ark_server_core.ark_place(4, -184))})")
     }
-    if heard.on && ((b101 && b105)) {
-        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -168))})")
+    if heard.on && (st.b477) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v22))},${heard.f32(std.f32.from_bits(st.v49))})")
     }
-    if heard.on && ((b101 && b106)) {
-        heard.call(">AController::GetControlRotation(${heard.thing(n1_28.controller)})")
+    if heard.on && (st.b478) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v24))},${heard.f32(std.f32.from_bits(st.v50))})")
     }
-    if heard.on && (b101) {
-        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -40))})")
+    if heard.on && (st.b479) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(n16_32.component_to_world_rotation_x)},${heard.f32(n16_32.component_to_world_rotation_w)})")
     }
-    if heard.on && (b101) {
-        heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_server_core.ark_place(4, -56))})")
+    if heard.on && (st.b480) {
+        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -168))},${heard.thing(blood_ark_server_core.ark_place(4, -184))})")
     }
-    if heard.on && (b101) {
+    if heard.on && (st.b480) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v22))},${heard.f32(std.f32.from_bits(st.v49))})")
+    }
+    if heard.on && (st.b481) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v24))},${heard.f32(std.f32.from_bits(st.v50))})")
+    }
+    if heard.on && (st.b482) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(n16_32.component_to_world_rotation_x)},${heard.f32(n16_32.component_to_world_rotation_w)})")
+    }
+    if heard.on && (st.b483) {
+        heard.call(">AController::GetControlRotation(${heard.thing(n1_27.controller)},${heard.thing(blood_ark_server_core.ark_place(4, -72))})")
+    }
+    if heard.on && (st.b464) {
+        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -40))},${heard.thing(blood_ark_server_core.ark_place(4, -56))})")
+    }
+    if heard.on && (st.b464) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v9))},${heard.f32(std.f32.from_bits(st.v37))})")
+    }
+    if heard.on && (st.b484) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v11))},${heard.f32(std.f32.from_bits(st.v38))})")
+    }
+    if heard.on && (st.b485) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(this.component_to_world_rotation_x)},${heard.f32(this.component_to_world_rotation_w)})")
+    }
+    if heard.on && (st.b464) {
+        heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_server_core.ark_place(4, -56))},${heard.thing(blood_ark_server_core.ark_place(4, -40))})")
+    }
+    if heard.on && (st.b464) {
         heard.call(">USceneComponent::SetWorldRotation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -40))})")
     }
-    if heard.on && (b109) {
+    if heard.on && (st.b490) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b490) {
         heard.call(">Cast<APawn%3e(${heard.thing(this.cached_owner)})")
     }
-    if heard.on && (b109) {
-        heard.call(">APawn::GetViewRotation(${heard.thing(v103)})")
+    if heard.on && (st.b490) {
+        heard.call(">APawn::GetViewRotation(${heard.thing(st.v70)},${heard.thing(blood_ark_server_core.ark_place(4, -72))})")
     }
-    if heard.on && ((b107 && (b108 && b104))) {
-        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -168))})")
+    if heard.on && (st.b491) {
+        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -168))},${heard.thing(blood_ark_server_core.ark_place(4, -184))})")
     }
-    if heard.on && ((b107 && (b108 && b105))) {
-        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -168))})")
+    if heard.on && (st.b491) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v22))},${heard.f32(std.f32.from_bits(st.v49))})")
     }
-    if heard.on && ((b107 && (b108 && b106))) {
-        heard.call(">AController::GetControlRotation(${heard.thing(n1_28.controller)})")
+    if heard.on && (st.b492) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v24))},${heard.f32(std.f32.from_bits(st.v50))})")
     }
-    if heard.on && (b109) {
-        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -40))})")
+    if heard.on && (st.b493) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(n16_32.component_to_world_rotation_x)},${heard.f32(n16_32.component_to_world_rotation_w)})")
     }
-    if heard.on && ((b107 && (!b108 && (this.b_use_pawn_control_rotation && b102)))) {
+    if heard.on && (st.b494) {
+        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -168))},${heard.thing(blood_ark_server_core.ark_place(4, -184))})")
+    }
+    if heard.on && (st.b494) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v22))},${heard.f32(std.f32.from_bits(st.v49))})")
+    }
+    if heard.on && (st.b495) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v24))},${heard.f32(std.f32.from_bits(st.v50))})")
+    }
+    if heard.on && (st.b496) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(n16_32.component_to_world_rotation_x)},${heard.f32(n16_32.component_to_world_rotation_w)})")
+    }
+    if heard.on && (st.b497) {
+        heard.call(">AController::GetControlRotation(${heard.thing(n1_27.controller)},${heard.thing(blood_ark_server_core.ark_place(4, -72))})")
+    }
+    if heard.on && (st.b490) {
+        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -40))},${heard.thing(blood_ark_server_core.ark_place(4, -56))})")
+    }
+    if heard.on && (st.b490) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v9))},${heard.f32(std.f32.from_bits(st.v37))})")
+    }
+    if heard.on && (st.b498) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v11))},${heard.f32(std.f32.from_bits(st.v38))})")
+    }
+    if heard.on && (st.b499) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(this.component_to_world_rotation_x)},${heard.f32(this.component_to_world_rotation_w)})")
+    }
+    if heard.on && (st.b500) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b500) {
         heard.call(">Cast<APawn%3e(${heard.thing(this.cached_owner)})")
     }
-    if heard.on { heard.call(">USpringArmComponent::UpdateDesiredArmLocation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if this.b_do_collision_test { "T" } else { "F" }},${if this.b_enable_camera_lag { "T" } else { "F" }},${if this.b_enable_camera_rotation_lag { "T" } else { "F" }})") }
-    if heard.on { heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -3864))})") }
+    if heard.on { heard.call(">USpringArmComponent::UpdateDesiredArmLocation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if this.b_do_collision_test { "T" } else { "F" }},${if this.b_enable_camera_lag { "T" } else { "F" }},${if this.b_enable_camera_rotation_lag { "T" } else { "F" }},${heard.f32(std.f32.from_bits(xmm1.to_u32()))})") }
+    if heard.on { heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -3864))},${heard.thing(blood_ark_server_core.ark_place(4, -3880))})") }
+    if heard.on { heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v9))},${heard.f32(std.f32.from_bits(st.v37))})") }
+    if heard.on && (st.b54) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v11))},${heard.f32(std.f32.from_bits(st.v38))})")
+    }
+    if heard.on && (st.b92) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(this.component_to_world_rotation_x)},${heard.f32(this.component_to_world_rotation_w)})")
+    }
     if heard.on && (this.b_enable_camera_rotation_lag) {
-        heard.call(">FMath::RInterpTo(${heard.thing(blood_ark_server_core.ark_place(4, -3928))},${heard.thing(blood_ark_server_core.ark_place(1, 532))},${heard.f32(std.f32.from_bits(v64))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))})")
+        heard.call(">FMath::RInterpTo(${heard.thing(blood_ark_server_core.ark_place(4, -3928))},${heard.thing(blood_ark_server_core.ark_place(1, 532))},${heard.thing(blood_ark_server_core.ark_place(4, -3880))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))},${heard.f32(this.camera_rotation_lag_speed)})")
+    }
+    if heard.on && (st.b557) {
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v503))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+    }
+    if heard.on && (st.b564) {
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v338))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+    }
+    if heard.on && (st.b564) {
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v353))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+    }
+    if heard.on && (st.b565) {
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v338))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+    }
+    if heard.on && (st.b566) {
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v338))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+    }
+    if heard.on && (st.b566) {
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v353))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
     }
     if heard.on && (this.b_requires_custom_location) {
-        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -3928))})")
     }
     if heard.on && (this.b_enable_camera_lag) {
-        heard.call(">FMath::VInterpTo(${heard.thing(blood_ark_server_core.ark_place(4, -3928))},${heard.thing(blood_ark_server_core.ark_place(1, 520))},${heard.f32(std.f32.from_bits(v6))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))})")
+        heard.call(">FMath::VInterpTo(${heard.thing(blood_ark_server_core.ark_place(4, -3928))},${heard.thing(blood_ark_server_core.ark_place(1, 520))},${heard.thing(blood_ark_server_core.ark_place(4, -3912))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))},${heard.f32(this.camera_lag_speed)})")
     }
-    if heard.on { heard.call(">FRotator::Vector(${heard.thing(blood_ark_server_core.ark_place(4, -3880))})") }
+    if heard.on { heard.call(">FRotator::Vector(${heard.thing(blood_ark_server_core.ark_place(4, -3880))},${heard.thing(blood_ark_server_core.ark_place(4, -3928))})") }
     if heard.on { heard.call(">FRotationMatrix::FRotationMatrix(${heard.thing(blood_ark_server_core.ark_place(4, -3640))},${heard.thing(blood_ark_server_core.ark_place(4, -3880))})") }
-    if heard.on && (b110) {
+    if heard.on && (st.b25) {
         heard.call(">FName::StaticInit(${heard.thing(blood_ark_server_core.ark_place(4, -3640))},${heard.thing(blood_ark_server_core.ark_place(4, -3880))})")
     }
-    if heard.on && (b110) {
-        heard.call(">FName::SplitNameWithCheck(${0x143dfbc98u64},${heard.thing(blood_ark_server_core.ark_place(4, -2344))},${(if this.b_enable_camera_lag { blood_ark_server_core.ark_place(4, -3912) } else { (if this.b_enable_camera_rotation_lag { blood_ark_server_core.ark_place(4, -3880) } else { (if this.b_enable_camera_lag { 1u8 } else { 0u8 }).to_u64() }) })},${heard.thing(blood_ark_server_core.ark_place(4, -3944))})")
+    if heard.on && (st.b25) {
+        heard.call(">FName::SplitNameWithCheck(${0x143dfbc98u64},${heard.thing(blood_ark_server_core.ark_place(4, -2344))},${((if this.b_enable_camera_lag { blood_ark_server_core.ark_place(4, -3912) } else { (if this.b_enable_camera_rotation_lag { blood_ark_server_core.ark_place(4, -3880) } else { (if this.b_enable_camera_lag { 1u8 } else { 0u8 }).to_u64() }) })).to_i32()},${heard.thing(blood_ark_server_core.ark_place(4, -3944))})")
     }
-    if heard.on && (b110) {
-        heard.call(">StringCast<char%2cwchar_t%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3528))})")
+    if heard.on && (st.b25) {
+        heard.call(">StringCast<char%2cwchar_t%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3528))},${0x143dfbc98u64})")
     }
-    if heard.on && (b110) {
+    if heard.on && (st.b25) {
         heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3528))},${0x143dfbc98u64})")
     }
-    if heard.on && (b110) {
-        heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::Init(${heard.thing(blood_ark_server_core.ark_place(4, -3528))},${0x143dfbc98u64},${9u64},${1u64})")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bFStoredID::FStoredID/+38%5d()")
     }
-    if heard.on && (b110) {
-        heard.call(">TSizedInlineAllocator<128%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<char%3e::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -3528))},${0u64},${10u64},${1u64})")
+    if heard.on && (st.b25) {
+        heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::Init(${heard.thing(blood_ark_server_core.ark_place(4, -3528))},${0x143dfbc98u64},${(9u64).to_i32()},${(1u64).to_i32()})")
     }
-    if heard.on && (b110) {
-        heard.call(">FGenericPlatformString::Convert<wchar_t%2cchar%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3528))},${10u64},${0x143dfbc98u64},${10u64})")
+    if heard.on && (st.b25) {
+        heard.call(">FGenericPlatformString::Convert<wchar_t%2cchar%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3528))},${(10u64).to_i32()},${0x143dfbc98u64},${(10u64).to_i32()},${(63u8).to_i8()})")
     }
-    if heard.on && (b110) {
+    if heard.on && (st.b25) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${83u64})")
     }
-    if heard.on && (b110) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
-    if heard.on && (b110) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${83u64})")
+    if heard.on && (st.b25) {
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(83u64).to_i8()})")
     }
-    if heard.on && (b110) {
+    if heard.on && (st.b25) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${112u64})")
     }
-    if heard.on && (b110) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
-    if heard.on && (b110) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${112u64})")
+    if heard.on && (st.b25) {
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(112u64).to_i8()})")
     }
-    if heard.on && (b110) {
+    if heard.on && (st.b25) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${114u64})")
     }
-    if heard.on && (b110) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
-    if heard.on && (b110) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${114u64})")
+    if heard.on && (st.b25) {
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(114u64).to_i8()})")
     }
-    if heard.on && (b110) {
+    if heard.on && (st.b25) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${105u64})")
     }
-    if heard.on && (b110) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
-    if heard.on && (b110) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${105u64})")
+    if heard.on && (st.b25) {
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(105u64).to_i8()})")
     }
-    if heard.on && (b110) {
+    if heard.on && (st.b25) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${110u64})")
     }
-    if heard.on && (b110) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
-    if heard.on && (b110) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${110u64})")
+    if heard.on && (st.b25) {
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(110u64).to_i8()})")
     }
-    if heard.on && (b110) {
+    if heard.on && (st.b25) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${103u64})")
     }
-    if heard.on && (b110) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
-    if heard.on && (b110) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${103u64})")
+    if heard.on && (st.b25) {
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(103u64).to_i8()})")
     }
-    if heard.on && (b110) {
+    if heard.on && (st.b25) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${65u64})")
     }
-    if heard.on && (b110) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
-    if heard.on && (b110) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${65u64})")
+    if heard.on && (st.b25) {
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(65u64).to_i8()})")
     }
-    if heard.on && (b110) {
+    if heard.on && (st.b25) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${114u64})")
     }
-    if heard.on && (b110) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
-    if heard.on && (b110) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${114u64})")
+    if heard.on && (st.b25) {
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(114u64).to_i8()})")
     }
-    if heard.on && (b110) {
+    if heard.on && (st.b25) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${109u64})")
     }
-    if heard.on && (b110) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
-    if heard.on && (b110) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${109u64})")
+    if heard.on && (st.b25) {
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(109u64).to_i8()})")
     }
-    if heard.on && (b110) {
+    if heard.on && (st.b25) {
         heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${0u64})")
     }
-    if heard.on && (b110) {
-        heard.call(">folded%5bFSocket::Recv/+2204%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
     }
-    if heard.on && (b110) {
-        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${0u64})")
+    if heard.on && (st.b25) {
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(0u64).to_i8()})")
     }
-    if heard.on && (b110) {
-        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">MSVCR120%21strncpy(${heard.thing(blood_ark_server_core.ark_place(4, -3368))},${heard.thing(blood_ark_server_core.ark_place(4, -3528))},${1024u64})")
     }
-    if heard.on && (b110) {
-        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+483%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b110) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::GetInitialCapacity(${heard.thing(blood_ark_server_core.ark_place(4, -3616))},${1u64})")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d(${heard.thing(blood_ark_server_core.ark_place(4, -3616))})")
     }
-    if heard.on && (b110) {
-        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(blood_ark_server_core.ark_place(4, -3600))},${if false { "T" } else { "F" }},${0u64})")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bFStoredID::FStoredID/+38%5d()")
     }
-    if heard.on && (b110) {
-        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3560))})")
+    if heard.on && ((st.b25 && st.b43)) {
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3616))},${heard.thing(blood_ark_server_core.ark_place(4, -3896))})")
     }
-    if heard.on && (b111) {
-        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3616))},${heard.thing(blood_ark_server_core.ark_place(4, -3896))},${heard.thing(blood_ark_server_core.ark_place(4, -3944))},${heard.thing(blood_ark_server_core.ark_place(4, -3944))})")
+    if heard.on && (st.b25) {
+        heard.call(">MSVCR120%21memset(${heard.thing(blood_ark_server_core.ark_place(4, -3784))},${0u8},${136u64})")
     }
-    if heard.on && (b111) {
-        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AddUninitialized/+4%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">TEnumAsByte<enum ECollisionChannel%3e::operator enum ECollisionChannel(${heard.thing(blood_ark_server_core.ark_place(1, 504))})")
     }
-    if heard.on && (b111) {
-        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+6%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b111) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(1u64)},${(blood_ark_server_core.ark_place(4, -3616) & 0xffffffffu64).wrapping_mul(12u64)})")
+    if heard.on && (st.b72) {
+        heard.call(">GeomSweepSingle(${heard.thing(world_ptr)},${heard.thing(blood_ark_server_core.ark_place(4, -3864))})")
     }
-    if heard.on && (b111) {
-        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Add(${heard.thing(blood_ark_server_core.ark_place(4, -3600))},${if false { "T" } else { "F" }})")
+    if heard.on && (st.b93) {
+        heard.call(">RaycastSingle(${heard.thing(world_ptr)},${heard.thing(blood_ark_server_core.ark_place(4, -3784))})")
     }
-    if heard.on && (b111) {
-        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${heard.thing(blood_ark_server_core.ark_place(4, -3600))},${0u64})")
+    if heard.on && (st.b25) {
+        heard.call(">USpringArmComponent::BlendLocations(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -3896))},${heard.thing(blood_ark_server_core.ark_place(4, -3912))},${heard.thing(blood_ark_server_core.ark_place(4, -3776))},${if false { "T" } else { "F" }},${heard.f32(std.f32.from_bits(xmm1.to_u32()))})")
     }
-    if heard.on && (b111) {
-        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${heard.thing(blood_ark_server_core.ark_place(4, -3600))},${0u64},${1u64},${0u64})")
+    if heard.on && (st.b25) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3560))},${heard.thing(blood_ark_server_core.ark_place(4, -3896))})")
     }
-    if heard.on && (b111) {
-        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AllocateIndex/+4%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::~TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d(${heard.thing(blood_ark_server_core.ark_place(4, -3616))})")
     }
-    if heard.on && (b111) {
-        heard.call(">folded%5bCheckVA/+70%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty/+5%5d(${heard.thing(blood_ark_server_core.ark_place(4, -3616))},${(0u64).to_i32()})")
     }
-    if heard.on && (b111) {
-        heard.call(">folded%5bTSet<int%2cDefaultKeyFuncs<int%2c0%3e%2cFDefaultSetAllocator%3e::FindId/+3%5d()")
+    if heard.on && (st.b25) {
+        heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<12%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_server_core.ark_place(4, -3616))})")
     }
-    if heard.on && (b111) {
-        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Num/+21%5d()")
-    }
-    if heard.on && (b111) {
-        heard.call(">folded%5bTSet<int%2cDefaultKeyFuncs<int%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+3%5d()")
-    }
-    if heard.on && (b111) {
-        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${heard.thing(blood_ark_server_core.ark_place(4, -3616))},${1u64})")
-    }
-    if heard.on && (b110) {
-        heard.call(">folded%5bTEnumAsByte<EMovementMode%3e::GetValue/+29%5d()")
-    }
-    if heard.on && ((b110 && b112)) {
-        heard.call(">GeomSweepSingle(${heard.thing(blood_ark_server_core.ark_place(16, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -3864))})")
-    }
-    if heard.on && ((b110 && !b112)) {
-        heard.call(">RaycastSingle(${heard.thing(blood_ark_server_core.ark_place(16, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -3784))})")
-    }
-    if heard.on && (b110) {
-        heard.call(">USpringArmComponent::BlendLocations(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -3896))},${heard.thing(blood_ark_server_core.ark_place(4, -3912))},${if ((blood_ark_server_core.ark_place(4, -3776) & 0x1u64) != 0u64) { "T" } else { "F" }})")
-    }
-    if heard.on && (b110) {
-        heard.call(">folded%5bTSizedInlineAllocator<2%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e/+2%5d()")
-    }
-    if heard.on && (b110) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
-    }
-    if heard.on && (b110) {
-        heard.call(">FMalloc::Free(${heard.thing(1u64)})")
-    }
-    if heard.on && (b110) {
-        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::~TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d()")
-    }
-    if heard.on && (b110) {
-        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty/+5%5d()")
-    }
-    if heard.on && (b110) {
-        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::Empty/+5%5d()")
-    }
-    if heard.on && (b111) {
-        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Realloc(${heard.thing(blood_ark_server_core.ark_place(4, -3600))},${0u64})")
-    }
-    if heard.on && (b111) {
-        heard.call(">folded%5bTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<int%3e::ResizeAllocation/TSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<unsigned int%3e::ResizeAllocation%5d(${heard.thing(blood_ark_server_core.ark_place(4, -3600))},${0u64},${0u64},${(if b113 { blood_ark_server_core.ark_place(4, -3776) } else { 12u64 })})")
-    }
-    if heard.on && (b114) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
-    }
-    if heard.on && (b114) {
-        heard.call(">FMalloc::Free(${heard.thing((if b21 { 1u8 } else { 0u8 }).to_u64())})")
-    }
-    if heard.on && (b110) {
-        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e/+17%5d()")
-    }
-    if heard.on && (b110) {
-        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+21%5d()")
-    }
-    if heard.on && (b115) {
-        heard.call(">folded%5bEOSFree/+8%5d()")
-    }
-    if heard.on && (b115) {
-        heard.call(">FMalloc::Free(${heard.thing((if b113 { (if b21 { 1u64 } else { blood_ark_server_core.ark_place(6, 0) }) } else { 0u64 }))})")
-    }
-    if heard.on { heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_server_core.ark_place(4, -3880))})") }
-    if heard.on { heard.call(">FTransform::GetRelativeTransform(${heard.thing(blood_ark_server_core.ark_place(4, -3832))},${heard.thing(blood_ark_server_core.ark_place(4, -3640))})") }
+    if heard.on { heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_server_core.ark_place(4, -3880))},${heard.thing(blood_ark_server_core.ark_place(4, -3896))})") }
+    if heard.on { heard.call(">FTransform::GetRelativeTransform(${heard.thing(blood_ark_server_core.ark_place(4, -3832))},${heard.thing(blood_ark_server_core.ark_place(4, -3640))},${heard.thing(blood_ark_server_core.ark_place(1, 224))})") }
     if heard.on { heard.call(">USceneComponent::UpdateChildTransforms(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
-    this.previous_desired_loc_x = (if this.b_enable_camera_lag { (if b19 { (if b18 { (this.previous_desired_loc_x + (std.f32.from_bits(v20) * std.f32.from_bits(v3))) } else { std.f32.from_bits(v2) }) } else { std.f32.from_bits(v2) }) } else { std.f32.from_bits(v2) })
-    this.previous_desired_loc_y = (if this.b_enable_camera_lag { (if b19 { (if b18 { (this.previous_desired_loc_y + (std.f32.from_bits(v20) * std.f32.from_bits(v5))) } else { std.f32.from_bits(v4) }) } else { std.f32.from_bits(v4) }) } else { std.f32.from_bits(v4) })
-    this.previous_desired_loc_z = (if this.b_enable_camera_lag { (if b19 { (if b18 { (this.previous_desired_loc_z + (std.f32.from_bits(v20) * std.f32.from_bits(v7))) } else { std.f32.from_bits(v6) }) } else { std.f32.from_bits(v6) }) } else { std.f32.from_bits(v6) })
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    this.previous_desired_loc_x = std.f32.from_bits(st.v216)
+    this.previous_desired_loc_y = std.f32.from_bits(st.v217)
+    this.previous_desired_loc_z = std.f32.from_bits(st.v218)
+    this.previous_desired_rot_pitch = std.f32.from_bits(st.v618)
+    this.previous_desired_rot_yaw = std.f32.from_bits(st.v619)
+    this.previous_desired_rot_roll = std.f32.from_bits(st.v620)
+    this.relative_socket_location_x = std.f32.from_bits(st.v142)
+    this.relative_socket_location_y = std.f32.from_bits(st.v143)
+    this.relative_socket_location_z = std.f32.from_bits(st.v144)
+    this.relative_socket_rotation_x = std.f32.from_bits(st.v832)
+    this.relative_socket_rotation_y = std.f32.from_bits(st.v833)
+    this.relative_socket_rotation_z = std.f32.from_bits(st.v836)
+    this.relative_socket_rotation_w = std.f32.from_bits(st.v835)
 }
 
 /// @derived pure-blood UStructurePaintingComponent::SendQueuedPaintItemsToServer

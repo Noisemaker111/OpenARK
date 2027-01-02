@@ -16,10 +16,12 @@ pub fn lifted_client_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerState::ServerGetPlayerBannedData_Implementation" => {
             let this = blood_ark_server_core.AShooterPlayerState { class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), b_is_admin: f.bool(["this.bIsAdmin"]) }
-            let arg3 = f.number(["arg2"])
+            let n1_1 = blood_ark_server_core.APawn { controller: f.thing(["this.Owner.Controller"]), class: f.thing(["this.Owner.Class"]), owner: f.thing(["this.Owner.Owner"]) }
+            let n15_2 = blood_ark_server_core.AController { class: f.thing(["this.Owner.Controller.Class"]) }
+            let n1_1_a_player_controller = blood_ark_server_core.APlayerController { b_is_admin: f.bool(["this.Owner.bIsAdmin"]) }
+            let n15_2_a_player_controller = blood_ark_server_core.APlayerController { b_is_admin: f.bool(["this.Owner.Controller.bIsAdmin"]) }
             let world = blood_ark_server_core.UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
-            let n16_7 = blood_ark_server_core.AShooterGameMode { banned_map_pairs_elements_data_count: f.number(["world.AuthorityGameMode.BannedMap.Pairs.Elements.Data#num"]).to_i32(), banned_map_pairs_elements_num_free_indices: f.number(["world.AuthorityGameMode.BannedMap.Pairs.Elements.NumFreeIndices"]).to_i32() }
-            a_shooter_player_state_server_get_player_banned_data_implementation(this, arg3, world, n16_7, mut f.heard)
+            a_shooter_player_state_server_get_player_banned_data_implementation(this, n1_1, n15_2, n1_1_a_player_controller, n15_2_a_player_controller, world, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ServerGetPlayerConnectedData" => {
@@ -29,7 +31,12 @@ pub fn lifted_client_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerState::ServerGetPlayerConnectedData_Implementation" => {
             let this = blood_ark_server_core.AShooterPlayerState { class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), b_is_admin: f.bool(["this.bIsAdmin"]) }
-            a_shooter_player_state_server_get_player_connected_data_implementation(this, mut f.heard)
+            let n1_1 = blood_ark_server_core.APawn { controller: f.thing(["this.Owner.Controller"]), class: f.thing(["this.Owner.Class"]), owner: f.thing(["this.Owner.Owner"]) }
+            let n15_2 = blood_ark_server_core.AController { class: f.thing(["this.Owner.Controller.Class"]) }
+            let n1_1_a_player_controller = blood_ark_server_core.APlayerController { b_is_admin: f.bool(["this.Owner.bIsAdmin"]) }
+            let n15_2_a_player_controller = blood_ark_server_core.APlayerController { b_is_admin: f.bool(["this.Owner.Controller.bIsAdmin"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_player_state_server_get_player_connected_data_implementation(this, n1_1, n15_2, n1_1_a_player_controller, n15_2_a_player_controller, world_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ServerGetPlayerWhiteListedData" => {
@@ -39,9 +46,13 @@ pub fn lifted_client_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerState::ServerGetPlayerWhiteListedData_Implementation" => {
             let this = blood_ark_server_core.AShooterPlayerState { class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), b_is_admin: f.bool(["this.bIsAdmin"]) }
-            let arg2 = f.number(["arg1"])
+            let n1_1 = blood_ark_server_core.APawn { controller: f.thing(["this.Owner.Controller"]), class: f.thing(["this.Owner.Class"]), owner: f.thing(["this.Owner.Owner"]) }
+            let n15_2 = blood_ark_server_core.AController { class: f.thing(["this.Owner.Controller.Class"]) }
+            let n1_1_a_player_controller = blood_ark_server_core.APlayerController { b_is_admin: f.bool(["this.Owner.bIsAdmin"]) }
+            let n15_2_a_player_controller = blood_ark_server_core.APlayerController { b_is_admin: f.bool(["this.Owner.Controller.bIsAdmin"]) }
             let world = blood_ark_server_core.UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
-            a_shooter_player_state_server_get_player_white_listed_data_implementation(this, arg2, world, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_player_state_server_get_player_white_listed_data_implementation(this, n1_1, n15_2, n1_1_a_player_controller, n15_2_a_player_controller, world, world_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ServerGetServerOptions" => {
@@ -86,16 +97,15 @@ pub fn lifted_client_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerState::ServerRequestCreateNewPlayer" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
-            let arg1 = f.number(["arg0"])
-            let arg1_obj = blood_ark_server_core.FPrimalPlayerCharacterConfigStructReplicated { player_character_name_count: f.number(["arg0.PlayerCharacterName#num"]).to_i32(), player_character_name_data: f.thing(["arg0.PlayerCharacterName#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_server_core.FPrimalPlayerCharacterConfigStructReplicated { player_character_name_data: f.thing(["arg0.PlayerCharacterName#data"]) }
             a_shooter_player_state_server_request_create_new_player(this, arg1, arg1_obj, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ServerRequestCreateNewTribe" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_state_server_request_create_new_tribe(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_state_server_request_create_new_tribe(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ServerRequestDemotePlayerInMyTribe" => {
@@ -116,7 +126,7 @@ pub fn lifted_client_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::ServerRequestDinoOrderGroups_Implementation" => {
-            let this = blood_ark_server_core.AShooterPlayerState { dino_order_groups_0_dino_order_group_name_count: f.number(["this.DinoOrderGroups.0.DinoOrderGroupName#num"]).to_i32(), dino_order_groups_0_dino_order_group_name_data: f.thing(["this.DinoOrderGroups.0.DinoOrderGroupName#data"]), dino_order_groups_0_dino_order_classes_count: f.number(["this.DinoOrderGroups.0.DinoOrderClasses#num"]).to_i32(), dino_order_groups_0_dino_order_classes_data: f.thing(["this.DinoOrderGroups.0.DinoOrderClasses#data"]), dino_order_groups_0_dino_order_i_ds_count: f.number(["this.DinoOrderGroups.0.DinoOrderIDs#num"]).to_i32(), currently_selected_dino_order_group: f.number(["this.CurrentlySelectedDinoOrderGroup"]).to_i32(), dino_order_groups_1_dino_order_group_name_count: f.number(["this.DinoOrderGroups.1.DinoOrderGroupName#num"]).to_i32(), dino_order_groups_1_dino_order_group_name_data: f.thing(["this.DinoOrderGroups.1.DinoOrderGroupName#data"]), dino_order_groups_1_dino_order_classes_count: f.number(["this.DinoOrderGroups.1.DinoOrderClasses#num"]).to_i32(), dino_order_groups_1_dino_order_classes_data: f.thing(["this.DinoOrderGroups.1.DinoOrderClasses#data"]), dino_order_groups_1_dino_order_i_ds_count: f.number(["this.DinoOrderGroups.1.DinoOrderIDs#num"]).to_i32(), dino_order_groups_2_dino_order_group_name_count: f.number(["this.DinoOrderGroups.2.DinoOrderGroupName#num"]).to_i32(), dino_order_groups_2_dino_order_group_name_data: f.thing(["this.DinoOrderGroups.2.DinoOrderGroupName#data"]), dino_order_groups_2_dino_order_classes_count: f.number(["this.DinoOrderGroups.2.DinoOrderClasses#num"]).to_i32(), dino_order_groups_2_dino_order_classes_data: f.thing(["this.DinoOrderGroups.2.DinoOrderClasses#data"]), dino_order_groups_2_dino_order_i_ds_count: f.number(["this.DinoOrderGroups.2.DinoOrderIDs#num"]).to_i32(), dino_order_groups_3_dino_order_group_name_count: f.number(["this.DinoOrderGroups.3.DinoOrderGroupName#num"]).to_i32(), dino_order_groups_3_dino_order_group_name_data: f.thing(["this.DinoOrderGroups.3.DinoOrderGroupName#data"]), dino_order_groups_3_dino_order_classes_count: f.number(["this.DinoOrderGroups.3.DinoOrderClasses#num"]).to_i32(), dino_order_groups_3_dino_order_classes_data: f.thing(["this.DinoOrderGroups.3.DinoOrderClasses#data"]), dino_order_groups_3_dino_order_i_ds_count: f.number(["this.DinoOrderGroups.3.DinoOrderIDs#num"]).to_i32(), dino_order_groups_4_dino_order_group_name_count: f.number(["this.DinoOrderGroups.4.DinoOrderGroupName#num"]).to_i32(), dino_order_groups_4_dino_order_group_name_data: f.thing(["this.DinoOrderGroups.4.DinoOrderGroupName#data"]), dino_order_groups_4_dino_order_classes_count: f.number(["this.DinoOrderGroups.4.DinoOrderClasses#num"]).to_i32(), dino_order_groups_4_dino_order_classes_data: f.thing(["this.DinoOrderGroups.4.DinoOrderClasses#data"]), dino_order_groups_4_dino_order_i_ds_count: f.number(["this.DinoOrderGroups.4.DinoOrderIDs#num"]).to_i32(), dino_order_groups_5_dino_order_group_name_count: f.number(["this.DinoOrderGroups.5.DinoOrderGroupName#num"]).to_i32(), dino_order_groups_5_dino_order_group_name_data: f.thing(["this.DinoOrderGroups.5.DinoOrderGroupName#data"]), dino_order_groups_5_dino_order_classes_count: f.number(["this.DinoOrderGroups.5.DinoOrderClasses#num"]).to_i32(), dino_order_groups_5_dino_order_classes_data: f.thing(["this.DinoOrderGroups.5.DinoOrderClasses#data"]), dino_order_groups_5_dino_order_i_ds_count: f.number(["this.DinoOrderGroups.5.DinoOrderIDs#num"]).to_i32(), dino_order_groups_6_dino_order_group_name_count: f.number(["this.DinoOrderGroups.6.DinoOrderGroupName#num"]).to_i32(), dino_order_groups_6_dino_order_group_name_data: f.thing(["this.DinoOrderGroups.6.DinoOrderGroupName#data"]), dino_order_groups_6_dino_order_classes_count: f.number(["this.DinoOrderGroups.6.DinoOrderClasses#num"]).to_i32(), dino_order_groups_6_dino_order_classes_data: f.thing(["this.DinoOrderGroups.6.DinoOrderClasses#data"]), dino_order_groups_6_dino_order_i_ds_count: f.number(["this.DinoOrderGroups.6.DinoOrderIDs#num"]).to_i32(), dino_order_groups_7_dino_order_group_name_count: f.number(["this.DinoOrderGroups.7.DinoOrderGroupName#num"]).to_i32(), dino_order_groups_7_dino_order_group_name_data: f.thing(["this.DinoOrderGroups.7.DinoOrderGroupName#data"]), dino_order_groups_7_dino_order_classes_count: f.number(["this.DinoOrderGroups.7.DinoOrderClasses#num"]).to_i32(), dino_order_groups_7_dino_order_classes_data: f.thing(["this.DinoOrderGroups.7.DinoOrderClasses#data"]), dino_order_groups_7_dino_order_i_ds_count: f.number(["this.DinoOrderGroups.7.DinoOrderIDs#num"]).to_i32(), dino_order_groups_8_dino_order_group_name_count: f.number(["this.DinoOrderGroups.8.DinoOrderGroupName#num"]).to_i32(), dino_order_groups_8_dino_order_group_name_data: f.thing(["this.DinoOrderGroups.8.DinoOrderGroupName#data"]), dino_order_groups_8_dino_order_classes_count: f.number(["this.DinoOrderGroups.8.DinoOrderClasses#num"]).to_i32(), dino_order_groups_8_dino_order_classes_data: f.thing(["this.DinoOrderGroups.8.DinoOrderClasses#data"]), dino_order_groups_8_dino_order_i_ds_count: f.number(["this.DinoOrderGroups.8.DinoOrderIDs#num"]).to_i32(), dino_order_groups_9_dino_order_group_name_count: f.number(["this.DinoOrderGroups.9.DinoOrderGroupName#num"]).to_i32(), dino_order_groups_9_dino_order_group_name_data: f.thing(["this.DinoOrderGroups.9.DinoOrderGroupName#data"]), dino_order_groups_9_dino_order_classes_count: f.number(["this.DinoOrderGroups.9.DinoOrderClasses#num"]).to_i32(), dino_order_groups_9_dino_order_classes_data: f.thing(["this.DinoOrderGroups.9.DinoOrderClasses#data"]), dino_order_groups_9_dino_order_i_ds_count: f.number(["this.DinoOrderGroups.9.DinoOrderIDs#num"]).to_i32() }
+            let this = blood_ark_server_core.AShooterPlayerState { currently_selected_dino_order_group: f.number(["this.CurrentlySelectedDinoOrderGroup"]).to_i32() }
             a_shooter_player_state_server_request_dino_order_groups_implementation(this, mut f.heard)
             f.give("-")
         }
@@ -143,10 +153,10 @@ pub fn lifted_client_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerState::ServerRequestMySpawnPoints_Implementation" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
-            let arg1 = f.number(["arg0"])
             let world = blood_ark_server_core.UWorld { persistent_level: f.thing(["world.PersistentLevel"]) }
             let n15_1 = blood_ark_server_core.AActor { value: f.thing(["world.PersistentLevel.Actors.Items.Data#data"]) }
-            a_shooter_player_state_server_request_my_spawn_points_implementation(this, arg1, world, n15_1, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_player_state_server_request_my_spawn_points_implementation(this, world, n15_1, world_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ServerRequestPromoteAllianceMember" => {
@@ -197,8 +207,7 @@ pub fn lifted_client_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerState::ServerRequestRenameTribe" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_state_server_request_rename_tribe(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_state_server_request_rename_tribe(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ServerRequestRenameTribe_Implementation" => {
@@ -257,10 +266,12 @@ pub fn lifted_client_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerState::ServerRequestSpawnPointsForDownloadedCharacters_Implementation" => {
             let this = blood_ark_server_core.AShooterPlayerState { class: f.thing(["this.Class"]), owner: f.thing(["this.Owner"]), player: f.thing(["this.Player"]) }
-            let arg1 = f.number(["arg0"])
-            let world = blood_ark_server_core.UWorld { game_state: f.thing(["world.GameState"]) }
-            let n1_2 = blood_ark_server_core.UPlayer { outer: f.thing(["this.Player.Outer"]) }
-            a_shooter_player_state_server_request_spawn_points_for_downloaded_characters_implementation(this, arg1, world, n1_2, mut f.heard)
+            let n1_1 = blood_ark_server_core.APawn { controller: f.thing(["this.Owner.Controller"]), class: f.thing(["this.Owner.Class"]), owner: f.thing(["this.Owner.Owner"]) }
+            let n15_2 = blood_ark_server_core.AController { class: f.thing(["this.Owner.Controller.Class"]) }
+            let world = blood_ark_server_core.UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n1_8 = blood_ark_server_core.UPlayer { outer: f.thing(["this.Player.Outer"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_player_state_server_request_spawn_points_for_downloaded_characters_implementation(this, n1_1, n15_2, world, n1_8, world_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ServerRequestTransferOwnershipInMyTribe" => {
@@ -298,20 +309,13 @@ pub fn lifted_client_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerState::ServerSetDinoGroupName" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg2 = f.thing(["arg1"])
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_shooter_player_state_server_set_dino_group_name(this, arg2, arg2_obj, mut f.heard)
+            a_shooter_player_state_server_set_dino_group_name(this, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ServerSetDinoGroupName_Implementation" => {
-            let this = blood_ark_server_core.AShooterPlayerState { my_player_data: f.thing(["this.MyPlayerData"]), currently_selected_dino_order_group: f.number(["this.CurrentlySelectedDinoOrderGroup"]).to_i32() }
+            let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.number(["arg0"])
-            let arg2 = f.thing(["arg1"])
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            let arr_145_u16: Vec<u16> = []
-            let arr_3_u32: Vec<u32> = []
-            let arr_3_u64: Vec<u64> = []
-            let arr_1490_u64: Vec<u64> = []
-            a_shooter_player_state_server_set_dino_group_name_implementation(this, arg1, arg2, arg2_obj, arr_145_u16, arr_3_u32, arr_3_u64, arr_1490_u64, mut f.heard)
+            a_shooter_player_state_server_set_dino_group_name_implementation(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ServerSetSelectedDinoOrderGroup" => {
@@ -322,8 +326,7 @@ pub fn lifted_client_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerState::ServerTribeRequestAddRankGroup" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_state_server_tribe_request_add_rank_group(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_state_server_tribe_request_add_rank_group(this, arg1, mut f.heard)
             f.give("-")
         }
         _ => return false

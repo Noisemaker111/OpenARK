@@ -38,24 +38,19 @@ pub fn lifted_timed_1_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "APrimalBuff_Companion::Timer_CheckForValidInstigator" => {
-            let this = blood_ark_server_core.APrimalBuff_Companion { instigator: f.thing(["this.Instigator"]), on_particle_death_invocation_list_count: f.number(["this.OnParticleDeath.InvocationList#num"]).to_i32(), on_particle_death_invocation_list_room: f.number(["this.OnParticleDeath.InvocationList#max"]).to_i32(), my_pc_object_index: f.number(["this.MyPC.ObjectIndex"]).to_i32(), my_pc_object_serial_number: f.number(["this.MyPC.ObjectSerialNumber"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
-            let n1_0 = blood_ark_server_core.AShooterCharacter { internal_index: f.number(["this.Instigator.InternalIndex"]).to_i32() }
-            let n19_1200 = blood_ark_server_core.AController {}
-            let e_18_4294967295 = blood_ark_server_core.UObjectBase {}
-            let e_28_4294967295 = blood_ark_server_core.UObjectBase {}
+            let this = blood_ark_server_core.APrimalBuff_Companion { my_player_object_serial_number: f.number(["this.MyPlayer.ObjectSerialNumber"]).to_i32(), my_player_object_index: f.number(["this.MyPlayer.ObjectIndex"]).to_i32(), my_pc_object_serial_number: f.number(["this.MyPC.ObjectSerialNumber"]).to_i32(), my_pc_object_index: f.number(["this.MyPC.ObjectIndex"]).to_i32(), instigator: f.thing(["this.Instigator"]) }
+            let e_17_7 = blood_ark_server_core.AShooterCharacter {}
+            let e_25_17 = blood_ark_server_core.AShooterPlayerController {}
             let world = blood_ark_server_core.UWorld { timer_manager: f.thing(["world.TimerManager"]) }
-            let arr_198_u32: Vec<u32> = []
-            let arr_188_u64: Vec<u64> = []
-            let arr_458_u32: Vec<u32> = []
-            let arr_458_u64: Vec<u64> = []
-            let arr_1069_u64: Vec<u64> = []
-            let arr_2039_u32: Vec<u32> = []
-            let arr_2283_u32: Vec<u32> = []
-            let arr_2283_u64: Vec<u64> = []
-            let arr_2978_u64: Vec<u64> = []
-            a_primal_buff_companion_timer_check_for_valid_instigator(mut this, n1_0, n19_1200, e_18_4294967295, e_28_4294967295, world, arr_198_u32, arr_188_u64, arr_458_u32, arr_458_u64, arr_1069_u64, arr_2039_u32, arr_2283_u32, arr_2283_u64, arr_2978_u64, mut f.heard)
-            f.put(["this.MyPlayer.ObjectIndex"], "${this.my_player_object_index}")
-            f.put(["this.MyPlayer.ObjectSerialNumber"], "${this.my_player_object_serial_number}")
+            let arr_221_u64: Vec<u64> = []
+            let arr_231_i32: Vec<i32> = []
+            let arr_231_u64: Vec<u64> = []
+            let arr_836_u64: Vec<u64> = []
+            let arr_1545_i32: Vec<i32> = []
+            let arr_1545_u64: Vec<u64> = []
+            let arr_2164_u64: Vec<u64> = []
+            let program = blood_ark_server_core.ArkProgram {}
+            a_primal_buff_companion_timer_check_for_valid_instigator(this, e_17_7, e_25_17, world, arr_221_u64, arr_231_i32, arr_231_u64, arr_836_u64, arr_1545_i32, arr_1545_u64, arr_2164_u64, program, mut f.heard)
             f.give("-")
         }
         "APrimalBuff_Grappled::InitGrappleBuff" => {

@@ -404,7 +404,7 @@ pub fn a_shooter_player_state_send_tribe_invite_data_implementation(mut this: bl
 
 /// @derived pure-blood AShooterProjectile::ClientNetDestroy
 pub fn a_shooter_projectile_client_net_destroy(this: blood_ark_server_core.AShooterProjectile, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4934730)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000036bu64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 
@@ -821,10 +821,11 @@ pub fn a_shooter_projectile_client_net_destroy_implementation(mut this: blood_ar
     this.b_torn_off = (b4 || (((if this.b_torn_off { 1u8 } else { 0u8 }) & 0x1u8) != 0u8))
 }
 /// @derived pure-blood AShooterProjectile::ClientNetExplode
-pub fn a_shooter_projectile_client_net_explode(this: blood_ark_server_core.AShooterProjectile, arg1: u64, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FPenetrationTraceHit::FPenetrationTraceHit%5d(${heard.thing(blood_ark_server_core.ark_place(4, -152))},${arg1})") }
-    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d(${heard.thing(blood_ark_server_core.ark_place(4, -152))},${heard.thing(arg1)})") }
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4934740)})") }
+pub fn a_shooter_projectile_client_net_explode(this: blood_ark_server_core.AShooterProjectile, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FPenetrationTraceHit::FPenetrationTraceHit%5d()") }
+    if heard.on { heard.call(">MSVCR120%21memset(${heard.thing(blood_ark_server_core.ark_place(4, -152))},${0u8},${136u64})") }
+    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d()") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000036cu64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -152))})") }
 }
 
@@ -1520,7 +1521,7 @@ pub fn a_shooter_projectile_client_on_impact(this: blood_ark_server_core.AShoote
     if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FPenetrationTraceHit::FPenetrationTraceHit%5d()") }
     if heard.on { heard.call(">MSVCR120%21memset(${heard.thing(blood_ark_server_core.ark_place(4, -160))},${0u8},${136u64})") }
     if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d()") }
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4934848)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000036eu64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -184))})") }
 }
 /// @derived pure-blood AShooterProjectile::ClientOnImpact_Implementation
@@ -3080,227 +3081,76 @@ pub fn a_shooter_projectile_net_reset_transform_and_velocity_implementation(mut 
 
 /// @derived pure-blood AShooterProjectile_Swarm::MultiPrimaryProjectileDestroyed
 pub fn a_shooter_projectile_swarm_multi_primary_projectile_destroyed(this: blood_ark_server_core.AShooterProjectile_Swarm, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x49351c8)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000370u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -48))})") }
 }
 /// @derived pure-blood AShooterProjectile_Swarm::MultiPrimaryProjectileDestroyed_Implementation
-pub fn a_shooter_projectile_swarm_multi_primary_projectile_destroyed_implementation(this: blood_ark_server_core.AShooterProjectile_Swarm, xmm2: u64, n1_4: blood_ark_server_core.USceneComponent, arg1_obj: blood_ark_server_core.FVector, mut heard: blood_ark_server_core.Heard) {
-    let b1 = !this.b_primary_projectile_destroyed
-    let b2 = (this.root_component == 0u64)
-    let v3 = std.f32.to_bits(((n1_4.component_to_world_rotation_x * n1_4.component_to_world_rotation_z) - (n1_4.component_to_world_rotation_y * n1_4.component_to_world_rotation_w)))
-    let b4 = (!std.f32.is_nan(std.f32.from_bits(v3)) && !(std.f32.from_bits(v3) < std.f32.from_bits(0xbeffffefu32)))
-    let b5 = (std.f32.from_bits(v3) <= std.f32.from_bits(0x3effffefu32))
-    let v6 = std.f32.to_bits((std.f32.from_bits(v3) * std.f32.from_bits(0x40000000u32)))
-    let v7 = std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v6)) & 0x7fffffffu32))
-    let v8 = std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - std.f32.from_bits(v7)))
-    let v9 = std.f32.to_bits((((((std.f32.from_bits(0x3bda90c5u32) - (std.f32.from_bits(v7) * std.f32.from_bits(0x3aa57a2cu32))) * std.f32.from_bits(v7)) - std.f32.from_bits(0x3c8bfc66u32)) * std.f32.from_bits(v7)) + std.f32.from_bits(0x3cfd10f8u32)))
-    let v10 = std.f32.to_bits(((((((std.f32.from_bits(v9) * std.f32.from_bits(v7)) - std.f32.from_bits(0x3d4d8392u32)) * std.f32.from_bits(v7)) + std.f32.from_bits(0x3db63a9eu32)) * std.f32.from_bits(v7)) - std.f32.from_bits(0x3e5bbfcau32)))
-    let v11 = std.f32.to_bits((std.f32.sqrt((if (std.f32.is_nan(std.f32.from_bits(v8)) || (std.f32.from_bits(v8) < std.f32.from_bits(0x0u32))) { std.f32.from_bits(0x0u32) } else { std.f32.from_bits(v8) })) * ((std.f32.from_bits(v10) * std.f32.from_bits(v7)) + std.f32.from_bits(0x3fc90fdau32))))
-    let v12 = std.f32.to_bits(((if (b4 && b5) { (if (std.f32.is_nan(std.f32.from_bits(v6)) || (std.f32.from_bits(v6) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v11) - std.f32.from_bits(0x3fc90fdau32)) } else { (std.f32.from_bits(0x3fc90fdau32) - std.f32.from_bits(v11)) }) } else { (if (b4 && !b5) { std.f32.from_bits(0x3fc90fdbu32) } else { std.f32.from_bits(0x4096cbe4u32) }) }) * std.f32.from_bits(0x0u32)))
-    let v13 = std.f32.to_bits((std.f32.from_bits(v12) - ((blood_ark_server_core.ark_whole_32_32((std.f32.from_bits(v12) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
-    let v14 = std.f32.to_bits((std.f32.from_bits(v13) + std.f32.from_bits(0x0u32)))
-    let v15 = (v14 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v13)) { (v13 ^ v14) } else { 0u32 }))
-    let v16 = std.f32.to_bits(((if b2 { std.f32.from_bits(0x0u32) } else { std.f32.from_bits((v15 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v15)) { (v15 ^ std.f32.to_bits((std.f32.from_bits(v15) - std.f32.from_bits(0x0u32)))) } else { 0u32 }))) }) * std.f32.from_bits(0x3c8efa35u32)))
-    let v17 = std.f32.to_bits((std.f32.from_bits(v16) * std.f32.from_bits(0x3e22f983u32)))
-    let v18 = std.f32.to_bits((blood_ark_server_core.ark_whole_32_32((if (std.f32.is_nan(std.f32.from_bits(v16)) || (std.f32.from_bits(v16) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v17) - std.f32.from_bits(0x3f000000u32)) } else { (std.f32.from_bits(v17) + std.f32.from_bits(0x3f000000u32)) })).to_f32() * std.f32.from_bits(0x40c90fdbu32)))
-    let v19 = std.f32.to_bits((std.f32.from_bits(v16) - std.f32.from_bits(v18)))
-    let b20 = std.f32.is_nan(std.f32.from_bits(v19))
-    let b21 = (b20 || (std.f32.from_bits(v19) <= std.f32.from_bits(0x3fc90fdbu32)))
-    let b22 = (std.f32.from_bits(v19) < std.f32.from_bits(0xbfc90fdbu32))
-    let b23 = (b20 || b22)
-    let b24 = (b21 && (!b20 && !b22))
-    let v25 = std.f32.to_bits((std.f32.atan2((((n1_4.component_to_world_rotation_y * n1_4.component_to_world_rotation_x) + (n1_4.component_to_world_rotation_w * n1_4.component_to_world_rotation_z)) * std.f32.from_bits(0x40000000u32)), (std.f32.from_bits(0x3f800000u32) - (((n1_4.component_to_world_rotation_z * n1_4.component_to_world_rotation_z) + (n1_4.component_to_world_rotation_y * n1_4.component_to_world_rotation_y)) * std.f32.from_bits(0x40000000u32)))) * std.f32.from_bits(0x0u32)))
-    let v26 = std.f32.to_bits((std.f32.from_bits(v25) - ((blood_ark_server_core.ark_whole_32_32((std.f32.from_bits(v25) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
-    let v27 = std.f32.to_bits((std.f32.from_bits(v26) + std.f32.from_bits(0x0u32)))
-    let v28 = (v27 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v26)) { (v26 ^ v27) } else { 0u32 }))
-    let v29 = std.f32.to_bits(((if b2 { std.f32.from_bits(0x0u32) } else { std.f32.from_bits((v28 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v28)) { (v28 ^ std.f32.to_bits((std.f32.from_bits(v28) - std.f32.from_bits(0x0u32)))) } else { 0u32 }))) }) * std.f32.from_bits(0x3c8efa35u32)))
-    let v30 = std.f32.to_bits((std.f32.from_bits(v29) * std.f32.from_bits(0x3e22f983u32)))
-    let v31 = std.f32.to_bits((blood_ark_server_core.ark_whole_32_32((if (std.f32.is_nan(std.f32.from_bits(v29)) || (std.f32.from_bits(v29) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v30) - std.f32.from_bits(0x3f000000u32)) } else { (std.f32.from_bits(v30) + std.f32.from_bits(0x3f000000u32)) })).to_f32() * std.f32.from_bits(0x40c90fdbu32)))
-    let v32 = std.f32.to_bits((std.f32.from_bits(v29) - std.f32.from_bits(v31)))
-    let b33 = std.f32.is_nan(std.f32.from_bits(v32))
-    let b34 = (((!b21 || b23) || b24) && (b33 || (std.f32.from_bits(v32) <= std.f32.from_bits(0x3fc90fdbu32))))
-    let b35 = (std.f32.from_bits(v32) < std.f32.from_bits(0xbfc90fdbu32))
-    let b36 = (b34 && (!b33 && !b35))
-    let v37 = (if b36 { v32 } else { (if (b34 && (b33 || b35)) { std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v32))) } else { std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v32))) }) })
-    let v38 = std.f32.to_bits((std.f32.from_bits(v37) * std.f32.from_bits(v37)))
-    let v39 = std.f32.to_bits((((((std.f32.from_bits(0x37cfb4c2u32) - (std.f32.from_bits(v38) * std.f32.from_bits(0x348bdd11u32))) * std.f32.from_bits(v38)) - std.f32.from_bits(0x3ab609aau32)) * std.f32.from_bits(v38)) + std.f32.from_bits(0x3d2aaaa3u32)))
-    let v40 = (if b24 { v19 } else { (if (b21 && b23) { std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v19))) } else { std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v19))) }) })
-    let v41 = std.f32.to_bits((std.f32.from_bits(v40) * std.f32.from_bits(v40)))
-    let v42 = std.f32.to_bits((((((std.f32.from_bits(0x37cfb4c2u32) - (std.f32.from_bits(v41) * std.f32.from_bits(0x348bdd11u32))) * std.f32.from_bits(v41)) - std.f32.from_bits(0x3ab609aau32)) * std.f32.from_bits(v41)) + std.f32.from_bits(0x3d2aaaa3u32)))
-    let v43 = std.f32.to_bits((((((std.f32.from_bits(v42) * std.f32.from_bits(v41)) - std.f32.from_bits(0x3f000000u32)) * std.f32.from_bits(v41)) + std.f32.from_bits(0x3f800000u32)) * (if b24 { std.f32.from_bits(0x3f800000u32) } else { std.f32.from_bits(0xbf800000u32) })))
-    let v44 = std.f32.to_bits(((((((std.f32.from_bits(v39) * std.f32.from_bits(v38)) - std.f32.from_bits(0x3f000000u32)) * std.f32.from_bits(v38)) + std.f32.from_bits(0x3f800000u32)) * (if b36 { std.f32.from_bits(0x3f800000u32) } else { std.f32.from_bits(0xbf800000u32) })) * std.f32.from_bits(v43)))
-    let v45 = std.f32.to_bits((((((std.f32.from_bits(0x3638b88eu32) - (std.f32.from_bits(v38) * std.f32.from_bits(0x32cd365bu32))) * std.f32.from_bits(v38)) - std.f32.from_bits(0x39500bf1u32)) * std.f32.from_bits(v38)) + std.f32.from_bits(0x3c088886u32)))
-    let v46 = std.f32.to_bits(((((((std.f32.from_bits(v45) * std.f32.from_bits(v38)) - std.f32.from_bits(0x3e2aaaabu32)) * std.f32.from_bits(v38)) + std.f32.from_bits(0x3f800000u32)) * std.f32.from_bits(v37)) * std.f32.from_bits(v43)))
-    let v47 = std.f32.to_bits((((((std.f32.from_bits(0x3638b88eu32) - (std.f32.from_bits(v41) * std.f32.from_bits(0x32cd365bu32))) * std.f32.from_bits(v41)) - std.f32.from_bits(0x39500bf1u32)) * std.f32.from_bits(v41)) + std.f32.from_bits(0x3c088886u32)))
-    let v48 = std.f32.to_bits((((((std.f32.from_bits(v47) * std.f32.from_bits(v41)) - std.f32.from_bits(0x3e2aaaabu32)) * std.f32.from_bits(v41)) + std.f32.from_bits(0x3f800000u32)) * std.f32.from_bits(v40)))
-    let v49 = std.f32.to_bits((((std.f32.from_bits(v44) * std.f32.from_bits(v44)) + (std.f32.from_bits(v46) * std.f32.from_bits(v46))) + (std.f32.from_bits(v48) * std.f32.from_bits(v48))))
-    let b50 = std.f32.is_nan(std.f32.from_bits(v49))
-    let b51 = (std.f32.from_bits(v49) == std.f32.from_bits(0x3f800000u32))
-    let b52 = (b1 && (!b50 && !b51))
-    let b53 = (std.f32.from_bits(v49) < std.f32.from_bits(0x322bcc77u32))
-    let b54 = (b52 && b53)
-    let b55 = (b52 && !b53)
-    let b56 = (((b1 && (b50 || b51)) || b54) || b55)
-    let b57 = (this.explosion_emitter_class == 0u64)
-    let b58 = (this.explosion_emitter_class != 0u64)
-    let b59 = (this.b_explode_effect_on_destroy && b58)
-    let b60 = (b59 && !this.b_spawn_explosion_template_on_client)
-    let b61 = (this.role == 3u8)
-    let b62 = ((b59 && this.b_spawn_explosion_template_on_client) || (b60 && b61))
-    let b63 = (b62 && this.b_explosion_orient_upwards)
-    let v64 = std.f32.to_bits((std.f32.from_bits(0x3f800000u32) / std.f32.sqrt(std.f32.from_bits(v49))))
-    let v65 = std.f32.to_bits((std.f32.from_bits(0x0u32) * (std.f32.from_bits(v64) * (std.f32.from_bits(0x0u32) - ((std.f32.from_bits(v49) * std.f32.from_bits(v64)) * std.f32.from_bits(v64))))))
-    let v66 = (if b55 { std.f32.to_bits((std.f32.from_bits(v44) * std.f32.from_bits(v65))) } else { (if b54 { this.f_0x497af78.to_u32() } else { v44 }) })
-    let v67 = (if b55 { std.f32.to_bits((std.f32.from_bits(v46) * std.f32.from_bits(v65))) } else { (if b54 { (this.f_0x497af78 >> 32u64).to_u32() } else { v46 }) })
-    let v68 = (if b55 { std.f32.to_bits((std.f32.from_bits(v48) * std.f32.from_bits(v65))) } else { (if b54 { 0u32 } else { v48 }) })
-    let v69 = std.f32.to_bits((((std.f32.from_bits(v66) * std.f32.from_bits(v66)) + (std.f32.from_bits(v67) * std.f32.from_bits(v67))) + (std.f32.from_bits(v68) * std.f32.from_bits(v68))))
-    let b70 = (!std.f32.is_nan(std.f32.from_bits(v69)) && !(std.f32.from_bits(v69) == std.f32.from_bits(0x3f800000u32)))
-    let b71 = (std.f32.from_bits(v69) < std.f32.from_bits(0x322bcc77u32))
-    let b72 = (b70 && !b71)
-    let v73 = std.f32.to_bits((std.f32.from_bits(0x3f800000u32) / std.f32.sqrt(std.f32.from_bits(v69))))
-    let v74 = std.f32.to_bits((std.f32.from_bits(0x0u32) * (std.f32.from_bits(v73) * (std.f32.from_bits(0x0u32) - ((std.f32.from_bits(v69) * std.f32.from_bits(v73)) * std.f32.from_bits(v73))))))
-    let b75 = (b70 && b71)
-    let v76 = (if b72 { std.f32.to_bits((std.f32.from_bits(v66) * std.f32.from_bits(v74))) } else { (if b75 { this.f_0x497af78.to_u32() } else { v66 }) })
-    let v77 = (if b72 { std.f32.to_bits((std.f32.from_bits(v67) * std.f32.from_bits(v74))) } else { (if b75 { (this.f_0x497af78 >> 32u64).to_u32() } else { v67 }) })
-    let v78 = std.f32.to_bits(((std.f32.atan2((if b72 { (std.f32.from_bits(v68) * std.f32.from_bits(v74)) } else { (if b75 { std.f32.from_bits(0x0u32) } else { std.f32.from_bits(v68) }) }), std.f32.sqrt(((std.f32.from_bits(v76) * std.f32.from_bits(v76)) + (std.f32.from_bits(v77) * std.f32.from_bits(v77))))) * std.f32.from_bits(0x43340000u32)) * std.f32.from_bits(0x3ea2f983u32)))
-    let v79 = std.f32.to_bits((std.f32.from_bits(v78) * std.f32.from_bits(0x3c8efa35u32)))
-    let v80 = std.f32.to_bits((std.f32.from_bits(v79) * std.f32.from_bits(0x3e22f983u32)))
-    let v81 = std.f32.to_bits((blood_ark_server_core.ark_whole_32_32((if (std.f32.is_nan(std.f32.from_bits(v79)) || (std.f32.from_bits(v79) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v80) - std.f32.from_bits(0x3f000000u32)) } else { (std.f32.from_bits(v80) + std.f32.from_bits(0x3f000000u32)) })).to_f32() * std.f32.from_bits(0x40c90fdbu32)))
-    let v82 = std.f32.to_bits((std.f32.from_bits(v79) - std.f32.from_bits(v81)))
-    let b83 = std.f32.is_nan(std.f32.from_bits(v82))
-    let b84 = (b83 || (std.f32.from_bits(v82) <= std.f32.from_bits(0x3fc90fdbu32)))
-    let b85 = (std.f32.from_bits(v82) < std.f32.from_bits(0xbfc90fdbu32))
-    let b86 = (b83 || b85)
-    let b87 = (b84 && (!b83 && !b85))
-    let v88 = std.f32.to_bits((((std.f32.atan2(std.f32.from_bits(v77), std.f32.from_bits(v76)) * std.f32.from_bits(0x43340000u32)) * std.f32.from_bits(0x3ea2f983u32)) * std.f32.from_bits(0x3c8efa35u32)))
-    let v89 = std.f32.to_bits((std.f32.from_bits(v88) * std.f32.from_bits(0x3e22f983u32)))
-    let v90 = std.f32.to_bits((blood_ark_server_core.ark_whole_32_32((if (std.f32.is_nan(std.f32.from_bits(v88)) || (std.f32.from_bits(v88) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v89) - std.f32.from_bits(0x3f000000u32)) } else { (std.f32.from_bits(v89) + std.f32.from_bits(0x3f000000u32)) })).to_f32() * std.f32.from_bits(0x40c90fdbu32)))
-    let v91 = std.f32.to_bits((std.f32.from_bits(v88) - std.f32.from_bits(v90)))
-    let b92 = std.f32.is_nan(std.f32.from_bits(v91))
-    let b93 = (((!b84 || b86) || b87) && (b92 || (std.f32.from_bits(v91) <= std.f32.from_bits(0x3fc90fdbu32))))
-    let b94 = (std.f32.from_bits(v91) < std.f32.from_bits(0xbfc90fdbu32))
-    let b95 = (b93 && (!b92 && !b94))
-    let v96 = (if b95 { v91 } else { (if (b93 && (b92 || b94)) { std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v91))) } else { std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v91))) }) })
-    let v97 = std.f32.to_bits((std.f32.from_bits(v96) * std.f32.from_bits(v96)))
-    let v98 = std.f32.to_bits((((((std.f32.from_bits(0x37cfb4c2u32) - (std.f32.from_bits(v97) * std.f32.from_bits(0x348bdd11u32))) * std.f32.from_bits(v97)) - std.f32.from_bits(0x3ab609aau32)) * std.f32.from_bits(v97)) + std.f32.from_bits(0x3d2aaaa3u32)))
-    let v99 = (if b87 { v82 } else { (if (b84 && b86) { std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v82))) } else { std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v82))) }) })
-    let v100 = std.f32.to_bits((std.f32.from_bits(v99) * std.f32.from_bits(v99)))
-    let v101 = std.f32.to_bits((((((std.f32.from_bits(0x37cfb4c2u32) - (std.f32.from_bits(v100) * std.f32.from_bits(0x348bdd11u32))) * std.f32.from_bits(v100)) - std.f32.from_bits(0x3ab609aau32)) * std.f32.from_bits(v100)) + std.f32.from_bits(0x3d2aaaa3u32)))
-    let v102 = std.f32.to_bits((((((std.f32.from_bits(v101) * std.f32.from_bits(v100)) - std.f32.from_bits(0x3f000000u32)) * std.f32.from_bits(v100)) + std.f32.from_bits(0x3f800000u32)) * (if b87 { std.f32.from_bits(0x3f800000u32) } else { std.f32.from_bits(0xbf800000u32) })))
-    let v103 = std.f32.to_bits(((((((std.f32.from_bits(v98) * std.f32.from_bits(v97)) - std.f32.from_bits(0x3f000000u32)) * std.f32.from_bits(v97)) + std.f32.from_bits(0x3f800000u32)) * (if b95 { std.f32.from_bits(0x3f800000u32) } else { std.f32.from_bits(0xbf800000u32) })) * std.f32.from_bits(v102)))
-    let v104 = std.f32.to_bits((((((std.f32.from_bits(0x3638b88eu32) - (std.f32.from_bits(v97) * std.f32.from_bits(0x32cd365bu32))) * std.f32.from_bits(v97)) - std.f32.from_bits(0x39500bf1u32)) * std.f32.from_bits(v97)) + std.f32.from_bits(0x3c088886u32)))
-    let v105 = std.f32.to_bits(((((((std.f32.from_bits(v104) * std.f32.from_bits(v97)) - std.f32.from_bits(0x3e2aaaabu32)) * std.f32.from_bits(v97)) + std.f32.from_bits(0x3f800000u32)) * std.f32.from_bits(v96)) * std.f32.from_bits(v102)))
-    let v106 = std.f32.to_bits((((std.f32.from_bits(v103) * std.f32.from_bits(v103)) + (std.f32.from_bits(v105) * std.f32.from_bits(v105))) + (std.f32.from_bits(0x0u32) * std.f32.from_bits(0x0u32))))
-    let b107 = std.f32.is_nan(std.f32.from_bits(v106))
-    let b108 = (std.f32.from_bits(v106) == std.f32.from_bits(0x3f800000u32))
-    let b109 = (b63 && (!b107 && !b108))
-    let b110 = (std.f32.from_bits(v106) < std.f32.from_bits(0x322bcc77u32))
-    let b111 = ((((b63 && (b107 || b108)) || (b109 && b110)) || (b109 && !b110)) || (b62 && !this.b_explosion_orient_upwards))
-    let v112 = blood_ark_server_core.ark_place(5, 0)
-    let b113 = (b56 && b111)
-    let b114 = (b56 && (b111 && (!b62 || this.b_explosion_orient_upwards)))
-    let b115 = !b111
-    let b116 = (b115 && ((((!this.b_explode_effect_on_destroy || b57) || this.b_spawn_explosion_template_on_client) || b61) && ((this.b_explode_effect_on_destroy && b57) && b58)))
-    if heard.on && (b56) {
-        heard.call(">folded%5bFHitResult::FHitResult/FPenetrationTraceHit::FPenetrationTraceHit%5d(${heard.thing(blood_ark_server_core.ark_place(4, -232))},${0u64})")
-    }
-    if heard.on && ((b56 && (this.root_component != 0u64))) {
-        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -376))})")
-    }
-    if heard.on && (b56) {
-        heard.call(">FRotationMatrix::FRotationMatrix(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${heard.thing(blood_ark_server_core.ark_place(4, -456))})")
-    }
-    if heard.on && (b56) {
-        heard.call(">FMatrix::GetScaledAxis(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${heard.thing(blood_ark_server_core.ark_place(4, -248))})")
-    }
-    if heard.on && (b56) {
-        heard.call(">AShooterProjectile::PlayDestructionEffect(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if true { "T" } else { "F" }},${heard.thing(blood_ark_server_core.ark_place(4, -232))})")
-    }
-    if heard.on && ((b56 && (b111 && b58))) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.explosion_emitter_class)},${heard.thing(v112)})")
-    }
-    if heard.on && (b113) {
-        heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d(${heard.thing(blood_ark_server_core.ark_place(4, -968))},${heard.thing(blood_ark_server_core.ark_place(4, -232))})")
-    }
-    if heard.on && (b113) {
-        heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d(${heard.thing(blood_ark_server_core.ark_place(4, -1112))},${heard.thing(blood_ark_server_core.ark_place(4, -968))})")
-    }
-    if heard.on && (b113) {
-        heard.call(">AShooterProjectile::PreventExplosionEmitter(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -1112))})")
-    }
-    if heard.on && (b113) {
-        heard.call(">folded%5bShooterProjectile_eventPreventExplosionEmitter_Parms::ShooterProjectile_eventPreventExplosionEmitter_Parms/+2%5d()")
-    }
-    if heard.on && (b113) {
-        heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d(${heard.thing(blood_ark_server_core.ark_place(4, -2168))},${heard.thing(blood_ark_server_core.ark_place(4, -1112))})")
-    }
-    if heard.on && (b113) {
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4935868)})")
-    }
-    if heard.on && (b113) {
-        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -2168))})")
-    }
-    if heard.on && (b113) {
-        heard.call(">FActorSpawnParameters::FActorSpawnParameters(${heard.thing(blood_ark_server_core.ark_place(4, -1256))})")
-    }
-    if heard.on && (b113) {
-        heard.call(">FRotationMatrix::MakeFromX(${heard.thing(blood_ark_server_core.ark_place(4, -1176))})")
-    }
-    if heard.on && (b113) {
-        heard.call(">FMatrix::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -1176))})")
-    }
-    if heard.on && (b113) {
-        heard.call(">FRotationMatrix::FRotationMatrix(${heard.thing(blood_ark_server_core.ark_place(4, -2216))},${heard.thing(blood_ark_server_core.ark_place(4, -1292))})")
-    }
-    if heard.on && (b114) {
-        heard.call(">FRotator::Vector(${heard.thing(blood_ark_server_core.ark_place(4, -1720))})")
-    }
-    if heard.on && (b114) {
-        heard.call(">FRotator::Vector(${heard.thing(blood_ark_server_core.ark_place(4, -1720))})")
-    }
-    if heard.on && (b114) {
-        heard.call(">FVector::Rotation(${heard.thing(blood_ark_server_core.ark_place(4, -1856))})")
-    }
-    if heard.on && (b113) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.explosion_emitter_class)},${heard.thing(v112)})")
-    }
-    if heard.on && (b113) {
-        heard.call(">UWorld::SpawnActor(${heard.thing(blood_ark_server_core.ark_place(16, 0))},${heard.thing(this.explosion_emitter_class)})")
-    }
-    if heard.on && (b113) {
-        heard.call(">folded%5bCastChecked<APawn%3e/+49%5d()")
-    }
-    if heard.on && ((b56 && (b115 && ((b60 && (this.role != 3u8)) && b58)))) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.explosion_emitter_class)},${heard.thing(v112)})")
-    }
-    if heard.on && ((b56 && b116)) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.explosion_emitter_class)},${heard.thing(v112)})")
-    }
+pub fn a_shooter_projectile_swarm_multi_primary_projectile_destroyed_implementation(mut this: blood_ark_server_core.AShooterProjectile_Swarm, xmm2: u64, arg1_obj: blood_ark_server_core.FVector, n1_4: blood_ark_server_core.USceneComponent, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, v3, v4, b5, b6) = (!this.b_primary_projectile_destroyed, (this.root_component != 0u64), std.f32.to_bits((n1_4.component_to_world_rotation_y * n1_4.component_to_world_rotation_y)), std.f32.to_bits(((n1_4.component_to_world_rotation_x * n1_4.component_to_world_rotation_z) - (n1_4.component_to_world_rotation_y * n1_4.component_to_world_rotation_w))), (this.explosion_emitter_class == 0u64), heard.is_a(this.explosion_emitter_class, "AActor"))
+    let (b7, b8) = (((!std.f32.is_nan(std.f32.from_bits(v4)) && !(std.f32.from_bits(v4) < std.f32.from_bits(0xbeffffefu32))) && (std.f32.from_bits(v4) <= std.f32.from_bits(0x3effffefu32))), (this.explosion_emitter_class != 0u64))
+    let (b9, b10, b11) = ((b2 && b7), !b7, (this.b_explode_effect_on_destroy && b8))
+    let (b12, b13) = ((b2 && b10), ((b11 && b6) || ((this.b_explode_effect_on_destroy && b5) || (b11 && !b6))))
+    let b14 = (b13 && (b8 && b6))
+    let (b15, b16) = ((b14 && this.b_spawn_explosion_template_on_client), (b14 && !this.b_spawn_explosion_template_on_client))
+    let b17 = (b16 && (this.role == 3u8))
+    let b18 = (b15 || b17)
+    let (b19, b20, b21) = ((b18 && this.b_explosion_orient_upwards), (b18 && !this.b_explosion_orient_upwards), !b18)
+    let b22 = (b21 || this.b_explosion_orient_upwards)
+    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FPenetrationTraceHit::FPenetrationTraceHit%5d()") }
+    if heard.on { heard.call(">MSVCR120%21memset(${heard.thing(blood_ark_server_core.ark_place(4, -232))},${0u8},${136u64})") }
+    if heard.on { heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -376))},${heard.thing(blood_ark_server_core.ark_place(4, -444))})") }
+    if heard.on { heard.call(">MSVCR120%21atan2f(${heard.f32((((n1_4.component_to_world_rotation_y * n1_4.component_to_world_rotation_x) + (n1_4.component_to_world_rotation_w * n1_4.component_to_world_rotation_z)) * std.f32.from_bits(0x40000000u32)))},${heard.f32((std.f32.from_bits(0x3f800000u32) - (((n1_4.component_to_world_rotation_z * n1_4.component_to_world_rotation_z) + std.f32.from_bits(v3)) * std.f32.from_bits(0x40000000u32))))})") }
+    if heard.on { heard.call(">MSVCR120%21atan2f(${heard.f32((((n1_4.component_to_world_rotation_w * n1_4.component_to_world_rotation_x) + (n1_4.component_to_world_rotation_y * n1_4.component_to_world_rotation_z)) * std.f32.from_bits(0xc0000000u32)))},${heard.f32((std.f32.from_bits(0x3f800000u32) - ((std.f32.from_bits(v3) + (n1_4.component_to_world_rotation_x * n1_4.component_to_world_rotation_x)) * std.f32.from_bits(0x40000000u32))))})") }
+    if heard.on { heard.call(">MSVCR120%21atan2f(${heard.f32(n1_4.component_to_world_rotation_x)},${heard.f32(n1_4.component_to_world_rotation_w)})") }
+    if heard.on { heard.call(">FRotationMatrix::FRotationMatrix(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${heard.thing(blood_ark_server_core.ark_place(4, -456))})") }
+    if heard.on { heard.call(">FMatrix::GetScaledAxis(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${heard.thing(blood_ark_server_core.ark_place(4, -248))},${(1u64).to_i32()})") }
+    if heard.on { heard.call(">AShooterProjectile::PlayDestructionEffect(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if true { "T" } else { "F" }},${heard.thing(blood_ark_server_core.ark_place(4, -232))})") }
+    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d()") }
+    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d()") }
+    if heard.on { heard.call(">AShooterProjectile::PreventExplosionEmitter(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -1112))})") }
+    if heard.on { heard.call(">folded%5bShooterProjectile_eventPreventExplosionEmitter_Parms::ShooterProjectile_eventPreventExplosionEmitter_Parms/+2%5d(${heard.thing(blood_ark_server_core.ark_place(4, -2168))})") }
+    if heard.on { heard.call(">MSVCR120%21memset(${heard.thing(blood_ark_server_core.ark_place(4, -2168))},${0u8},${136u64})") }
+    if heard.on { heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d()") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800002d9u64)})") }
+    if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -2168))})") }
+    if heard.on { heard.call(">FActorSpawnParameters::FActorSpawnParameters(${heard.thing(blood_ark_server_core.ark_place(4, -1256))})") }
+    if heard.on { heard.call(">FRotationMatrix::MakeFromX(${heard.thing(blood_ark_server_core.ark_place(4, -1176))},${heard.thing(blood_ark_server_core.ark_place(4, -212))})") }
+    if heard.on { heard.call(">FMatrix::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -1176))},${heard.thing(blood_ark_server_core.ark_place(4, -1292))})") }
+    if heard.on { heard.call(">MSVCR120%21atan2f()") }
+    if heard.on { heard.call(">MSVCR120%21atan2f()") }
+    if heard.on { heard.call(">FRotationMatrix::FRotationMatrix(${heard.thing(blood_ark_server_core.ark_place(4, -2216))},${heard.thing(blood_ark_server_core.ark_place(4, -1292))})") }
+    if heard.on { heard.call(">MSVCR120%21atan2f()") }
+    if heard.on { heard.call(">FRotator::Vector(${heard.thing(blood_ark_server_core.ark_place(4, -1720))},${heard.thing(blood_ark_server_core.ark_place(4, -1280))})") }
+    if heard.on { heard.call(">FRotator::Vector(${heard.thing(blood_ark_server_core.ark_place(4, -1720))},${heard.thing(blood_ark_server_core.ark_place(4, -1268))})") }
+    if heard.on { heard.call(">FVector::Rotation(${heard.thing(blood_ark_server_core.ark_place(4, -1856))},${heard.thing(blood_ark_server_core.ark_place(4, -1304))})") }
+    if heard.on { heard.call(">MSVCR120%21atan2f()") }
+    if heard.on { heard.call(">MSVCR120%21atan2f()") }
+    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">UWorld::SpawnActor(${heard.thing(world_ptr)},${heard.thing(this.explosion_emitter_class)})") }
+    if heard.on { heard.call(">folded%5bCastChecked<APawn%3e/+49%5d()") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    this.primary_projectile_destroy_time = std.f64.from_bits(xmm2)
+    this.primary_projectile_impact_location_x = arg1_obj.x
+    this.primary_projectile_impact_location_y = arg1_obj.y
+    this.primary_projectile_impact_location_z = arg1_obj.z
 }
 
 /// @derived pure-blood AShooterProjectile_Swarm::MultiSyncSwarm
 pub fn a_shooter_projectile_swarm_multi_sync_swarm(this: blood_ark_server_core.AShooterProjectile_Swarm, arg1: u64, mut heard: blood_ark_server_core.Heard) {
-    let b1 = (blood_ark_server_core.ark_place(4, -24) == arg1)
-    let b2 = (blood_ark_server_core.ark_place(4, -24) != arg1)
-    if heard.on { heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+483%5d()") }
-    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::GetInitialCapacity(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${arg1})") }
-    if heard.on && (b2) {
-        heard.call(">TArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FBoid%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(arg1)},${0u64})")
+    let b1 = (blood_ark_server_core.ark_place(4, -24) != arg1)
+    if heard.on && (b1) {
+        heard.call(">TArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FBoid%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(arg1)},${(0u64).to_i32()})")
     }
-    if heard.on && (b2) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(1u64)},${(this.object_flags.to_u8().to_u64() | ((this.object_flags >> 8u32).to_u8().to_u64() << 8u64) | ((this.object_flags >> 16u32).to_u8().to_u64() << 16u64) | ((this.object_flags >> 24u32).to_u8().to_u64() << 24u64)).wrapping_mul(84u64)})")
+    if heard.on && (b1) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${(0u32).to_i32()},${(0u8).to_i32()},${84u64})")
     }
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x49351f8)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000371u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
-    if heard.on { heard.call(">folded%5bTArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e/TArray<FDebugTraceInfo%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FDebugTraceInfo%2cTSizedDefaultAllocator<32%3e %3e%5d(${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
-    if heard.on { heard.call(">folded%5bTArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/TArray<FDebugTraceInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet%5d(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${0u64})") }
-    if heard.on { heard.call(">folded%5bEOSFree/+8%5d()") }
-    if heard.on { heard.call(">FMalloc::Free(${heard.thing((if b1 { 1u64 } else { blood_ark_server_core.ark_place(6, 0) }))})") }
 }
 
 /// @derived pure-blood AShooterWeapon::ClientPlayShieldHitAnim
 pub fn a_shooter_weapon_client_play_shield_hit_anim(this: blood_ark_server_core.AShooterWeapon, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x49348a0)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000372u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 
@@ -3619,7 +3469,7 @@ pub fn a_shooter_weapon_client_play_shield_hit_anim_implementation(this: blood_a
 
 /// @derived pure-blood AShooterWeapon::ClientSimulateWeaponFire
 pub fn a_shooter_weapon_client_simulate_weapon_fire(this: blood_ark_server_core.AShooterWeapon, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4934a68)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000373u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 
@@ -4178,7 +4028,7 @@ pub fn a_shooter_weapon_client_simulate_weapon_fire_implementation(mut this: blo
 }
 /// @derived pure-blood AShooterWeapon::ClientStartMuzzleFX
 pub fn a_shooter_weapon_client_start_muzzle_fx(this: blood_ark_server_core.AShooterWeapon, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4934aa0)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000374u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 
@@ -4762,7 +4612,7 @@ pub fn a_shooter_weapon_client_start_muzzle_fx_implementation(this: blood_ark_se
 
 /// @derived pure-blood AShooterWeapon::ClientStartReload
 pub fn a_shooter_weapon_client_start_reload(this: blood_ark_server_core.AShooterWeapon, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4934ac0)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000376u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 
@@ -5397,7 +5247,7 @@ pub fn a_shooter_weapon_client_start_reload_implementation(this: blood_ark_serve
 
 /// @derived pure-blood AShooterWeapon::PlayUseHarvestAnimation
 pub fn a_shooter_weapon_play_use_harvest_animation(this: blood_ark_server_core.AShooterWeapon, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4935820)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000379u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 
@@ -5776,7 +5626,7 @@ pub fn a_shooter_weapon_play_use_harvest_animation_implementation(this: blood_ar
 
 /// @derived pure-blood AShooterWeapon::PlayWeaponBreakAnimation
 pub fn a_shooter_weapon_play_weapon_break_animation(this: blood_ark_server_core.AShooterWeapon, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4935828)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000037au64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 
@@ -6155,13 +6005,13 @@ pub fn a_shooter_weapon_play_weapon_break_animation_implementation(this: blood_a
 
 /// @derived pure-blood AShooterWeapon::StartUnequip
 pub fn a_shooter_weapon_start_unequip(this: blood_ark_server_core.AShooterWeapon, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x49363d0)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000037bu64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }
 
 /// @derived pure-blood AShooterWeapon_Climb::SetClimbingAnchorPoint
 pub fn a_shooter_weapon_climb_set_climbing_anchor_point(this: blood_ark_server_core.AShooterWeapon_Climb, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4936270)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000027fu64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -64))})") }
 }
 
@@ -6190,6 +6040,6 @@ pub fn a_shooter_weapon_flame_thrower_client_spawn_harvest_fx(this: blood_ark_se
 
 /// @derived pure-blood AShooterWeapon_FlameThrower::StopShootFX
 pub fn a_shooter_weapon_flame_thrower_stop_shoot_fx(this: blood_ark_server_core.AShooterWeapon_FlameThrower, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4936410)})") }
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000283u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
 }

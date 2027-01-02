@@ -30,7 +30,8 @@ pub fn lifted_server_call_8_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "UCharacterMovementComponent::ClientAckGoodMove" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { class: f.thing(["this.Class"]) }
-            u_character_movement_component_client_ack_good_move(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            u_character_movement_component_client_ack_good_move(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ClientAckGoodMove_Implementation" => {
@@ -43,7 +44,8 @@ pub fn lifted_server_call_8_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "UCharacterMovementComponent::ClientAdjustPosition" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { class: f.thing(["this.Class"]) }
-            u_character_movement_component_client_adjust_position(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            u_character_movement_component_client_adjust_position(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ClientAdjustPosition_Implementation" => {
@@ -69,7 +71,8 @@ pub fn lifted_server_call_8_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "UCharacterMovementComponent::ClientVeryShortAdjustPosition" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { class: f.thing(["this.Class"]) }
-            u_character_movement_component_client_very_short_adjust_position(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            u_character_movement_component_client_very_short_adjust_position(this, arg2, mut f.heard)
             f.give("-")
         }
         "UCharacterMovementComponent::ClientVeryShortAdjustPosition_Implementation" => {
@@ -82,7 +85,8 @@ pub fn lifted_server_call_8_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "UInstancedStaticMeshComponent::MulticastHideInstance" => {
             let this = blood_ark_server_core.UInstancedStaticMeshComponent { class: f.thing(["this.Class"]) }
-            u_instanced_static_mesh_component_multicast_hide_instance(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            u_instanced_static_mesh_component_multicast_hide_instance(this, arg2, mut f.heard)
             f.give("-")
         }
         "UInstancedStaticMeshComponent::MulticastHideInstance_Implementation" => {
@@ -121,9 +125,10 @@ pub fn lifted_server_call_8_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "UInstancedStaticMeshComponent::MulticastShowInstances" => {
-            let this = blood_ark_server_core.UInstancedStaticMeshComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]) }
+            let this = blood_ark_server_core.UInstancedStaticMeshComponent { class: f.thing(["this.Class"]) }
             let arg1 = f.thing(["arg0"])
-            u_instanced_static_mesh_component_multicast_show_instances(this, arg1, mut f.heard)
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            u_instanced_static_mesh_component_multicast_show_instances(this, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "UInstancedStaticMeshComponent::MulticastShowInstances_Implementation" => {

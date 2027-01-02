@@ -13,14 +13,16 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         }
         "APartyBeaconClient::ClientReservationResponse" => {
             let this = blood_ark_server_core.APartyBeaconClient { class: f.thing(["this.Class"]) }
-            a_party_beacon_client_client_reservation_response(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            a_party_beacon_client_client_reservation_response(this, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientMessage" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
             let arg1 = f.thing(["arg0"])
+            let arg2 = f.name(["arg1"])
             let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_player_controller_client_message(this, arg1, arg1_obj, mut f.heard)
+            a_player_controller_client_message(this, arg1, arg2, arg1_obj, mut f.heard)
             f.give("-")
         }
         "APrimalBuff_Companion::ClientAllowVRTeleport" => {
@@ -61,8 +63,7 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         "APrimalCharacter::NetUpdateTribeName" => {
             let this = blood_ark_server_core.APrimalCharacter {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_primal_character_net_update_tribe_name(this, arg1, arg1_obj, mut f.heard)
+            a_primal_character_net_update_tribe_name(this, arg1, mut f.heard)
             f.give("-")
         }
         "APrimalDinoCharacter::ClientShouldNotifyLanded" => {
@@ -74,16 +75,13 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
             let this = blood_ark_server_core.APrimalDinoCharacter {  }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_primal_dino_character_net_update_dino_name_strings(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            a_primal_dino_character_net_update_dino_name_strings(this, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "APrimalDinoCharacter::NetUpdateDinoOwnerData" => {
             let this = blood_ark_server_core.APrimalDinoCharacter {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_primal_dino_character_net_update_dino_owner_data(this, arg1, arg1_obj, mut f.heard)
+            a_primal_dino_character_net_update_dino_owner_data(this, arg1, mut f.heard)
             f.give("-")
         }
         "APrimalDinoCharacter::NotifyClientsEmbryoTerminated" => {
@@ -111,8 +109,7 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         "APrimalDinoCharacter::UpdateImprintingDetails" => {
             let this = blood_ark_server_core.APrimalDinoCharacter {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_primal_dino_character_update_imprinting_details(this, arg1, arg1_obj, mut f.heard)
+            a_primal_dino_character_update_imprinting_details(this, arg1, mut f.heard)
             f.give("-")
         }
         "APrimalStructure::ClientUpdateLinkedStructures" => {
@@ -136,8 +133,7 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         "APrimalStructure::NetUpdateOriginalOwnerNameAndID" => {
             let this = blood_ark_server_core.APrimalStructure {  }
             let arg2 = f.thing(["arg1"])
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_primal_structure_net_update_original_owner_name_and_id(this, arg2, arg2_obj, mut f.heard)
+            a_primal_structure_net_update_original_owner_name_and_id(this, arg2, mut f.heard)
             f.give("-")
         }
         "APrimalStructureElevatorTrack::ClientHasPlatform" => {
@@ -148,15 +144,13 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         "APrimalStructureItemContainer::NetUpdateBoxName" => {
             let this = blood_ark_server_core.APrimalStructureItemContainer {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_primal_structure_item_container_net_update_box_name(this, arg1, arg1_obj, mut f.heard)
+            a_primal_structure_item_container_net_update_box_name(this, arg1, mut f.heard)
             f.give("-")
         }
         "APrimalStructureTripwire::NetUpdateBoxName" => {
             let this = blood_ark_server_core.APrimalStructureTripwire {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_primal_structure_tripwire_net_update_box_name(this, arg1, arg1_obj, mut f.heard)
+            a_primal_structure_tripwire_net_update_box_name(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ClientClearTribeRequest" => {
@@ -167,17 +161,14 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         "AShooterCharacter::ClientInviteToAlliance" => {
             let this = blood_ark_server_core.AShooterCharacter {  }
             let arg3 = f.thing(["arg2"])
-            let arg3_obj = blood_ark_server_core.FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
             let arg4 = f.thing(["arg3"])
-            let arg4_obj = blood_ark_server_core.FString {}
-            a_shooter_character_client_invite_to_alliance(this, arg3, arg3_obj, arg4, arg4_obj, mut f.heard)
+            a_shooter_character_client_invite_to_alliance(this, arg3, arg4, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ClientNotifyTribeRequest" => {
             let this = blood_ark_server_core.AShooterCharacter {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_character_client_notify_tribe_request(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_character_client_notify_tribe_request(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::ClientReceiveNextWeaponID" => {
@@ -204,8 +195,7 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         "AShooterCharacter::RenamePlayer" => {
             let this = blood_ark_server_core.AShooterCharacter {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_character_rename_player(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_character_rename_player(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterCharacter::SyncGrapHookDistance" => {
@@ -225,8 +215,7 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         "AShooterPlayerController::ClientAddFolderToInventoryComponent" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg2 = f.thing(["arg1"])
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_shooter_player_controller_client_add_folder_to_inventory_component(this, arg2, arg2_obj, mut f.heard)
+            a_shooter_player_controller_client_add_folder_to_inventory_component(this, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientFailedRemoveSaddle" => {
@@ -242,8 +231,7 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         "AShooterPlayerController::ClientGetMessageOfTheDay" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_get_message_of_the_day(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_get_message_of_the_day(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientGetMessageOfTheDay_Implementation" => {
@@ -286,8 +274,7 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         "AShooterPlayerController::ClientNotifyPlayerDeathReason" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_notify_player_death_reason(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_notify_player_death_reason(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientNotifyPlayerDeathReason_Implementation" => {
@@ -342,15 +329,13 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         "AShooterPlayerController::ClientServerNotification" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_server_notification(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_server_notification(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientServerNotificationSingle" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_server_notification_single(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_server_notification_single(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientServerNotificationSingle_Implementation" => {
@@ -372,8 +357,7 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         "AShooterPlayerController::ClientServerSOTFNotificationCustom" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_client_server_sotf_notification_custom(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_client_server_sotf_notification_custom(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientServerSOTFNotificationCustom_Implementation" => {
@@ -420,11 +404,12 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         }
         "AShooterPlayerController::ServerRecieveSpectatorLocationAndRotation_Implementation" => {
             let this = blood_ark_server_core.AShooterPlayerController { cheat_manager: f.thing(["this.CheatManager"]) }
-            let arg1 = f.number(["arg0"])
-            let arg2 = f.number(["arg1"])
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
             let n1_0 = blood_ark_server_core.UShooterCheatManager { my_pc: f.thing(["this.CheatManager.MyPC"]) }
             let n13_6 = blood_ark_server_core.AShooterPlayerController { class: f.thing(["this.CheatManager.MyPC.Class"]) }
-            a_shooter_player_controller_server_recieve_spectator_location_and_rotation_implementation(this, arg1, arg2, n1_0, n13_6, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_player_controller_server_recieve_spectator_location_and_rotation_implementation(this, arg1, arg2, n1_0, n13_6, world_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ServerRequestSetPin_Implementation" => {
@@ -463,8 +448,7 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         }
         "AShooterProjectile::ClientNetImpactFX" => {
             let this = blood_ark_server_core.AShooterProjectile {  }
-            let arg1 = f.number(["arg0"])
-            a_shooter_projectile_client_net_impact_fx(this, arg1, mut f.heard)
+            a_shooter_projectile_client_net_impact_fx(this, mut f.heard)
             f.give("-")
         }
         "AShooterWeapon::ClientSetClipAmmo" => {
@@ -498,12 +482,14 @@ pub fn lifted_comdat_call_tied_1(function: str, mut f: blood_ark_server_core.Fra
         }
         "ATestBeaconClient::ClientPing" => {
             let this = blood_ark_server_core.ATestBeaconClient { class: f.thing(["this.Class"]) }
-            a_test_beacon_client_client_ping(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            a_test_beacon_client_client_ping(this, arg2, mut f.heard)
             f.give("-")
         }
         "UInstancedStaticMeshComponent::MulticastShowInstance" => {
             let this = blood_ark_server_core.UInstancedStaticMeshComponent { class: f.thing(["this.Class"]) }
-            u_instanced_static_mesh_component_multicast_show_instance(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            u_instanced_static_mesh_component_multicast_show_instance(this, arg2, mut f.heard)
             f.give("-")
         }
         "UPaintingStreamingComponent::ServerRequestPaintingStream_Implementation" => {

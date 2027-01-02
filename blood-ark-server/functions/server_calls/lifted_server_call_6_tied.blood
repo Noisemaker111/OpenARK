@@ -71,10 +71,9 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerController::ClientUpdateItemCustomData" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
-            let arg1 = f.thing(["arg0"])
-            let arg3 = f.number(["arg2"])
-            let arg3_obj = blood_ark_server_core.FCustomItemData { custom_data_strings_count: f.number(["arg2.CustomDataStrings#num"]).to_i32(), custom_data_floats_count: f.number(["arg2.CustomDataFloats#num"]).to_i32(), custom_data_floats_data: f.thing(["arg2.CustomDataFloats#data"]), custom_data_objects_count: f.number(["arg2.CustomDataObjects#num"]).to_i32(), custom_data_objects_data: f.thing(["arg2.CustomDataObjects#data"]), custom_data_classes_count: f.number(["arg2.CustomDataClasses#num"]).to_i32(), custom_data_classes_data: f.thing(["arg2.CustomDataClasses#data"]), custom_data_names_count: f.number(["arg2.CustomDataNames#num"]).to_i32(), custom_data_names_data: f.thing(["arg2.CustomDataNames#data"]), custom_data_bytes_byte_arrays_count: f.number(["arg2.CustomDataBytes.ByteArrays#num"]).to_i32(), custom_data_doubles_doubles_count: f.number(["arg2.CustomDataDoubles.Doubles#num"]).to_i32(), custom_data_doubles_doubles_data: f.thing(["arg2.CustomDataDoubles.Doubles#data"]), custom_data_bytes_byte_arrays_data: f.thing(["arg2.CustomDataBytes.ByteArrays#data"]) }
-            a_shooter_player_controller_client_update_item_custom_data(this, arg1, arg3, arg3_obj, mut f.heard)
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = blood_ark_server_core.FCustomItemData { custom_data_floats_count: f.number(["arg2.CustomDataFloats#num"]).to_i32(), custom_data_floats_data: f.thing(["arg2.CustomDataFloats#data"]), custom_data_objects_count: f.number(["arg2.CustomDataObjects#num"]).to_i32(), custom_data_objects_data: f.thing(["arg2.CustomDataObjects#data"]), custom_data_classes_count: f.number(["arg2.CustomDataClasses#num"]).to_i32(), custom_data_classes_data: f.thing(["arg2.CustomDataClasses#data"]), custom_data_names_count: f.number(["arg2.CustomDataNames#num"]).to_i32(), custom_data_names_data: f.thing(["arg2.CustomDataNames#data"]), custom_data_doubles_doubles_count: f.number(["arg2.CustomDataDoubles.Doubles#num"]).to_i32(), custom_data_doubles_doubles_data: f.thing(["arg2.CustomDataDoubles.Doubles#data"]) }
+            a_shooter_player_controller_client_update_item_custom_data(this, arg3, arg3_obj, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientUpdateItemCustomData_Implementation" => {
@@ -102,14 +101,13 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientUploadedCharactersLoaded" => {
-            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg2 = f.thing(["arg1"])
-            a_shooter_player_controller_client_uploaded_characters_loaded(this, arg1, arg2, mut f.heard)
+            a_shooter_player_controller_client_uploaded_characters_loaded(this, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientUploadedDinosLoaded" => {
-            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_controller_client_uploaded_dinos_loaded(this, arg1, mut f.heard)
             f.give("-")
@@ -140,8 +138,7 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerController::NotifyTribeWarStatus" => {
             let this = blood_ark_server_core.AShooterPlayerController {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_controller_notify_tribe_war_status(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_controller_notify_tribe_war_status(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::NotifyTribeWarStatus_Implementation" => {
@@ -239,19 +236,19 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::ClientGetAlivePlayerConnectedData" => {
-            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_state_client_get_alive_player_connected_data(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ClientGetAllPlayerNamesAndLocations" => {
-            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_state_client_get_all_player_names_and_locations(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ClientGetPlayerBannedData" => {
-            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_state_client_get_player_banned_data(this, arg1, mut f.heard)
             f.give("-")
@@ -263,7 +260,7 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::ClientGetPlayerConnectedData" => {
-            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_state_client_get_player_connected_data(this, arg1, mut f.heard)
             f.give("-")
@@ -275,7 +272,7 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::ClientGetPlayerWhiteListedData" => {
-            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_state_client_get_player_white_listed_data(this, arg1, mut f.heard)
             f.give("-")
@@ -294,7 +291,7 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::ClientReceiveSpawnPoints" => {
-            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_state_client_receive_spawn_points(this, arg1, mut f.heard)
             f.give("-")
@@ -310,10 +307,9 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "AShooterPlayerState::ClientRefreshDinoOrderGroup" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
-            let arg1 = f.number(["arg0"])
-            let arg2 = f.number(["arg1"])
-            let arg2_obj = blood_ark_server_core.FDinoOrderGroup { dino_order_group_name_count: f.number(["arg1.DinoOrderGroupName#num"]).to_i32(), dino_order_group_name_data: f.thing(["arg1.DinoOrderGroupName#data"]), dino_order_classes_count: f.number(["arg1.DinoOrderClasses#num"]).to_i32(), dino_order_classes_data: f.thing(["arg1.DinoOrderClasses#data"]), dino_order_i_ds_count: f.number(["arg1.DinoOrderIDs#num"]).to_i32(), dino_order_i_ds_data: f.thing(["arg1.DinoOrderIDs#data"]) }
-            a_shooter_player_state_client_refresh_dino_order_group(this, arg1, arg2, arg2_obj, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = blood_ark_server_core.FDinoOrderGroup { dino_order_classes_count: f.number(["arg1.DinoOrderClasses#num"]).to_i32(), dino_order_classes_data: f.thing(["arg1.DinoOrderClasses#data"]), dino_order_group_name_data: f.thing(["arg1.DinoOrderGroupName#data"]) }
+            a_shooter_player_state_client_refresh_dino_order_group(this, arg2, arg2_obj, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ClientRefreshDinoOrderGroup_Implementation" => {
@@ -331,17 +327,14 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerState::NotifyPlayerJoined" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_state_notify_player_joined(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_state_notify_player_joined(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyPlayerJoinedTribe" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_shooter_player_state_notify_player_joined_tribe(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            a_shooter_player_state_notify_player_joined_tribe(this, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyPlayerJoinedTribe_Implementation" => {
@@ -363,17 +356,14 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerState::NotifyPlayerLeft" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_state_notify_player_left(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_state_notify_player_left(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyPlayerLeftTribe" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_shooter_player_state_notify_player_left_tribe(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            a_shooter_player_state_notify_player_left_tribe(this, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyPlayerLeftTribe_Implementation" => {
@@ -395,8 +385,7 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerState::NotifyTribememberJoined" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_state_notify_tribemember_joined(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_state_notify_tribemember_joined(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyTribememberJoined_Implementation" => {
@@ -410,8 +399,7 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerState::NotifyTribememberLeft" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_state_notify_tribemember_left(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_state_notify_tribemember_left(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyTribememberLeft_Implementation" => {
@@ -425,8 +413,7 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
         "AShooterPlayerState::NotifyUniqueDinoDownloadAllowed" => {
             let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
-            let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_shooter_player_state_notify_unique_dino_download_allowed(this, arg1, arg1_obj, mut f.heard)
+            a_shooter_player_state_notify_unique_dino_download_allowed(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyUniqueDinoDownloadAllowed_Implementation" => {

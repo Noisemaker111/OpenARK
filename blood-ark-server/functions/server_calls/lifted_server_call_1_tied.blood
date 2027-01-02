@@ -44,16 +44,18 @@ pub fn lifted_server_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ClientProcessNetExecCommandBP" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            let arg3 = f.number(["arg2"])
-            let arg3_obj = blood_ark_server_core.FBPNetExecParams { string_param1_count: f.number(["arg2.StringParam1#num"]).to_i32(), string_param1_data: f.thing(["arg2.StringParam1#data"]) }
-            a_player_controller_client_process_net_exec_command_bp(this, arg3, arg3_obj, mut f.heard)
+            let arg2 = f.name(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = blood_ark_server_core.FBPNetExecParams { string_param1_data: f.thing(["arg2.StringParam1#data"]) }
+            a_player_controller_client_process_net_exec_command_bp(this, arg2, arg3, arg3_obj, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientProcessNetExecCommandUnreliableBP" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            let arg3 = f.number(["arg2"])
-            let arg3_obj = blood_ark_server_core.FBPNetExecParams { string_param1_count: f.number(["arg2.StringParam1#num"]).to_i32(), string_param1_data: f.thing(["arg2.StringParam1#data"]) }
-            a_player_controller_client_process_net_exec_command_unreliable_bp(this, arg3, arg3_obj, mut f.heard)
+            let arg2 = f.name(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = blood_ark_server_core.FBPNetExecParams { string_param1_data: f.thing(["arg2.StringParam1#data"]) }
+            a_player_controller_client_process_net_exec_command_unreliable_bp(this, arg2, arg3, arg3_obj, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientReset_Implementation" => {
@@ -87,7 +89,8 @@ pub fn lifted_server_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ClientRetryClientRestart" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            a_player_controller_client_retry_client_restart(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            a_player_controller_client_retry_client_restart(this, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientRetryClientRestart_Implementation" => {
@@ -105,8 +108,9 @@ pub fn lifted_server_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
         "APlayerController::ClientReturnToMainMenu" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
             let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
             let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_player_controller_client_return_to_main_menu(this, arg1, arg1_obj, mut f.heard)
+            a_player_controller_client_return_to_main_menu(this, arg1, arg2, arg1_obj, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientSetCameraMode_Implementation" => {
@@ -147,7 +151,8 @@ pub fn lifted_server_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ClientSetHUD" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            a_player_controller_client_set_hud(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            a_player_controller_client_set_hud(this, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientSetHUD_Implementation" => {
@@ -165,7 +170,8 @@ pub fn lifted_server_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ClientSetViewTarget" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            a_player_controller_client_set_view_target(this, mut f.heard)
+            let arg2 = f.thing(["arg1"])
+            a_player_controller_client_set_view_target(this, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientSetViewTarget_Implementation" => {
@@ -185,7 +191,8 @@ pub fn lifted_server_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ClientStopCameraShake" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            a_player_controller_client_stop_camera_shake(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            a_player_controller_client_stop_camera_shake(this, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientStopCameraShake_Implementation" => {
@@ -222,8 +229,9 @@ pub fn lifted_server_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
         "APlayerController::ClientTravelInternal" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
             let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
             let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_player_controller_client_travel_internal(this, arg1, arg1_obj, mut f.heard)
+            a_player_controller_client_travel_internal(this, arg1, arg2, arg1_obj, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientUnmutePlayer" => {
@@ -236,7 +244,9 @@ pub fn lifted_server_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APlayerController::ClientWasKicked" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            a_player_controller_client_was_kicked(this, mut f.heard)
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            a_player_controller_client_was_kicked(this, arg1, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientWasKicked_Implementation" => {
@@ -249,8 +259,9 @@ pub fn lifted_server_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
         "APlayerController::CopyStringToClipboard" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
             let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
             let arg1_obj = blood_ark_server_core.FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
-            a_player_controller_copy_string_to_clipboard(this, arg1, arg1_obj, mut f.heard)
+            a_player_controller_copy_string_to_clipboard(this, arg1, arg2, arg1_obj, mut f.heard)
             f.give("-")
         }
         "APlayerController::NetSpawnActorAtLocation_Implementation" => {
@@ -302,8 +313,8 @@ pub fn lifted_server_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
         }
         "APrimalBuff_Companion::Client_AddCompanionReaction" => {
             let this = blood_ark_server_core.APrimalBuff_Companion {  }
-            let arg1 = f.number(["arg0"])
-            let arg1_obj = blood_ark_server_core.FCompanionReactionData { reaction_sfx_array_count: f.number(["arg0.ReactionSFXArray#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_count: f.number(["arg0.FallbackSharedAnimTexture.AssetLongPathname#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_data: f.thing(["arg0.FallbackSharedAnimTexture.AssetLongPathname#data"]), localized_sound_waves_count: f.number(["arg0.LocalizedSoundWaves#num"]).to_i32(), localized_sound_waves_data: f.thing(["arg0.LocalizedSoundWaves#data"]), reaction_sfx_array_data: f.thing(["arg0.ReactionSFXArray#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_server_core.FCompanionReactionData { fallback_shared_anim_texture_asset_long_pathname_count: f.number(["arg0.FallbackSharedAnimTexture.AssetLongPathname#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_data: f.thing(["arg0.FallbackSharedAnimTexture.AssetLongPathname#data"]) }
             a_primal_buff_companion_client_add_companion_reaction(this, arg1, arg1_obj, mut f.heard)
             f.give("-")
         }
@@ -393,12 +404,10 @@ pub fn lifted_server_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalBuff_MissionData::ClientSendMissionAlert" => {
-            let this = blood_ark_server_core.APrimalBuff_MissionData { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg1 = f.number(["arg0"])
+            let this = blood_ark_server_core.APrimalBuff_MissionData {  }
             let arg2 = f.thing(["arg1"])
             let arg3 = f.thing(["arg2"])
-            let arg2_obj = blood_ark_server_core.FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
-            a_primal_buff_mission_data_client_send_mission_alert(this, arg1, arg2, arg3, arg2_obj, mut f.heard)
+            a_primal_buff_mission_data_client_send_mission_alert(this, arg2, arg3, mut f.heard)
             f.give("-")
         }
         _ => return false

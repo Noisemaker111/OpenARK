@@ -29,16 +29,19 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "AActor::Tick" => {
-            let this = blood_ark_server_core.AActor { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AActor { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]) }
+            let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            a_actor_tick(this, xmm1, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_actor_tick(this, arg2, xmm1, world_ptr, mut f.heard)
             f.give("-")
         }
         "AActor::TickActor" => {
-            let this = blood_ark_server_core.AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32() }
+            let this = blood_ark_server_core.AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]) }
             let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            a_actor_tick_actor(this, arg2, xmm1, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_actor_tick_actor(this, arg2, xmm1, world_ptr, mut f.heard)
             f.give("-")
         }
         "ABasePlayerController::ClientStartOnlineGame_Implementation" => {
@@ -98,24 +101,29 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "ACompanionEventTrigger::Tick" => {
-            let this = blood_ark_server_core.ACompanionEventTrigger { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), point_title_text_comp_object: f.thing(["this.PointTitleTextComp.Object"]), event_title_text_comp_object: f.thing(["this.EventTitleTextComp.Object"]) }
+            let this = blood_ark_server_core.ACompanionEventTrigger { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), point_title_text_comp_object: f.thing(["this.PointTitleTextComp.Object"]), event_title_text_comp_object: f.thing(["this.EventTitleTextComp.Object"]) }
+            let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
             let world = blood_ark_server_core.UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
-            let n1_36 = blood_ark_server_core.UTextRenderComponent { b_requires_custom_location: f.bool(["this.PointTitleTextComp.Object.bRequiresCustomLocation"]) }
-            a_companion_event_trigger_tick(this, xmm1, world, n1_36, mut f.heard)
+            let n1_34 = blood_ark_server_core.UTextRenderComponent { component_to_world_rotation_y: f.f32(["this.PointTitleTextComp.Object.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_x: f.f32(["this.PointTitleTextComp.Object.ComponentToWorld.Rotation.X"]), component_to_world_rotation_w: f.f32(["this.PointTitleTextComp.Object.ComponentToWorld.Rotation.W"]), component_to_world_rotation_z: f.f32(["this.PointTitleTextComp.Object.ComponentToWorld.Rotation.Z"]), b_requires_custom_location: f.bool(["this.PointTitleTextComp.Object.bRequiresCustomLocation"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_companion_event_trigger_tick(this, arg2, xmm1, world, n1_34, world_ptr, mut f.heard)
             f.give("-")
         }
         "AController::TickActor" => {
-            let this = blood_ark_server_core.AController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32() }
+            let this = blood_ark_server_core.AController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]) }
             let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            a_controller_tick_actor(this, arg2, xmm1, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_controller_tick_actor(this, arg2, xmm1, world_ptr, mut f.heard)
             f.give("-")
         }
         "ADamageVolumeBase::Tick" => {
-            let this = blood_ark_server_core.ADamageVolumeBase { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.ADamageVolumeBase { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]) }
+            let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            a_damage_volume_base_tick(this, xmm1, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_damage_volume_base_tick(this, arg2, xmm1, world_ptr, mut f.heard)
             f.give("-")
         }
         "ADamageVolumeSwamp::Tick" => {
@@ -138,11 +146,13 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "ADestructibleActor::Tick" => {
-            let this = blood_ark_server_core.ADestructibleActor { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), destructible_component_object: f.thing(["this.DestructibleComponent.Object"]) }
+            let this = blood_ark_server_core.ADestructibleActor { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), destructible_component_object: f.thing(["this.DestructibleComponent.Object"]) }
+            let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            let n1_35 = blood_ark_server_core.UDestructibleComponent { skeletal_mesh: f.thing(["this.DestructibleComponent.Object.SkeletalMesh"]) }
-            let n19_36 = blood_ark_server_core.USkeletalMesh { lod_info_count: f.number(["this.DestructibleComponent.Object.SkeletalMesh.LODInfo#num"]).to_i32() }
-            a_destructible_actor_tick(this, xmm1, n1_35, n19_36, mut f.heard)
+            let n1_33 = blood_ark_server_core.UDestructibleComponent { skeletal_mesh: f.thing(["this.DestructibleComponent.Object.SkeletalMesh"]) }
+            let n17_34 = blood_ark_server_core.USkeletalMesh { lod_info_count: f.number(["this.DestructibleComponent.Object.SkeletalMesh.LODInfo#num"]).to_i32() }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_destructible_actor_tick(this, arg2, xmm1, n1_33, n17_34, world_ptr, mut f.heard)
             f.give("-")
         }
         "ADroppedItem::ForceSleep" => {
@@ -169,9 +179,11 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "ADynamicCaptureManager::Tick" => {
-            let this = blood_ark_server_core.ADynamicCaptureManager { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.ADynamicCaptureManager { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]) }
+            let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            a_dynamic_capture_manager_tick(this, xmm1, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_dynamic_capture_manager_tick(this, arg2, xmm1, world_ptr, mut f.heard)
             f.give("-")
         }
         "AFadingDestructibleActor::Tick" => {
@@ -223,9 +235,41 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "AMissionDispatcher::Tick" => {
-            let this = blood_ark_server_core.AMissionDispatcher { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AMissionDispatcher { my_inventory_component: f.thing(["this.MyInventoryComponent"]), running_mission: f.thing(["this.RunningMission"]), b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]) }
+            let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            a_mission_dispatcher_tick(this, xmm1, mut f.heard)
+            let n1_35 = blood_ark_server_core.UPrimalInventoryComponent { b_initialized_me: f.bool(["this.TheInventoryComponent.Object.bInitializedMe"]), b_receiving_equipped_items: f.bool(["this.TheInventoryComponent.Object.bReceivingEquippedItems"]), b_receiving_inventory_items: f.bool(["this.TheInventoryComponent.Object.bReceivingInventoryItems"]), b_receiving_ark_inventory_items: f.bool(["this.TheInventoryComponent.Object.bReceivingArkInventoryItems"]), b_free_crafting_mode: f.bool(["this.TheInventoryComponent.Object.bFreeCraftingMode"]), b_can_equip_items: f.bool(["this.TheInventoryComponent.Object.bCanEquipItems"]), b_can_use_weapon_as_equipment: f.bool(["this.TheInventoryComponent.Object.bCanUseWeaponAsEquipment"]), b_can_inventory_items: f.bool(["this.TheInventoryComponent.Object.bCanInventoryItems"]), b_consume_crafting_repairing_requirements_on_start: f.bool(["this.TheInventoryComponent.Object.bConsumeCraftingRepairingRequirementsOnStart"]), b_allow_remote_crafting: f.bool(["this.TheInventoryComponent.Object.bAllowRemoteCrafting"]), b_allow_deactivated_crafting: f.bool(["this.TheInventoryComponent.Object.bAllowDeactivatedCrafting"]), b_prevent_auto_decrease_durability: f.bool(["this.TheInventoryComponent.Object.bPreventAutoDecreaseDurability"]), b_allow_remote_repairing: f.bool(["this.TheInventoryComponent.Object.bAllowRemoteRepairing"]), b_allow_item_stacking: f.bool(["this.TheInventoryComponent.Object.bAllowItemStacking"]), b_use_craft_queue: f.bool(["this.TheInventoryComponent.Object.bUseCraftQueue"]), b_show_hidden_remote_inventory_items: f.bool(["this.TheInventoryComponent.Object.bShowHiddenRemoteInventoryItems"]), b_force_inventory_blueprints: f.bool(["this.TheInventoryComponent.Object.bForceInventoryBlueprints"]), b_force_inventory_non_removable: f.bool(["this.TheInventoryComponent.Object.bForceInventoryNonRemovable"]), b_hide_default_inventory_items_from_display: f.bool(["this.TheInventoryComponent.Object.bHideDefaultInventoryItemsFromDisplay"]), b_data_list_pad_max_inventory_items: f.bool(["this.TheInventoryComponent.Object.bDataListPadMaxInventoryItems"]), b_add_max_inventory_items_to_default_items: f.bool(["this.TheInventoryComponent.Object.bAddMaxInventoryItemsToDefaultItems"]), b_check_for_auto_craft_blueprints: f.bool(["this.TheInventoryComponent.Object.bCheckForAutoCraftBlueprints"]), b_is_tribute_inventory: f.bool(["this.TheInventoryComponent.Object.bIsTributeInventory"]), b_equipment_must_require_explicit_owner_class: f.bool(["this.TheInventoryComponent.Object.bEquipmentMustRequireExplicitOwnerClass"]), b_equipment_player_force_require_explicit_owner_class: f.bool(["this.TheInventoryComponent.Object.bEquipmentPlayerForceRequireExplicitOwnerClass"]), b_equipment_force_ignore_explicit_owner_class: f.bool(["this.TheInventoryComponent.Object.bEquipmentForceIgnoreExplicitOwnerClass"]), b_use_bp_inventory_refresh: f.bool(["this.TheInventoryComponent.Object.bUseBPInventoryRefresh"]), b_use_bp_initialize_inventory: f.bool(["this.TheInventoryComponent.Object.bUseBPInitializeInventory"]), b_use_bp_allow_add_inventory_item: f.bool(["this.TheInventoryComponent.Object.bUseBPAllowAddInventoryItem"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_mission_dispatcher_tick(this, arg2, xmm1, mut n1_35, world_ptr, mut f.heard)
+            f.put(["this.TheInventoryComponent.Object.bInitializedMe"], if n1_35.b_initialized_me { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bReceivingEquippedItems"], if n1_35.b_receiving_equipped_items { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bReceivingInventoryItems"], if n1_35.b_receiving_inventory_items { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bReceivingArkInventoryItems"], if n1_35.b_receiving_ark_inventory_items { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bFreeCraftingMode"], if n1_35.b_free_crafting_mode { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bCanEquipItems"], if n1_35.b_can_equip_items { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bCanUseWeaponAsEquipment"], if n1_35.b_can_use_weapon_as_equipment { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bCanInventoryItems"], if n1_35.b_can_inventory_items { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bConsumeCraftingRepairingRequirementsOnStart"], if n1_35.b_consume_crafting_repairing_requirements_on_start { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bAllowRemoteCrafting"], if n1_35.b_allow_remote_crafting { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bAllowDeactivatedCrafting"], if n1_35.b_allow_deactivated_crafting { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bPreventAutoDecreaseDurability"], if n1_35.b_prevent_auto_decrease_durability { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bAllowRemoteRepairing"], if n1_35.b_allow_remote_repairing { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bAllowItemStacking"], if n1_35.b_allow_item_stacking { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bUseCraftQueue"], if n1_35.b_use_craft_queue { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bShowHiddenRemoteInventoryItems"], if n1_35.b_show_hidden_remote_inventory_items { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bForceInventoryBlueprints"], if n1_35.b_force_inventory_blueprints { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bForceInventoryNonRemovable"], if n1_35.b_force_inventory_non_removable { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bHideDefaultInventoryItemsFromDisplay"], if n1_35.b_hide_default_inventory_items_from_display { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bDataListPadMaxInventoryItems"], if n1_35.b_data_list_pad_max_inventory_items { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bAddMaxInventoryItemsToDefaultItems"], if n1_35.b_add_max_inventory_items_to_default_items { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bCheckForAutoCraftBlueprints"], if n1_35.b_check_for_auto_craft_blueprints { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bIsTributeInventory"], if n1_35.b_is_tribute_inventory { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bEquipmentMustRequireExplicitOwnerClass"], if n1_35.b_equipment_must_require_explicit_owner_class { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bEquipmentPlayerForceRequireExplicitOwnerClass"], if n1_35.b_equipment_player_force_require_explicit_owner_class { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bEquipmentForceIgnoreExplicitOwnerClass"], if n1_35.b_equipment_force_ignore_explicit_owner_class { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bUseBPInventoryRefresh"], if n1_35.b_use_bp_inventory_refresh { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bUseBPInitializeInventory"], if n1_35.b_use_bp_initialize_inventory { "T" } else { "F" })
+            f.put(["this.TheInventoryComponent.Object.bUseBPAllowAddInventoryItem"], if n1_35.b_use_bp_allow_add_inventory_item { "T" } else { "F" })
             f.give("-")
         }
         "AMissionType::PostLoadWorldFixup" => {
@@ -262,31 +306,17 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "AOceanDinoManager::Tick" => {
-            let this = blood_ark_server_core.AOceanDinoManager { ocean_dino_depth_entries_count: f.number(["this.OceanDinoDepthEntries#num"]).to_i32(), used_stasised_ocean_dinos_elements_data_count: f.number(["this.UsedStasisedOceanDinos.Elements.Data#num"]).to_i32(), used_stasised_ocean_dinos_elements_data_room: f.number(["this.UsedStasisedOceanDinos.Elements.Data#max"]).to_i32(), used_stasised_ocean_dinos_elements_data_data: f.thing(["this.UsedStasisedOceanDinos.Elements.Data#data"]), used_stasised_ocean_dinos_elements_first_free_index: f.number(["this.UsedStasisedOceanDinos.Elements.FirstFreeIndex"]).to_i32(), used_stasised_ocean_dinos_elements_num_free_indices: f.number(["this.UsedStasisedOceanDinos.Elements.NumFreeIndices"]).to_i32(), used_stasised_ocean_dinos_elements_allocation_flags_num_bits: f.number(["this.UsedStasisedOceanDinos.Elements.AllocationFlags.NumBits"]).to_i32(), used_stasised_ocean_dinos_elements_allocation_flags_max_bits: f.number(["this.UsedStasisedOceanDinos.Elements.AllocationFlags.MaxBits"]).to_i32(), used_stasised_ocean_dinos_elements_allocation_flags_secondary_data_data: f.thing(["this.UsedStasisedOceanDinos.Elements.AllocationFlags.SecondaryData.Data"]), viewers_previous_updated_elements_data_count: f.number(["this.ViewersPreviousUpdated.Elements.Data#num"]).to_i32(), viewers_previous_updated_elements_data_room: f.number(["this.ViewersPreviousUpdated.Elements.Data#max"]).to_i32(), viewers_previous_updated_elements_data_data: f.thing(["this.ViewersPreviousUpdated.Elements.Data#data"]), viewers_previous_updated_elements_first_free_index: f.number(["this.ViewersPreviousUpdated.Elements.FirstFreeIndex"]).to_i32(), viewers_previous_updated_elements_num_free_indices: f.number(["this.ViewersPreviousUpdated.Elements.NumFreeIndices"]).to_i32(), viewers_previous_updated_elements_allocation_flags_num_bits: f.number(["this.ViewersPreviousUpdated.Elements.AllocationFlags.NumBits"]).to_i32(), viewers_previous_updated_elements_allocation_flags_max_bits: f.number(["this.ViewersPreviousUpdated.Elements.AllocationFlags.MaxBits"]).to_i32(), viewers_previous_updated_elements_allocation_flags_secondary_data_data: f.thing(["this.ViewersPreviousUpdated.Elements.AllocationFlags.SecondaryData.Data"]), b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
-            let arg3 = f.number(["arg2"])
+            let this = blood_ark_server_core.AOceanDinoManager { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), ocean_dino_depth_entries_count: f.number(["this.OceanDinoDepthEntries#num"]).to_i32(), current_ocean_viewer_last_updated_positions_pairs_elements_allocation_flags_num_bits: f.number(["this.CurrentOceanViewerLastUpdatedPositions.Pairs.Elements.AllocationFlags.NumBits"]).to_i32() }
+            let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            a_ocean_dino_manager_tick(mut this, arg3, xmm1, mut f.heard)
-            f.put(["this.UsedStasisedOceanDinos.Elements.Data#data"], f.heard.thing(this.used_stasised_ocean_dinos_elements_data_data))
-            f.put(["this.UsedStasisedOceanDinos.Elements.Data#num"], "${this.used_stasised_ocean_dinos_elements_data_count}")
-            f.put(["this.UsedStasisedOceanDinos.Elements.Data#max"], "${this.used_stasised_ocean_dinos_elements_data_room}")
-            f.put(["this.UsedStasisedOceanDinos.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.used_stasised_ocean_dinos_elements_allocation_flags_secondary_data_data))
-            f.put(["this.UsedStasisedOceanDinos.Elements.AllocationFlags.NumBits"], "${this.used_stasised_ocean_dinos_elements_allocation_flags_num_bits}")
-            f.put(["this.UsedStasisedOceanDinos.Elements.AllocationFlags.MaxBits"], "${this.used_stasised_ocean_dinos_elements_allocation_flags_max_bits}")
-            f.put(["this.UsedStasisedOceanDinos.Elements.FirstFreeIndex"], "${this.used_stasised_ocean_dinos_elements_first_free_index}")
-            f.put(["this.UsedStasisedOceanDinos.Elements.NumFreeIndices"], "${this.used_stasised_ocean_dinos_elements_num_free_indices}")
-            f.put(["this.ViewersPreviousUpdated.Elements.Data#data"], f.heard.thing(this.viewers_previous_updated_elements_data_data))
-            f.put(["this.ViewersPreviousUpdated.Elements.Data#num"], "${this.viewers_previous_updated_elements_data_count}")
-            f.put(["this.ViewersPreviousUpdated.Elements.Data#max"], "${this.viewers_previous_updated_elements_data_room}")
-            f.put(["this.ViewersPreviousUpdated.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.viewers_previous_updated_elements_allocation_flags_secondary_data_data))
-            f.put(["this.ViewersPreviousUpdated.Elements.AllocationFlags.NumBits"], "${this.viewers_previous_updated_elements_allocation_flags_num_bits}")
-            f.put(["this.ViewersPreviousUpdated.Elements.AllocationFlags.MaxBits"], "${this.viewers_previous_updated_elements_allocation_flags_max_bits}")
-            f.put(["this.ViewersPreviousUpdated.Elements.FirstFreeIndex"], "${this.viewers_previous_updated_elements_first_free_index}")
-            f.put(["this.ViewersPreviousUpdated.Elements.NumFreeIndices"], "${this.viewers_previous_updated_elements_num_free_indices}")
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_ocean_dino_manager_tick(this, arg2, xmm1, world_ptr, mut f.heard)
             f.give("-")
         }
         "APlayerController::ClientCommitMapChange" => {
             let this = blood_ark_server_core.APlayerController { class: f.thing(["this.Class"]) }
-            a_player_controller_client_commit_map_change(this, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            a_player_controller_client_commit_map_change(this, arg2, mut f.heard)
             f.give("-")
         }
         "APlayerController::DelayedNetCleanup" => {
