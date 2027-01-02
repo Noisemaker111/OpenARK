@@ -211,33 +211,18 @@ priv fn ParticleVec.through(v: ParticleVec, b: ParticleFrame, w: f32) -> Particl
 /// @derived ShooterGame.pdb FMatrix::InverseFast
 @budget(max_heap_allocs: 0)
 pub fn ParticleFrame.back(m: ParticleFrame) -> ParticleFrame {
-    let a = (m.y.y * m.z.z - m.z.y * m.y.z) + m.o.y * 0.0f32
-    let b = (m.x.y * m.z.z - m.x.z * m.z.y) + 0.0f32 * m.o.y
-    let c = (m.x.y * m.y.z - m.x.z * m.y.y) + 0.0f32 * m.o.y
-    let one = 1.0f32 / (((m.x.x * a - m.y.x * b) + m.z.x * c) - m.o.x * 0.0f32)
-    let f22 = m.z.y * m.o.z - m.o.y * m.z.z
-    let f25 = m.y.y * m.o.z - m.o.y * m.y.z
-    let f28 = m.y.y * m.z.z - m.z.y * m.y.z
-    let f19 = m.x.y * m.o.z - m.x.z * m.o.y
-    let f16 = m.x.y * m.z.z - m.x.z * m.z.y
-    let f30 = m.x.y * m.y.z - m.x.z * m.y.y
+    let mat = blood_ark_functions.FMatrix {
+        m_0: m.x.x, m_1: m.x.y, m_2: m.x.z, m_3: 0.0f32,
+        m_4: m.y.x, m_5: m.y.y, m_6: m.y.z, m_7: 0.0f32,
+        m_8: m.z.x, m_9: m.z.y, m_10: m.z.z, m_11: 0.0f32,
+        m_12: m.o.x, m_13: m.o.y, m_14: m.o.z, m_15: 1.0f32,
+    }
+    let inv = mat.inverse_fast()
     ParticleFrame {
-        x: ParticleVec { x: a * one, y: -(b * one), z: c * one }
-        y: ParticleVec {
-            x: -(((m.y.x * m.z.z - m.z.x * m.y.z) + m.o.x * 0.0f32) * one)
-            y: ((m.x.x * m.z.z - m.z.x * m.x.z) + m.o.x * 0.0f32) * one
-            z: -(((m.x.x * m.y.z - m.y.x * m.x.z) + m.o.x * 0.0f32) * one)
-        }
-        z: ParticleVec {
-            x: ((m.z.y * m.y.x - m.y.y * m.z.x) + 0.0f32 * m.o.x) * one
-            y: -(((m.z.y * m.x.x - m.x.y * m.z.x) + 0.0f32 * m.o.x) * one)
-            z: ((m.y.y * m.x.x - m.x.y * m.y.x) + 0.0f32 * m.o.x) * one
-        }
-        o: ParticleVec {
-            x: -(((f22 * m.y.x - f25 * m.z.x) + f28 * m.o.x) * one)
-            y: ((f22 * m.x.x - f19 * m.z.x) + f16 * m.o.x) * one
-            z: -(((f25 * m.x.x - f19 * m.y.x) + f30 * m.o.x) * one)
-        }
+        x: ParticleVec { x: inv.m_0, y: inv.m_1, z: inv.m_2 }
+        y: ParticleVec { x: inv.m_4, y: inv.m_5, z: inv.m_6 }
+        z: ParticleVec { x: inv.m_8, y: inv.m_9, z: inv.m_10 }
+        o: ParticleVec { x: inv.m_12, y: inv.m_13, z: inv.m_14 }
     }
 }
 
