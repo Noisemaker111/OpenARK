@@ -494,11 +494,13 @@ fn ArkServer.lock_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGuid, us
     srv.environment.lock_changes.insert(sid, now)
     if use_idx == MULTI_USE_TOGGLE_LOCK {
         srv.structures.structures[si].locked = !srv.structures.structures[si].locked
+        srv.structures.rep_revision += 1u64
+        srv.multicast_structure_flag(si, "bIsLocked")
     } else {
         srv.structures.structures[si].pin_locked = false
         srv.structures.structures[si].pin_code = 0i32
+        srv.structures.rep_revision += 1u64
         srv.multicast_structure_flag(si, "bIsPinLocked")
     }
-    srv.multicast_structure_flag(si, "bIsLocked")
     true
 }

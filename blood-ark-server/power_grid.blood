@@ -274,7 +274,7 @@ pub fn ArkServer.device_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: 
     if k >= srv.devices.len() || !srv.devices[k].requires_power || !srv.devices[k].can_toggle { return false }
     let team = srv.gameplay.targeting_team[ai]
     let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-    if !is_structure_friendly(s, team, steam) { return true }
+    if !is_structure_friendly(s, team, steam) || !srv.rank_allows_structure(pi, si, false) { return true }
     if use_idx == MULTI_USE_TOGGLE_CONTAINER {
         let now = srv.world_time_secs()
         if now - s.processor.set_at <= srv.devices[k].activation_cooldown { return true }
