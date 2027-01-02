@@ -41,3 +41,13 @@ test "item_goes_on checks BPCanEquipItem and creature_ridden stops targeting on 
     assert host.object_prop(dino, "Rider").is_none()
     assert host.script_faults.is_empty()
 }
+
+test "take_pick dispatches BPInterceptUseAction and BPHandleUseButtonPress without faults" {
+    let host = ArkNativeHost.new()
+    let pc = host.memory.spawn_object("PC_W58", "ShooterPlayerController")
+    let dino = host.memory.spawn_object("Dino_W58", "PrimalDinoCharacter")
+    let buff = host.memory.spawn_object("Buff_W58", "PrimalBuff")
+    host.keep(dino, "Buffs", .Array([.Object(.Some(buff))]))
+    assert host.take_pick(dino, pc, 0i32)
+    assert host.script_faults.is_empty()
+}
