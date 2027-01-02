@@ -581,12 +581,12 @@ test "find_aimed_live_dino detects injured and knocked-out dinos in forward cone
 /// radial selector query and dismiss functions (`blood_ark_functions`).
 /// @derived ShooterGame.exe AShooterHUD::IsUsingRadialSelector
 pub struct HudRadialState {
-    pub raw: blood_ark_functions.AShooterHUD
+    pub raw: blood_ark_client_core.AShooterHUD
 }
 
 pub fn HudRadialState.new() -> HudRadialState {
     HudRadialState {
-        raw: blood_ark_functions.AShooterHUD {
+        raw: blood_ark_client_core.AShooterHUD {
             current_radial_selector: 0u64,
             whistle_radial_selector: 1u64,
             emote_radial_selector: 2u64,
@@ -599,19 +599,19 @@ pub fn HudRadialState.new() -> HudRadialState {
 }
 
 @budget(max_heap_allocs: 0)
-pub fn HudRadialState.is_open(r: HudRadialState) -> bool { r.raw.is_using_radial_selector() }
+pub fn HudRadialState.is_open(r: HudRadialState) -> bool { blood_ark_client_ui_widgets.a_shooter_hud__is_using_radial_selector(r.raw) }
 @budget(max_heap_allocs: 0)
-pub fn HudRadialState.is_whistle(r: HudRadialState) -> bool { r.raw.is_using_whistle_radial_selector() }
+pub fn HudRadialState.is_whistle(r: HudRadialState) -> bool { blood_ark_client_ui_widgets.a_shooter_hud__is_using_whistle_radial_selector(r.raw) }
 @budget(max_heap_allocs: 0)
-pub fn HudRadialState.is_emote(r: HudRadialState) -> bool { r.raw.is_using_emote_radial_selector() }
+pub fn HudRadialState.is_emote(r: HudRadialState) -> bool { blood_ark_client_ui_widgets.a_shooter_hud__is_using_emote_radial_selector(r.raw) }
 @budget(max_heap_allocs: 0)
-pub fn HudRadialState.is_inventory(r: HudRadialState) -> bool { r.raw.is_using_inventory_radial_selector() }
+pub fn HudRadialState.is_inventory(r: HudRadialState) -> bool { blood_ark_client_ui_widgets.a_shooter_hud__is_using_inventory_radial_selector(r.raw) }
 @budget(max_heap_allocs: 0)
-pub fn HudRadialState.is_multi_use(r: HudRadialState) -> bool { r.raw.is_using_multi_use_radial_selector() }
+pub fn HudRadialState.is_multi_use(r: HudRadialState) -> bool { blood_ark_client_ui_widgets.a_shooter_hud__is_using_multi_use_radial_selector(r.raw) }
 @budget(max_heap_allocs: 0)
-pub fn HudRadialState.is_player_action(r: HudRadialState) -> bool { r.raw.is_using_player_action_radial_selector() }
+pub fn HudRadialState.is_player_action(r: HudRadialState) -> bool { blood_ark_client_ui_widgets.a_shooter_hud__is_using_player_action_radial_selector(r.raw) }
 @budget(max_heap_allocs: 0)
-pub fn HudRadialState.is_custom(r: HudRadialState) -> bool { r.raw.is_using_custom_wheel_radial_selector() }
+pub fn HudRadialState.is_custom(r: HudRadialState) -> bool { blood_ark_client_ui_widgets.a_shooter_hud__is_using_custom_wheel_radial_selector(r.raw) }
 
 /// Resolves the live target actor of the multi-use radial selector via `ClientLiveObjectTable`.
 /// @derived ShooterGame.exe AShooterHUD::GetMultiUseRadialSelectorTargetActor
@@ -630,13 +630,13 @@ pub fn HudRadialState.open_inventory(mut r: HudRadialState) { r.raw.current_radi
 pub fn HudRadialState.open_player_action(mut r: HudRadialState) { r.raw.current_radial_selector = r.raw.player_action_radial_selector }
 
 @budget(max_heap_allocs: 0)
-pub fn HudRadialState.end_whistle(mut r: HudRadialState) { r.raw.end_whistle_radial_selector() }
+pub fn HudRadialState.end_whistle(mut r: HudRadialState) { blood_ark_client_ui_widgets.a_shooter_hud__end_whistle_radial_selector(mut r.raw) }
 @budget(max_heap_allocs: 0)
-pub fn HudRadialState.end_emote(mut r: HudRadialState) { r.raw.end_emote_radial_selector() }
+pub fn HudRadialState.end_emote(mut r: HudRadialState) { blood_ark_client_ui_widgets.a_shooter_hud__end_emote_radial_selector(mut r.raw) }
 @budget(max_heap_allocs: 0)
-pub fn HudRadialState.end_inventory(mut r: HudRadialState) { r.raw.end_inventory_radial_selector() }
+pub fn HudRadialState.end_inventory(mut r: HudRadialState) { blood_ark_client_ui_widgets.a_shooter_hud__end_inventory_radial_selector(mut r.raw) }
 @budget(max_heap_allocs: 0)
-pub fn HudRadialState.end_player_action(mut r: HudRadialState) { r.raw.end_player_action_radial_selector() }
+pub fn HudRadialState.end_player_action(mut r: HudRadialState) { blood_ark_client_ui_widgets.a_shooter_hud__end_player_action_radial_selector(mut r.raw) }
 
 test "HudRadialState delegates to lifted AShooterHUD radial selector state machine and player_is_dead_status" {
     let rad = HudRadialState.new()
@@ -686,7 +686,7 @@ test "HudRadialState delegates to lifted AShooterHUD radial selector state machi
 /// @derived ShooterGame.exe AShooterHUD::GetChatBoxWidget
 @budget(max_heap_allocs: 0)
 pub fn hud_widget_handles_and_crosshair(chat_ptr: u64, sub_ptr: u64, chat_vis: bool, cx: f32, cy: f32, owner_ptr: u64) -> (u64, u64, bool, f32, f32, u64) {
-    let h = blood_ark_functions.AShooterHUD {
+    let h = blood_ark_client_core.AShooterHUD {
         chat_box_ui: chat_ptr,
         my_subtitles_hud: sub_ptr,
         b_chat_visible: chat_vis,
@@ -694,29 +694,29 @@ pub fn hud_widget_handles_and_crosshair(chat_ptr: u64, sub_ptr: u64, chat_vis: b
         current_crosshair_screen_location_y: cy,
         player_owner: owner_ptr,
     }
-    let ch = h.get_current_crosshair_screen_location()
+    let ch = blood_ark_client_ui_widgets.a_shooter_hud__get_current_crosshair_screen_location(h)
     (h.get_chat_box_widget(), h.get_subtitles_widget(), h.is_chat_box_visible(), ch.x, ch.y, h.get_player_owner())
 }
 
 /// Exercises radial selector end/query and division scalar helpers via lifted `ShooterGame.exe` `AShooterHUD` / `URadialSelectorHUD`.
 /// @derived ShooterGame.exe AShooterHUD::IsUsingRadialSelector
 pub fn hud_radial_selector_ops(sel: i32, num_div: i32, action_binding: i32) -> (bool, bool, f32, i32, i32) {
-    let h = blood_ark_functions.AShooterHUD {
+    let h = blood_ark_client_core.AShooterHUD {
         current_radial_selector: 1u64,
         emote_radial_selector: 2u64,
         inventory_radial_selector: 3u64,
         player_action_radial_selector: 4u64,
         whistle_radial_selector: 1u64,
     }
-    let before = h.is_using_radial_selector()
+    let before = blood_ark_client_ui_widgets.a_shooter_hud__is_using_radial_selector(h)
     h.end_emote_radial_selector()
     h.end_inventory_radial_selector()
     h.end_player_action_radial_selector()
     h.end_whistle_radial_selector()
     let after = h.is_using_radial_selector()
-    let rad = blood_ark_functions.URadialSelectorHUD { current_selection: sel, num_divisions: num_div }
+    let rad = blood_ark_client_core.URadialSelectorHUD { current_selection: sel, num_divisions: num_div }
     let binds: Vec<i32> = [0i32, 0i32, action_binding]
-    let pa = blood_ark_functions.URadialSelectorHUD_PlayerAction { current_selection: sel, int_action_bindings_count: 3i32, int_action_bindings_: binds }
+    let pa = blood_ark_client_core.URadialSelectorHUD_PlayerAction { current_selection: sel, int_action_bindings_count: 3i32, int_action_bindings_: binds }
     (before, after, rad.get_num_division_scalar(), rad.get_current_selection_index(), pa.get_selected_action())
 }
 
@@ -724,25 +724,25 @@ pub fn hud_radial_selector_ops(sel: i32, num_div: i32, action_binding: i32) -> (
 /// @derived ShooterGame.exe AShooterHUD::TryCreateChatWidget
 @budget(max_heap_allocs: 0)
 pub fn hud_try_create_chat_widget(existing_chat_ui: u64) -> bool {
-    blood_ark_functions.AShooterHUD { chat_box_ui: existing_chat_ui }.try_create_chat_widget()
+    blood_ark_client_ui_widgets.a_shooter_hud__try_create_chat_widget(blood_ark_client_core.AShooterHUD { chat_box_ui: existing_chat_ui })
 }
 
 /// Reads owning player controller and pawn via lifted `ShooterGame.exe` `AHUD::GetOwningPlayerController` / `GetOwningPawn`.
 /// @derived ShooterGame.exe AHUD::GetOwningPlayerController
 @budget(max_heap_allocs: 0)
 pub fn hud_owning_handles(player_owner: u64, pawn: u64) -> (u64, u64) {
-    let h = blood_ark_functions.AHUD { player_owner }
-    let pc = blood_ark_functions.APlayerController { pawn }
-    (h.get_owning_player_controller(), h.get_owning_pawn(pc))
+    let h = blood_ark_client_core.AHUD { player_owner }
+    let pc = blood_ark_client_core.APlayerController { pawn }
+    (blood_ark_client_player_base.ahud__get_owning_player_controller(h), h.get_owning_pawn(pc))
 }
 
 /// Configures canvas allowed modes and render target rect via lifted `ShooterGame.exe` `FCanvas` methods.
 /// @derived ShooterGame.exe FCanvas::SetAllowedModes
 @budget(max_heap_allocs: 0)
 pub fn hud_canvas_setup(modes: u32, min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> (u32, i32, i32, i32, i32) {
-    let c = blood_ark_functions.FCanvas {}
-    c.set_allowed_modes(modes)
-    c.set_render_target_rect(blood_ark_functions.FIntRect { min_x, min_y, max_x, max_y })
+    let c = blood_ark_client_core.FCanvas {}
+    blood_ark_client_ui_widgets.f_canvas__set_allowed_modes(mut c, modes)
+    blood_ark_client_ui_widgets.f_canvas__set_render_target_rect(mut c, blood_ark_client_core.FIntRect { min_x, min_y, max_x, max_y })
     (c.allowed_modes, c.view_rect_min_x, c.view_rect_min_y, c.view_rect_max_x, c.view_rect_max_y)
 }
 
@@ -750,10 +750,10 @@ pub fn hud_canvas_setup(modes: u32, min_x: i32, min_y: i32, max_x: i32, max_y: i
 /// @derived ShooterGame.exe FCanvasTextItem::EnableShadow
 @budget(max_heap_allocs: 0)
 pub fn hud_canvas_text_shadow(r: f32, g: f32, b: f32, a: f32, ox: f32, oy: f32) -> (f32, f32, f32) {
-    let item = blood_ark_functions.FCanvasTextItem {}
-    item.enable_shadow(
-        blood_ark_functions.FLinearColor { r, g, b, a },
-        blood_ark_functions.FVector2D { x: ox, y: oy },
+    let item = blood_ark_client_core.FCanvasTextItem {}
+    blood_ark_client_ui_widgets.f_canvas_text_item__enable_shadow(mut item,
+        blood_ark_client_core.FLinearColor { r, g, b, a },
+        blood_ark_client_core.FVector2D { x: ox, y: oy },
     )
     (item.shadow_color_a, item.shadow_offset_x, item.shadow_offset_y)
 }
@@ -762,7 +762,7 @@ pub fn hud_canvas_text_shadow(r: f32, g: f32, b: f32, a: f32, ox: f32, oy: f32) 
 /// @derived ShooterGame.exe UCanvas::MakeIcon
 @budget(max_heap_allocs: 0)
 pub fn hud_canvas_make_icon(tex: u64, u: f32, v: f32, ul: f32, vl: f32) -> (u64, f32, f32, f32, f32) {
-    let ic = blood_ark_functions.UCanvas.make_icon(tex, u, v, ul, vl)
+    let ic = blood_ark_client_ui_widgets.u_canvas__make_icon(tex, u, v, ul, vl)
     (ic.texture, ic.u, ic.v, ic.ul, ic.vl)
 }
 
@@ -770,10 +770,10 @@ pub fn hud_canvas_make_icon(tex: u64, u: f32, v: f32, ul: f32, vl: f32) -> (u64,
 /// @derived ShooterGame.exe UCanvas::SetDrawColor
 @budget(max_heap_allocs: 0)
 pub fn hud_canvas_draw_color(r: u8, g: u8, b: u8, a: u8) -> (u8, u8, u8, u8) {
-    let c = blood_ark_functions.UCanvas {}
+    let c = blood_ark_client_core.UCanvas {}
     let col = hud_color_with_alpha(r, g, b, a)
-    c.set_draw_color_1(0u8, 0u8, 0u8, 0u8)
-    c.set_draw_color_2(blood_ark_functions.FColor { r: col.0, g: col.1, b: col.2, a: col.3 })
+    blood_ark_client_ui_widgets.u_canvas__set_draw_color_1(mut c, 0u8, 0u8, 0u8, 0u8)
+    blood_ark_client_ui_widgets.u_canvas__set_draw_color_2(mut c, blood_ark_client_core.FColor { r: col.0, g: col.1, b: col.2, a: col.3 })
     (c.draw_color_r, c.draw_color_g, c.draw_color_b, c.draw_color_a)
 }
 
@@ -781,9 +781,9 @@ pub fn hud_canvas_draw_color(r: u8, g: u8, b: u8, a: u8) -> (u8, u8, u8, u8) {
 /// @derived ShooterGame.exe UHUDActiveMissionWidget::HaveActiveMission
 @budget(max_heap_allocs: 0)
 pub fn hud_has_active_mission(mission_ptr: u64, mission_state: u8) -> bool {
-    let w = blood_ark_functions.UHUDActiveMissionWidget { active_mission: mission_ptr }
-    let m = blood_ark_functions.AMissionType { mission_state }
-    w.have_active_mission(m)
+    let w = blood_ark_client_core.UHUDActiveMissionWidget { active_mission: mission_ptr }
+    let m = blood_ark_client_core.AMissionType { mission_state }
+    blood_ark_client_ui_widgets.uhud_active_mission_widget__have_active_mission(w, m)
 }
 
 /// Interactive death/respawn flow state supporting random spawn zones and bed selection with cooldown.

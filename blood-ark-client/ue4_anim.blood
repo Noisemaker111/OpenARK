@@ -533,8 +533,8 @@ priv fn read_anim_quat_key(mut r: Reader, buf: [u8], format: u32, mask: u32, ran
     }
     if format == ACF_FLOAT32 {
         let p = r.u32(buf)?
-        let q = blood_ark_functions.FQuat {}
-        (blood_ark_functions.FQuatFloat32NoW { packed: p }).to_quat(mut q)
+        let q = blood_ark_client_core.FQuat {}
+        blood_ark_client_anim_move_cam_net.f_quat_float32_no_w__to_quat((blood_ark_client_core.FQuatFloat32NoW { packed: p }), mut q)
         return AnimQuat { x: q.x, y: q.y, z: q.z, w: q.w }
     }
     if format == ACF_IDENTITY {

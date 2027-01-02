@@ -145,29 +145,29 @@ pub fn anim_time_after(at: f32, step: f32, long: f32, repeats: bool) -> f32 {
 /// @derived ShooterGame.pdb FAnimSegment::GetValidPlayRate
 @budget(max_heap_allocs: 0)
 pub fn AnimPiece.speed(p: AnimPiece, rate: f32) -> f32 {
-    let seg = blood_ark_functions.FAnimSegment { anim_reference: 1u64, anim_play_rate: p.rate }
-    let seq = blood_ark_functions.UAnimSequenceBase { rate_scale: rate }
-    seg.get_valid_play_rate(seq)
+    let seg = blood_ark_client_core.FAnimSegment { anim_reference: 1u64, anim_play_rate: p.rate }
+    let seq = blood_ark_client_core.UAnimSequenceBase { rate_scale: rate }
+    blood_ark_client_anim_move_cam_net.f_anim_segment__get_valid_play_rate(seg, seq)
 }
 
 /// @derived ShooterGame.pdb FAnimSegment::GetLength
 @budget(max_heap_allocs: 0)
 pub fn AnimPiece.long(p: AnimPiece, rate: f32) -> f32 {
-    let seg = blood_ark_functions.FAnimSegment {
+    let seg = blood_ark_client_core.FAnimSegment {
         anim_reference: 1u64,
         anim_start_time: p.from,
         anim_end_time: p.to,
         anim_play_rate: p.rate,
         looping_count: p.times.to_i32(),
     }
-    let seq = blood_ark_functions.UAnimSequenceBase { rate_scale: rate }
-    seg.get_length(seq)
+    let seq = blood_ark_client_core.UAnimSequenceBase { rate_scale: rate }
+    blood_ark_client_anim_move_cam_net.f_anim_segment__get_length(seg, seq)
 }
 
 /// Which time of its own animation a piece shows at the time `at` of the montage.
 /// @derived ShooterGame.pdb FAnimSegment::ConvertTrackPosToAnimPos
 pub fn AnimPiece.shows(p: AnimPiece, rate: f32, at: f32) -> f32 {
-    let seg = blood_ark_functions.FAnimSegment {
+    let seg = blood_ark_client_core.FAnimSegment {
         anim_reference: 1u64,
         start_pos: p.at,
         anim_start_time: p.from,
@@ -175,8 +175,8 @@ pub fn AnimPiece.shows(p: AnimPiece, rate: f32, at: f32) -> f32 {
         anim_play_rate: p.rate,
         looping_count: p.times.to_i32(),
     }
-    let seq = blood_ark_functions.UAnimSequenceBase { rate_scale: rate }
-    seg.convert_track_pos_to_anim_pos(at, seq)
+    let seq = blood_ark_client_core.UAnimSequenceBase { rate_scale: rate }
+    blood_ark_client_anim_move_cam_net.f_anim_segment__convert_track_pos_to_anim_pos(seg, at, seq)
 }
 
 /// The moments of the animation `of` that a montage passes in this piece between two of its times.

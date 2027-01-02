@@ -1,0 +1,836 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_widget_0".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_ui_widgets
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s3_widget_0_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "FAtlasVisualizer::GetSize" => {
+            let this = blood_ark_client_core.Nl_FAtlasVisualizer {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_atlas_visualizer_get_size(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FAtlasVisualizer::OnGetSelectedItemText" => {
+            let this = blood_ark_client_core.Nl_FAtlasVisualizer { selected_atlas_page_object: f.thing(["this.SelectedAtlasPage.Object"]), selected_atlas_page_weak_reference_count_reference_controller: f.thing(["this.SelectedAtlasPage.WeakReferenceCount.ReferenceController"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = f_atlas_visualizer_on_get_selected_item_text(this, arg1, n1_1, mut f.heard)
+            f.give("${given}")
+        }
+        "FCheckBoxStyle::SetUncheckedPressedImage" => {
+            let this = blood_ark_client_core.Nl_FCheckBoxStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_check_box_style_set_unchecked_pressed_image(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.UncheckedPressedImage.ImageSize.X"], f.heard.f32(this.unchecked_pressed_image_image_size_x))
+            f.put(["this.UncheckedPressedImage.ImageSize.Y"], f.heard.f32(this.unchecked_pressed_image_image_size_y))
+            f.put(["this.UncheckedPressedImage.DrawAs"], "${this.unchecked_pressed_image_draw_as}")
+            f.put(["this.UncheckedPressedImage.Margin.Left"], f.heard.f32(this.unchecked_pressed_image_margin_left))
+            f.put(["this.UncheckedPressedImage.Margin.Top"], f.heard.f32(this.unchecked_pressed_image_margin_top))
+            f.put(["this.UncheckedPressedImage.Margin.Right"], f.heard.f32(this.unchecked_pressed_image_margin_right))
+            f.put(["this.UncheckedPressedImage.Margin.Bottom"], f.heard.f32(this.unchecked_pressed_image_margin_bottom))
+            f.put(["this.UncheckedPressedImage.Tint_DEPRECATED.R"], f.heard.f32(this.unchecked_pressed_image_tint_deprecated_r))
+            f.put(["this.UncheckedPressedImage.Tint_DEPRECATED.G"], f.heard.f32(this.unchecked_pressed_image_tint_deprecated_g))
+            f.put(["this.UncheckedPressedImage.Tint_DEPRECATED.B"], f.heard.f32(this.unchecked_pressed_image_tint_deprecated_b))
+            f.put(["this.UncheckedPressedImage.Tint_DEPRECATED.A"], f.heard.f32(this.unchecked_pressed_image_tint_deprecated_a))
+            f.put(["this.UncheckedPressedImage.Tiling"], "${this.unchecked_pressed_image_tiling}")
+            f.put(["this.UncheckedPressedImage.Mirroring"], "${this.unchecked_pressed_image_mirroring}")
+            f.put(["this.UncheckedPressedImage.ImageType"], "${this.unchecked_pressed_image_image_type}")
+            f.put(["this.UncheckedPressedImage.ResourceObject"], f.heard.thing(this.unchecked_pressed_image_resource_object))
+            f.put(["this.UncheckedPressedImage.ResourceName"], f.heard.name(this.unchecked_pressed_image_resource_name))
+            f.put(["this.UncheckedPressedImage.bIsDynamicallyLoaded"], if this.unchecked_pressed_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.UncheckedPressedImage.bHasUObject_DEPRECATED"], if this.unchecked_pressed_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FDockTabStyle::SetColorOverlayBrush" => {
+            let this = blood_ark_client_core.Nl_FDockTabStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_dock_tab_style_set_color_overlay_brush(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.ColorOverlayBrush.ImageSize.X"], f.heard.f32(this.color_overlay_brush_image_size_x))
+            f.put(["this.ColorOverlayBrush.ImageSize.Y"], f.heard.f32(this.color_overlay_brush_image_size_y))
+            f.put(["this.ColorOverlayBrush.DrawAs"], "${this.color_overlay_brush_draw_as}")
+            f.put(["this.ColorOverlayBrush.Margin.Left"], f.heard.f32(this.color_overlay_brush_margin_left))
+            f.put(["this.ColorOverlayBrush.Margin.Top"], f.heard.f32(this.color_overlay_brush_margin_top))
+            f.put(["this.ColorOverlayBrush.Margin.Right"], f.heard.f32(this.color_overlay_brush_margin_right))
+            f.put(["this.ColorOverlayBrush.Margin.Bottom"], f.heard.f32(this.color_overlay_brush_margin_bottom))
+            f.put(["this.ColorOverlayBrush.Tint_DEPRECATED.R"], f.heard.f32(this.color_overlay_brush_tint_deprecated_r))
+            f.put(["this.ColorOverlayBrush.Tint_DEPRECATED.G"], f.heard.f32(this.color_overlay_brush_tint_deprecated_g))
+            f.put(["this.ColorOverlayBrush.Tint_DEPRECATED.B"], f.heard.f32(this.color_overlay_brush_tint_deprecated_b))
+            f.put(["this.ColorOverlayBrush.Tint_DEPRECATED.A"], f.heard.f32(this.color_overlay_brush_tint_deprecated_a))
+            f.put(["this.ColorOverlayBrush.Tiling"], "${this.color_overlay_brush_tiling}")
+            f.put(["this.ColorOverlayBrush.Mirroring"], "${this.color_overlay_brush_mirroring}")
+            f.put(["this.ColorOverlayBrush.ImageType"], "${this.color_overlay_brush_image_type}")
+            f.put(["this.ColorOverlayBrush.ResourceObject"], f.heard.thing(this.color_overlay_brush_resource_object))
+            f.put(["this.ColorOverlayBrush.ResourceName"], f.heard.name(this.color_overlay_brush_resource_name))
+            f.put(["this.ColorOverlayBrush.bIsDynamicallyLoaded"], if this.color_overlay_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ColorOverlayBrush.bHasUObject_DEPRECATED"], if this.color_overlay_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FDynamicResourceMap::AddMaterialResource" => {
+            let this = blood_ark_client_core.Nl_FDynamicResourceMap { material_resource_map_pairs_elements_num_free_indices: f.number(["this.MaterialResourceMap.Pairs.Elements.NumFreeIndices"]).to_i32(), material_resource_map_pairs_elements_data_count: f.number(["this.MaterialResourceMap.Pairs.Elements.Data#num"]).to_i32(), material_resource_map_pairs_elements_data_room: f.number(["this.MaterialResourceMap.Pairs.Elements.Data#max"]).to_i32(), material_resource_map_pairs_elements_data_data: f.number(["this.MaterialResourceMap.Pairs.Elements.Data#data"]), material_resource_map_pairs_elements_allocation_flags_num_bits: f.number(["this.MaterialResourceMap.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), material_resource_map_pairs_elements_allocation_flags_max_bits: f.number(["this.MaterialResourceMap.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), material_resource_map_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.MaterialResourceMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), material_resource_map_pairs_elements_first_free_index: f.number(["this.MaterialResourceMap.Pairs.Elements.FirstFreeIndex"]).to_i32(), material_resource_map_pairs_hash_size: f.number(["this.MaterialResourceMap.Pairs.HashSize"]).to_i32(), material_resource_map_pairs_hash_secondary_data_data: f.thing(["this.MaterialResourceMap.Pairs.Hash.SecondaryData.Data"]), material_resource_map_pairs_hash_inline_data_0: f.number(["this.MaterialResourceMap.Pairs.Hash.InlineData.0"]).to_i32(), native_texture_map_pairs_elements_data_data: f.number(["this.NativeTextureMap.Pairs.Elements.Data#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_11 = blood_ark_client_core.Nl_FSetElementId {}
+            let arg1_obj = blood_ark_client_core.Nl_UMaterialInterface { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let arr_695 = blood_ark_client_core.Nl_TSetElement_TPair_TWeakObjectPtr_UMaterialInterface_FWeakObjectPtr_FIndexToObject_TSharedPtr_FSlateMaterialResource_0 {}
+            let arr_695_i32: Vec<i32> = []
+            let arr_319_u64: Vec<u64> = []
+            let arr_809_u32: Vec<u32> = []
+            let arr_2912_u32: Vec<u32> = []
+            let arr_809_u64: Vec<u64> = []
+            let arr_2912_u64: Vec<u64> = []
+            f_dynamic_resource_map_add_material_resource(mut this, arg1, arg3, n1_11, arg1_obj, arr_695, arr_695_i32, arr_319_u64, arr_809_u32, arr_2912_u32, arr_809_u64, arr_2912_u64, mut f.heard)
+            f.put(["this.MaterialResourceMap.Pairs.Elements.Data#data"], f.heard.thing(this.material_resource_map_pairs_elements_data_data))
+            f.put(["this.MaterialResourceMap.Pairs.Elements.Data#num"], "${this.material_resource_map_pairs_elements_data_count}")
+            f.put(["this.MaterialResourceMap.Pairs.Elements.Data#max"], "${this.material_resource_map_pairs_elements_data_room}")
+            f.put(["this.MaterialResourceMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.material_resource_map_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.MaterialResourceMap.Pairs.Elements.AllocationFlags.NumBits"], "${this.material_resource_map_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.MaterialResourceMap.Pairs.Elements.AllocationFlags.MaxBits"], "${this.material_resource_map_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.MaterialResourceMap.Pairs.Elements.FirstFreeIndex"], "${this.material_resource_map_pairs_elements_first_free_index}")
+            f.put(["this.MaterialResourceMap.Pairs.Elements.NumFreeIndices"], "${this.material_resource_map_pairs_elements_num_free_indices}")
+            f.put(["this.MaterialResourceMap.Pairs.Hash.InlineData.0"], "${this.material_resource_map_pairs_hash_inline_data_0}")
+            f.put(["this.MaterialResourceMap.Pairs.HashSize"], "${this.material_resource_map_pairs_hash_size}")
+            f.give("-")
+        }
+        "FExternalDragOperation::IsOfTypeImpl" => {
+            let this = blood_ark_client_core.Nl_FExternalDragOperation {  }
+            let given = f_external_drag_operation_is_of_type_impl(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FGenericWindow::GetFullScreenInfo" => {
+            let this = blood_ark_client_core.Nl_FGenericWindow {  }
+            f_generic_window_get_full_screen_info(this, f.heard)
+            f.give("-")
+        }
+        "FHittestGrid::BeginFrame" => {
+            let this = blood_ark_client_core.Nl_FHittestGrid { cells_room: f.number(["this.Cells#max"]).to_i32(), cells_data: f.number(["this.Cells#data"]) }
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = blood_ark_client_core.Nl_FSlateRect { left: f.f32(["arg0*.Left"]), top: f.f32(["arg0*.Top"]), right: f.f32(["arg0*.Right"]), bottom: f.f32(["arg0*.Bottom"]) }
+            let n1_13 = blood_ark_client_core.Nl_FHittestGrid_FCell {}
+            let n1_4 = blood_ark_client_core.Nl_TArray_FHittestGrid_FCachedWidget_TSizedDefaultAllocator_32 {}
+            f_hittest_grid_begin_frame(this, arg2, arg3, arg1_obj, n1_13, n1_4, mut f.heard)
+            f.give("-")
+        }
+        "FInputModeUIOnly::SetWidgetToFocus" => {
+            let this = blood_ark_client_core.Nl_FInputModeUIOnly { widget_to_focus_object: f.number(["this.WidgetToFocus.Object"]), widget_to_focus_shared_reference_count_reference_controller: f.thing(["this.WidgetToFocus.SharedReferenceCount.ReferenceController"]) }
+            let n1_0 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = f_input_mode_ui_only_set_widget_to_focus(mut this, n1_0, mut f.heard)
+            f.put(["this.WidgetToFocus.Object"], f.heard.thing(this.widget_to_focus_object))
+            f.put(["this.WidgetToFocus.SharedReferenceCount.ReferenceController"], f.heard.thing(this.widget_to_focus_shared_reference_count_reference_controller))
+            f.give(f.heard.thing(given))
+        }
+        "FPrimalImageDecorator::Create#1" => {
+            let this = blood_ark_client_core.Nl_FPrimalImageDecorator { run_name_data: f.number(["this.RunName#data"]) }
+            let arg2 = f.number(["arg2"])
+            let heap0 = blood_ark_client_core.Nl_FPrimalImageDecorator {}
+            let given = f_primal_image_decorator_create_1(mut this, arg2, heap0, mut f.heard)
+            f.put(["this.RunName#data"], f.heard.thing(this.run_name_data))
+            f.give("${given}")
+        }
+        "FPrimalImageDecorator::Create#2" => {
+            let this = blood_ark_client_core.Nl_FPrimalImageDecorator {  }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n10_0 = blood_ark_client_core.Nl_TArray_wchar_t_TSizedDefaultAllocator_32 {}
+            let heap4 = blood_ark_client_core.Nl_FSlateImageRun {}
+            let n24_12 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = f_primal_image_decorator_create_2(this, arg1, arg3, n10_0, heap4, n24_12, mut f.heard)
+            f.give("${given}")
+        }
+        "FRHICommandSetLocalBoundShaderState::Execute" => {
+            let this = blood_ark_client_core.Nl_FRHICommandSetLocalBoundShaderState {  }
+            frhi_command_set_local_bound_shader_state_execute(this, f.heard)
+            f.give("-")
+        }
+        "FSearchBoxStyle::SetUpArrowImage" => {
+            let this = blood_ark_client_core.Nl_FSearchBoxStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_search_box_style_set_up_arrow_image(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.UpArrowImage.ImageSize.X"], f.heard.f32(this.up_arrow_image_image_size_x))
+            f.put(["this.UpArrowImage.ImageSize.Y"], f.heard.f32(this.up_arrow_image_image_size_y))
+            f.put(["this.UpArrowImage.DrawAs"], "${this.up_arrow_image_draw_as}")
+            f.put(["this.UpArrowImage.Margin.Left"], f.heard.f32(this.up_arrow_image_margin_left))
+            f.put(["this.UpArrowImage.Margin.Top"], f.heard.f32(this.up_arrow_image_margin_top))
+            f.put(["this.UpArrowImage.Margin.Right"], f.heard.f32(this.up_arrow_image_margin_right))
+            f.put(["this.UpArrowImage.Margin.Bottom"], f.heard.f32(this.up_arrow_image_margin_bottom))
+            f.put(["this.UpArrowImage.Tint_DEPRECATED.R"], f.heard.f32(this.up_arrow_image_tint_deprecated_r))
+            f.put(["this.UpArrowImage.Tint_DEPRECATED.G"], f.heard.f32(this.up_arrow_image_tint_deprecated_g))
+            f.put(["this.UpArrowImage.Tint_DEPRECATED.B"], f.heard.f32(this.up_arrow_image_tint_deprecated_b))
+            f.put(["this.UpArrowImage.Tint_DEPRECATED.A"], f.heard.f32(this.up_arrow_image_tint_deprecated_a))
+            f.put(["this.UpArrowImage.Tiling"], "${this.up_arrow_image_tiling}")
+            f.put(["this.UpArrowImage.Mirroring"], "${this.up_arrow_image_mirroring}")
+            f.put(["this.UpArrowImage.ImageType"], "${this.up_arrow_image_image_type}")
+            f.put(["this.UpArrowImage.ResourceObject"], f.heard.thing(this.up_arrow_image_resource_object))
+            f.put(["this.UpArrowImage.ResourceName"], f.heard.name(this.up_arrow_image_resource_name))
+            f.put(["this.UpArrowImage.bIsDynamicallyLoaded"], if this.up_arrow_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.UpArrowImage.bHasUObject_DEPRECATED"], if this.up_arrow_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FSlateApplication::FindPathToWidget" => {
+            let this = blood_ark_client_core.Nl_FSlateApplication { active_modal_windows_count: f.number(["this.ActiveModalWindows#num"]).to_i32(), slate_windows_count: f.number(["this.SlateWindows#num"]).to_i32(), active_modal_windows_data: f.thing(["this.ActiveModalWindows#data"]), slate_windows_data: f.thing(["this.SlateWindows#data"]), renderer_object: f.number(["this.Renderer.Object"]) }
+            let e_15_3 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_388 = blood_ark_client_core.Nl_TSharedPtr_SWindow_0 {}
+            let n1_8 = blood_ark_client_core.Nl_TSharedRef_SWindow_0 {}
+            let n19_10 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_8 = blood_ark_client_core.Nl_TSharedRef_SWindow_0 {}
+            let arr_388_u64: Vec<u64> = []
+            let given = f_slate_application_find_path_to_widget(this, e_15_3, arr_388, n1_8, n19_10, n2_8, arr_388_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSlateApplication::InitializeSound" => {
+            let this = blood_ark_client_core.Nl_FSlateApplication { slate_sound_device_shared_reference_count_reference_controller: f.thing(["this.SlateSoundDevice.SharedReferenceCount.ReferenceController"]), renderer_object: f.number(["this.Renderer.Object"]) }
+            let n1_0 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            f_slate_application_initialize_sound(mut this, n1_0, mut f.heard)
+            f.put(["this.SlateSoundDevice.Object"], f.heard.thing(this.slate_sound_device_object))
+            f.put(["this.SlateSoundDevice.SharedReferenceCount.ReferenceController"], f.heard.thing(this.slate_sound_device_shared_reference_count_reference_controller))
+            f.give("-")
+        }
+        "FSlateElementBatcher::AddBoxElement" => {
+            let this = blood_ark_client_core.Nl_FSlateElementBatcher {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FSlateDrawElement { data_payload_angle: f.f32(["arg0*.DataPayload.Angle"]) }
+            f_slate_element_batcher_add_box_element(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "FSlateNotificationManager::GetWindows" => {
+            let this = blood_ark_client_core.Nl_FSlateNotificationManager {  }
+            f_slate_notification_manager_get_windows(this, f.heard)
+            f.give("-")
+        }
+        "FSlateRHIRenderer::GenerateDynamicImageResource#1" => {
+            let this = blood_ark_client_core.Nl_FSlateRHIRenderer { resource_manager_object: f.thing(["this.ResourceManager.Object"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = blood_ark_client_core.Nl_FSlateRHIResourceManager {}
+            let arr_150 = blood_ark_client_core.Nl_FSetElementId {}
+            let e_17_8 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_107_u32: Vec<u32> = []
+            let arr_150_i32: Vec<i32> = []
+            let arr_203_u64: Vec<u64> = []
+            let arr_203_i32: Vec<i32> = []
+            let given = f_slate_rhi_renderer_generate_dynamic_image_resource_1(this, arg1, arg2, n1_0, arr_150, e_17_8, arr_107_u32, arr_150_i32, arr_203_u64, arr_203_i32, mut f.heard)
+            f.give("${given}")
+        }
+        "FSlateRHIResourceManager::LoadUsedTextures" => {
+            let this = blood_ark_client_core.Nl_FSlateRHIResourceManager {  }
+            f_slate_rhi_resource_manager_load_used_textures(this, mut f.heard)
+            f.give("-")
+        }
+        "FSlateRenderer::IsViewportFullscreen" => {
+            let this = blood_ark_client_core.Nl_FSlateRenderer {  }
+            let given = f_slate_renderer_is_viewport_fullscreen(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSlateStyleSet::Set<FExpandableAreaStyle>" => {
+            let this = blood_ark_client_core.Nl_FSlateStyleSet { widget_style_values_pairs_elements_num_free_indices: f.number(["this.WidgetStyleValues.Pairs.Elements.NumFreeIndices"]).to_i32(), widget_style_values_pairs_elements_data_count: f.number(["this.WidgetStyleValues.Pairs.Elements.Data#num"]).to_i32(), widget_style_values_pairs_elements_first_free_index: f.number(["this.WidgetStyleValues.Pairs.Elements.FirstFreeIndex"]).to_i32(), widget_style_values_pairs_elements_data_data: f.thing(["this.WidgetStyleValues.Pairs.Elements.Data#data"]), widget_style_values_pairs_elements_data_room: f.number(["this.WidgetStyleValues.Pairs.Elements.Data#max"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_num_bits: f.number(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_max_bits: f.number(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), widget_style_values_pairs_hash_size: f.number(["this.WidgetStyleValues.Pairs.HashSize"]).to_i32() }
+            let arg2 = f.thing(["arg1"])
+            let arr_936 = blood_ark_client_core.Nl_TSetElement_TPair_FName_TSharedRef_FSlateWidgetStyle_0 {}
+            let arg2_obj = blood_ark_client_core.Nl_FExpandableAreaStyle { expanded_image_tiling: f.number(["arg1*.ExpandedImage.Tiling"]).to_u8(), expanded_image_mirroring: f.number(["arg1*.ExpandedImage.Mirroring"]).to_u8(), expanded_image_image_type: f.number(["arg1*.ExpandedImage.ImageType"]).to_u8(), expanded_image_resource_object: f.thing(["arg1*.ExpandedImage.ResourceObject"]), expanded_image_resource_name: f.name(["arg1*.ExpandedImage.ResourceName"]), expanded_image_b_is_dynamically_loaded: f.bool(["arg1*.ExpandedImage.bIsDynamicallyLoaded"]), expanded_image_b_has_u_object_deprecated: f.bool(["arg1*.ExpandedImage.bHasUObject_DEPRECATED"]) }
+            let arr_936_u64: Vec<u64> = []
+            f_slate_style_set_set_f_expandable_area_style(mut this, arg2, arr_936, arg2_obj, arr_936_u64, mut f.heard)
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#data"], f.heard.thing(this.widget_style_values_pairs_elements_data_data))
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#num"], "${this.widget_style_values_pairs_elements_data_count}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#max"], "${this.widget_style_values_pairs_elements_data_room}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.widget_style_values_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.NumBits"], "${this.widget_style_values_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.MaxBits"], "${this.widget_style_values_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.FirstFreeIndex"], "${this.widget_style_values_pairs_elements_first_free_index}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.NumFreeIndices"], "${this.widget_style_values_pairs_elements_num_free_indices}")
+            f.put(["this.WidgetStyleValues.Pairs.HashSize"], "${this.widget_style_values_pairs_hash_size}")
+            f.give("-")
+        }
+        "FSlateStyleSet::Set<FSliderStyle>" => {
+            let this = blood_ark_client_core.Nl_FSlateStyleSet { widget_style_values_pairs_elements_num_free_indices: f.number(["this.WidgetStyleValues.Pairs.Elements.NumFreeIndices"]).to_i32(), widget_style_values_pairs_elements_data_count: f.number(["this.WidgetStyleValues.Pairs.Elements.Data#num"]).to_i32(), widget_style_values_pairs_elements_data_room: f.number(["this.WidgetStyleValues.Pairs.Elements.Data#max"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_num_bits: f.number(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_max_bits: f.number(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), widget_style_values_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), widget_style_values_pairs_elements_first_free_index: f.number(["this.WidgetStyleValues.Pairs.Elements.FirstFreeIndex"]).to_i32(), widget_style_values_pairs_hash_size: f.number(["this.WidgetStyleValues.Pairs.HashSize"]).to_i32(), widget_style_values_pairs_elements_data_data: f.thing(["this.WidgetStyleValues.Pairs.Elements.Data#data"]) }
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = blood_ark_client_core.Nl_FSliderStyle { normal_thumb_image_image_size_y: f.f32(["arg1*.NormalThumbImage.ImageSize.Y"]), normal_thumb_image_draw_as: f.number(["arg1*.NormalThumbImage.DrawAs"]).to_u8(), normal_thumb_image_margin_left: f.f32(["arg1*.NormalThumbImage.Margin.Left"]), normal_thumb_image_margin_top: f.f32(["arg1*.NormalThumbImage.Margin.Top"]), normal_thumb_image_margin_right: f.f32(["arg1*.NormalThumbImage.Margin.Right"]), normal_thumb_image_margin_bottom: f.f32(["arg1*.NormalThumbImage.Margin.Bottom"]), normal_thumb_image_tint_deprecated_r: f.f32(["arg1*.NormalThumbImage.Tint_DEPRECATED.R"]), normal_thumb_image_tint_deprecated_g: f.f32(["arg1*.NormalThumbImage.Tint_DEPRECATED.G"]), disabled_bar_image_tiling: f.number(["arg1*.DisabledBarImage.Tiling"]).to_u8(), disabled_bar_image_mirroring: f.number(["arg1*.DisabledBarImage.Mirroring"]).to_u8(), disabled_bar_image_image_type: f.number(["arg1*.DisabledBarImage.ImageType"]).to_u8(), disabled_bar_image_resource_object: f.thing(["arg1*.DisabledBarImage.ResourceObject"]), disabled_bar_image_resource_name: f.name(["arg1*.DisabledBarImage.ResourceName"]), disabled_bar_image_b_is_dynamically_loaded: f.bool(["arg1*.DisabledBarImage.bIsDynamicallyLoaded"]), disabled_bar_image_b_has_u_object_deprecated: f.bool(["arg1*.DisabledBarImage.bHasUObject_DEPRECATED"]), normal_thumb_image_image_size_x: f.f32(["arg1*.NormalThumbImage.ImageSize.X"]), disabled_thumb_image_tint_deprecated_r: f.f32(["arg1*.DisabledThumbImage.Tint_DEPRECATED.R"]), disabled_thumb_image_tint_deprecated_g: f.f32(["arg1*.DisabledThumbImage.Tint_DEPRECATED.G"]), disabled_thumb_image_tint_deprecated_b: f.f32(["arg1*.DisabledThumbImage.Tint_DEPRECATED.B"]), disabled_thumb_image_tint_deprecated_a: f.f32(["arg1*.DisabledThumbImage.Tint_DEPRECATED.A"]), disabled_thumb_image_tint_color_specified_color_r: f.f32(["arg1*.DisabledThumbImage.TintColor.SpecifiedColor.R"]), disabled_thumb_image_tint_color_specified_color_g: f.f32(["arg1*.DisabledThumbImage.TintColor.SpecifiedColor.G"]), disabled_thumb_image_tint_color_specified_color_b: f.f32(["arg1*.DisabledThumbImage.TintColor.SpecifiedColor.B"]), disabled_thumb_image_tint_color_specified_color_a: f.f32(["arg1*.DisabledThumbImage.TintColor.SpecifiedColor.A"]), normal_thumb_image_b_has_u_object_deprecated: f.bool(["arg1*.NormalThumbImage.bHasUObject_DEPRECATED"]), disabled_thumb_image_image_size_x: f.f32(["arg1*.DisabledThumbImage.ImageSize.X"]), disabled_thumb_image_image_size_y: f.f32(["arg1*.DisabledThumbImage.ImageSize.Y"]), disabled_thumb_image_draw_as: f.number(["arg1*.DisabledThumbImage.DrawAs"]).to_u8(), disabled_thumb_image_margin_left: f.f32(["arg1*.DisabledThumbImage.Margin.Left"]), disabled_thumb_image_margin_top: f.f32(["arg1*.DisabledThumbImage.Margin.Top"]), disabled_thumb_image_margin_right: f.f32(["arg1*.DisabledThumbImage.Margin.Right"]), disabled_thumb_image_margin_bottom: f.f32(["arg1*.DisabledThumbImage.Margin.Bottom"]), disabled_thumb_image_tint_color_color_use_rule: f.number(["arg1*.DisabledThumbImage.TintColor.ColorUseRule"]).to_u8(), disabled_thumb_image_tint_color_linked_specified_color_object: f.thing(["arg1*.DisabledThumbImage.TintColor.LinkedSpecifiedColor.Object"]), disabled_thumb_image_tint_color_linked_specified_color_shared_reference_count_reference_controller: f.thing(["arg1*.DisabledThumbImage.TintColor.LinkedSpecifiedColor.SharedReferenceCount.ReferenceController"]), disabled_thumb_image_tiling: f.number(["arg1*.DisabledThumbImage.Tiling"]).to_u8(), disabled_thumb_image_mirroring: f.number(["arg1*.DisabledThumbImage.Mirroring"]).to_u8(), disabled_thumb_image_image_type: f.number(["arg1*.DisabledThumbImage.ImageType"]).to_u8(), disabled_thumb_image_resource_object: f.thing(["arg1*.DisabledThumbImage.ResourceObject"]) }
+            let n2_98 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_1329_u64: Vec<u64> = []
+            f_slate_style_set_set_f_slider_style(mut this, arg2, arg2_obj, n2_98, arr_1329_u64, mut f.heard)
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#data"], f.heard.thing(this.widget_style_values_pairs_elements_data_data))
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#num"], "${this.widget_style_values_pairs_elements_data_count}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.Data#max"], "${this.widget_style_values_pairs_elements_data_room}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.widget_style_values_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.NumBits"], "${this.widget_style_values_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.AllocationFlags.MaxBits"], "${this.widget_style_values_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.FirstFreeIndex"], "${this.widget_style_values_pairs_elements_first_free_index}")
+            f.put(["this.WidgetStyleValues.Pairs.Elements.NumFreeIndices"], "${this.widget_style_values_pairs_elements_num_free_indices}")
+            f.put(["this.WidgetStyleValues.Pairs.HashSize"], "${this.widget_style_values_pairs_hash_size}")
+            f.give("-")
+        }
+        "FSlateWidgetRun::GetMaxHeight" => {
+            let this = blood_ark_client_core.Nl_FSlateWidgetRun { info_size_b_is_set: f.bool(["this.Info.Size.bIsSet"]), info_size_value_padding_pad_4: f.number(["this.Info.Size.Value.Padding.Pad.4"]).to_u8(), info_size_value_padding_pad_5: f.number(["this.Info.Size.Value.Padding.Pad.5"]).to_u8(), info_size_value_padding_pad_6: f.number(["this.Info.Size.Value.Padding.Pad.6"]).to_u8(), info_size_value_padding_pad_7: f.number(["this.Info.Size.Value.Padding.Pad.7"]).to_u8() }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_5 = blood_ark_client_core.Nl_SWidget {}
+            let given = f_slate_widget_run_get_max_height(this, xmm1, n1_5, f.heard)
+            f.give("${given}")
+        }
+        "FSlateWindowHelper::ArrangeWindowToFront" => {
+            let this = blood_ark_client_core.Nl_FSlateWindowHelper {  }
+            let arg1 = f.number(["arg1"])
+            f_slate_window_helper_arrange_window_to_front(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "FTableRowStyle::SetEvenRowBackgroundHoveredBrush" => {
+            let this = blood_ark_client_core.Nl_FTableRowStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_table_row_style_set_even_row_background_hovered_brush(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.EvenRowBackgroundHoveredBrush.ImageSize.X"], f.heard.f32(this.even_row_background_hovered_brush_image_size_x))
+            f.put(["this.EvenRowBackgroundHoveredBrush.ImageSize.Y"], f.heard.f32(this.even_row_background_hovered_brush_image_size_y))
+            f.put(["this.EvenRowBackgroundHoveredBrush.DrawAs"], "${this.even_row_background_hovered_brush_draw_as}")
+            f.put(["this.EvenRowBackgroundHoveredBrush.Margin.Left"], f.heard.f32(this.even_row_background_hovered_brush_margin_left))
+            f.put(["this.EvenRowBackgroundHoveredBrush.Margin.Top"], f.heard.f32(this.even_row_background_hovered_brush_margin_top))
+            f.put(["this.EvenRowBackgroundHoveredBrush.Margin.Right"], f.heard.f32(this.even_row_background_hovered_brush_margin_right))
+            f.put(["this.EvenRowBackgroundHoveredBrush.Margin.Bottom"], f.heard.f32(this.even_row_background_hovered_brush_margin_bottom))
+            f.put(["this.EvenRowBackgroundHoveredBrush.Tint_DEPRECATED.R"], f.heard.f32(this.even_row_background_hovered_brush_tint_deprecated_r))
+            f.put(["this.EvenRowBackgroundHoveredBrush.Tint_DEPRECATED.G"], f.heard.f32(this.even_row_background_hovered_brush_tint_deprecated_g))
+            f.put(["this.EvenRowBackgroundHoveredBrush.Tint_DEPRECATED.B"], f.heard.f32(this.even_row_background_hovered_brush_tint_deprecated_b))
+            f.put(["this.EvenRowBackgroundHoveredBrush.Tint_DEPRECATED.A"], f.heard.f32(this.even_row_background_hovered_brush_tint_deprecated_a))
+            f.put(["this.EvenRowBackgroundHoveredBrush.Tiling"], "${this.even_row_background_hovered_brush_tiling}")
+            f.put(["this.EvenRowBackgroundHoveredBrush.Mirroring"], "${this.even_row_background_hovered_brush_mirroring}")
+            f.put(["this.EvenRowBackgroundHoveredBrush.ImageType"], "${this.even_row_background_hovered_brush_image_type}")
+            f.put(["this.EvenRowBackgroundHoveredBrush.ResourceObject"], f.heard.thing(this.even_row_background_hovered_brush_resource_object))
+            f.put(["this.EvenRowBackgroundHoveredBrush.ResourceName"], f.heard.name(this.even_row_background_hovered_brush_resource_name))
+            f.put(["this.EvenRowBackgroundHoveredBrush.bIsDynamicallyLoaded"], if this.even_row_background_hovered_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.EvenRowBackgroundHoveredBrush.bHasUObject_DEPRECATED"], if this.even_row_background_hovered_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FTextBlockLayout::UpdateTextHighlights" => {
+            let this = blood_ark_client_core.Nl_FTextBlockLayout { text_layout_object: f.thing(["this.TextLayout.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FText { history_object: f.thing(["arg0*.History.Object"]) }
+            f_text_block_layout_update_text_highlights(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "FTextLayout::ClearView" => {
+            let this = blood_ark_client_core.Nl_FTextLayout { line_views_room: f.number(["this.LineViews#max"]).to_i32(), line_views_data: f.number(["this.LineViews#data"]) }
+            f_text_layout_clear_view(mut this, f.heard)
+            f.put(["this.LineViews#data"], f.heard.thing(this.line_views_data))
+            f.put(["this.LineViews#num"], "${this.line_views_count}")
+            f.put(["this.LineViews#max"], "${this.line_views_room}")
+            f.put(["this.DrawSize.X"], f.heard.f32(this.draw_size_x))
+            f.put(["this.DrawSize.Y"], f.heard.f32(this.draw_size_y))
+            f.give("-")
+        }
+        "FVolumeControlStyle::SetLowVolumeImage" => {
+            let this = blood_ark_client_core.Nl_FVolumeControlStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_volume_control_style_set_low_volume_image(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.LowVolumeImage.ImageSize.X"], f.heard.f32(this.low_volume_image_image_size_x))
+            f.put(["this.LowVolumeImage.ImageSize.Y"], f.heard.f32(this.low_volume_image_image_size_y))
+            f.put(["this.LowVolumeImage.DrawAs"], "${this.low_volume_image_draw_as}")
+            f.put(["this.LowVolumeImage.Margin.Left"], f.heard.f32(this.low_volume_image_margin_left))
+            f.put(["this.LowVolumeImage.Margin.Top"], f.heard.f32(this.low_volume_image_margin_top))
+            f.put(["this.LowVolumeImage.Margin.Right"], f.heard.f32(this.low_volume_image_margin_right))
+            f.put(["this.LowVolumeImage.Margin.Bottom"], f.heard.f32(this.low_volume_image_margin_bottom))
+            f.put(["this.LowVolumeImage.Tint_DEPRECATED.R"], f.heard.f32(this.low_volume_image_tint_deprecated_r))
+            f.put(["this.LowVolumeImage.Tint_DEPRECATED.G"], f.heard.f32(this.low_volume_image_tint_deprecated_g))
+            f.put(["this.LowVolumeImage.Tint_DEPRECATED.B"], f.heard.f32(this.low_volume_image_tint_deprecated_b))
+            f.put(["this.LowVolumeImage.Tint_DEPRECATED.A"], f.heard.f32(this.low_volume_image_tint_deprecated_a))
+            f.put(["this.LowVolumeImage.Tiling"], "${this.low_volume_image_tiling}")
+            f.put(["this.LowVolumeImage.Mirroring"], "${this.low_volume_image_mirroring}")
+            f.put(["this.LowVolumeImage.ImageType"], "${this.low_volume_image_image_type}")
+            f.put(["this.LowVolumeImage.ResourceObject"], f.heard.thing(this.low_volume_image_resource_object))
+            f.put(["this.LowVolumeImage.ResourceName"], f.heard.name(this.low_volume_image_resource_name))
+            f.put(["this.LowVolumeImage.bIsDynamicallyLoaded"], if this.low_volume_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.LowVolumeImage.bHasUObject_DEPRECATED"], if this.low_volume_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FWidgetAnimationBinding::FindRuntimeObject" => {
+            let this = blood_ark_client_core.Nl_FWidgetAnimationBinding { widget_name: f.number(["this.WidgetName"]) }
+            let arg1 = f.thing(["arg0"])
+            let given = f_widget_animation_binding_find_runtime_object(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FWindowStyle::SetBorderBrush" => {
+            let this = blood_ark_client_core.Nl_FWindowStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FSlateBrush { image_size_x: f.f32(["arg0*.ImageSize.X"]), image_size_y: f.f32(["arg0*.ImageSize.Y"]), draw_as: f.number(["arg0*.DrawAs"]).to_u8(), margin_left: f.f32(["arg0*.Margin.Left"]), margin_top: f.f32(["arg0*.Margin.Top"]), margin_right: f.f32(["arg0*.Margin.Right"]), margin_bottom: f.f32(["arg0*.Margin.Bottom"]), tint_deprecated_r: f.f32(["arg0*.Tint_DEPRECATED.R"]), tint_deprecated_g: f.f32(["arg0*.Tint_DEPRECATED.G"]), tint_deprecated_b: f.f32(["arg0*.Tint_DEPRECATED.B"]), tint_deprecated_a: f.f32(["arg0*.Tint_DEPRECATED.A"]), tiling: f.number(["arg0*.Tiling"]).to_u8(), mirroring: f.number(["arg0*.Mirroring"]).to_u8(), image_type: f.number(["arg0*.ImageType"]).to_u8(), resource_object: f.thing(["arg0*.ResourceObject"]), resource_name: f.name(["arg0*.ResourceName"]), b_is_dynamically_loaded: f.bool(["arg0*.bIsDynamicallyLoaded"]), b_has_u_object_deprecated: f.bool(["arg0*.bHasUObject_DEPRECATED"]) }
+            let given = f_window_style_set_border_brush(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.BorderBrush.ImageSize.X"], f.heard.f32(this.border_brush_image_size_x))
+            f.put(["this.BorderBrush.ImageSize.Y"], f.heard.f32(this.border_brush_image_size_y))
+            f.put(["this.BorderBrush.DrawAs"], "${this.border_brush_draw_as}")
+            f.put(["this.BorderBrush.Margin.Left"], f.heard.f32(this.border_brush_margin_left))
+            f.put(["this.BorderBrush.Margin.Top"], f.heard.f32(this.border_brush_margin_top))
+            f.put(["this.BorderBrush.Margin.Right"], f.heard.f32(this.border_brush_margin_right))
+            f.put(["this.BorderBrush.Margin.Bottom"], f.heard.f32(this.border_brush_margin_bottom))
+            f.put(["this.BorderBrush.Tint_DEPRECATED.R"], f.heard.f32(this.border_brush_tint_deprecated_r))
+            f.put(["this.BorderBrush.Tint_DEPRECATED.G"], f.heard.f32(this.border_brush_tint_deprecated_g))
+            f.put(["this.BorderBrush.Tint_DEPRECATED.B"], f.heard.f32(this.border_brush_tint_deprecated_b))
+            f.put(["this.BorderBrush.Tint_DEPRECATED.A"], f.heard.f32(this.border_brush_tint_deprecated_a))
+            f.put(["this.BorderBrush.Tiling"], "${this.border_brush_tiling}")
+            f.put(["this.BorderBrush.Mirroring"], "${this.border_brush_mirroring}")
+            f.put(["this.BorderBrush.ImageType"], "${this.border_brush_image_type}")
+            f.put(["this.BorderBrush.ResourceObject"], f.heard.thing(this.border_brush_resource_object))
+            f.put(["this.BorderBrush.ResourceName"], f.heard.name(this.border_brush_resource_name))
+            f.put(["this.BorderBrush.bIsDynamicallyLoaded"], if this.border_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.BorderBrush.bHasUObject_DEPRECATED"], if this.border_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "FWindowStyle::SetRestoreButtonStyle" => {
+            let this = blood_ark_client_core.Nl_FWindowStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FButtonStyle { normal_image_size_x: f.f32(["arg0*.Normal.ImageSize.X"]), normal_image_size_y: f.f32(["arg0*.Normal.ImageSize.Y"]), normal_draw_as: f.number(["arg0*.Normal.DrawAs"]).to_u8(), normal_margin_left: f.f32(["arg0*.Normal.Margin.Left"]), normal_margin_top: f.f32(["arg0*.Normal.Margin.Top"]), normal_margin_right: f.f32(["arg0*.Normal.Margin.Right"]), normal_margin_bottom: f.f32(["arg0*.Normal.Margin.Bottom"]), normal_tint_deprecated_r: f.f32(["arg0*.Normal.Tint_DEPRECATED.R"]), normal_tint_deprecated_g: f.f32(["arg0*.Normal.Tint_DEPRECATED.G"]), normal_tint_deprecated_b: f.f32(["arg0*.Normal.Tint_DEPRECATED.B"]), normal_tint_deprecated_a: f.f32(["arg0*.Normal.Tint_DEPRECATED.A"]), normal_tiling: f.number(["arg0*.Normal.Tiling"]).to_u8(), normal_mirroring: f.number(["arg0*.Normal.Mirroring"]).to_u8(), normal_image_type: f.number(["arg0*.Normal.ImageType"]).to_u8(), normal_resource_object: f.thing(["arg0*.Normal.ResourceObject"]), normal_resource_name: f.name(["arg0*.Normal.ResourceName"]), normal_b_is_dynamically_loaded: f.bool(["arg0*.Normal.bIsDynamicallyLoaded"]), normal_b_has_u_object_deprecated: f.bool(["arg0*.Normal.bHasUObject_DEPRECATED"]), hovered_image_size_x: f.f32(["arg0*.Hovered.ImageSize.X"]), hovered_image_size_y: f.f32(["arg0*.Hovered.ImageSize.Y"]), hovered_draw_as: f.number(["arg0*.Hovered.DrawAs"]).to_u8(), hovered_margin_left: f.f32(["arg0*.Hovered.Margin.Left"]), hovered_margin_top: f.f32(["arg0*.Hovered.Margin.Top"]), hovered_margin_right: f.f32(["arg0*.Hovered.Margin.Right"]), hovered_margin_bottom: f.f32(["arg0*.Hovered.Margin.Bottom"]), hovered_tint_deprecated_r: f.f32(["arg0*.Hovered.Tint_DEPRECATED.R"]), hovered_tint_deprecated_g: f.f32(["arg0*.Hovered.Tint_DEPRECATED.G"]), hovered_tint_deprecated_b: f.f32(["arg0*.Hovered.Tint_DEPRECATED.B"]), hovered_tint_deprecated_a: f.f32(["arg0*.Hovered.Tint_DEPRECATED.A"]), hovered_tiling: f.number(["arg0*.Hovered.Tiling"]).to_u8(), hovered_mirroring: f.number(["arg0*.Hovered.Mirroring"]).to_u8(), hovered_image_type: f.number(["arg0*.Hovered.ImageType"]).to_u8(), hovered_resource_object: f.thing(["arg0*.Hovered.ResourceObject"]), hovered_resource_name: f.name(["arg0*.Hovered.ResourceName"]), hovered_b_is_dynamically_loaded: f.bool(["arg0*.Hovered.bIsDynamicallyLoaded"]), hovered_b_has_u_object_deprecated: f.bool(["arg0*.Hovered.bHasUObject_DEPRECATED"]), pressed_image_size_x: f.f32(["arg0*.Pressed.ImageSize.X"]), pressed_image_size_y: f.f32(["arg0*.Pressed.ImageSize.Y"]), pressed_draw_as: f.number(["arg0*.Pressed.DrawAs"]).to_u8(), pressed_margin_left: f.f32(["arg0*.Pressed.Margin.Left"]), pressed_margin_top: f.f32(["arg0*.Pressed.Margin.Top"]), pressed_margin_right: f.f32(["arg0*.Pressed.Margin.Right"]), pressed_margin_bottom: f.f32(["arg0*.Pressed.Margin.Bottom"]), pressed_tint_deprecated_r: f.f32(["arg0*.Pressed.Tint_DEPRECATED.R"]), pressed_tint_deprecated_g: f.f32(["arg0*.Pressed.Tint_DEPRECATED.G"]), pressed_tint_deprecated_b: f.f32(["arg0*.Pressed.Tint_DEPRECATED.B"]), pressed_tint_deprecated_a: f.f32(["arg0*.Pressed.Tint_DEPRECATED.A"]), pressed_tiling: f.number(["arg0*.Pressed.Tiling"]).to_u8(), pressed_mirroring: f.number(["arg0*.Pressed.Mirroring"]).to_u8(), pressed_image_type: f.number(["arg0*.Pressed.ImageType"]).to_u8(), pressed_resource_object: f.thing(["arg0*.Pressed.ResourceObject"]), pressed_resource_name: f.name(["arg0*.Pressed.ResourceName"]), pressed_b_is_dynamically_loaded: f.bool(["arg0*.Pressed.bIsDynamicallyLoaded"]), pressed_b_has_u_object_deprecated: f.bool(["arg0*.Pressed.bHasUObject_DEPRECATED"]), disabled_image_size_x: f.f32(["arg0*.Disabled.ImageSize.X"]), disabled_image_size_y: f.f32(["arg0*.Disabled.ImageSize.Y"]), disabled_draw_as: f.number(["arg0*.Disabled.DrawAs"]).to_u8(), disabled_margin_left: f.f32(["arg0*.Disabled.Margin.Left"]), disabled_margin_top: f.f32(["arg0*.Disabled.Margin.Top"]), disabled_margin_right: f.f32(["arg0*.Disabled.Margin.Right"]), disabled_margin_bottom: f.f32(["arg0*.Disabled.Margin.Bottom"]), disabled_tint_deprecated_r: f.f32(["arg0*.Disabled.Tint_DEPRECATED.R"]), disabled_tint_deprecated_g: f.f32(["arg0*.Disabled.Tint_DEPRECATED.G"]), disabled_tint_deprecated_b: f.f32(["arg0*.Disabled.Tint_DEPRECATED.B"]), disabled_tint_deprecated_a: f.f32(["arg0*.Disabled.Tint_DEPRECATED.A"]), disabled_tiling: f.number(["arg0*.Disabled.Tiling"]).to_u8(), disabled_mirroring: f.number(["arg0*.Disabled.Mirroring"]).to_u8(), disabled_image_type: f.number(["arg0*.Disabled.ImageType"]).to_u8(), disabled_resource_object: f.thing(["arg0*.Disabled.ResourceObject"]), disabled_resource_name: f.name(["arg0*.Disabled.ResourceName"]), disabled_b_is_dynamically_loaded: f.bool(["arg0*.Disabled.bIsDynamicallyLoaded"]), disabled_b_has_u_object_deprecated: f.bool(["arg0*.Disabled.bHasUObject_DEPRECATED"]), normal_padding_left: f.f32(["arg0*.NormalPadding.Left"]), normal_padding_top: f.f32(["arg0*.NormalPadding.Top"]), normal_padding_right: f.f32(["arg0*.NormalPadding.Right"]), normal_padding_bottom: f.f32(["arg0*.NormalPadding.Bottom"]), pressed_padding_left: f.f32(["arg0*.PressedPadding.Left"]), pressed_padding_top: f.f32(["arg0*.PressedPadding.Top"]), pressed_padding_right: f.f32(["arg0*.PressedPadding.Right"]), pressed_padding_bottom: f.f32(["arg0*.PressedPadding.Bottom"]), pressed_slate_sound_resource_object: f.thing(["arg0*.PressedSlateSound.ResourceObject"]), pressed_slate_sound_legacy_resource_name_deprecated: f.name(["arg0*.PressedSlateSound.LegacyResourceName_DEPRECATED"]), pressed_slate_sound_legacy_resource_object_deprecated_object_index: f.number(["arg0*.PressedSlateSound.LegacyResourceObject_DEPRECATED.ObjectIndex"]).to_i32(), pressed_slate_sound_legacy_resource_object_deprecated_object_serial_number: f.number(["arg0*.PressedSlateSound.LegacyResourceObject_DEPRECATED.ObjectSerialNumber"]).to_i32(), hovered_slate_sound_resource_object: f.thing(["arg0*.HoveredSlateSound.ResourceObject"]), hovered_slate_sound_legacy_resource_name_deprecated: f.name(["arg0*.HoveredSlateSound.LegacyResourceName_DEPRECATED"]), hovered_slate_sound_legacy_resource_object_deprecated_object_index: f.number(["arg0*.HoveredSlateSound.LegacyResourceObject_DEPRECATED.ObjectIndex"]).to_i32(), hovered_slate_sound_legacy_resource_object_deprecated_object_serial_number: f.number(["arg0*.HoveredSlateSound.LegacyResourceObject_DEPRECATED.ObjectSerialNumber"]).to_i32(), pressed_sound_deprecated: f.name(["arg0*.PressedSound_DEPRECATED"]), hovered_sound_deprecated: f.name(["arg0*.HoveredSound_DEPRECATED"]) }
+            let given = f_window_style_set_restore_button_style(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.RestoreButtonStyle.Normal.ImageSize.X"], f.heard.f32(this.restore_button_style_normal_image_size_x))
+            f.put(["this.RestoreButtonStyle.Normal.ImageSize.Y"], f.heard.f32(this.restore_button_style_normal_image_size_y))
+            f.put(["this.RestoreButtonStyle.Normal.DrawAs"], "${this.restore_button_style_normal_draw_as}")
+            f.put(["this.RestoreButtonStyle.Normal.Margin.Left"], f.heard.f32(this.restore_button_style_normal_margin_left))
+            f.put(["this.RestoreButtonStyle.Normal.Margin.Top"], f.heard.f32(this.restore_button_style_normal_margin_top))
+            f.put(["this.RestoreButtonStyle.Normal.Margin.Right"], f.heard.f32(this.restore_button_style_normal_margin_right))
+            f.put(["this.RestoreButtonStyle.Normal.Margin.Bottom"], f.heard.f32(this.restore_button_style_normal_margin_bottom))
+            f.put(["this.RestoreButtonStyle.Normal.Tint_DEPRECATED.R"], f.heard.f32(this.restore_button_style_normal_tint_deprecated_r))
+            f.put(["this.RestoreButtonStyle.Normal.Tint_DEPRECATED.G"], f.heard.f32(this.restore_button_style_normal_tint_deprecated_g))
+            f.put(["this.RestoreButtonStyle.Normal.Tint_DEPRECATED.B"], f.heard.f32(this.restore_button_style_normal_tint_deprecated_b))
+            f.put(["this.RestoreButtonStyle.Normal.Tint_DEPRECATED.A"], f.heard.f32(this.restore_button_style_normal_tint_deprecated_a))
+            f.put(["this.RestoreButtonStyle.Normal.Tiling"], "${this.restore_button_style_normal_tiling}")
+            f.put(["this.RestoreButtonStyle.Normal.Mirroring"], "${this.restore_button_style_normal_mirroring}")
+            f.put(["this.RestoreButtonStyle.Normal.ImageType"], "${this.restore_button_style_normal_image_type}")
+            f.put(["this.RestoreButtonStyle.Normal.ResourceObject"], f.heard.thing(this.restore_button_style_normal_resource_object))
+            f.put(["this.RestoreButtonStyle.Normal.ResourceName"], f.heard.name(this.restore_button_style_normal_resource_name))
+            f.put(["this.RestoreButtonStyle.Normal.bIsDynamicallyLoaded"], if this.restore_button_style_normal_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.RestoreButtonStyle.Normal.bHasUObject_DEPRECATED"], if this.restore_button_style_normal_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.RestoreButtonStyle.Hovered.ImageSize.X"], f.heard.f32(this.restore_button_style_hovered_image_size_x))
+            f.put(["this.RestoreButtonStyle.Hovered.ImageSize.Y"], f.heard.f32(this.restore_button_style_hovered_image_size_y))
+            f.put(["this.RestoreButtonStyle.Hovered.DrawAs"], "${this.restore_button_style_hovered_draw_as}")
+            f.put(["this.RestoreButtonStyle.Hovered.Margin.Left"], f.heard.f32(this.restore_button_style_hovered_margin_left))
+            f.put(["this.RestoreButtonStyle.Hovered.Margin.Top"], f.heard.f32(this.restore_button_style_hovered_margin_top))
+            f.put(["this.RestoreButtonStyle.Hovered.Margin.Right"], f.heard.f32(this.restore_button_style_hovered_margin_right))
+            f.put(["this.RestoreButtonStyle.Hovered.Margin.Bottom"], f.heard.f32(this.restore_button_style_hovered_margin_bottom))
+            f.put(["this.RestoreButtonStyle.Hovered.Tint_DEPRECATED.R"], f.heard.f32(this.restore_button_style_hovered_tint_deprecated_r))
+            f.put(["this.RestoreButtonStyle.Hovered.Tint_DEPRECATED.G"], f.heard.f32(this.restore_button_style_hovered_tint_deprecated_g))
+            f.put(["this.RestoreButtonStyle.Hovered.Tint_DEPRECATED.B"], f.heard.f32(this.restore_button_style_hovered_tint_deprecated_b))
+            f.put(["this.RestoreButtonStyle.Hovered.Tint_DEPRECATED.A"], f.heard.f32(this.restore_button_style_hovered_tint_deprecated_a))
+            f.put(["this.RestoreButtonStyle.Hovered.Tiling"], "${this.restore_button_style_hovered_tiling}")
+            f.put(["this.RestoreButtonStyle.Hovered.Mirroring"], "${this.restore_button_style_hovered_mirroring}")
+            f.put(["this.RestoreButtonStyle.Hovered.ImageType"], "${this.restore_button_style_hovered_image_type}")
+            f.put(["this.RestoreButtonStyle.Hovered.ResourceObject"], f.heard.thing(this.restore_button_style_hovered_resource_object))
+            f.put(["this.RestoreButtonStyle.Hovered.ResourceName"], f.heard.name(this.restore_button_style_hovered_resource_name))
+            f.put(["this.RestoreButtonStyle.Hovered.bIsDynamicallyLoaded"], if this.restore_button_style_hovered_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.RestoreButtonStyle.Hovered.bHasUObject_DEPRECATED"], if this.restore_button_style_hovered_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.RestoreButtonStyle.Pressed.ImageSize.X"], f.heard.f32(this.restore_button_style_pressed_image_size_x))
+            f.put(["this.RestoreButtonStyle.Pressed.ImageSize.Y"], f.heard.f32(this.restore_button_style_pressed_image_size_y))
+            f.put(["this.RestoreButtonStyle.Pressed.DrawAs"], "${this.restore_button_style_pressed_draw_as}")
+            f.put(["this.RestoreButtonStyle.Pressed.Margin.Left"], f.heard.f32(this.restore_button_style_pressed_margin_left))
+            f.put(["this.RestoreButtonStyle.Pressed.Margin.Top"], f.heard.f32(this.restore_button_style_pressed_margin_top))
+            f.put(["this.RestoreButtonStyle.Pressed.Margin.Right"], f.heard.f32(this.restore_button_style_pressed_margin_right))
+            f.put(["this.RestoreButtonStyle.Pressed.Margin.Bottom"], f.heard.f32(this.restore_button_style_pressed_margin_bottom))
+            f.put(["this.RestoreButtonStyle.Pressed.Tint_DEPRECATED.R"], f.heard.f32(this.restore_button_style_pressed_tint_deprecated_r))
+            f.put(["this.RestoreButtonStyle.Pressed.Tint_DEPRECATED.G"], f.heard.f32(this.restore_button_style_pressed_tint_deprecated_g))
+            f.put(["this.RestoreButtonStyle.Pressed.Tint_DEPRECATED.B"], f.heard.f32(this.restore_button_style_pressed_tint_deprecated_b))
+            f.put(["this.RestoreButtonStyle.Pressed.Tint_DEPRECATED.A"], f.heard.f32(this.restore_button_style_pressed_tint_deprecated_a))
+            f.put(["this.RestoreButtonStyle.Pressed.Tiling"], "${this.restore_button_style_pressed_tiling}")
+            f.put(["this.RestoreButtonStyle.Pressed.Mirroring"], "${this.restore_button_style_pressed_mirroring}")
+            f.put(["this.RestoreButtonStyle.Pressed.ImageType"], "${this.restore_button_style_pressed_image_type}")
+            f.put(["this.RestoreButtonStyle.Pressed.ResourceObject"], f.heard.thing(this.restore_button_style_pressed_resource_object))
+            f.put(["this.RestoreButtonStyle.Pressed.ResourceName"], f.heard.name(this.restore_button_style_pressed_resource_name))
+            f.put(["this.RestoreButtonStyle.Pressed.bIsDynamicallyLoaded"], if this.restore_button_style_pressed_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.RestoreButtonStyle.Pressed.bHasUObject_DEPRECATED"], if this.restore_button_style_pressed_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.RestoreButtonStyle.Disabled.ImageSize.X"], f.heard.f32(this.restore_button_style_disabled_image_size_x))
+            f.put(["this.RestoreButtonStyle.Disabled.ImageSize.Y"], f.heard.f32(this.restore_button_style_disabled_image_size_y))
+            f.put(["this.RestoreButtonStyle.Disabled.DrawAs"], "${this.restore_button_style_disabled_draw_as}")
+            f.put(["this.RestoreButtonStyle.Disabled.Margin.Left"], f.heard.f32(this.restore_button_style_disabled_margin_left))
+            f.put(["this.RestoreButtonStyle.Disabled.Margin.Top"], f.heard.f32(this.restore_button_style_disabled_margin_top))
+            f.put(["this.RestoreButtonStyle.Disabled.Margin.Right"], f.heard.f32(this.restore_button_style_disabled_margin_right))
+            f.put(["this.RestoreButtonStyle.Disabled.Margin.Bottom"], f.heard.f32(this.restore_button_style_disabled_margin_bottom))
+            f.put(["this.RestoreButtonStyle.Disabled.Tint_DEPRECATED.R"], f.heard.f32(this.restore_button_style_disabled_tint_deprecated_r))
+            f.put(["this.RestoreButtonStyle.Disabled.Tint_DEPRECATED.G"], f.heard.f32(this.restore_button_style_disabled_tint_deprecated_g))
+            f.put(["this.RestoreButtonStyle.Disabled.Tint_DEPRECATED.B"], f.heard.f32(this.restore_button_style_disabled_tint_deprecated_b))
+            f.put(["this.RestoreButtonStyle.Disabled.Tint_DEPRECATED.A"], f.heard.f32(this.restore_button_style_disabled_tint_deprecated_a))
+            f.put(["this.RestoreButtonStyle.Disabled.Tiling"], "${this.restore_button_style_disabled_tiling}")
+            f.put(["this.RestoreButtonStyle.Disabled.Mirroring"], "${this.restore_button_style_disabled_mirroring}")
+            f.put(["this.RestoreButtonStyle.Disabled.ImageType"], "${this.restore_button_style_disabled_image_type}")
+            f.put(["this.RestoreButtonStyle.Disabled.ResourceObject"], f.heard.thing(this.restore_button_style_disabled_resource_object))
+            f.put(["this.RestoreButtonStyle.Disabled.ResourceName"], f.heard.name(this.restore_button_style_disabled_resource_name))
+            f.put(["this.RestoreButtonStyle.Disabled.bIsDynamicallyLoaded"], if this.restore_button_style_disabled_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.RestoreButtonStyle.Disabled.bHasUObject_DEPRECATED"], if this.restore_button_style_disabled_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.RestoreButtonStyle.NormalPadding.Left"], f.heard.f32(this.restore_button_style_normal_padding_left))
+            f.put(["this.RestoreButtonStyle.NormalPadding.Top"], f.heard.f32(this.restore_button_style_normal_padding_top))
+            f.put(["this.RestoreButtonStyle.NormalPadding.Right"], f.heard.f32(this.restore_button_style_normal_padding_right))
+            f.put(["this.RestoreButtonStyle.NormalPadding.Bottom"], f.heard.f32(this.restore_button_style_normal_padding_bottom))
+            f.put(["this.RestoreButtonStyle.PressedPadding.Left"], f.heard.f32(this.restore_button_style_pressed_padding_left))
+            f.put(["this.RestoreButtonStyle.PressedPadding.Top"], f.heard.f32(this.restore_button_style_pressed_padding_top))
+            f.put(["this.RestoreButtonStyle.PressedPadding.Right"], f.heard.f32(this.restore_button_style_pressed_padding_right))
+            f.put(["this.RestoreButtonStyle.PressedPadding.Bottom"], f.heard.f32(this.restore_button_style_pressed_padding_bottom))
+            f.put(["this.RestoreButtonStyle.PressedSlateSound.ResourceObject"], f.heard.thing(this.restore_button_style_pressed_slate_sound_resource_object))
+            f.put(["this.RestoreButtonStyle.PressedSlateSound.LegacyResourceName_DEPRECATED"], f.heard.name(this.restore_button_style_pressed_slate_sound_legacy_resource_name_deprecated))
+            f.put(["this.RestoreButtonStyle.PressedSlateSound.LegacyResourceObject_DEPRECATED.ObjectIndex"], "${this.restore_button_style_pressed_slate_sound_legacy_resource_object_deprecated_object_index}")
+            f.put(["this.RestoreButtonStyle.PressedSlateSound.LegacyResourceObject_DEPRECATED.ObjectSerialNumber"], "${this.restore_button_style_pressed_slate_sound_legacy_resource_object_deprecated_object_serial_number}")
+            f.put(["this.RestoreButtonStyle.HoveredSlateSound.ResourceObject"], f.heard.thing(this.restore_button_style_hovered_slate_sound_resource_object))
+            f.put(["this.RestoreButtonStyle.HoveredSlateSound.LegacyResourceName_DEPRECATED"], f.heard.name(this.restore_button_style_hovered_slate_sound_legacy_resource_name_deprecated))
+            f.put(["this.RestoreButtonStyle.HoveredSlateSound.LegacyResourceObject_DEPRECATED.ObjectIndex"], "${this.restore_button_style_hovered_slate_sound_legacy_resource_object_deprecated_object_index}")
+            f.put(["this.RestoreButtonStyle.HoveredSlateSound.LegacyResourceObject_DEPRECATED.ObjectSerialNumber"], "${this.restore_button_style_hovered_slate_sound_legacy_resource_object_deprecated_object_serial_number}")
+            f.put(["this.RestoreButtonStyle.PressedSound_DEPRECATED"], f.heard.name(this.restore_button_style_pressed_sound_deprecated))
+            f.put(["this.RestoreButtonStyle.HoveredSound_DEPRECATED"], f.heard.name(this.restore_button_style_hovered_sound_deprecated))
+            f.give(f.heard.thing(given))
+        }
+        "FWindowsApplication::OnOLEDragEnter" => {
+            let this = blood_ark_client_core.Nl_FWindowsApplication { windows_count: f.number(["this.Windows#num"]).to_i32(), windows_data: f.thing(["this.Windows#data"]), message_handler_object: f.thing(["this.MessageHandler.Object"]), cursor_object: f.number(["this.Cursor.Object"]) }
+            let n1_1 = blood_ark_client_core.Nl_TSharedRef_FWindowsWindow_0 {}
+            let n13_2 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n13_3 = blood_ark_client_core.Nl_FWindowsWindow {}
+            let arg2_obj = blood_ark_client_core.Nl_FDragDropOLEData { type_: f.number(["arg1*.Type"]).to_u32() }
+            let given = f_windows_application_on_ole_drag_enter(this, n1_1, n13_2, n13_3, arg2_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "FWindowsTextInputMethodSystem::IsActiveContext" => {
+            let this = blood_ark_client_core.Nl_FWindowsTextInputMethodSystem { active_context_object: f.thing(["this.ActiveContext.Object"]) }
+            let given = f_windows_text_input_method_system_is_active_context(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "SBorder::FArguments::ContentScale" => {
+            let this = blood_ark_client_core.Nl_SBorder_FArguments { tool_tip_text_value_history_object: f.number(["this._ToolTipText.Value.History.Object"]), tool_tip_text_value_history_shared_reference_count_reference_controller: f.number(["this._ToolTipText.Value.History.SharedReferenceCount.ReferenceController"]), tool_tip_text_value_flags: f.number(["this._ToolTipText.Value.Flags"]).to_i32() }
+            let given = s_border_f_arguments_content_scale(mut this, mut f.heard)
+            f.put(["this._ContentScale.Value.X"], f.heard.f32(this.content_scale_value_x))
+            f.put(["this._ContentScale.Value.Y"], f.heard.f32(this.content_scale_value_y))
+            f.put(["this._ContentScale.Getter.DelegateInstance"], f.heard.thing(this.content_scale_getter_delegate_instance))
+            f.put(["this._ContentScale.bIsSet"], if this.content_scale_b_is_set { "T" } else { "F" })
+            f.give(f.heard.thing(given))
+        }
+        "SBoxPanel::ClearChildren" => {
+            let this = blood_ark_client_core.Nl_SBoxPanel { children_array_room: f.number(["this.Children.Array#max"]).to_i32(), children_array_data: f.number(["this.Children.Array#data"]) }
+            s_box_panel_clear_children(mut this, mut f.heard)
+            f.put(["this.Children.Array#data"], f.heard.thing(this.children_array_data))
+            f.put(["this.Children.Array#num"], "${this.children_array_count}")
+            f.put(["this.Children.Array#max"], "${this.children_array_room}")
+            f.give("-")
+        }
+        "SColorSpectrum::OnPaint" => {
+            let this = blood_ark_client_core.Nl_SColorSpectrum { image: f.thing(["this.Image"]), selector_image: f.thing(["this.SelectorImage"]) }
+            let arg2 = f.thing(["arg1"])
+            let arg7 = f.thing(["arg6"])
+            let arg5 = f.thing(["arg4"])
+            let arg5_obj = blood_ark_client_core.Nl_FSlateWindowElementList {}
+            let n1_2 = blood_ark_client_core.Nl_FSlateBrush {}
+            let n15_4 = blood_ark_client_core.Nl_FLinearColor {}
+            let arg7_obj = blood_ark_client_core.Nl_FWidgetStyle {}
+            s_color_spectrum_on_paint(this, arg2, arg7, arg5, arg5_obj, n1_2, n15_4, arg7_obj, mut f.heard)
+            f.give("-")
+        }
+        "SColorWheel::OnPaint" => {
+            let this = blood_ark_client_core.Nl_SColorWheel { image: f.thing(["this.Image"]), selector_image: f.thing(["this.SelectorImage"]) }
+            let arg2 = f.thing(["arg1"])
+            let arg6 = f.number(["arg5"])
+            let arg7 = f.thing(["arg6"])
+            let arg5 = f.thing(["arg4"])
+            let arg5_obj = blood_ark_client_core.Nl_FSlateWindowElementList {}
+            let n1_2 = blood_ark_client_core.Nl_FSlateBrush {}
+            let n15_4 = blood_ark_client_core.Nl_FLinearColor {}
+            let arg7_obj = blood_ark_client_core.Nl_FWidgetStyle {}
+            let given = s_color_wheel_on_paint(this, arg2, arg6, arg7, arg5, arg5_obj, n1_2, n15_4, arg7_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "SCustomButtonWidget::Construct" => {
+            let this = blood_ark_client_core.Nl_SCustomButtonWidget { weak_this_weak_reference_count_reference_controller: f.thing(["this.WeakThis.WeakReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arg1_obj = blood_ark_client_core.Nl_SCustomButtonWidget_FArguments { content_widget_object: f.thing(["arg0*._Content.Widget.Object"]) }
+            let n2_8 = blood_ark_client_core.Nl_FString {}
+            s_custom_button_widget_construct(mut this, arg1, n1_1, arg1_obj, n2_8, mut f.heard)
+            f.put(["this.bIsPressed"], if this.b_is_pressed { "T" } else { "F" })
+            f.put(["this.bIsSecondaryPressed"], if this.b_is_secondary_pressed { "T" } else { "F" })
+            f.give("-")
+        }
+        "SEditableText::SetColorAndOpacity" => {
+            let this = blood_ark_client_core.Nl_SEditableText { user_data: f.number(["this.UserData"]), u_widget_pointer_object_index: f.number(["this.UWidgetPointer.ObjectIndex"]).to_i32(), last_painted_pos_x: f.f32(["this.LastPaintedPos.X"]), last_painted_pos_y: f.f32(["this.LastPaintedPos.Y"]), weak_this_object: f.number(["this.WeakThis.Object"]) }
+            s_editable_text_set_color_and_opacity(mut this, mut f.heard)
+            f.put(["this.ColorAndOpacity.Getter.DelegateInstance"], f.heard.thing(this.color_and_opacity_getter_delegate_instance))
+            f.put(["this.ColorAndOpacity.bIsSet"], if this.color_and_opacity_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "SMenuEntryBlock::OnMouseLeave" => {
+            let this = blood_ark_client_core.Nl_SMenuEntryBlock {  }
+            s_menu_entry_block_on_mouse_leave(this, mut f.heard)
+            f.give("-")
+        }
+        "SMultiLineEditableTextBox::OnKeyboardFocusReceived" => {
+            let this = blood_ark_client_core.Nl_SMultiLineEditableTextBox { editable_text_shared_reference_count_reference_controller: f.thing(["this.EditableText.SharedReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3_obj = blood_ark_client_core.Nl_FKeyboardFocusEvent { cause: f.number(["arg2.Cause"]).to_u32() }
+            let arg1_obj = blood_ark_client_core.Nl_FReply { b_is_handled: f.bool(["arg0*.bIsHandled"]), b_release_mouse_capture: f.bool(["arg0*.bReleaseMouseCapture"]), b_release_joystick_capture: f.bool(["arg0*.bReleaseJoystickCapture"]), b_all_joysticks: f.bool(["arg0*.bAllJoysticks"]), b_should_release_mouse_lock: f.bool(["arg0*.bShouldReleaseMouseLock"]), b_use_high_precision_mouse: f.bool(["arg0*.bUseHighPrecisionMouse"]), b_prevent_throttling: f.bool(["arg0*.bPreventThrottling"]), b_end_drag_drop: f.bool(["arg0*.bEndDragDrop"]) }
+            let n1_10 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_multi_line_editable_text_box_on_keyboard_focus_received(this, arg1, arg3_obj, arg1_obj, n1_10, mut f.heard)
+            f.give("${given}")
+        }
+        "SObjectWidget::OnKeyDown" => {
+            let this = blood_ark_client_core.Nl_SObjectWidget {  }
+            let arg1 = f.thing(["arg0"])
+            let given = s_object_widget_on_key_down(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "SObjectWidget::OnMouseWheel" => {
+            let this = blood_ark_client_core.Nl_SObjectWidget {  }
+            let arg1 = f.thing(["arg0"])
+            let given = s_object_widget_on_mouse_wheel(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "SObjectWidget::Tick" => {
+            let this = blood_ark_client_core.Nl_SObjectWidget {  }
+            s_object_widget_tick(this, mut f.heard)
+            f.give("-")
+        }
+        "SRichTextBlock::SetLineHeightPercentage" => {
+            let this = blood_ark_client_core.Nl_SRichTextBlock { weak_this_object: f.number(["this.WeakThis.Object"]), weak_this_weak_reference_count_reference_controller: f.number(["this.WeakThis.WeakReferenceCount.ReferenceController"]) }
+            s_rich_text_block_set_line_height_percentage(mut this, f.heard)
+            f.put(["this.LineHeightPercentage.Value"], f.heard.f32(this.line_height_percentage_value))
+            f.put(["this.LineHeightPercentage.Getter.DelegateInstance"], f.heard.thing(this.line_height_percentage_getter_delegate_instance))
+            f.put(["this.LineHeightPercentage.bIsSet"], if this.line_height_percentage_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "SRichTextHyperlink::OnMouseEnter" => {
+            let this = blood_ark_client_core.Nl_SRichTextHyperlink {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            s_rich_text_hyperlink_on_mouse_enter(mut this, arg1, arg2, mut f.heard)
+            f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
+            f.give("-")
+        }
+        "SScrollBar::OnMouseButtonUp" => {
+            let this = blood_ark_client_core.Nl_SScrollBar { b_dragging_thumb: f.bool(["this.bDraggingThumb"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3_obj = blood_ark_client_core.Nl_FPointerEvent { effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg2.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]), effecting_button_key_name: f.name(["arg2.EffectingButton.KeyName"]) }
+            let n4_0 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_scroll_bar_on_mouse_button_up(mut this, arg1, arg3_obj, n4_0, mut f.heard)
+            f.put(["this.bDraggingThumb"], if this.b_dragging_thumb { "T" } else { "F" })
+            f.give("${given}")
+        }
+        "SSlider::SetSliderBarColor" => {
+            let this = blood_ark_client_core.Nl_SSlider {  }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FSlateColor { linked_specified_color_shared_reference_count_reference_controller: f.thing(["arg0.LinkedSpecifiedColor.SharedReferenceCount.ReferenceController"]), specified_color_r: f.f32(["arg0.SpecifiedColor.R"]), specified_color_g: f.f32(["arg0.SpecifiedColor.G"]), specified_color_b: f.f32(["arg0.SpecifiedColor.B"]), specified_color_a: f.f32(["arg0.SpecifiedColor.A"]), color_use_rule: f.number(["arg0.ColorUseRule"]).to_u8(), linked_specified_color_object: f.thing(["arg0.LinkedSpecifiedColor.Object"]) }
+            let n2_6 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            s_slider_set_slider_bar_color(mut this, arg1, arg1_obj, n2_6, mut f.heard)
+            f.put(["this.SliderBarColor.Getter.DelegateInstance"], f.heard.thing(this.slider_bar_color_getter_delegate_instance))
+            f.put(["this.SliderBarColor.bIsSet"], if this.slider_bar_color_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "STextBlock::SetFont" => {
+            let this = blood_ark_client_core.Nl_STextBlock { weak_this_object: f.number(["this.WeakThis.Object"]), weak_this_weak_reference_count_reference_controller: f.number(["this.WeakThis.WeakReferenceCount.ReferenceController"]), last_painted_size_x: f.f32(["this.LastPaintedSize.X"]), last_painted_size_y: f.f32(["this.LastPaintedSize.Y"]), last_painted_pos_x: f.f32(["this.LastPaintedPos.X"]), last_painted_pos_y: f.f32(["this.LastPaintedPos.Y"]), user_data: f.number(["this.UserData"]) }
+            s_text_block_set_font(mut this, f.heard)
+            f.put(["this.Font.Value.FontObject"], f.heard.thing(this.font_value_font_object))
+            f.put(["this.Font.Value.FontDrawScalar"], f.heard.f32(this.font_value_font_draw_scalar))
+            f.put(["this.Font.Value.EnableOutlineAndGlowInShader"], if this.font_value_enable_outline_and_glow_in_shader { "T" } else { "F" })
+            f.put(["this.Font.Value.FontName"], f.heard.name(this.font_value_font_name))
+            f.put(["this.Font.Value.Size"], "${this.font_value_size}")
+            f.put(["this.Font.Value.Hinting"], "${this.font_value_hinting}")
+            f.put(["this.Font.Getter.DelegateInstance"], f.heard.thing(this.font_getter_delegate_instance))
+            f.put(["this.Font.bIsSet"], if this.font_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "SUniformGridPanel::AddSlot" => {
+            let this = blood_ark_client_core.Nl_SUniformGridPanel { children_array_count: f.number(["this.Children.Array#num"]).to_i32(), children_array_room: f.number(["this.Children.Array#max"]).to_i32(), children_array_data: f.number(["this.Children.Array#data"]) }
+            let given = s_uniform_grid_panel_add_slot(mut this, mut f.heard)
+            f.put(["this.Children.Array#data"], f.heard.thing(this.children_array_data))
+            f.put(["this.Children.Array#num"], "${this.children_array_count}")
+            f.put(["this.Children.Array#max"], "${this.children_array_room}")
+            f.give(f.heard.thing(given))
+        }
+        "SViewport::OnMouseButtonDoubleClick" => {
+            let this = blood_ark_client_core.Nl_SViewport { viewport_interface_object: f.thing(["this.ViewportInterface.Object"]), viewport_interface_weak_reference_count_reference_controller: f.thing(["this.ViewportInterface.WeakReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = s_viewport_on_mouse_button_double_click(this, arg1, n1_1, mut f.heard)
+            f.give("${given}")
+        }
+        "SViewport::SetContent" => {
+            let this = blood_ark_client_core.Nl_SViewport { weak_this_object: f.number(["this.WeakThis.Object"]) }
+            s_viewport_set_content(this, mut f.heard)
+            f.give("-")
+        }
+        "SWidget::SetRenderTransform" => {
+            let this = blood_ark_client_core.Nl_SWidget { render_transform_value_b_is_set: f.bool(["this.RenderTransform.Value.bIsSet"]), last_painted_pos_x: f.f32(["this.LastPaintedPos.X"]), last_painted_pos_y: f.f32(["this.LastPaintedPos.Y"]), user_data: f.number(["this.UserData"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            s_widget_set_render_transform(mut this, arg1, arg2, arg3, mut f.heard)
+            f.put(["this.RenderTransform.Value.bIsSet"], if this.render_transform_value_b_is_set { "T" } else { "F" })
+            f.put(["this.RenderTransform.Getter.DelegateInstance"], f.heard.thing(this.render_transform_getter_delegate_instance))
+            f.put(["this.RenderTransform.bIsSet"], if this.render_transform_b_is_set { "T" } else { "F" })
+            f.give("-")
+        }
+        "UBorder::HandleMouseMove" => {
+            let this = blood_ark_client_core.Nl_UBorder { on_mouse_move_event_function_name: f.number(["this.OnMouseMoveEvent.FunctionName"]) }
+            let arg1 = f.thing(["arg0"])
+            let given = u_border_handle_mouse_move(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UCustomCanvasWidget::FindWidgetByFName" => {
+            let this = blood_ark_client_core.Nl_UCustomCanvasWidget {  }
+            let arg1 = f.name(["arg0"])
+            let arr_4545_u64: Vec<u64> = []
+            let arr_4546_u64: Vec<u64> = []
+            let given = u_custom_canvas_widget_find_widget_by_f_name(this, arg1, arr_4545_u64, arr_4546_u64, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UDataListEntryButton_PrimalItem::DrawItemPart_ItemQty" => {
+            let this = blood_ark_client_core.Nl_UDataListEntryButton_PrimalItem { b_is_craft_queue_item: f.bool(["this.bIsCraftQueueItem"]), craft_queue_quantity: f.number(["this.CraftQueueQuantity"]).to_i32(), display_string_font: f.thing(["this.DisplayStringFont"]), quantity_txt_position_x: f.f32(["this.QuantityTxtPosition.X"]), font_render_info_b_clip_text: f.bool(["this.fontRenderInfo.bClipText"]), quantity_txt_position_y: f.f32(["this.QuantityTxtPosition.Y"]), my_button_shared_reference_count_reference_controller: f.number(["this.MyButton.SharedReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let xmm2 = f.number(["xmm2"])
+            let arg1_obj = blood_ark_client_core.Nl_UPrimalItem { b_is_blueprint: f.bool(["arg0*.bIsBlueprint"]), craft_queue: f.number(["arg0*.CraftQueue"]).to_u16(), item_quantity: f.number(["arg0*.ItemQuantity"]).to_i32(), b_can_build_structures: f.bool(["arg0*.bCanBuildStructures"]), b_use_bp_can_unequip_saddle_with_structures: f.bool(["arg0*.bUseBPCanUnequipSaddleWithStructures"]), b_allow_equpping_item: f.bool(["arg0*.bAllowEquppingItem"]), b_prevent_equip_on_taxidermy_base: f.bool(["arg0*.bPreventEquipOnTaxidermyBase"]), b_allow_inventory_item: f.bool(["arg0*.bAllowInventoryItem"]), b_is_repairing: f.bool(["arg0*.bIsRepairing"]), b_equipped_item: f.bool(["arg0*.bEquippedItem"]), b_can_slot: f.bool(["arg0*.bCanSlot"]), b_use_item_colors: f.bool(["arg0*.bUseItemColors"]), b_use_bp_init_item_colors: f.bool(["arg0*.bUseBPInitItemColors"]), b_refresh_on_dye_used: f.bool(["arg0*.bRefreshOnDyeUsed"]), b_use_bp_post_add_buff_to_give_owner_character: f.bool(["arg0*.bUseBPPostAddBuffToGiveOwnerCharacter"]), b_force_dedi_attachments: f.bool(["arg0*.bForceDediAttachments"]), b_allow_custom_colors: f.bool(["arg0*.bAllowCustomColors"]), b_force_allow_removal_when_dead: f.bool(["arg0*.bForceAllowRemovalWhenDead"]), b_auto_craft_blueprint: f.bool(["arg0*.bAutoCraftBlueprint"]) }
+            let engine = blood_ark_client_core.Nl_UEngine { small_font: f.thing(["engine.SmallFont"]) }
+            let arg5 = f.number(["arg4"])
+            let heap6 = blood_ark_client_core.Nl_FTextHistory_Base {}
+            let n31_52 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arg3_obj = blood_ark_client_core.Nl_UCanvas { clip_x: f.f32(["arg2*.ClipX"]), clip_y: f.f32(["arg2*.ClipY"]), canvas: f.thing(["arg2*.Canvas"]), org_x: f.f32(["arg2*.OrgX"]), org_y: f.f32(["arg2*.OrgY"]) }
+            let n13_34 = blood_ark_client_core.Nl_UFont {}
+            let n1_33 = blood_ark_client_core.Nl_UFont {}
+            let heap16 = blood_ark_client_core.Nl_FTextHistory_Base {}
+            let n62_117 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arr_201_u32: Vec<u32> = []
+            let arr_180_u32: Vec<u32> = []
+            let arr_3342_u32: Vec<u32> = []
+            let arr_3343_u32: Vec<u32> = []
+            let arr_3424_u16: Vec<u16> = []
+            let arr_3425_u16: Vec<u16> = []
+            let arr_3601_u8: Vec<u8> = []
+            let arr_3602_u8: Vec<u8> = []
+            let arr_4407_u64: Vec<u64> = []
+            let arr_4408_u64: Vec<u64> = []
+            let arr_3601_i32: Vec<i32> = []
+            let arr_3602_i32: Vec<i32> = []
+            u_data_list_entry_button_primal_item_draw_item_part_item_qty(this, arg1, arg3, xmm2, arg1_obj, engine, arg5, heap6, n31_52, arg3_obj, n13_34, n1_33, heap16, n62_117, arr_201_u32, arr_180_u32, arr_3342_u32, arr_3343_u32, arr_3424_u16, arr_3425_u16, arr_3601_u8, arr_3602_u8, arr_4407_u64, arr_4408_u64, arr_3601_i32, arr_3602_i32, mut f.heard)
+            f.give("-")
+        }
+        "UDragDropOperation::DragCancelled" => {
+            let this = blood_ark_client_core.Nl_UDragDropOperation { class: f.thing(["this.Class"]) }
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = blood_ark_client_core.Nl_FPointerEvent { pressed_buttons: f.thing(["arg0*.PressedButtons"]), screen_space_position_x: f.f32(["arg0*.ScreenSpacePosition.X"]), screen_space_position_y: f.f32(["arg0*.ScreenSpacePosition.Y"]), last_screen_space_position_x: f.f32(["arg0*.LastScreenSpacePosition.X"]), last_screen_space_position_y: f.f32(["arg0*.LastScreenSpacePosition.Y"]), cursor_delta_x: f.f32(["arg0*.CursorDelta.X"]), cursor_delta_y: f.f32(["arg0*.CursorDelta.Y"]), effecting_button_key_name: f.name(["arg0*.EffectingButton.KeyName"]), effecting_button_key_details_object: f.thing(["arg0*.EffectingButton.KeyDetails.Object"]), user_index: f.number(["arg0*.UserIndex"]).to_u32(), pointer_index: f.number(["arg0*.PointerIndex"]).to_u32(), touchpad_index: f.number(["arg0*.TouchpadIndex"]).to_u32() }
+            let n2_2 = blood_ark_client_core.Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            u_drag_drop_operation_drag_cancelled(this, arg3, arg1_obj, n2_2, mut f.heard)
+            f.give("-")
+        }
+        "UEditableText::HandleOnTextCommitted" => {
+            let this = blood_ark_client_core.Nl_UEditableText { on_text_committed_invocation_list_count: f.number(["this.OnTextCommitted.InvocationList#num"]).to_i32() }
+            u_editable_text_handle_on_text_committed(this, mut f.heard)
+            f.give("-")
+        }
+        "UEditableTextBox::HandleOnTextCommitted" => {
+            let this = blood_ark_client_core.Nl_UEditableTextBox { on_text_committed_invocation_list_count: f.number(["this.OnTextCommitted.InvocationList#num"]).to_i32() }
+            u_editable_text_box_handle_on_text_committed(this, mut f.heard)
+            f.give("-")
+        }
+        "UGridSlot::SynchronizeProperties" => {
+            let this = blood_ark_client_core.Nl_UGridSlot { horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), slot: f.thing(["this.Slot"]), row: f.number(["this.Row"]).to_i32(), row_span: f.number(["this.RowSpan"]).to_i32(), column: f.number(["this.Column"]).to_i32(), column_span: f.number(["this.ColumnSpan"]).to_i32(), nudge_x: f.f32(["this.Nudge.X"]) }
+            let n1_0 = blood_ark_client_core.Nl_SGridPanel_FSlot {}
+            let n13_3 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n13_2 = blood_ark_client_core.Nl_SGridPanel {}
+            u_grid_slot_synchronize_properties(this, n1_0, n13_3, n13_2, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s3_widget_0_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "UInputKeyDisplayWidget::ApplyTextStyle" => {
+            let this = blood_ark_client_core.Nl_UInputKeyDisplayWidget {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = blood_ark_client_core.Nl_FTextBlockStyle { font_font_object: f.thing(["arg0*.Font.FontObject"]), font_size: f.number(["arg0*.Font.Size"]).to_i32(), color_and_opacity_linked_specified_color_shared_reference_count_reference_controller: f.thing(["arg0*.ColorAndOpacity.LinkedSpecifiedColor.SharedReferenceCount.ReferenceController"]) }
+            let n2_9 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            u_input_key_display_widget_apply_text_style(this, arg1, arg2, arg1_obj, n2_9, mut f.heard)
+            f.give("-")
+        }
+        "UMenuAnchor::OnSlotRemoved" => {
+            let this = blood_ark_client_core.Nl_UMenuAnchor { my_menu_anchor_object: f.thing(["this.MyMenuAnchor.Object"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let n15_2 = blood_ark_client_core.Nl_Void {}
+            let n1_0 = blood_ark_client_core.Nl_SMenuAnchor {}
+            u_menu_anchor_on_slot_removed(this, n15_2, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UPanelWidget::GetChildrenCount" => {
+            let this = blood_ark_client_core.Nl_UPanelWidget { slots_count: f.number(["this.Slots#num"]).to_i32() }
+            let given = u_panel_widget_get_children_count(this, f.heard)
+            f.give("${given}")
+        }
+        "UProgressBar::RebuildWidget" => {
+            let this = blood_ark_client_core.Nl_UProgressBar {  }
+            let given = u_progress_bar_rebuild_widget(this, mut f.heard)
+            f.give("${given}")
+        }
+        "UScriptStruct::TCppStructOps<FDelegateRuntimeBinding>::Copy" => {
+            let this = blood_ark_client_core.Nl_UScriptStruct_TCppStructOps_FDelegateRuntimeBinding {  }
+            let given = u_script_struct_t_cpp_struct_ops_f_delegate_runtime_binding_copy(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "USizeBox::SetHeightOverride" => {
+            let this = blood_ark_client_core.Nl_USizeBox { b_override_width_override: f.bool(["this.bOverride_WidthOverride"]), b_override_min_desired_width: f.bool(["this.bOverride_MinDesiredWidth"]), b_override_min_desired_height: f.bool(["this.bOverride_MinDesiredHeight"]), b_override_max_desired_width: f.bool(["this.bOverride_MaxDesiredWidth"]), b_override_max_desired_height: f.bool(["this.bOverride_MaxDesiredHeight"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            u_size_box_set_height_override(mut this, xmm1, mut f.heard)
+            f.put(["this.bOverride_HeightOverride"], if this.b_override_height_override { "T" } else { "F" })
+            f.put(["this.HeightOverride"], f.heard.f32(this.height_override))
+            f.give("-")
+        }
+        "USpinBox::HandleOnValueChanged" => {
+            let this = blood_ark_client_core.Nl_USpinBox { b_design_time: f.bool(["this.bDesignTime"]), on_value_changed_invocation_list_count: f.number(["this.OnValueChanged.InvocationList#num"]).to_i32() }
+            u_spin_box_handle_on_value_changed(this, mut f.heard)
+            f.give("-")
+        }
+        "UTextBlock::GetText" => {
+            let this = blood_ark_client_core.Nl_UTextBlock { my_text_block_object: f.thing(["this.MyTextBlock.Object"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_text_block_get_text(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UTooltipSmartLayoutWidget::RebuildWidget" => {
+            let this = blood_ark_client_core.Nl_UTooltipSmartLayoutWidget {  }
+            let given = u_tooltip_smart_layout_widget_rebuild_widget(this, mut f.heard)
+            f.give("${given}")
+        }
+        "UUniformGridSlot::BuildSlot" => {
+            let this = blood_ark_client_core.Nl_UUniformGridSlot { content: f.thing(["this.Content"]), row: f.number(["this.Row"]).to_i32(), column: f.number(["this.Column"]).to_i32(), vertical_alignment: f.number(["this.VerticalAlignment"]).to_u8(), horizontal_alignment: f.number(["this.HorizontalAlignment"]).to_u8(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            u_uniform_grid_slot_build_slot(mut this, mut f.heard)
+            f.put(["this.Slot"], f.heard.thing(this.slot))
+            f.give("-")
+        }
+        "UUserWidget::NativeTick" => {
+            let this = blood_ark_client_core.Nl_UUserWidget { stopped_sequence_players_room: f.number(["this.StoppedSequencePlayers#max"]).to_i32(), stopped_sequence_players_data: f.number(["this.StoppedSequencePlayers#data"]), b_design_time: f.bool(["this.bDesignTime"]), class: f.thing(["this.Class"]) }
+            u_user_widget_native_tick(mut this, mut f.heard)
+            f.put(["this.StoppedSequencePlayers#data"], f.heard.thing(this.stopped_sequence_players_data))
+            f.put(["this.StoppedSequencePlayers#num"], "${this.stopped_sequence_players_count}")
+            f.put(["this.StoppedSequencePlayers#max"], "${this.stopped_sequence_players_room}")
+            f.give("-")
+        }
+        "UUserWidget::OnDragEnter_Implementation" => {
+            let this = blood_ark_client_core.Nl_UUserWidget {  }
+            let arg2_obj = blood_ark_client_core.Nl_FPointerEvent { effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg1.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let n3_0 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            u_user_widget_on_drag_enter_implementation(this, arg2_obj, n3_0, mut f.heard)
+            f.give("-")
+        }
+        "UUserWidget::OnKeyChar_Implementation" => {
+            let this = blood_ark_client_core.Nl_UUserWidget {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_user_widget_on_key_char_implementation(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UUserWidget::OnMouseLeave" => {
+            let this = blood_ark_client_core.Nl_UUserWidget { class: f.thing(["this.Class"]) }
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = blood_ark_client_core.Nl_FPointerEvent { pressed_buttons: f.thing(["arg0*.PressedButtons"]), screen_space_position_x: f.f32(["arg0*.ScreenSpacePosition.X"]), screen_space_position_y: f.f32(["arg0*.ScreenSpacePosition.Y"]), last_screen_space_position_x: f.f32(["arg0*.LastScreenSpacePosition.X"]), last_screen_space_position_y: f.f32(["arg0*.LastScreenSpacePosition.Y"]), cursor_delta_x: f.f32(["arg0*.CursorDelta.X"]), cursor_delta_y: f.f32(["arg0*.CursorDelta.Y"]), effecting_button_key_name: f.name(["arg0*.EffectingButton.KeyName"]), effecting_button_key_details_object: f.thing(["arg0*.EffectingButton.KeyDetails.Object"]), user_index: f.number(["arg0*.UserIndex"]).to_u32(), pointer_index: f.number(["arg0*.PointerIndex"]).to_u32(), touchpad_index: f.number(["arg0*.TouchpadIndex"]).to_u32() }
+            let n2_2 = blood_ark_client_core.Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            u_user_widget_on_mouse_leave(this, arg3, arg1_obj, n2_2, mut f.heard)
+            f.give("-")
+        }
+        "UUserWidget::OnTouchStarted" => {
+            let this = blood_ark_client_core.Nl_UUserWidget { class: f.thing(["this.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3_obj = blood_ark_client_core.Nl_FPointerEvent { pressed_buttons: f.thing(["arg2.PressedButtons"]), screen_space_position_x: f.f32(["arg2.ScreenSpacePosition.X"]), screen_space_position_y: f.f32(["arg2.ScreenSpacePosition.Y"]) }
+            let n4_15 = blood_ark_client_core.Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            let arg2_obj = blood_ark_client_core.Nl_FGeometry { size_x: f.f32(["arg1*.Size.X"]), size_y: f.f32(["arg1*.Size.Y"]), scale: f.f32(["arg1*.Scale"]), absolute_position_x: f.f32(["arg1*.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg1*.AbsolutePosition.Y"]), position_x: f.f32(["arg1*.Position.X"]), position_y: f.f32(["arg1*.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg1*.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_trans_y: f.f32(["arg1*.AccumulatedRenderTransform.Trans.Y"]), accumulated_render_transform_m_m_1: f.f32(["arg1*.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg1*.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg1*.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg1*.AccumulatedRenderTransform.Trans.X"]) }
+            let given = u_user_widget_on_touch_started(this, arg1, arg3_obj, n4_15, arg2_obj, mut f.heard)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}

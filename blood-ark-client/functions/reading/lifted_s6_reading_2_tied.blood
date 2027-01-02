@@ -1,0 +1,41 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_reading_2".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_reading
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s6_reading_2_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "UTextBuffer::Serialize#1" => {
+            let this = blood_ark_client_core.Nl_UTextBuffer { outer: f.number(["this.Outer"]), name: f.number(["this.Name"]) }
+            let arg1 = f.thing(["arg0"])
+            u_text_buffer_serialize_1(mut this, arg1, mut f.heard)
+            f.put(["this.Name"], f.heard.name(this.name))
+            f.put(["this.Outer"], f.heard.thing(this.outer))
+            f.give("-")
+        }
+        "UTextBuffer::Serialize#2" => {
+            let this = blood_ark_client_core.Nl_UTextBuffer { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), pos: f.number(["this.Pos"]).to_i32(), top: f.number(["this.Top"]).to_i32(), text_count: f.number(["this.Text#num"]).to_i32(), text_data: f.thing(["this.Text#data"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), outer: f.thing(["this.Outer"]), text_room: f.number(["this.Text#max"]).to_i32(), name: f.number(["this.Name"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UClass {}
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_port_flags: f.number(["arg0*.ArPortFlags"]).to_u32(), ar_licensee_ue4_ver: f.number(["arg0*.ArLicenseeUE4Ver"]).to_i32(), ar_ignore_outer_ref: f.bool(["arg0*.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["arg0*.ArIgnoreClassRef"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]), ar_is_counting_memory: f.bool(["arg0*.ArIsCountingMemory"]), ar_force_unicode: f.bool(["arg0*.ArForceUnicode"]), ar_max_serialize_size: f.number(["arg0*.ArMaxSerializeSize"]).to_i64(), ar_serializing_defaults: f.number(["arg0*.ArSerializingDefaults"]).to_i32(), ar_want_binary_property_serialization: f.bool(["arg0*.ArWantBinaryPropertySerialization"]) }
+            let n13_54 = blood_ark_client_core.Nl_UProperty {}
+            let n51_55 = blood_ark_client_core.Nl_UObject {}
+            let n1_69 = blood_ark_client_core.Nl_Wchar_t {}
+            let n1_0 = blood_ark_client_core.Nl_UObject {}
+            let n13_18 = blood_ark_client_core.Nl_UStruct {}
+            let n13_5 = blood_ark_client_core.Nl_UObject {}
+            u_text_buffer_serialize_2(mut this, arg1, n1_1, arg1_obj, n13_54, n51_55, n1_69, n1_0, n13_18, n13_5, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.Pos"], "${this.pos}")
+            f.put(["this.Top"], "${this.top}")
+            f.give("-")
+        }
+        "UWorld::DuplicateWorldForPIE" => {
+            let this = blood_ark_client_core.Nl_UWorld {  }
+            let given = u_world_duplicate_world_for_pie(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        _ => return false
+    }
+    true
+}

@@ -407,9 +407,9 @@ pub fn ts_external_tables(f: TsFrame, hours: f32) -> (u64, u64, f32) {
 /// @derived ShooterGame.exe FTrueSkyPlugin::SetRenderingEnabled
 @budget(max_heap_allocs: 0)
 pub fn ts_plugin_config(enabled: bool, cloud_shadow_rt: u64) -> (bool, u64) {
-    let plugin = blood_ark_functions.FTrueSkyPlugin {}
-    plugin.set_rendering_enabled(enabled)
-    plugin.set_cloud_shadow_render_target(cloud_shadow_rt)
+    let plugin = blood_ark_client_core.FTrueSkyPlugin {}
+    blood_ark_client_fx_sky.f_true_sky_plugin__set_rendering_enabled(mut plugin, enabled)
+    blood_ark_client_fx_sky.f_true_sky_plugin__set_cloud_shadow_render_target(mut plugin, cloud_shadow_rt)
     (plugin.rendering_enabled, plugin.cloud_shadow_render_target)
 }
 
@@ -417,8 +417,8 @@ pub fn ts_plugin_config(enabled: bool, cloud_shadow_rt: u64) -> (bool, u64) {
 /// @derived ShooterGame.exe ADayCycleManager::IsRainingAtLocation_Implementation
 @budget(max_heap_allocs: 0)
 pub fn ts_day_cycle_is_raining(raining: bool) -> bool {
-    let dcm = blood_ark_functions.ADayCycleManager { b_is_raining: raining }
-    dcm.is_raining_at_location_implementation(blood_ark_functions.FVector {})
+    let dcm = blood_ark_client_core.ADayCycleManager { b_is_raining: raining }
+    blood_ark_client_fx_sky.a_day_cycle_manager__is_raining_at_location_implementation(dcm, blood_ark_client_core.FVector {})
 }
 
 /// Queries TrueSKY active sequence and shader/sky component type metadata via lifted `ShooterGame.exe`.
@@ -426,11 +426,11 @@ pub fn ts_day_cycle_is_raining(raining: bool) -> bool {
 @budget(max_heap_allocs: 0)
 pub fn ts_sky_type_metadata() -> (u64, u64, u64, u32, u32) {
     (
-        blood_ark_functions.FTrueSkyPlugin {}.get_active_sequence(),
-        blood_ark_functions.UAtmosphericFogComponent {}.get_component_instance_data_type(),
-        blood_ark_functions.USkyLightComponent {}.get_component_instance_data_type(),
-        blood_ark_functions.FCullObjectsForShadowCS_1 {}.get_type_size(),
-        blood_ark_functions.FShader {}.get_type_size(),
+        blood_ark_client_fx_sky.f_true_sky_plugin__get_active_sequence(blood_ark_client_core.FTrueSkyPlugin {}),
+        blood_ark_client_core.UAtmosphericFogComponent {}.get_component_instance_data_type(),
+        blood_ark_client_core.USkyLightComponent {}.get_component_instance_data_type(),
+        blood_ark_client_core.FCullObjectsForShadowCS_1 {}.get_type_size(),
+        blood_ark_client_core.FShader {}.get_type_size(),
     )
 }
 
@@ -438,10 +438,10 @@ pub fn ts_sky_type_metadata() -> (u64, u64, u64, u32, u32) {
 /// @derived ShooterGame.exe ADayCycleManager::AdjustStructureItemInsulation_Implementation
 @budget(max_heap_allocs: 0)
 pub fn ts_day_cycle_adjust_hooks(insulation: f32, temp: f32, play_rate: f32) -> (f32, f32, f32) {
-    let dcm = blood_ark_functions.ADayCycleManager {}
+    let dcm = blood_ark_client_core.ADayCycleManager {}
     (
-        dcm.adjust_structure_item_insulation_implementation(0u64, 0u64, 0u32, insulation),
-        dcm.bp_adjust_temperature_implementation(temp, 0u64, blood_ark_functions.FVector {}, 0u64),
+        blood_ark_client_fx_sky.a_day_cycle_manager__adjust_structure_item_insulation_implementation(dcm, 0u64, 0u64, 0u32, insulation),
+        dcm.bp_adjust_temperature_implementation(temp, 0u64, blood_ark_client_core.FVector {}, 0u64),
         dcm.bp_override_game_state_matinee_play_rate_implementation(0u64, play_rate),
     )
 }
@@ -450,7 +450,7 @@ pub fn ts_day_cycle_adjust_hooks(insulation: f32, temp: f32, play_rate: f32) -> 
 /// @derived ShooterGame.exe UTextureRenderTarget::GetRenderTargetResource
 @budget(max_heap_allocs: 0)
 pub fn ts_render_target_resource(res_ptr: u64, initialized: bool) -> u64 {
-    let rt = blood_ark_functions.UTextureRenderTarget { resource: res_ptr }
-    let res = blood_ark_functions.FTextureResource { b_initialized: initialized }
-    rt.get_render_target_resource(res)
+    let rt = blood_ark_client_core.UTextureRenderTarget { resource: res_ptr }
+    let res = blood_ark_client_core.FTextureResource { b_initialized: initialized }
+    blood_ark_client_fx_sky.u_texture_render_target__get_render_target_resource(rt, res)
 }

@@ -1,0 +1,192 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_call_it_sends".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_sound_calls
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s0_call_it_sends_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "ABasePlayerController::ServerCheat" => {
+            let this = blood_ark_client_core.Nl_ABasePlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_base_player_controller_server_cheat(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_Grappled::Server_SetGrappleState" => {
+            let this = blood_ark_client_core.Nl_APrimalBuff_Grappled {  }
+            a_primal_buff_grappled_server_set_grapple_state(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ServerRequestToggleWeapon" => {
+            let this = blood_ark_client_core.Nl_APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_server_request_toggle_weapon(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerDinoOrder" => {
+            let this = blood_ark_client_core.Nl_APrimalCharacter {  }
+            a_primal_character_server_dino_order(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::ServerRequestToggleFlight" => {
+            let this = blood_ark_client_core.Nl_APrimalDinoCharacter {  }
+            a_primal_dino_character_server_request_toggle_flight(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::Server_FireAbilityA" => {
+            let this = blood_ark_client_core.Nl_APrimalShip {  }
+            a_primal_ship_server_fire_ability_a(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStingerShip::Server_FireAbilityB" => {
+            let this = blood_ark_client_core.Nl_APrimalStingerShip {  }
+            a_primal_stinger_ship_server_fire_ability_b(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStingerShip::Server_StopAbilityD" => {
+            let this = blood_ark_client_core.Nl_APrimalStingerShip {  }
+            a_primal_stinger_ship_server_stop_ability_d(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponGPS::ServerShowGPSOnly" => {
+            let this = blood_ark_client_core.Nl_APrimalWeaponGPS {  }
+            a_primal_weapon_gps_server_show_gps_only(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ServerLaunchMountedDino" => {
+            let this = blood_ark_client_core.Nl_AShooterCharacter {  }
+            a_shooter_character_server_launch_mounted_dino(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ServerStartSurfaceCameraForPassenger" => {
+            let this = blood_ark_client_core.Nl_AShooterCharacter {  }
+            a_shooter_character_server_start_surface_camera_for_passenger(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::InitCharacterPainting" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_init_character_painting(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerAsyncLoadArkInventoryItems" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_server_async_load_ark_inventory_items(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerCycleSpectator" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_cycle_spectator(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerEquipPawnItem" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_equip_pawn_item(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerLoadArkInventoryItems" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            a_shooter_player_controller_server_load_ark_inventory_items(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerProcessItemNetExecCommandBP" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            let arg5 = f.number(["arg4"])
+            let arg5_obj = blood_ark_client_core.Nl_FBPNetExecParams {}
+            a_shooter_player_controller_server_process_item_net_exec_command_bp(this, arg5, arg5_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRepeatMultiUse" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_repeat_multi_use(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestInventorySwapItems" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_inventory_swap_items(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoveDinoFromTamingListByID" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_remove_dino_from_taming_list_by_id(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestTamingInfoList" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_taming_info_list(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSendDirectMessage" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            let arg2_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_shooter_player_controller_server_send_direct_message(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerStopWeaponAltFire" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_stop_weapon_alt_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerUnbanPlayer" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            let arg2_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            a_shooter_player_controller_server_unban_player(this, arg1, arg2, arg1_obj, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerDinoOrderGroup_Clear" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState {  }
+            a_shooter_player_state_server_dino_order_group_clear(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerRequestApplyEngramPoints" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState {  }
+            a_shooter_player_state_server_request_apply_engram_points(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerRequestPromoteAllianceMember" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState {  }
+            a_shooter_player_state_server_request_promote_alliance_member(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerRequestTransferOwnershipInMyTribe" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState {  }
+            a_shooter_player_state_server_request_transfer_ownership_in_my_tribe(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::ServerStartFire" => {
+            let this = blood_ark_client_core.Nl_AShooterWeapon {  }
+            a_shooter_weapon_server_start_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_ChainSaw::ServerHit" => {
+            let this = blood_ark_client_core.Nl_AShooterWeapon_ChainSaw {  }
+            a_shooter_weapon_chain_saw_server_hit(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Instant::ServerNotifyShot" => {
+            let this = blood_ark_client_core.Nl_AShooterWeapon_Instant { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            a_shooter_weapon_instant_server_notify_shot(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ServerMove" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { class: f.thing(["this.Class"]) }
+            u_character_movement_component_server_move(this, mut f.heard)
+            f.give("-")
+        }
+        "UCheatManager::ServerToggleAILogging" => {
+            let this = blood_ark_client_core.Nl_UCheatManager { class: f.thing(["this.Class"]) }
+            u_cheat_manager_server_toggle_ai_logging(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

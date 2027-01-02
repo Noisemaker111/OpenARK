@@ -266,7 +266,7 @@ pub fn Camera.view_proj_matrix(cam: Camera) -> math.Mat4 {
 @budget(max_heap_allocs: 0)
 pub fn Camera.world_to_pixel(cam: Camera, world_pos: math.Vec3, width: u32, height: u32) -> Option<(f32, f32)> {
     let vp = cam.view_proj_matrix()
-    let sv = blood_ark_functions.FSceneView {
+    let sv = blood_ark_client_core.FSceneView {
         view_rect_min_x: 0i32,
         view_rect_min_y: 0i32,
         view_rect_max_x: width.to_i32(),
@@ -284,10 +284,10 @@ pub fn Camera.world_to_pixel(cam: Camera, world_pos: math.Vec3, width: u32, heig
         view_projection_matrix_m_13: vp.w_axis.y,
         view_projection_matrix_m_15: vp.w_axis.w,
     }
-    let out = blood_ark_functions.FVector2D { x: 0.0f32, y: 0.0f32 }
-    let prog = blood_ark_functions.ArkProgram { g_projection_sign_y: 1.0f32 }
-    let wp = blood_ark_functions.FVector { x: world_pos.x, y: world_pos.y, z: world_pos.z }
-    if sv.world_to_pixel(wp, mut out, prog) {
+    let out = blood_ark_client_core.FVector2D { x: 0.0f32, y: 0.0f32 }
+    let prog = blood_ark_client_core.ArkProgram { g_projection_sign_y: 1.0f32 }
+    let wp = blood_ark_client_core.FVector { x: world_pos.x, y: world_pos.y, z: world_pos.z }
+    if blood_ark_client_anim_move_cam_net.f_scene_view__world_to_pixel(sv, wp, mut out, prog) {
         .Some((out.x, out.y))
     } else {
         .None
@@ -299,12 +299,12 @@ pub fn Camera.world_to_pixel(cam: Camera, world_pos: math.Vec3, width: u32, heig
 /// @derived ShooterGame.exe UCameraShake::GetLocOscillationMagnitude
 @budget(max_heap_allocs: 0)
 pub fn camera_shake_loc_magnitude(amp_x: f32, amp_y: f32, amp_z: f32) -> f32 {
-    let cs = blood_ark_functions.UCameraShake {
+    let cs = blood_ark_client_core.UCameraShake {
         loc_oscillation_x_amplitude: amp_x,
         loc_oscillation_y_amplitude: amp_y,
         loc_oscillation_z_amplitude: amp_z,
     }
-    cs.get_loc_oscillation_magnitude()
+    blood_ark_client_anim_move_cam_net.u_camera_shake__get_loc_oscillation_magnitude(cs)
 }
 
 /// Computes camera-shake rotational oscillation magnitude using the lifted `ShooterGame.exe`
@@ -312,33 +312,33 @@ pub fn camera_shake_loc_magnitude(amp_x: f32, amp_y: f32, amp_z: f32) -> f32 {
 /// @derived ShooterGame.exe UCameraShake::GetRotOscillationMagnitude
 @budget(max_heap_allocs: 0)
 pub fn camera_shake_rot_magnitude(amp_pitch: f32, amp_yaw: f32, amp_roll: f32) -> f32 {
-    let cs = blood_ark_functions.UCameraShake {
+    let cs = blood_ark_client_core.UCameraShake {
         rot_oscillation_pitch_amplitude: amp_pitch,
         rot_oscillation_yaw_amplitude: amp_yaw,
         rot_oscillation_roll_amplitude: amp_roll,
     }
-    cs.get_rot_oscillation_magnitude()
+    blood_ark_client_anim_move_cam_net.u_camera_shake__get_rot_oscillation_magnitude(cs)
 }
 
 /// Compares two cameras using the lifted `ShooterGame.exe` `FMinimalViewInfo::Equals` function.
 /// @derived ShooterGame.exe FMinimalViewInfo::Equals
 @budget(max_heap_allocs: 0)
 pub fn camera_views_equal(a: Camera, b: Camera) -> bool {
-    let va = blood_ark_functions.FMinimalViewInfo {
+    let va = blood_ark_client_core.FMinimalViewInfo {
         location_x: a.position.x,
         location_y: a.position.y,
         location_z: a.position.z,
         fov: a.fov_y_rad,
         aspect_ratio: a.aspect,
     }
-    let vb = blood_ark_functions.FMinimalViewInfo {
+    let vb = blood_ark_client_core.FMinimalViewInfo {
         location_x: b.position.x,
         location_y: b.position.y,
         location_z: b.position.z,
         fov: b.fov_y_rad,
         aspect_ratio: b.aspect,
     }
-    va.equals(vb)
+    blood_ark_client_anim_move_cam_net.f_minimal_view_info__equals(va, vb)
 }
 
 /// Computes the directional light shaft world position using the lifted `ShooterGame.exe`
@@ -346,41 +346,41 @@ pub fn camera_views_equal(a: Camera, b: Camera) -> bool {
 /// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetLightPositionForLightShafts
 @budget(max_heap_allocs: 0)
 pub fn directional_light_shaft_world_pos(view_origin: math.Vec3, light_dir: math.Vec3) -> math.Vec3 {
-    let proxy = blood_ark_functions.FDirectionalLightSceneProxy {
+    let proxy = blood_ark_client_core.FDirectionalLightSceneProxy {
         light_shaft_override_direction_x: light_dir.x,
         light_shaft_override_direction_y: light_dir.y,
         light_shaft_override_direction_z: light_dir.z,
     }
-    let orig = blood_ark_functions.FVector { x: view_origin.x, y: view_origin.y, z: view_origin.z }
-    let out = proxy.get_light_position_for_light_shafts(orig)
+    let orig = blood_ark_client_core.FVector { x: view_origin.x, y: view_origin.y, z: view_origin.z }
+    let out = blood_ark_client_drawing.f_directional_light_scene_proxy__get_light_position_for_light_shafts(proxy, orig)
     math.Vec3.new(out.x, out.y, out.z)
 }
 
 /// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetAmbientShadowIntensityMultiplier
 @budget(max_heap_allocs: 0)
 pub fn directional_light_ambient_shadow_mult(mult: f32) -> f32 {
-    let proxy = blood_ark_functions.FDirectionalLightSceneProxy { ambient_shadow_intensity_multiplier: mult }
-    proxy.get_ambient_shadow_intensity_multiplier()
+    let proxy = blood_ark_client_core.FDirectionalLightSceneProxy { ambient_shadow_intensity_multiplier: mult }
+    blood_ark_client_drawing.f_directional_light_scene_proxy__get_ambient_shadow_intensity_multiplier(proxy)
 }
 
 /// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetLightSourceAngle
 @budget(max_heap_allocs: 0)
 pub fn directional_light_source_angle(angle_deg: f32) -> f32 {
-    let proxy = blood_ark_functions.FDirectionalLightSceneProxy { light_source_angle: angle_deg }
-    proxy.get_light_source_angle()
+    let proxy = blood_ark_client_core.FDirectionalLightSceneProxy { light_source_angle: angle_deg }
+    blood_ark_client_drawing.f_directional_light_scene_proxy__get_light_source_angle(proxy)
 }
 
 /// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetLightShaftOcclusionParameters
 @budget(max_heap_allocs: 0)
 pub fn directional_light_shaft_occlusion(enabled: bool, darkness: f32, depth_range: f32) -> (bool, f32, f32) {
-    let proxy = blood_ark_functions.FDirectionalLightSceneProxy {
+    let proxy = blood_ark_client_core.FDirectionalLightSceneProxy {
         b_enable_light_shaft_occlusion: enabled,
         occlusion_mask_darkness: darkness,
         occlusion_depth_range: depth_range,
     }
     let out_dark = 0.0f32
     let out_range = 0.0f32
-    let ok = proxy.get_light_shaft_occlusion_parameters(mut out_dark, mut out_range)
+    let ok = blood_ark_client_drawing.f_directional_light_scene_proxy__get_light_shaft_occlusion_parameters(proxy, mut out_dark, mut out_range)
     (ok, out_dark, out_range)
 }
 
@@ -388,17 +388,17 @@ pub fn directional_light_shaft_occlusion(enabled: bool, darkness: f32, depth_ran
 /// @derived ShooterGame.exe FLinearColor::IsAlmostBlack
 @budget(max_heap_allocs: 0)
 pub fn linear_color_is_almost_black(r: f32, g: f32, b: f32) -> bool {
-    let c = blood_ark_functions.FLinearColor { r, g, b, a: 1.0f32 }
-    c.is_almost_black()
+    let c = blood_ark_client_core.FLinearColor { r, g, b, a: 1.0f32 }
+    blood_ark_client_shared_base.f_linear_color__is_almost_black(c)
 }
 
 /// Builds an AABB from center and extent via lifted `ShooterGame.exe` `FBox::BuildAABB`.
 /// @derived ShooterGame.exe FBox::BuildAABB
 @budget(max_heap_allocs: 0)
 pub fn box_build_aabb(origin: math.Vec3, extent: math.Vec3) -> (math.Vec3, math.Vec3) {
-    let o = blood_ark_functions.FVector { x: origin.x, y: origin.y, z: origin.z }
-    let e = blood_ark_functions.FVector { x: extent.x, y: extent.y, z: extent.z }
-    let b = blood_ark_functions.FBox.build_aabb(o, e)
+    let o = blood_ark_client_core.FVector { x: origin.x, y: origin.y, z: origin.z }
+    let e = blood_ark_client_core.FVector { x: extent.x, y: extent.y, z: extent.z }
+    let b = blood_ark_client_shared_base.f_box__build_aabb(o, e)
     (math.Vec3.new(b.min_x, b.min_y, b.min_z), math.Vec3.new(b.max_x, b.max_y, b.max_z))
 }
 
@@ -406,12 +406,12 @@ pub fn box_build_aabb(origin: math.Vec3, extent: math.Vec3) -> (math.Vec3, math.
 /// @derived ShooterGame.exe FBoxSphereBounds::GetBox
 @budget(max_heap_allocs: 0)
 pub fn box_sphere_bounds_get_box(origin: math.Vec3, extent: math.Vec3, radius: f32) -> (math.Vec3, math.Vec3) {
-    let bsb = blood_ark_functions.FBoxSphereBounds {
+    let bsb = blood_ark_client_core.FBoxSphereBounds {
         origin_x: origin.x, origin_y: origin.y, origin_z: origin.z,
         box_extent_x: extent.x, box_extent_y: extent.y, box_extent_z: extent.z,
         sphere_radius: radius,
     }
-    let b = bsb.get_box()
+    let b = blood_ark_client_shared_base.f_box_sphere_bounds__get_box(bsb)
     (math.Vec3.new(b.min_x, b.min_y, b.min_z), math.Vec3.new(b.max_x, b.max_y, b.max_z))
 }
 
@@ -419,13 +419,13 @@ pub fn box_sphere_bounds_get_box(origin: math.Vec3, extent: math.Vec3, radius: f
 /// @derived ShooterGame.exe ULightComponent::GetDirection
 @budget(max_heap_allocs: 0)
 pub fn light_component_direction(qx: f32, qy: f32, qz: f32, qw: f32) -> math.Vec3 {
-    let lc = blood_ark_functions.ULightComponent {
+    let lc = blood_ark_client_core.ULightComponent {
         component_to_world_rotation_x: qx,
         component_to_world_rotation_y: qy,
         component_to_world_rotation_z: qz,
         component_to_world_rotation_w: qw,
     }
-    let d = lc.get_direction()
+    let d = blood_ark_client_shared_base.u_light_component__get_direction(lc)
     math.Vec3.new(d.x, d.y, d.z)
 }
 
@@ -434,8 +434,8 @@ pub fn light_component_direction(qx: f32, qy: f32, qz: f32, qw: f32) -> math.Vec
 /// @derived ShooterGame.exe FMatrix::GetScaleVector
 @budget(max_heap_allocs: 0)
 pub fn matrix_scale_and_extract(sx: f32, sy: f32, sz: f32) -> (math.Vec3, math.Vec3) {
-    let m = blood_ark_functions.FMatrix { m_0: sx, m_5: sy, m_10: sz, m_15: 1.0f32 }
-    let sv = m.get_scale_vector(1.0e-8f32)
+    let m = blood_ark_client_core.FMatrix { m_0: sx, m_5: sy, m_10: sz, m_15: 1.0f32 }
+    let sv = blood_ark_client_shared_base.f_matrix__get_scale_vector(m, 1.0e-8f32)
     let ex = m.extract_scaling(1.0e-8f32)
     (math.Vec3.new(sv.x, sv.y, sv.z), math.Vec3.new(ex.x, ex.y, ex.z))
 }
@@ -445,8 +445,8 @@ pub fn matrix_scale_and_extract(sx: f32, sy: f32, sz: f32) -> (math.Vec3, math.V
 /// @derived ShooterGame.exe FRotationMatrix::MakeFromX
 @budget(max_heap_allocs: 0)
 pub fn rotation_matrix_x_axis(x: f32, y: f32, z: f32) -> math.Vec3 {
-    let v = blood_ark_functions.FVector { x, y, z }
-    let m = blood_ark_functions.FRotationMatrix.make_from_x(v)
+    let v = blood_ark_client_core.FVector { x, y, z }
+    let m = blood_ark_client_shared_base.f_rotation_matrix__make_from_x(v)
     math.Vec3.new(m.m_0, m.m_1, m.m_2)
 }
 
@@ -454,8 +454,8 @@ pub fn rotation_matrix_x_axis(x: f32, y: f32, z: f32) -> math.Vec3 {
 /// @derived ShooterGame.exe FBox2D::Init
 @budget(max_heap_allocs: 0)
 pub fn box2d_reset(min_x: f32, min_y: f32, max_x: f32, max_y: f32) -> (f32, f32, f32, f32) {
-    let b = blood_ark_functions.FBox2D { min_x, min_y, max_x, max_y }
-    b.init()
+    let b = blood_ark_client_core.FBox2D { min_x, min_y, max_x, max_y }
+    blood_ark_client_shared_base.f_box2_d__init(mut b)
     (b.min_x, b.min_y, b.max_x, b.max_y)
 }
 
@@ -1764,43 +1764,43 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
 /// Lifted `ShooterGame.exe` `FCustomMeshSceneProxy::CanBeOccluded`.
 @budget(max_heap_allocs: 0)
 pub fn custom_mesh_can_be_occluded(disable_depth_test: bool) -> bool {
-    blood_ark_functions.FCustomMeshSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }.can_be_occluded()
+    blood_ark_client_drawing.f_custom_mesh_scene_proxy__can_be_occluded(blood_ark_client_core.FCustomMeshSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test })
 }
 
 /// Lifted `ShooterGame.exe` `FLandscapeComponentSceneProxy::CanBeOccluded`.
 @budget(max_heap_allocs: 0)
 pub fn landscape_proxy_can_be_occluded(disable_depth_test: bool) -> bool {
-    blood_ark_functions.FLandscapeComponentSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }.can_be_occluded()
+    blood_ark_client_drawing.f_landscape_component_scene_proxy__can_be_occluded(blood_ark_client_core.FLandscapeComponentSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test })
 }
 
 /// Lifted `ShooterGame.exe` `FDefaultMaterialInstance::GetDistanceFieldPenumbraScale`.
 @budget(max_heap_allocs: 0)
 pub fn default_material_df_penumbra_scale(scale: f32) -> f32 {
-    blood_ark_functions.FDefaultMaterialInstance { distance_field_penumbra_scale: scale }.get_distance_field_penumbra_scale()
+    blood_ark_client_drawing.f_default_material_instance__get_distance_field_penumbra_scale(blood_ark_client_core.FDefaultMaterialInstance { distance_field_penumbra_scale: scale })
 }
 
 /// Lifted `ShooterGame.exe` `FHierarchicalStaticMeshSceneProxy::AllowThreadedDynamicGet`.
 @budget(max_heap_allocs: 0)
 pub fn hism_allow_threaded_dynamic_get(is_ready: bool) -> bool {
-    blood_ark_functions.FHierarchicalStaticMeshSceneProxy { instanced_render_data_b_is_ready: is_ready }.allow_threaded_dynamic_get()
+    blood_ark_client_drawing.f_hierarchical_static_mesh_scene_proxy__allow_threaded_dynamic_get(blood_ark_client_core.FHierarchicalStaticMeshSceneProxy { instanced_render_data_b_is_ready: is_ready })
 }
 
 /// Lifted `ShooterGame.exe` `FHierarchicalStaticMeshSceneProxy::HasSubprimitiveOcclusionQueries`.
 @budget(max_heap_allocs: 0)
 pub fn hism_has_subprimitive_occlusion(bounds_count: i32) -> bool {
-    blood_ark_functions.FHierarchicalStaticMeshSceneProxy { occlusion_bounds_count: bounds_count }.has_subprimitive_occlusion_queries()
+    blood_ark_client_drawing.f_hierarchical_static_mesh_scene_proxy__has_subprimitive_occlusion_queries(blood_ark_client_core.FHierarchicalStaticMeshSceneProxy { occlusion_bounds_count: bounds_count })
 }
 
 /// Lifted `ShooterGame.exe` `FInstancedStaticMeshSceneProxy::SingleInstanceLargestRadius`.
 @budget(max_heap_allocs: 0)
 pub fn ism_single_instance_largest_radius(radius: f32) -> f32 {
-    blood_ark_functions.FInstancedStaticMeshSceneProxy { largest_single_bounds: radius }.single_instance_largest_radius()
+    blood_ark_client_drawing.f_instanced_static_mesh_scene_proxy__single_instance_largest_radius(blood_ark_client_core.FInstancedStaticMeshSceneProxy { largest_single_bounds: radius })
 }
 
 /// Lifted `ShooterGame.exe` `FLightSceneProxy::ShouldCreatePerObjectShadowsForDynamicObjects`.
 @budget(max_heap_allocs: 0)
 pub fn light_should_per_object_shadow_dynamic(static_shadowing: bool, static_lighting: bool) -> bool {
-    blood_ark_functions.FLightSceneProxy { b_static_shadowing: static_shadowing, b_static_lighting: static_lighting }.should_create_per_object_shadows_for_dynamic_objects()
+    blood_ark_client_drawing.f_light_scene_proxy__should_create_per_object_shadows_for_dynamic_objects(blood_ark_client_core.FLightSceneProxy { b_static_shadowing: static_shadowing, b_static_lighting: static_lighting })
 }
 
 /// Lifted `ShooterGame.exe` `FLightSceneProxy::GetLightShaftOcclusionParameters`.
@@ -1808,7 +1808,7 @@ pub fn light_should_per_object_shadow_dynamic(static_shadowing: bool, static_lig
 pub fn light_default_shaft_occlusion() -> (bool, f32, f32) {
     let darkness = -1.0f32
     let depth_range = -1.0f32
-    let on = blood_ark_functions.FLightSceneProxy {}.get_light_shaft_occlusion_parameters(mut darkness, mut depth_range)
+    let on = blood_ark_client_drawing.f_light_scene_proxy__get_light_shaft_occlusion_parameters(blood_ark_client_core.FLightSceneProxy {}, mut darkness, mut depth_range)
     (on, darkness, depth_range)
 }
 
@@ -1823,8 +1823,8 @@ pub fn material_resource_pipeline(
     refraction_bias: f32,
     tess_mode: u8,
 ) -> (bool, u32, i32, i32, f32, u32) {
-    let mr = blood_ark_functions.FMaterialResource {}
-    let mat = blood_ark_functions.UMaterial {
+    let mr = blood_ark_client_core.FMaterialResource {}
+    let mat = blood_ark_client_core.UMaterial {
         b_allow_full_scene_color_translucent_path: allow_full_trans,
         decal_blend_mode: decal_blend,
         downsample_factor: downsample,
@@ -1833,7 +1833,7 @@ pub fn material_resource_pipeline(
         d3_d11_tessellation_mode: tess_mode,
     }
     (
-        mr.allow_full_trans_path(mat),
+        blood_ark_client_reading.f_material_resource__allow_full_trans_path(mr, mat),
         mr.get_decal_blend_mode(mat),
         mr.get_downsample_factor(mat),
         mr.get_material_domain(mat),
@@ -1854,8 +1854,8 @@ pub fn material_resource_translucency(
     ext_b: f32,
     ext_a: f32,
 ) -> (f32, u32, f32, f32, f32, f32, f32) {
-    let mr = blood_ark_functions.FMaterialResource {}
-    let mat = blood_ark_functions.UMaterial {
+    let mr = blood_ark_client_core.FMaterialResource {}
+    let mat = blood_ark_client_core.UMaterial {
         translucency_directional_lighting_intensity: dir_intensity,
         translucency_lighting_mode: lighting_mode,
         translucent_self_shadow_density_scale: self_shadow_scale,
@@ -1864,7 +1864,7 @@ pub fn material_resource_translucency(
         translucent_multiple_scattering_extinction_b: ext_b,
         translucent_multiple_scattering_extinction_a: ext_a,
     }
-    let ext = mr.get_translucent_multiple_scattering_extinction(mat)
+    let ext = blood_ark_client_reading.f_material_resource__get_translucent_multiple_scattering_extinction(mr, mat)
     (
         mr.get_translucency_directional_lighting_intensity(mat),
         mr.get_translucency_lighting_mode(mat),
@@ -1877,8 +1877,8 @@ pub fn material_resource_translucency(
 /// @derived ShooterGame.exe FMaterialResource::GetMaterialId
 @budget(max_heap_allocs: 0)
 pub fn material_resource_id(a: u32, b: u32, c: u32, d: u32) -> (u32, u32, u32, u32) {
-    let g = blood_ark_functions.FMaterialResource {}.get_material_id(
-        blood_ark_functions.UMaterial { state_id_a: a, state_id_b: b, state_id_c: c, state_id_d: d },
+    let g = blood_ark_client_reading.f_material_resource__get_material_id(blood_ark_client_core.FMaterialResource {},
+        blood_ark_client_core.UMaterial { state_id_a: a, state_id_b: b, state_id_c: c, state_id_d: d },
     )
     (g.a, g.b, g.c, g.d)
 }
@@ -1887,12 +1887,12 @@ pub fn material_resource_id(a: u32, b: u32, c: u32, d: u32) -> (u32, u32, u32, u
 /// @derived ShooterGame.exe FPreviewScene::SetLightBrightness
 @budget(max_heap_allocs: 0)
 pub fn preview_scene_config(audio: bool, fx: bool, phys: bool, brightness: f32) -> (bool, bool, bool, f32) {
-    let cv = blood_ark_functions.FPreviewScene_ConstructionValues {}
-    let _ = cv.allow_audio_playback(audio)
+    let cv = blood_ark_client_core.FPreviewScene_ConstructionValues {}
+    let _ = blood_ark_client_screen.f_preview_scene_construction_values__allow_audio_playback(mut cv, audio)
     let _ = cv.should_create_fx_system(fx)
     let _ = cv.should_simulate_physics(phys)
-    let dl = blood_ark_functions.UDirectionalLightComponent {}
-    blood_ark_functions.FPreviewScene {}.set_light_brightness(brightness, mut dl)
+    let dl = blood_ark_client_core.UDirectionalLightComponent {}
+    blood_ark_client_core.FPreviewScene {}.set_light_brightness(brightness, mut dl)
     (cv.b_allow_audio_playback, cv.b_should_create_fx_system, cv.b_should_simulate_physics, dl.intensity)
 }
 
@@ -1900,8 +1900,8 @@ pub fn preview_scene_config(audio: bool, fx: bool, phys: bool, brightness: f32) 
 /// @derived ShooterGame.exe FSceneViewProjectionData::SetViewRectangle
 @budget(max_heap_allocs: 0)
 pub fn view_proj_set_rect(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> (i32, i32, i32, i32) {
-    let pd = blood_ark_functions.FSceneViewProjectionData {}
-    pd.set_view_rectangle(blood_ark_functions.FIntRect { min_x, min_y, max_x, max_y })
+    let pd = blood_ark_client_core.FSceneViewProjectionData {}
+    blood_ark_client_screen.f_scene_view_projection_data__set_view_rectangle(mut pd, blood_ark_client_core.FIntRect { min_x, min_y, max_x, max_y })
     (pd.constrained_view_rect_min_x, pd.constrained_view_rect_min_y, pd.constrained_view_rect_max_x, pd.constrained_view_rect_max_y)
 }
 
@@ -1909,7 +1909,7 @@ pub fn view_proj_set_rect(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> (i3
 /// @derived ShooterGame.exe FRawStaticIndexBuffer::GetArrayView
 @budget(max_heap_allocs: 0)
 pub fn raw_index_buffer_view_count(byte_count: i32, is_32bit: bool) -> (i32, bool) {
-    let v = blood_ark_functions.FRawStaticIndexBuffer { index_storage_array_num: byte_count, b32_bit: is_32bit }.get_array_view()
+    let v = blood_ark_client_screen.f_raw_static_index_buffer__get_array_view(blood_ark_client_core.FRawStaticIndexBuffer { index_storage_array_num: byte_count, b32_bit: is_32bit })
     (v.num_indices, v.b32_bit)
 }
 
@@ -1917,41 +1917,41 @@ pub fn raw_index_buffer_view_count(byte_count: i32, is_32bit: bool) -> (i32, boo
 /// @derived ShooterGame.exe UStaticMeshComponent::GetDiffuseBoost
 @budget(max_heap_allocs: 0)
 pub fn static_mesh_component_info(diffuse_boost: f32, emissive_boost: f32, shadow_indirect: bool, mat_count: i32, sock_count: i32) -> (f32, f32, bool, i32, bool) {
-    let smc = blood_ark_functions.UStaticMeshComponent {
+    let smc = blood_ark_client_core.UStaticMeshComponent {
         static_mesh: 1u64,
         lightmass_settings_diffuse_boost: diffuse_boost,
         lightmass_settings_emissive_boost: emissive_boost,
         lightmass_settings_b_shadow_indirect_only: shadow_indirect,
     }
-    let sm = blood_ark_functions.UStaticMesh { materials_count: mat_count, sockets_count: sock_count }
-    (smc.get_diffuse_boost(0i32), smc.get_emissive_boost(0i32), smc.get_shadow_indirect_only(), smc.get_num_materials(sm), smc.has_any_sockets(sm))
+    let sm = blood_ark_client_core.UStaticMesh { materials_count: mat_count, sockets_count: sock_count }
+    (blood_ark_client_drawing.u_static_mesh_component__get_diffuse_boost(smc, 0i32), smc.get_emissive_boost(0i32), smc.get_shadow_indirect_only(), smc.get_num_materials(sm), smc.has_any_sockets(sm))
 }
 
 /// Checks text render scene proxy occlusion flag via lifted `ShooterGame.exe` `FTextRenderSceneProxy::CanBeOccluded`.
 /// @derived ShooterGame.exe FTextRenderSceneProxy::CanBeOccluded
 @budget(max_heap_allocs: 0)
 pub fn text_render_proxy_can_be_occluded(disable_depth_test: bool) -> bool {
-    blood_ark_functions.FTextRenderSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }.can_be_occluded()
+    blood_ark_client_drawing.f_text_render_scene_proxy__can_be_occluded(blood_ark_client_core.FTextRenderSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test })
 }
 
 /// Queries material decal response, dev shader compile flag, and translucent backscattering exponent via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FMaterialResource::GetMaterialDecalResponse
 @budget(max_heap_allocs: 0)
 pub fn material_resource_extras(decal_resp: u8, allow_dev: bool, backscatter: f32) -> (u32, bool, f32) {
-    let mr = blood_ark_functions.FMaterialResource {}
-    let mat = blood_ark_functions.UMaterial {
+    let mr = blood_ark_client_core.FMaterialResource {}
+    let mat = blood_ark_client_core.UMaterial {
         material_decal_response: decal_resp,
         b_allow_development_shader_compile: allow_dev,
         translucent_backscattering_exponent: backscatter,
     }
-    (mr.get_material_decal_response(mat), mr.get_allow_development_shader_compile(mat), mr.get_translucent_backscattering_exponent(mat))
+    (blood_ark_client_reading.f_material_resource__get_material_decal_response(mr, mat), mr.get_allow_development_shader_compile(mat), mr.get_translucent_backscattering_exponent(mat))
 }
 
 /// Reads interactive foliage impulse direction and rotation axis-angle via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FInteractiveFoliageSceneProxy::GetFoliageParameters
 @budget(max_heap_allocs: 0)
 pub fn foliage_proxy_parameters(ix: f32, iy: f32, iz: f32, rx: f32, ry: f32, rz: f32, rw: f32) -> (math.Vec3, f32, f32, f32, f32) {
-    let proxy = blood_ark_functions.FInteractiveFoliageSceneProxy {
+    let proxy = blood_ark_client_core.FInteractiveFoliageSceneProxy {
         foliage_impluse_direction_x: ix,
         foliage_impluse_direction_y: iy,
         foliage_impluse_direction_z: iz,
@@ -1960,9 +1960,9 @@ pub fn foliage_proxy_parameters(ix: f32, iy: f32, iz: f32, rx: f32, ry: f32, rz:
         foliage_normalized_rotation_axis_and_angle_z: rz,
         foliage_normalized_rotation_axis_and_angle_w: rw,
     }
-    let imp = blood_ark_functions.FVector {}
-    let rot = blood_ark_functions.FVector4 {}
-    proxy.get_foliage_parameters(mut imp, mut rot)
+    let imp = blood_ark_client_core.FVector {}
+    let rot = blood_ark_client_core.FVector4 {}
+    blood_ark_client_drawing.f_interactive_foliage_scene_proxy__get_foliage_parameters(proxy, mut imp, mut rot)
     (math.Vec3.new(imp.x, imp.y, imp.z), rot.x, rot.y, rot.z, rot.w)
 }
 
@@ -1970,17 +1970,17 @@ pub fn foliage_proxy_parameters(ix: f32, iy: f32, iz: f32, rx: f32, ry: f32, rz:
 /// @derived ShooterGame.exe FLightSceneProxy::GetScissorRect
 @budget(max_heap_allocs: 0)
 pub fn light_scissor_rect(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> (i32, i32, i32, i32) {
-    let sr = blood_ark_functions.FIntRect {}
-    let sv = blood_ark_functions.FSceneView { view_rect_min_x: min_x, view_rect_min_y: min_y, view_rect_max_x: max_x, view_rect_max_y: max_y }
-    let clipped = blood_ark_functions.FLightSceneProxy {}.get_scissor_rect(mut sr, sv)
+    let sr = blood_ark_client_core.FIntRect {}
+    let sv = blood_ark_client_core.FSceneView { view_rect_min_x: min_x, view_rect_min_y: min_y, view_rect_max_x: max_x, view_rect_max_y: max_y }
+    let clipped = blood_ark_client_drawing.f_light_scene_proxy__get_scissor_rect(blood_ark_client_core.FLightSceneProxy {}, mut sr, sv)
     if clipped { (sr.min_x, sr.min_y, sr.max_x, sr.max_y) } else { (min_x, min_y, max_x, max_y) }
 }
 
 /// Checks whether a primitive is queued for distance-field removal via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FDistanceFieldSceneData::HasPendingRemovePrimitive
 pub fn df_scene_has_pending_remove(queued_prim: u64, target_prim: u64) -> bool {
-    let ops: Vec<blood_ark_functions.FPrimitiveRemoveInfo> = [blood_ark_functions.FPrimitiveRemoveInfo { primitive: queued_prim }]
-    blood_ark_functions.FDistanceFieldSceneData { pending_remove_operations_count: 1i32, pending_remove_operations: ops }.has_pending_remove_primitive(target_prim)
+    let ops: Vec<blood_ark_client_core.FPrimitiveRemoveInfo> = [blood_ark_client_core.FPrimitiveRemoveInfo { primitive: queued_prim }]
+    blood_ark_client_drawing.f_distance_field_scene_data__has_pending_remove_primitive(blood_ark_client_core.FDistanceFieldSceneData { pending_remove_operations_count: 1i32, pending_remove_operations: ops }, target_prim)
 }
 
 /// Queries UE4 vertex factory type descriptors via lifted `ShooterGame.exe` `GetType` methods.
@@ -1988,12 +1988,12 @@ pub fn df_scene_has_pending_remove(queued_prim: u64, target_prim: u64) -> bool {
 @budget(max_heap_allocs: 0)
 pub fn gpu_vertex_factory_types() -> (u64, u64, u64, u64, u64, u64) {
     (
-        blood_ark_functions.FInstancedStaticMeshVertexFactory {}.get_type(),
-        blood_ark_functions.FLandscapeVertexFactory {}.get_type(),
-        blood_ark_functions.FLandscapeXYOffsetVertexFactory {}.get_type(),
-        blood_ark_functions.FGPUSkinPassthroughVertexFactory {}.get_type(),
-        blood_ark_functions.FGroundClutterVertexFactory {}.get_type(),
-        blood_ark_functions.FParticleBeamTrailVertexFactory {}.get_type(),
+        blood_ark_client_drawing.f_instanced_static_mesh_vertex_factory__get_type(blood_ark_client_core.FInstancedStaticMeshVertexFactory {}),
+        blood_ark_client_core.FLandscapeVertexFactory {}.get_type(),
+        blood_ark_client_core.FLandscapeXYOffsetVertexFactory {}.get_type(),
+        blood_ark_client_core.FGPUSkinPassthroughVertexFactory {}.get_type(),
+        blood_ark_client_core.FGroundClutterVertexFactory {}.get_type(),
+        blood_ark_client_core.FParticleBeamTrailVertexFactory {}.get_type(),
     )
 }
 
@@ -2001,27 +2001,27 @@ pub fn gpu_vertex_factory_types() -> (u64, u64, u64, u64, u64, u64) {
 /// @derived ShooterGame.exe UStaticMeshComponent::GetBodySetup
 @budget(max_heap_allocs: 0)
 pub fn mesh_component_body_and_data_type(body_setup: u64) -> (u64, u64, u64) {
-    let sm = blood_ark_functions.UStaticMesh { body_setup }
-    let smc = blood_ark_functions.UStaticMeshComponent { static_mesh: 1u64 }
-    let spc = blood_ark_functions.USplineMeshComponent { body_setup: 1u64 }
-    let bs = blood_ark_functions.UBodySetup {}
-    (smc.get_body_setup(sm), spc.get_body_setup(bs), smc.get_component_instance_data_type())
+    let sm = blood_ark_client_core.UStaticMesh { body_setup }
+    let smc = blood_ark_client_core.UStaticMeshComponent { static_mesh: 1u64 }
+    let spc = blood_ark_client_core.USplineMeshComponent { body_setup: 1u64 }
+    let bs = blood_ark_client_core.UBodySetup {}
+    (blood_ark_client_drawing.u_static_mesh_component__get_body_setup(smc, sm), blood_ark_client_drawing.u_static_mesh_component__get_body_setup(spc, bs), smc.get_component_instance_data_type())
 }
 
 /// Compares two camera views for equality via lifted `ShooterGame.exe` `FMinimalViewInfo::Equals`.
 /// @derived ShooterGame.exe FMinimalViewInfo::Equals
 @budget(max_heap_allocs: 0)
 pub fn camera_view_info_equals(ax: f32, ay: f32, az: f32, afov: f32, bx: f32, by: f32, bz: f32, bfov: f32) -> bool {
-    let va = blood_ark_functions.FMinimalViewInfo { location_x: ax, location_y: ay, location_z: az, fov: afov }
-    let vb = blood_ark_functions.FMinimalViewInfo { location_x: bx, location_y: by, location_z: bz, fov: bfov }
-    va.equals(vb)
+    let va = blood_ark_client_core.FMinimalViewInfo { location_x: ax, location_y: ay, location_z: az, fov: afov }
+    let vb = blood_ark_client_core.FMinimalViewInfo { location_x: bx, location_y: by, location_z: bz, fov: bfov }
+    blood_ark_client_anim_move_cam_net.f_minimal_view_info__equals(va, vb)
 }
 
 /// Computes camera shake location and rotation oscillation magnitudes via lifted `ShooterGame.exe` `UCameraShake`.
 /// @derived ShooterGame.exe UCameraShake::GetLocOscillationMagnitude
 @budget(max_heap_allocs: 0)
 pub fn camera_shake_magnitudes(lx: f32, ly: f32, lz: f32, rp: f32, ry: f32, rr: f32) -> (f32, f32) {
-    let cs = blood_ark_functions.UCameraShake {
+    let cs = blood_ark_client_core.UCameraShake {
         loc_oscillation_x_amplitude: lx,
         loc_oscillation_y_amplitude: ly,
         loc_oscillation_z_amplitude: lz,
@@ -2029,15 +2029,15 @@ pub fn camera_shake_magnitudes(lx: f32, ly: f32, lz: f32, rp: f32, ry: f32, rr: 
         rot_oscillation_yaw_amplitude: ry,
         rot_oscillation_roll_amplitude: rr,
     }
-    (cs.get_loc_oscillation_magnitude(), cs.get_rot_oscillation_magnitude())
+    (blood_ark_client_anim_move_cam_net.u_camera_shake__get_loc_oscillation_magnitude(cs), cs.get_rot_oscillation_magnitude())
 }
 
 /// Evaluates material pin-connection and domain flags via lifted `ShooterGame.exe` `FMaterialResource`.
 /// @derived ShooterGame.exe FMaterialResource::HasNormalConnected
 @budget(max_heap_allocs: 0)
 pub fn material_shader_pin_flags(has_normal: bool, has_pdo: bool, has_wpo: bool, domain: u8, metallic: bool) -> (bool, bool, bool, bool, bool, bool) {
-    let mr = blood_ark_functions.FMaterialResource {}
-    let mat = blood_ark_functions.UMaterial {
+    let mr = blood_ark_client_core.FMaterialResource {}
+    let mat = blood_ark_client_core.UMaterial {
         normal_expression: if has_normal { 1u64 } else { 0u64 },
         pixel_depth_offset_expression: if has_pdo { 1u64 } else { 0u64 },
         world_position_offset_expression: if has_wpo { 1u64 } else { 0u64 },
@@ -2047,7 +2047,7 @@ pub fn material_shader_pin_flags(has_normal: bool, has_pdo: bool, has_wpo: bool,
         b_tangent_space_normal: true,
     }
     (
-        mr.has_normal_connected(mat),
+        blood_ark_client_reading.f_material_resource__has_normal_connected(mr, mat),
         mr.has_pixel_depth_offset_connected(mat),
         mr.has_vertex_position_offset_connected(mat),
         mr.is_light_function(mat),
@@ -2060,8 +2060,8 @@ pub fn material_shader_pin_flags(has_normal: bool, has_pdo: bool, has_wpo: bool,
 /// @derived ShooterGame.exe FMaterialResource::ShouldDoSSR
 @budget(max_heap_allocs: 0)
 pub fn material_render_feature_flags(distort: bool, rough: bool, sep_trans: bool, no_depth: bool, ssr: bool, truesky: bool, resp_aa: bool, lpv: bool, sky_mult: bool) -> (bool, bool, bool, bool, bool, bool, bool, bool, bool) {
-    let mr = blood_ark_functions.FMaterialResource {}
-    let mat = blood_ark_functions.UMaterial {
+    let mr = blood_ark_client_core.FMaterialResource {}
+    let mat = blood_ark_client_core.UMaterial {
         b_uses_distortion: distort,
         b_fully_rough: rough,
         b_enable_separate_translucency: sep_trans,
@@ -2073,7 +2073,7 @@ pub fn material_render_feature_flags(distort: bool, rough: bool, sep_trans: bool
         b_allow_additional_sky_light_multiplier: sky_mult,
     }
     (
-        mr.is_distorted(mat),
+        blood_ark_client_reading.f_material_resource__is_distorted(mr, mat),
         mr.is_fully_rough(mat),
         mr.is_separate_translucency_enabled(mat),
         mr.should_disable_depth_test(mat),
@@ -2089,8 +2089,8 @@ pub fn material_render_feature_flags(distort: bool, rough: bool, sep_trans: bool
 /// @derived ShooterGame.exe FMaterialResource::GetTranslucencyLightingMode
 @budget(max_heap_allocs: 0)
 pub fn material_translucency_and_domain_props(domain: u8, decal_mode: u8, tess_mode: u8, trans_mode: u8, ref_bias: f32, dir_int: f32, self_sh: f32, sh_scale: f32, sh_off: f32) -> (u32, i32, f32, u32, f32, u32, f32, f32, f32) {
-    let mr = blood_ark_functions.FMaterialResource {}
-    let mat = blood_ark_functions.UMaterial {
+    let mr = blood_ark_client_core.FMaterialResource {}
+    let mat = blood_ark_client_core.UMaterial {
         material_domain: domain,
         decal_blend_mode: decal_mode,
         d3_d11_tessellation_mode: tess_mode,
@@ -2102,7 +2102,7 @@ pub fn material_translucency_and_domain_props(domain: u8, decal_mode: u8, tess_m
         translucent_shadow_start_offset: sh_off,
     }
     (
-        mr.get_decal_blend_mode(mat),
+        blood_ark_client_reading.f_material_resource__get_decal_blend_mode(mr, mat),
         mr.get_material_domain(mat),
         mr.get_refraction_depth_bias_value(mat),
         mr.get_tessellation_mode(mat),
@@ -2118,8 +2118,8 @@ pub fn material_translucency_and_domain_props(domain: u8, decal_mode: u8, tess_m
 /// @derived ShooterGame.exe FMaterialResource::IsUsedWithStaticLighting
 @budget(max_heap_allocs: 0)
 pub fn material_usage_flags(domain: u8, morph: bool, spline: bool, static_lit: bool, ui: bool, wire: bool, lm_dir: bool, vfog: bool) -> (bool, bool, bool, bool, bool, bool, bool, bool) {
-    let mr = blood_ark_functions.FMaterialResource {}
-    let mat = blood_ark_functions.UMaterial {
+    let mr = blood_ark_client_core.FMaterialResource {}
+    let mat = blood_ark_client_core.UMaterial {
         material_domain: domain,
         b_used_with_morph_targets: morph,
         b_used_with_spline_meshes: spline,
@@ -2130,7 +2130,7 @@ pub fn material_usage_flags(domain: u8, morph: bool, spline: bool, static_lit: b
         b_use_translucency_vertex_fog: vfog,
     }
     (
-        mr.is_used_with_deferred_decal(mat),
+        blood_ark_client_reading.f_material_resource__is_used_with_deferred_decal(mr, mat),
         mr.is_used_with_morph_targets(mat),
         mr.is_used_with_spline_meshes(mat),
         mr.is_used_with_static_lighting(mat),
@@ -2361,15 +2361,15 @@ pub fn step_eye_adaptation(current_ev: f32, target_ev: f32, dt: f32) -> f32 {
 /// Returns `0xffffffff` when absent.
 /// @derived ShooterGame.exe FFinalPostProcessSettings::FindIndex
 pub fn final_post_process_find_lut_index(luts: Vec<u64>, target_lut: u64) -> u32 {
-    let entries: Vec<blood_ark_functions.FFinalPostProcessSettings_FLUTBlenderEntry> = []
+    let entries: Vec<blood_ark_client_core.FFinalPostProcessSettings_FLUTBlenderEntry> = []
     for i in 0u64..luts.len() {
-        entries.push(blood_ark_functions.FFinalPostProcessSettings_FLUTBlenderEntry { lut_texture: luts[i] })
+        entries.push(blood_ark_client_core.FFinalPostProcessSettings_FLUTBlenderEntry { lut_texture: luts[i] })
     }
-    let fpp = blood_ark_functions.FFinalPostProcessSettings {
+    let fpp = blood_ark_client_core.FFinalPostProcessSettings {
         contributing_lu_ts_count: entries.len().to_i32(),
         contributing_lu_ts: entries,
     }
-    fpp.find_index(target_lut)
+    blood_ark_client_anim_move_cam_net.f_final_post_process_settings__find_index(fpp, target_lut)
 }
 
 /// Compares two view targets for equality via lifted `ShooterGame.exe` `FTViewTarget::Equal`.
@@ -2378,7 +2378,7 @@ pub fn view_target_equal(
     target_a: u64, ps_a: u64, pos_a: math.Vec3, fov_a: f32,
     target_b: u64, ps_b: u64, pos_b: math.Vec3, fov_b: f32,
 ) -> bool {
-    let a = blood_ark_functions.FTViewTarget {
+    let a = blood_ark_client_core.FTViewTarget {
         target: target_a,
         player_state: ps_a,
         pov_location_x: pos_a.x,
@@ -2386,7 +2386,7 @@ pub fn view_target_equal(
         pov_location_z: pos_a.z,
         pov_fov: fov_a,
     }
-    let b = blood_ark_functions.FTViewTarget {
+    let b = blood_ark_client_core.FTViewTarget {
         target: target_b,
         player_state: ps_b,
         pov_location_x: pos_b.x,
@@ -2394,22 +2394,22 @@ pub fn view_target_equal(
         pov_location_z: pos_b.z,
         pov_fov: fov_b,
     }
-    let h = blood_ark_functions.Heard { on: false }
-    a.equal(b, mut h)
+    let h = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.ft_view_target__equal(a, b, mut h)
 }
 
 /// Steps a camera modifier's pending-disable transition via lifted `ShooterGame.exe` `UCameraModifier::ModifyCamera`.
 /// Returns `(b_pending_disable, b_disabled)`.
 /// @derived ShooterGame.exe UCameraModifier::ModifyCamera
 pub fn camera_modifier_step_disable(alpha: f32, pending_disable: bool, disabled: bool) -> (bool, bool) {
-    let cm = blood_ark_functions.UCameraModifier {
+    let cm = blood_ark_client_core.UCameraModifier {
         alpha,
         b_pending_disable: pending_disable,
         b_disabled: disabled,
     }
-    let pov = blood_ark_functions.FMinimalViewInfo {}
-    let h = blood_ark_functions.Heard { on: false }
-    let _ = cm.modify_camera(0u64, 0.0f32, pov, false, mut h)
+    let pov = blood_ark_client_core.FMinimalViewInfo {}
+    let h = blood_ark_client_core.Heard { on: false }
+    let _ = blood_ark_client_anim_move_cam_net.u_camera_modifier__modify_camera(mut cm, 0u64, 0.0f32, pov, false, mut h)
     (cm.b_pending_disable, cm.b_disabled)
 }
 
@@ -2420,10 +2420,10 @@ pub fn rotator_r_lerp(
     pitch_b: f32, yaw_b: f32, roll_b: f32,
     alpha: f32, shortest_path: bool,
 ) -> (f32, f32, f32) {
-    let a = blood_ark_functions.FRotator { pitch: pitch_a, yaw: yaw_a, roll: roll_a }
-    let b = blood_ark_functions.FRotator { pitch: pitch_b, yaw: yaw_b, roll: roll_b }
-    let h = blood_ark_functions.Heard { on: false }
-    let r = blood_ark_functions.UVictoryCore.r_lerp(a, b, alpha, shortest_path, mut h)
+    let a = blood_ark_client_core.FRotator { pitch: pitch_a, yaw: yaw_a, roll: roll_a }
+    let b = blood_ark_client_core.FRotator { pitch: pitch_b, yaw: yaw_b, roll: roll_b }
+    let h = blood_ark_client_core.Heard { on: false }
+    let r = blood_ark_client_anim_move_cam_net.u_victory_core__r_lerp(a, b, alpha, shortest_path, mut h)
     (r.pitch, r.yaw, r.roll)
 }
 
@@ -2439,29 +2439,29 @@ pub fn point_light_proxy_bounds_query(
     bounds_sphere_radius: f32,
     sort_ref: math.Vec3,
 ) -> (f32, f32, bool, f32) {
-    let pl = blood_ark_functions.FPointLightSceneProxyBase {
+    let pl = blood_ark_client_core.FPointLightSceneProxyBase {
         radius: light_radius,
         source_radius,
         light_to_world_m_12: light_pos.x,
         light_to_world_m_13: light_pos.y,
         light_to_world_m_14: light_pos.z,
     }
-    let bsb = blood_ark_functions.FBoxSphereBounds {
+    let bsb = blood_ark_client_core.FBoxSphereBounds {
         origin_x: bounds_origin.x,
         origin_y: bounds_origin.y,
         origin_z: bounds_origin.z,
         sphere_radius: bounds_sphere_radius,
     }
-    let ref_v = blood_ark_functions.FVector { x: sort_ref.x, y: sort_ref.y, z: sort_ref.z }
-    (pl.get_radius(), pl.get_source_radius(), pl.affects_bounds(bsb), pl.get_sort_priority(ref_v))
+    let ref_v = blood_ark_client_core.FVector { x: sort_ref.x, y: sort_ref.y, z: sort_ref.z }
+    (blood_ark_client_drawing.f_point_light_scene_proxy_base__get_radius(pl), pl.get_source_radius(), pl.affects_bounds(bsb), pl.get_sort_priority(ref_v))
 }
 
 /// Computes the diagonal of the transpose-adjoint matrix via lifted `ShooterGame.exe` `FMatrix::TransposeAdjoint`.
 /// @derived ShooterGame.exe FMatrix::TransposeAdjoint
 @budget(max_heap_allocs: 0)
 pub fn matrix_transpose_adjoint_diag(sx: f32, sy: f32, sz: f32) -> (f32, f32, f32) {
-    let m = blood_ark_functions.FMatrix { m_0: sx, m_5: sy, m_10: sz, m_15: 1.0f32 }
-    let ta = m.transpose_adjoint()
+    let m = blood_ark_client_core.FMatrix { m_0: sx, m_5: sy, m_10: sz, m_15: 1.0f32 }
+    let ta = blood_ark_client_drawing.f_matrix__transpose_adjoint(m)
     (ta.m_0, ta.m_5, ta.m_10)
 }
 
@@ -2469,7 +2469,7 @@ pub fn matrix_transpose_adjoint_diag(sx: f32, sy: f32, sz: f32) -> (f32, f32, f3
 /// @derived ShooterGame.exe FNULLSceneInterface::GetDirectionalWindParameters
 @budget(max_heap_allocs: 0)
 pub fn null_scene_directional_wind() -> (f32, f32, f32, f32) {
-    let w = blood_ark_functions.FNULLSceneInterface {}.get_directional_wind_parameters()
+    let w = blood_ark_client_drawing.fnull_scene_interface__get_directional_wind_parameters(blood_ark_client_core.FNULLSceneInterface {})
     (w.x, w.y, w.z, w.w)
 }
 
@@ -2477,11 +2477,11 @@ pub fn null_scene_directional_wind() -> (f32, f32, f32, f32) {
 /// @derived ShooterGame.exe FMaterial::NeedsSceneTextures
 @budget(max_heap_allocs: 0)
 pub fn material_needs_scene_textures(shader_map_ptr: u64, needs_textures: bool) -> bool {
-    let mat = blood_ark_functions.FMaterial { rendering_thread_shader_map: shader_map_ptr }
-    let sm = blood_ark_functions.FMaterialShaderMap {
+    let mat = blood_ark_client_core.FMaterial { rendering_thread_shader_map: shader_map_ptr }
+    let sm = blood_ark_client_core.FMaterialShaderMap {
         material_compilation_output_b_needs_scene_textures: needs_textures,
     }
-    mat.needs_scene_textures(sm)
+    blood_ark_client_drawing.f_material__needs_scene_textures(mat, sm)
 }
 
 /// Checks whether a point light uses inverse-squared falloff via lifted `ShooterGame.exe`
@@ -2489,7 +2489,7 @@ pub fn material_needs_scene_textures(shader_map_ptr: u64, needs_textures: bool) 
 /// @derived ShooterGame.exe FPointLightSceneProxyBase::IsInverseSquared
 @budget(max_heap_allocs: 0)
 pub fn point_light_is_inverse_squared(inverse_squared: bool) -> bool {
-    blood_ark_functions.FPointLightSceneProxyBase { b_inverse_squared: inverse_squared }.is_inverse_squared()
+    blood_ark_client_drawing.f_point_light_scene_proxy_base__is_inverse_squared(blood_ark_client_core.FPointLightSceneProxyBase { b_inverse_squared: inverse_squared })
 }
 
 /// Queries a spotlight's outer cone angle and light-shaft cone params via lifted `ShooterGame.exe`
@@ -2497,12 +2497,12 @@ pub fn point_light_is_inverse_squared(inverse_squared: bool) -> bool {
 /// @derived ShooterGame.exe FSpotLightSceneProxy::GetOuterConeAngle
 @budget(max_heap_allocs: 0)
 pub fn spot_light_cone_params(outer_angle: f32, cos_shaft: f32, inv_cos_diff: f32) -> (f32, f32, f32) {
-    let sl = blood_ark_functions.FSpotLightSceneProxy {
+    let sl = blood_ark_client_core.FSpotLightSceneProxy {
         outer_cone_angle: outer_angle,
         cos_light_shaft_cone_angle: cos_shaft,
         inv_cos_light_shaft_cone_difference: inv_cos_diff,
     }
-    let shaft = sl.get_light_shaft_cone_params()
+    let shaft = blood_ark_client_drawing.f_spot_light_scene_proxy__get_light_shaft_cone_params(sl)
     (sl.get_outer_cone_angle(), shaft.x, shaft.y)
 }
 
@@ -2519,7 +2519,7 @@ pub fn spot_light_bounds_and_priority(
     bounds_origin: math.Vec3,
     bounds_radius: f32,
 ) -> (math.Vec3, f32, bool, f32) {
-    let sl = blood_ark_functions.FSpotLightSceneProxy {
+    let sl = blood_ark_client_core.FSpotLightSceneProxy {
         radius,
         cos_outer_cone: cos_outer,
         sin_outer_cone: sin_outer,
@@ -2530,14 +2530,14 @@ pub fn spot_light_bounds_and_priority(
         world_to_light_m_4: forward.y,
         world_to_light_m_8: forward.z,
     }
-    let sp = sl.get_bounding_sphere()
-    let bsb = blood_ark_functions.FBoxSphereBounds {
+    let sp = blood_ark_client_drawing.f_spot_light_scene_proxy__get_bounding_sphere(sl)
+    let bsb = blood_ark_client_core.FBoxSphereBounds {
         origin_x: bounds_origin.x,
         origin_y: bounds_origin.y,
         origin_z: bounds_origin.z,
         sphere_radius: bounds_radius,
     }
-    let ref_v = blood_ark_functions.FVector { x: bounds_origin.x, y: bounds_origin.y, z: bounds_origin.z }
+    let ref_v = blood_ark_client_core.FVector { x: bounds_origin.x, y: bounds_origin.y, z: bounds_origin.z }
     (math.Vec3.new(sp.center_x, sp.center_y, sp.center_z), sp.w, sl.affects_bounds(bsb), sl.get_sort_priority(ref_v))
 }
 
@@ -2552,14 +2552,14 @@ pub fn static_mesh_proxy_flags(
     render_landscape_info: bool,
     use_dir_limit: bool,
 ) -> (bool, bool, bool, bool) {
-    let sm = blood_ark_functions.FStaticMeshSceneProxy {
+    let sm = blood_ark_client_core.FStaticMeshSceneProxy {
         material_relevance_b_disable_depth_test: disable_depth_test,
         directional_shadow_distance_limit_squared: limit_sq,
         b_render_landscape_info: render_landscape_info,
         b_use_directional_shadow_distance_limit: use_dir_limit,
     }
     (
-        sm.can_be_occluded(),
+        blood_ark_client_drawing.f_static_mesh_scene_proxy__can_be_occluded(sm),
         sm.is_over_directional_shadow_distance_limit(dist_sq),
         sm.supports_landscape_info_drawing(),
         sm.wants_directional_shadow_distance_limit(),
@@ -2574,18 +2574,18 @@ pub fn scene_renderer_should_render_translucency(
     separate_prims: i32,
     has_view_mesh_elements: bool,
 ) -> bool {
-    let views: Vec<blood_ark_functions.FViewInfo> = [
-        blood_ark_functions.FViewInfo {
+    let views: Vec<blood_ark_client_core.FViewInfo> = [
+        blood_ark_client_core.FViewInfo {
             translucent_prim_set_sorted_prims_count: sorted_prims,
             translucent_prim_set_sorted_separate_translucency_prims_count: separate_prims,
             b_has_translucent_view_mesh_elements: has_view_mesh_elements,
         },
     ]
-    let sr = blood_ark_functions.FSceneRenderer {
+    let sr = blood_ark_client_core.FSceneRenderer {
         views_count: views.len().to_i32(),
         views,
     }
-    sr.should_render_translucency()
+    blood_ark_client_drawing.f_scene_renderer__should_render_translucency(sr)
 }
 
 /// Queries the ambient occlusion post-process output descriptor defaults via lifted `ShooterGame.exe`
@@ -2593,7 +2593,7 @@ pub fn scene_renderer_should_render_translucency(
 /// @derived ShooterGame.exe FRCPassPostProcessAmbientOcclusion::ComputeOutputDesc
 @budget(max_heap_allocs: 0)
 pub fn ao_pass_output_clear_binding(input_idx: u32) -> (u32, u32, u16) {
-    let desc = blood_ark_functions.FRCPassPostProcessAmbientOcclusion {}.compute_output_desc(input_idx)
+    let desc = blood_ark_client_drawing.frc_pass_post_process_ambient_occlusion__compute_output_desc(blood_ark_client_core.FRCPassPostProcessAmbientOcclusion {}, input_idx)
     (desc.clear_value_color_binding, desc.array_size, desc.num_samples)
 }
 
@@ -2611,7 +2611,7 @@ pub fn wind_source_parameters(
     speed: f32,
     sample_pos: math.Vec3,
 ) -> (bool, f32, f32, f32, f32, f32) {
-    let ws = blood_ark_functions.FWindSourceSceneProxy {
+    let ws = blood_ark_client_core.FWindSourceSceneProxy {
         b_is_point_source: is_point,
         position_x: pos.x,
         position_y: pos.y,
@@ -2623,10 +2623,10 @@ pub fn wind_source_parameters(
         strength,
         speed,
     }
-    let out_dir_speed = blood_ark_functions.FVector4 {}
+    let out_dir_speed = blood_ark_client_core.FVector4 {}
     let out_min_gust = 0.0f32
-    let active = ws.get_wind_parameters(
-        blood_ark_functions.FVector { x: sample_pos.x, y: sample_pos.y, z: sample_pos.z },
+    let active = blood_ark_client_drawing.f_wind_source_scene_proxy__get_wind_parameters(ws,
+        blood_ark_client_core.FVector { x: sample_pos.x, y: sample_pos.y, z: sample_pos.z },
         mut out_dir_speed,
         mut out_min_gust,
     )
@@ -2642,18 +2642,18 @@ pub fn reflection_capture_influence_radii(
     box_transition: f32,
     plane_scale: f32,
 ) -> (f32, f32) {
-    let box_c = blood_ark_functions.UBoxReflectionCaptureComponent {
+    let box_c = blood_ark_client_core.UBoxReflectionCaptureComponent {
         component_to_world_scale3_d_x: sx,
         component_to_world_scale3_d_y: sy,
         component_to_world_scale3_d_z: sz,
         box_transition_distance: box_transition,
     }
-    let plane_c = blood_ark_functions.UPlaneReflectionCaptureComponent {
+    let plane_c = blood_ark_client_core.UPlaneReflectionCaptureComponent {
         component_to_world_scale3_d_y: sy,
         component_to_world_scale3_d_z: sz,
         influence_radius_scale: plane_scale,
     }
-    (box_c.get_influence_bounding_radius(), plane_c.get_influence_bounding_radius())
+    (blood_ark_client_drawing.u_box_reflection_capture_component__get_influence_bounding_radius(box_c), blood_ark_client_drawing.u_box_reflection_capture_component__get_influence_bounding_radius(plane_c))
 }
 
 /// Checks whether a UE4 material property pin is active via lifted `ShooterGame.exe`
@@ -2668,14 +2668,14 @@ pub fn material_property_active_and_flags(
     two_sided: bool,
     prop_idx: u32,
 ) -> (bool, bool, bool) {
-    let m = blood_ark_functions.UMaterial {
+    let m = blood_ark_client_core.UMaterial {
         material_domain: domain,
         blend_mode,
         shading_model,
         b_is_masked: is_masked,
         two_sided,
     }
-    (m.is_property_active(prop_idx), m.is_masked_internal(), m.is_two_sided_internal())
+    (blood_ark_client_drawing.u_material__is_property_active(m, prop_idx), m.is_masked_internal(), m.is_two_sided_internal())
 }
 
 /// Checks `UMaterialInstance` masked and two-sided base property overrides via lifted `ShooterGame.exe`.
@@ -2688,7 +2688,7 @@ pub fn material_instance_base_overrides(
     override_two_sided: bool,
     two_sided: bool,
 ) -> (bool, bool, bool, bool) {
-    let mi = blood_ark_functions.UMaterialInstance {
+    let mi = blood_ark_client_core.UMaterialInstance {
         b_override_base_properties: override_base,
         base_property_overrides_blend_mode: blend_mode,
         base_property_overrides_b_override_two_sided: override_two_sided,
@@ -2696,7 +2696,7 @@ pub fn material_instance_base_overrides(
     }
     let m_val = false
     let t_val = false
-    let has_m = mi.is_masked_override(mut m_val)
+    let has_m = blood_ark_client_drawing.u_material_instance__is_masked_override(mi, mut m_val)
     let has_t = mi.is_two_sided_override(mut t_val)
     (has_m, m_val, has_t, t_val)
 }
@@ -2708,7 +2708,7 @@ pub fn material_instance_base_overrides(
 pub fn view_rotation_proj_translation_zeroed(cam: Camera) -> (f32, f32, f32, f32) {
     let v = cam.view_matrix()
     let p = cam.proj_matrix()
-    let vm = blood_ark_functions.FViewMatrices {
+    let vm = blood_ark_client_core.FViewMatrices {
         view_matrix_m_0: v.x_axis.x, view_matrix_m_1: v.x_axis.y, view_matrix_m_2: v.x_axis.z, view_matrix_m_3: v.x_axis.w,
         view_matrix_m_4: v.y_axis.x, view_matrix_m_5: v.y_axis.y, view_matrix_m_6: v.y_axis.z, view_matrix_m_7: v.y_axis.w,
         view_matrix_m_8: v.z_axis.x, view_matrix_m_9: v.z_axis.y, view_matrix_m_10: v.z_axis.z, view_matrix_m_11: v.z_axis.w,
@@ -2718,7 +2718,7 @@ pub fn view_rotation_proj_translation_zeroed(cam: Camera) -> (f32, f32, f32, f32
         proj_matrix_m_8: p.z_axis.x, proj_matrix_m_9: p.z_axis.y, proj_matrix_m_10: p.z_axis.z, proj_matrix_m_11: p.z_axis.w,
         proj_matrix_m_12: p.w_axis.x, proj_matrix_m_13: p.w_axis.y, proj_matrix_m_14: p.w_axis.z, proj_matrix_m_15: p.w_axis.w,
     }
-    let out = vm.get_view_rotation_proj_matrix()
+    let out = blood_ark_client_drawing.f_view_matrices__get_view_rotation_proj_matrix(vm)
     (out.m_12, out.m_13, out.m_14, out.m_15)
 }
 
@@ -2730,14 +2730,14 @@ pub fn scene_component_world_location_and_visible(
     hidden_in_game: bool,
     visible: bool,
 ) -> (math.Vec3, bool) {
-    let sc = blood_ark_functions.USceneComponent {
+    let sc = blood_ark_client_core.USceneComponent {
         component_to_world_translation_x: pos.x,
         component_to_world_translation_y: pos.y,
         component_to_world_translation_z: pos.z,
         b_hidden_in_game: hidden_in_game,
         b_visible: visible,
     }
-    let loc = sc.get_world_location()
+    let loc = blood_ark_client_drawing.u_scene_component__get_world_location(sc)
     (math.Vec3.new(loc.x, loc.y, loc.z), sc.is_visible())
 }
 
@@ -2751,15 +2751,15 @@ pub fn static_mesh_light_map_resolution(
     overridden_val: i32,
     asset_val: i32,
 ) -> (bool, i32, i32) {
-    let smc = blood_ark_functions.UStaticMeshComponent {
+    let smc = blood_ark_client_core.UStaticMeshComponent {
         static_mesh: if has_mesh { 1u64 } else { 0u64 },
         b_override_light_map_res: override_res,
         overridden_light_map_res: overridden_val,
     }
-    let sm = blood_ark_functions.UStaticMesh { light_map_resolution: asset_val }
+    let sm = blood_ark_client_core.UStaticMesh { light_map_resolution: asset_val }
     let w = 0i32
     let h = 0i32
-    let ok = smc.get_light_map_resolution(mut w, mut h, sm)
+    let ok = blood_ark_client_drawing.u_static_mesh_component__get_light_map_resolution(smc, mut w, mut h, sm)
     (ok, w, h)
 }
 
@@ -2768,23 +2768,23 @@ pub fn static_mesh_light_map_resolution(
 /// @derived ShooterGame.exe USkinnedMeshComponent::GetNumMaterials
 @budget(max_heap_allocs: 0)
 pub fn skinned_mesh_materials_and_sockets(has_mesh: bool, mat_count: i32, sock_count: i32) -> (i32, bool) {
-    let skc = blood_ark_functions.USkinnedMeshComponent {
+    let skc = blood_ark_client_core.USkinnedMeshComponent {
         skeletal_mesh: if has_mesh { 1u64 } else { 0u64 },
     }
-    let sk = blood_ark_functions.USkeletalMesh {
+    let sk = blood_ark_client_core.USkeletalMesh {
         materials_count: mat_count,
         ref_skeleton_ref_bone_info_count: sock_count,
     }
-    (skc.get_num_materials(sk), skc.has_any_sockets(sk))
+    (blood_ark_client_drawing.u_skinned_mesh_component__get_num_materials(skc, sk), skc.has_any_sockets(sk))
 }
 
 /// Queries render target and dynamic texture surface dimensions via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe UTextureRenderTarget2D::GetSurfaceWidth
 @budget(max_heap_allocs: 0)
 pub fn texture_surface_dimensions(rt_w: i32, rt_h: i32, dyn_w: i32, dyn_h: i32) -> (f32, f32, f32, f32) {
-    let rt = blood_ark_functions.UTextureRenderTarget2D { size_x: rt_w, size_y: rt_h }
-    let dt = blood_ark_functions.UTexture2DDynamic { size_x: dyn_w, size_y: dyn_h }
-    (rt.get_surface_width(), rt.get_surface_height(), dt.get_surface_width(), dt.get_surface_height())
+    let rt = blood_ark_client_core.UTextureRenderTarget2D { size_x: rt_w, size_y: rt_h }
+    let dt = blood_ark_client_core.UTexture2DDynamic { size_x: dyn_w, size_y: dyn_h }
+    (blood_ark_client_drawing.u_texture_render_target2_d__get_surface_width(rt), rt.get_surface_height(), blood_ark_client_drawing.u_texture_render_target2_d__get_surface_width(dt), dt.get_surface_height())
 }
 
 /// Evaluates scene light presence, feature level, and directional wind aggregation via lifted
@@ -2799,9 +2799,9 @@ pub fn scene_lights_and_wind_summary(
     wind_speed: f32,
     wind_dir: math.Vec3,
 ) -> (bool, u32, u64, f32, f32, f32, f32) {
-    let sources: Vec<blood_ark_functions.FWindSourceSceneProxy> = []
+    let sources: Vec<blood_ark_client_core.FWindSourceSceneProxy> = []
     if wind_strength > 0.0f32 {
-        sources.push(blood_ark_functions.FWindSourceSceneProxy {
+        sources.push(blood_ark_client_core.FWindSourceSceneProxy {
             b_is_point_source: false,
             direction_x: wind_dir.x,
             direction_y: wind_dir.y,
@@ -2810,14 +2810,14 @@ pub fn scene_lights_and_wind_summary(
             speed: wind_speed,
         })
     }
-    let sc = blood_ark_functions.FScene {
+    let sc = blood_ark_client_core.FScene {
         num_visible_lights,
         b_has_sky_light: has_sky_light,
         feature_level,
         atmospheric_fog: atm_fog_ptr,
         wind_sources_count: sources.len().to_i32(),
     }
-    let w = sc.get_directional_wind_parameters(sources)
+    let w = blood_ark_client_drawing.f_scene__get_directional_wind_parameters(sc, sources)
     (sc.has_any_lights(), sc.get_feature_level(), sc.get_atmospheric_fog_scene_info(), w.x, w.y, w.z, w.w)
 }
 
@@ -2830,13 +2830,13 @@ pub fn material_interface_and_proxy_occlusion(
     export_scale: f32,
     disable_depth_test: bool,
 ) -> (f32, f32, bool, bool) {
-    let mi = blood_ark_functions.UMaterialInterface {
+    let mi = blood_ark_client_core.UMaterialInterface {
         lightmass_settings_diffuse_boost: diffuse_boost,
         lightmass_settings_export_resolution_scale: export_scale,
     }
-    let rm = blood_ark_functions.FRuntimeMeshSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }
-    let sk = blood_ark_functions.FSkeletalMeshSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }
-    (mi.get_diffuse_boost(), mi.get_export_resolution_scale(), rm.can_be_occluded(), sk.can_be_occluded())
+    let rm = blood_ark_client_core.FRuntimeMeshSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }
+    let sk = blood_ark_client_core.FSkeletalMeshSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }
+    (blood_ark_client_drawing.u_material_interface__get_diffuse_boost(mi), mi.get_export_resolution_scale(), rm.can_be_occluded(), sk.can_be_occluded())
 }
 
 /// Checks whether a static mesh has a valid distance-field representation via lifted `ShooterGame.exe`
@@ -2849,13 +2849,13 @@ pub fn static_mesh_has_distance_field(
     cast_static: bool,
     sx: i32, sy: i32, sz: i32,
 ) -> bool {
-    let sm = blood_ark_functions.FStaticMeshSceneProxy {
+    let sm = blood_ark_client_core.FStaticMeshSceneProxy {
         distance_field_data: if has_df_data { 1u64 } else { 0u64 },
         b_cast_dynamic_shadow: cast_dynamic,
         b_cast_static_shadow: cast_static,
     }
-    let df = blood_ark_functions.FDistanceFieldVolumeData { size_x: sx, size_y: sy, size_z: sz }
-    sm.has_distance_field_representation(df)
+    let df = blood_ark_client_core.FDistanceFieldVolumeData { size_x: sx, size_y: sy, size_z: sz }
+    blood_ark_client_drawing.f_static_mesh_scene_proxy__has_distance_field_representation(sm, df)
 }
 
 /// Queries `UMaterial` internal blend mode, shading model, downsample factor, opacity mask clip,
@@ -2871,7 +2871,7 @@ pub fn material_internal_properties(
     refraction_bias: f32,
     secondary_target: bool,
 ) -> (u32, u32, i32, f32, f32, bool) {
-    let m = blood_ark_functions.UMaterial {
+    let m = blood_ark_client_core.UMaterial {
         material_domain: domain,
         blend_mode,
         shading_model,
@@ -2881,7 +2881,7 @@ pub fn material_internal_properties(
         b_output_to_secondary_target: secondary_target,
     }
     let out_ref = 0.0f32
-    let _ = m.get_refraction_settings(mut out_ref)
+    let _ = blood_ark_client_drawing.u_material__get_refraction_settings(m, mut out_ref)
     (
         m.get_blend_mode_internal(),
         m.get_shading_model_internal(),
@@ -2902,7 +2902,7 @@ pub fn material_instance_overrides_full(
     ov_shade: bool, shade_val: u8,
     ov_clip: bool, clip_val: f32,
 ) -> ((bool, u32), (bool, u32), (bool, f32)) {
-    let mi = blood_ark_functions.UMaterialInstance {
+    let mi = blood_ark_client_core.UMaterialInstance {
         b_override_base_properties: override_base,
         base_property_overrides_b_override_blend_mode: ov_blend,
         base_property_overrides_blend_mode: blend_val,
@@ -2914,7 +2914,7 @@ pub fn material_instance_overrides_full(
     let bm = 0u32
     let sm = 0u32
     let cv = 0.0f32
-    let has_bm = mi.get_blend_mode_override(mut bm)
+    let has_bm = blood_ark_client_drawing.u_material_instance__get_blend_mode_override(mi, mut bm)
     let has_sm = mi.get_shading_model_override(mut sm)
     let has_cv = mi.get_opacity_mask_clip_value_override(mut cv)
     ((has_bm, bm), (has_sm, sm), (has_cv, cv))
@@ -2928,9 +2928,9 @@ pub fn texture_resource_sizes_and_pool_bucket(
     dyn_h: i32,
     alloc_bytes: u32,
 ) -> (u32, u32, u32) {
-    let dt_res = blood_ark_functions.FTexture2DDynamicResource {}
-    let dt = blood_ark_functions.UTexture2DDynamic { size_x: dyn_w, size_y: dyn_h }
-    let bucket = blood_ark_functions.FSharedPoolPolicyData {}.get_pool_bucket_index(alloc_bytes)
+    let dt_res = blood_ark_client_core.FTexture2DDynamicResource {}
+    let dt = blood_ark_client_core.UTexture2DDynamic { size_x: dyn_w, size_y: dyn_h }
+    let bucket = blood_ark_client_drawing.f_shared_pool_policy_data__get_pool_bucket_index(blood_ark_client_core.FSharedPoolPolicyData {}, alloc_bytes)
     (dt_res.get_size_x(dt), dt_res.get_size_y(dt), bucket)
 }
 
@@ -2939,11 +2939,11 @@ pub fn texture_resource_sizes_and_pool_bucket(
 /// @derived ShooterGame.exe FPrimitiveSceneProxy::GetStaticDepthPriorityGroup
 @budget(max_heap_allocs: 0)
 pub fn primitive_proxy_dpg_and_selected(dpg: u8, selected: bool) -> (u8, bool) {
-    let p = blood_ark_functions.FPrimitiveSceneProxy {
+    let p = blood_ark_client_core.FPrimitiveSceneProxy {
         static_depth_priority_group: dpg,
         b_selected: selected,
     }
-    (p.get_static_depth_priority_group(), p.is_selected())
+    (blood_ark_client_drawing.f_primitive_scene_proxy__get_static_depth_priority_group(p), p.is_selected())
 }
 
 /// Extracts directional light shader parameters via lifted `ShooterGame.exe`
@@ -2956,19 +2956,19 @@ pub fn directional_light_shader_params(
     dx: f32, dy: f32, dz: f32,
     min_roughness: f32,
 ) -> (f32, f32, f32, f32, f32, f32, f32) {
-    let proxy = blood_ark_functions.FDirectionalLightSceneProxy {
+    let proxy = blood_ark_client_core.FDirectionalLightSceneProxy {
         color_r: r, color_g: g, color_b: b,
         world_to_light_m_0: dx, world_to_light_m_4: dy, world_to_light_m_8: dz,
         min_roughness,
     }
-    let pos = blood_ark_functions.FVector4 {}
-    let col = blood_ark_functions.FVector4 {}
-    let dir = blood_ark_functions.FVector {}
-    let spot = blood_ark_functions.FVector2D {}
+    let pos = blood_ark_client_core.FVector4 {}
+    let col = blood_ark_client_core.FVector4 {}
+    let dir = blood_ark_client_core.FVector {}
+    let spot = blood_ark_client_core.FVector2D {}
     let src_r = 0.0f32
     let src_l = 0.0f32
     let rough = 0.0f32
-    proxy.get_parameters(mut pos, mut col, mut dir, mut spot, mut src_r, mut src_l, mut rough)
+    blood_ark_client_drawing.f_directional_light_scene_proxy__get_parameters(proxy, mut pos, mut col, mut dir, mut spot, mut src_r, mut src_l, mut rough)
     (col.x, col.y, col.z, dir.x, dir.y, dir.z, rough)
 }
 
@@ -2982,20 +2982,20 @@ pub fn point_light_shader_params(
     r: f32, g: f32, b: f32, falloff: f32,
     src_r: f32, src_l: f32, min_roughness: f32,
 ) -> (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) {
-    let proxy = blood_ark_functions.FPointLightSceneProxy {
+    let proxy = blood_ark_client_core.FPointLightSceneProxy {
         light_to_world_m_12: px, light_to_world_m_13: py, light_to_world_m_14: pz,
         inv_radius,
         color_r: r, color_g: g, color_b: b, falloff_exponent: falloff,
         source_radius: src_r, source_length: src_l, min_roughness,
     }
-    let pos = blood_ark_functions.FVector4 {}
-    let col = blood_ark_functions.FVector4 {}
-    let dir = blood_ark_functions.FVector {}
-    let spot = blood_ark_functions.FVector2D {}
+    let pos = blood_ark_client_core.FVector4 {}
+    let col = blood_ark_client_core.FVector4 {}
+    let dir = blood_ark_client_core.FVector {}
+    let spot = blood_ark_client_core.FVector2D {}
     let out_sr = 0.0f32
     let out_sl = 0.0f32
     let out_r = 0.0f32
-    proxy.get_parameters(mut pos, mut col, mut dir, mut spot, mut out_sr, mut out_sl, mut out_r)
+    blood_ark_client_drawing.f_point_light_scene_proxy__get_parameters(proxy, mut pos, mut col, mut dir, mut spot, mut out_sr, mut out_sl, mut out_r)
     (pos.x, pos.y, pos.z, pos.w, col.x, col.y, col.z, col.w, out_sr, out_sl, out_r)
 }
 
@@ -3011,7 +3011,7 @@ pub fn material_relevance_to_view_flags(
     norm_trans: bool,
     sss_profile: bool,
 ) -> (bool, bool, bool, bool, bool, bool) {
-    let mr = blood_ark_functions.FMaterialRelevance {
+    let mr = blood_ark_client_core.FMaterialRelevance {
         b_opaque: opaque,
         b_masked: masked,
         b_distortion: distortion,
@@ -3019,8 +3019,8 @@ pub fn material_relevance_to_view_flags(
         b_normal_translucency: norm_trans,
         b_subsurface_profile: sss_profile,
     }
-    let vr = blood_ark_functions.FPrimitiveViewRelevance {}
-    mr.set_primitive_view_relevance(mut vr)
+    let vr = blood_ark_client_core.FPrimitiveViewRelevance {}
+    blood_ark_client_drawing.f_material_relevance__set_primitive_view_relevance(mr, mut vr)
     (
         vr.b_opaque_relevance,
         vr.b_masked_relevance,
@@ -3041,10 +3041,10 @@ pub fn render_misc_proxy_and_policy_queries(
     shadow_tex: u64,
     mat_proxy_ptr: u64,
 ) -> (bool, i32, u64, u32) {
-    let cpu_skin = blood_ark_functions.FSkeletalMeshObjectCPUSkin { dynamic_data: dyn_ptr }
-    let dyn_data = blood_ark_functions.FDynamicSkelMeshObjectDataCPUSkin { lod_index }
-    let sm_tex = blood_ark_functions.FShadowMap2D { texture: shadow_tex }.get_texture()
-    let hash = blood_ark_functions.FMeshDrawingPolicy { material_render_proxy: mat_proxy_ptr }.get_type_hash()
+    let cpu_skin = blood_ark_client_core.FSkeletalMeshObjectCPUSkin { dynamic_data: dyn_ptr }
+    let dyn_data = blood_ark_client_core.FDynamicSkelMeshObjectDataCPUSkin { lod_index }
+    let sm_tex = blood_ark_client_drawing.f_shadow_map2_d__get_texture(blood_ark_client_core.FShadowMap2D { texture: shadow_tex })
+    let hash = blood_ark_client_core.FMeshDrawingPolicy { material_render_proxy: mat_proxy_ptr }.get_type_hash()
     (cpu_skin.have_valid_dynamic_data(), cpu_skin.get_lod(dyn_data), sm_tex, hash)
 }
 
@@ -3058,21 +3058,21 @@ pub fn spot_light_shader_params(
     cos_outer: f32, inv_cos_diff: f32,
     src_r: f32, src_l: f32, min_roughness: f32,
 ) -> (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) {
-    let proxy = blood_ark_functions.FSpotLightSceneProxy {
+    let proxy = blood_ark_client_core.FSpotLightSceneProxy {
         light_to_world_m_12: px, light_to_world_m_13: py, light_to_world_m_14: pz,
         inv_radius,
         color_r: r, color_g: g, color_b: b, falloff_exponent: falloff,
         cos_outer_cone: cos_outer, inv_cos_cone_difference: inv_cos_diff,
         source_radius: src_r, source_length: src_l, min_roughness,
     }
-    let pos = blood_ark_functions.FVector4 {}
-    let col = blood_ark_functions.FVector4 {}
-    let dir = blood_ark_functions.FVector {}
-    let spot = blood_ark_functions.FVector2D {}
+    let pos = blood_ark_client_core.FVector4 {}
+    let col = blood_ark_client_core.FVector4 {}
+    let dir = blood_ark_client_core.FVector {}
+    let spot = blood_ark_client_core.FVector2D {}
     let out_sr = 0.0f32
     let out_sl = 0.0f32
     let out_r = 0.0f32
-    proxy.get_parameters(mut pos, mut col, mut dir, mut spot, mut out_sr, mut out_sl, mut out_r)
+    blood_ark_client_drawing.f_spot_light_scene_proxy__get_parameters(proxy, mut pos, mut col, mut dir, mut spot, mut out_sr, mut out_sl, mut out_r)
     (pos.x, pos.y, pos.z, pos.w, col.x, col.y, col.z, col.w, spot.x, spot.y, out_sr, out_sl, out_r)
 }
 
@@ -3089,17 +3089,17 @@ pub fn render_target_and_material_usage_queries(
     mi_can_control: bool,
     mi_opt_out: bool,
 ) -> (u32, i32, bool, bool, bool, bool) {
-    let rt = blood_ark_functions.FPooledRenderTarget { num_refs: initial_refs }
-    let refs = rt.add_ref()
-    let mask = blood_ark_functions.FStaticMeshSceneProxy { landscape_info_mask: landscape_mask }.get_landscape_info_mask()
-    let uni_shadow = blood_ark_functions.FStaticMeshStaticLightingMesh {
+    let rt = blood_ark_client_core.FPooledRenderTarget { num_refs: initial_refs }
+    let refs = blood_ark_client_drawing.f_pooled_render_target__add_ref(mut rt)
+    let mask = blood_ark_client_core.FStaticMeshSceneProxy { landscape_info_mask: landscape_mask }.get_landscape_info_mask()
+    let uni_shadow = blood_ark_client_core.FStaticMeshStaticLightingMesh {
         other_lo_ds_count: other_lods,
         b_cast_shadow: cast_shadow,
     }.is_uniform_shadow_caster()
-    let m_opt = blood_ark_functions.UMaterial {
+    let m_opt = blood_ark_client_core.UMaterial {
         b_opt_out_of_material_used_with_flag_optimizations: mat_opt_out,
     }.get_used_with_flag_optimizations_opt_out_internal()
-    let mi = blood_ark_functions.UMaterialInstance {
+    let mi = blood_ark_client_core.UMaterialInstance {
         b_override_used_with_flags: mi_can_control,
         b_opt_out_of_material_used_with_flag_optimizations: mi_opt_out,
     }
@@ -3118,29 +3118,29 @@ pub fn material_sampler_and_proxy_queries(
     mat_proxy_primary: u64,
     mat_proxy_secondary: u64,
 ) -> (u32, u64, u64) {
-    let tex = blood_ark_functions.UTexture { compression_settings: compression, srgb }
-    let sampler = blood_ark_functions.UMaterialExpressionTextureBase.get_sampler_type_for_texture(
+    let tex = blood_ark_client_core.UTexture { compression_settings: compression, srgb }
+    let sampler = blood_ark_client_drawing.u_material_expression_texture_base__get_sampler_type_for_texture(
         if has_tex { 1u64 } else { 0u64 },
         tex,
     )
-    let m = blood_ark_functions.UMaterial {
+    let m = blood_ark_client_core.UMaterial {
         default_material_instances_0: mat_proxy_primary,
         default_material_instances_2: mat_proxy_secondary,
     }
-    let mi = blood_ark_functions.UMaterialInstance {
+    let mi = blood_ark_client_core.UMaterialInstance {
         resources_0: mat_proxy_primary,
         resources_2: mat_proxy_secondary,
     }
-    (sampler, m.get_render_proxy(false, use_secondary_proxy), mi.get_render_proxy(false, use_secondary_proxy))
+    (sampler, blood_ark_client_drawing.u_material__get_render_proxy(m, false, use_secondary_proxy), blood_ark_client_drawing.u_material__get_render_proxy(mi, false, use_secondary_proxy))
 }
 
 /// Resolves a font sample expression's referenced texture page via lifted `ShooterGame.exe`
 /// `UMaterialExpressionFontSample::GetReferencedTexture`.
 /// @derived ShooterGame.exe UMaterialExpressionFontSample::GetReferencedTexture
 pub fn material_font_sample_texture(font_ptr: u64, page: i32, pages: Vec<u64>) -> u64 {
-    let expr = blood_ark_functions.UMaterialExpressionFontSample { font: font_ptr, font_texture_page: page }
-    let font = blood_ark_functions.UFont { textures_count: pages.len().to_i32(), textures__: pages.clone() }
-    expr.get_referenced_texture(font)
+    let expr = blood_ark_client_core.UMaterialExpressionFontSample { font: font_ptr, font_texture_page: page }
+    let font = blood_ark_client_core.UFont { textures_count: pages.len().to_i32(), textures__: pages.clone() }
+    blood_ark_client_drawing.u_material_expression_font_sample__get_referenced_texture(expr, font)
 }
 
 /// Evaluates light visibility against a view via lifted `ShooterGame.exe`
@@ -3153,20 +3153,20 @@ pub fn light_scene_info_should_render(
     static_shadowing: bool,
     in_view_frustum: bool,
 ) -> bool {
-    let vis_infos: Vec<blood_ark_functions.FVisibleLightViewInfo> = []
+    let vis_infos: Vec<blood_ark_client_core.FVisibleLightViewInfo> = []
     let count = if light_id >= 0i32 { light_id.to_u64() + 1u64 } else { 0u64 }
     for i in 0u64..count {
-        vis_infos.push(blood_ark_functions.FVisibleLightViewInfo {
+        vis_infos.push(blood_ark_client_core.FVisibleLightViewInfo {
             b_in_view_frustum: if i.to_i32() == light_id { in_view_frustum } else { false },
         })
     }
-    let view = blood_ark_functions.FViewInfo {
+    let view = blood_ark_client_core.FViewInfo {
         b_static_scene_only: static_scene_only,
         visible_light_infos: vis_infos,
     }
-    let proxy = blood_ark_functions.FLightSceneProxy { b_static_shadowing: static_shadowing }
-    let info = blood_ark_functions.FLightSceneInfo { id: light_id, b_visible: light_visible }
-    info.should_render_light(view, proxy)
+    let proxy = blood_ark_client_core.FLightSceneProxy { b_static_shadowing: static_shadowing }
+    let info = blood_ark_client_core.FLightSceneInfo { id: light_id, b_visible: light_visible }
+    blood_ark_client_drawing.f_light_scene_info__should_render_light(info, view, proxy)
 }
 
 /// Looks up scalar and vector parameter pointers in a `FMaterialInstanceResource` and
@@ -3176,30 +3176,30 @@ pub fn material_param_name_lookups(
     names: Vec<u64>,
     target_name: u64,
 ) -> (u64, u64, u64, u64) {
-    let mi_scalars: Vec<blood_ark_functions.FMaterialInstanceResource_TNamedParameter_float> = []
-    let mi_vecs: Vec<blood_ark_functions.FMaterialInstanceResource_TNamedParameter_FLinearColor> = []
-    let mpc_scalars: Vec<blood_ark_functions.FCollectionScalarParameter> = []
-    let mpc_vecs: Vec<blood_ark_functions.FCollectionVectorParameter> = []
+    let mi_scalars: Vec<blood_ark_client_core.FMaterialInstanceResource_TNamedParameter_float> = []
+    let mi_vecs: Vec<blood_ark_client_core.FMaterialInstanceResource_TNamedParameter_FLinearColor> = []
+    let mpc_scalars: Vec<blood_ark_client_core.FCollectionScalarParameter> = []
+    let mpc_vecs: Vec<blood_ark_client_core.FCollectionVectorParameter> = []
     for i in 0u64..names.len() {
-        mi_scalars.push(blood_ark_functions.FMaterialInstanceResource_TNamedParameter_float { name: names[i] })
-        mi_vecs.push(blood_ark_functions.FMaterialInstanceResource_TNamedParameter_FLinearColor { name: names[i] })
-        mpc_scalars.push(blood_ark_functions.FCollectionScalarParameter { parameter_name: names[i] })
-        mpc_vecs.push(blood_ark_functions.FCollectionVectorParameter { parameter_name: names[i] })
+        mi_scalars.push(blood_ark_client_core.FMaterialInstanceResource_TNamedParameter_float { name: names[i] })
+        mi_vecs.push(blood_ark_client_core.FMaterialInstanceResource_TNamedParameter_FLinearColor { name: names[i] })
+        mpc_scalars.push(blood_ark_client_core.FCollectionScalarParameter { parameter_name: names[i] })
+        mpc_vecs.push(blood_ark_client_core.FCollectionVectorParameter { parameter_name: names[i] })
     }
-    let mir = blood_ark_functions.FMaterialInstanceResource {
+    let mir = blood_ark_client_core.FMaterialInstanceResource {
         scalar_parameter_array_count: mi_scalars.len().to_i32(),
         scalar_parameter_array: mi_scalars,
         vector_parameter_array_count: mi_vecs.len().to_i32(),
         vector_parameter_array: mi_vecs,
     }
-    let mpc = blood_ark_functions.UMaterialParameterCollection {
+    let mpc = blood_ark_client_core.UMaterialParameterCollection {
         scalar_parameters_count: mpc_scalars.len().to_i32(),
         scalar_parameters: mpc_scalars,
         vector_parameters_count: mpc_vecs.len().to_i32(),
         vector_parameters: mpc_vecs,
     }
     (
-        mir.render_thread_find_parameter_by_name_float(target_name),
+        blood_ark_client_drawing.f_material_instance_resource__render_thread_find_parameter_by_name_float(mir, target_name),
         mir.render_thread_find_parameter_by_name_f_linear_color(target_name),
         mpc.get_scalar_parameter_by_name(target_name),
         mpc.get_vector_parameter_by_name(target_name),
@@ -3214,14 +3214,14 @@ pub fn static_mesh_proxy_scale_and_mesh(
     sx: f32, sy: f32, sz: f32,
     mesh_ptr: u64,
 ) -> (f32, f32, f32, u64) {
-    let sm = blood_ark_functions.FStaticMeshSceneProxy {
+    let sm = blood_ark_client_core.FStaticMeshSceneProxy {
         local_to_world_m_0: sx,
         local_to_world_m_5: sy,
         local_to_world_m_10: sz,
         static_mesh: mesh_ptr,
     }
-    sm.on_transform_changed()
-    (sm.total_scale3_d_x, sm.total_scale3_d_y, sm.total_scale3_d_z, sm.get_static_mesh(0u64))
+    blood_ark_client_drawing.f_static_mesh_scene_proxy__on_transform_changed(mut sm)
+    (sm.total_scale3_d_x, sm.total_scale3_d_y, sm.total_scale3_d_z, blood_ark_client_drawing.f_static_mesh_scene_proxy__get_static_mesh(sm, 0u64))
 }
 
 /// Computes maximum bones per chunk across skeletal mesh LODs and finds a texture-layout parent node
@@ -3232,36 +3232,36 @@ pub fn skel_max_bones_and_texture_parent(
     children: Vec<(i32, i32)>,
     target_child: i32,
 ) -> (i32, i32) {
-    let chunks: Vec<blood_ark_functions.FSkelMeshChunk> = []
+    let chunks: Vec<blood_ark_client_core.FSkelMeshChunk> = []
     for i in 0u64..chunk_bone_counts.len() {
-        chunks.push(blood_ark_functions.FSkelMeshChunk { bone_map_count: chunk_bone_counts[i] })
+        chunks.push(blood_ark_client_core.FSkelMeshChunk { bone_map_count: chunk_bone_counts[i] })
     }
-    let lods: Vec<blood_ark_functions.FStaticLODModel> = [
-        blood_ark_functions.FStaticLODModel { chunks_count: chunks.len().to_i32(), chunks_: chunks },
+    let lods: Vec<blood_ark_client_core.FStaticLODModel> = [
+        blood_ark_client_core.FStaticLODModel { chunks_count: chunks.len().to_i32(), chunks_: chunks },
     ]
-    let res = blood_ark_functions.FSkeletalMeshResource { lod_models_array_count: 1i32 }
-    let nodes: Vec<blood_ark_functions.FTextureLayout_FTextureLayoutNode> = []
+    let res = blood_ark_client_core.FSkeletalMeshResource { lod_models_array_count: 1i32 }
+    let nodes: Vec<blood_ark_client_core.FTextureLayout_FTextureLayoutNode> = []
     for i in 0u64..children.len() {
-        nodes.push(blood_ark_functions.FTextureLayout_FTextureLayoutNode {
+        nodes.push(blood_ark_client_core.FTextureLayout_FTextureLayoutNode {
             child_a: children[i].0,
             child_b: children[i].1,
         })
     }
-    let tl = blood_ark_functions.FTextureLayout {
+    let tl = blood_ark_client_core.FTextureLayout {
         nodes_array_num: nodes.len().to_i32(),
         nodes_allocator_instance_secondary_data_data: if nodes.is_empty() { 0u64 } else { 1u64 },
         nodes_allocator_instance_secondary_data_data_: nodes,
     }
-    (res.get_max_bones_per_chunk(lods), tl.find_parent_node(target_child))
+    (blood_ark_client_drawing.f_skeletal_mesh_resource__get_max_bones_per_chunk(res, lods), tl.find_parent_node(target_child))
 }
 
 /// Applies a scaled view rectangle to `FSceneView` via lifted `ShooterGame.exe` `FSceneView::SetScaledViewRect`.
 /// @derived ShooterGame.exe FSceneView::SetScaledViewRect
 @budget(max_heap_allocs: 0)
 pub fn scene_view_scaled_rect(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> (i32, i32, i32, i32) {
-    let sv = blood_ark_functions.Nl_FSceneView {}
-    let rect = blood_ark_functions.Nl_FIntRect { min_x, min_y, max_x, max_y }
-    let h = blood_ark_functions.Heard { on: false }
+    let sv = blood_ark_client_core.Nl_FSceneView {}
+    let rect = blood_ark_client_core.Nl_FIntRect { min_x, min_y, max_x, max_y }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_scene_view_set_scaled_view_rect(mut sv, rect, h)
     (sv.view_rect_min_x, sv.view_rect_min_y, sv.view_rect_max_x, sv.view_rect_max_y)
 }
@@ -3271,7 +3271,7 @@ pub fn scene_view_scaled_rect(min_x: i32, min_y: i32, max_x: i32, max_y: i32) ->
 /// @derived ShooterGame.exe FSceneView::GetLODDistanceFactor
 @budget(max_heap_allocs: 0)
 pub fn scene_view_lod_distance_factor(min_x: i32, min_y: i32, max_x: i32, max_y: i32, proj_m0: f32, proj_m5: f32) -> f32 {
-    let sv = blood_ark_functions.Nl_FSceneView {
+    let sv = blood_ark_client_core.Nl_FSceneView {
         view_rect_min_x: min_x,
         view_rect_min_y: min_y,
         view_rect_max_x: max_x,
@@ -3279,7 +3279,7 @@ pub fn scene_view_lod_distance_factor(min_x: i32, min_y: i32, max_x: i32, max_y:
         view_matrices_proj_matrix_m_0: proj_m0,
         view_matrices_proj_matrix_m_5: proj_m5,
     }
-    let h = blood_ark_functions.Heard { on: false }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_scene_view_get_lod_distance_factor(sv, h)
 }
 
@@ -3310,7 +3310,7 @@ pub fn atmosphere_precompute_matches_component(
     let mn = mu_n.to_u32()
     let msn = mu_s_n.to_u32()
     let nn = nu_n.to_u32()
-    let data = blood_ark_functions.Nl_FAtmospherePrecomputeInstanceData {
+    let data = blood_ark_client_core.Nl_FAtmospherePrecomputeInstanceData {
         f_0x26c: db.to_u8(),
         f_0x26d: (db >> 8u32).to_u8(),
         f_0x26e: (db >> 16u32).to_u8(),
@@ -3362,7 +3362,7 @@ pub fn atmosphere_precompute_matches_component(
         f_0x296: (nn >> 16u32).to_u8(),
         f_0x297: (nn >> 24u32).to_u8(),
     }
-    let h = blood_ark_functions.Heard { on: false }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_atmosphere_precompute_instance_data_matches_component(data, h)
 }
 
@@ -3371,9 +3371,9 @@ pub fn atmosphere_precompute_matches_component(
 /// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetCSMMaxDistance
 @budget(max_heap_allocs: 0)
 pub fn directional_light_csm_max_distance(distance_scale: f32, whole_scene_radius: f32) -> f32 {
-    let dl = blood_ark_functions.Nl_FDirectionalLightSceneProxy { whole_scene_dynamic_shadow_radius: whole_scene_radius }
-    let cvar = blood_ark_functions.Nl_TConsoleVariableData_float { shadowed_value_1: distance_scale }
-    let h = blood_ark_functions.Heard { on: false }
+    let dl = blood_ark_client_core.Nl_FDirectionalLightSceneProxy { whole_scene_dynamic_shadow_radius: whole_scene_radius }
+    let cvar = blood_ark_client_core.Nl_TConsoleVariableData_float { shadowed_value_1: distance_scale }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_directional_light_scene_proxy_get_csm_max_distance(dl, cvar, mut h)
 }
 
@@ -3382,9 +3382,9 @@ pub fn directional_light_csm_max_distance(distance_scale: f32, whole_scene_radiu
 /// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetShadowTransitionScale
 @budget(max_heap_allocs: 0)
 pub fn directional_light_shadow_transition_scale(scale: f32) -> f32 {
-    let dl = blood_ark_functions.Nl_FDirectionalLightSceneProxy {}
-    let cvar = blood_ark_functions.Nl_TConsoleVariableData_float { shadowed_value_1: scale }
-    let h = blood_ark_functions.Heard { on: false }
+    let dl = blood_ark_client_core.Nl_FDirectionalLightSceneProxy {}
+    let cvar = blood_ark_client_core.Nl_TConsoleVariableData_float { shadowed_value_1: scale }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_directional_light_scene_proxy_get_shadow_transition_scale(dl, cvar, mut h)
 }
 
@@ -3400,14 +3400,14 @@ pub fn directional_light_whole_scene_shadow_count(
     far_cascades: i32,
     max_far_cascades: i32,
 ) -> i32 {
-    let dl = blood_ark_functions.Nl_FDirectionalLightSceneProxy {
+    let dl = blood_ark_client_core.Nl_FDirectionalLightSceneProxy {
         dynamic_shadow_cascades: dynamic_cascades,
         whole_scene_dynamic_shadow_radius: whole_scene_radius,
         far_shadow_cascade_count: far_cascades.to_u32(),
     }
-    let cvar = blood_ark_functions.Nl_TConsoleVariableData_int { shadowed_value_1: if enable_far_shadows { 1i32 } else { 0i32 } }
-    let sv = blood_ark_functions.Nl_FSceneView { max_shadow_cascades: max_cascades, max_far_shadow_cascades: max_far_cascades }
-    let h = blood_ark_functions.Heard { on: false }
+    let cvar = blood_ark_client_core.Nl_TConsoleVariableData_int { shadowed_value_1: if enable_far_shadows { 1i32 } else { 0i32 } }
+    let sv = blood_ark_client_core.Nl_FSceneView { max_shadow_cascades: max_cascades, max_far_shadow_cascades: max_far_cascades }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_directional_light_scene_proxy_get_num_view_dependent_whole_scene_shadows(dl, cvar, sv, mut h)
 }
 
@@ -3416,9 +3416,9 @@ pub fn directional_light_whole_scene_shadow_count(
 /// @derived ShooterGame.exe FGroundClutterSceneProxy::GetGroundClutterRadius
 @budget(max_heap_allocs: 0)
 pub fn ground_clutter_radius(has_cvar: bool, radius_int: i32) -> f32 {
-    let gc = blood_ark_functions.Nl_FGroundClutterSceneProxy { f_0x4c17628: if has_cvar { 1u64 } else { 0u64 } }
-    let cvar = blood_ark_functions.Nl_TConsoleVariableData_int { shadowed_value_0: radius_int }
-    let h = blood_ark_functions.Heard { on: false }
+    let gc = blood_ark_client_core.Nl_FGroundClutterSceneProxy { f_0x4c17628: if has_cvar { 1u64 } else { 0u64 } }
+    let cvar = blood_ark_client_core.Nl_TConsoleVariableData_int { shadowed_value_0: radius_int }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_ground_clutter_scene_proxy_get_ground_clutter_radius(gc, cvar, mut h)
 }
 
@@ -3434,15 +3434,15 @@ pub fn light_scene_info_should_render_light_view_independent(
     static_lighting: bool,
     precomputed_valid: bool,
 ) -> bool {
-    let info = blood_ark_functions.Nl_FLightSceneInfo { b_precomputed_lighting_is_valid: precomputed_valid }
-    let proxy = blood_ark_functions.Nl_FLightSceneProxy {
+    let info = blood_ark_client_core.Nl_FLightSceneInfo { b_precomputed_lighting_is_valid: precomputed_valid }
+    let proxy = blood_ark_client_core.Nl_FLightSceneProxy {
         color_r,
         color_g,
         color_b,
         b_always_project_shadows: always_project_shadows,
         b_static_lighting: static_lighting,
     }
-    let h = blood_ark_functions.Heard { on: false }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_light_scene_info_should_render_light_view_independent(info, proxy, h)
 }
 
@@ -3458,7 +3458,7 @@ pub fn primitive_proxy_is_shadow_cast(
     only_owner_see: bool,
     owner_no_see: bool,
 ) -> bool {
-    let proxy = blood_ark_functions.Nl_FPrimitiveSceneProxy {
+    let proxy = blood_ark_client_core.Nl_FPrimitiveSceneProxy {
         b_cast_static_shadow: cast_static,
         b_cast_dynamic_shadow: cast_dynamic,
         b_cast_hidden_shadow: cast_hidden,
@@ -3466,10 +3466,10 @@ pub fn primitive_proxy_is_shadow_cast(
         b_only_owner_see: only_owner_see,
         b_owner_no_see: owner_no_see,
     }
-    let view = blood_ark_functions.Nl_FSceneView { hidden_primitives_hash_size: 0i32 }
+    let view = blood_ark_client_core.Nl_FSceneView { hidden_primitives_hash_size: 0i32 }
     let empty_u32: Vec<u32> = []
     let empty_i32: Vec<i32> = []
-    let h = blood_ark_functions.Heard { on: false }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_primitive_scene_proxy_is_shadow_cast(proxy, view, empty_u32, empty_i32, h)
 }
 
@@ -3482,12 +3482,12 @@ pub fn projected_shadow_is_whole_scene_directional(
     split_index: i32,
     inv_receiver_m6: f32,
 ) -> bool {
-    let info = blood_ark_functions.Nl_FProjectedShadowInfo {
+    let info = blood_ark_client_core.Nl_FProjectedShadowInfo {
         b_whole_scene_shadow: whole_scene,
         split_index,
         inv_receiver_matrix_m_6: inv_receiver_m6,
     }
-    let h = blood_ark_functions.Heard { on: false }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_projected_shadow_info_is_whole_scene_directional_shadow(info, h)
 }
 
@@ -3496,8 +3496,8 @@ pub fn projected_shadow_is_whole_scene_directional(
 /// @derived ShooterGame.exe UMaterialExpression::GetHeight
 @budget(max_heap_allocs: 0)
 pub fn material_expression_height(outputs_count: i32) -> i32 {
-    let expr = blood_ark_functions.Nl_UMaterialExpression { outputs_count }
-    let h = blood_ark_functions.Heard { on: false }
+    let expr = blood_ark_client_core.Nl_UMaterialExpression { outputs_count }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_material_expression_get_height(expr, h)
 }
 
@@ -3507,7 +3507,7 @@ pub fn material_expression_height(outputs_count: i32) -> i32 {
 pub fn view_matrices_inv_view_proj(cam: Camera) -> (f32, f32, f32, f32) {
     let v = cam.view_matrix()
     let p = cam.proj_matrix()
-    let vm = blood_ark_functions.FViewMatrices {
+    let vm = blood_ark_client_core.FViewMatrices {
         view_matrix_m_0: v.x_axis.x, view_matrix_m_1: v.x_axis.y, view_matrix_m_2: v.x_axis.z, view_matrix_m_3: v.x_axis.w,
         view_matrix_m_4: v.y_axis.x, view_matrix_m_5: v.y_axis.y, view_matrix_m_6: v.y_axis.z, view_matrix_m_7: v.y_axis.w,
         view_matrix_m_8: v.z_axis.x, view_matrix_m_9: v.z_axis.y, view_matrix_m_10: v.z_axis.z, view_matrix_m_11: v.z_axis.w,
@@ -3517,8 +3517,8 @@ pub fn view_matrices_inv_view_proj(cam: Camera) -> (f32, f32, f32, f32) {
         proj_matrix_m_8: p.z_axis.x, proj_matrix_m_9: p.z_axis.y, proj_matrix_m_10: p.z_axis.z, proj_matrix_m_11: p.z_axis.w,
         proj_matrix_m_12: p.w_axis.x, proj_matrix_m_13: p.w_axis.y, proj_matrix_m_14: p.w_axis.z, proj_matrix_m_15: p.w_axis.w,
     }
-    let h = blood_ark_functions.Heard { on: false }
-    let inv = vm.get_inv_view_proj_matrix(mut h)
+    let h = blood_ark_client_core.Heard { on: false }
+    let inv = blood_ark_client_anim_move_cam_net.f_view_matrices__get_inv_view_proj_matrix(vm, mut h)
     (inv.m_0, inv.m_5, inv.m_10, inv.m_15)
 }
 
@@ -3546,36 +3546,36 @@ pub fn camera_frame_validate(cam: Camera) -> bool {
 /// Evaluates `AController::GetPlayerViewPoint` via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe AController::GetPlayerViewPoint
 pub fn controller_player_view_point(loc: math.Vec3) -> (f32, f32, f32) {
-    let ctrl = blood_ark_functions.AController { pawn: 1u64 }
-    let pawn = blood_ark_functions.APawn { root_component: 1u64, controller: 1u64 }
-    let root = blood_ark_functions.USceneComponent {
+    let ctrl = blood_ark_client_core.AController { pawn: 1u64 }
+    let pawn = blood_ark_client_core.APawn { root_component: 1u64, controller: 1u64 }
+    let root = blood_ark_client_core.USceneComponent {
         component_to_world_translation_x: loc.x,
         component_to_world_translation_y: loc.y,
         component_to_world_translation_z: loc.z,
         component_to_world_rotation_w: 1.0f32,
     }
-    let out_loc = blood_ark_functions.FVector { x: loc.x, y: loc.y, z: loc.z }
-    let out_rot = blood_ark_functions.FRotator {}
-    let h = blood_ark_functions.Heard { on: false }
-    ctrl.get_player_view_point(mut out_loc, mut out_rot, pawn, ctrl, root, mut h)
+    let out_loc = blood_ark_client_core.FVector { x: loc.x, y: loc.y, z: loc.z }
+    let out_rot = blood_ark_client_core.FRotator {}
+    let h = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.a_controller__get_player_view_point(ctrl, mut out_loc, mut out_rot, pawn, ctrl, root, mut h)
     (out_loc.x, out_loc.y, out_loc.z)
 }
 
 /// Evaluates `AAIController::GetPlayerViewPoint` via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe AAIController::GetPlayerViewPoint
 pub fn ai_controller_player_view_point(loc: math.Vec3) -> (f32, f32, f32) {
-    let ctrl = blood_ark_functions.AAIController { pawn: 1u64 }
-    let pawn = blood_ark_functions.APawn { root_component: 1u64 }
-    let root = blood_ark_functions.USceneComponent {
+    let ctrl = blood_ark_client_core.AAIController { pawn: 1u64 }
+    let pawn = blood_ark_client_core.APawn { root_component: 1u64 }
+    let root = blood_ark_client_core.USceneComponent {
         component_to_world_translation_x: loc.x,
         component_to_world_translation_y: loc.y,
         component_to_world_translation_z: loc.z,
         component_to_world_rotation_w: 1.0f32,
     }
-    let out_loc = blood_ark_functions.FVector { x: loc.x, y: loc.y, z: loc.z }
-    let out_rot = blood_ark_functions.FRotator {}
-    let h = blood_ark_functions.Heard { on: false }
-    ctrl.get_player_view_point(mut out_loc, mut out_rot, pawn, root, mut h)
+    let out_loc = blood_ark_client_core.FVector { x: loc.x, y: loc.y, z: loc.z }
+    let out_rot = blood_ark_client_core.FRotator {}
+    let h = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.aai_controller__get_player_view_point(ctrl, mut out_loc, mut out_rot, pawn, root, mut h)
     (out_loc.x, out_loc.y, out_loc.z)
 }
 
@@ -3583,14 +3583,14 @@ pub fn ai_controller_player_view_point(loc: math.Vec3) -> (f32, f32, f32) {
 /// @derived ShooterGame.exe UCameraModifier_CameraShake::ModifyCamera
 @budget(max_heap_allocs: 0)
 pub fn camera_shake_modifier_step(dt: f32, active_shakes: i32, pending_disable: bool) -> (bool, bool) {
-    let mod_s = blood_ark_functions.Nl_UCameraModifier_CameraShake {
+    let mod_s = blood_ark_client_core.Nl_UCameraModifier_CameraShake {
         active_shakes_count: active_shakes,
         b_pending_disable: pending_disable,
         alpha_in_time: 0.1f32,
         alpha_out_time: 0.1f32,
     }
-    let pov = blood_ark_functions.Nl_FMinimalViewInfo {}
-    let h = blood_ark_functions.Heard { on: false }
+    let pov = blood_ark_client_core.Nl_FMinimalViewInfo {}
+    let h = blood_ark_client_core.Heard { on: false }
     let ret = blood_ark_functions.u_camera_modifier_camera_shake_modify_camera(mut mod_s, 0u64, std.f32.to_bits(dt).to_u64(), pov, mut h)
     (ret, mod_s.b_disabled)
 }
@@ -3599,16 +3599,16 @@ pub fn camera_shake_modifier_step(dt: f32, active_shakes: i32, pending_disable: 
 /// @derived ShooterGame.exe UCameraAnimInst::AdvanceAnim
 @budget(max_heap_allocs: 0)
 pub fn camera_anim_inst_step(dt: f32, anim_length: f32, looping: bool) -> bool {
-    let inst = blood_ark_functions.Nl_UCameraAnimInst {
+    let inst = blood_ark_client_core.Nl_UCameraAnimInst {
         cam_anim: 1u64,
         play_rate: 1.0f32,
         b_looping: looping,
         remaining_time: anim_length,
     }
-    let anim = blood_ark_functions.Nl_UCameraAnim { anim_length }
-    let grp = blood_ark_functions.Nl_UInterpGroupInst {}
-    let actor = blood_ark_functions.Nl_AActor {}
-    let h = blood_ark_functions.Heard { on: false }
+    let anim = blood_ark_client_core.Nl_UCameraAnim { anim_length }
+    let grp = blood_ark_client_core.Nl_UInterpGroupInst {}
+    let actor = blood_ark_client_core.Nl_AActor {}
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_camera_anim_inst_advance_anim(inst, std.f32.to_bits(dt).to_u64(), anim, grp, actor, mut h)
     true
 }
@@ -3616,11 +3616,11 @@ pub fn camera_anim_inst_step(dt: f32, anim_length: f32, looping: bool) -> bool {
 /// Checks `AShooterPlayerCameraManager::UpdateSurfaceCamera` via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe AShooterPlayerCameraManager::UpdateSurfaceCamera
 pub fn surface_camera_update_check(loc: math.Vec3) -> bool {
-    let mgr = blood_ark_functions.AShooterPlayerCameraManager {}
-    let q = blood_ark_functions.FQuat { w: 1.0f32 }
-    let pov = blood_ark_functions.FMinimalViewInfo { location_x: loc.x, location_y: loc.y, location_z: loc.z }
-    let h = blood_ark_functions.Heard { on: false }
-    mgr.update_surface_camera(q, mut pov, 0.016f32, false, mut h)
+    let mgr = blood_ark_client_core.AShooterPlayerCameraManager {}
+    let q = blood_ark_client_core.FQuat { w: 1.0f32 }
+    let pov = blood_ark_client_core.FMinimalViewInfo { location_x: loc.x, location_y: loc.y, location_z: loc.z }
+    let h = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.a_shooter_player_camera_manager__update_surface_camera(mgr, q, mut pov, 0.016f32, false, mut h)
     std.f32.is_finite(pov.location_x) && std.f32.is_finite(pov.location_y) && std.f32.is_finite(pov.location_z)
 }
 
@@ -3640,34 +3640,34 @@ pub fn drawing_scene_queries(
     batch_elements: i32,
     feature_level: u32,
 ) -> (bool, u64, f32, bool, u64, u32, u64, u64, u32) {
-    let h = blood_ark_functions.Heard { on: false }
-    let clutter = blood_ark_functions.Nl_FGroundClutterRenderData_FMeshLayerResource { b_was_cleared: false }
-    let flag = blood_ark_functions.Nl_Bool { value: clutter_visible }
+    let h = blood_ark_client_core.Heard { on: false }
+    let clutter = blood_ark_client_core.Nl_FGroundClutterRenderData_FMeshLayerResource { b_was_cleared: false }
+    let flag = blood_ark_client_core.Nl_Bool { value: clutter_visible }
     let can_draw = blood_ark_functions.f_ground_clutter_render_data_f_mesh_layer_resource_can_draw(clutter, flag, h)
 
-    let lmi = blood_ark_functions.Nl_FLightMapInteraction { low_quality_texture: lm_low, high_quality_texture: lm_high }
+    let lmi = blood_ark_client_core.Nl_FLightMapInteraction { low_quality_texture: lm_low, high_quality_texture: lm_high }
     let lm_tex = blood_ark_functions.f_light_map_interaction_get_texture(lmi, 1u64, h)
 
-    let mat = blood_ark_functions.Nl_FMatrix { m_0: sx, m_5: sy, m_10: sz, m_15: 1.0f32 }
+    let mat = blood_ark_client_core.Nl_FMatrix { m_0: sx, m_5: sy, m_10: sz, m_15: 1.0f32 }
     let max_scale = blood_ark_functions.f_matrix_get_maximum_axis_scale(mat, h)
 
-    let sprite_occ = blood_ark_functions.FMaterialSpriteSceneProxy { material_relevance_b_disable_depth_test: false }.can_be_occluded()
+    let sprite_occ = blood_ark_client_drawing.f_material_sprite_scene_proxy__can_be_occluded(blood_ark_client_core.FMaterialSpriteSceneProxy { material_relevance_b_disable_depth_test: false })
 
-    let pol = blood_ark_functions.Nl_FMeshDrawingPolicy { vertex_factory: 0x1000u64 }
+    let pol = blood_ark_client_core.Nl_FMeshDrawingPolicy { vertex_factory: 0x1000u64 }
     let vdecl = blood_ark_functions.f_mesh_drawing_policy_get_vertex_declaration(pol, h)
 
-    let vs = blood_ark_functions.Nl_FSceneViewState { unique_id: view_id }
+    let vs = blood_ark_client_core.Nl_FSceneViewState { unique_id: view_id }
     let vkey = blood_ark_functions.f_scene_view_state_get_view_key(vs, h)
 
-    let ctx = blood_ark_functions.Nl_FRenderingCompositePassContext { shader_map: 0x2000u64 }
+    let ctx = blood_ark_client_core.Nl_FRenderingCompositePassContext { shader_map: 0x2000u64 }
     let sm = blood_ark_functions.f_rendering_composite_pass_context_get_shader_map(ctx, h)
 
-    let sv = blood_ark_functions.FSceneView {}
-    let batch = blood_ark_functions.FMeshBatch { elements_array_num: batch_elements }
-    let vis_mask = blood_ark_functions.FInstancedStaticMeshVertexFactory {}.get_static_batch_element_visibility(sv, 0u64, batch)
+    let sv = blood_ark_client_core.FSceneView {}
+    let batch = blood_ark_client_core.FMeshBatch { elements_array_num: batch_elements }
+    let vis_mask = blood_ark_client_core.FInstancedStaticMeshVertexFactory {}.get_static_batch_element_visibility(sv, 0u64, batch)
 
-    let prog = blood_ark_functions.ArkProgram { g_max_rhi_feature_level: feature_level }
-    let fl = blood_ark_functions.FSceneInterface {}.get_feature_level(prog)
+    let prog = blood_ark_client_core.ArkProgram { g_max_rhi_feature_level: feature_level }
+    let fl = blood_ark_client_core.FSceneInterface {}.get_feature_level(prog)
 
     (can_draw, lm_tex, max_scale, sprite_occ, vdecl, vkey, sm, vis_mask, fl)
 }
@@ -3682,11 +3682,11 @@ pub fn drawing_proxy_and_shaft_queries(
     lz: f32,
     console_handle: u64,
 ) -> (bool, f32, bool, bool, bool) {
-    let model_occ = blood_ark_functions.FModelSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }.can_be_occluded()
-    let lp = blood_ark_functions.FLightSceneProxy { position_x: lx, position_y: ly, position_z: lz }
-    let shaft = lp.get_light_position_for_light_shafts(blood_ark_functions.FVector {})
-    let line_rel = blood_ark_functions.FLineBatcherSceneProxy { view_relevance_b_render_in_main_pass: true }.get_view_relevance(0u64)
-    let prim_rel = blood_ark_functions.FPrimitiveSceneProxy {}.get_view_relevance(0u64)
-    let shown = blood_ark_functions.FOutputDeviceConsoleWindows { console_handle }.is_shown()
+    let model_occ = blood_ark_client_drawing.f_model_scene_proxy__can_be_occluded(blood_ark_client_core.FModelSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test })
+    let lp = blood_ark_client_core.FLightSceneProxy { position_x: lx, position_y: ly, position_z: lz }
+    let shaft = lp.get_light_position_for_light_shafts(blood_ark_client_core.FVector {})
+    let line_rel = blood_ark_client_core.FLineBatcherSceneProxy { view_relevance_b_render_in_main_pass: true }.get_view_relevance(0u64)
+    let prim_rel = blood_ark_client_core.FPrimitiveSceneProxy {}.get_view_relevance(0u64)
+    let shown = blood_ark_client_core.FOutputDeviceConsoleWindows { console_handle }.is_shown()
     (model_occ, shaft.z, line_rel.b_render_in_main_pass, prim_rel.b_render_in_main_pass, shown)
 }

@@ -1,0 +1,111 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_particles_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_fx_sky
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s2_particles_1_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "UParticleModuleTypeDataMesh::Serialize" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleTypeDataMesh { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), roll_pitch_yaw_range_distribution: f.thing(["this.RollPitchYawRange.Distribution"]), outer: f.thing(["this.Outer"]), name: f.number(["this.Name"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UClass {}
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_port_flags: f.number(["arg0*.ArPortFlags"]).to_u32(), ar_licensee_ue4_ver: f.number(["arg0*.ArLicenseeUE4Ver"]).to_i32(), ar_ignore_outer_ref: f.bool(["arg0*.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["arg0*.ArIgnoreClassRef"]), ar_want_binary_property_serialization: f.bool(["arg0*.ArWantBinaryPropertySerialization"]), ar_serializing_defaults: f.number(["arg0*.ArSerializingDefaults"]).to_i32(), ar_is_counting_memory: f.bool(["arg0*.ArIsCountingMemory"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let n1_0 = blood_ark_client_core.Nl_UObject {}
+            let n13_5 = blood_ark_client_core.Nl_UObject {}
+            let n13_18 = blood_ark_client_core.Nl_UStruct {}
+            u_particle_module_type_data_mesh_serialize(mut this, arg1, n1_1, arg1_obj, n1_0, n13_5, n13_18, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.RollPitchYawRange.Distribution"], f.heard.thing(this.roll_pitch_yaw_range_distribution))
+            f.give("-")
+        }
+        "UParticleModuleVelocity::InitializeDefaults" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleVelocity { start_velocity_distribution: f.thing(["this.StartVelocity.Distribution"]), start_velocity_radial_distribution: f.thing(["this.StartVelocityRadial.Distribution"]) }
+            u_particle_module_velocity_initialize_defaults(mut this, mut f.heard)
+            f.put(["this.StartVelocity.Distribution"], f.heard.thing(this.start_velocity_distribution))
+            f.put(["this.StartVelocityRadial.Distribution"], f.heard.thing(this.start_velocity_radial_distribution))
+            f.give("-")
+        }
+        "UParticleModuleVelocityCone::Spawn" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleVelocityCone { angle_lookup_table_values_count: f.number(["this.Angle.LookupTable.Values#num"]).to_i32(), angle_lookup_table_entry_count: f.number(["this.Angle.LookupTable.EntryCount"]).to_u8(), angle_distribution: f.thing(["this.Angle.Distribution"]), angle_lookup_table_op: f.number(["this.Angle.LookupTable.Op"]).to_u8(), velocity_lookup_table_values_count: f.number(["this.Velocity.LookupTable.Values#num"]).to_i32(), velocity_lookup_table_entry_count: f.number(["this.Velocity.LookupTable.EntryCount"]).to_u8(), velocity_distribution: f.thing(["this.Velocity.Distribution"]), velocity_lookup_table_op: f.number(["this.Velocity.LookupTable.Op"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterInstance { emitter_time: f.f32(["arg0*.EmitterTime"]), component: f.thing(["arg0*.Component"]) }
+            u_particle_module_velocity_cone_spawn(this, arg1, arg2, xmm3, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleVelocityOverLifetime::Update" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleVelocityOverLifetime { b_apply_owner_scale: f.bool(["this.bApplyOwnerScale"]), absolute: f.bool(["this.Absolute"]), b_in_world_space: f.bool(["this.bInWorldSpace"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterInstance { component: f.thing(["arg0*.Component"]), active_particles: f.number(["arg0*.ActiveParticles"]).to_i32() }
+            let n15_9 = blood_ark_client_core.Nl_UParticleModuleRequired {}
+            u_particle_module_velocity_over_lifetime_update(this, arg1, arg1_obj, n15_9, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::DeactivateSystem" => {
+            let this = blood_ark_client_core.Nl_UParticleSystemComponent {  }
+            u_particle_system_component_deactivate_system(this, f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::GetResourceSize" => {
+            let this = blood_ark_client_core.Nl_UParticleSystemComponent {  }
+            let given = u_particle_system_component_get_resource_size(this, f.heard)
+            f.give("${given}")
+        }
+        "UParticleSystemComponent::ParticleLineCheck" => {
+            let this = blood_ark_client_core.Nl_UParticleSystemComponent { async_work_reference: f.thing(["this.AsyncWork.Reference"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg5_obj = blood_ark_client_core.Nl_FVector {}
+            let arg4 = f.thing(["arg3"])
+            let given = u_particle_system_component_particle_line_check(this, arg1, arg2, arg3, arg5_obj, arg4, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UParticleSystemComponent::SetColorParameter" => {
+            let this = blood_ark_client_core.Nl_UParticleSystemComponent { instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32(), instance_parameters_room: f.number(["this.InstanceParameters#max"]).to_i32(), instance_parameters_data: f.number(["this.InstanceParameters#data"]), async_work_reference: f.thing(["this.AsyncWork.Reference"]) }
+            let arg1 = f.name(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_7 = blood_ark_client_core.Nl_FParticleSysParam {}
+            u_particle_system_component_set_color_parameter(mut this, arg1, arg2, n1_7, mut f.heard)
+            f.put(["this.InstanceParameters#data"], f.heard.thing(this.instance_parameters_data))
+            f.put(["this.InstanceParameters#num"], "${this.instance_parameters_count}")
+            f.put(["this.InstanceParameters#max"], "${this.instance_parameters_room}")
+            f.give("-")
+        }
+        "UParticleSystemComponent::UpdateLODInformation" => {
+            let this = blood_ark_client_core.Nl_UParticleSystemComponent { async_work_reference: f.thing(["this.AsyncWork.Reference"]), lod_level: f.number(["this.LODLevel"]).to_i32(), template: f.thing(["this.Template"]), emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32(), b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_registered: f.bool(["this.bRegistered"]), b_render_state_created: f.bool(["this.bRenderStateCreated"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_is_active: f.bool(["this.bIsActive"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_has_been_initialized: f.bool(["this.bHasBeenInitialized"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), on_component_hit_invocation_list_data: f.number(["this.OnComponentHit.InvocationList#data"]), move_ignore_actors_count: f.number(["this.MoveIgnoreActors#num"]).to_i32(), on_component_begin_overlap_invocation_list_data: f.number(["this.OnComponentBeginOverlap.InvocationList#data"]) }
+            let arg3 = f.number(["arg2"])
+            let n1_2 = blood_ark_client_core.Nl_UParticleSystem {}
+            let world = blood_ark_client_core.Nl_UWorld { b_post_tick_component_update: f.bool(["world.bPostTickComponentUpdate"]), components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.NumFreeIndices"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_room: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#max"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_count: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#num"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#data"]), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_max_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.MaxBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.NumBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_size: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.HashSize"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_hash_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_inline_data_0: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.InlineData.0"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_first_free_index: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.FirstFreeIndex"]).to_i32() }
+            let n34_58 = blood_ark_client_core.Nl_FSetElementId {}
+            let arr_1750_u64: Vec<u64> = []
+            let arr_1999_u32: Vec<u32> = []
+            let arr_4024_u32: Vec<u32> = []
+            u_particle_system_component_update_lod_information(mut this, arg3, n1_2, world, n34_58, arr_1750_u64, arr_1999_u32, arr_4024_u32, mut f.heard)
+            f.put(["this.bRegistered"], if this.b_registered { "T" } else { "F" })
+            f.put(["this.bRenderStateDirty"], if this.b_render_state_dirty { "T" } else { "F" })
+            f.put(["this.bRenderTransformDirty"], if this.b_render_transform_dirty { "T" } else { "F" })
+            f.put(["this.bRenderDynamicDataDirty"], if this.b_render_dynamic_data_dirty { "T" } else { "F" })
+            f.put(["this.bAutoRegister"], if this.b_auto_register { "T" } else { "F" })
+            f.put(["this.bTickInEditor"], if this.b_tick_in_editor { "T" } else { "F" })
+            f.put(["this.bNeverNeedsRenderUpdate"], if this.b_never_needs_render_update { "T" } else { "F" })
+            f.put(["this.bAllowConcurrentTick"], if this.b_allow_concurrent_tick { "T" } else { "F" })
+            f.put(["this.bCreatedByConstructionScript"], if this.b_created_by_construction_script { "T" } else { "F" })
+            f.put(["this.bAutoActivate"], if this.b_auto_activate { "T" } else { "F" })
+            f.put(["this.bIsActive"], if this.b_is_active { "T" } else { "F" })
+            f.put(["this.bWantsInitializeComponent"], if this.b_wants_initialize_component { "T" } else { "F" })
+            f.put(["this.bHasBeenCreated"], if this.b_has_been_created { "T" } else { "F" })
+            f.put(["this.bHasBeenInitialized"], if this.b_has_been_initialized { "T" } else { "F" })
+            f.put(["this.bAlwaysReplicatePropertyConditional"], if this.b_always_replicate_property_conditional { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentTick"], if this.b_use_bp_on_component_tick { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentDestroyed"], if this.b_use_bp_on_component_destroyed { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentCreated"], if this.b_use_bp_on_component_created { "T" } else { "F" })
+            f.put(["this.bOnlyInitialReplication"], if this.b_only_initial_replication { "T" } else { "F" })
+            f.put(["this.LODLevel"], "${this.lod_level}")
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

@@ -371,8 +371,8 @@ pub fn fx_pack_particle_drawing(
 /// @derived ShooterGame.exe FDynamicBeam2EmitterData::GetDynamicVertexStride
 @budget(max_heap_allocs: 0)
 pub fn fx_beam_vertex_stride_lifted(pass_idx: u32) -> i32 {
-    let data = blood_ark_functions.FDynamicBeam2EmitterData {}
-    data.get_dynamic_vertex_stride(pass_idx)
+    let data = blood_ark_client_core.FDynamicBeam2EmitterData {}
+    blood_ark_client_fx_sky.f_dynamic_beam2_emitter_data__get_dynamic_vertex_stride(data, pass_idx)
 }
 
 /// Returns the sprite dynamic vertex stride (72 or 64 bytes) from the lifted `ShooterGame.exe`
@@ -380,8 +380,8 @@ pub fn fx_beam_vertex_stride_lifted(pass_idx: u32) -> i32 {
 /// @derived ShooterGame.exe FDynamicSpriteEmitterData::GetDynamicVertexStride
 @budget(max_heap_allocs: 0)
 pub fn fx_sprite_vertex_stride_lifted(pass_idx: u32) -> i32 {
-    let data = blood_ark_functions.FDynamicSpriteEmitterData {}
-    data.get_dynamic_vertex_stride(pass_idx)
+    let data = blood_ark_client_core.FDynamicSpriteEmitterData {}
+    blood_ark_client_fx_sky.f_dynamic_sprite_emitter_data__get_dynamic_vertex_stride(data, pass_idx)
 }
 
 /// Checks whether a ribbon emitter uses a prerender view via lifted `ShooterGame.exe`
@@ -389,8 +389,8 @@ pub fn fx_sprite_vertex_stride_lifted(pass_idx: u32) -> i32 {
 /// @derived ShooterGame.exe FDynamicRibbonEmitterData::ShouldUsePrerenderView
 @budget(max_heap_allocs: 0)
 pub fn fx_ribbon_uses_prerender_view(render_axis_option: u8) -> bool {
-    let data = blood_ark_functions.FDynamicRibbonEmitterData { render_axis_option }
-    data.should_use_prerender_view()
+    let data = blood_ark_client_core.FDynamicRibbonEmitterData { render_axis_option }
+    blood_ark_client_fx_sky.f_dynamic_ribbon_emitter_data__should_use_prerender_view(data)
 }
 
 /// Checks whether an anim trail emitter has completed via lifted `ShooterGame.exe`
@@ -398,18 +398,18 @@ pub fn fx_ribbon_uses_prerender_view(render_axis_option: u8) -> bool {
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::HasCompleted
 @budget(max_heap_allocs: 0)
 pub fn fx_trail_has_completed(trail_enabled: bool, active_particles: i32) -> bool {
-    let inst = blood_ark_functions.FParticleAnimTrailEmitterInstance {
+    let inst = blood_ark_client_core.FParticleAnimTrailEmitterInstance {
         b_trail_enabled: trail_enabled,
         active_particles,
     }
-    inst.has_completed()
+    blood_ark_client_fx_sky.f_particle_anim_trail_emitter_instance__has_completed(inst)
 }
 
 /// Queries particle emitter bounding box via lifted `ShooterGame.exe` `FParticleEmitterInstance::GetBoundingBox`.
 /// @derived ShooterGame.exe FParticleEmitterInstance::GetBoundingBox
 @budget(max_heap_allocs: 0)
 pub fn fx_emitter_bounds(min_x: f32, min_y: f32, min_z: f32, max_x: f32, max_y: f32, max_z: f32, valid: bool) -> (f32, f32, f32, f32, f32, f32, bool) {
-    let inst = blood_ark_functions.FParticleEmitterInstance {
+    let inst = blood_ark_client_core.FParticleEmitterInstance {
         particle_bounding_box_min_x: min_x,
         particle_bounding_box_min_y: min_y,
         particle_bounding_box_min_z: min_z,
@@ -418,7 +418,7 @@ pub fn fx_emitter_bounds(min_x: f32, min_y: f32, min_z: f32, max_x: f32, max_y: 
         particle_bounding_box_max_z: max_z,
         particle_bounding_box_is_valid: if valid { 1u8 } else { 0u8 },
     }
-    let b = inst.get_bounding_box()
+    let b = blood_ark_client_fx_sky.f_particle_emitter_instance__get_bounding_box(inst)
     (b.min_x, b.min_y, b.min_z, b.max_x, b.max_y, b.max_z, b.is_valid != 0u8)
 }
 
@@ -426,8 +426,8 @@ pub fn fx_emitter_bounds(min_x: f32, min_y: f32, min_z: f32, max_x: f32, max_y: 
 /// @derived ShooterGame.exe FParticleEmitterInstance::SetHaltSpawning
 @budget(max_heap_allocs: 0)
 pub fn fx_emitter_halt_spawning(halt: bool) -> bool {
-    let inst = blood_ark_functions.FParticleEmitterInstance {}
-    inst.set_halt_spawning(halt)
+    let inst = blood_ark_client_core.FParticleEmitterInstance {}
+    blood_ark_client_fx_sky.f_particle_emitter_instance__set_halt_spawning(mut inst, halt)
     inst.b_halt_spawning
 }
 
@@ -435,19 +435,19 @@ pub fn fx_emitter_halt_spawning(halt: bool) -> bool {
 /// @derived ShooterGame.exe FParticleMeshEmitterInstance::IsMeshRotationActive
 @budget(max_heap_allocs: 0)
 pub fn fx_mesh_emitter_rotation(active: bool, offset: i32) -> (bool, i32) {
-    let inst = blood_ark_functions.FParticleMeshEmitterInstance {
+    let inst = blood_ark_client_core.FParticleMeshEmitterInstance {
         mesh_rotation_active: active,
         mesh_rotation_offset: offset,
     }
-    (inst.is_mesh_rotation_active(), inst.get_mesh_rotation_offset())
+    (blood_ark_client_fx_sky.f_particle_mesh_emitter_instance__is_mesh_rotation_active(inst), inst.get_mesh_rotation_offset())
 }
 
 /// Checks whether a particle system scene proxy can be occluded via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::CanBeOccluded
 @budget(max_heap_allocs: 0)
 pub fn fx_proxy_can_be_occluded() -> bool {
-    let proxy = blood_ark_functions.FParticleSystemOcclusionSceneProxy {}
-    proxy.can_be_occluded()
+    let proxy = blood_ark_client_core.FParticleSystemOcclusionSceneProxy {}
+    blood_ark_client_fx_sky.f_particle_system_occlusion_scene_proxy__can_be_occluded(proxy)
 }
 
 /// Checks custom occlusion bounds flag and transforms occlusion bounds via lifted `ShooterGame.exe`
@@ -461,7 +461,7 @@ pub fn fx_proxy_custom_occlusion_bounds(
     scale: (f32, f32, f32),
     tx: (f32, f32, f32),
 ) -> (bool, (f32, f32, f32), (f32, f32, f32), f32) {
-    let proxy = blood_ark_functions.FParticleSystemOcclusionSceneProxy {
+    let proxy = blood_ark_client_core.FParticleSystemOcclusionSceneProxy {
         b_has_custom_occlusion_bounds: has_custom,
         occlusion_bounds_origin_x: origin.0,
         occlusion_bounds_origin_y: origin.1,
@@ -477,8 +477,8 @@ pub fn fx_proxy_custom_occlusion_bounds(
         local_to_world_m_13: tx.1,
         local_to_world_m_14: tx.2,
     }
-    let h = blood_ark_functions.Heard { on: false }
-    let b = proxy.get_custom_occlusion_bounds(mut h)
+    let h = blood_ark_client_core.Heard { on: false }
+    let b = blood_ark_client_fx_sky.f_particle_system_occlusion_scene_proxy__get_custom_occlusion_bounds(proxy, mut h)
     (
         proxy.has_custom_occlusion_bounds(),
         (b.origin_x, b.origin_y, b.origin_z),
@@ -491,12 +491,12 @@ pub fn fx_proxy_custom_occlusion_bounds(
 /// @derived ShooterGame.exe FParticleMeshEmitterInstance::IsMeshRotationActive
 @budget(max_heap_allocs: 0)
 pub fn fx_mesh_and_ribbon_flags(rot_offset: i32, rot_active: bool, render_axis_option: u8) -> (i32, bool, bool) {
-    let mesh = blood_ark_functions.FParticleMeshEmitterInstance {
+    let mesh = blood_ark_client_core.FParticleMeshEmitterInstance {
         mesh_rotation_offset: rot_offset,
         mesh_rotation_active: rot_active,
     }
-    let rib = blood_ark_functions.FDynamicRibbonEmitterData { render_axis_option }
-    (mesh.get_mesh_rotation_offset(), mesh.is_mesh_rotation_active(), rib.should_use_prerender_view())
+    let rib = blood_ark_client_core.FDynamicRibbonEmitterData { render_axis_option }
+    (blood_ark_client_fx_sky.f_particle_mesh_emitter_instance__get_mesh_rotation_offset(mesh), mesh.is_mesh_rotation_active(), rib.should_use_prerender_view())
 }
 
 /// Evaluates whether a particle system component should activate via lifted `ShooterGame.exe`
@@ -504,12 +504,12 @@ pub fn fx_mesh_and_ribbon_flags(rot_offset: i32, rot_active: bool, render_axis_o
 /// @derived ShooterGame.exe UParticleSystemComponent::ShouldActivate
 @budget(max_heap_allocs: 0)
 pub fn fx_system_should_activate(is_active: bool, was_deactivated: bool, was_completed: bool) -> bool {
-    let psc = blood_ark_functions.UParticleSystemComponent {
+    let psc = blood_ark_client_core.UParticleSystemComponent {
         b_is_active: is_active,
         b_was_deactivated: was_deactivated,
         b_was_completed: was_completed,
     }
-    psc.should_activate()
+    blood_ark_client_fx_sky.u_particle_system_component__should_activate(psc)
 }
 
 /// Queries particle system material count and LOD/event module filtering via lifted `ShooterGame.exe`.
@@ -523,14 +523,14 @@ pub fn fx_system_materials_and_module_filters(
     event_gen_type: u8,
     event_type: u32,
 ) -> (i32, bool, bool) {
-    let psc = blood_ark_functions.UParticleSystemComponent {
+    let psc = blood_ark_client_core.UParticleSystemComponent {
         template: if has_template { 1u64 } else { 0u64 },
     }
-    let ps = blood_ark_functions.UParticleSystem { emitters_count: emitter_count }
-    let pm = blood_ark_functions.UParticleModule { lod_validity }
-    let ev = blood_ark_functions.UParticleModuleEventReceiverBase { event_generator_type: event_gen_type }
+    let ps = blood_ark_client_core.UParticleSystem { emitters_count: emitter_count }
+    let pm = blood_ark_client_core.UParticleModule { lod_validity }
+    let ev = blood_ark_client_core.UParticleModuleEventReceiverBase { event_generator_type: event_gen_type }
     (
-        psc.get_num_materials(ps),
+        blood_ark_client_fx_sky.u_particle_system_component__get_num_materials(psc, ps),
         pm.is_used_in_lod_level(lod_index),
         ev.will_process_particle_event(event_type),
     )
@@ -541,16 +541,16 @@ pub fn fx_system_materials_and_module_filters(
 /// @derived ShooterGame.exe UParticleSystemComponent::GetNumActiveParticles
 pub fn fx_system_total_active_particles(counts: Vec<i32>) -> i32 {
     let ptrs: Vec<u64> = []
-    let insts: Vec<blood_ark_functions.FParticleEmitterInstance> = []
+    let insts: Vec<blood_ark_client_core.FParticleEmitterInstance> = []
     for i in 0u64..counts.len() {
         ptrs.push(if counts[i] >= 0i32 { i + 1u64 } else { 0u64 })
-        insts.push(blood_ark_functions.FParticleEmitterInstance { active_particles: counts[i] })
+        insts.push(blood_ark_client_core.FParticleEmitterInstance { active_particles: counts[i] })
     }
-    let psc = blood_ark_functions.UParticleSystemComponent {
+    let psc = blood_ark_client_core.UParticleSystemComponent {
         emitter_instances_count: counts.len().to_i32(),
         emitter_instances___: ptrs,
     }
-    psc.get_num_active_particles(insts)
+    blood_ark_client_fx_sky.u_particle_system_component__get_num_active_particles(psc, insts)
 }
 
 /// Evaluates constant vector distribution locking and range via lifted `ShooterGame.exe`
@@ -561,15 +561,15 @@ pub fn fx_distribution_vector_constant(
     cx: f32, cy: f32, cz: f32,
     locked_axes: u8,
 ) -> ((f32, f32, f32), (f32, f32, f32), (f32, f32, f32)) {
-    let d = blood_ark_functions.UDistributionVectorConstant {
+    let d = blood_ark_client_core.UDistributionVectorConstant {
         constant_x: cx,
         constant_y: cy,
         constant_z: cz,
         locked_axes,
     }
-    let val = d.get_value(0.0f32, 0u64, 0i32, 0u64)
-    let lo = blood_ark_functions.FVector {}
-    let hi = blood_ark_functions.FVector {}
+    let val = blood_ark_client_fx_sky.u_distribution_vector_constant__get_value(d, 0.0f32, 0u64, 0i32, 0u64)
+    let lo = blood_ark_client_core.FVector {}
+    let hi = blood_ark_client_core.FVector {}
     d.get_range(mut lo, mut hi)
     ((val.x, val.y, val.z), (lo.x, lo.y, lo.z), (hi.x, hi.y, hi.z))
 }
@@ -577,15 +577,15 @@ pub fn fx_distribution_vector_constant(
 /// Queries particle light module type and spawn module max burst count via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe UParticleModuleSpawn::GetMaximumBurstCount
 pub fn fx_module_light_type_and_max_burst(burst_counts: Vec<i32>) -> (u32, i32) {
-    let bursts: Vec<blood_ark_functions.FParticleBurst> = []
+    let bursts: Vec<blood_ark_client_core.FParticleBurst> = []
     for i in 0u64..burst_counts.len() {
-        bursts.push(blood_ark_functions.FParticleBurst { count: burst_counts[i] })
+        bursts.push(blood_ark_client_core.FParticleBurst { count: burst_counts[i] })
     }
-    let sp = blood_ark_functions.UParticleModuleSpawn {
+    let sp = blood_ark_client_core.UParticleModuleSpawn {
         burst_list_count: bursts.len().to_i32(),
         burst_list: bursts,
     }
-    let lt = blood_ark_functions.UParticleModuleLight {}.get_module_type()
+    let lt = blood_ark_client_fx_sky.u_particle_module_light__get_module_type(blood_ark_client_core.UParticleModuleLight {})
     (lt, sp.get_maximum_burst_count())
 }
 
@@ -598,12 +598,12 @@ pub fn fx_seeded_module_bytes_and_lod_identity(
     lod_duplicate: bool,
     lod_percentage: f32,
 ) -> (u32, u32, u32, bool) {
-    let col = blood_ark_functions.UParticleModuleColor_Seeded { random_seed_info_random_seeds_count: seed_count }
-    let life = blood_ark_functions.UParticleModuleLifetime_Seeded { random_seed_info_random_seeds_count: seed_count }
-    let lgt = blood_ark_functions.UParticleModuleLight_Seeded { random_seed_info_random_seeds_count: seed_count }
-    let pm = blood_ark_functions.UParticleModule { lod_duplicate }
+    let col = blood_ark_client_core.UParticleModuleColor_Seeded { random_seed_info_random_seeds_count: seed_count }
+    let life = blood_ark_client_core.UParticleModuleLifetime_Seeded { random_seed_info_random_seeds_count: seed_count }
+    let lgt = blood_ark_client_core.UParticleModuleLight_Seeded { random_seed_info_random_seeds_count: seed_count }
+    let pm = blood_ark_client_core.UParticleModule { lod_duplicate }
     (
-        col.required_bytes_per_instance(0u64),
+        blood_ark_client_fx_sky.u_particle_module_color_seeded__required_bytes_per_instance(col, 0u64),
         life.required_bytes_per_instance(0u64),
         lgt.required_bytes_per_instance(0u64),
         pm.will_generated_module_be_identical(0u64, 0u64, lod_percentage),
@@ -619,25 +619,25 @@ pub fn fx_distribution_curve_ops(
     f1: f32,
     f2: f32,
 ) -> (u32, u32, u64, u64) {
-    let v_pts: Vec<blood_ark_functions.FInterpCurvePoint_FTwoVectors> = [
-        blood_ark_functions.FInterpCurvePoint_FTwoVectors {
+    let v_pts: Vec<blood_ark_client_core.FInterpCurvePoint_FTwoVectors> = [
+        blood_ark_client_core.FInterpCurvePoint_FTwoVectors {
             out_val_v1_x: v1.0, out_val_v1_y: v1.1, out_val_v1_z: v1.2,
             out_val_v2_x: v2.0, out_val_v2_y: v2.1, out_val_v2_z: v2.2,
         },
     ]
-    let f_pts: Vec<blood_ark_functions.FInterpCurvePoint_FVector2D> = [
-        blood_ark_functions.FInterpCurvePoint_FVector2D { out_val_x: f1, out_val_y: f2 },
+    let f_pts: Vec<blood_ark_client_core.FInterpCurvePoint_FVector2D> = [
+        blood_ark_client_core.FInterpCurvePoint_FVector2D { out_val_x: f1, out_val_y: f2 },
     ]
-    let vu = blood_ark_functions.UDistributionVectorUniformCurve {
+    let vu = blood_ark_client_core.UDistributionVectorUniformCurve {
         constant_curve_points_count: 1i32,
         constant_curve_points: v_pts,
     }
-    let fu = blood_ark_functions.UDistributionFloatUniformCurve {
+    let fu = blood_ark_client_core.UDistributionFloatUniformCurve {
         constant_curve_points_count: 1i32,
         constant_curve_points: f_pts,
     }
-    let rf = blood_ark_functions.FRawDistributionFloat {}.get_fast_raw_distribution()
-    let rv = blood_ark_functions.FRawDistributionVector {}.get_fast_raw_distribution()
+    let rf = blood_ark_client_fx_sky.f_raw_distribution_float__get_fast_raw_distribution(blood_ark_client_core.FRawDistributionFloat {})
+    let rv = blood_ark_client_core.FRawDistributionVector {}.get_fast_raw_distribution()
     (vu.get_operation(), fu.get_operation(), rf, rv)
 }
 
@@ -652,13 +652,13 @@ pub fn fx_module_bytes_and_pivot_offset(
     pivot_x: f32,
     pivot_y: f32,
 ) -> (u32, u32, u32, u32, u32, f32, f32) {
-    let cam_off = blood_ark_functions.UParticleModuleCameraOffset {}.required_bytes(0u64, blood_ark_functions.FParticleEmitterInstance {})
-    let bs_bytes = blood_ark_functions.UParticleModuleLocationBoneSocket { source_locations_count: bone_sources }.required_bytes_per_instance(0u64)
-    let sk_bytes = blood_ark_functions.UParticleModuleLocationSkelVertSurface { valid_associated_bones_count: valid_bones }.required_bytes_per_instance(0u64)
-    let mr_bytes = blood_ark_functions.UParticleModuleMeshRotation_Seeded { random_seed_info_random_seeds_count: seed_count }.required_bytes_per_instance(0u64)
-    let pd_bytes = blood_ark_functions.UParticleModuleParameterDynamic_Seeded { random_seed_info_random_seeds_count: seed_count }.required_bytes_per_instance(0u64)
-    let info = blood_ark_functions.FParticleEmitterBuildInfo {}
-    blood_ark_functions.UParticleModulePivotOffset { pivot_offset_x: pivot_x, pivot_offset_y: pivot_y }.compile_module(mut info)
+    let cam_off = blood_ark_client_fx_sky.u_particle_module_camera_offset__required_bytes(blood_ark_client_core.UParticleModuleCameraOffset {}, 0u64, blood_ark_client_core.FParticleEmitterInstance {})
+    let bs_bytes = blood_ark_client_core.UParticleModuleLocationBoneSocket { source_locations_count: bone_sources }.required_bytes_per_instance(0u64)
+    let sk_bytes = blood_ark_client_core.UParticleModuleLocationSkelVertSurface { valid_associated_bones_count: valid_bones }.required_bytes_per_instance(0u64)
+    let mr_bytes = blood_ark_client_core.UParticleModuleMeshRotation_Seeded { random_seed_info_random_seeds_count: seed_count }.required_bytes_per_instance(0u64)
+    let pd_bytes = blood_ark_client_core.UParticleModuleParameterDynamic_Seeded { random_seed_info_random_seeds_count: seed_count }.required_bytes_per_instance(0u64)
+    let info = blood_ark_client_core.FParticleEmitterBuildInfo {}
+    blood_ark_client_core.UParticleModulePivotOffset { pivot_offset_x: pivot_x, pivot_offset_y: pivot_y }.compile_module(mut info)
     (cam_off, bs_bytes, sk_bytes, mr_bytes, pd_bytes, info.pivot_offset_x, info.pivot_offset_y)
 }
 
@@ -673,27 +673,27 @@ pub fn fx_replay_slot_and_primitive_seed_bytes(
     seed_count: i32,
 ) -> (u64, i32, u32, u32) {
     let ptrs: Vec<u64> = []
-    let clips: Vec<blood_ark_functions.UParticleSystemReplay> = []
+    let clips: Vec<blood_ark_client_core.UParticleSystemReplay> = []
     for i in 0u64..clip_ids.len() {
         ptrs.push(i + 1u64)
-        clips.push(blood_ark_functions.UParticleSystemReplay { clip_id_number: clip_ids[i] })
+        clips.push(blood_ark_client_core.UParticleSystemReplay { clip_id_number: clip_ids[i] })
     }
-    let slots: Vec<blood_ark_functions.FNamedEmitterMaterial> = []
+    let slots: Vec<blood_ark_client_core.FNamedEmitterMaterial> = []
     for i in 0u64..slot_names.len() {
-        slots.push(blood_ark_functions.FNamedEmitterMaterial { name: slot_names[i] })
+        slots.push(blood_ark_client_core.FNamedEmitterMaterial { name: slot_names[i] })
     }
-    let psc = blood_ark_functions.UParticleSystemComponent {
+    let psc = blood_ark_client_core.UParticleSystemComponent {
         replay_clips_count: ptrs.len().to_i32(),
         replay_clips: ptrs,
     }
-    let ps = blood_ark_functions.UParticleSystem {
+    let ps = blood_ark_client_core.UParticleSystem {
         named_material_slots_count: slots.len().to_i32(),
         named_material_slots_: slots,
     }
-    let cyl = blood_ark_functions.UParticleModuleLocationPrimitiveCylinder_Seeded { random_seed_info_random_seeds_count: seed_count }
-    let sph = blood_ark_functions.UParticleModuleLocationPrimitiveSphere_Seeded { random_seed_info_random_seeds_count: seed_count }
+    let cyl = blood_ark_client_core.UParticleModuleLocationPrimitiveCylinder_Seeded { random_seed_info_random_seeds_count: seed_count }
+    let sph = blood_ark_client_core.UParticleModuleLocationPrimitiveSphere_Seeded { random_seed_info_random_seeds_count: seed_count }
     (
-        psc.find_replay_clip_for_id_number(target_clip_id, clips),
+        blood_ark_client_fx_sky.u_particle_system_component__find_replay_clip_for_id_number(psc, target_clip_id, clips),
         psc.get_named_material_index(target_slot, ps),
         cyl.required_bytes_per_instance(0u64),
         sph.required_bytes_per_instance(0u64),
@@ -704,15 +704,15 @@ pub fn fx_replay_slot_and_primitive_seed_bytes(
 /// @derived ShooterGame.exe FDynamicMeshEmitterData::GetDynamicVertexStride
 @budget(max_heap_allocs: 0)
 pub fn fx_mesh_vertex_stride_lifted(view_family_feature_level: u32) -> i32 {
-    blood_ark_functions.FDynamicMeshEmitterData {}.get_dynamic_vertex_stride(view_family_feature_level)
+    blood_ark_client_fx_sky.f_dynamic_mesh_emitter_data__get_dynamic_vertex_stride(blood_ark_client_core.FDynamicMeshEmitterData {}, view_family_feature_level)
 }
 
 /// Marks an anim trail emitter dead and disabled via lifted `ShooterGame.exe` `FParticleAnimTrailEmitterInstance::EndTrail`.
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::EndTrail
 @budget(max_heap_allocs: 0)
 pub fn fx_trail_end_state() -> (bool, bool) {
-    let inst = blood_ark_functions.FParticleAnimTrailEmitterInstance { b_trail_enabled: true }
-    inst.end_trail()
+    let inst = blood_ark_client_core.FParticleAnimTrailEmitterInstance { b_trail_enabled: true }
+    blood_ark_client_fx_sky.f_particle_anim_trail_emitter_instance__end_trail(mut inst)
     (inst.b_tag_trail_as_dead, inst.b_trail_enabled)
 }
 
@@ -720,7 +720,7 @@ pub fn fx_trail_end_state() -> (bool, bool) {
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::GetAllocatedSize
 @budget(max_heap_allocs: 0)
 pub fn fx_trail_allocated_size(active: i32, max_active: i32, stride: i32) -> (i32, i32) {
-    let inst = blood_ark_functions.FParticleAnimTrailEmitterInstance {
+    let inst = blood_ark_client_core.FParticleAnimTrailEmitterInstance {
         particle_data: 1u64,
         particle_indices: 1u64,
         active_particles: active,
@@ -729,7 +729,7 @@ pub fn fx_trail_allocated_size(active: i32, max_active: i32, stride: i32) -> (i3
     }
     let cur_bytes = 0i32
     let max_bytes = 0i32
-    inst.get_allocated_size(mut cur_bytes, mut max_bytes)
+    blood_ark_client_fx_sky.f_particle_anim_trail_emitter_instance__get_allocated_size(inst, mut cur_bytes, mut max_bytes)
     (cur_bytes, max_bytes)
 }
 
@@ -737,8 +737,8 @@ pub fn fx_trail_allocated_size(active: i32, max_active: i32, stride: i32) -> (i3
 /// @derived ShooterGame.exe FParticleRibbonEmitterInstance::OnEmitterInstanceKilled
 @budget(max_heap_allocs: 0)
 pub fn fx_ribbon_clear_killed_source(source: u64, killed: u64) -> u64 {
-    let inst = blood_ark_functions.FParticleRibbonEmitterInstance { source_emitter: source }
-    inst.on_emitter_instance_killed(killed)
+    let inst = blood_ark_client_core.FParticleRibbonEmitterInstance { source_emitter: source }
+    blood_ark_client_fx_sky.f_particle_ribbon_emitter_instance__on_emitter_instance_killed(mut inst, killed)
     inst.source_emitter
 }
 
@@ -746,15 +746,15 @@ pub fn fx_ribbon_clear_killed_source(source: u64, killed: u64) -> u64 {
 /// @derived ShooterGame.exe FMeshParticleVertexFactory::GetType
 @budget(max_heap_allocs: 0)
 pub fn fx_mesh_vertex_factory_type() -> u64 {
-    blood_ark_functions.FMeshParticleVertexFactory {}.get_type()
+    blood_ark_client_fx_sky.f_mesh_particle_vertex_factory__get_type(blood_ark_client_core.FMeshParticleVertexFactory {})
 }
 
 /// Configures anim trail sockets, width mode, and width via lifted `ShooterGame.exe` `FParticleAnimTrailEmitterInstance::SetTrailSourceData`.
 /// @derived ShooterGame.exe FParticleAnimTrailEmitterInstance::SetTrailSourceData
 @budget(max_heap_allocs: 0)
 pub fn fx_trail_set_source(s1: u64, s2: u64, width_mode: u32, width: f32) -> (u64, u64, u32, f32) {
-    let inst = blood_ark_functions.FParticleAnimTrailEmitterInstance {}
-    inst.set_trail_source_data(s1, s2, width_mode, width)
+    let inst = blood_ark_client_core.FParticleAnimTrailEmitterInstance {}
+    blood_ark_client_fx_sky.f_particle_anim_trail_emitter_instance__set_trail_source_data(mut inst, s1, s2, width_mode, width)
     (inst.first_socket_name, inst.second_socket_name, inst.width_mode, inst.width)
 }
 
@@ -762,10 +762,10 @@ pub fn fx_trail_set_source(s1: u64, s2: u64, width_mode: u32, width: f32) -> (u6
 /// @derived ShooterGame.exe FDynamicBeam2EmitterData::GetSource
 @budget(max_heap_allocs: 0)
 pub fn fx_emitter_source_handles(inst_data: u64, offset: i32) -> (u64, u64, u64) {
-    let b = blood_ark_functions.FDynamicBeam2EmitterData {}
-    let r = blood_ark_functions.FDynamicRibbonEmitterData {}
-    let e = blood_ark_functions.FParticleEmitterInstance { instance_data: inst_data, type_data_instance_offset: offset }
-    (b.get_source(), r.get_source_data(), e.get_type_data_module_instance_data())
+    let b = blood_ark_client_core.FDynamicBeam2EmitterData {}
+    let r = blood_ark_client_core.FDynamicRibbonEmitterData {}
+    let e = blood_ark_client_core.FParticleEmitterInstance { instance_data: inst_data, type_data_instance_offset: offset }
+    (blood_ark_client_fx_sky.f_dynamic_beam2_emitter_data__get_source(b), r.get_source_data(), e.get_type_data_module_instance_data())
 }
 
 /// Computes active byte footprints for beam, mesh, ribbon, and sprite emitters via lifted `ShooterGame.exe`.
@@ -774,18 +774,18 @@ pub fn fx_emitter_source_handles(inst_data: u64, offset: i32) -> (u64, u64, u64)
 pub fn fx_emitter_allocated_sizes(active: i32, max_active: i32, stride: i32) -> (i32, i32, i32, i32, u64) {
     let cur = 0i32
     let mx = 0i32
-    let beam = blood_ark_functions.FParticleBeam2EmitterInstance { particle_data: 1u64, active_particles: active, max_active_particles: max_active, particle_stride: stride }
-    beam.get_allocated_size(mut cur, mut mx)
+    let beam = blood_ark_client_core.FParticleBeam2EmitterInstance { particle_data: 1u64, active_particles: active, max_active_particles: max_active, particle_stride: stride }
+    blood_ark_client_fx_sky.f_particle_beam2_emitter_instance__get_allocated_size(beam, mut cur, mut mx)
     let beam_cur = cur
-    let mesh = blood_ark_functions.FParticleMeshEmitterInstance { particle_data: 1u64, particle_indices: 1u64, active_particles: active, max_active_particles: max_active, particle_stride: stride }
-    mesh.get_allocated_size(mut cur, mut mx)
+    let mesh = blood_ark_client_core.FParticleMeshEmitterInstance { particle_data: 1u64, particle_indices: 1u64, active_particles: active, max_active_particles: max_active, particle_stride: stride }
+    blood_ark_client_fx_sky.f_particle_mesh_emitter_instance__get_allocated_size(mesh, mut cur, mut mx)
     let mesh_cur = cur
-    let rib = blood_ark_functions.FParticleRibbonEmitterInstance { particle_data: 1u64, particle_indices: 1u64, active_particles: active, max_active_particles: max_active, particle_stride: stride }
-    rib.get_allocated_size(mut cur, mut mx)
+    let rib = blood_ark_client_core.FParticleRibbonEmitterInstance { particle_data: 1u64, particle_indices: 1u64, active_particles: active, max_active_particles: max_active, particle_stride: stride }
+    blood_ark_client_fx_sky.f_particle_ribbon_emitter_instance__get_allocated_size(rib, mut cur, mut mx)
     let rib_cur = cur
-    let spr = blood_ark_functions.FParticleSpriteEmitterInstance { particle_data: 1u64, particle_indices: 1u64, active_particles: active, max_active_particles: max_active, particle_stride: stride }
-    spr.get_allocated_size(mut cur, mut mx)
-    (beam_cur, mesh_cur, rib_cur, cur, blood_ark_functions.FParticleSpriteVertexFactory {}.get_type())
+    let spr = blood_ark_client_core.FParticleSpriteEmitterInstance { particle_data: 1u64, particle_indices: 1u64, active_particles: active, max_active_particles: max_active, particle_stride: stride }
+    blood_ark_client_fx_sky.f_particle_sprite_emitter_instance__get_allocated_size(spr, mut cur, mut mx)
+    (beam_cur, mesh_cur, rib_cur, cur, blood_ark_client_fx_sky.f_particle_sprite_vertex_factory__get_type(blood_ark_client_core.FParticleSpriteVertexFactory {}))
 }
 
 /// Computes the alpha-weighted mean RGB emissive color across all 80-byte FX vertices
@@ -967,18 +967,18 @@ pub fn LiveParticleRig.tick_and_upload(
 /// Queries particle system LOD, template stat object, LOD module lookup, light module type, lock axis, and max burst count via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe UParticleSystemComponent::GetLODLevel
 pub fn fx_system_module_info(lod_level: i32, template_ptr: u64, spawn_mod: u64, lock_axis: u8) -> (i32, u64, u64, u32, u8, i32) {
-    let psc = blood_ark_functions.UParticleSystemComponent { lod_level, template: template_ptr }
-    let lod = blood_ark_functions.UParticleLODLevel { spawn_module: spawn_mod }
-    let lm = blood_ark_functions.UParticleModuleLight {}
-    let ax = blood_ark_functions.UParticleModuleOrientationAxisLock {}
-    ax.set_lock_axis(lock_axis.to_u32())
-    let bursts: Vec<blood_ark_functions.FParticleBurst> = [
-        blood_ark_functions.FParticleBurst { count: 4i32 },
-        blood_ark_functions.FParticleBurst { count: 6i32 },
+    let psc = blood_ark_client_core.UParticleSystemComponent { lod_level, template: template_ptr }
+    let lod = blood_ark_client_core.UParticleLODLevel { spawn_module: spawn_mod }
+    let lm = blood_ark_client_core.UParticleModuleLight {}
+    let ax = blood_ark_client_core.UParticleModuleOrientationAxisLock {}
+    blood_ark_client_fx_sky.u_particle_module_orientation_axis_lock__set_lock_axis(mut ax, lock_axis.to_u32())
+    let bursts: Vec<blood_ark_client_core.FParticleBurst> = [
+        blood_ark_client_core.FParticleBurst { count: 4i32 },
+        blood_ark_client_core.FParticleBurst { count: 6i32 },
     ]
-    let sp = blood_ark_functions.UParticleModuleSpawn { burst_list_count: 2i32, burst_list: bursts }
+    let sp = blood_ark_client_core.UParticleModuleSpawn { burst_list_count: 2i32, burst_list: bursts }
     (
-        psc.get_lod_level(),
+        blood_ark_client_fx_sky.u_particle_system_component__get_lod_level(psc),
         psc.additional_stat_object(),
         lod.get_module_at_index(-4i32),
         lm.get_module_type(),
@@ -991,16 +991,16 @@ pub fn fx_system_module_info(lod_level: i32, template_ptr: u64, spawn_mod: u64, 
 /// `ShooterGame.exe` `UParticleSystemComponent::{GetNumActiveParticles, GetNumMaterials}`.
 /// @derived ShooterGame.exe UParticleSystemComponent::GetNumActiveParticles
 pub fn fx_system_active_and_materials(active_particles: i32, emitters_count: i32) -> (i32, i32) {
-    let insts: Vec<blood_ark_functions.FParticleEmitterInstance> = [
-        blood_ark_functions.FParticleEmitterInstance { active_particles },
+    let insts: Vec<blood_ark_client_core.FParticleEmitterInstance> = [
+        blood_ark_client_core.FParticleEmitterInstance { active_particles },
     ]
-    let psc = blood_ark_functions.UParticleSystemComponent {
+    let psc = blood_ark_client_core.UParticleSystemComponent {
         template: if emitters_count > 0i32 { 1u64 } else { 0u64 },
         emitter_instances_count: 1i32,
         emitter_instances___: [1u64],
     }
-    let sys = blood_ark_functions.UParticleSystem { emitters_count }
-    (psc.get_num_active_particles(insts), psc.get_num_materials(sys))
+    let sys = blood_ark_client_core.UParticleSystem { emitters_count }
+    (blood_ark_client_fx_sky.u_particle_system_component__get_num_active_particles(psc, insts), psc.get_num_materials(sys))
 }
 
 /// Checks whether a particle occlusion proxy uses custom occlusion bounds via lifted
@@ -1008,7 +1008,7 @@ pub fn fx_system_active_and_materials(active_particles: i32, emitters_count: i32
 /// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::HasCustomOcclusionBounds
 @budget(max_heap_allocs: 0)
 pub fn fx_proxy_has_custom_occlusion(custom_bounds: bool) -> bool {
-    blood_ark_functions.FParticleSystemOcclusionSceneProxy { b_has_custom_occlusion_bounds: custom_bounds }.has_custom_occlusion_bounds()
+    blood_ark_client_fx_sky.f_particle_system_occlusion_scene_proxy__has_custom_occlusion_bounds(blood_ark_client_core.FParticleSystemOcclusionSceneProxy { b_has_custom_occlusion_bounds: custom_bounds })
 }
 
 /// Checks emitter instance LOD/direct particle addressing, event filtering, and module byte requirements
@@ -1023,17 +1023,17 @@ pub fn fx_emitter_instance_and_module_checks(
     event_type: u32,
     color_seeds: i32,
 ) -> (u64, u64, bool, u32, u32) {
-    let inst = blood_ark_functions.FParticleEmitterInstance {
+    let inst = blood_ark_client_core.FParticleEmitterInstance {
         current_lod_level: lod_ptr,
         max_active_particles: max_active,
         particle_stride: stride,
         particle_data: 1u64,
     }
-    let recv = blood_ark_functions.UParticleModuleEventReceiverBase { event_generator_type: event_gen_type }
-    let col = blood_ark_functions.UParticleModuleColor_Seeded { random_seed_info_random_seeds_count: color_seeds }
-    let cam = blood_ark_functions.UParticleModuleCameraOffset {}
+    let recv = blood_ark_client_core.UParticleModuleEventReceiverBase { event_generator_type: event_gen_type }
+    let col = blood_ark_client_core.UParticleModuleColor_Seeded { random_seed_info_random_seeds_count: color_seeds }
+    let cam = blood_ark_client_core.UParticleModuleCameraOffset {}
     (
-        inst.get_current_lod_level_checked(),
+        blood_ark_client_fx_sky.f_particle_emitter_instance__get_current_lod_level_checked(inst),
         inst.get_particle_direct(0i32),
         recv.will_process_particle_event(event_type),
         col.required_bytes_per_instance(0u64),
@@ -1046,23 +1046,23 @@ pub fn fx_emitter_instance_and_module_checks(
 /// @derived ShooterGame.exe UParticleModuleLifetimeBase::GetLifetimeValue, FDynamicTrailsEmitterData::GetSource
 @budget(max_heap_allocs: 0)
 pub fn fx_module_prep_and_trail_sources(lifetime: f32, emitter_ptr: u64, source_ptr: u64) -> (f32, u32, u32, u64, u64) {
-    let h = blood_ark_functions.Heard { on: false }
+    let h = blood_ark_client_core.Heard { on: false }
     let lt = blood_ark_functions.u_particle_module_lifetime_base_get_lifetime_value(
-        blood_ark_functions.Nl_UParticleModuleLifetimeBase {},
+        blood_ark_client_core.Nl_UParticleModuleLifetimeBase {},
         std.f32.to_bits(lifetime).to_u64(),
         h,
     )
     let ev_p = blood_ark_functions.u_particle_module_event_generator_prep_per_instance_block(
-        blood_ark_functions.Nl_UParticleModuleEventGenerator {},
+        blood_ark_client_core.Nl_UParticleModuleEventGenerator {},
         emitter_ptr,
         h,
     )
     let bs_p = blood_ark_functions.u_particle_module_location_bone_socket_prep_per_instance_block(
-        blood_ark_functions.Nl_UParticleModuleLocationBoneSocket {},
+        blood_ark_client_core.Nl_UParticleModuleLocationBoneSocket {},
         emitter_ptr,
         h,
     )
-    let tr = blood_ark_functions.Nl_FDynamicTrailsEmitterData { source_pointer: source_ptr }
+    let tr = blood_ark_client_core.Nl_FDynamicTrailsEmitterData { source_pointer: source_ptr }
     (
         lt,
         ev_p,

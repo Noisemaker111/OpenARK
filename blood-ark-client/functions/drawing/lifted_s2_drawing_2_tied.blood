@@ -1,0 +1,149 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_drawing_2".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_drawing
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s2_drawing_2_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "USkinnedMeshComponent::AnimUpdateRateTick" => {
+            let this = blood_ark_client_core.Nl_USkinnedMeshComponent { cached_owner: f.thing(["this.CachedOwner"]), anim_update_rate_params_update_rate: f.number(["this.AnimUpdateRateParams.UpdateRate"]).to_i32(), anim_update_rate_params_evaluation_rate: f.number(["this.AnimUpdateRateParams.EvaluationRate"]).to_i32(), anim_update_rate_params_b_interpolate_skipped_frames: f.bool(["this.AnimUpdateRateParams.bInterpolateSkippedFrames"]), anim_update_rate_params_b_skip_evaluation: f.bool(["this.AnimUpdateRateParams.bSkipEvaluation"]), specialized_internal_octree_id_0_element_index: f.number(["this.SpecializedInternalOctreeId.0.ElementIndex"]).to_i32(), anim_update_rate_params_b_skip_update: f.bool(["this.AnimUpdateRateParams.bSkipUpdate"]) }
+            let n1_0 = blood_ark_client_core.Nl_AActor {}
+            let n13_14 = blood_ark_client_core.Nl_APawn {}
+            u_skinned_mesh_component_anim_update_rate_tick(mut this, n1_0, n13_14, mut f.heard)
+            f.put(["this.AnimUpdateRateParams.UpdateRate"], "${this.anim_update_rate_params_update_rate}")
+            f.put(["this.AnimUpdateRateParams.EvaluationRate"], "${this.anim_update_rate_params_evaluation_rate}")
+            f.put(["this.AnimUpdateRateParams.bInterpolateSkippedFrames"], if this.anim_update_rate_params_b_interpolate_skipped_frames { "T" } else { "F" })
+            f.put(["this.AnimUpdateRateParams.bSkipUpdate"], if this.anim_update_rate_params_b_skip_update { "T" } else { "F" })
+            f.put(["this.AnimUpdateRateParams.bSkipEvaluation"], if this.anim_update_rate_params_b_skip_evaluation { "T" } else { "F" })
+            f.give("-")
+        }
+        "USkinnedMeshComponent::GetDetailedInfoInternal" => {
+            let this = blood_ark_client_core.Nl_USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = blood_ark_client_core.Nl_USkeletalMesh {}
+            let n13_1 = blood_ark_client_core.Nl_UObjectBaseUtility {}
+            let n15_3 = blood_ark_client_core.Nl_UObject {}
+            let given = u_skinned_mesh_component_get_detailed_info_internal(this, arg1, n1_0, n13_1, n15_3, mut f.heard)
+            f.give("${given}")
+        }
+        "USkinnedMeshComponent::OnUnregister" => {
+            let this = blood_ark_client_core.Nl_USkinnedMeshComponent { world: f.thing(["this.World"]), b_use_internal_octree: f.bool(["this.bUseInternalOctree"]), b_cast_volumetric_translucent_shadow: f.bool(["this.bCastVolumetricTranslucentShadow"]), b_cast_far_shadow: f.bool(["this.bCastFarShadow"]), b_cast_inset_shadow: f.bool(["this.bCastInsetShadow"]), b_cast_hidden_shadow: f.bool(["this.bCastHiddenShadow"]), b_cast_shadow_as_two_sided: f.bool(["this.bCastShadowAsTwoSided"]), b_light_as_if_static: f.bool(["this.bLightAsIfStatic"]), b_light_attachments_as_group: f.bool(["this.bLightAttachmentsAsGroup"]), b_use_internal_octree_on_client: f.bool(["this.bUseInternalOctreeOnClient"]), internal_octree_id_node: f.number(["this.InternalOctreeId.Node"]), internal_octree_id_element_index: f.number(["this.InternalOctreeId.ElementIndex"]).to_i32(), specialized_internal_octree_id_0_node: f.number(["this.SpecializedInternalOctreeId.0.Node"]), specialized_internal_octree_id_0_element_index: f.number(["this.SpecializedInternalOctreeId.0.ElementIndex"]).to_i32(), specialized_internal_octree_id_1_node: f.number(["this.SpecializedInternalOctreeId.1.Node"]), specialized_internal_octree_id_1_element_index: f.number(["this.SpecializedInternalOctreeId.1.ElementIndex"]).to_i32(), specialized_internal_octree_id_2_node: f.number(["this.SpecializedInternalOctreeId.2.Node"]), specialized_internal_octree_id_2_element_index: f.number(["this.SpecializedInternalOctreeId.2.ElementIndex"]).to_i32(), specialized_internal_octree_id_3_node: f.number(["this.SpecializedInternalOctreeId.3.Node"]), specialized_internal_octree_id_3_element_index: f.number(["this.SpecializedInternalOctreeId.3.ElementIndex"]).to_i32(), specialized_internal_octree_id_4_node: f.number(["this.SpecializedInternalOctreeId.4.Node"]), specialized_internal_octree_id_4_element_index: f.number(["this.SpecializedInternalOctreeId.4.ElementIndex"]).to_i32(), specialized_internal_octree_id_5_node: f.number(["this.SpecializedInternalOctreeId.5.Node"]), specialized_internal_octree_id_5_element_index: f.number(["this.SpecializedInternalOctreeId.5.ElementIndex"]).to_i32(), specialized_internal_octree_id_6_node: f.number(["this.SpecializedInternalOctreeId.6.Node"]), specialized_internal_octree_id_6_element_index: f.number(["this.SpecializedInternalOctreeId.6.ElementIndex"]).to_i32(), specialized_internal_octree_id_7_node: f.number(["this.SpecializedInternalOctreeId.7.Node"]), specialized_internal_octree_id_7_element_index: f.number(["this.SpecializedInternalOctreeId.7.ElementIndex"]).to_i32(), specialized_internal_octree_id_8_node: f.number(["this.SpecializedInternalOctreeId.8.Node"]), specialized_internal_octree_id_8_element_index: f.number(["this.SpecializedInternalOctreeId.8.ElementIndex"]).to_i32(), specialized_internal_octree_id_9_node: f.number(["this.SpecializedInternalOctreeId.9.Node"]), specialized_internal_octree_id_9_element_index: f.number(["this.SpecializedInternalOctreeId.9.ElementIndex"]).to_i32(), specialized_internal_octree_id_10_node: f.number(["this.SpecializedInternalOctreeId.10.Node"]), specialized_internal_octree_id_10_element_index: f.number(["this.SpecializedInternalOctreeId.10.ElementIndex"]).to_i32(), specialized_internal_octree_id_11_node: f.number(["this.SpecializedInternalOctreeId.11.Node"]), specialized_internal_octree_id_11_element_index: f.number(["this.SpecializedInternalOctreeId.11.ElementIndex"]).to_i32(), specialized_internal_octree_id_12_node: f.number(["this.SpecializedInternalOctreeId.12.Node"]), specialized_internal_octree_id_12_element_index: f.number(["this.SpecializedInternalOctreeId.12.ElementIndex"]).to_i32(), specialized_internal_octree_id_13_node: f.number(["this.SpecializedInternalOctreeId.13.Node"]), specialized_internal_octree_id_13_element_index: f.number(["this.SpecializedInternalOctreeId.13.ElementIndex"]).to_i32(), specialized_internal_octree_id_14_node: f.number(["this.SpecializedInternalOctreeId.14.Node"]), specialized_internal_octree_id_14_element_index: f.number(["this.SpecializedInternalOctreeId.14.ElementIndex"]).to_i32(), specialized_internal_octree_id_15_node: f.number(["this.SpecializedInternalOctreeId.15.Node"]), specialized_internal_octree_id_15_element_index: f.number(["this.SpecializedInternalOctreeId.15.ElementIndex"]).to_i32(), specialized_internal_octree_id_16_node: f.number(["this.SpecializedInternalOctreeId.16.Node"]), specialized_internal_octree_id_16_element_index: f.number(["this.SpecializedInternalOctreeId.16.ElementIndex"]).to_i32(), specialized_internal_octree_id_17_node: f.number(["this.SpecializedInternalOctreeId.17.Node"]), specialized_internal_octree_id_17_element_index: f.number(["this.SpecializedInternalOctreeId.17.ElementIndex"]).to_i32(), specialized_internal_octree_id_18_node: f.number(["this.SpecializedInternalOctreeId.18.Node"]), specialized_internal_octree_id_18_element_index: f.number(["this.SpecializedInternalOctreeId.18.ElementIndex"]).to_i32(), b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_is_active: f.bool(["this.bIsActive"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_has_been_initialized: f.bool(["this.bHasBeenInitialized"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), b_free_space_bases_on_unregister: f.bool(["this.bFreeSpaceBasesOnUnregister"]), cached_owner: f.thing(["this.CachedOwner"]), proxy_mesh_id: f.number(["this.ProxyMeshID"]).to_u32(), b_is_proxy_mesh_parent: f.bool(["this.bIsProxyMeshParent"]), b_can_ever_affect_navigation: f.bool(["this.bCanEverAffectNavigation"]) }
+            let n1_4 = blood_ark_client_core.Nl_UWorld {}
+            let e_21_84 = blood_ark_client_core.Nl_FProxyMeshContainer {}
+            let n22_85 = blood_ark_client_core.Nl_TLinkedList_UPrimitiveComponent {}
+            let n23_87 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let n24_101 = blood_ark_client_core.Nl_UWorld {}
+            let n24_139 = blood_ark_client_core.Nl_USceneComponent {}
+            let n24_151 = blood_ark_client_core.Nl_AActor {}
+            let n28_152 = blood_ark_client_core.Nl_USceneComponent {}
+            let world = blood_ark_client_core.Nl_UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
+            let arr_131_u32: Vec<u32> = []
+            let arr_3675_i32: Vec<i32> = []
+            let arr_3821_u64: Vec<u64> = []
+            u_skinned_mesh_component_on_unregister(mut this, n1_4, e_21_84, n22_85, n23_87, n24_101, n24_139, n24_151, n28_152, world, arr_131_u32, arr_3675_i32, arr_3821_u64, mut f.heard)
+            f.put(["this.bRegistered"], if this.b_registered { "T" } else { "F" })
+            f.put(["this.bCastVolumetricTranslucentShadow"], if this.b_cast_volumetric_translucent_shadow { "T" } else { "F" })
+            f.put(["this.bCastFarShadow"], if this.b_cast_far_shadow { "T" } else { "F" })
+            f.put(["this.bCastInsetShadow"], if this.b_cast_inset_shadow { "T" } else { "F" })
+            f.put(["this.bCastHiddenShadow"], if this.b_cast_hidden_shadow { "T" } else { "F" })
+            f.put(["this.bCastShadowAsTwoSided"], if this.b_cast_shadow_as_two_sided { "T" } else { "F" })
+            f.put(["this.bLightAsIfStatic"], if this.b_light_as_if_static { "T" } else { "F" })
+            f.put(["this.bLightAttachmentsAsGroup"], if this.b_light_attachments_as_group { "T" } else { "F" })
+            f.put(["this.bUseInternalOctree"], if this.b_use_internal_octree { "T" } else { "F" })
+            f.put(["this.bUseInternalOctreeOnClient"], if this.b_use_internal_octree_on_client { "T" } else { "F" })
+            f.put(["this.bRegisteredInternalOctree"], if this.b_registered_internal_octree { "T" } else { "F" })
+            f.put(["this.InternalOctreeId.Node"], f.heard.thing(this.internal_octree_id_node))
+            f.put(["this.InternalOctreeId.ElementIndex"], "${this.internal_octree_id_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.0.Node"], f.heard.thing(this.specialized_internal_octree_id_0_node))
+            f.put(["this.SpecializedInternalOctreeId.0.ElementIndex"], "${this.specialized_internal_octree_id_0_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.1.Node"], f.heard.thing(this.specialized_internal_octree_id_1_node))
+            f.put(["this.SpecializedInternalOctreeId.1.ElementIndex"], "${this.specialized_internal_octree_id_1_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.2.Node"], f.heard.thing(this.specialized_internal_octree_id_2_node))
+            f.put(["this.SpecializedInternalOctreeId.2.ElementIndex"], "${this.specialized_internal_octree_id_2_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.3.Node"], f.heard.thing(this.specialized_internal_octree_id_3_node))
+            f.put(["this.SpecializedInternalOctreeId.3.ElementIndex"], "${this.specialized_internal_octree_id_3_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.4.Node"], f.heard.thing(this.specialized_internal_octree_id_4_node))
+            f.put(["this.SpecializedInternalOctreeId.4.ElementIndex"], "${this.specialized_internal_octree_id_4_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.5.Node"], f.heard.thing(this.specialized_internal_octree_id_5_node))
+            f.put(["this.SpecializedInternalOctreeId.5.ElementIndex"], "${this.specialized_internal_octree_id_5_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.6.Node"], f.heard.thing(this.specialized_internal_octree_id_6_node))
+            f.put(["this.SpecializedInternalOctreeId.6.ElementIndex"], "${this.specialized_internal_octree_id_6_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.7.Node"], f.heard.thing(this.specialized_internal_octree_id_7_node))
+            f.put(["this.SpecializedInternalOctreeId.7.ElementIndex"], "${this.specialized_internal_octree_id_7_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.8.Node"], f.heard.thing(this.specialized_internal_octree_id_8_node))
+            f.put(["this.SpecializedInternalOctreeId.8.ElementIndex"], "${this.specialized_internal_octree_id_8_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.9.Node"], f.heard.thing(this.specialized_internal_octree_id_9_node))
+            f.put(["this.SpecializedInternalOctreeId.9.ElementIndex"], "${this.specialized_internal_octree_id_9_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.10.Node"], f.heard.thing(this.specialized_internal_octree_id_10_node))
+            f.put(["this.SpecializedInternalOctreeId.10.ElementIndex"], "${this.specialized_internal_octree_id_10_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.11.Node"], f.heard.thing(this.specialized_internal_octree_id_11_node))
+            f.put(["this.SpecializedInternalOctreeId.11.ElementIndex"], "${this.specialized_internal_octree_id_11_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.12.Node"], f.heard.thing(this.specialized_internal_octree_id_12_node))
+            f.put(["this.SpecializedInternalOctreeId.12.ElementIndex"], "${this.specialized_internal_octree_id_12_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.13.Node"], f.heard.thing(this.specialized_internal_octree_id_13_node))
+            f.put(["this.SpecializedInternalOctreeId.13.ElementIndex"], "${this.specialized_internal_octree_id_13_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.14.Node"], f.heard.thing(this.specialized_internal_octree_id_14_node))
+            f.put(["this.SpecializedInternalOctreeId.14.ElementIndex"], "${this.specialized_internal_octree_id_14_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.15.Node"], f.heard.thing(this.specialized_internal_octree_id_15_node))
+            f.put(["this.SpecializedInternalOctreeId.15.ElementIndex"], "${this.specialized_internal_octree_id_15_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.16.Node"], f.heard.thing(this.specialized_internal_octree_id_16_node))
+            f.put(["this.SpecializedInternalOctreeId.16.ElementIndex"], "${this.specialized_internal_octree_id_16_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.17.Node"], f.heard.thing(this.specialized_internal_octree_id_17_node))
+            f.put(["this.SpecializedInternalOctreeId.17.ElementIndex"], "${this.specialized_internal_octree_id_17_element_index}")
+            f.put(["this.SpecializedInternalOctreeId.18.Node"], f.heard.thing(this.specialized_internal_octree_id_18_node))
+            f.put(["this.SpecializedInternalOctreeId.18.ElementIndex"], "${this.specialized_internal_octree_id_18_element_index}")
+            f.put(["this.ReplacementPrimitive.WeakPtr.ObjectIndex"], "${this.replacement_primitive_weak_ptr_object_index}")
+            f.put(["this.ReplacementPrimitive.WeakPtr.ObjectSerialNumber"], "${this.replacement_primitive_weak_ptr_object_serial_number}")
+            f.put(["this.ReplacementPrimitive.TagAtLastTest"], "${this.replacement_primitive_tag_at_last_test}")
+            f.put(["this.ReplacementPrimitive.ObjectID.Guid.A"], "${this.replacement_primitive_object_id_guid_a}")
+            f.put(["this.ReplacementPrimitive.ObjectID.Guid.B"], "${this.replacement_primitive_object_id_guid_b}")
+            f.put(["this.ReplacementPrimitive.ObjectID.Guid.C"], "${this.replacement_primitive_object_id_guid_c}")
+            f.put(["this.ReplacementPrimitive.ObjectID.Guid.D"], "${this.replacement_primitive_object_id_guid_d}")
+            f.put(["this.ProxyMeshLink.NextLink"], f.heard.thing(this.proxy_mesh_link_next_link))
+            f.put(["this.ProxyMeshLink.PrevLink"], f.heard.thing(this.proxy_mesh_link_prev_link))
+            f.put(["this.SKLink.NextLink"], f.heard.thing(this.sk_link_next_link))
+            f.put(["this.SKLink.PrevLink"], f.heard.thing(this.sk_link_prev_link))
+            f.give("-")
+        }
+        "USkinnedMeshComponent::UpdateOverlaps" => {
+            let this = blood_ark_client_core.Nl_USkinnedMeshComponent { scoped_movement_stack_count: f.number(["this.ScopedMovementStack#num"]).to_i32(), cached_owner: f.thing(["this.CachedOwner"]), b_update_child_overlaps: f.bool(["this.bUpdateChildOverlaps"]), b_should_update_physics_volume: f.bool(["this.bShouldUpdatePhysicsVolume"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_generate_overlap_events: f.bool(["this.bGenerateOverlapEvents"]), b_force_overlap_events: f.bool(["this.bForceOverlapEvents"]), b_requires_custom_location: f.bool(["this.bRequiresCustomLocation"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_client_core.Nl_AActor {}
+            let world = blood_ark_client_core.Nl_UWorld { physics_scene: f.thing(["world.PhysicsScene"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            u_skinned_mesh_component_update_overlaps(this, arg1, arg2, n1_2, world, mut f.heard)
+            f.give("-")
+        }
+        "USplineMeshComponent::CreatePhysicsState" => {
+            let this = blood_ark_client_core.Nl_USplineMeshComponent { static_mesh: f.thing(["this.StaticMesh"]), body_setup: f.thing(["this.BodySetup"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UBodySetup {}
+            u_spline_mesh_component_create_physics_state(mut this, arg1, n1_1, mut f.heard)
+            f.put(["this.BodySetup"], f.heard.thing(this.body_setup))
+            f.give("-")
+        }
+        "UStaticMeshComponent::AllocateStaticLightingMesh" => {
+            let this = blood_ark_client_core.Nl_UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]), bounds_origin_x: f.f32(["this.Bounds.Origin.X"]), bounds_origin_z: f.f32(["this.Bounds.Origin.Z"]), bounds_origin_y: f.f32(["this.Bounds.Origin.Y"]), bounds_box_extent_z: f.f32(["this.Bounds.BoxExtent.Z"]), bounds_box_extent_x: f.f32(["this.Bounds.BoxExtent.X"]), bounds_box_extent_y: f.f32(["this.Bounds.BoxExtent.Y"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let e_16_10 = blood_ark_client_core.Nl_FStaticMeshLODResources {}
+            let heap0 = blood_ark_client_core.Nl_FStaticMeshStaticLightingMesh {}
+            let n14_7 = blood_ark_client_core.Nl_FStaticMeshRenderData {}
+            let arr_406 = blood_ark_client_core.Nl_FStaticMeshLODResources {}
+            let n1_3 = blood_ark_client_core.Nl_UStaticMesh {}
+            let arr_406_u64: Vec<u64> = []
+            let given = u_static_mesh_component_allocate_static_lighting_mesh(this, arg1, arg2, e_16_10, heap0, n14_7, arr_406, n1_3, arr_406_u64, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UStaticMeshComponent::GetComponentInstanceData" => {
+            let this = blood_ark_client_core.Nl_UStaticMeshComponent { b_has_cached_static_lighting: f.bool(["this.bHasCachedStaticLighting"]), cached_owner: f.thing(["this.CachedOwner"]), irrelevant_lights_count: f.number(["this.IrrelevantLights#num"]).to_i32(), irrelevant_lights_data: f.thing(["this.IrrelevantLights#data"]), lod_data_count: f.number(["this.LODData#num"]).to_i32(), name: f.number(["this.Name"]), static_mesh: f.thing(["this.StaticMesh"]), component_to_world_rotation_x: f.f32(["this.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.ComponentToWorld.Translation.Z"]), component_to_world_translation_w: f.f32(["this.ComponentToWorld.Translation.W"]), component_to_world_scale3_d_x: f.f32(["this.ComponentToWorld.Scale3D.X"]), component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]) }
+            let arg1 = f.number(["arg0"])
+            let heap0 = blood_ark_client_core.Nl_FStaticMeshComponentInstanceData {}
+            let n1_2 = blood_ark_client_core.Nl_AActor {}
+            let given = u_static_mesh_component_get_component_instance_data(this, arg1, heap0, n1_2, mut f.heard)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}

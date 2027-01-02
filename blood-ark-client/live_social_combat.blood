@@ -319,36 +319,36 @@ test "dino taming progress, saddle indicator, and cooked armor/saddle icons reso
 /// @derived ShooterGame.exe ASOTFNotification::GetDefaultDisplayInterval
 @budget(max_heap_allocs: 0)
 pub fn sotf_notification_interval(interval: f32) -> f32 {
-    blood_ark_functions.ASOTFNotification { default_notification_interval: interval }.get_default_display_interval(0u8)
+    blood_ark_client_answering.asotf_notification__get_default_display_interval(blood_ark_client_core.ASOTFNotification { default_notification_interval: interval }, 0u8)
 }
 
 /// Checks notification active state via lifted `ShooterGame.exe` `ASOTFNotification::IsNotificationActive`.
 /// @derived ShooterGame.exe ASOTFNotification::IsNotificationActive
 @budget(max_heap_allocs: 0)
 pub fn sotf_notification_active(active: bool) -> bool {
-    blood_ark_functions.ASOTFNotification { current_notification_b_is_active: active }.is_notification_active()
+    blood_ark_client_answering.asotf_notification__is_notification_active(blood_ark_client_core.ASOTFNotification { current_notification_b_is_active: active })
 }
 
 /// Checks queued victory notification via lifted `ShooterGame.exe` `ASOTFNotification::IsAnyVictoryNotificationInQueue`.
 /// @derived ShooterGame.exe ASOTFNotification::IsAnyVictoryNotificationInQueue
 pub fn sotf_victory_notification_queued(notif_type: u8) -> bool {
-    let q: Vec<blood_ark_functions.FSOTFNotificationInfo> = [blood_ark_functions.FSOTFNotificationInfo { type_: notif_type }]
-    blood_ark_functions.ASOTFNotification { notifications_queue_count: 1i32, notifications_queue: q }.is_any_victory_notification_in_queue()
+    let q: Vec<blood_ark_client_core.FSOTFNotificationInfo> = [blood_ark_client_core.FSOTFNotificationInfo { type_: notif_type }]
+    blood_ark_client_answering.asotf_notification__is_any_victory_notification_in_queue(blood_ark_client_core.ASOTFNotification { notifications_queue_count: 1i32, notifications_queue: q })
 }
 
 /// Checks whether a mission is active via lifted `ShooterGame.exe` `AMissionType::IsActive`.
 /// @derived ShooterGame.exe AMissionType::IsActive
 @budget(max_heap_allocs: 0)
 pub fn mission_type_is_active(state: u8) -> bool {
-    blood_ark_functions.AMissionType { mission_state: state }.is_active()
+    blood_ark_client_shared_base.a_mission_type__is_active(blood_ark_client_core.AMissionType { mission_state: state })
 }
 
 /// Queries wheel category, HUD pointer, and pawn-or-spectator via lifted `ShooterGame.exe` `APlayerController`.
 /// @derived ShooterGame.exe APlayerController::GetPawnOrSpectator
 @budget(max_heap_allocs: 0)
 pub fn player_controller_ui_handles(hud: u64, pawn: u64, spectator: u64) -> (i32, u64, u64) {
-    let pc = blood_ark_functions.APlayerController { my_hud: hud, pawn, spectator_pawn: spectator }
-    (pc.get_current_multi_use_wheel_category(), pc.get_hud(), pc.get_pawn_or_spectator())
+    let pc = blood_ark_client_core.APlayerController { my_hud: hud, pawn, spectator_pawn: spectator }
+    (blood_ark_client_shared_base.a_player_controller__get_current_multi_use_wheel_category(pc), pc.get_hud(), pc.get_pawn_or_spectator())
 }
 
 /// Interactive whistle, dino, fast-travel, folder, pin, tribe, war, order-group, and DM actions.
@@ -435,55 +435,55 @@ pub fn LiveUdpSession.send_social_action(mut sess: LiveUdpSession, action: Socia
 
 /// Pure lifted `ShooterGame.exe` `AShooterWeapon`, `AActor`, `UVictoryCore`, and `AShooterPlayerController` helpers.
 pub struct ShooterWeaponRules {
-    pub raw: blood_ark_functions.AShooterWeapon
+    pub raw: blood_ark_client_core.AShooterWeapon
 }
 
 @budget(max_heap_allocs: 0)
-pub fn ShooterWeaponRules.can_run(w: ShooterWeaponRules) -> bool { w.raw.can_run() }
+pub fn ShooterWeaponRules.can_run(w: ShooterWeaponRules) -> bool { blood_ark_client_player_base.a_shooter_weapon__can_run(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn ShooterWeaponRules.is_firing(w: ShooterWeaponRules) -> bool { w.raw.is_firing() }
+pub fn ShooterWeaponRules.is_firing(w: ShooterWeaponRules) -> bool { blood_ark_client_player_base.a_shooter_weapon__is_firing(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn ShooterWeaponRules.is_in_melee_attack(w: ShooterWeaponRules) -> bool { w.raw.is_in_melee_attack() }
+pub fn ShooterWeaponRules.is_in_melee_attack(w: ShooterWeaponRules) -> bool { blood_ark_client_player_base.a_shooter_weapon__is_in_melee_attack(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn ShooterWeaponRules.current_ammo(w: ShooterWeaponRules) -> i32 { w.raw.get_current_ammo() }
+pub fn ShooterWeaponRules.current_ammo(w: ShooterWeaponRules) -> i32 { blood_ark_client_player_base.a_shooter_weapon__get_current_ammo(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn ShooterWeaponRules.current_ammo_in_clip(w: ShooterWeaponRules) -> i32 { w.raw.get_current_ammo_in_clip() }
+pub fn ShooterWeaponRules.current_ammo_in_clip(w: ShooterWeaponRules) -> i32 { blood_ark_client_player_base.a_shooter_weapon__get_current_ammo_in_clip(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn ShooterWeaponRules.current_state(w: ShooterWeaponRules) -> u32 { w.raw.get_current_state() }
+pub fn ShooterWeaponRules.current_state(w: ShooterWeaponRules) -> u32 { blood_ark_client_player_base.a_shooter_weapon__get_current_state(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn ShooterWeaponRules.durability_per_shot(w: ShooterWeaponRules) -> f32 { w.raw.get_consume_durability_per_shot() }
+pub fn ShooterWeaponRules.durability_per_shot(w: ShooterWeaponRules) -> f32 { blood_ark_client_player_base.a_shooter_weapon__get_consume_durability_per_shot(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn ShooterWeaponRules.pawn_owner(w: ShooterWeaponRules) -> u64 { w.raw.get_pawn_owner() }
+pub fn ShooterWeaponRules.pawn_owner(w: ShooterWeaponRules) -> u64 { blood_ark_client_player_base.a_shooter_weapon__get_pawn_owner(w.raw) }
 
 pub fn actor_has_authority(role: u8) -> bool {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.AActor { role }.has_authority(mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_shared_base.a_actor__has_authority(blood_ark_client_core.AActor { role }, mut heard)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn victory_is_distance_less_than(ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32, dist: f32) -> bool {
-    blood_ark_functions.UVictoryCore.is_distance_less_than(
-        blood_ark_functions.FVector { x: ax, y: ay, z: az },
-        blood_ark_functions.FVector { x: bx, y: by, z: bz },
+    blood_ark_client_shared_base.u_victory_core__is_distance_less_than(
+        blood_ark_client_core.FVector { x: ax, y: ay, z: az },
+        blood_ark_client_core.FVector { x: bx, y: by, z: bz },
         dist,
     )
 }
 
 pub fn victory_clamp_rot_axis(angle: f32, min_a: f32, max_a: f32) -> f32 {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.UVictoryCore.clamp_rot_axis(angle, min_a, max_a, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_victory_core__clamp_rot_axis(angle, min_a, max_a, mut heard)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn victory_lerp_fast(a: f32, b: f32, t: f32) -> f32 {
-    blood_ark_functions.UVictoryCore.bpf_lerp_fast(a, b, t)
+    blood_ark_client_player_base.u_victory_core__bpf_lerp_fast(a, b, t)
 }
 
 pub fn victory_rotators_nearly_equal(ap: f32, ay: f32, ar: f32, bp: f32, by: f32, br: f32, tol: f32) -> bool {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.UVictoryCore.are_rotators_nearly_equal(
-        blood_ark_functions.FRotator { pitch: ap, yaw: ay, roll: ar },
-        blood_ark_functions.FRotator { pitch: bp, yaw: by, roll: br },
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_answering.u_victory_core__are_rotators_nearly_equal(
+        blood_ark_client_core.FRotator { pitch: ap, yaw: ay, roll: ar },
+        blood_ark_client_core.FRotator { pitch: bp, yaw: by, roll: br },
         tol,
         mut heard,
     )

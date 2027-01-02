@@ -432,14 +432,14 @@ pub fn SoundFalloff.high_left(f: SoundFalloff, at: math.Vec3, ear: math.Vec3) ->
 /// @derived ShooterGame.pdb FAttenuationSettings::GetMaxDimension
 @budget(max_heap_allocs: 0)
 pub fn SoundFalloff.reach(f: SoundFalloff) -> f32 {
-    let att = blood_ark_functions.Nl_FAttenuationSettings {
+    let att = blood_ark_client_core.Nl_FAttenuationSettings {
         attenuation_shape: f.shape,
         falloff_distance: f.falloff,
         attenuation_shape_extents_x: f.extents.x,
         attenuation_shape_extents_y: f.extents.y,
         attenuation_shape_extents_z: f.extents.z,
     }
-    let h = blood_ark_functions.Heard { on: false }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_attenuation_settings_get_max_dimension(att, h)
 }
 
@@ -456,10 +456,10 @@ pub fn SoundCue.reach_of(c: SoundCue, named: Option<SoundFalloff>) -> f32 {
 priv fn SoundCue.node_reach(c: SoundCue, node: u64, before: f32) -> f32 {
     let far = before
     if c.nodes[node].kind == .Looping {
-        let lp = blood_ark_functions.Nl_USoundNodeLooping {
+        let lp = blood_ark_client_core.Nl_USoundNodeLooping {
             child_nodes_count: c.nodes[node].kids.len().to_i32(),
         }
-        let h = blood_ark_functions.Heard { on: false }
+        let h = blood_ark_client_core.Heard { on: false }
         far = blood_ark_functions.u_sound_node_looping_max_audible_distance(lp, h)
     }
     if c.nodes[node].kind == .Attenuation { far = std.f32.max(if c.nodes[node].falloff is .Some(f) { f.reach() } else { SOUND_EVERYWHERE }, before) }

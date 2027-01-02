@@ -450,9 +450,9 @@ pub fn SurvivorController.step(
                         let hnz = nz / nh
                         let into = s.vx * hnx + s.vz * hnz
                         if into < 0.0f32 {
-                            let vel = blood_ark_functions.FVector { x: s.vx, y: 0.0f32, z: s.vz }
-                            let nrm = blood_ark_functions.FVector { x: hnx, y: 0.0f32, z: hnz }
-                            let proj = blood_ark_functions.FVector.vector_plane_project(vel, nrm)
+                            let vel = blood_ark_client_core.FVector { x: s.vx, y: 0.0f32, z: s.vz }
+                            let nrm = blood_ark_client_core.FVector { x: hnx, y: 0.0f32, z: hnz }
+                            let proj = blood_ark_client_shared_base.f_vector__vector_plane_project(vel, nrm)
                             let clamped = movement_handle_slope_boosting(
                                 math.Vec3.new(proj.x, proj.z, 0.0f32),
                                 math.Vec3.new(s.vx * dt, s.vz * dt, 0.0f32),
@@ -832,9 +832,9 @@ pub fn MountedFlyerController.step(
     } else {
         0.0f32
     }
-    let cur_v = blood_ark_functions.FVector { x: f.vx, y: f.vy, z: f.vz }
-    let dst_v = blood_ark_functions.FVector { x: tvx, y: tvy, z: tvz }
-    let next_v = blood_ark_functions.FMath.v_interp_to(cur_v, dst_v, dt, 5.5f32)
+    let cur_v = blood_ark_client_core.FVector { x: f.vx, y: f.vy, z: f.vz }
+    let dst_v = blood_ark_client_core.FVector { x: tvx, y: tvy, z: tvz }
+    let next_v = blood_ark_client_shared_base.f_math__v_interp_to(cur_v, dst_v, dt, 5.5f32)
     f.vx = next_v.x
     f.vy = next_v.y
     f.vz = next_v.z
@@ -990,14 +990,14 @@ pub fn movement_boost_air_control(
     boost_multiplier: f32,
     boost_velocity_threshold_uu: f32,
 ) -> f32 {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         velocity_x: vel_x_uu,
         velocity_y: vel_y_uu,
         air_control_boost_multiplier: boost_multiplier,
         air_control_boost_velocity_threshold: boost_velocity_threshold_uu,
     }
-    let accel = blood_ark_functions.FVector { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
-    cmc.boost_air_control(delta_time, tick_air_control, accel)
+    let accel = blood_ark_client_core.FVector { x: 0.0f32, y: 0.0f32, z: 0.0f32 }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__boost_air_control(cmc, delta_time, tick_air_control, accel)
 }
 
 /// Adjusts ground velocity magnitude/vertical component using the lifted `ShooterGame.exe`
@@ -1010,13 +1010,13 @@ pub fn movement_maintain_horizontal_velocity(
     vel_z: f32,
     maintain_horizontal: bool,
 ) -> (f32, f32, f32) {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         velocity_x: vel_x,
         velocity_y: vel_y,
         velocity_z: vel_z,
         b_maintain_horizontal_ground_velocity: maintain_horizontal,
     }
-    cmc.maintain_horizontal_ground_velocity()
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__maintain_horizontal_ground_velocity(mut cmc)
     (cmc.velocity_x, cmc.velocity_y, cmc.velocity_z)
 }
 
@@ -1031,10 +1031,10 @@ pub fn movement_is_within_edge_tolerance(
     test_y_uu: f32,
     capsule_radius_uu: f32,
 ) -> bool {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {}
-    let cap = blood_ark_functions.FVector { x: capsule_x_uu, y: capsule_y_uu, z: 0.0f32 }
-    let pt = blood_ark_functions.FVector { x: test_x_uu, y: test_y_uu, z: 0.0f32 }
-    cmc.is_within_edge_tolerance(cap, pt, capsule_radius_uu)
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {}
+    let cap = blood_ark_client_core.FVector { x: capsule_x_uu, y: capsule_y_uu, z: 0.0f32 }
+    let pt = blood_ark_client_core.FVector { x: test_x_uu, y: test_y_uu, z: 0.0f32 }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__is_within_edge_tolerance(cmc, cap, pt, capsule_radius_uu)
 }
 
 /// Packs UE 4.5 `ServerMove` compressed input flags (jump bit 0, crouch bit 1, prone bit 5)
@@ -1042,92 +1042,92 @@ pub fn movement_is_within_edge_tolerance(
 /// @derived ShooterGame.exe FSavedMove_Character::GetCompressedFlags
 @budget(max_heap_allocs: 0)
 pub fn movement_compressed_flags(pressed_jump: bool, wants_crouch: bool, wants_prone: bool) -> u8 {
-    let sm = blood_ark_functions.FSavedMove_Character {
+    let sm = blood_ark_client_core.FSavedMove_Character {
         b_pressed_jump: pressed_jump,
         b_wants_to_crouch: wants_crouch,
         b_wants_to_prone: wants_prone,
     }
-    sm.get_compressed_flags()
+    blood_ark_client_anim_move_cam_net.f_saved_move_character__get_compressed_flags(sm)
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetJumpZVelocity
 @budget(max_heap_allocs: 0)
 pub fn movement_jump_z_velocity(jump_z_uu: f32) -> f32 {
-    let cmc = blood_ark_functions.UCharacterMovementComponent { jump_z_velocity: jump_z_uu }
-    cmc.get_jump_z_velocity()
+    let cmc = blood_ark_client_core.UCharacterMovementComponent { jump_z_velocity: jump_z_uu }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__get_jump_z_velocity(cmc)
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetPerchRadiusThreshold
 @budget(max_heap_allocs: 0)
 pub fn movement_perch_radius_threshold(threshold_uu: f32) -> f32 {
-    let cmc = blood_ark_functions.UCharacterMovementComponent { perch_radius_threshold: threshold_uu }
-    cmc.get_perch_radius_threshold()
+    let cmc = blood_ark_client_core.UCharacterMovementComponent { perch_radius_threshold: threshold_uu }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__get_perch_radius_threshold(cmc)
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::IsOnWalkableFloor
 @budget(max_heap_allocs: 0)
 pub fn movement_is_on_walkable_floor(blocking_hit: bool, walkable_floor: bool) -> bool {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         current_floor_b_blocking_hit: blocking_hit,
         current_floor_b_walkable_floor: walkable_floor,
     }
-    cmc.is_on_walkable_floor()
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__is_on_walkable_floor(cmc)
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::HasRootMotion
 @budget(max_heap_allocs: 0)
 pub fn movement_has_root_motion(active: bool) -> bool {
-    let cmc = blood_ark_functions.UCharacterMovementComponent { root_motion_params_b_has_root_motion: active }
-    cmc.has_root_motion()
+    let cmc = blood_ark_client_core.UCharacterMovementComponent { root_motion_params_b_has_root_motion: active }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__has_root_motion(cmc)
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::Launch
 @budget(max_heap_allocs: 0)
 pub fn movement_pending_launch(vx_uu: f32, vy_uu: f32, vz_uu: f32, no_lower: bool) -> (f32, f32, f32, bool) {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {}
-    let v = blood_ark_functions.FVector { x: vx_uu, y: vy_uu, z: vz_uu }
-    cmc.launch(v, no_lower)
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {}
+    let v = blood_ark_client_core.FVector { x: vx_uu, y: vy_uu, z: vz_uu }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__launch(mut cmc, v, no_lower)
     (cmc.pending_launch_velocity_x, cmc.pending_launch_velocity_y, cmc.pending_launch_velocity_z, cmc.b_pending_launch_no_lower_velocity)
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::StopActiveMovement
 @budget(max_heap_allocs: 0)
 pub fn movement_stop_active(ax: f32, ay: f32, az: f32) -> (f32, f32, f32, bool) {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         acceleration_x: ax,
         acceleration_y: ay,
         acceleration_z: az,
         b_has_requested_velocity: true,
     }
-    cmc.stop_active_movement()
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__stop_active_movement(mut cmc)
     (cmc.acceleration_x, cmc.acceleration_y, cmc.acceleration_z, cmc.b_has_requested_velocity)
 }
 
 /// @derived ShooterGame.exe FMath::VInterpConstantTo
 @budget(max_heap_allocs: 0)
 pub fn math_v_interp_constant_to(cur: math.Vec3, target: math.Vec3, dt: f32, speed: f32) -> math.Vec3 {
-    let a = blood_ark_functions.FVector { x: cur.x, y: cur.y, z: cur.z }
-    let b = blood_ark_functions.FVector { x: target.x, y: target.y, z: target.z }
-    let out = blood_ark_functions.FMath.v_interp_constant_to(a, b, dt, speed)
+    let a = blood_ark_client_core.FVector { x: cur.x, y: cur.y, z: cur.z }
+    let b = blood_ark_client_core.FVector { x: target.x, y: target.y, z: target.z }
+    let out = blood_ark_client_shared_base.f_math__v_interp_constant_to(a, b, dt, speed)
     math.Vec3.new(out.x, out.y, out.z)
 }
 
 /// @derived ShooterGame.exe FMath::Vector2DInterpTo
 @budget(max_heap_allocs: 0)
 pub fn math_v2_interp_to(cx: f32, cy: f32, tx: f32, ty: f32, dt: f32, speed: f32) -> (f32, f32) {
-    let a = blood_ark_functions.FVector2D { x: cx, y: cy }
-    let b = blood_ark_functions.FVector2D { x: tx, y: ty }
-    let out = blood_ark_functions.FMath.vector2_d_interp_to(a, b, dt, speed)
+    let a = blood_ark_client_core.FVector2D { x: cx, y: cy }
+    let b = blood_ark_client_core.FVector2D { x: tx, y: ty }
+    let out = blood_ark_client_shared_base.f_math__vector2_d_interp_to(a, b, dt, speed)
     (out.x, out.y)
 }
 
 /// @derived ShooterGame.exe FMath::ClosestPointOnSegment
 @budget(max_heap_allocs: 0)
 pub fn math_closest_point_on_segment(pt: math.Vec3, seg_a: math.Vec3, seg_b: math.Vec3) -> math.Vec3 {
-    let p = blood_ark_functions.FVector { x: pt.x, y: pt.y, z: pt.z }
-    let a = blood_ark_functions.FVector { x: seg_a.x, y: seg_a.y, z: seg_a.z }
-    let b = blood_ark_functions.FVector { x: seg_b.x, y: seg_b.y, z: seg_b.z }
-    let out = blood_ark_functions.FMath.closest_point_on_segment(p, a, b)
+    let p = blood_ark_client_core.FVector { x: pt.x, y: pt.y, z: pt.z }
+    let a = blood_ark_client_core.FVector { x: seg_a.x, y: seg_a.y, z: seg_a.z }
+    let b = blood_ark_client_core.FVector { x: seg_b.x, y: seg_b.y, z: seg_b.z }
+    let out = blood_ark_client_shared_base.f_math__closest_point_on_segment(p, a, b)
     math.Vec3.new(out.x, out.y, out.z)
 }
 
@@ -1140,9 +1140,9 @@ pub fn math_sphere_is_inside(
     outer_r: f32,
     tolerance: f32,
 ) -> bool {
-    let si = blood_ark_functions.FSphere { center_x: inner.x, center_y: inner.y, center_z: inner.z, w: inner_r }
-    let so = blood_ark_functions.FSphere { center_x: outer.x, center_y: outer.y, center_z: outer.z, w: outer_r }
-    si.is_inside(so, tolerance)
+    let si = blood_ark_client_core.FSphere { center_x: inner.x, center_y: inner.y, center_z: inner.z, w: inner_r }
+    let so = blood_ark_client_core.FSphere { center_x: outer.x, center_y: outer.y, center_z: outer.z, w: outer_r }
+    blood_ark_client_shared_base.f_sphere__is_inside(si, so, tolerance)
 }
 
 /// Maps a UE4 world position to its stasis grid cell index via lifted `ShooterGame.exe`
@@ -1150,9 +1150,9 @@ pub fn math_sphere_is_inside(
 /// @derived ShooterGame.exe FStasisGrid::GetCellIndexForPosition
 @budget(max_heap_allocs: 0)
 pub fn world_stasis_cell_index(ue_x: f32, ue_y: f32, ue_z: f32) -> i32 {
-    let grid = blood_ark_functions.FStasisGrid {}
-    let pt = blood_ark_functions.FVector { x: ue_x, y: ue_y, z: ue_z }
-    grid.get_cell_index_for_position(pt)
+    let grid = blood_ark_client_core.FStasisGrid {}
+    let pt = blood_ark_client_core.FVector { x: ue_x, y: ue_y, z: ue_z }
+    blood_ark_client_shared_base.f_stasis_grid__get_cell_index_for_position(grid, pt)
 }
 
 /// Checks whether a UE4 position is inside spawn level bounds via lifted `ShooterGame.exe`
@@ -1164,15 +1164,15 @@ pub fn world_is_allowed_in_level_bounds(
     use_bounds: bool,
     min_x: f32, min_y: f32, max_x: f32, max_y: f32,
 ) -> bool {
-    let ws = blood_ark_functions.APrimalWorldSettings {
+    let ws = blood_ark_client_core.APrimalWorldSettings {
         b_use_spawn_level_bounds: use_bounds,
         spawn_level_bounds_min_x: min_x,
         spawn_level_bounds_min_y: min_y,
         spawn_level_bounds_max_x: max_x,
         spawn_level_bounds_max_y: max_y,
     }
-    let pt = blood_ark_functions.FVector { x: ue_x, y: ue_y, z: 0.0f32 }
-    ws.is_allowed_in_level_bounds(pt)
+    let pt = blood_ark_client_core.FVector { x: ue_x, y: ue_y, z: 0.0f32 }
+    blood_ark_client_shared_base.a_primal_world_settings__is_allowed_in_level_bounds(ws, pt)
 }
 
 /// Computes an actor's forward, right, and up world axes from a root quaternion via lifted
@@ -1180,14 +1180,14 @@ pub fn world_is_allowed_in_level_bounds(
 /// @derived ShooterGame.exe AActor::GetActorForwardVector
 @budget(max_heap_allocs: 0)
 pub fn actor_basis_vectors(qx: f32, qy: f32, qz: f32, qw: f32) -> (math.Vec3, math.Vec3, math.Vec3) {
-    let a = blood_ark_functions.AActor { root_component: 1u64 }
-    let rc = blood_ark_functions.USceneComponent {
+    let a = blood_ark_client_core.AActor { root_component: 1u64 }
+    let rc = blood_ark_client_core.USceneComponent {
         component_to_world_rotation_x: qx,
         component_to_world_rotation_y: qy,
         component_to_world_rotation_z: qz,
         component_to_world_rotation_w: qw,
     }
-    let f = a.get_actor_forward_vector(rc)
+    let f = blood_ark_client_shared_base.a_actor__get_actor_forward_vector(a, rc)
     let r = a.get_actor_right_vector(rc)
     let u = a.get_actor_up_vector(rc)
     (math.Vec3.new(f.x, f.y, f.z), math.Vec3.new(r.x, r.y, r.z), math.Vec3.new(u.x, u.y, u.z))
@@ -1197,8 +1197,8 @@ pub fn actor_basis_vectors(qx: f32, qy: f32, qz: f32, qw: f32) -> (math.Vec3, ma
 /// @derived ShooterGame.exe FCollisionShape::MakeBox
 @budget(max_heap_allocs: 0)
 pub fn collision_shape_box(hx: f32, hy: f32, hz: f32) -> (u32, f32, f32, f32) {
-    let e = blood_ark_functions.FVector { x: hx, y: hy, z: hz }
-    let s = blood_ark_functions.FCollisionShape.make_box(e)
+    let e = blood_ark_client_core.FVector { x: hx, y: hy, z: hz }
+    let s = blood_ark_client_shared_base.f_collision_shape__make_box(e)
     (s.shape_type, s.box_half_extent_x, s.box_half_extent_y, s.box_half_extent_z)
 }
 
@@ -1206,8 +1206,8 @@ pub fn collision_shape_box(hx: f32, hy: f32, hz: f32) -> (u32, f32, f32, f32) {
 /// @derived ShooterGame.exe FCollisionShape::MakeCapsule
 @budget(max_heap_allocs: 0)
 pub fn collision_shape_capsule(rx: f32, ry: f32, hz: f32) -> (u32, f32, f32) {
-    let e = blood_ark_functions.FVector { x: rx, y: ry, z: hz }
-    let s = blood_ark_functions.FCollisionShape.make_capsule_2(e)
+    let e = blood_ark_client_core.FVector { x: rx, y: ry, z: hz }
+    let s = blood_ark_client_shared_base.f_collision_shape__make_capsule_2(e)
     (s.shape_type, s.box_half_extent_x, s.box_half_extent_y)
 }
 
@@ -1216,8 +1216,8 @@ pub fn collision_shape_capsule(rx: f32, ry: f32, hz: f32) -> (u32, f32, f32) {
 @budget(max_heap_allocs: 0)
 pub fn movement_is_crouching(crouched: bool) -> bool {
     bind_u_character_movement_component_is_crouching(
-        blood_ark_functions.UCharacterMovementComponent { character_owner: 1u64 },
-        blood_ark_functions.ACharacter { b_is_crouched: crouched },
+        blood_ark_client_core.UCharacterMovementComponent { character_owner: 1u64 },
+        blood_ark_client_core.ACharacter { b_is_crouched: crouched },
     )
 }
 
@@ -1226,8 +1226,8 @@ pub fn movement_is_crouching(crouched: bool) -> bool {
 @budget(max_heap_allocs: 0)
 pub fn movement_is_prone(prone: bool) -> bool {
     bind_u_character_movement_component_is_prone(
-        blood_ark_functions.UCharacterMovementComponent { character_owner: 1u64 },
-        blood_ark_functions.ACharacter { b_is_prone: prone },
+        blood_ark_client_core.UCharacterMovementComponent { character_owner: 1u64 },
+        blood_ark_client_core.ACharacter { b_is_prone: prone },
     )
 }
 
@@ -1235,21 +1235,21 @@ pub fn movement_is_prone(prone: bool) -> bool {
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetMaxAcceleration
 @budget(max_heap_allocs: 0)
 pub fn movement_max_accel_and_perch(max_accel: f32, accel_mod: f32, perch_thresh: f32, has_root_motion: bool) -> (f32, f32, bool) {
-    let mc = blood_ark_functions.UCharacterMovementComponent {
+    let mc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         max_acceleration: max_accel,
         perch_radius_threshold: perch_thresh,
         root_motion_params_b_has_root_motion: has_root_motion,
     }
-    let ch = blood_ark_functions.ACharacter { extra_max_acceleration_modifier: accel_mod }
-    (mc.get_max_acceleration(ch), mc.get_perch_radius_threshold(), mc.has_root_motion())
+    let ch = blood_ark_client_core.ACharacter { extra_max_acceleration_modifier: accel_mod }
+    (blood_ark_client_anim_move_cam_net.u_character_movement_component__get_max_acceleration(mc, ch), mc.get_perch_radius_threshold(), mc.has_root_motion())
 }
 
 /// Checks whether a physics body is actively simulating via lifted `ShooterGame.exe` `FBodyInstance::IsInstanceSimulatingPhysics`.
 /// @derived ShooterGame.exe FBodyInstance::IsInstanceSimulatingPhysics
 @budget(max_heap_allocs: 0)
 pub fn body_is_simulating_physics(sim_flag: bool, sync_actor: u64, async_actor: u64) -> bool {
-    blood_ark_functions.FBodyInstance {
+    blood_ark_client_core.FBodyInstance {
         b_simulate_physics: sim_flag,
         rigid_actor_sync: sync_actor,
         rigid_actor_async: async_actor,
@@ -1260,10 +1260,10 @@ pub fn body_is_simulating_physics(sim_flag: bool, sync_actor: u64, async_actor: 
 /// @derived ShooterGame.exe FMath::ClosestPointOnLine
 @budget(max_heap_allocs: 0)
 pub fn math_closest_point_on_line(a: math.Vec3, b: math.Vec3, pt: math.Vec3) -> math.Vec3 {
-    let r = blood_ark_functions.FMath.closest_point_on_line(
-        blood_ark_functions.FVector { x: a.x, y: a.y, z: a.z },
-        blood_ark_functions.FVector { x: b.x, y: b.y, z: b.z },
-        blood_ark_functions.FVector { x: pt.x, y: pt.y, z: pt.z },
+    let r = blood_ark_client_screen.f_math__closest_point_on_line(
+        blood_ark_client_core.FVector { x: a.x, y: a.y, z: a.z },
+        blood_ark_client_core.FVector { x: b.x, y: b.y, z: b.z },
+        blood_ark_client_core.FVector { x: pt.x, y: pt.y, z: pt.z },
     )
     math.Vec3.new(r.x, r.y, r.z)
 }
@@ -1272,13 +1272,13 @@ pub fn math_closest_point_on_line(a: math.Vec3, b: math.Vec3, pt: math.Vec3) -> 
 /// @derived ShooterGame.exe FMath::SegmentDistToSegment
 @budget(max_heap_allocs: 0)
 pub fn math_segment_dist_to_segment(a1: math.Vec3, b1: math.Vec3, a2: math.Vec3, b2: math.Vec3) -> (math.Vec3, math.Vec3) {
-    let p1 = blood_ark_functions.FVector {}
-    let p2 = blood_ark_functions.FVector {}
-    blood_ark_functions.FMath.segment_dist_to_segment(
-        blood_ark_functions.FVector { x: a1.x, y: a1.y, z: a1.z },
-        blood_ark_functions.FVector { x: b1.x, y: b1.y, z: b1.z },
-        blood_ark_functions.FVector { x: a2.x, y: a2.y, z: a2.z },
-        blood_ark_functions.FVector { x: b2.x, y: b2.y, z: b2.z },
+    let p1 = blood_ark_client_core.FVector {}
+    let p2 = blood_ark_client_core.FVector {}
+    blood_ark_client_screen.f_math__segment_dist_to_segment(
+        blood_ark_client_core.FVector { x: a1.x, y: a1.y, z: a1.z },
+        blood_ark_client_core.FVector { x: b1.x, y: b1.y, z: b1.z },
+        blood_ark_client_core.FVector { x: a2.x, y: a2.y, z: a2.z },
+        blood_ark_client_core.FVector { x: b2.x, y: b2.y, z: b2.z },
         mut p1,
         mut p2,
     )
@@ -1289,11 +1289,11 @@ pub fn math_segment_dist_to_segment(a1: math.Vec3, b1: math.Vec3, a2: math.Vec3,
 /// @derived ShooterGame.exe FMath::SegmentPlaneIntersection
 @budget(max_heap_allocs: 0)
 pub fn math_segment_plane_intersection(a: math.Vec3, b: math.Vec3, nx: f32, ny: f32, nz: f32, w: f32) -> (bool, math.Vec3) {
-    let hit = blood_ark_functions.FVector {}
-    let ok = blood_ark_functions.FMath.segment_plane_intersection(
-        blood_ark_functions.FVector { x: a.x, y: a.y, z: a.z },
-        blood_ark_functions.FVector { x: b.x, y: b.y, z: b.z },
-        blood_ark_functions.FPlane { x: nx, y: ny, z: nz, w },
+    let hit = blood_ark_client_core.FVector {}
+    let ok = blood_ark_client_screen.f_math__segment_plane_intersection(
+        blood_ark_client_core.FVector { x: a.x, y: a.y, z: a.z },
+        blood_ark_client_core.FVector { x: b.x, y: b.y, z: b.z },
+        blood_ark_client_core.FPlane { x: nx, y: ny, z: nz, w },
         mut hit,
     )
     (ok, math.Vec3.new(hit.x, hit.y, hit.z))
@@ -1303,8 +1303,8 @@ pub fn math_segment_plane_intersection(a: math.Vec3, b: math.Vec3, nx: f32, ny: 
 /// @derived ShooterGame.exe UCharacterMovementComponent::ContextMoveReset
 @budget(max_heap_allocs: 0)
 pub fn movement_context_reset() -> (f32, f64) {
-    let mc = blood_ark_functions.UCharacterMovementComponent { last_time_stamp: 5.0f32, last_move_at_time: 10.0f64 }
-    mc.context_move_reset()
+    let mc = blood_ark_client_core.UCharacterMovementComponent { last_time_stamp: 5.0f32, last_move_at_time: 10.0f64 }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__context_move_reset(mut mc)
     (mc.last_time_stamp, mc.last_move_at_time)
 }
 
@@ -1312,19 +1312,19 @@ pub fn movement_context_reset() -> (f32, f64) {
 /// @derived ShooterGame.exe UCharacterMovementComponent::HasPredictionData_Client
 @budget(max_heap_allocs: 0)
 pub fn movement_has_prediction_data(phys_mat_idx: i32, actor_idx: i32) -> (bool, bool) {
-    let mc = blood_ark_functions.UCharacterMovementComponent {
+    let mc = blood_ark_client_core.UCharacterMovementComponent {
         current_floor_hit_result_phys_material_object_index: phys_mat_idx,
         current_floor_hit_result_actor_object_index: actor_idx,
     }
-    (mc.has_prediction_data_client(), mc.has_prediction_data_server())
+    (blood_ark_client_anim_move_cam_net.u_character_movement_component__has_prediction_data_client(mc), mc.has_prediction_data_server())
 }
 
 /// Tests sphere physics volume containment via lifted `ShooterGame.exe` `ASpherePhysicsVolume::EncompassesPoint`.
 /// @derived ShooterGame.exe ASpherePhysicsVolume::EncompassesPoint
 @budget(max_heap_allocs: 0)
 pub fn sphere_volume_encompasses(pt: math.Vec3, center: math.Vec3, radius: f32) -> bool {
-    let vol = blood_ark_functions.ASpherePhysicsVolume { sphere_component_object: 1u64 }
-    let sc = blood_ark_functions.USphereComponent {
+    let vol = blood_ark_client_core.ASpherePhysicsVolume { sphere_component_object: 1u64 }
+    let sc = blood_ark_client_core.USphereComponent {
         component_to_world_translation_x: center.x,
         component_to_world_translation_y: center.y,
         component_to_world_translation_z: center.z,
@@ -1334,24 +1334,24 @@ pub fn sphere_volume_encompasses(pt: math.Vec3, center: math.Vec3, radius: f32) 
         sphere_radius: radius,
     }
     let out_d = 0.0f32
-    vol.encompasses_point(blood_ark_functions.FVector { x: pt.x, y: pt.y, z: pt.z }, 0.0f32, 0u64, 0u64, mut out_d, sc)
+    blood_ark_client_anim_move_cam_net.a_sphere_physics_volume__encompasses_point(vol, blood_ark_client_core.FVector { x: pt.x, y: pt.y, z: pt.z }, 0.0f32, 0u64, 0u64, mut out_d, sc)
 }
 
 /// Computes valid perch radius via lifted `ShooterGame.exe` `UCharacterMovementComponent::GetValidPerchRadius`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetValidPerchRadius
 @budget(max_heap_allocs: 0)
 pub fn movement_valid_perch_radius(capsule_radius: f32, scale: f32, threshold: f32) -> f32 {
-    let mc = blood_ark_functions.UCharacterMovementComponent {
+    let mc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         perch_radius_threshold: threshold,
     }
-    let cap = blood_ark_functions.UCapsuleComponent {
+    let cap = blood_ark_client_core.UCapsuleComponent {
         component_to_world_scale3_d_x: scale,
         component_to_world_scale3_d_y: scale,
         component_to_world_scale3_d_z: scale,
         capsule_radius,
     }
-    mc.get_valid_perch_radius(cap)
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__get_valid_perch_radius(mc, cap)
 }
 
 /// Tests whether a melee/weapon/interact ray segment `ray_a..ray_b` hits a vertical or tilted
@@ -1389,13 +1389,13 @@ pub fn movement_is_walkable_hit(
     impact_normal_z: f32,
     walkable_floor_z: f32,
 ) -> bool {
-    let cmc = blood_ark_functions.Nl_UCharacterMovementComponent { walkable_floor_z }
-    let hit = blood_ark_functions.Nl_FHitResult {
+    let cmc = blood_ark_client_core.Nl_UCharacterMovementComponent { walkable_floor_z }
+    let hit = blood_ark_client_core.Nl_FHitResult {
         b_blocking_hit,
         b_start_penetrating,
         impact_normal_z,
     }
-    let heard = blood_ark_functions.Heard { on: false }
+    let heard = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_character_movement_component_is_walkable(cmc, 0u64, hit, mut heard)
 }
 
@@ -1410,13 +1410,13 @@ pub fn movement_handle_slope_boosting(
     normal: math.Vec3,
     impact_normal_z: f32,
 ) -> math.Vec3 {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {}
-    let hit = blood_ark_functions.FHitResult { impact_normal_z }
-    let r = cmc.handle_slope_boosting(
-        blood_ark_functions.FVector { x: slide_result.x, y: slide_result.y, z: slide_result.z },
-        blood_ark_functions.FVector { x: delta.x, y: delta.y, z: delta.z },
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {}
+    let hit = blood_ark_client_core.FHitResult { impact_normal_z }
+    let r = blood_ark_client_anim_move_cam_net.u_character_movement_component__handle_slope_boosting(cmc,
+        blood_ark_client_core.FVector { x: slide_result.x, y: slide_result.y, z: slide_result.z },
+        blood_ark_client_core.FVector { x: delta.x, y: delta.y, z: delta.z },
         time,
-        blood_ark_functions.FVector { x: normal.x, y: normal.y, z: normal.z },
+        blood_ark_client_core.FVector { x: normal.x, y: normal.y, z: normal.z },
         hit,
     )
     math.Vec3.new(r.x, r.y, r.z)
@@ -1431,10 +1431,10 @@ pub fn movement_adjust_upper_hemisphere_impact(
     normal_z: f32,
     upper_impact_normal_scale: f32,
 ) -> math.Vec3 {
-    let cmc = blood_ark_functions.UCharacterMovementComponent { upper_impact_normal_scale }
-    let hit = blood_ark_functions.FHitResult { normal_z }
-    let r = cmc.adjust_upper_hemisphere_impact(
-        blood_ark_functions.FVector { x: delta.x, y: delta.y, z: delta.z },
+    let cmc = blood_ark_client_core.UCharacterMovementComponent { upper_impact_normal_scale }
+    let hit = blood_ark_client_core.FHitResult { normal_z }
+    let r = blood_ark_client_anim_move_cam_net.u_character_movement_component__adjust_upper_hemisphere_impact(cmc,
+        blood_ark_client_core.FVector { x: delta.x, y: delta.y, z: delta.z },
         hit,
     )
     math.Vec3.new(r.x, r.y, r.z)
@@ -1445,8 +1445,8 @@ pub fn movement_adjust_upper_hemisphere_impact(
 /// @derived ShooterGame.exe UCharacterMovementComponent::Launch
 @budget(max_heap_allocs: 0)
 pub fn movement_launch_pending(vel: math.Vec3, no_lower_velocity: bool) -> (math.Vec3, bool) {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {}
-    cmc.launch(blood_ark_functions.FVector { x: vel.x, y: vel.y, z: vel.z }, no_lower_velocity)
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {}
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__launch(mut cmc, blood_ark_client_core.FVector { x: vel.x, y: vel.y, z: vel.z }, no_lower_velocity)
     (
         math.Vec3.new(cmc.pending_launch_velocity_x, cmc.pending_launch_velocity_y, cmc.pending_launch_velocity_z),
         cmc.b_pending_launch_no_lower_velocity,
@@ -1512,14 +1512,14 @@ pub fn SurvivorController.current_movement_mode(s: SurvivorController) -> u8 {
 /// `UCharacterMovementComponent` mode predicates.
 /// @derived ShooterGame.exe UCharacterMovementComponent::IsMovingOnGround
 pub fn movement_mode_state(mode: u8) -> (bool, bool, bool, bool) {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         updated_component: 1u64,
         movement_mode: mode,
     }
-    let heard = blood_ark_functions.Heard { on: false }
+    let heard = blood_ark_client_core.Heard { on: false }
     (
-        cmc.is_moving_on_ground(mut heard),
+        blood_ark_client_anim_move_cam_net.u_character_movement_component__is_moving_on_ground(cmc, mut heard),
         cmc.is_falling(mut heard),
         cmc.is_swimming(mut heard),
         cmc.is_flying(mut heard),
@@ -1539,7 +1539,7 @@ pub fn movement_max_speed(
     is_crouched: bool,
     is_prone: bool,
 ) -> f32 {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         movement_mode: mode,
         max_walk_speed: walk,
@@ -1548,7 +1548,7 @@ pub fn movement_max_speed(
         max_swim_speed: swim,
         max_fly_speed: fly,
     }
-    let ch = blood_ark_functions.ACharacter { b_is_crouched: is_crouched, b_is_prone: is_prone }
+    let ch = blood_ark_client_core.ACharacter { b_is_crouched: is_crouched, b_is_prone: is_prone }
     bind_u_character_movement_component_get_max_speed(cmc, ch)
 }
 
@@ -1556,7 +1556,7 @@ pub fn movement_max_speed(
 /// `UCharacterMovementComponent::CanCrouchInCurrentState` and `CanProneInCurrentState`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::CanCrouchInCurrentState
 pub fn movement_can_crouch_prone(mode: u8, nav_can_crouch: bool) -> (bool, bool) {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         updated_component: 1u64,
         movement_mode: mode,
@@ -1572,14 +1572,14 @@ pub fn movement_can_crouch_prone(mode: u8, nav_can_crouch: bool) -> (bool, bool)
 /// `UCharacterMovementComponent::CanWalkOffLedges`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::CanWalkOffLedges
 pub fn movement_can_walk_off_ledges(can_walk_off: bool, can_walk_off_crouching: bool, is_crouched: bool) -> bool {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         b_can_walk_off_ledges: can_walk_off,
         b_can_walk_off_ledges_when_crouching: can_walk_off_crouching,
     }
-    let ch = blood_ark_functions.ACharacter { b_is_crouched: is_crouched }
-    let heard = blood_ark_functions.Heard { on: false }
-    cmc.can_walk_off_ledges(ch, mut heard)
+    let ch = blood_ark_client_core.ACharacter { b_is_crouched: is_crouched }
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__can_walk_off_ledges(cmc, ch, mut heard)
 }
 
 /// Checks whether a perch check is needed via lifted `ShooterGame.exe`
@@ -1596,17 +1596,17 @@ pub fn movement_should_compute_perch_result(
     perch_radius_threshold: f32,
     check_radius: bool,
 ) -> bool {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         perch_radius_threshold,
     }
-    let cap = blood_ark_functions.UCapsuleComponent {
+    let cap = blood_ark_client_core.UCapsuleComponent {
         component_to_world_scale3_d_x: 1.0f32,
         component_to_world_scale3_d_y: 1.0f32,
         component_to_world_scale3_d_z: 1.0f32,
         capsule_radius,
     }
-    let hit = blood_ark_functions.FHitResult {
+    let hit = blood_ark_client_core.FHitResult {
         b_blocking_hit,
         b_start_penetrating,
         location_x: hit_loc_x,
@@ -1614,17 +1614,17 @@ pub fn movement_should_compute_perch_result(
         impact_point_x: impact_x,
         impact_point_y: impact_y,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    cmc.should_compute_perch_result(hit, check_radius, cap, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__should_compute_perch_result(cmc, hit, check_radius, cap, mut heard)
 }
 
 /// Updates clamped `WalkableFloorZ` and derived `WalkableFloorAngle` via lifted `ShooterGame.exe`
 /// `UCharacterMovementComponent::SetWalkableFloorZ`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::SetWalkableFloorZ
 pub fn movement_set_walkable_floor_z(z: f32) -> (f32, f32) {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {}
-    let heard = blood_ark_functions.Heard { on: false }
-    cmc.set_walkable_floor_z(z, mut heard)
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {}
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__set_walkable_floor_z(mut cmc, z, mut heard)
     (cmc.walkable_floor_z, cmc.walkable_floor_angle)
 }
 
@@ -1633,9 +1633,9 @@ pub fn movement_set_walkable_floor_z(z: f32) -> (f32, f32) {
 /// @derived ShooterGame.exe UCharacterMovementComponent::UpdateFromCompressedFlags
 @budget(max_heap_allocs: 0)
 pub fn movement_update_from_compressed_flags(flags: u8, prev_pressed_jump: bool) -> (bool, bool, bool, f32) {
-    let cmc = blood_ark_functions.UCharacterMovementComponent { character_owner: 1u64 }
-    let ch = blood_ark_functions.ACharacter { b_pressed_jump: prev_pressed_jump, jump_key_hold_time: 1.5f32 }
-    cmc.update_from_compressed_flags(flags, mut ch)
+    let cmc = blood_ark_client_core.UCharacterMovementComponent { character_owner: 1u64 }
+    let ch = blood_ark_client_core.ACharacter { b_pressed_jump: prev_pressed_jump, jump_key_hold_time: 1.5f32 }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__update_from_compressed_flags(mut cmc, flags, mut ch)
     (ch.b_pressed_jump, cmc.b_wants_to_crouch, cmc.b_wants_to_prone, ch.jump_key_hold_time)
 }
 
@@ -1649,16 +1649,16 @@ pub fn movement_scale_input_accel(
     max_accel: f32,
     accel_mod: f32,
 ) -> (f32, f32, f32, f32) {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         max_acceleration: max_accel,
         acceleration_x: ax * max_accel,
         acceleration_y: ay * max_accel,
         acceleration_z: az * max_accel,
     }
-    let ch = blood_ark_functions.ACharacter { extra_max_acceleration_modifier: accel_mod }
-    let heard = blood_ark_functions.Heard { on: false }
-    let scaled = cmc.scale_input_acceleration(blood_ark_functions.FVector { x: ax, y: ay, z: az }, ch, mut heard)
+    let ch = blood_ark_client_core.ACharacter { extra_max_acceleration_modifier: accel_mod }
+    let heard = blood_ark_client_core.Heard { on: false }
+    let scaled = blood_ark_client_anim_move_cam_net.u_character_movement_component__scale_input_acceleration(cmc, blood_ark_client_core.FVector { x: ax, y: ay, z: az }, ch, mut heard)
     let analog = cmc.compute_analog_input_modifier(ch, mut heard)
     (scaled.x, scaled.y, scaled.z, analog)
 }
@@ -1677,13 +1677,13 @@ pub fn movement_compute_slide_vector(
     capsule_half_height: f32,
     mode: u8,
 ) -> math.Vec3 {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         updated_component: 1u64,
         movement_mode: mode,
         upper_impact_normal_scale: 1.0f32,
     }
-    let hit = blood_ark_functions.FHitResult {
+    let hit = blood_ark_client_core.FHitResult {
         normal_z: hit_normal_z,
         impact_point_x: impact_point.x,
         impact_point_y: impact_point.y,
@@ -1692,19 +1692,19 @@ pub fn movement_compute_slide_vector(
         location_y: hit_loc.y,
         location_z: hit_loc.z,
     }
-    let cap = blood_ark_functions.UCapsuleComponent {
+    let cap = blood_ark_client_core.UCapsuleComponent {
         component_to_world_scale3_d_x: 1.0f32,
         component_to_world_scale3_d_y: 1.0f32,
         component_to_world_scale3_d_z: 1.0f32,
         capsule_radius,
         capsule_half_height,
     }
-    let prim = blood_ark_functions.UPrimitiveComponent { component_to_world_translation_z: hit_loc.z }
-    let heard = blood_ark_functions.Heard { on: false }
-    let r = cmc.compute_slide_vector(
-        blood_ark_functions.FVector { x: delta.x, y: delta.y, z: delta.z },
+    let prim = blood_ark_client_core.UPrimitiveComponent { component_to_world_translation_z: hit_loc.z }
+    let heard = blood_ark_client_core.Heard { on: false }
+    let r = blood_ark_client_anim_move_cam_net.u_character_movement_component__compute_slide_vector(cmc,
+        blood_ark_client_core.FVector { x: delta.x, y: delta.y, z: delta.z },
         time,
-        blood_ark_functions.FVector { x: normal.x, y: normal.y, z: normal.z },
+        blood_ark_client_core.FVector { x: normal.x, y: normal.y, z: normal.z },
         hit,
         cap,
         prim,
@@ -1724,14 +1724,14 @@ pub fn movement_compute_orient_to_movement(
     cur_yaw: f32,
     cur_roll: f32,
 ) -> (f32, f32, f32) {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         acceleration_x: accel_x,
         acceleration_y: accel_y,
         acceleration_z: accel_z,
     }
-    let cur = blood_ark_functions.FRotator { pitch: cur_pitch, yaw: cur_yaw, roll: cur_roll }
-    let heard = blood_ark_functions.Heard { on: false }
-    let r = cmc.compute_orient_to_movement_rotation(cur, 0.016f32, cur, mut heard)
+    let cur = blood_ark_client_core.FRotator { pitch: cur_pitch, yaw: cur_yaw, roll: cur_roll }
+    let heard = blood_ark_client_core.Heard { on: false }
+    let r = blood_ark_client_anim_move_cam_net.u_character_movement_component__compute_orient_to_movement_rotation(cmc, cur, 0.016f32, cur, mut heard)
     (r.pitch, r.yaw, r.roll)
 }
 
@@ -1739,23 +1739,23 @@ pub fn movement_compute_orient_to_movement(
 /// `UCharacterMovementComponent::PackNetworkMovementMode`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::PackNetworkMovementMode
 pub fn movement_pack_network_mode(mode: u8, custom_mode: u8) -> u8 {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         movement_mode: mode,
         custom_movement_mode: custom_mode,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    cmc.pack_network_movement_mode(mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__pack_network_movement_mode(cmc, mut heard)
 }
 
 /// Applies `FWalkableSlopeOverride::ModifyWalkableFloorZ` via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FWalkableSlopeOverride::ModifyWalkableFloorZ
 pub fn movement_modify_walkable_floor_z(behavior: u8, slope_angle_deg: f32, base_floor_z: f32) -> f32 {
-    let ov = blood_ark_functions.FWalkableSlopeOverride {
+    let ov = blood_ark_client_core.FWalkableSlopeOverride {
         walkable_slope_behavior: behavior,
         walkable_slope_angle: slope_angle_deg,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    ov.modify_walkable_floor_z(base_floor_z, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.f_walkable_slope_override__modify_walkable_floor_z(ov, base_floor_z, mut heard)
 }
 
 /// Populates an `FFindFloorResult` from a capsule sweep hit via lifted `ShooterGame.exe`
@@ -1770,14 +1770,14 @@ pub fn movement_floor_result_from_sweep(
     walkable_floor_z: f32,
 ) -> (bool, bool, bool, f32, f32) {
     let walkable = movement_is_walkable_hit(b_blocking_hit, b_start_penetrating, impact_normal_z, walkable_floor_z)
-    let ff = blood_ark_functions.FFindFloorResult {}
-    let hr = blood_ark_functions.FHitResult {
+    let ff = blood_ark_client_core.FFindFloorResult {}
+    let hr = blood_ark_client_core.FHitResult {
         b_blocking_hit,
         b_start_penetrating,
         impact_normal_z,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    ff.set_from_sweep(hr, floor_dist, walkable, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.f_find_floor_result__set_from_sweep(mut ff, hr, floor_dist, walkable, mut heard)
     (ff.b_blocking_hit, ff.b_walkable_floor, ff.b_line_trace, ff.floor_dist, ff.line_dist)
 }
 
@@ -1785,54 +1785,54 @@ pub fn movement_floor_result_from_sweep(
 /// `FNetworkPredictionData_Client_Character::GetSavedMoveIndex`.
 /// @derived ShooterGame.exe FNetworkPredictionData_Client_Character::GetSavedMoveIndex
 pub fn movement_get_saved_move_index(time_stamp: f32, move_ts: [f32]) -> i32 {
-    let moves = Vec.with_capacity<blood_ark_functions.FSavedMove_Character>(move_ts.len())
+    let moves = Vec.with_capacity<blood_ark_client_core.FSavedMove_Character>(move_ts.len())
     for ts in move_ts {
-        moves.push(blood_ark_functions.FSavedMove_Character { time_stamp: ts })
+        moves.push(blood_ark_client_core.FSavedMove_Character { time_stamp: ts })
     }
-    let pd = blood_ark_functions.FNetworkPredictionData_Client_Character {
+    let pd = blood_ark_client_core.FNetworkPredictionData_Client_Character {
         saved_moves_count: moves.len().to_i32(),
         last_acked_move_object: 0u64,
     }
-    pd.get_saved_move_index(time_stamp, blood_ark_functions.FSavedMove_Character {}, moves)
+    blood_ark_client_anim_move_cam_net.f_network_prediction_data_client_character__get_saved_move_index(pd, time_stamp, blood_ark_client_core.FSavedMove_Character {}, moves)
 }
 
 /// Checks whether path following can stop in the current movement mode via lifted `ShooterGame.exe`
 /// `UCharacterMovementComponent::CanStopPathFollowing`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::CanStopPathFollowing
 pub fn movement_can_stop_path_following(mode: u8) -> bool {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         updated_component: 1u64,
         movement_mode: mode,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    cmc.can_stop_path_following(mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__can_stop_path_following(cmc, mut heard)
 }
 
 /// Checks whether the character is flying or in controlled falling via lifted `ShooterGame.exe`
 /// `UCharacterMovementComponent::IsFlyingOrControlledFalling`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::IsFlyingOrControlledFalling
 pub fn movement_is_flying_or_controlled_falling(mode: u8, override_new_fall_vel: bool) -> bool {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         movement_mode: mode,
     }
-    let ch = blood_ark_functions.ACharacter { b_override_new_fall_velocity: override_new_fall_vel }
-    let heard = blood_ark_functions.Heard { on: false }
-    cmc.is_flying_or_controlled_falling(ch, mut heard)
+    let ch = blood_ark_client_core.ACharacter { b_override_new_fall_velocity: override_new_fall_vel }
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__is_flying_or_controlled_falling(cmc, ch, mut heard)
 }
 
 /// Queries modified max acceleration via lifted `ShooterGame.exe`
 /// `UCharacterMovementComponent::GetModifiedMaxAcceleration` and `K2_GetModifiedMaxAcceleration`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetModifiedMaxAcceleration
 pub fn movement_modified_max_accel(max_accel: f32, accel_mod: f32) -> (f32, f32) {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         max_acceleration: max_accel,
     }
-    let ch = blood_ark_functions.ACharacter { extra_max_acceleration_modifier: accel_mod }
-    let heard = blood_ark_functions.Heard { on: false }
-    (cmc.get_modified_max_acceleration(ch, mut heard), cmc.k2_get_modified_max_acceleration(ch, mut heard))
+    let ch = blood_ark_client_core.ACharacter { extra_max_acceleration_modifier: accel_mod }
+    let heard = blood_ark_client_core.Heard { on: false }
+    (blood_ark_client_anim_move_cam_net.u_character_movement_component__get_modified_max_acceleration(cmc, ch, mut heard), cmc.k2_get_modified_max_acceleration(ch, mut heard))
 }
 
 /// Reads the root motion anim montage instance pointer via lifted `ShooterGame.exe`
@@ -1840,33 +1840,33 @@ pub fn movement_modified_max_accel(max_accel: f32, accel_mod: f32) -> (f32, f32)
 /// @derived ShooterGame.exe ACharacter::GetRootMotionAnimMontageInstance
 @budget(max_heap_allocs: 0)
 pub fn movement_root_motion_montage(mesh_ptr: u64, anim_inst_ptr: u64, montage_ptr: u64) -> u64 {
-    let ch = blood_ark_functions.ACharacter { mesh_object: mesh_ptr }
-    let sk = blood_ark_functions.USkeletalMeshComponent { anim_script_instance: anim_inst_ptr }
-    let ai = blood_ark_functions.UAnimInstance { root_motion_montage_instance: montage_ptr }
-    ch.get_root_motion_anim_montage_instance(sk, ai)
+    let ch = blood_ark_client_core.ACharacter { mesh_object: mesh_ptr }
+    let sk = blood_ark_client_core.USkeletalMeshComponent { anim_script_instance: anim_inst_ptr }
+    let ai = blood_ark_client_core.UAnimInstance { root_motion_montage_instance: montage_ptr }
+    blood_ark_client_anim_move_cam_net.a_character__get_root_motion_anim_montage_instance(ch, sk, ai)
 }
 
 /// Checks whether dedicated-server ticking is forced every frame via lifted `ShooterGame.exe`
 /// `UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame
 pub fn movement_should_force_dedicated_tick(force_every_frame: bool) -> bool {
-    let cmc = blood_ark_functions.UCharacterMovementComponent {
+    let cmc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         b_dedicated_force_ticking_every_frame: force_every_frame,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    cmc.should_force_dedicated_tick_every_frame(mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__should_force_dedicated_tick_every_frame(cmc, mut heard)
 }
 
 /// Reads movement base and verifies client timestamp via lifted `ShooterGame.exe` `UCharacterMovementComponent`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetMovementBase
 @budget(max_heap_allocs: 0)
 pub fn movement_base_and_verify_ts(base_ptr: u64, prev_ts: f32, new_ts: f32) -> (u64, bool) {
-    let mc = blood_ark_functions.UCharacterMovementComponent {
+    let mc = blood_ark_client_core.UCharacterMovementComponent {
         character_owner: 1u64,
         min_time_between_time_stamp_resets: 240.0f32,
     }
-    let ch = blood_ark_functions.ACharacter { based_movement_movement_base: base_ptr }
-    let srv = blood_ark_functions.FNetworkPredictionData_Server_Character { current_client_time_stamp: prev_ts }
-    (mc.get_movement_base(ch), mc.verify_client_time_stamp(new_ts, mut srv))
+    let ch = blood_ark_client_core.ACharacter { based_movement_movement_base: base_ptr }
+    let srv = blood_ark_client_core.FNetworkPredictionData_Server_Character { current_client_time_stamp: prev_ts }
+    (blood_ark_client_anim_move_cam_net.u_character_movement_component__get_movement_base(mc, ch), mc.verify_client_time_stamp(new_ts, mut srv))
 }

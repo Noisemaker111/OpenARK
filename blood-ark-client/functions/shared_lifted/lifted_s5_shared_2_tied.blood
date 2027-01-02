@@ -1,0 +1,560 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_shared_2".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_shared_lifted
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s5_shared_2_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "AShooterPlayerController::CheckForPlayerInventory" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let world = blood_ark_client_core.Nl_UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            a_shooter_player_controller_check_for_player_inventory(this, world, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::EndArkGamepadDpadLeft" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { b_gamepad_hotbar_modifier_pressed: f.bool(["this.bGamepadHotbarModifierPressed"]), held_item_slot_8: f.number(["this.HeldItemSlot.8"]).to_u8(), used_item_slot_8: f.number(["this.UsedItemSlot.8"]).to_u8(), held_item_slot_0: f.number(["this.HeldItemSlot.0"]).to_u8(), used_item_slot_0: f.number(["this.UsedItemSlot.0"]).to_u8(), modifed_button_count: f.number(["this.ModifedButtonCount"]).to_i32(), pawn: f.thing(["this.Pawn"]), b_hide_gun: f.bool(["this.bHideGun"]), b_enemy_invisible: f.bool(["this.bEnemyInvisible"]), b_is_admin_pause_ui_enabled: f.bool(["this.bIsAdminPauseUIEnabled"]), b_use_pressed: f.bool(["this.bUsePressed"]), b_force_craft_button_held: f.bool(["this.bForceCraftButtonHeld"]) }
+            let n1_6 = blood_ark_client_core.Nl_APawn {}
+            a_shooter_player_controller_end_ark_gamepad_dpad_left(mut this, n1_6, mut f.heard)
+            f.put(["this.HeldItemSlot.0"], "${this.held_item_slot_0}")
+            f.put(["this.HeldItemSlot.8"], "${this.held_item_slot_8}")
+            f.put(["this.UsedItemSlot.0"], "${this.used_item_slot_0}")
+            f.put(["this.UsedItemSlot.8"], "${this.used_item_slot_8}")
+            f.put(["this.bHideGun"], if this.b_hide_gun { "T" } else { "F" })
+            f.put(["this.bEnemyInvisible"], if this.b_enemy_invisible { "T" } else { "F" })
+            f.put(["this.bIsAdminPauseUIEnabled"], if this.b_is_admin_pause_ui_enabled { "T" } else { "F" })
+            f.put(["this.bUsePressed"], if this.b_use_pressed { "T" } else { "F" })
+            f.put(["this.bForceCraftButtonHeld"], if this.b_force_craft_button_held { "T" } else { "F" })
+            f.put(["this.bGamepadHotbarModifierPressed"], if this.b_gamepad_hotbar_modifier_pressed { "T" } else { "F" })
+            f.put(["this.ModifedButtonCount"], "${this.modifed_button_count}")
+            f.give("-")
+        }
+        "AShooterPlayerController::PingNearbyPlayers" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { role: f.number(["this.Role"]).to_u8(), ping_notify_radius: f.f32(["this.PingNotifyRadius"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FReplicatePingData { rep_pinged_component: f.thing(["arg0*.Rep_PingedComponent"]), rep_pinged_location_z: f.f32(["arg0*.Rep_PingedLocation.Z"]), rep_pinged_location_y: f.f32(["arg0*.Rep_PingedLocation.Y"]), rep_pinged_location_x: f.f32(["arg0*.Rep_PingedLocation.X"]) }
+            let n2_1 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let n16_22 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n17_35 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_38 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_41 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_44 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_47 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_50 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_53 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_56 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n26_69 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            a_shooter_player_controller_ping_nearby_players(this, arg1, arg1_obj, n2_1, n16_22, n17_35, n17_38, n17_41, n17_44, n17_47, n17_50, n17_53, n17_56, n26_69, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::SetControllerGamepadActive" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { player: f.thing(["this.Player"]), player_camera_manager: f.number(["this.PlayerCameraManager"]), controlling_dir_track_inst: f.number(["this.ControllingDirTrackInst"]), target_view_rotation_pitch: f.f32(["this.TargetViewRotation.Pitch"]), player_camera_manager_class_class: f.number(["this.PlayerCameraManagerClass.Class"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg3 = f.number(["arg2"])
+            let n1_0 = blood_ark_client_core.Nl_ULocalPlayer {}
+            let n15_79331280 = blood_ark_client_core.Nl_FSlateApplication {}
+            let arr_142_u32: Vec<u32> = []
+            let arr_188_i32: Vec<i32> = []
+            let arr_498_u32: Vec<u32> = []
+            let arr_2811_u32: Vec<u32> = []
+            let arr_797_u32: Vec<u32> = []
+            let arr_1939_u32: Vec<u32> = []
+            let arr_746_u32: Vec<u32> = []
+            a_shooter_player_controller_set_controller_gamepad_active(this, arg1, arg3, n1_0, n15_79331280, arr_142_u32, arr_188_i32, arr_498_u32, arr_2811_u32, arr_797_u32, arr_1939_u32, arr_746_u32, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::SpectatorNextPlayer" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { spectator_pawn: f.thing(["this.SpectatorPawn"]), b_is_admin: f.bool(["this.bIsAdmin"]), player_camera_manager: f.number(["this.PlayerCameraManager"]) }
+            let world = blood_ark_client_core.Nl_UWorld { game_state: f.thing(["world.GameState"]) }
+            let n14_1 = blood_ark_client_core.Nl_AShooterGameState {}
+            let n1_0 = blood_ark_client_core.Nl_AShooterSpectatorPawn {}
+            let n17_10 = blood_ark_client_core.Nl_AShooterPlayerController {}
+            let n17_22 = blood_ark_client_core.Nl_USceneComponent {}
+            let n17_10_a_controller = blood_ark_client_core.Nl_AController {}
+            let n19_43 = blood_ark_client_core.Nl_USceneComponent {}
+            a_shooter_player_controller_spectator_next_player(this, world, n14_1, n1_0, n17_10, n17_22, n17_10_a_controller, n19_43, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::StartArkGamepadFaceButtonRight" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { b_gamepad_hotbar_modifier_pressed: f.bool(["this.bGamepadHotbarModifierPressed"]), spectator_pawn: f.thing(["this.SpectatorPawn"]), held_item_slot_6: f.number(["this.HeldItemSlot.6"]).to_u8(), held_item_slot_time_6: f.f64(["this.HeldItemSlotTime.6"]), used_item_slot_6: f.number(["this.UsedItemSlot.6"]).to_u8(), do_f_setting_current_timer: f.f32(["this.DoFSettingCurrentTimer"]), do_f_setting_target_timer: f.f32(["this.DoFSettingTargetTimer"]), structure_placer: f.thing(["this.StructurePlacer"]), b_hidden: f.bool(["this.bHidden"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), modifed_button_count: f.number(["this.ModifedButtonCount"]).to_i32(), pawn: f.thing(["this.Pawn"]), last_enter_stasis_time: f.f64(["this.LastEnterStasisTime"]) }
+            let world = blood_ark_client_core.Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let engine = blood_ark_client_core.Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]), game_viewport: f.thing(["engine.GameViewport"]) }
+            let obj_4 = blood_ark_client_core.Nl_UShooterGameUserSettings {}
+            let n16_46 = blood_ark_client_core.Nl_UShooterGameUserSettings {}
+            let n1_7 = blood_ark_client_core.Nl_APrimalStructurePlacer {}
+            let obj_4_u_game_user_settings = blood_ark_client_core.Nl_UGameUserSettings {}
+            let obj_8 = blood_ark_client_core.Nl_UGameUserSettings {}
+            let obj_8_u_shooter_game_user_settings = blood_ark_client_core.Nl_UShooterGameUserSettings {}
+            let n16_400 = blood_ark_client_core.Nl_UShooterGameUserSettings {}
+            let obj_12 = blood_ark_client_core.Nl_UGameUserSettings {}
+            a_shooter_player_controller_start_ark_gamepad_face_button_right(mut this, world, engine, obj_4, n16_46, n1_7, obj_4_u_game_user_settings, obj_8, obj_8_u_shooter_game_user_settings, n16_400, obj_12, mut f.heard)
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.HeldItemSlot.6"], "${this.held_item_slot_6}")
+            f.put(["this.UsedItemSlot.6"], "${this.used_item_slot_6}")
+            f.put(["this.HeldItemSlotTime.6"], f.heard.f64(this.held_item_slot_time_6))
+            f.put(["this.ModifedButtonCount"], "${this.modifed_button_count}")
+            f.give("-")
+        }
+        "AShooterPlayerState::ClearTribe" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32(), my_player_data: f.thing(["this.MyPlayerData"]), my_tribe_data_tribe_name_data: f.number(["this.MyTribeData.TribeName#data"]), my_tribe_data_tribe_name_count: f.number(["this.MyTribeData.TribeName#num"]).to_i32(), my_tribe_data_tribe_name_room: f.number(["this.MyTribeData.TribeName#max"]).to_i32(), my_tribe_data_last_name_change_time: f.f64(["this.MyTribeData.LastNameChangeTime"]), my_tribe_data_owner_player_data_id: f.number(["this.MyTribeData.OwnerPlayerDataID"]).to_u32(), my_tribe_data_members_player_name_data: f.number(["this.MyTribeData.MembersPlayerName#data"]), my_tribe_data_members_player_name_count: f.number(["this.MyTribeData.MembersPlayerName#num"]).to_i32(), my_tribe_data_members_player_name_room: f.number(["this.MyTribeData.MembersPlayerName#max"]).to_i32(), my_tribe_data_members_player_data_id_data: f.number(["this.MyTribeData.MembersPlayerDataID#data"]), my_tribe_data_members_player_data_id_count: f.number(["this.MyTribeData.MembersPlayerDataID#num"]).to_i32(), my_tribe_data_members_player_data_id_room: f.number(["this.MyTribeData.MembersPlayerDataID#max"]).to_i32(), my_tribe_data_members_rank_groups_data: f.number(["this.MyTribeData.MembersRankGroups#data"]), my_tribe_data_members_rank_groups_count: f.number(["this.MyTribeData.MembersRankGroups#num"]).to_i32(), my_tribe_data_members_rank_groups_room: f.number(["this.MyTribeData.MembersRankGroups#max"]).to_i32(), my_tribe_data_slot_freed_time_data: f.number(["this.MyTribeData.SlotFreedTime#data"]), my_tribe_data_slot_freed_time_count: f.number(["this.MyTribeData.SlotFreedTime#num"]).to_i32(), my_tribe_data_slot_freed_time_room: f.number(["this.MyTribeData.SlotFreedTime#max"]).to_i32(), my_tribe_data_tribe_admins_data: f.number(["this.MyTribeData.TribeAdmins#data"]), my_tribe_data_tribe_admins_count: f.number(["this.MyTribeData.TribeAdmins#num"]).to_i32(), my_tribe_data_tribe_admins_room: f.number(["this.MyTribeData.TribeAdmins#max"]).to_i32(), my_tribe_data_tribe_alliances_data: f.number(["this.MyTribeData.TribeAlliances#data"]), my_tribe_data_tribe_alliances_count: f.number(["this.MyTribeData.TribeAlliances#num"]).to_i32(), my_tribe_data_tribe_alliances_room: f.number(["this.MyTribeData.TribeAlliances#max"]).to_i32(), my_tribe_data_b_set_government: f.bool(["this.MyTribeData.bSetGovernment"]), my_tribe_data_tribe_government_tribe_govern_pin_code: f.number(["this.MyTribeData.TribeGovernment.TribeGovern_PINCode"]).to_i32(), my_tribe_data_tribe_government_tribe_govern_dino_ownership: f.number(["this.MyTribeData.TribeGovernment.TribeGovern_DinoOwnership"]).to_i32(), my_tribe_data_tribe_government_tribe_govern_structure_ownership: f.number(["this.MyTribeData.TribeGovernment.TribeGovern_StructureOwnership"]).to_i32(), my_tribe_data_tribe_government_tribe_govern_dino_taming: f.number(["this.MyTribeData.TribeGovernment.TribeGovern_DinoTaming"]).to_i32(), my_tribe_data_tribe_government_tribe_govern_dino_unclaim_admin_only: f.number(["this.MyTribeData.TribeGovernment.TribeGovern_DinoUnclaimAdminOnly"]).to_i32(), my_tribe_data_members_configs_data: f.number(["this.MyTribeData.MembersConfigs#data"]), my_tribe_data_members_configs_count: f.number(["this.MyTribeData.MembersConfigs#num"]).to_i32(), my_tribe_data_members_configs_room: f.number(["this.MyTribeData.MembersConfigs#max"]).to_i32(), my_tribe_data_tribe_wars_data: f.number(["this.MyTribeData.TribeWars#data"]), my_tribe_data_tribe_wars_count: f.number(["this.MyTribeData.TribeWars#num"]).to_i32(), my_tribe_data_tribe_wars_room: f.number(["this.MyTribeData.TribeWars#max"]).to_i32(), my_tribe_data_tribe_log_data: f.number(["this.MyTribeData.TribeLog#data"]), my_tribe_data_tribe_log_count: f.number(["this.MyTribeData.TribeLog#num"]).to_i32(), my_tribe_data_tribe_log_room: f.number(["this.MyTribeData.TribeLog#max"]).to_i32(), my_tribe_data_log_index: f.number(["this.MyTribeData.LogIndex"]).to_i32(), my_tribe_data_tribe_rank_groups_data: f.number(["this.MyTribeData.TribeRankGroups#data"]), my_tribe_data_tribe_rank_groups_count: f.number(["this.MyTribeData.TribeRankGroups#num"]).to_i32(), my_tribe_data_tribe_rank_groups_room: f.number(["this.MyTribeData.TribeRankGroups#max"]).to_i32(), my_tribe_data_num_tribe_dinos: f.number(["this.MyTribeData.NumTribeDinos"]).to_i32(), my_tribe_data_last_merged_time: f.f64(["this.MyTribeData.LastMergedTime"]), my_tribe_data_members_player_data_id_set_server_elements_data_count: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.Data#num"]).to_i32(), my_tribe_data_members_player_data_id_set_server_elements_data_room: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.Data#max"]).to_i32(), my_tribe_data_members_player_data_id_set_server_elements_data_data: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.Data#data"]), my_tribe_data_members_player_data_id_set_server_elements_first_free_index: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.FirstFreeIndex"]).to_i32(), my_tribe_data_members_player_data_id_set_server_elements_num_free_indices: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.NumFreeIndices"]).to_i32(), my_tribe_data_members_player_data_id_set_server_elements_allocation_flags_num_bits: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.NumBits"]).to_i32(), my_tribe_data_members_player_data_id_set_server_elements_allocation_flags_max_bits: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.MaxBits"]).to_i32(), my_tribe_data_members_player_data_id_set_server_elements_allocation_flags_secondary_data_data: f.number(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.SecondaryData.Data"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), my_player_data_struct_my_player_character_config_player_character_name_count: f.number(["this.MyPlayerDataStruct.MyPlayerCharacterConfig.PlayerCharacterName#num"]).to_i32(), my_player_data_struct_my_player_character_config_player_character_name_data: f.thing(["this.MyPlayerDataStruct.MyPlayerCharacterConfig.PlayerCharacterName#data"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = f.thing(["arg2"])
+            let world = blood_ark_client_core.Nl_UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), net_driver: f.thing(["world.NetDriver"]) }
+            let n1_1 = blood_ark_client_core.Nl_UPrimalPlayerData {}
+            let arg3_obj = blood_ark_client_core.Nl_APlayerController { player_state: f.thing(["arg2*.PlayerState"]) }
+            let n14_2 = blood_ark_client_core.Nl_AShooterGameMode {}
+            let n14_18 = blood_ark_client_core.Nl_UNetDriver {}
+            a_shooter_player_state_clear_tribe(mut this, arg1, arg2, arg3, world, n1_1, arg3_obj, n14_2, n14_18, mut f.heard)
+            f.put(["this.TargetingTeam"], "${this.targeting_team}")
+            f.put(["this.MyTribeData.TribeName#data"], f.heard.thing(this.my_tribe_data_tribe_name_data))
+            f.put(["this.MyTribeData.TribeName#num"], "${this.my_tribe_data_tribe_name_count}")
+            f.put(["this.MyTribeData.TribeName#max"], "${this.my_tribe_data_tribe_name_room}")
+            f.put(["this.MyTribeData.LastNameChangeTime"], f.heard.f64(this.my_tribe_data_last_name_change_time))
+            f.put(["this.MyTribeData.OwnerPlayerDataID"], "${this.my_tribe_data_owner_player_data_id}")
+            f.put(["this.MyTribeData.TribeID"], "${this.my_tribe_data_tribe_id}")
+            f.put(["this.MyTribeData.MembersPlayerName#data"], f.heard.thing(this.my_tribe_data_members_player_name_data))
+            f.put(["this.MyTribeData.MembersPlayerName#num"], "${this.my_tribe_data_members_player_name_count}")
+            f.put(["this.MyTribeData.MembersPlayerName#max"], "${this.my_tribe_data_members_player_name_room}")
+            f.put(["this.MyTribeData.MembersPlayerDataID#data"], f.heard.thing(this.my_tribe_data_members_player_data_id_data))
+            f.put(["this.MyTribeData.MembersPlayerDataID#num"], "${this.my_tribe_data_members_player_data_id_count}")
+            f.put(["this.MyTribeData.MembersPlayerDataID#max"], "${this.my_tribe_data_members_player_data_id_room}")
+            f.put(["this.MyTribeData.MembersRankGroups#data"], f.heard.thing(this.my_tribe_data_members_rank_groups_data))
+            f.put(["this.MyTribeData.MembersRankGroups#num"], "${this.my_tribe_data_members_rank_groups_count}")
+            f.put(["this.MyTribeData.MembersRankGroups#max"], "${this.my_tribe_data_members_rank_groups_room}")
+            f.put(["this.MyTribeData.SlotFreedTime#data"], f.heard.thing(this.my_tribe_data_slot_freed_time_data))
+            f.put(["this.MyTribeData.SlotFreedTime#num"], "${this.my_tribe_data_slot_freed_time_count}")
+            f.put(["this.MyTribeData.SlotFreedTime#max"], "${this.my_tribe_data_slot_freed_time_room}")
+            f.put(["this.MyTribeData.TribeAdmins#data"], f.heard.thing(this.my_tribe_data_tribe_admins_data))
+            f.put(["this.MyTribeData.TribeAdmins#num"], "${this.my_tribe_data_tribe_admins_count}")
+            f.put(["this.MyTribeData.TribeAdmins#max"], "${this.my_tribe_data_tribe_admins_room}")
+            f.put(["this.MyTribeData.TribeAlliances#data"], f.heard.thing(this.my_tribe_data_tribe_alliances_data))
+            f.put(["this.MyTribeData.TribeAlliances#num"], "${this.my_tribe_data_tribe_alliances_count}")
+            f.put(["this.MyTribeData.TribeAlliances#max"], "${this.my_tribe_data_tribe_alliances_room}")
+            f.put(["this.MyTribeData.bSetGovernment"], if this.my_tribe_data_b_set_government { "T" } else { "F" })
+            f.put(["this.MyTribeData.MembersConfigs#data"], f.heard.thing(this.my_tribe_data_members_configs_data))
+            f.put(["this.MyTribeData.MembersConfigs#num"], "${this.my_tribe_data_members_configs_count}")
+            f.put(["this.MyTribeData.MembersConfigs#max"], "${this.my_tribe_data_members_configs_room}")
+            f.put(["this.MyTribeData.TribeWars#data"], f.heard.thing(this.my_tribe_data_tribe_wars_data))
+            f.put(["this.MyTribeData.TribeWars#num"], "${this.my_tribe_data_tribe_wars_count}")
+            f.put(["this.MyTribeData.TribeWars#max"], "${this.my_tribe_data_tribe_wars_room}")
+            f.put(["this.MyTribeData.TribeLog#data"], f.heard.thing(this.my_tribe_data_tribe_log_data))
+            f.put(["this.MyTribeData.TribeLog#num"], "${this.my_tribe_data_tribe_log_count}")
+            f.put(["this.MyTribeData.TribeLog#max"], "${this.my_tribe_data_tribe_log_room}")
+            f.put(["this.MyTribeData.LogIndex"], "${this.my_tribe_data_log_index}")
+            f.put(["this.MyTribeData.TribeRankGroups#data"], f.heard.thing(this.my_tribe_data_tribe_rank_groups_data))
+            f.put(["this.MyTribeData.TribeRankGroups#num"], "${this.my_tribe_data_tribe_rank_groups_count}")
+            f.put(["this.MyTribeData.TribeRankGroups#max"], "${this.my_tribe_data_tribe_rank_groups_room}")
+            f.put(["this.MyTribeData.NumTribeDinos"], "${this.my_tribe_data_num_tribe_dinos}")
+            f.put(["this.MyTribeData.LastMergedTime"], f.heard.f64(this.my_tribe_data_last_merged_time))
+            f.put(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.Data#data"], f.heard.thing(this.my_tribe_data_members_player_data_id_set_server_elements_data_data))
+            f.put(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.Data#num"], "${this.my_tribe_data_members_player_data_id_set_server_elements_data_count}")
+            f.put(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.Data#max"], "${this.my_tribe_data_members_player_data_id_set_server_elements_data_room}")
+            f.put(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.my_tribe_data_members_player_data_id_set_server_elements_allocation_flags_secondary_data_data))
+            f.put(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.NumBits"], "${this.my_tribe_data_members_player_data_id_set_server_elements_allocation_flags_num_bits}")
+            f.put(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.AllocationFlags.MaxBits"], "${this.my_tribe_data_members_player_data_id_set_server_elements_allocation_flags_max_bits}")
+            f.put(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.FirstFreeIndex"], "${this.my_tribe_data_members_player_data_id_set_server_elements_first_free_index}")
+            f.put(["this.MyTribeData.MembersPlayerDataIDSet_Server.Elements.NumFreeIndices"], "${this.my_tribe_data_members_player_data_id_set_server_elements_num_free_indices}")
+            f.give("-")
+        }
+        "AShooterPlayerState::IsTribeFounder" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32(), my_tribe_data_owner_player_data_id: f.number(["this.MyTribeData.OwnerPlayerDataID"]).to_u32(), my_player_data_struct_player_data_id: f.number(["this.MyPlayerDataStruct.PlayerDataID"]) }
+            let given = a_shooter_player_state_is_tribe_founder(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "AShooterProjectile::Colorize" => {
+            let this = blood_ark_client_core.Nl_AShooterProjectile { b_use_weapon_colorization: f.bool(["this.bUseWeaponColorization"]), net_driver_name: f.number(["this.NetDriverName"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_use_custom_color: f.bool(["this.bUseCustomColor"]), b_do_full_radial_damage: f.bool(["this.bDoFullRadialDamage"]), b_explode_on_non_blocking_impact: f.bool(["this.bExplodeOnNonBlockingImpact"]), b_radial_damage_ignore_damage_causer: f.bool(["this.bRadialDamageIgnoreDamageCauser"]), b_multi_trace_collide_against_pawns: f.bool(["this.bMultiTraceCollideAgainstPawns"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), primary_actor_tick_target: f.number(["this.PrimaryActorTick.Target"]) }
+            let engine = blood_ark_client_core.Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = blood_ark_client_core.Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let n33_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n35_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n14_7 = blood_ark_client_core.Nl_UNetDriver {}
+            let arr_369_u64: Vec<u64> = []
+            let arr_572_u64: Vec<u64> = []
+            a_shooter_projectile_colorize(this, engine, world, n33_0, n35_0, n14_7, arr_369_u64, arr_572_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterSpectatorPawn::OrbitCamOff" => {
+            let this = blood_ark_client_core.Nl_AShooterSpectatorPawn { b_orbit_camera: f.bool(["this.bOrbitCamera"]), controller: f.thing(["this.Controller"]), spawned_for_controller_object_index: f.number(["this.SpawnedForController.ObjectIndex"]).to_i32(), spawned_for_controller_object_serial_number: f.number(["this.SpawnedForController.ObjectSerialNumber"]).to_i32(), b_active_world_collisions: f.bool(["this.bActiveWorldCollisions"]), current_orbit_cam_target_object_index: f.number(["this.CurrentOrbitCamTarget.ObjectIndex"]).to_i32(), current_orbit_cam_target_object_serial_number: f.number(["this.CurrentOrbitCamTarget.ObjectSerialNumber"]).to_i32(), base_speed_accel: f.f32(["this.BaseSpeedAccel"]), last_orbit_cam_off: f.f32(["this.LastOrbitCamOff"]), root_component: f.thing(["this.RootComponent"]) }
+            let n1_3 = blood_ark_client_core.Nl_AShooterPlayerController {}
+            let world = blood_ark_client_core.Nl_UWorld { game_state: f.thing(["world.GameState"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n14_2 = blood_ark_client_core.Nl_AShooterGameState {}
+            let n1_16 = blood_ark_client_core.Nl_USceneComponent {}
+            let n1_3_a_controller = blood_ark_client_core.Nl_AController {}
+            let n18_37 = blood_ark_client_core.Nl_USceneComponent {}
+            a_shooter_spectator_pawn_orbit_cam_off(mut this, n1_3, world, n14_2, n1_16, n1_3_a_controller, n18_37, mut f.heard)
+            f.put(["this.bOrbitCamera"], if this.b_orbit_camera { "T" } else { "F" })
+            f.put(["this.bActiveWorldCollisions"], if this.b_active_world_collisions { "T" } else { "F" })
+            f.put(["this.CurrentOrbitCamTarget.ObjectIndex"], "${this.current_orbit_cam_target_object_index}")
+            f.put(["this.CurrentOrbitCamTarget.ObjectSerialNumber"], "${this.current_orbit_cam_target_object_serial_number}")
+            f.put(["this.BaseSpeedAccel"], f.heard.f32(this.base_speed_accel))
+            f.put(["this.LastOrbitCamOff"], f.heard.f32(this.last_orbit_cam_off))
+            f.give("-")
+        }
+        "FAhoCorasickMatcher::Search" => {
+            let this = blood_ark_client_core.Nl_FAhoCorasickMatcher { states_count: f.number(["this.States#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg4 = f.number(["arg3"])
+            let given = f_aho_corasick_matcher_search(this, arg1, arg3, arg4, mut f.heard)
+            f.give("${given}")
+        }
+        "FAreaNavModifier::SetBox" => {
+            let this = blood_ark_client_core.Nl_FAreaNavModifier { points_count: f.number(["this.Points#num"]).to_i32(), points_room: f.number(["this.Points#max"]).to_i32(), points_data: f.number(["this.Points#data"]) }
+            let arg2_obj = blood_ark_client_core.Nl_FTransform { rotation_x: f.f32(["arg1*.Rotation.X"]), rotation_z: f.f32(["arg1*.Rotation.Z"]), rotation_y: f.f32(["arg1*.Rotation.Y"]), rotation_w: f.f32(["arg1*.Rotation.W"]) }
+            f_area_nav_modifier_set_box(this, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "FAttachedInstancedHarvestingElement::CheckForRepopulation" => {
+            let this = blood_ark_client_core.Nl_FAttachedInstancedHarvestingElement { last_depletion_time: f.f64(["this.LastDepletionTime"]), next_replenish_interval: f.f32(["this.NextReplenishInterval"]), depletion_exhaustion_effect: f.f32(["this.DepletionExhaustionEffect"]), max_harvest_health: f.f32(["this.MaxHarvestHealth"]), b_is_unharvestable: f.bool(["this.bIsUnharvestable"]), b_use_internal_actor_component_octree: f.bool(["this.bUseInternalActorComponentOctree"]), b_registered_internal_actor_component_octree: f.bool(["this.bRegisteredInternalActorComponentOctree"]), position_z: f.f32(["this.Position.Z"]), position_y: f.f32(["this.Position.Y"]), position_x: f.f32(["this.Position.X"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let world = blood_ark_client_core.Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]), internal_specialized_primitive_octree_1: f.thing(["world.InternalSpecializedPrimitiveOctree.1"]), internal_specialized_primitive_octree_3: f.thing(["world.InternalSpecializedPrimitiveOctree.3"]), internal_primitive_octree: f.thing(["world.InternalPrimitiveOctree"]), internal_specialized_primitive_octree_0: f.thing(["world.InternalSpecializedPrimitiveOctree.0"]) }
+            let n1_2 = blood_ark_client_core.Nl_UPrimalHarvestingComponent {}
+            let n14_11 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n26_58 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let n14_75 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n44_122 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let n14_139 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n62_186 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let arg4 = f.number(["arg3"])
+            let n14_202 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n80_249 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let e_50_130 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let arr_8448 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let n35_106 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_24 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_27 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_30 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_33 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_36 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_39 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_42 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n17_45 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n35_88 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n35_91 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n35_94 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n35_97 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n35_100 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n35_103 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n35_109 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n53_152 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n53_155 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n53_158 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n53_161 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n53_164 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n53_167 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n53_170 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n53_173 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n71_215 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n71_218 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n71_221 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n71_224 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n71_227 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n71_230 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n71_233 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n71_236 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let given = f_attached_instanced_harvesting_element_check_for_repopulation(this, arg1, arg2, arg3, world, n1_2, n14_11, n26_58, n14_75, n44_122, n14_139, n62_186, arg4, n14_202, n80_249, e_50_130, arr_8448, n35_106, n17_24, n17_27, n17_30, n17_33, n17_36, n17_39, n17_42, n17_45, n35_88, n35_91, n35_94, n35_97, n35_100, n35_103, n35_109, n53_152, n53_155, n53_158, n53_161, n53_164, n53_167, n53_170, n53_173, n71_215, n71_218, n71_221, n71_224, n71_227, n71_230, n71_233, n71_236, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FAttachedInstancedHarvestingElement::TryMultiUse" => {
+            let this = blood_ark_client_core.Nl_FAttachedInstancedHarvestingElement { parent_harvesting_component: f.thing(["this.ParentHarvestingComponent"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = blood_ark_client_core.Nl_UPrimalHarvestingComponent {}
+            let given = f_attached_instanced_harvesting_element_try_multi_use(this, arg1, arg2, arg3, n1_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FCanvasBoxItem::SetupBox" => {
+            let this = blood_ark_client_core.Nl_FCanvasBoxItem { corners_room: f.number(["this.Corners#max"]).to_i32(), corners_data: f.number(["this.Corners#data"]) }
+            f_canvas_box_item_setup_box(this, mut f.heard)
+            f.give("-")
+        }
+        "FCollisionQueryParams::AddIgnoredActor" => {
+            let this = blood_ark_client_core.Nl_FCollisionQueryParams { ignore_actors_elements_data_count: f.number(["this.IgnoreActors.Elements.Data#num"]).to_i32(), ignore_actors_elements_num_free_indices: f.number(["this.IgnoreActors.Elements.NumFreeIndices"]).to_i32(), ignore_actors_elements_data_room: f.number(["this.IgnoreActors.Elements.Data#max"]).to_i32(), ignore_actors_elements_data_data: f.number(["this.IgnoreActors.Elements.Data#data"]), ignore_actors_elements_allocation_flags_num_bits: f.number(["this.IgnoreActors.Elements.AllocationFlags.NumBits"]).to_i32(), ignore_actors_elements_allocation_flags_max_bits: f.number(["this.IgnoreActors.Elements.AllocationFlags.MaxBits"]).to_i32(), ignore_actors_elements_allocation_flags_secondary_data_data: f.number(["this.IgnoreActors.Elements.AllocationFlags.SecondaryData.Data"]), ignore_actors_elements_first_free_index: f.number(["this.IgnoreActors.Elements.FirstFreeIndex"]).to_i32(), ignore_actors_hash_size: f.number(["this.IgnoreActors.HashSize"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arr_132_i32: Vec<i32> = []
+            f_collision_query_params_add_ignored_actor(mut this, arg1, arg3, arr_132_i32, mut f.heard)
+            f.put(["this.IgnoreActors.Elements.Data#data"], f.heard.thing(this.ignore_actors_elements_data_data))
+            f.put(["this.IgnoreActors.Elements.Data#num"], "${this.ignore_actors_elements_data_count}")
+            f.put(["this.IgnoreActors.Elements.Data#max"], "${this.ignore_actors_elements_data_room}")
+            f.put(["this.IgnoreActors.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.ignore_actors_elements_allocation_flags_secondary_data_data))
+            f.put(["this.IgnoreActors.Elements.AllocationFlags.NumBits"], "${this.ignore_actors_elements_allocation_flags_num_bits}")
+            f.put(["this.IgnoreActors.Elements.AllocationFlags.MaxBits"], "${this.ignore_actors_elements_allocation_flags_max_bits}")
+            f.put(["this.IgnoreActors.Elements.FirstFreeIndex"], "${this.ignore_actors_elements_first_free_index}")
+            f.put(["this.IgnoreActors.Elements.NumFreeIndices"], "${this.ignore_actors_elements_num_free_indices}")
+            f.put(["this.IgnoreActors.HashSize"], "${this.ignore_actors_hash_size}")
+            f.give("-")
+        }
+        "FComboBoxStyle::SetComboButtonStyle" => {
+            let this = blood_ark_client_core.Nl_FComboBoxStyle {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FComboButtonStyle { button_style_normal_image_size_x: f.f32(["arg0*.ButtonStyle.Normal.ImageSize.X"]), button_style_normal_image_size_y: f.f32(["arg0*.ButtonStyle.Normal.ImageSize.Y"]), button_style_normal_draw_as: f.number(["arg0*.ButtonStyle.Normal.DrawAs"]).to_u8(), button_style_normal_margin_left: f.f32(["arg0*.ButtonStyle.Normal.Margin.Left"]), button_style_normal_margin_top: f.f32(["arg0*.ButtonStyle.Normal.Margin.Top"]), button_style_normal_margin_right: f.f32(["arg0*.ButtonStyle.Normal.Margin.Right"]), button_style_normal_margin_bottom: f.f32(["arg0*.ButtonStyle.Normal.Margin.Bottom"]), button_style_normal_tint_deprecated_r: f.f32(["arg0*.ButtonStyle.Normal.Tint_DEPRECATED.R"]), button_style_normal_tint_deprecated_g: f.f32(["arg0*.ButtonStyle.Normal.Tint_DEPRECATED.G"]), button_style_normal_tint_deprecated_b: f.f32(["arg0*.ButtonStyle.Normal.Tint_DEPRECATED.B"]), button_style_normal_tint_deprecated_a: f.f32(["arg0*.ButtonStyle.Normal.Tint_DEPRECATED.A"]), button_style_normal_tiling: f.number(["arg0*.ButtonStyle.Normal.Tiling"]).to_u8(), button_style_normal_mirroring: f.number(["arg0*.ButtonStyle.Normal.Mirroring"]).to_u8(), button_style_normal_image_type: f.number(["arg0*.ButtonStyle.Normal.ImageType"]).to_u8(), button_style_normal_resource_object: f.thing(["arg0*.ButtonStyle.Normal.ResourceObject"]), button_style_normal_resource_name: f.name(["arg0*.ButtonStyle.Normal.ResourceName"]), button_style_normal_b_is_dynamically_loaded: f.bool(["arg0*.ButtonStyle.Normal.bIsDynamicallyLoaded"]), button_style_normal_b_has_u_object_deprecated: f.bool(["arg0*.ButtonStyle.Normal.bHasUObject_DEPRECATED"]), button_style_hovered_image_size_x: f.f32(["arg0*.ButtonStyle.Hovered.ImageSize.X"]), button_style_hovered_image_size_y: f.f32(["arg0*.ButtonStyle.Hovered.ImageSize.Y"]), button_style_hovered_draw_as: f.number(["arg0*.ButtonStyle.Hovered.DrawAs"]).to_u8(), button_style_hovered_margin_left: f.f32(["arg0*.ButtonStyle.Hovered.Margin.Left"]), button_style_hovered_margin_top: f.f32(["arg0*.ButtonStyle.Hovered.Margin.Top"]), button_style_hovered_margin_right: f.f32(["arg0*.ButtonStyle.Hovered.Margin.Right"]), button_style_hovered_margin_bottom: f.f32(["arg0*.ButtonStyle.Hovered.Margin.Bottom"]), button_style_hovered_tint_deprecated_r: f.f32(["arg0*.ButtonStyle.Hovered.Tint_DEPRECATED.R"]), button_style_hovered_tint_deprecated_g: f.f32(["arg0*.ButtonStyle.Hovered.Tint_DEPRECATED.G"]), button_style_hovered_tint_deprecated_b: f.f32(["arg0*.ButtonStyle.Hovered.Tint_DEPRECATED.B"]), button_style_hovered_tint_deprecated_a: f.f32(["arg0*.ButtonStyle.Hovered.Tint_DEPRECATED.A"]), button_style_hovered_tiling: f.number(["arg0*.ButtonStyle.Hovered.Tiling"]).to_u8(), button_style_hovered_mirroring: f.number(["arg0*.ButtonStyle.Hovered.Mirroring"]).to_u8(), button_style_hovered_image_type: f.number(["arg0*.ButtonStyle.Hovered.ImageType"]).to_u8(), button_style_hovered_resource_object: f.thing(["arg0*.ButtonStyle.Hovered.ResourceObject"]), button_style_hovered_resource_name: f.name(["arg0*.ButtonStyle.Hovered.ResourceName"]), button_style_hovered_b_is_dynamically_loaded: f.bool(["arg0*.ButtonStyle.Hovered.bIsDynamicallyLoaded"]), button_style_hovered_b_has_u_object_deprecated: f.bool(["arg0*.ButtonStyle.Hovered.bHasUObject_DEPRECATED"]), button_style_pressed_image_size_x: f.f32(["arg0*.ButtonStyle.Pressed.ImageSize.X"]), button_style_pressed_image_size_y: f.f32(["arg0*.ButtonStyle.Pressed.ImageSize.Y"]), button_style_pressed_draw_as: f.number(["arg0*.ButtonStyle.Pressed.DrawAs"]).to_u8(), button_style_pressed_margin_left: f.f32(["arg0*.ButtonStyle.Pressed.Margin.Left"]), button_style_pressed_margin_top: f.f32(["arg0*.ButtonStyle.Pressed.Margin.Top"]), button_style_pressed_margin_right: f.f32(["arg0*.ButtonStyle.Pressed.Margin.Right"]), button_style_pressed_margin_bottom: f.f32(["arg0*.ButtonStyle.Pressed.Margin.Bottom"]), button_style_pressed_tint_deprecated_r: f.f32(["arg0*.ButtonStyle.Pressed.Tint_DEPRECATED.R"]), button_style_pressed_tint_deprecated_g: f.f32(["arg0*.ButtonStyle.Pressed.Tint_DEPRECATED.G"]), button_style_pressed_tint_deprecated_b: f.f32(["arg0*.ButtonStyle.Pressed.Tint_DEPRECATED.B"]), button_style_pressed_tint_deprecated_a: f.f32(["arg0*.ButtonStyle.Pressed.Tint_DEPRECATED.A"]), button_style_pressed_tiling: f.number(["arg0*.ButtonStyle.Pressed.Tiling"]).to_u8(), button_style_pressed_mirroring: f.number(["arg0*.ButtonStyle.Pressed.Mirroring"]).to_u8(), button_style_pressed_image_type: f.number(["arg0*.ButtonStyle.Pressed.ImageType"]).to_u8(), button_style_pressed_resource_object: f.thing(["arg0*.ButtonStyle.Pressed.ResourceObject"]), button_style_pressed_resource_name: f.name(["arg0*.ButtonStyle.Pressed.ResourceName"]), button_style_pressed_b_is_dynamically_loaded: f.bool(["arg0*.ButtonStyle.Pressed.bIsDynamicallyLoaded"]), button_style_pressed_b_has_u_object_deprecated: f.bool(["arg0*.ButtonStyle.Pressed.bHasUObject_DEPRECATED"]), button_style_disabled_image_size_x: f.f32(["arg0*.ButtonStyle.Disabled.ImageSize.X"]), button_style_disabled_image_size_y: f.f32(["arg0*.ButtonStyle.Disabled.ImageSize.Y"]), button_style_disabled_draw_as: f.number(["arg0*.ButtonStyle.Disabled.DrawAs"]).to_u8(), button_style_disabled_margin_left: f.f32(["arg0*.ButtonStyle.Disabled.Margin.Left"]), button_style_disabled_margin_top: f.f32(["arg0*.ButtonStyle.Disabled.Margin.Top"]), button_style_disabled_margin_right: f.f32(["arg0*.ButtonStyle.Disabled.Margin.Right"]), button_style_disabled_margin_bottom: f.f32(["arg0*.ButtonStyle.Disabled.Margin.Bottom"]), button_style_disabled_tint_deprecated_r: f.f32(["arg0*.ButtonStyle.Disabled.Tint_DEPRECATED.R"]), button_style_disabled_tint_deprecated_g: f.f32(["arg0*.ButtonStyle.Disabled.Tint_DEPRECATED.G"]), button_style_disabled_tint_deprecated_b: f.f32(["arg0*.ButtonStyle.Disabled.Tint_DEPRECATED.B"]), button_style_disabled_tint_deprecated_a: f.f32(["arg0*.ButtonStyle.Disabled.Tint_DEPRECATED.A"]), button_style_disabled_tiling: f.number(["arg0*.ButtonStyle.Disabled.Tiling"]).to_u8(), button_style_disabled_mirroring: f.number(["arg0*.ButtonStyle.Disabled.Mirroring"]).to_u8(), button_style_disabled_image_type: f.number(["arg0*.ButtonStyle.Disabled.ImageType"]).to_u8(), button_style_disabled_resource_object: f.thing(["arg0*.ButtonStyle.Disabled.ResourceObject"]), button_style_disabled_resource_name: f.name(["arg0*.ButtonStyle.Disabled.ResourceName"]), button_style_disabled_b_is_dynamically_loaded: f.bool(["arg0*.ButtonStyle.Disabled.bIsDynamicallyLoaded"]), button_style_disabled_b_has_u_object_deprecated: f.bool(["arg0*.ButtonStyle.Disabled.bHasUObject_DEPRECATED"]), button_style_normal_padding_left: f.f32(["arg0*.ButtonStyle.NormalPadding.Left"]), button_style_normal_padding_top: f.f32(["arg0*.ButtonStyle.NormalPadding.Top"]), button_style_normal_padding_right: f.f32(["arg0*.ButtonStyle.NormalPadding.Right"]), button_style_normal_padding_bottom: f.f32(["arg0*.ButtonStyle.NormalPadding.Bottom"]), button_style_pressed_padding_left: f.f32(["arg0*.ButtonStyle.PressedPadding.Left"]), button_style_pressed_padding_top: f.f32(["arg0*.ButtonStyle.PressedPadding.Top"]), button_style_pressed_padding_right: f.f32(["arg0*.ButtonStyle.PressedPadding.Right"]), button_style_pressed_padding_bottom: f.f32(["arg0*.ButtonStyle.PressedPadding.Bottom"]), button_style_pressed_slate_sound_resource_object: f.thing(["arg0*.ButtonStyle.PressedSlateSound.ResourceObject"]), button_style_pressed_slate_sound_legacy_resource_name_deprecated: f.name(["arg0*.ButtonStyle.PressedSlateSound.LegacyResourceName_DEPRECATED"]), button_style_pressed_slate_sound_legacy_resource_object_deprecated_object_index: f.number(["arg0*.ButtonStyle.PressedSlateSound.LegacyResourceObject_DEPRECATED.ObjectIndex"]).to_i32(), button_style_pressed_slate_sound_legacy_resource_object_deprecated_object_serial_number: f.number(["arg0*.ButtonStyle.PressedSlateSound.LegacyResourceObject_DEPRECATED.ObjectSerialNumber"]).to_i32(), button_style_hovered_slate_sound_resource_object: f.thing(["arg0*.ButtonStyle.HoveredSlateSound.ResourceObject"]), button_style_hovered_slate_sound_legacy_resource_name_deprecated: f.name(["arg0*.ButtonStyle.HoveredSlateSound.LegacyResourceName_DEPRECATED"]), button_style_hovered_slate_sound_legacy_resource_object_deprecated_object_index: f.number(["arg0*.ButtonStyle.HoveredSlateSound.LegacyResourceObject_DEPRECATED.ObjectIndex"]).to_i32(), button_style_hovered_slate_sound_legacy_resource_object_deprecated_object_serial_number: f.number(["arg0*.ButtonStyle.HoveredSlateSound.LegacyResourceObject_DEPRECATED.ObjectSerialNumber"]).to_i32(), button_style_pressed_sound_deprecated: f.name(["arg0*.ButtonStyle.PressedSound_DEPRECATED"]), button_style_hovered_sound_deprecated: f.name(["arg0*.ButtonStyle.HoveredSound_DEPRECATED"]), down_arrow_image_image_size_x: f.f32(["arg0*.DownArrowImage.ImageSize.X"]), down_arrow_image_image_size_y: f.f32(["arg0*.DownArrowImage.ImageSize.Y"]), down_arrow_image_draw_as: f.number(["arg0*.DownArrowImage.DrawAs"]).to_u8(), down_arrow_image_margin_left: f.f32(["arg0*.DownArrowImage.Margin.Left"]), down_arrow_image_margin_top: f.f32(["arg0*.DownArrowImage.Margin.Top"]), down_arrow_image_margin_right: f.f32(["arg0*.DownArrowImage.Margin.Right"]), down_arrow_image_margin_bottom: f.f32(["arg0*.DownArrowImage.Margin.Bottom"]), down_arrow_image_tint_deprecated_r: f.f32(["arg0*.DownArrowImage.Tint_DEPRECATED.R"]), down_arrow_image_tint_deprecated_g: f.f32(["arg0*.DownArrowImage.Tint_DEPRECATED.G"]), down_arrow_image_tint_deprecated_b: f.f32(["arg0*.DownArrowImage.Tint_DEPRECATED.B"]), down_arrow_image_tint_deprecated_a: f.f32(["arg0*.DownArrowImage.Tint_DEPRECATED.A"]), down_arrow_image_tiling: f.number(["arg0*.DownArrowImage.Tiling"]).to_u8(), down_arrow_image_mirroring: f.number(["arg0*.DownArrowImage.Mirroring"]).to_u8(), down_arrow_image_image_type: f.number(["arg0*.DownArrowImage.ImageType"]).to_u8(), down_arrow_image_resource_object: f.thing(["arg0*.DownArrowImage.ResourceObject"]), down_arrow_image_resource_name: f.name(["arg0*.DownArrowImage.ResourceName"]), down_arrow_image_b_is_dynamically_loaded: f.bool(["arg0*.DownArrowImage.bIsDynamicallyLoaded"]), down_arrow_image_b_has_u_object_deprecated: f.bool(["arg0*.DownArrowImage.bHasUObject_DEPRECATED"]), menu_border_brush_image_size_x: f.f32(["arg0*.MenuBorderBrush.ImageSize.X"]), menu_border_brush_image_size_y: f.f32(["arg0*.MenuBorderBrush.ImageSize.Y"]), menu_border_brush_draw_as: f.number(["arg0*.MenuBorderBrush.DrawAs"]).to_u8(), menu_border_brush_margin_left: f.f32(["arg0*.MenuBorderBrush.Margin.Left"]), menu_border_brush_margin_top: f.f32(["arg0*.MenuBorderBrush.Margin.Top"]), menu_border_brush_margin_right: f.f32(["arg0*.MenuBorderBrush.Margin.Right"]), menu_border_brush_margin_bottom: f.f32(["arg0*.MenuBorderBrush.Margin.Bottom"]), menu_border_brush_tint_deprecated_r: f.f32(["arg0*.MenuBorderBrush.Tint_DEPRECATED.R"]), menu_border_brush_tint_deprecated_g: f.f32(["arg0*.MenuBorderBrush.Tint_DEPRECATED.G"]), menu_border_brush_tint_deprecated_b: f.f32(["arg0*.MenuBorderBrush.Tint_DEPRECATED.B"]), menu_border_brush_tint_deprecated_a: f.f32(["arg0*.MenuBorderBrush.Tint_DEPRECATED.A"]), menu_border_brush_tiling: f.number(["arg0*.MenuBorderBrush.Tiling"]).to_u8(), menu_border_brush_mirroring: f.number(["arg0*.MenuBorderBrush.Mirroring"]).to_u8(), menu_border_brush_image_type: f.number(["arg0*.MenuBorderBrush.ImageType"]).to_u8(), menu_border_brush_resource_object: f.thing(["arg0*.MenuBorderBrush.ResourceObject"]), menu_border_brush_resource_name: f.name(["arg0*.MenuBorderBrush.ResourceName"]), menu_border_brush_b_is_dynamically_loaded: f.bool(["arg0*.MenuBorderBrush.bIsDynamicallyLoaded"]), menu_border_brush_b_has_u_object_deprecated: f.bool(["arg0*.MenuBorderBrush.bHasUObject_DEPRECATED"]), menu_border_padding_left: f.f32(["arg0*.MenuBorderPadding.Left"]), menu_border_padding_top: f.f32(["arg0*.MenuBorderPadding.Top"]), menu_border_padding_right: f.f32(["arg0*.MenuBorderPadding.Right"]), menu_border_padding_bottom: f.f32(["arg0*.MenuBorderPadding.Bottom"]) }
+            let given = f_combo_box_style_set_combo_button_style(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.ImageSize.X"], f.heard.f32(this.combo_button_style_button_style_normal_image_size_x))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.ImageSize.Y"], f.heard.f32(this.combo_button_style_button_style_normal_image_size_y))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.DrawAs"], "${this.combo_button_style_button_style_normal_draw_as}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.Margin.Left"], f.heard.f32(this.combo_button_style_button_style_normal_margin_left))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.Margin.Top"], f.heard.f32(this.combo_button_style_button_style_normal_margin_top))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.Margin.Right"], f.heard.f32(this.combo_button_style_button_style_normal_margin_right))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.Margin.Bottom"], f.heard.f32(this.combo_button_style_button_style_normal_margin_bottom))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.Tint_DEPRECATED.R"], f.heard.f32(this.combo_button_style_button_style_normal_tint_deprecated_r))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.Tint_DEPRECATED.G"], f.heard.f32(this.combo_button_style_button_style_normal_tint_deprecated_g))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.Tint_DEPRECATED.B"], f.heard.f32(this.combo_button_style_button_style_normal_tint_deprecated_b))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.Tint_DEPRECATED.A"], f.heard.f32(this.combo_button_style_button_style_normal_tint_deprecated_a))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.Tiling"], "${this.combo_button_style_button_style_normal_tiling}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.Mirroring"], "${this.combo_button_style_button_style_normal_mirroring}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.ImageType"], "${this.combo_button_style_button_style_normal_image_type}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.ResourceObject"], f.heard.thing(this.combo_button_style_button_style_normal_resource_object))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.ResourceName"], f.heard.name(this.combo_button_style_button_style_normal_resource_name))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.bIsDynamicallyLoaded"], if this.combo_button_style_button_style_normal_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ComboButtonStyle.ButtonStyle.Normal.bHasUObject_DEPRECATED"], if this.combo_button_style_button_style_normal_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.ImageSize.X"], f.heard.f32(this.combo_button_style_button_style_hovered_image_size_x))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.ImageSize.Y"], f.heard.f32(this.combo_button_style_button_style_hovered_image_size_y))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.DrawAs"], "${this.combo_button_style_button_style_hovered_draw_as}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.Margin.Left"], f.heard.f32(this.combo_button_style_button_style_hovered_margin_left))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.Margin.Top"], f.heard.f32(this.combo_button_style_button_style_hovered_margin_top))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.Margin.Right"], f.heard.f32(this.combo_button_style_button_style_hovered_margin_right))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.Margin.Bottom"], f.heard.f32(this.combo_button_style_button_style_hovered_margin_bottom))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.Tint_DEPRECATED.R"], f.heard.f32(this.combo_button_style_button_style_hovered_tint_deprecated_r))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.Tint_DEPRECATED.G"], f.heard.f32(this.combo_button_style_button_style_hovered_tint_deprecated_g))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.Tint_DEPRECATED.B"], f.heard.f32(this.combo_button_style_button_style_hovered_tint_deprecated_b))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.Tint_DEPRECATED.A"], f.heard.f32(this.combo_button_style_button_style_hovered_tint_deprecated_a))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.Tiling"], "${this.combo_button_style_button_style_hovered_tiling}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.Mirroring"], "${this.combo_button_style_button_style_hovered_mirroring}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.ImageType"], "${this.combo_button_style_button_style_hovered_image_type}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.ResourceObject"], f.heard.thing(this.combo_button_style_button_style_hovered_resource_object))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.ResourceName"], f.heard.name(this.combo_button_style_button_style_hovered_resource_name))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.bIsDynamicallyLoaded"], if this.combo_button_style_button_style_hovered_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ComboButtonStyle.ButtonStyle.Hovered.bHasUObject_DEPRECATED"], if this.combo_button_style_button_style_hovered_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.ImageSize.X"], f.heard.f32(this.combo_button_style_button_style_pressed_image_size_x))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.ImageSize.Y"], f.heard.f32(this.combo_button_style_button_style_pressed_image_size_y))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.DrawAs"], "${this.combo_button_style_button_style_pressed_draw_as}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.Margin.Left"], f.heard.f32(this.combo_button_style_button_style_pressed_margin_left))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.Margin.Top"], f.heard.f32(this.combo_button_style_button_style_pressed_margin_top))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.Margin.Right"], f.heard.f32(this.combo_button_style_button_style_pressed_margin_right))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.Margin.Bottom"], f.heard.f32(this.combo_button_style_button_style_pressed_margin_bottom))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.Tint_DEPRECATED.R"], f.heard.f32(this.combo_button_style_button_style_pressed_tint_deprecated_r))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.Tint_DEPRECATED.G"], f.heard.f32(this.combo_button_style_button_style_pressed_tint_deprecated_g))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.Tint_DEPRECATED.B"], f.heard.f32(this.combo_button_style_button_style_pressed_tint_deprecated_b))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.Tint_DEPRECATED.A"], f.heard.f32(this.combo_button_style_button_style_pressed_tint_deprecated_a))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.Tiling"], "${this.combo_button_style_button_style_pressed_tiling}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.Mirroring"], "${this.combo_button_style_button_style_pressed_mirroring}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.ImageType"], "${this.combo_button_style_button_style_pressed_image_type}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.ResourceObject"], f.heard.thing(this.combo_button_style_button_style_pressed_resource_object))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.ResourceName"], f.heard.name(this.combo_button_style_button_style_pressed_resource_name))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.bIsDynamicallyLoaded"], if this.combo_button_style_button_style_pressed_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ComboButtonStyle.ButtonStyle.Pressed.bHasUObject_DEPRECATED"], if this.combo_button_style_button_style_pressed_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.ImageSize.X"], f.heard.f32(this.combo_button_style_button_style_disabled_image_size_x))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.ImageSize.Y"], f.heard.f32(this.combo_button_style_button_style_disabled_image_size_y))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.DrawAs"], "${this.combo_button_style_button_style_disabled_draw_as}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.Margin.Left"], f.heard.f32(this.combo_button_style_button_style_disabled_margin_left))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.Margin.Top"], f.heard.f32(this.combo_button_style_button_style_disabled_margin_top))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.Margin.Right"], f.heard.f32(this.combo_button_style_button_style_disabled_margin_right))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.Margin.Bottom"], f.heard.f32(this.combo_button_style_button_style_disabled_margin_bottom))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.Tint_DEPRECATED.R"], f.heard.f32(this.combo_button_style_button_style_disabled_tint_deprecated_r))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.Tint_DEPRECATED.G"], f.heard.f32(this.combo_button_style_button_style_disabled_tint_deprecated_g))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.Tint_DEPRECATED.B"], f.heard.f32(this.combo_button_style_button_style_disabled_tint_deprecated_b))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.Tint_DEPRECATED.A"], f.heard.f32(this.combo_button_style_button_style_disabled_tint_deprecated_a))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.Tiling"], "${this.combo_button_style_button_style_disabled_tiling}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.Mirroring"], "${this.combo_button_style_button_style_disabled_mirroring}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.ImageType"], "${this.combo_button_style_button_style_disabled_image_type}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.ResourceObject"], f.heard.thing(this.combo_button_style_button_style_disabled_resource_object))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.ResourceName"], f.heard.name(this.combo_button_style_button_style_disabled_resource_name))
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.bIsDynamicallyLoaded"], if this.combo_button_style_button_style_disabled_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ComboButtonStyle.ButtonStyle.Disabled.bHasUObject_DEPRECATED"], if this.combo_button_style_button_style_disabled_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.ComboButtonStyle.ButtonStyle.NormalPadding.Left"], f.heard.f32(this.combo_button_style_button_style_normal_padding_left))
+            f.put(["this.ComboButtonStyle.ButtonStyle.NormalPadding.Top"], f.heard.f32(this.combo_button_style_button_style_normal_padding_top))
+            f.put(["this.ComboButtonStyle.ButtonStyle.NormalPadding.Right"], f.heard.f32(this.combo_button_style_button_style_normal_padding_right))
+            f.put(["this.ComboButtonStyle.ButtonStyle.NormalPadding.Bottom"], f.heard.f32(this.combo_button_style_button_style_normal_padding_bottom))
+            f.put(["this.ComboButtonStyle.ButtonStyle.PressedPadding.Left"], f.heard.f32(this.combo_button_style_button_style_pressed_padding_left))
+            f.put(["this.ComboButtonStyle.ButtonStyle.PressedPadding.Top"], f.heard.f32(this.combo_button_style_button_style_pressed_padding_top))
+            f.put(["this.ComboButtonStyle.ButtonStyle.PressedPadding.Right"], f.heard.f32(this.combo_button_style_button_style_pressed_padding_right))
+            f.put(["this.ComboButtonStyle.ButtonStyle.PressedPadding.Bottom"], f.heard.f32(this.combo_button_style_button_style_pressed_padding_bottom))
+            f.put(["this.ComboButtonStyle.ButtonStyle.PressedSlateSound.ResourceObject"], f.heard.thing(this.combo_button_style_button_style_pressed_slate_sound_resource_object))
+            f.put(["this.ComboButtonStyle.ButtonStyle.PressedSlateSound.LegacyResourceName_DEPRECATED"], f.heard.name(this.combo_button_style_button_style_pressed_slate_sound_legacy_resource_name_deprecated))
+            f.put(["this.ComboButtonStyle.ButtonStyle.PressedSlateSound.LegacyResourceObject_DEPRECATED.ObjectIndex"], "${this.combo_button_style_button_style_pressed_slate_sound_legacy_resource_object_deprecated_object_index}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.PressedSlateSound.LegacyResourceObject_DEPRECATED.ObjectSerialNumber"], "${this.combo_button_style_button_style_pressed_slate_sound_legacy_resource_object_deprecated_object_serial_number}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.HoveredSlateSound.ResourceObject"], f.heard.thing(this.combo_button_style_button_style_hovered_slate_sound_resource_object))
+            f.put(["this.ComboButtonStyle.ButtonStyle.HoveredSlateSound.LegacyResourceName_DEPRECATED"], f.heard.name(this.combo_button_style_button_style_hovered_slate_sound_legacy_resource_name_deprecated))
+            f.put(["this.ComboButtonStyle.ButtonStyle.HoveredSlateSound.LegacyResourceObject_DEPRECATED.ObjectIndex"], "${this.combo_button_style_button_style_hovered_slate_sound_legacy_resource_object_deprecated_object_index}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.HoveredSlateSound.LegacyResourceObject_DEPRECATED.ObjectSerialNumber"], "${this.combo_button_style_button_style_hovered_slate_sound_legacy_resource_object_deprecated_object_serial_number}")
+            f.put(["this.ComboButtonStyle.ButtonStyle.PressedSound_DEPRECATED"], f.heard.name(this.combo_button_style_button_style_pressed_sound_deprecated))
+            f.put(["this.ComboButtonStyle.ButtonStyle.HoveredSound_DEPRECATED"], f.heard.name(this.combo_button_style_button_style_hovered_sound_deprecated))
+            f.put(["this.ComboButtonStyle.DownArrowImage.ImageSize.X"], f.heard.f32(this.combo_button_style_down_arrow_image_image_size_x))
+            f.put(["this.ComboButtonStyle.DownArrowImage.ImageSize.Y"], f.heard.f32(this.combo_button_style_down_arrow_image_image_size_y))
+            f.put(["this.ComboButtonStyle.DownArrowImage.DrawAs"], "${this.combo_button_style_down_arrow_image_draw_as}")
+            f.put(["this.ComboButtonStyle.DownArrowImage.Margin.Left"], f.heard.f32(this.combo_button_style_down_arrow_image_margin_left))
+            f.put(["this.ComboButtonStyle.DownArrowImage.Margin.Top"], f.heard.f32(this.combo_button_style_down_arrow_image_margin_top))
+            f.put(["this.ComboButtonStyle.DownArrowImage.Margin.Right"], f.heard.f32(this.combo_button_style_down_arrow_image_margin_right))
+            f.put(["this.ComboButtonStyle.DownArrowImage.Margin.Bottom"], f.heard.f32(this.combo_button_style_down_arrow_image_margin_bottom))
+            f.put(["this.ComboButtonStyle.DownArrowImage.Tint_DEPRECATED.R"], f.heard.f32(this.combo_button_style_down_arrow_image_tint_deprecated_r))
+            f.put(["this.ComboButtonStyle.DownArrowImage.Tint_DEPRECATED.G"], f.heard.f32(this.combo_button_style_down_arrow_image_tint_deprecated_g))
+            f.put(["this.ComboButtonStyle.DownArrowImage.Tint_DEPRECATED.B"], f.heard.f32(this.combo_button_style_down_arrow_image_tint_deprecated_b))
+            f.put(["this.ComboButtonStyle.DownArrowImage.Tint_DEPRECATED.A"], f.heard.f32(this.combo_button_style_down_arrow_image_tint_deprecated_a))
+            f.put(["this.ComboButtonStyle.DownArrowImage.Tiling"], "${this.combo_button_style_down_arrow_image_tiling}")
+            f.put(["this.ComboButtonStyle.DownArrowImage.Mirroring"], "${this.combo_button_style_down_arrow_image_mirroring}")
+            f.put(["this.ComboButtonStyle.DownArrowImage.ImageType"], "${this.combo_button_style_down_arrow_image_image_type}")
+            f.put(["this.ComboButtonStyle.DownArrowImage.ResourceObject"], f.heard.thing(this.combo_button_style_down_arrow_image_resource_object))
+            f.put(["this.ComboButtonStyle.DownArrowImage.ResourceName"], f.heard.name(this.combo_button_style_down_arrow_image_resource_name))
+            f.put(["this.ComboButtonStyle.DownArrowImage.bIsDynamicallyLoaded"], if this.combo_button_style_down_arrow_image_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ComboButtonStyle.DownArrowImage.bHasUObject_DEPRECATED"], if this.combo_button_style_down_arrow_image_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.ImageSize.X"], f.heard.f32(this.combo_button_style_menu_border_brush_image_size_x))
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.ImageSize.Y"], f.heard.f32(this.combo_button_style_menu_border_brush_image_size_y))
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.DrawAs"], "${this.combo_button_style_menu_border_brush_draw_as}")
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.Margin.Left"], f.heard.f32(this.combo_button_style_menu_border_brush_margin_left))
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.Margin.Top"], f.heard.f32(this.combo_button_style_menu_border_brush_margin_top))
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.Margin.Right"], f.heard.f32(this.combo_button_style_menu_border_brush_margin_right))
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.Margin.Bottom"], f.heard.f32(this.combo_button_style_menu_border_brush_margin_bottom))
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.Tint_DEPRECATED.R"], f.heard.f32(this.combo_button_style_menu_border_brush_tint_deprecated_r))
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.Tint_DEPRECATED.G"], f.heard.f32(this.combo_button_style_menu_border_brush_tint_deprecated_g))
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.Tint_DEPRECATED.B"], f.heard.f32(this.combo_button_style_menu_border_brush_tint_deprecated_b))
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.Tint_DEPRECATED.A"], f.heard.f32(this.combo_button_style_menu_border_brush_tint_deprecated_a))
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.Tiling"], "${this.combo_button_style_menu_border_brush_tiling}")
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.Mirroring"], "${this.combo_button_style_menu_border_brush_mirroring}")
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.ImageType"], "${this.combo_button_style_menu_border_brush_image_type}")
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.ResourceObject"], f.heard.thing(this.combo_button_style_menu_border_brush_resource_object))
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.ResourceName"], f.heard.name(this.combo_button_style_menu_border_brush_resource_name))
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.bIsDynamicallyLoaded"], if this.combo_button_style_menu_border_brush_b_is_dynamically_loaded { "T" } else { "F" })
+            f.put(["this.ComboButtonStyle.MenuBorderBrush.bHasUObject_DEPRECATED"], if this.combo_button_style_menu_border_brush_b_has_u_object_deprecated { "T" } else { "F" })
+            f.put(["this.ComboButtonStyle.MenuBorderPadding.Left"], f.heard.f32(this.combo_button_style_menu_border_padding_left))
+            f.put(["this.ComboButtonStyle.MenuBorderPadding.Top"], f.heard.f32(this.combo_button_style_menu_border_padding_top))
+            f.put(["this.ComboButtonStyle.MenuBorderPadding.Right"], f.heard.f32(this.combo_button_style_menu_border_padding_right))
+            f.put(["this.ComboButtonStyle.MenuBorderPadding.Bottom"], f.heard.f32(this.combo_button_style_menu_border_padding_bottom))
+            f.give(f.heard.thing(given))
+        }
+        "FConfigCacheIni::GetSectionPrivate" => {
+            let this = blood_ark_client_core.Nl_FConfigCacheIni {  }
+            let arg4_obj = blood_ark_client_core.Nl_FString {}
+            let arg4 = f.thing(["arg3"])
+            let given = f_config_cache_ini_get_section_private(this, arg4_obj, arg4, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FConsoleVariableRef<int>::Set" => {
+            let this = blood_ark_client_core.Nl_FConsoleVariableRef_int { flags: f.number(["this.Flags"]).to_u32(), ref_value: f.thing(["this.RefValue"]) }
+            let arg3 = f.number(["arg2"])
+            let heap0 = blood_ark_client_core.Nl_FConsoleManager {}
+            f_console_variable_ref_int_set(mut this, arg3, heap0, mut f.heard)
+            f.put(["this.Flags"], "${this.flags}")
+            f.put(["this.MainValue"], "${this.main_value}")
+            f.give("-")
+        }
+        "FConvexVolume::Init" => {
+            let this = blood_ark_client_core.Nl_FConvexVolume { planes_array_num: f.number(["this.Planes.ArrayNum"]).to_i32(), permuted_planes_array_max: f.number(["this.PermutedPlanes.ArrayMax"]).to_i32(), permuted_planes_allocator_instance_secondary_data_data: f.number(["this.PermutedPlanes.AllocatorInstance.SecondaryData.Data"]), planes_allocator_instance_secondary_data_data: f.thing(["this.Planes.AllocatorInstance.SecondaryData.Data"]), permuted_planes_allocator_instance_inline_data_0_padding_pad_0: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.0"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_1: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.1"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_2: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.2"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_3: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.3"]).to_u8(), permuted_planes_array_num: f.number(["this.PermutedPlanes.ArrayNum"]).to_i32(), permuted_planes_allocator_instance_inline_data_0_padding_pad_8: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.8"]).to_u8(), planes_allocator_instance_inline_data_1_padding_pad_3: f.number(["this.Planes.AllocatorInstance.InlineData.1.Padding.Pad.3"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_9: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.9"]).to_u8(), planes_allocator_instance_inline_data_3_padding_pad_0: f.number(["this.Planes.AllocatorInstance.InlineData.3.Padding.Pad.0"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_10: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.10"]).to_u8(), planes_allocator_instance_inline_data_3_padding_pad_1: f.number(["this.Planes.AllocatorInstance.InlineData.3.Padding.Pad.1"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_11: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.11"]).to_u8(), planes_allocator_instance_inline_data_3_padding_pad_2: f.number(["this.Planes.AllocatorInstance.InlineData.3.Padding.Pad.2"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_4: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.4"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_5: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.5"]).to_u8(), planes_allocator_instance_inline_data_1_padding_pad_0: f.number(["this.Planes.AllocatorInstance.InlineData.1.Padding.Pad.0"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_6: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.6"]).to_u8(), planes_allocator_instance_inline_data_1_padding_pad_1: f.number(["this.Planes.AllocatorInstance.InlineData.1.Padding.Pad.1"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_7: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.7"]).to_u8(), planes_allocator_instance_inline_data_1_padding_pad_2: f.number(["this.Planes.AllocatorInstance.InlineData.1.Padding.Pad.2"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_12: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.12"]).to_u8(), planes_allocator_instance_inline_data_3_padding_pad_3: f.number(["this.Planes.AllocatorInstance.InlineData.3.Padding.Pad.3"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_13: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.13"]).to_u8(), planes_allocator_instance_inline_data_2_padding_pad_0: f.number(["this.Planes.AllocatorInstance.InlineData.2.Padding.Pad.0"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_14: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.14"]).to_u8(), planes_allocator_instance_inline_data_2_padding_pad_1: f.number(["this.Planes.AllocatorInstance.InlineData.2.Padding.Pad.1"]).to_u8(), permuted_planes_allocator_instance_inline_data_0_padding_pad_15: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.0.Padding.Pad.15"]).to_u8(), planes_allocator_instance_inline_data_2_padding_pad_2: f.number(["this.Planes.AllocatorInstance.InlineData.2.Padding.Pad.2"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_4: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.4"]).to_u8(), planes_allocator_instance_inline_data_0_padding_pad_3: f.number(["this.Planes.AllocatorInstance.InlineData.0.Padding.Pad.3"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_5: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.5"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_6: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.6"]).to_u8(), planes_allocator_instance_inline_data_1_padding_pad_4: f.number(["this.Planes.AllocatorInstance.InlineData.1.Padding.Pad.4"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_7: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.7"]).to_u8(), planes_allocator_instance_inline_data_1_padding_pad_5: f.number(["this.Planes.AllocatorInstance.InlineData.1.Padding.Pad.5"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_8: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.8"]).to_u8(), planes_allocator_instance_inline_data_1_padding_pad_6: f.number(["this.Planes.AllocatorInstance.InlineData.1.Padding.Pad.6"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_9: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.9"]).to_u8(), planes_allocator_instance_inline_data_1_padding_pad_7: f.number(["this.Planes.AllocatorInstance.InlineData.1.Padding.Pad.7"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_10: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.10"]).to_u8(), planes_allocator_instance_inline_data_3_padding_pad_4: f.number(["this.Planes.AllocatorInstance.InlineData.3.Padding.Pad.4"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_11: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.11"]).to_u8(), planes_allocator_instance_inline_data_3_padding_pad_5: f.number(["this.Planes.AllocatorInstance.InlineData.3.Padding.Pad.5"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_12: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.12"]).to_u8(), planes_allocator_instance_inline_data_3_padding_pad_6: f.number(["this.Planes.AllocatorInstance.InlineData.3.Padding.Pad.6"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_13: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.13"]).to_u8(), planes_allocator_instance_inline_data_3_padding_pad_7: f.number(["this.Planes.AllocatorInstance.InlineData.3.Padding.Pad.7"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_14: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.14"]).to_u8(), planes_allocator_instance_inline_data_2_padding_pad_4: f.number(["this.Planes.AllocatorInstance.InlineData.2.Padding.Pad.4"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_15: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.15"]).to_u8(), planes_allocator_instance_inline_data_2_padding_pad_5: f.number(["this.Planes.AllocatorInstance.InlineData.2.Padding.Pad.5"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_0: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.0"]).to_u8(), planes_allocator_instance_inline_data_2_padding_pad_3: f.number(["this.Planes.AllocatorInstance.InlineData.2.Padding.Pad.3"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_1: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.1"]).to_u8(), planes_allocator_instance_inline_data_0_padding_pad_0: f.number(["this.Planes.AllocatorInstance.InlineData.0.Padding.Pad.0"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_2: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.2"]).to_u8(), planes_allocator_instance_inline_data_0_padding_pad_1: f.number(["this.Planes.AllocatorInstance.InlineData.0.Padding.Pad.1"]).to_u8(), permuted_planes_allocator_instance_inline_data_1_padding_pad_3: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.1.Padding.Pad.3"]).to_u8(), planes_allocator_instance_inline_data_0_padding_pad_2: f.number(["this.Planes.AllocatorInstance.InlineData.0.Padding.Pad.2"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_0: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.0"]).to_u8(), planes_allocator_instance_inline_data_2_padding_pad_6: f.number(["this.Planes.AllocatorInstance.InlineData.2.Padding.Pad.6"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_1: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.1"]).to_u8(), planes_allocator_instance_inline_data_2_padding_pad_7: f.number(["this.Planes.AllocatorInstance.InlineData.2.Padding.Pad.7"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_2: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.2"]).to_u8(), planes_allocator_instance_inline_data_0_padding_pad_4: f.number(["this.Planes.AllocatorInstance.InlineData.0.Padding.Pad.4"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_3: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.3"]).to_u8(), planes_allocator_instance_inline_data_0_padding_pad_5: f.number(["this.Planes.AllocatorInstance.InlineData.0.Padding.Pad.5"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_8: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.8"]).to_u8(), planes_allocator_instance_inline_data_1_padding_pad_9: f.number(["this.Planes.AllocatorInstance.InlineData.1.Padding.Pad.9"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_9: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.9"]).to_u8(), planes_allocator_instance_inline_data_1_padding_pad_10: f.number(["this.Planes.AllocatorInstance.InlineData.1.Padding.Pad.10"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_10: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.10"]).to_u8(), planes_allocator_instance_inline_data_1_padding_pad_11: f.number(["this.Planes.AllocatorInstance.InlineData.1.Padding.Pad.11"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_11: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.11"]).to_u8(), planes_allocator_instance_inline_data_3_padding_pad_8: f.number(["this.Planes.AllocatorInstance.InlineData.3.Padding.Pad.8"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_4: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.4"]).to_u8(), planes_allocator_instance_inline_data_0_padding_pad_6: f.number(["this.Planes.AllocatorInstance.InlineData.0.Padding.Pad.6"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_5: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.5"]).to_u8(), planes_allocator_instance_inline_data_0_padding_pad_7: f.number(["this.Planes.AllocatorInstance.InlineData.0.Padding.Pad.7"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_6: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.6"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_7: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.7"]).to_u8(), planes_allocator_instance_inline_data_1_padding_pad_8: f.number(["this.Planes.AllocatorInstance.InlineData.1.Padding.Pad.8"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_12: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.12"]).to_u8(), planes_allocator_instance_inline_data_3_padding_pad_9: f.number(["this.Planes.AllocatorInstance.InlineData.3.Padding.Pad.9"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_13: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.13"]).to_u8(), planes_allocator_instance_inline_data_3_padding_pad_10: f.number(["this.Planes.AllocatorInstance.InlineData.3.Padding.Pad.10"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_14: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.14"]).to_u8(), planes_allocator_instance_inline_data_3_padding_pad_11: f.number(["this.Planes.AllocatorInstance.InlineData.3.Padding.Pad.11"]).to_u8(), permuted_planes_allocator_instance_inline_data_2_padding_pad_15: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.2.Padding.Pad.15"]).to_u8(), planes_allocator_instance_inline_data_2_padding_pad_8: f.number(["this.Planes.AllocatorInstance.InlineData.2.Padding.Pad.8"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_0: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.0"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_1: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.1"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_2: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.2"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_3: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.3"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_8: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.8"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_9: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.9"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_10: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.10"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_11: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.11"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_4: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.4"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_5: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.5"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_6: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.6"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_7: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.7"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_12: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.12"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_13: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.13"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_14: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.14"]).to_u8(), permuted_planes_allocator_instance_inline_data_3_padding_pad_15: f.number(["this.PermutedPlanes.AllocatorInstance.InlineData.3.Padding.Pad.15"]).to_u8() }
+            let arg3 = f.number(["arg2"])
+            let n1_4 = blood_ark_client_core.Nl_FPlane {}
+            f_convex_volume_init(this, arg3, n1_4, mut f.heard)
+            f.give("-")
+        }
+        "FCulture::GetTwoLetterISOLanguageName" => {
+            let this = blood_ark_client_core.Nl_FCulture { implementation_object: f.thing(["this.Implementation.Object"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = blood_ark_client_core.Nl_FCulture_FICUCultureImplementation {}
+            let given = f_culture_get_two_letter_iso_language_name(this, arg1, n1_0, mut f.heard)
+            f.give("${given}")
+        }
+        "FDateTime::ToIso8601" => {
+            let this = blood_ark_client_core.Nl_FDateTime {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_date_time_to_iso8601(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FDelegate_OnCompanionReactionAnimPlayed::Broadcast" => {
+            let this = blood_ark_client_core.Nl_FDelegate_OnCompanionReactionAnimPlayed { invocation_list_count: f.number(["this.InvocationList#num"]).to_i32() }
+            f_delegate_on_companion_reaction_anim_played_broadcast(this, mut f.heard)
+            f.give("-")
+        }
+        "FError::LowLevelFatal" => {
+            let this = blood_ark_client_core.Nl_FError {  }
+            f_error_low_level_fatal(this, f.heard)
+            f.give("-")
+        }
+        "FFileHelper::BufferToString" => {
+            let this = blood_ark_client_core.Nl_FFileHelper { room: f.number(["this#max"]).to_i32(), data: f.thing(["this#data"]), count: f.number(["this#num"]).to_i32() }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"])
+            f_file_helper_buffer_to_string(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "FFileManagerGeneric::CreateFileReader" => {
+            let this = blood_ark_client_core.Nl_FFileManagerGeneric {  }
+            let arg1 = f.thing(["arg0"])
+            let arr_216_u16: Vec<u16> = []
+            let given = f_file_manager_generic_create_file_reader(this, arg1, arr_216_u16, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FGenericPlatformMisc::EngineDir" => {
+            let this = blood_ark_client_core.Nl_FGenericPlatformMisc {  }
+            let given = f_generic_platform_misc_engine_dir(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FGenericPlatformString::Memcpy" => {
+            let this = blood_ark_client_core.Nl_FGenericPlatformString {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"])
+            let given = f_generic_platform_string_memcpy(this, arg1, arg2, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FGrappleTether::IsValidTether" => {
+            let this = blood_ark_client_core.Nl_FGrappleTether { tether_tag_count: f.number(["this.TetherTag#num"]).to_i32(), grapple_owner: f.thing(["this.GrappleOwner"]), master_grapple_buff: f.thing(["this.MasterGrappleBuff"]) }
+            let n1_1 = blood_ark_client_core.Nl_Wchar_t {}
+            let n1_3 = blood_ark_client_core.Nl_APrimalCharacter {}
+            let n1_5 = blood_ark_client_core.Nl_APrimalBuff_Grappled {}
+            let given = f_grapple_tether_is_valid_tether(this, n1_1, n1_3, n1_5, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FIndexedCurve::GetNumKeys" => {
+            let this = blood_ark_client_core.Nl_FIndexedCurve {  }
+            f_indexed_curve_get_num_keys(this, f.heard)
+            f.give("-")
+        }
+        "FInternationalization::ForUseOnlyByLocMacroAndGraphNodeTextLiterals_CreateText" => {
+            let this = blood_ark_client_core.Nl_FInternationalization {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let arg3 = f.number(["arg3"])
+            let heap4 = blood_ark_client_core.Nl_FTextHistory_Base {}
+            let n18_0 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = f_internationalization_for_use_only_by_loc_macro_and_graph_node_text_literals_create_text(mut this, arg1, arg2, arg3, heap4, n18_0, mut f.heard)
+            f.put(["this.bIsInitialized"], if this.b_is_initialized { "T" } else { "F" })
+            f.put(["this.AllCultures#data"], f.heard.thing(this.all_cultures_data))
+            f.put(["this.AllCultures#num"], "${this.all_cultures_count}")
+            f.give("${given}")
+        }
+        "FInterpCurve<float>::Eval" => {
+            let this = blood_ark_client_core.Nl_FInterpCurve_float { points_count: f.number(["this.Points#num"]).to_i32(), points_data: f.thing(["this.Points#data"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_1 = blood_ark_client_core.Nl_FInterpCurvePoint_float {}
+            let arr_177 = blood_ark_client_core.Nl_FInterpCurvePoint_float {}
+            let arr_177_f32: Vec<f32> = []
+            let arr_177_u8: Vec<u8> = []
+            let given = f_interp_curve_float_eval(this, xmm1, n1_1, arr_177, arr_177_f32, arr_177_u8, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        _ => return false
+    }
+    true
+}

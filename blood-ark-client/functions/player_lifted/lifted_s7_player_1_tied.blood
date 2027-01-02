@@ -1,0 +1,419 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_player_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_player_lifted
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s7_player_1_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "UAssetObjectProperty::GetCPPMacroType" => {
+            let this = blood_ark_client_core.Nl_UAssetObjectProperty { property_class: f.thing(["this.PropertyClass"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_0 = blood_ark_client_core.Nl_UClass {}
+            let e_28_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_19_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_29_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let arg2_obj = blood_ark_client_core.Nl_FString { data: f.thing(["arg1#data"]) }
+            let arr_7235_u64: Vec<u64> = []
+            let arr_4475_u64: Vec<u64> = []
+            let arr_7237_u64: Vec<u64> = []
+            let given = u_asset_object_property_get_cpp_macro_type(this, arg1, arg2, n1_0, e_28_4294967295, e_19_4294967295, e_29_4294967295, arg2_obj, arr_7235_u64, arr_4475_u64, arr_7237_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "UCameraModifier_Climbing::UpdateAlpha" => {
+            let this = blood_ark_client_core.Nl_UCameraModifier_Climbing { camera_owner: f.thing(["this.CameraOwner"]), target_alpha: f.f32(["this.TargetAlpha"]), b_pending_disable: f.bool(["this.bPendingDisable"]), alpha_in_time: f.f32(["this.AlphaInTime"]), alpha_out_time: f.f32(["this.AlphaOutTime"]), alpha: f.f32(["this.Alpha"]) }
+            let arg1 = f.thing(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let n13_1 = blood_ark_client_core.Nl_APlayerController {}
+            u_camera_modifier_climbing_update_alpha(mut this, arg1, xmm2, n13_1, mut f.heard)
+            f.put(["this.Alpha"], f.heard.f32(this.alpha))
+            f.put(["this.TargetAlpha"], f.heard.f32(this.target_alpha))
+            f.give("-")
+        }
+        "UPlayerInput::ConditionalInitAxisProperties" => {
+            let this = blood_ark_client_core.Nl_UPlayerInput {  }
+            u_player_input_conditional_init_axis_properties(this, f.heard)
+            f.give("-")
+        }
+        "UPlayerInput::InputAxis" => {
+            let this = blood_ark_client_core.Nl_UPlayerInput { key_state_map_pairs_hash_size: f.number(["this.KeyStateMap.Pairs.HashSize"]).to_i32(), key_state_map_pairs_hash_secondary_data_data: f.thing(["this.KeyStateMap.Pairs.Hash.SecondaryData.Data"]), key_state_map_pairs_elements_num_free_indices: f.number(["this.KeyStateMap.Pairs.Elements.NumFreeIndices"]).to_i32(), key_state_map_pairs_elements_data_count: f.number(["this.KeyStateMap.Pairs.Elements.Data#num"]).to_i32(), key_state_map_pairs_elements_data_data: f.thing(["this.KeyStateMap.Pairs.Elements.Data#data"]), key_state_map_pairs_elements_data_room: f.number(["this.KeyStateMap.Pairs.Elements.Data#max"]).to_i32(), key_state_map_pairs_elements_allocation_flags_num_bits: f.number(["this.KeyStateMap.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), key_state_map_pairs_elements_allocation_flags_max_bits: f.number(["this.KeyStateMap.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), key_state_map_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.KeyStateMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), key_state_map_pairs_elements_first_free_index: f.number(["this.KeyStateMap.Pairs.Elements.FirstFreeIndex"]).to_i32(), event_count: f.number(["this.EventCount"]).to_u32() }
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = blood_ark_client_core.Nl_FKey { key_name: f.name(["arg0.KeyName"]), key_details_object: f.thing(["arg0.KeyDetails.Object"]), key_details_shared_reference_count_reference_controller: f.thing(["arg0.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let arr_78 = blood_ark_client_core.Nl_FSetElementId {}
+            let arr_136 = blood_ark_client_core.Nl_TSetElement_TPair_FKey_FKeyState {}
+            let arr_3_u32: Vec<u32> = []
+            let arr_78_i32: Vec<i32> = []
+            let arr_136_u64: Vec<u64> = []
+            let arr_136_i32: Vec<i32> = []
+            let arr_16813_u32: Vec<u32> = []
+            let arr_2392_u32: Vec<u32> = []
+            let arr_16813_u64: Vec<u64> = []
+            let arr_2392_u64: Vec<u64> = []
+            let arr_269_u32: Vec<u32> = []
+            let arr_269_u64: Vec<u64> = []
+            let given = u_player_input_input_axis(mut this, arg3, arg1_obj, arr_78, arr_136, arr_3_u32, arr_78_i32, arr_136_u64, arr_136_i32, arr_16813_u32, arr_2392_u32, arr_16813_u64, arr_2392_u64, arr_269_u32, arr_269_u64, mut f.heard)
+            f.put(["this.KeyStateMap.Pairs.Elements.Data#data"], f.heard.thing(this.key_state_map_pairs_elements_data_data))
+            f.put(["this.KeyStateMap.Pairs.Elements.Data#num"], "${this.key_state_map_pairs_elements_data_count}")
+            f.put(["this.KeyStateMap.Pairs.Elements.Data#max"], "${this.key_state_map_pairs_elements_data_room}")
+            f.put(["this.KeyStateMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.key_state_map_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.KeyStateMap.Pairs.Elements.AllocationFlags.NumBits"], "${this.key_state_map_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.KeyStateMap.Pairs.Elements.AllocationFlags.MaxBits"], "${this.key_state_map_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.KeyStateMap.Pairs.Elements.FirstFreeIndex"], "${this.key_state_map_pairs_elements_first_free_index}")
+            f.put(["this.KeyStateMap.Pairs.Elements.NumFreeIndices"], "${this.key_state_map_pairs_elements_num_free_indices}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPlayerInput::IsKeyHandledByAction" => {
+            let this = blood_ark_client_core.Nl_UPlayerInput {  }
+            let arg1_obj = blood_ark_client_core.Nl_FKey { key_details_shared_reference_count_reference_controller: f.thing(["arg0.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let n2_1 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = u_player_input_is_key_handled_by_action(this, arg1_obj, n2_1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPlayerInput::SetMouseSensitivityToDefault" => {
+            let this = blood_ark_client_core.Nl_UPlayerInput {  }
+            u_player_input_set_mouse_sensitivity_to_default(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalCharacterStatusComponent::CanLevelUp" => {
+            let this = blood_ark_client_core.Nl_UPrimalCharacterStatusComponent { cached_owner: f.thing(["this.CachedOwner"]), b_no_stamina_recovery_when_starving: f.bool(["this.bNoStaminaRecoveryWhenStarving"]), b_applying_status_value_modifiers: f.bool(["this.bApplyingStatusValueModifiers"]), b_dont_scale_melee_damage: f.bool(["this.bDontScaleMeleeDamage"]), b_infinite_weight: f.bool(["this.bInfiniteWeight"]), level_experience_ramp_type: f.number(["this.LevelExperienceRampType"]).to_u8(), b_allow_level_ups: f.bool(["this.bAllowLevelUps"]), extra_character_level: f.number(["this.ExtraCharacterLevel"]).to_u16(), b_use_bp_modify_max_level: f.bool(["this.bUseBPModifyMaxLevel"]), dino_tamed_adult_consuming_food_rate_multiplier: f.f32(["this.DinoTamedAdultConsumingFoodRateMultiplier"]), last_increased_status_values_times_0: f.f64(["this.LastIncreasedStatusValuesTimes.0"]), experience_points: f.f32(["this.ExperiencePoints"]), b_hide_food_status_from_hud: f.bool(["this.bHideFoodStatusFromHUD"]), b_use_bp_get_status_name_string: f.bool(["this.bUseBPGetStatusNameString"]), b_hide_stamina_status_from_hud: f.bool(["this.bHideStaminaStatusFromHUD"]), b_dont_use_speed_multiple_as_speed: f.bool(["this.bDontUseSpeedMultipleAsSpeed"]), b_force_gain_oxygen: f.bool(["this.bForceGainOxygen"]), b_freeze_status_values: f.bool(["this.bFreezeStatusValues"]), b_ticked: f.bool(["this.bTicked"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let n1_1 = blood_ark_client_core.Nl_AShooterCharacter {}
+            let engine = blood_ark_client_core.Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n18_53 = blood_ark_client_core.Nl_UShooterGameViewportClient {}
+            let n25_54 = blood_ark_client_core.Nl_UWorld {}
+            let n26_56 = blood_ark_client_core.Nl_UNetDriver {}
+            let world = blood_ark_client_core.Nl_UWorld { game_state: f.thing(["world.GameState"]) }
+            let n36_62 = blood_ark_client_core.Nl_AShooterGameState {}
+            let arr_3_u8: Vec<u8> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_574_u8: Vec<u8> = []
+            let arr_529_u8: Vec<u8> = []
+            let arr_1299_u32: Vec<u32> = []
+            let arr_574_u32: Vec<u32> = []
+            let arr_529_u32: Vec<u32> = []
+            let arr_3913_u32: Vec<u32> = []
+            let arr_3914_u32: Vec<u32> = []
+            let arr_3916_u32: Vec<u32> = []
+            let arr_3917_u32: Vec<u32> = []
+            let arr_3919_u32: Vec<u32> = []
+            let given = u_primal_character_status_component_can_level_up(this, arg1, arg2, n1_1, engine, n18_53, n25_54, n26_56, world, n36_62, arr_3_u8, arr_3_u32, arr_574_u8, arr_529_u8, arr_1299_u32, arr_574_u32, arr_529_u32, arr_3913_u32, arr_3914_u32, arr_3916_u32, arr_3917_u32, arr_3919_u32, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalCharacterStatusComponent::GetDinoFoodConsumptionRateMultiplier" => {
+            let this = blood_ark_client_core.Nl_UPrimalCharacterStatusComponent {  }
+            u_primal_character_status_component_get_dino_food_consumption_rate_multiplier(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalCharacterStatusComponent::GetStatusNameString" => {
+            let this = blood_ark_client_core.Nl_UPrimalCharacterStatusComponent { b_use_bp_get_status_name_string: f.bool(["this.bUseBPGetStatusNameString"]), cached_owner: f.thing(["this.CachedOwner"]), status_value_name_overrides_count: f.number(["this.StatusValueNameOverrides#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arr_475_i32: Vec<i32> = []
+            let arr_753_u32: Vec<u32> = []
+            let arr_717_u32: Vec<u32> = []
+            let arr_753_u64: Vec<u64> = []
+            let arr_717_u64: Vec<u64> = []
+            let arr_475_u64: Vec<u64> = []
+            let given = u_primal_character_status_component_get_status_name_string(this, arg1, arg2, arr_475_i32, arr_753_u32, arr_717_u32, arr_753_u64, arr_717_u64, arr_475_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalCharacterStatusComponent::UninitializeComponent" => {
+            let this = blood_ark_client_core.Nl_UPrimalCharacterStatusComponent { b_registered: f.bool(["this.bRegistered"]), b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_is_active: f.bool(["this.bIsActive"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            u_primal_character_status_component_uninitialize_component(mut this, mut f.heard)
+            f.put(["this.bHasBeenInitialized"], if this.b_has_been_initialized { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::AllowAddInventoryItem_MaxQuantity" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent { inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), absolute_max_inventory_items: f.number(["this.AbsoluteMaxInventoryItems"]).to_i32(), max_inventory_weight: f.f32(["this.MaxInventoryWeight"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let arg1_obj = blood_ark_client_core.Nl_UPrimalItem { b_is_engram: f.bool(["arg0*.bIsEngram"]), b_is_blueprint: f.bool(["arg0*.bIsBlueprint"]), my_item_skin: f.thing(["arg0*.MyItemSkin"]), my_map_override_item_skin: f.thing(["arg0*.MyMapOverrideItemSkin"]), base_item_weight: f.f32(["arg0*.BaseItemWeight"]), item_stat_infos_6_b_display_as_percent: f.bool(["arg0*.ItemStatInfos.6.bDisplayAsPercent"]), item_stat_infos_6_b_calculate_as_percent: f.bool(["arg0*.ItemStatInfos.6.bCalculateAsPercent"]), item_stat_infos_6_absolute_max_value: f.f32(["arg0*.ItemStatInfos.6.AbsoluteMaxValue"]), item_stat_infos_6_initial_value_constant: f.f32(["arg0*.ItemStatInfos.6.InitialValueConstant"]), item_stat_infos_6_randomizer_range_multiplier: f.f32(["arg0*.ItemStatInfos.6.RandomizerRangeMultiplier"]), item_stat_infos_6_state_modifier_scale: f.f32(["arg0*.ItemStatInfos.6.StateModifierScale"]), item_stat_values_6: f.number(["arg0*.ItemStatValues.6"]).to_u16(), item_quantity: f.number(["arg0*.ItemQuantity"]).to_i32(), blueprint_weight: f.f32(["arg0*.BlueprintWeight"]), b_can_build_structures: f.bool(["arg0*.bCanBuildStructures"]), b_use_bp_can_unequip_saddle_with_structures: f.bool(["arg0*.bUseBPCanUnequipSaddleWithStructures"]), b_use_bp_allow_add_to_inventory: f.bool(["arg0*.bUseBPAllowAddToInventory"]), class: f.thing(["arg0*.Class"]), item_stat_infos_6_b_requires_submerged: f.bool(["arg0*.ItemStatInfos.6.bRequiresSubmerged"]), item_stat_infos_6_b_prevent_if_submerged: f.bool(["arg0*.ItemStatInfos.6.bPreventIfSubmerged"]) }
+            let world = blood_ark_client_core.Nl_UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n14_34 = blood_ark_client_core.Nl_AShooterGameMode {}
+            let n2_42 = blood_ark_client_core.Nl_UPrimalItem {}
+            let n2_76 = blood_ark_client_core.Nl_UPrimalItem {}
+            let given = u_primal_inventory_component_allow_add_inventory_item_max_quantity(this, arg1, arg3, arg1_obj, world, n14_34, n2_42, n2_76, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::CanEquipItem" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent { b_is_taxidermy_base: f.bool(["this.bIsTaxidermyBase"]), b_can_equip_items: f.bool(["this.bCanEquipItems"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_UPrimalItem { b_prevent_equip_on_taxidermy_base: f.bool(["arg0*.bPreventEquipOnTaxidermyBase"]), weapon_template_class: f.thing(["arg0*.WeaponTemplate.Class"]), my_equipment_type: f.number(["arg0*.MyEquipmentType"]).to_u8() }
+            let given = u_primal_inventory_component_can_equip_item(this, arg1, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::ConsumeResources" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent {  }
+            let given = u_primal_inventory_component_consume_resources(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::FindBrushColorItem" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_inventory_component_find_brush_color_item(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalInventoryComponent::GetDamageTorpidityIncreaseMultiplierScale" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent { equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32() }
+            let given = u_primal_inventory_component_get_damage_torpidity_increase_multiplier_scale(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalInventoryComponent::GetObjectW" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent {  }
+            let given = u_primal_inventory_component_get_object_w(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalInventoryComponent::InventoryCustomFilter" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            u_primal_inventory_component_inventory_custom_filter(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::OnArkTributeItemsAdded" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            u_primal_inventory_component_on_ark_tribute_items_added(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::RemoveArkTributeItem" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent {  }
+            let arg1 = f.thing(["arg0"])
+            let given = u_primal_inventory_component_remove_ark_tribute_item(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalInventoryComponent::ServerCloseRemoteInventory" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent { internal_index: f.number(["this.InternalIndex"]).to_i32(), cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_AShooterPlayerController { internal_index: f.number(["arg0*.InternalIndex"]).to_i32() }
+            let n1_6 = blood_ark_client_core.Nl_APrimalStructureItemContainer {}
+            u_primal_inventory_component_server_close_remote_inventory(this, arg1, arg1_obj, n1_6, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::ServerRequestItems" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent { last_inventory_refresh_time: f.f64(["this.LastInventoryRefreshTime"]), cached_owner: f.thing(["this.CachedOwner"]), equipped_items_count: f.number(["this.EquippedItems#num"]).to_i32(), inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), b_use_craft_queue: f.bool(["this.bUseCraftQueue"]), last_refresh_check_item_time: f.f64(["this.LastRefreshCheckItemTime"]), b_is_secondary_inventory: f.bool(["this.bIsSecondaryInventory"]), b_remote_only_allow_blueprints_or_item_classes: f.bool(["this.bRemoteOnlyAllowBlueprintsOrItemClasses"]), b_prevent_sending_data: f.bool(["this.bPreventSendingData"]), b_prevent_inventory_view_trace: f.bool(["this.bPreventInventoryViewTrace"]), b_spawn_actor_on_top_of_structure: f.bool(["this.bSpawnActorOnTopOfStructure"]), b_drop_physical_inventory_deposit: f.bool(["this.bDropPhysicalInventoryDeposit"]), b_use_extended_character_crafting_functionality: f.bool(["this.bUseExtendedCharacterCraftingFunctionality"]), b_force_generate_item_sets: f.bool(["this.bForceGenerateItemSets"]), b_bp_handle_access_inventory: f.bool(["this.bBPHandleAccessInventory"]), b_gives_achievement_items: f.bool(["this.bGivesAchievementItems"]), b_bp_allow_use_in_inventory: f.bool(["this.bBPAllowUseInInventory"]), b_bp_remote_inventory_allow_remove_items: f.bool(["this.bBPRemoteInventoryAllowRemoveItems"]), b_use_bp_remote_inventory_get_max_visible_slots: f.bool(["this.bUseBPRemoteInventoryGetMaxVisibleSlots"]), b_use_bp_get_extra_item_display: f.bool(["this.bUseBPGetExtraItemDisplay"]), b_bp_notify_item_added: f.bool(["this.bBPNotifyItemAdded"]), b_bp_notify_item_removed: f.bool(["this.bBPNotifyItemRemoved"]), b_bp_notify_item_quantity_updated: f.bool(["this.bBPNotifyItemQuantityUpdated"]), b_bp_override_item_minimum_use_interval: f.bool(["this.bBPOverrideItemMinimumUseInterval"]), b_bp_force_custom_remote_inventory_allow_add_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowAddItems"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_force_inventory_notify_crafting_finished: f.bool(["this.bForceInventoryNotifyCraftingFinished"]), b_allow_world_settings_inventory_component_appends: f.bool(["this.bAllowWorldSettingsInventoryComponentAppends"]), b_prevent_crafting_resource_consumption: f.bool(["this.bPreventCraftingResourceConsumption"]), b_override_inventory_deposit_class_dont_force_drop: f.bool(["this.bOverrideInventoryDepositClassDontForceDrop"]), b_use_bp_is_crafting_allowed: f.bool(["this.bUseBPIsCraftingAllowed"]), b_use_bp_remote_inventory_allow_crafting: f.bool(["this.bUseBPRemoteInventoryAllowCrafting"]), b_notify_added_on_client_receive: f.bool(["this.bNotifyAddedOnClientReceive"]), b_is_taxidermy_base: f.bool(["this.bIsTaxidermyBase"]), b_defer_check_for_auto_craft_blueprints_on_inventory_change: f.bool(["this.bDeferCheckForAutoCraftBlueprintsOnInventoryChange"]), b_show_quick_slot_panel: f.bool(["this.bShowQuickSlotPanel"]), b_last_prevent_use_item_spoiling_time_multipliers: f.bool(["this.bLastPreventUseItemSpoilingTimeMultipliers"]), custom_folders_data: f.number(["this.CustomFolders#data"]), default_inventory_items_data: f.number(["this.DefaultInventoryItems#data"]), b_use_bp_inventory_refresh: f.bool(["this.bUseBPInventoryRefresh"]), custom_folder_items_count: f.number(["this.CustomFolderItems#num"]).to_i32(), item_craft_queue_entries_count: f.number(["this.ItemCraftQueueEntries#num"]).to_i32(), item_craft_queue_entries_data: f.thing(["this.ItemCraftQueueEntries#data"]), b_allow_remote_inventory: f.bool(["this.bAllowRemoteInventory"]), b_can_inventory_items: f.bool(["this.bCanInventoryItems"]), b_can_equip_items: f.bool(["this.bCanEquipItems"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let n1_32 = blood_ark_client_core.Nl_AActor {}
+            let n1_32_a_player_controller = blood_ark_client_core.Nl_APlayerController {}
+            let arg1_obj = blood_ark_client_core.Nl_AShooterPlayerController { targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32(), net_driver_name: f.name(["arg0*.NetDriverName"]), player: f.thing(["arg0*.Player"]), pawn: f.thing(["arg0*.Pawn"]) }
+            let world = blood_ark_client_core.Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]), net_driver: f.thing(["world.NetDriver"]) }
+            let n1_32_a_primal_structure_item_container = blood_ark_client_core.Nl_APrimalStructureItemContainer {}
+            let engine = blood_ark_client_core.Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let e_21_4294967295 = blood_ark_client_core.Nl_FWorldContext {}
+            let e_22_4294967295 = blood_ark_client_core.Nl_FWorldContext {}
+            let n33_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n35_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n14_1 = blood_ark_client_core.Nl_UNetDriver {}
+            let arr_458_u64: Vec<u64> = []
+            let arr_664_u64: Vec<u64> = []
+            u_primal_inventory_component_server_request_items(mut this, arg1, arg2, arg3, n1_32, n1_32_a_player_controller, arg1_obj, world, n1_32_a_primal_structure_item_container, engine, e_21_4294967295, e_22_4294967295, n33_0, n35_0, n14_1, arr_458_u64, arr_664_u64, mut f.heard)
+            f.put(["this.bIsSecondaryInventory"], if this.b_is_secondary_inventory { "T" } else { "F" })
+            f.put(["this.bRemoteOnlyAllowBlueprintsOrItemClasses"], if this.b_remote_only_allow_blueprints_or_item_classes { "T" } else { "F" })
+            f.put(["this.bPreventSendingData"], if this.b_prevent_sending_data { "T" } else { "F" })
+            f.put(["this.bSupressInventoryItemNetworking"], if this.b_supress_inventory_item_networking { "T" } else { "F" })
+            f.put(["this.bPreventInventoryViewTrace"], if this.b_prevent_inventory_view_trace { "T" } else { "F" })
+            f.put(["this.bSpawnActorOnTopOfStructure"], if this.b_spawn_actor_on_top_of_structure { "T" } else { "F" })
+            f.put(["this.bDropPhysicalInventoryDeposit"], if this.b_drop_physical_inventory_deposit { "T" } else { "F" })
+            f.put(["this.bUseExtendedCharacterCraftingFunctionality"], if this.b_use_extended_character_crafting_functionality { "T" } else { "F" })
+            f.put(["this.bForceGenerateItemSets"], if this.b_force_generate_item_sets { "T" } else { "F" })
+            f.put(["this.bBPHandleAccessInventory"], if this.b_bp_handle_access_inventory { "T" } else { "F" })
+            f.put(["this.bGivesAchievementItems"], if this.b_gives_achievement_items { "T" } else { "F" })
+            f.put(["this.bBPAllowUseInInventory"], if this.b_bp_allow_use_in_inventory { "T" } else { "F" })
+            f.put(["this.bBPRemoteInventoryAllowRemoveItems"], if this.b_bp_remote_inventory_allow_remove_items { "T" } else { "F" })
+            f.put(["this.bUseBPRemoteInventoryGetMaxVisibleSlots"], if this.b_use_bp_remote_inventory_get_max_visible_slots { "T" } else { "F" })
+            f.put(["this.bUseBPGetExtraItemDisplay"], if this.b_use_bp_get_extra_item_display { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemAdded"], if this.b_bp_notify_item_added { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemRemoved"], if this.b_bp_notify_item_removed { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemQuantityUpdated"], if this.b_bp_notify_item_quantity_updated { "T" } else { "F" })
+            f.put(["this.bBPOverrideItemMinimumUseInterval"], if this.b_bp_override_item_minimum_use_interval { "T" } else { "F" })
+            f.put(["this.bBPForceCustomRemoteInventoryAllowAddItems"], if this.b_bp_force_custom_remote_inventory_allow_add_items { "T" } else { "F" })
+            f.put(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"], if this.b_bp_force_custom_remote_inventory_allow_remove_items { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::StaticDropItem" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent {  }
+            let arg2 = f.number(["arg2"])
+            let arg1_obj = blood_ark_client_core.Nl_FItemNetInfo {}
+            let given = u_primal_inventory_component_static_drop_item(this, arg2, arg1_obj, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalInventoryComponent::TransferAllItemsOfClassesToInventory" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent { cached_owner: f.thing(["this.CachedOwner"]), last_inventory_refresh_time: f.f64(["this.LastInventoryRefreshTime"]), last_refresh_check_item_time: f.f64(["this.LastRefreshCheckItemTime"]), b_is_secondary_inventory: f.bool(["this.bIsSecondaryInventory"]), b_remote_only_allow_blueprints_or_item_classes: f.bool(["this.bRemoteOnlyAllowBlueprintsOrItemClasses"]), b_prevent_sending_data: f.bool(["this.bPreventSendingData"]), b_prevent_inventory_view_trace: f.bool(["this.bPreventInventoryViewTrace"]), b_spawn_actor_on_top_of_structure: f.bool(["this.bSpawnActorOnTopOfStructure"]), b_drop_physical_inventory_deposit: f.bool(["this.bDropPhysicalInventoryDeposit"]), b_use_extended_character_crafting_functionality: f.bool(["this.bUseExtendedCharacterCraftingFunctionality"]), b_force_generate_item_sets: f.bool(["this.bForceGenerateItemSets"]), b_bp_handle_access_inventory: f.bool(["this.bBPHandleAccessInventory"]), b_gives_achievement_items: f.bool(["this.bGivesAchievementItems"]), b_bp_allow_use_in_inventory: f.bool(["this.bBPAllowUseInInventory"]), b_bp_remote_inventory_allow_remove_items: f.bool(["this.bBPRemoteInventoryAllowRemoveItems"]), b_use_bp_remote_inventory_get_max_visible_slots: f.bool(["this.bUseBPRemoteInventoryGetMaxVisibleSlots"]), b_use_bp_get_extra_item_display: f.bool(["this.bUseBPGetExtraItemDisplay"]), b_bp_notify_item_added: f.bool(["this.bBPNotifyItemAdded"]), b_bp_notify_item_removed: f.bool(["this.bBPNotifyItemRemoved"]), b_bp_notify_item_quantity_updated: f.bool(["this.bBPNotifyItemQuantityUpdated"]), b_bp_override_item_minimum_use_interval: f.bool(["this.bBPOverrideItemMinimumUseInterval"]), b_bp_force_custom_remote_inventory_allow_add_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowAddItems"]), b_bp_force_custom_remote_inventory_allow_remove_items: f.bool(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"]), b_force_inventory_notify_crafting_finished: f.bool(["this.bForceInventoryNotifyCraftingFinished"]), b_allow_world_settings_inventory_component_appends: f.bool(["this.bAllowWorldSettingsInventoryComponentAppends"]), b_prevent_crafting_resource_consumption: f.bool(["this.bPreventCraftingResourceConsumption"]), b_override_inventory_deposit_class_dont_force_drop: f.bool(["this.bOverrideInventoryDepositClassDontForceDrop"]), b_use_bp_is_crafting_allowed: f.bool(["this.bUseBPIsCraftingAllowed"]), b_use_bp_remote_inventory_allow_crafting: f.bool(["this.bUseBPRemoteInventoryAllowCrafting"]), b_notify_added_on_client_receive: f.bool(["this.bNotifyAddedOnClientReceive"]), b_is_taxidermy_base: f.bool(["this.bIsTaxidermyBase"]), b_defer_check_for_auto_craft_blueprints_on_inventory_change: f.bool(["this.bDeferCheckForAutoCraftBlueprintsOnInventoryChange"]), b_show_quick_slot_panel: f.bool(["this.bShowQuickSlotPanel"]), b_last_prevent_use_item_spoiling_time_multipliers: f.bool(["this.bLastPreventUseItemSpoilingTimeMultipliers"]), b_supress_inventory_item_networking: f.bool(["this.bSupressInventoryItemNetworking"]), b_use_bp_inventory_refresh: f.bool(["this.bUseBPInventoryRefresh"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = blood_ark_client_core.Nl_AActor {}
+            let world = blood_ark_client_core.Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_0_a_primal_structure_item_container = blood_ark_client_core.Nl_APrimalStructureItemContainer {}
+            let arg1_obj = blood_ark_client_core.Nl_UPrimalInventoryComponent { cached_owner: f.thing(["arg0*.CachedOwner"]), b_use_bp_inventory_refresh: f.bool(["arg0*.bUseBPInventoryRefresh"]), b_last_prevent_use_item_spoiling_time_multipliers: f.bool(["arg0*.bLastPreventUseItemSpoilingTimeMultipliers"]) }
+            let n2_92 = blood_ark_client_core.Nl_AActor {}
+            let n2_92_a_primal_structure_item_container = blood_ark_client_core.Nl_APrimalStructureItemContainer {}
+            u_primal_inventory_component_transfer_all_items_of_classes_to_inventory(mut this, arg1, n1_0, world, n1_0_a_primal_structure_item_container, arg1_obj, n2_92, n2_92_a_primal_structure_item_container, mut f.heard)
+            f.put(["this.bIsSecondaryInventory"], if this.b_is_secondary_inventory { "T" } else { "F" })
+            f.put(["this.bRemoteOnlyAllowBlueprintsOrItemClasses"], if this.b_remote_only_allow_blueprints_or_item_classes { "T" } else { "F" })
+            f.put(["this.bPreventSendingData"], if this.b_prevent_sending_data { "T" } else { "F" })
+            f.put(["this.bSupressInventoryItemNetworking"], if this.b_supress_inventory_item_networking { "T" } else { "F" })
+            f.put(["this.bPreventInventoryViewTrace"], if this.b_prevent_inventory_view_trace { "T" } else { "F" })
+            f.put(["this.bSpawnActorOnTopOfStructure"], if this.b_spawn_actor_on_top_of_structure { "T" } else { "F" })
+            f.put(["this.bDropPhysicalInventoryDeposit"], if this.b_drop_physical_inventory_deposit { "T" } else { "F" })
+            f.put(["this.bUseExtendedCharacterCraftingFunctionality"], if this.b_use_extended_character_crafting_functionality { "T" } else { "F" })
+            f.put(["this.bForceGenerateItemSets"], if this.b_force_generate_item_sets { "T" } else { "F" })
+            f.put(["this.bBPHandleAccessInventory"], if this.b_bp_handle_access_inventory { "T" } else { "F" })
+            f.put(["this.bGivesAchievementItems"], if this.b_gives_achievement_items { "T" } else { "F" })
+            f.put(["this.bBPAllowUseInInventory"], if this.b_bp_allow_use_in_inventory { "T" } else { "F" })
+            f.put(["this.bBPRemoteInventoryAllowRemoveItems"], if this.b_bp_remote_inventory_allow_remove_items { "T" } else { "F" })
+            f.put(["this.bUseBPRemoteInventoryGetMaxVisibleSlots"], if this.b_use_bp_remote_inventory_get_max_visible_slots { "T" } else { "F" })
+            f.put(["this.bUseBPGetExtraItemDisplay"], if this.b_use_bp_get_extra_item_display { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemAdded"], if this.b_bp_notify_item_added { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemRemoved"], if this.b_bp_notify_item_removed { "T" } else { "F" })
+            f.put(["this.bBPNotifyItemQuantityUpdated"], if this.b_bp_notify_item_quantity_updated { "T" } else { "F" })
+            f.put(["this.bBPOverrideItemMinimumUseInterval"], if this.b_bp_override_item_minimum_use_interval { "T" } else { "F" })
+            f.put(["this.bBPForceCustomRemoteInventoryAllowAddItems"], if this.b_bp_force_custom_remote_inventory_allow_add_items { "T" } else { "F" })
+            f.put(["this.bBPForceCustomRemoteInventoryAllowRemoveItems"], if this.b_bp_force_custom_remote_inventory_allow_remove_items { "T" } else { "F" })
+            f.put(["this.bForceInventoryNotifyCraftingFinished"], if this.b_force_inventory_notify_crafting_finished { "T" } else { "F" })
+            f.put(["this.bAllowWorldSettingsInventoryComponentAppends"], if this.b_allow_world_settings_inventory_component_appends { "T" } else { "F" })
+            f.put(["this.bPreventCraftingResourceConsumption"], if this.b_prevent_crafting_resource_consumption { "T" } else { "F" })
+            f.put(["this.bOverrideInventoryDepositClassDontForceDrop"], if this.b_override_inventory_deposit_class_dont_force_drop { "T" } else { "F" })
+            f.put(["this.bUseBPIsCraftingAllowed"], if this.b_use_bp_is_crafting_allowed { "T" } else { "F" })
+            f.put(["this.bUseBPRemoteInventoryAllowCrafting"], if this.b_use_bp_remote_inventory_allow_crafting { "T" } else { "F" })
+            f.put(["this.bNotifyAddedOnClientReceive"], if this.b_notify_added_on_client_receive { "T" } else { "F" })
+            f.put(["this.bIsTaxidermyBase"], if this.b_is_taxidermy_base { "T" } else { "F" })
+            f.put(["this.bDeferCheckForAutoCraftBlueprintsOnInventoryChange"], if this.b_defer_check_for_auto_craft_blueprints_on_inventory_change { "T" } else { "F" })
+            f.put(["this.bShowQuickSlotPanel"], if this.b_show_quick_slot_panel { "T" } else { "F" })
+            f.put(["this.LastInventoryRefreshTime"], f.heard.f64(this.last_inventory_refresh_time))
+            f.put(["this.LastRefreshCheckItemTime"], f.heard.f64(this.last_refresh_check_item_time))
+            f.put(["this.bLastPreventUseItemSpoilingTimeMultipliers"], if this.b_last_prevent_use_item_spoiling_time_multipliers { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::UpdateNetWeaponClipAmmo" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent { b_prevent_sending_data: f.bool(["this.bPreventSendingData"]), b_supress_inventory_item_networking: f.bool(["this.bSupressInventoryItemNetworking"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_UPrimalItem { b_use_bp_get_max_ammo: f.bool(["arg0*.bUseBPGetMaxAmmo"]), b_use_bp_get_item_net_info: f.bool(["arg0*.bUseBPGetItemNetInfo"]), send_to_client_class_override_class: f.thing(["arg0*.SendToClientClassOverride.Class"]), custom_item_name_count: f.number(["arg0*.CustomItemName#num"]).to_i32(), custom_item_name_data: f.thing(["arg0*.CustomItemName#data"]), custom_item_description_count: f.number(["arg0*.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["arg0*.CustomItemDescription#data"]), custom_colors_count: f.number(["arg0*.CustomColors#num"]).to_i32(), custom_colors_data: f.thing(["arg0*.CustomColors#data"]), custom_resource_requirements_count: f.number(["arg0*.CustomResourceRequirements#num"]).to_i32(), custom_resource_requirements_data: f.thing(["arg0*.CustomResourceRequirements#data"]), steam_item_user_i_ds_count: f.number(["arg0*.SteamItemUserIDs#num"]).to_i32(), steam_item_user_i_ds_data: f.thing(["arg0*.SteamItemUserIDs#data"]), custom_item_datas_count: f.number(["arg0*.CustomItemDatas#num"]).to_i32(), crafter_character_name_count: f.number(["arg0*.CrafterCharacterName#num"]).to_i32(), crafter_character_name_data: f.thing(["arg0*.CrafterCharacterName#data"]), crafter_tribe_name_count: f.number(["arg0*.CrafterTribeName#num"]).to_i32(), crafter_tribe_name_data: f.thing(["arg0*.CrafterTribeName#data"]), egg_dino_class_to_spawn_class: f.thing(["arg0*.EggDinoClassToSpawn.Class"]), egg_dino_ancestors_count: f.number(["arg0*.EggDinoAncestors#num"]).to_i32(), egg_dino_ancestors_male_count: f.number(["arg0*.EggDinoAncestorsMale#num"]).to_i32() }
+            let n1_37 = blood_ark_client_core.Nl_AActor {}
+            u_primal_inventory_component_update_net_weapon_clip_ammo(this, arg1, arg1_obj, n1_37, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalItem::AddToSlot" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem {  }
+            u_primal_item_add_to_slot(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalItem::BPOverrideProjectileType_Implementation" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem { weapon_template_class: f.thing(["this.WeaponTemplate.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_item_bp_override_projectile_type_implementation(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalItem::CanStackWithItem" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem { max_item_quantity: f.number(["this.MaxItemQuantity"]).to_i32(), class: f.thing(["this.Class"]), b_use_item_durability: f.bool(["this.bUseItemDurability"]), b_is_egg: f.bool(["this.bIsEgg"]), egg_dino_class_to_spawn_class: f.thing(["this.EggDinoClassToSpawn.Class"]), item_durability: f.f32(["this.ItemDurability"]), b_prevent_native_item_broken: f.bool(["this.bPreventNativeItemBroken"]), b_is_blueprint: f.bool(["this.bIsBlueprint"]), custom_item_id: f.number(["this.CustomItemID"]).to_i32(), item_quantity: f.number(["this.ItemQuantity"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = blood_ark_client_core.Nl_UPrimalItem { class: f.thing(["arg0*.Class"]), b_use_item_durability: f.bool(["arg0*.bUseItemDurability"]), b_is_egg: f.bool(["arg0*.bIsEgg"]), egg_dino_class_to_spawn_class: f.thing(["arg0*.EggDinoClassToSpawn.Class"]), item_durability: f.f32(["arg0*.ItemDurability"]), b_prevent_native_item_broken: f.bool(["arg0*.bPreventNativeItemBroken"]), b_is_blueprint: f.bool(["arg0*.bIsBlueprint"]), custom_item_id: f.number(["arg0*.CustomItemID"]).to_i32(), item_quantity: f.number(["arg0*.ItemQuantity"]).to_i32(), b_is_cooking_ingredient: f.bool(["arg0*.bIsCookingIngredient"]), b_drag_clear_dyed_item: f.bool(["arg0*.bDragClearDyedItem"]), b_deprecate_item: f.bool(["arg0*.bDeprecateItem"]), b_initialized_recipe_stats: f.bool(["arg0*.bInitializedRecipeStats"]), b_item_skin_keep_original_weapon_template: f.bool(["arg0*.bItemSkinKeepOriginalWeaponTemplate"]), b_item_skin_keep_original_icon: f.bool(["arg0*.bItemSkinKeepOriginalIcon"]), b_item_skin_keep_original_description: f.bool(["arg0*.bItemSkinKeepOriginalDescription"]), b_is_food_recipe: f.bool(["arg0*.bIsFoodRecipe"]), b_use_equipped_item_blueprint_tick: f.bool(["arg0*.bUseEquippedItemBlueprintTick"]), b_use_equipped_item_native_tick: f.bool(["arg0*.bUseEquippedItemNativeTick"]), b_spawn_actor_on_water_only: f.bool(["arg0*.bSpawnActorOnWaterOnly"]), b_spawn_actor_under_water_only: f.bool(["arg0*.bSpawnActorUnderWaterOnly"]), b_auto_tame_spawned_actor: f.bool(["arg0*.bAutoTameSpawnedActor"]), b_show_item_rating_as_percent: f.bool(["arg0*.bShowItemRatingAsPercent"]), b_prevent_armor_durabilty_consumption: f.bool(["arg0*.bPreventArmorDurabiltyConsumption"]) }
+            let n1_6 = blood_ark_client_core.Nl_UClass {}
+            let given = u_primal_item_can_stack_with_item(this, arg1, arg2, arg1_obj, n1_6, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalItem::GenerateItemID" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem {  }
+            u_primal_item_generate_item_id(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalItem::GetDurabilityPercentage" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem { b_use_bp_get_item_durability_percentage: f.bool(["this.bUseBPGetItemDurabilityPercentage"]), item_durability: f.f32(["this.ItemDurability"]), max_durabiltiy_override: f.f32(["this.MaxDurabiltiyOverride"]), item_stat_infos_2_b_display_as_percent: f.bool(["this.ItemStatInfos.2.bDisplayAsPercent"]), item_stat_infos_2_b_calculate_as_percent: f.bool(["this.ItemStatInfos.2.bCalculateAsPercent"]), item_stat_infos_2_absolute_max_value: f.f32(["this.ItemStatInfos.2.AbsoluteMaxValue"]), item_stat_infos_2_initial_value_constant: f.f32(["this.ItemStatInfos.2.InitialValueConstant"]), item_stat_infos_2_randomizer_range_multiplier: f.f32(["this.ItemStatInfos.2.RandomizerRangeMultiplier"]), item_stat_infos_2_state_modifier_scale: f.f32(["this.ItemStatInfos.2.StateModifierScale"]), item_stat_values_2: f.number(["this.ItemStatValues.2"]).to_u16(), item_stat_infos_2_b_requires_submerged: f.bool(["this.ItemStatInfos.2.bRequiresSubmerged"]), item_stat_infos_2_b_prevent_if_submerged: f.bool(["this.ItemStatInfos.2.bPreventIfSubmerged"]) }
+            let given = u_primal_item_get_durability_percentage(this, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UPrimalItem::GetInventoryIconDisplayText" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_item_get_inventory_icon_display_text(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalItem::GetItemName" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem { b_crafted_request_custom_item_description: f.bool(["this.bCraftedRequestCustomItemDescription"]), custom_item_description_count: f.number(["this.CustomItemDescription#num"]).to_i32(), custom_item_description_data: f.thing(["this.CustomItemDescription#data"]), b_support_drag_onto_other_item: f.bool(["this.bSupportDragOntoOtherItem"]), my_item_skin: f.thing(["this.MyItemSkin"]), my_map_override_item_skin: f.thing(["this.MyMapOverrideItemSkin"]), descriptive_name_base_count: f.number(["this.DescriptiveNameBase#num"]).to_i32(), descriptive_name_base_data: f.thing(["this.DescriptiveNameBase#data"]), weapon_ammo_override_item_cdo: f.thing(["this.WeaponAmmoOverrideItemCDO"]), b_is_blueprint: f.bool(["this.bIsBlueprint"]), b_is_abstract_item: f.bool(["this.bIsAbstractItem"]), item_quantity: f.number(["this.ItemQuantity"]).to_i32(), b_is_item_skin: f.bool(["this.bIsItemSkin"]), b_use_item_stats: f.bool(["this.bUseItemStats"]), b_name_force_no_stat_quality_rank: f.bool(["this.bNameForceNoStatQualityRank"]), b_is_engram: f.bool(["this.bIsEngram"]), item_quality_index: f.number(["this.ItemQualityIndex"]).to_u8(), b_append_primary_color_to_name: f.bool(["this.bAppendPrimaryColorToName"]), item_color_id_0: f.number(["this.ItemColorID.0"]).to_i16(), use_particle_effect_class: f.number(["this.UseParticleEffect.Class"]), item_icon_material_parent: f.thing(["this.ItemIconMaterialParent"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = f.thing(["arg2"])
+            let n1_35 = blood_ark_client_core.Nl_UPrimalItem {}
+            let n1_72 = blood_ark_client_core.Nl_UPrimalItem {}
+            let n28_73 = blood_ark_client_core.Nl_UPrimalItem {}
+            let arr_10695_u32: Vec<u32> = []
+            let arr_10704_u32: Vec<u32> = []
+            let arr_26817_u64: Vec<u64> = []
+            let arr_26826_u64: Vec<u64> = []
+            let given = u_primal_item_get_item_name(this, arg1, arg2, arg3, n1_35, n1_72, n28_73, arr_10695_u32, arr_10704_u32, arr_26817_u64, arr_26826_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalItem::GetItemSubtypeString" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem { weapon_template_class: f.thing(["this.WeaponTemplate.Class"]), custom_folders_names_data: f.number(["this.CustomFoldersNames#data"]), my_equipment_type: f.number(["this.MyEquipmentType"]).to_u8() }
+            let arg1 = f.number(["arg0"])
+            let arr_122_u32: Vec<u32> = []
+            let arr_85_u32: Vec<u32> = []
+            let arr_122_u64: Vec<u64> = []
+            let arr_85_u64: Vec<u64> = []
+            let given = u_primal_item_get_item_subtype_string(this, arg1, arr_122_u32, arr_85_u32, arr_122_u64, arr_85_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalItem::GetPrimaryColorName" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem { item_color_id_0: f.number(["this.ItemColorID.0"]).to_i16(), custom_folders_names_data: f.number(["this.CustomFoldersNames#data"]), use_particle_effect_class: f.number(["this.UseParticleEffect.Class"]), item_icon_material_parent: f.thing(["this.ItemIconMaterialParent"]), descriptive_name_base_count: f.number(["this.DescriptiveNameBase#num"]).to_i32(), descriptive_name_base_data: f.number(["this.DescriptiveNameBase#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arr_416_u64: Vec<u64> = []
+            let arr_425_u64: Vec<u64> = []
+            let given = u_primal_item_get_primary_color_name(this, arg1, arr_416_u64, arr_425_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalItem::GetWeaponTemplateHarvestDamageType" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem { weapon_template_class: f.thing(["this.WeaponTemplate.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_primal_item_get_weapon_template_harvest_damage_type(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalItem::InitNewItem" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem { last_valid_item_version: f.number(["this.LastValidItemVersion"]).to_i32(), blueprint_allow_max_craftings: f.number(["this.BlueprintAllowMaxCraftings"]).to_i32(), custom_item_id: f.number(["this.CustomItemID"]).to_i32(), b_use_item_stats: f.bool(["this.bUseItemStats"]), widget_custom_broken_overlay_style_brush_tint_deprecated_g: f.f32(["this.WidgetCustomBrokenOverlayStyleBrush.Tint_DEPRECATED.G"]), item_stat_infos_0_b_used: f.bool(["this.ItemStatInfos.0.bUsed"]), item_stat_infos_0_the_randomizer_power: f.f32(["this.ItemStatInfos.0.TheRandomizerPower"]), item_stat_infos_0_randomizer_range_override: f.number(["this.ItemStatInfos.0.RandomizerRangeOverride"]).to_i32(), item_stat_infos_0_default_modifier_value: f.number(["this.ItemStatInfos.0.DefaultModifierValue"]).to_i32(), item_stat_values_0: f.number(["this.ItemStatValues.0"]).to_u16(), item_stat_infos_1_b_used: f.bool(["this.ItemStatInfos.1.bUsed"]), item_stat_infos_1_the_randomizer_power: f.f32(["this.ItemStatInfos.1.TheRandomizerPower"]), item_stat_infos_1_randomizer_range_override: f.number(["this.ItemStatInfos.1.RandomizerRangeOverride"]).to_i32(), item_stat_infos_1_default_modifier_value: f.number(["this.ItemStatInfos.1.DefaultModifierValue"]).to_i32(), item_stat_values_1: f.number(["this.ItemStatValues.1"]).to_u16(), item_stat_infos_2_b_used: f.bool(["this.ItemStatInfos.2.bUsed"]), item_stat_infos_2_the_randomizer_power: f.f32(["this.ItemStatInfos.2.TheRandomizerPower"]), item_stat_infos_2_randomizer_range_override: f.number(["this.ItemStatInfos.2.RandomizerRangeOverride"]).to_i32(), item_stat_infos_2_default_modifier_value: f.number(["this.ItemStatInfos.2.DefaultModifierValue"]).to_i32(), item_stat_values_2: f.number(["this.ItemStatValues.2"]).to_u16(), item_stat_infos_3_b_used: f.bool(["this.ItemStatInfos.3.bUsed"]), item_stat_infos_3_the_randomizer_power: f.f32(["this.ItemStatInfos.3.TheRandomizerPower"]), item_stat_infos_3_randomizer_range_override: f.number(["this.ItemStatInfos.3.RandomizerRangeOverride"]).to_i32(), item_stat_infos_3_default_modifier_value: f.number(["this.ItemStatInfos.3.DefaultModifierValue"]).to_i32(), item_stat_values_3: f.number(["this.ItemStatValues.3"]).to_u16(), item_stat_infos_4_b_used: f.bool(["this.ItemStatInfos.4.bUsed"]), item_stat_infos_4_the_randomizer_power: f.f32(["this.ItemStatInfos.4.TheRandomizerPower"]), item_stat_infos_4_randomizer_range_override: f.number(["this.ItemStatInfos.4.RandomizerRangeOverride"]).to_i32(), item_stat_infos_4_default_modifier_value: f.number(["this.ItemStatInfos.4.DefaultModifierValue"]).to_i32(), item_stat_values_4: f.number(["this.ItemStatValues.4"]).to_u16(), item_stat_infos_5_b_used: f.bool(["this.ItemStatInfos.5.bUsed"]), item_stat_infos_5_the_randomizer_power: f.f32(["this.ItemStatInfos.5.TheRandomizerPower"]), item_stat_infos_5_randomizer_range_override: f.number(["this.ItemStatInfos.5.RandomizerRangeOverride"]).to_i32(), item_stat_infos_5_default_modifier_value: f.number(["this.ItemStatInfos.5.DefaultModifierValue"]).to_i32(), item_stat_values_5: f.number(["this.ItemStatValues.5"]).to_u16(), item_stat_infos_6_b_used: f.bool(["this.ItemStatInfos.6.bUsed"]), item_stat_infos_6_the_randomizer_power: f.f32(["this.ItemStatInfos.6.TheRandomizerPower"]), item_stat_infos_6_randomizer_range_override: f.number(["this.ItemStatInfos.6.RandomizerRangeOverride"]).to_i32(), item_stat_infos_6_default_modifier_value: f.number(["this.ItemStatInfos.6.DefaultModifierValue"]).to_i32(), item_stat_values_6: f.number(["this.ItemStatValues.6"]).to_u16(), item_stat_infos_7_b_used: f.bool(["this.ItemStatInfos.7.bUsed"]), item_stat_infos_7_the_randomizer_power: f.f32(["this.ItemStatInfos.7.TheRandomizerPower"]), item_stat_infos_7_randomizer_range_override: f.number(["this.ItemStatInfos.7.RandomizerRangeOverride"]).to_i32(), item_stat_infos_7_default_modifier_value: f.number(["this.ItemStatInfos.7.DefaultModifierValue"]).to_i32(), item_stat_values_7: f.number(["this.ItemStatValues.7"]).to_u16(), item_stat_infos_0_rating_value_multiplier: f.f32(["this.ItemStatInfos.0.RatingValueMultiplier"]), item_stat_infos_1_rating_value_multiplier: f.f32(["this.ItemStatInfos.1.RatingValueMultiplier"]), item_stat_infos_2_rating_value_multiplier: f.f32(["this.ItemStatInfos.2.RatingValueMultiplier"]), item_stat_infos_3_rating_value_multiplier: f.f32(["this.ItemStatInfos.3.RatingValueMultiplier"]), item_stat_infos_4_rating_value_multiplier: f.f32(["this.ItemStatInfos.4.RatingValueMultiplier"]), item_stat_infos_5_rating_value_multiplier: f.f32(["this.ItemStatInfos.5.RatingValueMultiplier"]), item_stat_infos_7_rating_value_multiplier: f.f32(["this.ItemStatInfos.7.RatingValueMultiplier"]), item_rating: f.f32(["this.ItemRating"]), item_quality_index: f.number(["this.ItemQualityIndex"]).to_u8(), b_use_item_colors: f.bool(["this.bUseItemColors"]), b_use_bp_init_item_colors: f.bool(["this.bUseBPInitItemColors"]), random_color_set_class: f.thing(["this.RandomColorSet.Class"]), b_use_item_color_0: f.number(["this.bUseItemColor.0"]).to_u8(), item_color_id_0: f.number(["this.ItemColorID.0"]).to_i16(), b_use_item_color_1: f.number(["this.bUseItemColor.1"]).to_u8(), item_color_id_1: f.number(["this.ItemColorID.1"]).to_i16(), b_use_item_color_2: f.number(["this.bUseItemColor.2"]).to_u8(), item_color_id_2: f.number(["this.ItemColorID.2"]).to_i16(), b_use_item_color_3: f.number(["this.bUseItemColor.3"]).to_u8(), item_color_id_3: f.number(["this.ItemColorID.3"]).to_i16(), b_use_item_color_4: f.number(["this.bUseItemColor.4"]).to_u8(), item_color_id_4: f.number(["this.ItemColorID.4"]).to_i16(), b_use_item_color_5: f.number(["this.bUseItemColor.5"]).to_u8(), item_color_id_5: f.number(["this.ItemColorID.5"]).to_i16(), item_class_to_use_as_initial_custom_data_class: f.thing(["this.ItemClassToUseAsInitialCustomData.Class"]), item_custom_class_class: f.number(["this.ItemCustomClass.Class"]), b_is_blueprint: f.bool(["this.bIsBlueprint"]), b_can_be_blueprint: f.bool(["this.bCanBeBlueprint"]), random_chance_to_be_blueprint: f.f32(["this.RandomChanceToBeBlueprint"]), b_can_build_structures: f.bool(["this.bCanBuildStructures"]), item_stat_infos_5_b_prevent_if_submerged: f.bool(["this.ItemStatInfos.5.bPreventIfSubmerged"]), b_use_bp_can_unequip_saddle_with_structures: f.bool(["this.bUseBPCanUnequipSaddleWithStructures"]), b_allow_equpping_item: f.bool(["this.bAllowEquppingItem"]), b_prevent_equip_on_taxidermy_base: f.bool(["this.bPreventEquipOnTaxidermyBase"]), b_allow_inventory_item: f.bool(["this.bAllowInventoryItem"]), b_is_repairing: f.bool(["this.bIsRepairing"]), b_equipped_item: f.bool(["this.bEquippedItem"]), b_can_slot: f.bool(["this.bCanSlot"]), item_stat_infos_5_b_hide_stat_from_tooltip: f.bool(["this.ItemStatInfos.5.bHideStatFromTooltip"]), b_refresh_on_dye_used: f.bool(["this.bRefreshOnDyeUsed"]), b_use_bp_post_add_buff_to_give_owner_character: f.bool(["this.bUseBPPostAddBuffToGiveOwnerCharacter"]), b_force_dedi_attachments: f.bool(["this.bForceDediAttachments"]), b_allow_custom_colors: f.bool(["this.bAllowCustomColors"]), b_force_allow_removal_when_dead: f.bool(["this.bForceAllowRemovalWhenDead"]), b_auto_craft_blueprint: f.bool(["this.bAutoCraftBlueprint"]), b_hide_from_inventory_display: f.bool(["this.bHideFromInventoryDisplay"]), b_use_spawn_actor_when_riding: f.bool(["this.bUseSpawnActorWhenRiding"]), b_use_spawn_actor: f.bool(["this.bUseSpawnActor"]), b_allow_default_character_attachment: f.bool(["this.bAllowDefaultCharacterAttachment"]), b_use_item_durability: f.bool(["this.bUseItemDurability"]), b_new_weapon_auto_fill_clip_ammo: f.bool(["this.bNewWeaponAutoFillClipAmmo"]), b_destroy_broken_item: f.bool(["this.bDestroyBrokenItem"]), b_is_misssion_item: f.bool(["this.bIsMisssionItem"]), b_throw_on_hot_key_use: f.bool(["this.bThrowOnHotKeyUse"]), b_prevent_upload: f.bool(["this.bPreventUpload"]), b_is_engram: f.bool(["this.bIsEngram"]), b_is_custom_recipe: f.bool(["this.bIsCustomRecipe"]), b_is_food_recipe: f.bool(["this.bIsFoodRecipe"]), weapon_template_class: f.thing(["this.WeaponTemplate.Class"]), override_cooldown_time_item_class_class: f.number(["this.OverrideCooldownTimeItemClass.Class"]), weapon_clip_ammo: f.number(["this.WeaponClipAmmo"]).to_u32(), b_is_egg: f.bool(["this.bIsEgg"]), egg_dino_class_to_spawn_class: f.thing(["this.EggDinoClassToSpawn.Class"]), new_item_durability_override: f.f32(["this.NewItemDurabilityOverride"]), item_stat_infos_2_b_display_as_percent: f.bool(["this.ItemStatInfos.2.bDisplayAsPercent"]), item_stat_infos_2_b_calculate_as_percent: f.bool(["this.ItemStatInfos.2.bCalculateAsPercent"]), item_stat_infos_2_absolute_max_value: f.f32(["this.ItemStatInfos.2.AbsoluteMaxValue"]), item_stat_infos_2_initial_value_constant: f.f32(["this.ItemStatInfos.2.InitialValueConstant"]), item_stat_infos_2_randomizer_range_multiplier: f.f32(["this.ItemStatInfos.2.RandomizerRangeMultiplier"]), item_stat_infos_2_state_modifier_scale: f.f32(["this.ItemStatInfos.2.StateModifierScale"]), item_durability: f.f32(["this.ItemDurability"]), item_stat_infos_1_b_calculate_as_percent: f.bool(["this.ItemStatInfos.1.bCalculateAsPercent"]), item_stat_infos_1_b_display_as_percent: f.bool(["this.ItemStatInfos.1.bDisplayAsPercent"]), item_stat_infos_1_b_requires_submerged: f.bool(["this.ItemStatInfos.1.bRequiresSubmerged"]), item_stat_infos_1_b_prevent_if_submerged: f.bool(["this.ItemStatInfos.1.bPreventIfSubmerged"]), item_stat_infos_1_b_hide_stat_from_tooltip: f.bool(["this.ItemStatInfos.1.bHideStatFromTooltip"]), item_stat_infos_0_b_calculate_as_percent: f.bool(["this.ItemStatInfos.0.bCalculateAsPercent"]), item_stat_infos_0_b_display_as_percent: f.bool(["this.ItemStatInfos.0.bDisplayAsPercent"]), item_stat_infos_0_b_requires_submerged: f.bool(["this.ItemStatInfos.0.bRequiresSubmerged"]), item_stat_infos_0_b_prevent_if_submerged: f.bool(["this.ItemStatInfos.0.bPreventIfSubmerged"]), item_stat_infos_0_b_hide_stat_from_tooltip: f.bool(["this.ItemStatInfos.0.bHideStatFromTooltip"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let n15_35 = blood_ark_client_core.Nl_UWorld {}
+            let arg4 = f.number(["arg3"])
+            let engine = blood_ark_client_core.Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n14_34 = blood_ark_client_core.Nl_UShooterGameViewportClient {}
+            let n16_37 = blood_ark_client_core.Nl_UNetDriver {}
+            let cdo_u_object = blood_ark_client_core.Nl_UPrimalColorSet {}
+            u_primal_item_init_new_item(mut this, xmm1, xmm3, n15_35, arg4, engine, n14_34, n16_37, cdo_u_object, mut f.heard)
+            f.put(["this.bCanBuildStructures"], if this.b_can_build_structures { "T" } else { "F" })
+            f.put(["this.bUseBPCanUnequipSaddleWithStructures"], if this.b_use_bp_can_unequip_saddle_with_structures { "T" } else { "F" })
+            f.put(["this.bAllowEquppingItem"], if this.b_allow_equpping_item { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalItem::OnVersionChange" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem { slot_index: f.number(["this.SlotIndex"]).to_i32(), b_is_blueprint: f.bool(["this.bIsBlueprint"]), b_equipped_item: f.bool(["this.bEquippedItem"]), custom_tag: f.number(["this.CustomTag"]), item_version: f.number(["this.ItemVersion"]).to_u8() }
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = blood_ark_client_core.Nl_AShooterGameMode { b_is_official_server: f.bool(["arg2*.bIsOfficialServer"]), b_enable_official_only_versioning_code: f.bool(["arg2*.bEnableOfficialOnlyVersioningCode"]) }
+            let arg2_obj = blood_ark_client_core.Nl_UWorld { authority_game_mode: f.thing(["arg1*.AuthorityGameMode"]), game_state: f.thing(["arg1*.GameState"]) }
+            let n3_39 = blood_ark_client_core.Nl_AShooterGameState {}
+            let n3_37 = blood_ark_client_core.Nl_AShooterGameMode {}
+            u_primal_item_on_version_change(this, arg2, arg3, arg3_obj, arg2_obj, n3_39, n3_37, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalItem::RemoveFromWorldItemMap" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem { b_added_to_world_item_map: f.bool(["this.bAddedToWorldItemMap"]), b_non_blocking_shield: f.bool(["this.bNonBlockingShield"]), b_net_info_from_client: f.bool(["this.bNetInfoFromClient"]), b_force_allow_skin_colorization: f.bool(["this.bForceAllowSkinColorization"]), b_disable_item_ui_tooltip: f.bool(["this.bDisableItemUITooltip"]), b_prevent_deposit_dropping: f.bool(["this.bPreventDepositDropping"]), b_equip_add_tek_extended_info: f.bool(["this.bEquipAddTekExtendedInfo"]), b_allow_crafting_with_starter_ammo: f.bool(["this.bAllowCraftingWithStarterAmmo"]) }
+            u_primal_item_remove_from_world_item_map(mut this, mut f.heard)
+            f.put(["this.bNonBlockingShield"], if this.b_non_blocking_shield { "T" } else { "F" })
+            f.put(["this.bNetInfoFromClient"], if this.b_net_info_from_client { "T" } else { "F" })
+            f.put(["this.bAddedToWorldItemMap"], if this.b_added_to_world_item_map { "T" } else { "F" })
+            f.put(["this.bForceAllowSkinColorization"], if this.b_force_allow_skin_colorization { "T" } else { "F" })
+            f.put(["this.bDisableItemUITooltip"], if this.b_disable_item_ui_tooltip { "T" } else { "F" })
+            f.put(["this.bPreventDepositDropping"], if this.b_prevent_deposit_dropping { "T" } else { "F" })
+            f.put(["this.bEquipAddTekExtendedInfo"], if this.b_equip_add_tek_extended_info { "T" } else { "F" })
+            f.put(["this.bAllowCraftingWithStarterAmmo"], if this.b_allow_crafting_with_starter_ammo { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalItem::ServerSendItemExecCommandToEveryone" => {
+            let this = blood_ark_client_core.Nl_UPrimalItem {  }
+            u_primal_item_server_send_item_exec_command_to_everyone(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

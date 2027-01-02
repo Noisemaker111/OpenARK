@@ -6,17 +6,17 @@ namespace blood_ark_client
 /// @derived ShooterGame.pdb FTransform::SetToRelativeTransform, FTransform::GetRelativeTransform
 @budget(max_heap_allocs: 0)
 pub fn SkelTransform.seen_from(t: SkelTransform, o: SkelTransform) -> SkelTransform {
-    let lt = blood_ark_functions.FTransform {
+    let lt = blood_ark_client_core.FTransform {
         rotation_x: t.rot_x, rotation_y: t.rot_y, rotation_z: t.rot_z, rotation_w: t.rot_w,
         translation_x: t.pos_x, translation_y: t.pos_y, translation_z: t.pos_z,
         scale3_d_x: t.scale_x, scale3_d_y: t.scale_y, scale3_d_z: t.scale_z,
     }
-    let lo = blood_ark_functions.FTransform {
+    let lo = blood_ark_client_core.FTransform {
         rotation_x: o.rot_x, rotation_y: o.rot_y, rotation_z: o.rot_z, rotation_w: o.rot_w,
         translation_x: o.pos_x, translation_y: o.pos_y, translation_z: o.pos_z,
         scale3_d_x: o.scale_x, scale3_d_y: o.scale_y, scale3_d_z: o.scale_z,
     }
-    lt.set_to_relative_transform(lo)
+    blood_ark_client_anim_move_cam_net.f_transform__set_to_relative_transform(mut lt, lo)
     SkelTransform {
         rot_x: lt.rotation_x, rot_y: lt.rotation_y, rot_z: lt.rotation_z, rot_w: lt.rotation_w,
         pos_x: lt.translation_x, pos_y: lt.translation_y, pos_z: lt.translation_z,
@@ -188,12 +188,12 @@ pub fn AnimInBody.looking(mut b: AnimInBody, bones: [SkelBone], stands: SkelTran
         let s = SkelTransform { pos_x: place[0], pos_y: place[1], pos_z: place[2], ..SkelTransform.identity() }.seen_from(stands)
         (s.pos_x, s.pos_y, s.pos_z)
     }
-    let ft = blood_ark_functions.FTransform {
+    let ft = blood_ark_client_core.FTransform {
         rotation_x: t.rot_x, rotation_y: t.rot_y, rotation_z: t.rot_z, rotation_w: t.rot_w,
         translation_x: t.pos_x, translation_y: t.pos_y, translation_z: t.pos_z,
         scale3_d_x: t.scale_x, scale3_d_y: t.scale_y, scale3_d_z: t.scale_z,
     }
-    let aligned = blood_ark_functions.FAnimNode_LookAt {}.get_align_vector(ft, axis.to_u32())
+    let aligned = blood_ark_client_anim_move_cam_net.f_anim_node_look_at__get_align_vector(blood_ark_client_core.FAnimNode_LookAt {}, ft, axis.to_u32())
     let way = particle_vec(x - t.pos_x, y - t.pos_y, z - t.pos_z).lengthened()
     if axis >= 3u64 { way = way.times(-1.0f32) }
     let turn = ParticleTurn.between(particle_vec(aligned.x, aligned.y, aligned.z), way)

@@ -1,0 +1,296 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_reading_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_reading
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s5_reading_1_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "FSerializationHistory::AddValue" => {
+            let this = blood_ark_client_core.Nl_FSerializationHistory { num_tokens: f.number(["this.NumTokens"]).to_i32(), token_bits_count: f.number(["this.TokenBits#num"]).to_i32(), token_bits_room: f.number(["this.TokenBits#max"]).to_i32(), token_bits_data: f.thing(["this.TokenBits#data"]), full_lengths_data: f.thing(["this.FullLengths#data"]), full_lengths_room: f.number(["this.FullLengths#max"]).to_i32(), full_lengths_count: f.number(["this.FullLengths#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            f_serialization_history_add_value(mut this, arg1, mut f.heard)
+            f.put(["this.TokenBits#data"], f.heard.thing(this.token_bits_data))
+            f.put(["this.TokenBits#num"], "${this.token_bits_count}")
+            f.put(["this.TokenBits#max"], "${this.token_bits_room}")
+            f.put(["this.NumTokens"], "${this.num_tokens}")
+            f.put(["this.FullLengths#data"], f.heard.thing(this.full_lengths_data))
+            f.put(["this.FullLengths#num"], "${this.full_lengths_count}")
+            f.put(["this.FullLengths#max"], "${this.full_lengths_room}")
+            f.give("-")
+        }
+        "FShadowMap2D::GetInteraction" => {
+            let this = blood_ark_client_core.Nl_FShadowMap2D {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_shadow_map2_d_get_interaction(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FSkeletalMeshVertexAPEXClothBuffer::AllocateData" => {
+            let this = blood_ark_client_core.Nl_FSkeletalMeshVertexAPEXClothBuffer { vertex_data: f.thing(["this.VertexData"]) }
+            f_skeletal_mesh_vertex_apex_cloth_buffer_allocate_data(mut this, mut f.heard)
+            f.put(["this.VertexData"], f.heard.thing(this.vertex_data))
+            f.give("-")
+        }
+        "FStreamingManagerTexture::AddDynamicPrimitive" => {
+            let this = blood_ark_client_core.Nl_FStreamingManagerTexture {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_UPrimitiveComponent { b_registered: f.bool(["arg0*.bRegistered"]) }
+            let given = f_streaming_manager_texture_add_dynamic_primitive(this, arg1, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FStreamingManagerTexture::NotifyPrimitiveAttached" => {
+            let this = blood_ark_client_core.Nl_FStreamingManagerTexture { b_use_dynamic_streaming: f.bool(["this.bUseDynamicStreaming"]), pending_spawned_primitives_pairs_hash_size: f.number(["this.PendingSpawnedPrimitives.Pairs.HashSize"]).to_i32(), pending_spawned_primitives_pairs_hash_secondary_data_data: f.thing(["this.PendingSpawnedPrimitives.Pairs.Hash.SecondaryData.Data"]), pending_spawned_primitives_pairs_elements_data_data: f.thing(["this.PendingSpawnedPrimitives.Pairs.Elements.Data#data"]), thread_settings_spawned_primitives_pairs_hash_size: f.number(["this.ThreadSettings.SpawnedPrimitives.Pairs.HashSize"]).to_i32(), thread_settings_spawned_primitives_pairs_hash_secondary_data_data: f.thing(["this.ThreadSettings.SpawnedPrimitives.Pairs.Hash.SecondaryData.Data"]), thread_settings_spawned_primitives_pairs_elements_data_data: f.thing(["this.ThreadSettings.SpawnedPrimitives.Pairs.Elements.Data#data"]), pending_spawned_primitives_pairs_elements_num_free_indices: f.number(["this.PendingSpawnedPrimitives.Pairs.Elements.NumFreeIndices"]).to_i32(), pending_spawned_primitives_pairs_elements_data_count: f.number(["this.PendingSpawnedPrimitives.Pairs.Elements.Data#num"]).to_i32(), pending_spawned_primitives_pairs_elements_data_room: f.number(["this.PendingSpawnedPrimitives.Pairs.Elements.Data#max"]).to_i32(), pending_spawned_primitives_pairs_elements_allocation_flags_num_bits: f.number(["this.PendingSpawnedPrimitives.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), pending_spawned_primitives_pairs_elements_allocation_flags_max_bits: f.number(["this.PendingSpawnedPrimitives.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), pending_spawned_primitives_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.PendingSpawnedPrimitives.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), pending_spawned_primitives_pairs_elements_first_free_index: f.number(["this.PendingSpawnedPrimitives.Pairs.Elements.FirstFreeIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_UPrimitiveComponent { class: f.thing(["arg0*.Class"]) }
+            let arr_3_u32: Vec<u32> = []
+            let arr_135_u32: Vec<u32> = []
+            let arr_631_u32: Vec<u32> = []
+            let arr_1070_u64: Vec<u64> = []
+            let arr_3210_u64: Vec<u64> = []
+            f_streaming_manager_texture_notify_primitive_attached(this, arg1, arg1_obj, arr_3_u32, arr_135_u32, arr_631_u32, arr_1070_u64, arr_3210_u64, mut f.heard)
+            f.give("-")
+        }
+        "FStringAssetReference::Serialize" => {
+            let this = blood_ark_client_core.Nl_FStringAssetReference {  }
+            let arg1 = f.thing(["arg0"])
+            let given = f_string_asset_reference_serialize(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FTextHistory_AsDate::Serialize" => {
+            let this = blood_ark_client_core.Nl_FTextHistory_AsDate { source_date_time_ticks: f.number(["this.SourceDateTime.Ticks"]).to_i64(), date_style: f.number(["this.DateStyle"]).to_u32(), target_culture_object: f.thing(["this.TargetCulture.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_max_serialize_size: f.number(["arg0*.ArMaxSerializeSize"]).to_i64() }
+            let n14_5 = blood_ark_client_core.Nl_FCulture_FICUCultureImplementation {}
+            let n15_6 = blood_ark_client_core.Nl_Char {}
+            f_text_history_as_date_serialize(mut this, arg1, arg1_obj, n14_5, n15_6, mut f.heard)
+            f.put(["this.SourceDateTime.Ticks"], "${this.source_date_time_ticks}")
+            f.put(["this.DateStyle"], "${this.date_style}")
+            f.give("-")
+        }
+        "UAnimationAsset::Serialize" => {
+            let this = blood_ark_client_core.Nl_UAnimationAsset { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), skeleton_guid_a: f.number(["this.SkeletonGuid.A"]).to_u32(), skeleton_guid_b: f.number(["this.SkeletonGuid.B"]).to_u32(), skeleton_guid_c: f.number(["this.SkeletonGuid.C"]).to_u32(), skeleton_guid_d: f.number(["this.SkeletonGuid.D"]).to_u32(), outer: f.thing(["this.Outer"]), name: f.number(["this.Name"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UClass {}
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_port_flags: f.number(["arg0*.ArPortFlags"]).to_u32(), ar_licensee_ue4_ver: f.number(["arg0*.ArLicenseeUE4Ver"]).to_i32(), ar_ignore_outer_ref: f.bool(["arg0*.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["arg0*.ArIgnoreClassRef"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]), ar_is_counting_memory: f.bool(["arg0*.ArIsCountingMemory"]), ar_want_binary_property_serialization: f.bool(["arg0*.ArWantBinaryPropertySerialization"]), ar_serializing_defaults: f.number(["arg0*.ArSerializingDefaults"]).to_i32() }
+            let n13_45 = blood_ark_client_core.Nl_UProperty {}
+            let n13_54 = blood_ark_client_core.Nl_UProperty {}
+            let n25_44 = blood_ark_client_core.Nl_UClass {}
+            let n51_55 = blood_ark_client_core.Nl_UObject {}
+            let n1_0 = blood_ark_client_core.Nl_UObject {}
+            let n13_5 = blood_ark_client_core.Nl_UObject {}
+            let n13_18 = blood_ark_client_core.Nl_UStruct {}
+            u_animation_asset_serialize(mut this, arg1, n1_1, arg1_obj, n13_45, n13_54, n25_44, n51_55, n1_0, n13_5, n13_18, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.SkeletonGuid.A"], "${this.skeleton_guid_a}")
+            f.put(["this.SkeletonGuid.B"], "${this.skeleton_guid_b}")
+            f.put(["this.SkeletonGuid.C"], "${this.skeleton_guid_c}")
+            f.put(["this.SkeletonGuid.D"], "${this.skeleton_guid_d}")
+            f.give("-")
+        }
+        "UClassProperty::Serialize" => {
+            let this = blood_ark_client_core.Nl_UClassProperty { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), array_dim: f.number(["this.ArrayDim"]).to_i32(), property_flags: f.number(["this.PropertyFlags"]), offset_internal: f.number(["this.Offset_Internal"]).to_i32(), destructor_link_next: f.number(["this.DestructorLinkNext"]), outer: f.thing(["this.Outer"]), name: f.number(["this.Name"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), meta_class: f.thing(["this.MetaClass"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UClass {}
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_port_flags: f.number(["arg0*.ArPortFlags"]).to_u32(), ar_licensee_ue4_ver: f.number(["arg0*.ArLicenseeUE4Ver"]).to_i32(), ar_ignore_outer_ref: f.bool(["arg0*.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["arg0*.ArIgnoreClassRef"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]), ar_is_counting_memory: f.bool(["arg0*.ArIsCountingMemory"]), ar_want_binary_property_serialization: f.bool(["arg0*.ArWantBinaryPropertySerialization"]), ar_serializing_defaults: f.number(["arg0*.ArSerializingDefaults"]).to_i32() }
+            let n13_45 = blood_ark_client_core.Nl_UProperty {}
+            let n51_55 = blood_ark_client_core.Nl_UObject {}
+            let n13_54 = blood_ark_client_core.Nl_UProperty {}
+            let n1_0 = blood_ark_client_core.Nl_UObject {}
+            let n13_5 = blood_ark_client_core.Nl_UObject {}
+            let n13_18 = blood_ark_client_core.Nl_UStruct {}
+            let n18_19 = blood_ark_client_core.Nl_UClass {}
+            u_class_property_serialize(mut this, arg1, n1_1, arg1_obj, n13_45, n51_55, n13_54, n1_0, n13_5, n13_18, n18_19, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.ArrayDim"], "${this.array_dim}")
+            f.put(["this.PropertyFlags"], "${this.property_flags}")
+            f.put(["this.Offset_Internal"], "${this.offset_internal}")
+            f.put(["this.DestructorLinkNext"], f.heard.thing(this.destructor_link_next))
+            f.give("-")
+        }
+        "UDataTable::FinishDestroy" => {
+            let this = blood_ark_client_core.Nl_UDataTable {  }
+            u_data_table_finish_destroy(this, mut f.heard)
+            f.give("-")
+        }
+        "UExporter::Serialize" => {
+            let this = blood_ark_client_core.Nl_UExporter { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), format_extension_count: f.number(["this.FormatExtension#num"]).to_i32(), format_extension_data: f.thing(["this.FormatExtension#data"]), format_extension_room: f.number(["this.FormatExtension#max"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), outer: f.thing(["this.Outer"]), format_description_room: f.number(["this.FormatDescription#max"]).to_i32(), format_description_count: f.number(["this.FormatDescription#num"]).to_i32(), format_description_data: f.thing(["this.FormatDescription#data"]), preferred_format_index: f.number(["this.PreferredFormatIndex"]).to_i32(), name: f.number(["this.Name"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UClass {}
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_port_flags: f.number(["arg0*.ArPortFlags"]).to_u32(), ar_licensee_ue4_ver: f.number(["arg0*.ArLicenseeUE4Ver"]).to_i32(), ar_ignore_outer_ref: f.bool(["arg0*.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["arg0*.ArIgnoreClassRef"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]), ar_is_counting_memory: f.bool(["arg0*.ArIsCountingMemory"]), ar_serializing_defaults: f.number(["arg0*.ArSerializingDefaults"]).to_i32(), ar_want_binary_property_serialization: f.bool(["arg0*.ArWantBinaryPropertySerialization"]) }
+            let n1_0 = blood_ark_client_core.Nl_UObject {}
+            let n13_18 = blood_ark_client_core.Nl_UStruct {}
+            let n13_5 = blood_ark_client_core.Nl_UObject {}
+            let n51_55 = blood_ark_client_core.Nl_UObject {}
+            let n13_54 = blood_ark_client_core.Nl_UProperty {}
+            u_exporter_serialize(mut this, arg1, n1_1, arg1_obj, n1_0, n13_18, n13_5, n51_55, n13_54, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.FormatExtension#num"], "${this.format_extension_count}")
+            f.put(["this.FormatDescription#num"], "${this.format_description_count}")
+            f.put(["this.PreferredFormatIndex"], "${this.preferred_format_index}")
+            f.give("-")
+        }
+        "UFont::IsDistanceFieldAlphaFont" => {
+            let this = blood_ark_client_core.Nl_UFont { import_options_texture_page_width: f.number(["this.ImportOptions.TexturePageWidth"]).to_i32() }
+            let given = u_font_is_distance_field_alpha_font(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "ULevelStreaming::BroadcastLevelLoadedStatus" => {
+            let this = blood_ark_client_core.Nl_ULevelStreaming {  }
+            u_level_streaming_broadcast_level_loaded_status(this, mut f.heard)
+            f.give("-")
+        }
+        "ULevelStreaming::ShouldBeVisible" => {
+            let this = blood_ark_client_core.Nl_ULevelStreaming { b_should_be_visible_in_editor: f.bool(["this.bShouldBeVisibleInEditor"]), b_should_be_visible: f.bool(["this.bShouldBeVisible"]) }
+            let world = blood_ark_client_core.Nl_UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
+            let given = u_level_streaming_should_be_visible(this, world, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "ULinker::Serialize" => {
+            let this = blood_ark_client_core.Nl_ULinker { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), import_map_count: f.number(["this.ImportMap#num"]).to_i32(), import_map_room: f.number(["this.ImportMap#max"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), export_map_count: f.number(["this.ExportMap#num"]).to_i32(), import_map_data: f.thing(["this.ImportMap#data"]), export_map_room: f.number(["this.ExportMap#max"]).to_i32(), depends_map_count: f.number(["this.DependsMap#num"]).to_i32(), depends_map_room: f.number(["this.DependsMap#max"]).to_i32(), export_map_data: f.thing(["this.ExportMap#data"]), string_asset_references_map_count: f.number(["this.StringAssetReferencesMap#num"]).to_i32(), string_asset_references_map_room: f.number(["this.StringAssetReferencesMap#max"]).to_i32(), outer: f.thing(["this.Outer"]), summary_engine_version_changelist: f.number(["this.Summary.EngineVersion.Changelist"]).to_u32(), depends_map_data: f.thing(["this.DependsMap#data"]), name_map_count: f.number(["this.NameMap#num"]).to_i32(), name_map_room: f.number(["this.NameMap#max"]).to_i32(), name_map_data: f.number(["this.NameMap#data"]), name: f.number(["this.Name"]), string_asset_references_map_data: f.thing(["this.StringAssetReferencesMap#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UClass {}
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_port_flags: f.number(["arg0*.ArPortFlags"]).to_u32(), ar_licensee_ue4_ver: f.number(["arg0*.ArLicenseeUE4Ver"]).to_i32(), ar_ignore_outer_ref: f.bool(["arg0*.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["arg0*.ArIgnoreClassRef"]), ar_is_counting_memory: f.bool(["arg0*.ArIsCountingMemory"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]), ar_serializing_defaults: f.number(["arg0*.ArSerializingDefaults"]).to_i32(), ar_want_binary_property_serialization: f.bool(["arg0*.ArWantBinaryPropertySerialization"]) }
+            let n13_45 = blood_ark_client_core.Nl_UProperty {}
+            let n25_44 = blood_ark_client_core.Nl_UClass {}
+            let n13_54 = blood_ark_client_core.Nl_UProperty {}
+            let n13_27 = blood_ark_client_core.Nl_UProperty {}
+            let n28_40 = blood_ark_client_core.Nl_UClass {}
+            let n13_5 = blood_ark_client_core.Nl_UObject {}
+            let n44_46 = blood_ark_client_core.Nl_UObject {}
+            let n1_40 = blood_ark_client_core.Nl_UClass {}
+            let n1_67 = blood_ark_client_core.Nl_FObjectImport {}
+            let n51_55 = blood_ark_client_core.Nl_UObject {}
+            let n1_56 = blood_ark_client_core.Nl_UClass {}
+            let n1_74 = blood_ark_client_core.Nl_FObjectExport {}
+            let n1_0 = blood_ark_client_core.Nl_UObject {}
+            let n13_18 = blood_ark_client_core.Nl_UStruct {}
+            let n1_101 = blood_ark_client_core.Nl_TArray_FPackageIndex_TSizedDefaultAllocator_32 {}
+            let arr_418_u64: Vec<u64> = []
+            u_linker_serialize(mut this, arg1, n1_1, arg1_obj, n13_45, n25_44, n13_54, n13_27, n28_40, n13_5, n44_46, n1_40, n1_67, n51_55, n1_56, n1_74, n1_0, n13_18, n1_101, arr_418_u64, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.ImportMap#num"], "${this.import_map_count}")
+            f.put(["this.ExportMap#num"], "${this.export_map_count}")
+            f.put(["this.DependsMap#num"], "${this.depends_map_count}")
+            f.put(["this.StringAssetReferencesMap#num"], "${this.string_asset_references_map_count}")
+            f.put(["this.NameMap#num"], "${this.name_map_count}")
+            f.give("-")
+        }
+        "ULinkerLoad::FindPreviousNamesForClass" => {
+            let this = blood_ark_client_core.Nl_ULinkerLoad {  }
+            let given = u_linker_load_find_previous_names_for_class(mut this, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.InternalIndex"], "${this.internal_index}")
+            f.give("${given}")
+        }
+        "ULinkerLoad::WillTextureBeLoaded" => {
+            let this = blood_ark_client_core.Nl_ULinkerLoad { filter_client_but_not_server: f.bool(["this.FilterClientButNotServer"]), filter_server_but_not_client: f.bool(["this.FilterServerButNotClient"]), import_map_count: f.number(["this.ImportMap#num"]).to_i32(), export_map_count: f.number(["this.ExportMap#num"]).to_i32() }
+            let arg2 = f.number(["arg1"])
+            let arr_166_u64: Vec<u64> = []
+            let arr_166_bool: Vec<bool> = []
+            let arr_166_i32: Vec<i32> = []
+            let arr_500_i32: Vec<i32> = []
+            let arr_500_u64: Vec<u64> = []
+            let given = u_linker_load_will_texture_be_loaded(this, arg2, arr_166_u64, arr_166_bool, arr_166_i32, arr_500_i32, arr_500_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionLandscapeLayerSwitch::Serialize" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionLandscapeLayerSwitch { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), layer_not_used_expression: f.thing(["this.LayerNotUsed.Expression"]), layer_used_expression: f.number(["this.LayerUsed.Expression"]), layer_not_used_output_index: f.number(["this.LayerNotUsed.OutputIndex"]).to_i32(), layer_used_output_index: f.number(["this.LayerUsed.OutputIndex"]).to_i32(), layer_used_input_name_data: f.number(["this.LayerUsed.InputName#data"]), layer_not_used_input_name_count: f.number(["this.LayerNotUsed.InputName#num"]).to_i32(), layer_used_input_name_count: f.number(["this.LayerUsed.InputName#num"]).to_i32(), layer_used_input_name_room: f.number(["this.LayerUsed.InputName#max"]).to_i32(), layer_not_used_mask: f.number(["this.LayerNotUsed.Mask"]).to_i32(), layer_used_mask: f.number(["this.LayerUsed.Mask"]).to_i32(), layer_not_used_mask_r: f.number(["this.LayerNotUsed.MaskR"]).to_i32(), layer_used_mask_r: f.number(["this.LayerUsed.MaskR"]).to_i32(), layer_not_used_mask_g: f.number(["this.LayerNotUsed.MaskG"]).to_i32(), layer_used_mask_g: f.number(["this.LayerUsed.MaskG"]).to_i32(), layer_not_used_mask_b: f.number(["this.LayerNotUsed.MaskB"]).to_i32(), layer_used_mask_b: f.number(["this.LayerUsed.MaskB"]).to_i32(), layer_not_used_mask_a: f.number(["this.LayerNotUsed.MaskA"]).to_i32(), layer_used_mask_a: f.number(["this.LayerUsed.MaskA"]).to_i32(), layer_not_used_gcc64_padding: f.number(["this.LayerNotUsed.GCC64Padding"]).to_u32(), layer_used_gcc64_padding: f.number(["this.LayerUsed.GCC64Padding"]).to_u32(), layer_not_used_input_name_data: f.number(["this.LayerNotUsed.InputName#data"]), layer_not_used_input_name_room: f.number(["this.LayerNotUsed.InputName#max"]).to_i32(), outer: f.thing(["this.Outer"]), name: f.number(["this.Name"]), expression_guid_b: f.number(["this.ExpressionGUID.B"]).to_u32(), expression_guid_c: f.number(["this.ExpressionGUID.C"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UClass {}
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_port_flags: f.number(["arg0*.ArPortFlags"]).to_u32(), ar_licensee_ue4_ver: f.number(["arg0*.ArLicenseeUE4Ver"]).to_i32(), ar_ignore_outer_ref: f.bool(["arg0*.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["arg0*.ArIgnoreClassRef"]), ar_want_binary_property_serialization: f.bool(["arg0*.ArWantBinaryPropertySerialization"]), ar_serializing_defaults: f.number(["arg0*.ArSerializingDefaults"]).to_i32(), ar_is_counting_memory: f.bool(["arg0*.ArIsCountingMemory"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let n1_0 = blood_ark_client_core.Nl_UObject {}
+            let n13_5 = blood_ark_client_core.Nl_UObject {}
+            let n13_18 = blood_ark_client_core.Nl_UStruct {}
+            let n44_66 = blood_ark_client_core.Nl_UClass {}
+            let n13_45 = blood_ark_client_core.Nl_UProperty {}
+            u_material_expression_landscape_layer_switch_serialize(mut this, arg1, n1_1, arg1_obj, n1_0, n13_5, n13_18, n44_66, n13_45, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.LayerUsed.Expression"], f.heard.thing(this.layer_used_expression))
+            f.put(["this.LayerUsed.OutputIndex"], "${this.layer_used_output_index}")
+            f.put(["this.LayerUsed.InputName#data"], f.heard.thing(this.layer_used_input_name_data))
+            f.put(["this.LayerUsed.InputName#num"], "${this.layer_used_input_name_count}")
+            f.put(["this.LayerUsed.InputName#max"], "${this.layer_used_input_name_room}")
+            f.put(["this.LayerUsed.Mask"], "${this.layer_used_mask}")
+            f.put(["this.LayerUsed.MaskR"], "${this.layer_used_mask_r}")
+            f.put(["this.LayerUsed.MaskG"], "${this.layer_used_mask_g}")
+            f.put(["this.LayerUsed.MaskB"], "${this.layer_used_mask_b}")
+            f.put(["this.LayerUsed.MaskA"], "${this.layer_used_mask_a}")
+            f.put(["this.LayerUsed.GCC64Padding"], "${this.layer_used_gcc64_padding}")
+            f.put(["this.LayerNotUsed.Expression"], f.heard.thing(this.layer_not_used_expression))
+            f.put(["this.LayerNotUsed.OutputIndex"], "${this.layer_not_used_output_index}")
+            f.put(["this.LayerNotUsed.InputName#data"], f.heard.thing(this.layer_not_used_input_name_data))
+            f.put(["this.LayerNotUsed.InputName#num"], "${this.layer_not_used_input_name_count}")
+            f.put(["this.LayerNotUsed.InputName#max"], "${this.layer_not_used_input_name_room}")
+            f.put(["this.LayerNotUsed.Mask"], "${this.layer_not_used_mask}")
+            f.put(["this.LayerNotUsed.MaskR"], "${this.layer_not_used_mask_r}")
+            f.put(["this.LayerNotUsed.MaskG"], "${this.layer_not_used_mask_g}")
+            f.put(["this.LayerNotUsed.MaskB"], "${this.layer_not_used_mask_b}")
+            f.put(["this.LayerNotUsed.MaskA"], "${this.layer_not_used_mask_a}")
+            f.put(["this.LayerNotUsed.GCC64Padding"], "${this.layer_not_used_gcc64_padding}")
+            f.give("-")
+        }
+        "UModelComponent::ShrinkElements" => {
+            let this = blood_ark_client_core.Nl_UModelComponent {  }
+            u_model_component_shrink_elements(this, f.heard)
+            f.give("-")
+        }
+        "UPackage::Serialize" => {
+            let this = blood_ark_client_core.Nl_UPackage { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]), name: f.number(["this.Name"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UClass {}
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_port_flags: f.number(["arg0*.ArPortFlags"]).to_u32(), ar_licensee_ue4_ver: f.number(["arg0*.ArLicenseeUE4Ver"]).to_i32(), ar_ignore_outer_ref: f.bool(["arg0*.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["arg0*.ArIgnoreClassRef"]), ar_want_binary_property_serialization: f.bool(["arg0*.ArWantBinaryPropertySerialization"]), ar_serializing_defaults: f.number(["arg0*.ArSerializingDefaults"]).to_i32(), ar_is_counting_memory: f.bool(["arg0*.ArIsCountingMemory"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let n1_0 = blood_ark_client_core.Nl_UObject {}
+            let n13_5 = blood_ark_client_core.Nl_UObject {}
+            let n13_18 = blood_ark_client_core.Nl_UStruct {}
+            u_package_serialize(mut this, arg1, n1_1, arg1_obj, n1_0, n13_5, n13_18, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::Serialize" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), class: f.thing(["this.Class"]), outer: f.thing(["this.Outer"]), name: f.number(["this.Name"]), custom_folders_data: f.number(["this.CustomFolders#data"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UClass {}
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_port_flags: f.number(["arg0*.ArPortFlags"]).to_u32(), ar_licensee_ue4_ver: f.number(["arg0*.ArLicenseeUE4Ver"]).to_i32(), ar_ignore_outer_ref: f.bool(["arg0*.ArIgnoreOuterRef"]), ar_ignore_class_ref: f.bool(["arg0*.ArIgnoreClassRef"]), ar_want_binary_property_serialization: f.bool(["arg0*.ArWantBinaryPropertySerialization"]), ar_serializing_defaults: f.number(["arg0*.ArSerializingDefaults"]).to_i32(), ar_is_counting_memory: f.bool(["arg0*.ArIsCountingMemory"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let n1_0 = blood_ark_client_core.Nl_UObject {}
+            let n13_5 = blood_ark_client_core.Nl_UObject {}
+            let n13_18 = blood_ark_client_core.Nl_UStruct {}
+            u_primal_inventory_component_serialize(mut this, arg1, n1_1, arg1_obj, n1_0, n13_5, n13_18, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FEdGraphPinType>::Serialize" => {
+            let this = blood_ark_client_core.Nl_UScriptStruct_TCppStructOps_FEdGraphPinType {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_ue4_ver: f.number(["arg0*.ArUE4Ver"]).to_i32(), ar_is_object_reference_collector: f.bool(["arg0*.ArIsObjectReferenceCollector"]), ar_is_modifying_weak_and_strong_references: f.bool(["arg0*.ArIsModifyingWeakAndStrongReferences"]), ar_is_persistent: f.bool(["arg0*.ArIsPersistent"]), ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_max_serialize_size: f.number(["arg0*.ArMaxSerializeSize"]).to_i64(), ar_force_unicode: f.bool(["arg0*.ArForceUnicode"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let arg2_obj = blood_ark_client_core.Nl_FEdGraphPinType { pin_category_count: f.number(["arg1*.PinCategory#num"]).to_i32(), pin_category_data: f.thing(["arg1*.PinCategory#data"]), pin_sub_category_count: f.number(["arg1*.PinSubCategory#num"]).to_i32(), pin_sub_category_data: f.thing(["arg1*.PinSubCategory#data"]), pin_sub_category_room: f.number(["arg1*.PinSubCategory#max"]).to_i32(), pin_sub_category_object_object_serial_number: f.number(["arg1*.PinSubCategoryObject.ObjectSerialNumber"]).to_i32(), pin_sub_category_object_object_index: f.number(["arg1*.PinSubCategoryObject.ObjectIndex"]).to_i32(), b_is_array: f.bool(["arg1*.bIsArray"]), b_is_reference: f.bool(["arg1*.bIsReference"]), b_is_weak_pointer: f.bool(["arg1*.bIsWeakPointer"]), pin_sub_category_member_reference_member_guid_a: f.number(["arg1*.PinSubCategoryMemberReference.MemberGuid.A"]).to_u32(), pin_sub_category_member_reference_member_guid_b: f.number(["arg1*.PinSubCategoryMemberReference.MemberGuid.B"]).to_u32(), pin_sub_category_member_reference_member_guid_c: f.number(["arg1*.PinSubCategoryMemberReference.MemberGuid.C"]).to_u32() }
+            let n3_7 = blood_ark_client_core.Nl_Wchar_t {}
+            let n3_10 = blood_ark_client_core.Nl_Wchar_t {}
+            let given = u_script_struct_t_cpp_struct_ops_f_ed_graph_pin_type_serialize(this, arg1, arg2, arg1_obj, arg2_obj, n3_7, n3_10, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "USkeletalMesh::MoveDeprecatedShadowFlagToMaterials" => {
+            let this = blood_ark_client_core.Nl_USkeletalMesh { lod_info_count: f.number(["this.LODInfo#num"]).to_i32() }
+            u_skeletal_mesh_move_deprecated_shadow_flag_to_materials(this, mut f.heard)
+            f.give("-")
+        }
+        "UWorld::ConvertToPIEPackageName" => {
+            let this = blood_ark_client_core.Nl_UWorld {  }
+            let arg1_obj = blood_ark_client_core.Nl_FString {}
+            let given = u_world_convert_to_pie_package_name(mut this, arg1_obj, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.InternalIndex"], "${this.internal_index}")
+            f.give("${given}")
+        }
+        "UWorld::StripPIEPrefixFromPackageName" => {
+            let this = blood_ark_client_core.Nl_UWorld {  }
+            let arg1 = f.thing(["arg1"])
+            let arg2_obj = blood_ark_client_core.Nl_FString {}
+            let arg1_obj = blood_ark_client_core.Nl_FString {}
+            let arr_698_u16: Vec<u16> = []
+            let given = u_world_strip_pie_prefix_from_package_name(this, arg1, arg2_obj, arg1_obj, arr_698_u16, mut f.heard)
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}

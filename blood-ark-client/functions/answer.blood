@@ -1,6 +1,23 @@
 /// Full production answer dispatch for the client functions package, including optional providers.
 namespace blood_ark_functions
 
+/// Answers from the generated `tied_group`/`tied` dispatch alone; optional providers live in `answer`.
+pub fn answer_tied(function: str, frame: str) -> Option<str> {
+    let parts = frame.split("|")
+    let picked = parts.len() > 1u64 && parts[1].starts_with("^")
+    let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
+    let .Some(group) = tied_group(name.clone()) else { return .None }
+    let f = blood_ark_client_core.Frame { heard: blood_ark_client_core.Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
+    let maths: Vec<str> = []
+    if !blood_ark_frame.populate_frame(parts, picked, mut f.values, mut f.heard.texts, mut f.parts, mut f.named, mut f.odd, true, true, mut maths) {
+        return .None
+    }
+    let ran = tied(group, name, mut f)
+    if f.odd || !ran || f.odd { return .None }
+    if !blood_ark_frame.check_native_math(maths, f.heard.said) { return .None }
+    .Some(blood_ark_frame.format_output(f.given, f.parts, f.heard.said))
+}
+
 /// What the function of that name answers to a frame, or `.None` where Blood does not have it.
 pub fn answer(function: str, frame: str) -> Option<str> {
     let parts = frame.split("|")
@@ -8,16 +25,16 @@ pub fn answer(function: str, frame: str) -> Option<str> {
     let picked = parts.len() > 1u64 && parts[1].starts_with("^")
     let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
     let group_opt = tied_group(name)
-    let is_truesky = group_opt is .None && truesky_has_function(name)
+    let is_truesky = group_opt is .None && blood_ark_client_fx_sky.truesky_has_function(name)
     let lifted_opt: Option<u64> = if group_opt is .None && !is_truesky { lifted_tied_group(name) } else { .None }
     if group_opt is .None && !is_truesky && lifted_opt is .None { return .None }
-    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
+    let f = blood_ark_client_core.Frame { heard: blood_ark_client_core.Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
     let maths: Vec<str> = []
     if !blood_ark_frame.populate_frame(parts, picked, mut f.values, mut f.heard.texts, mut f.parts, mut f.named, mut f.odd, true, true, mut maths) {
         return .None
     }
     let ran = if is_truesky {
-        truesky_answer_frame(name, mut f)
+        blood_ark_client_fx_sky.truesky_answer_frame(name, mut f)
     } else if group_opt is .Some(group) {
         tied(group, name, mut f)
     } else if lifted_opt is .Some(lifted_group) {

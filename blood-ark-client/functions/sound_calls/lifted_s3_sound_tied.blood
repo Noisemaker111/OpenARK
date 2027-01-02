@@ -1,0 +1,277 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_sound".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_sound_calls
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s3_sound_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "FActiveSound::GetBoolParameter" => {
+            let this = blood_ark_client_core.Nl_FActiveSound { instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32(), instance_parameters_data: f.thing(["this.InstanceParameters#data"]) }
+            let arg1 = f.name(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_FAudioComponentParam {}
+            let given = f_active_sound_get_bool_parameter(this, arg1, n1_1, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FActiveSound::SetWaveParameter" => {
+            let this = blood_ark_client_core.Nl_FActiveSound { instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32(), instance_parameters_room: f.number(["this.InstanceParameters#max"]).to_i32(), instance_parameters_data: f.number(["this.InstanceParameters#data"]) }
+            let arg1 = f.name(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_FAudioComponentParam {}
+            f_active_sound_set_wave_parameter(mut this, arg1, n1_1, mut f.heard)
+            f.put(["this.InstanceParameters#data"], f.heard.thing(this.instance_parameters_data))
+            f.put(["this.InstanceParameters#num"], "${this.instance_parameters_count}")
+            f.put(["this.InstanceParameters#max"], "${this.instance_parameters_room}")
+            f.give("-")
+        }
+        "FAsyncTask<FAsyncAudioDecompressWorker>::EnsureCompletion" => {
+            let this = blood_ark_client_core.Nl_FAsyncTask_FAsyncAudioDecompressWorker { work_not_finished_counter_counter: f.number(["this.WorkNotFinishedCounter.Counter"]).to_i32() }
+            f_async_task_f_async_audio_decompress_worker_ensure_completion(mut this, mut f.heard)
+            f.put(["this.WorkNotFinishedCounter.Counter"], "${this.work_not_finished_counter_counter}")
+            f.give("-")
+        }
+        "FAttenuationSettings::GetMaxDimension" => {
+            let this = blood_ark_client_core.Nl_FAttenuationSettings { attenuation_shape: f.number(["this.AttenuationShape"]).to_u8(), falloff_distance: f.f32(["this.FalloffDistance"]), attenuation_shape_extents_x: f.f32(["this.AttenuationShapeExtents.X"]), attenuation_shape_extents_y: f.f32(["this.AttenuationShapeExtents.Y"]), attenuation_shape_extents_z: f.f32(["this.AttenuationShapeExtents.Z"]) }
+            let given = f_attenuation_settings_get_max_dimension(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "FAudioDevice::CountBytes" => {
+            let this = blood_ark_client_core.Nl_FAudioDevice {  }
+            f_audio_device_count_bytes(this, mut f.heard)
+            f.give("-")
+        }
+        "FAudioDevice::FreeBufferResource" => {
+            let this = blood_ark_client_core.Nl_FAudioDevice { buffers_data: f.thing(["this.Buffers#data"]), buffers_room: f.number(["this.Buffers#max"]).to_i32(), buffers_count: f.number(["this.Buffers#num"]).to_i32(), sources_count: f.number(["this.Sources#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_5 = blood_ark_client_core.Nl_FSoundSource {}
+            let n14_6 = blood_ark_client_core.Nl_FSoundSource {}
+            let arg1_obj = blood_ark_client_core.Nl_FSoundBuffer { resource_id: f.number(["arg0*.ResourceID"]).to_i32(), resource_name_data: f.thing(["arg0*.ResourceName#data"]) }
+            let engine = blood_ark_client_core.Nl_UEngine { audio_device: f.thing(["engine.AudioDevice"]) }
+            let n17_9 = blood_ark_client_core.Nl_FAudioDevice {}
+            let arr_508_u32: Vec<u32> = []
+            let arr_538_i32: Vec<i32> = []
+            f_audio_device_free_buffer_resource(mut this, arg1, n1_5, n14_6, arg1_obj, engine, n17_9, arr_508_u32, arr_538_i32, mut f.heard)
+            f.put(["this.Buffers#num"], "${this.buffers_count}")
+            f.give("-")
+        }
+        "FAudioDevice::InitSoundSources" => {
+            let this = blood_ark_client_core.Nl_FAudioDevice {  }
+            f_audio_device_init_sound_sources(this, f.heard)
+            f.give("-")
+        }
+        "FAudioDevice::RecurseIntoSoundClasses" => {
+            let this = blood_ark_client_core.Nl_FAudioDevice {  }
+            f_audio_device_recurse_into_sound_classes(this, f.heard)
+            f.give("-")
+        }
+        "FAudioEffectsManager::SetMixSettings" => {
+            let this = blood_ark_client_core.Nl_FAudioEffectsManager { current_eq_mix: f.thing(["this.CurrentEQMix"]), source_eq_effect_root_time: f.f64(["this.SourceEQEffect.RootTime"]), current_eq_effect_hf_frequency: f.f32(["this.CurrentEQEffect.HFFrequency"]), source_eq_effect_hf_frequency: f.f32(["this.SourceEQEffect.HFFrequency"]), current_eq_effect_hf_gain: f.f32(["this.CurrentEQEffect.HFGain"]), source_eq_effect_hf_gain: f.f32(["this.SourceEQEffect.HFGain"]), current_eq_effect_mf_cutoff_frequency: f.f32(["this.CurrentEQEffect.MFCutoffFrequency"]), source_eq_effect_mf_cutoff_frequency: f.f32(["this.SourceEQEffect.MFCutoffFrequency"]), current_eq_effect_mf_bandwidth: f.f32(["this.CurrentEQEffect.MFBandwidth"]), source_eq_effect_mf_bandwidth: f.f32(["this.SourceEQEffect.MFBandwidth"]), current_eq_effect_mf_gain: f.f32(["this.CurrentEQEffect.MFGain"]), source_eq_effect_mf_gain: f.f32(["this.SourceEQEffect.MFGain"]), current_eq_effect_lf_frequency: f.f32(["this.CurrentEQEffect.LFFrequency"]), source_eq_effect_lf_frequency: f.f32(["this.SourceEQEffect.LFFrequency"]), current_eq_effect_lf_gain: f.f32(["this.CurrentEQEffect.LFGain"]), source_eq_effect_lf_gain: f.f32(["this.SourceEQEffect.LFGain"]), destination_eq_effect_root_time: f.f64(["this.DestinationEQEffect.RootTime"]), destination_eq_effect_hf_frequency: f.f32(["this.DestinationEQEffect.HFFrequency"]), destination_eq_effect_hf_gain: f.f32(["this.DestinationEQEffect.HFGain"]), destination_eq_effect_mf_cutoff_frequency: f.f32(["this.DestinationEQEffect.MFCutoffFrequency"]), destination_eq_effect_mf_bandwidth: f.f32(["this.DestinationEQEffect.MFBandwidth"]), destination_eq_effect_mf_gain: f.f32(["this.DestinationEQEffect.MFGain"]), destination_eq_effect_lf_frequency: f.f32(["this.DestinationEQEffect.LFFrequency"]), destination_eq_effect_lf_gain: f.f32(["this.DestinationEQEffect.LFGain"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let n1_0 = blood_ark_client_core.Nl_USoundMix {}
+            let arg1_obj = blood_ark_client_core.Nl_USoundMix { eq_priority: f.f32(["arg0*.EQPriority"]), fade_in_time: f.f32(["arg0*.FadeInTime"]), b_apply_eq: f.bool(["arg0*.bApplyEQ"]), eq_settings_hf_frequency: f.f32(["arg0*.EQSettings.HFFrequency"]), eq_settings_hf_gain: f.f32(["arg0*.EQSettings.HFGain"]), eq_settings_mf_cutoff_frequency: f.f32(["arg0*.EQSettings.MFCutoffFrequency"]), eq_settings_mf_bandwidth: f.f32(["arg0*.EQSettings.MFBandwidth"]), eq_settings_mf_gain: f.f32(["arg0*.EQSettings.MFGain"]), eq_settings_lf_frequency: f.f32(["arg0*.EQSettings.LFFrequency"]), eq_settings_lf_gain: f.f32(["arg0*.EQSettings.LFGain"]) }
+            f_audio_effects_manager_set_mix_settings(mut this, arg1, arg2, n1_0, arg1_obj, mut f.heard)
+            f.put(["this.CurrentEQMix"], f.heard.thing(this.current_eq_mix))
+            f.put(["this.SourceEQEffect.RootTime"], f.heard.f64(this.source_eq_effect_root_time))
+            f.put(["this.SourceEQEffect.HFFrequency"], f.heard.f32(this.source_eq_effect_hf_frequency))
+            f.put(["this.SourceEQEffect.HFGain"], f.heard.f32(this.source_eq_effect_hf_gain))
+            f.put(["this.SourceEQEffect.MFCutoffFrequency"], f.heard.f32(this.source_eq_effect_mf_cutoff_frequency))
+            f.put(["this.SourceEQEffect.MFBandwidth"], f.heard.f32(this.source_eq_effect_mf_bandwidth))
+            f.put(["this.SourceEQEffect.MFGain"], f.heard.f32(this.source_eq_effect_mf_gain))
+            f.put(["this.SourceEQEffect.LFFrequency"], f.heard.f32(this.source_eq_effect_lf_frequency))
+            f.put(["this.SourceEQEffect.LFGain"], f.heard.f32(this.source_eq_effect_lf_gain))
+            f.put(["this.DestinationEQEffect.RootTime"], f.heard.f64(this.destination_eq_effect_root_time))
+            f.put(["this.DestinationEQEffect.HFFrequency"], f.heard.f32(this.destination_eq_effect_hf_frequency))
+            f.put(["this.DestinationEQEffect.HFGain"], f.heard.f32(this.destination_eq_effect_hf_gain))
+            f.put(["this.DestinationEQEffect.MFCutoffFrequency"], f.heard.f32(this.destination_eq_effect_mf_cutoff_frequency))
+            f.put(["this.DestinationEQEffect.MFBandwidth"], f.heard.f32(this.destination_eq_effect_mf_bandwidth))
+            f.give("-")
+        }
+        "FModulatorContinuousParams::GetValue" => {
+            let this = blood_ark_client_core.Nl_FModulatorContinuousParams { param_mode: f.number(["this.ParamMode"]).to_u8(), parameter_name: f.number(["this.ParameterName"]), default: f.f32(["this.Default"]), min_input: f.f32(["this.MinInput"]), max_input: f.f32(["this.MaxInput"]), max_output: f.f32(["this.MaxOutput"]), min_output: f.f32(["this.MinOutput"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FActiveSound { instance_parameters_count: f.number(["arg0*.InstanceParameters#num"]).to_i32() }
+            let n2_2 = blood_ark_client_core.Nl_FAudioComponentParam {}
+            let given = f_modulator_continuous_params_get_value(this, arg1, arg1_obj, n2_2, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "FOpusAudioInfo::ReadCompressedData" => {
+            let this = blood_ark_client_core.Nl_FOpusAudioInfo { last_pcm_byte_size: f.number(["this.LastPCMByteSize"]).to_u32(), last_pcm_offset: f.number(["this.LastPCMOffset"]).to_u32(), b_storing_end_of_file: f.bool(["this.bStoringEndOfFile"]), last_decoded_pcm_data: f.thing(["this.LastDecodedPCM#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let given = f_opus_audio_info_read_compressed_data(mut this, arg1, arg3, mut f.heard)
+            f.put(["this.LastPCMByteSize"], "${this.last_pcm_byte_size}")
+            f.put(["this.LastPCMOffset"], "${this.last_pcm_offset}")
+            f.put(["this.bStoringEndOfFile"], if this.b_storing_end_of_file { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSoundBuffer::GetSize" => {
+            let this = blood_ark_client_core.Nl_FSoundBuffer {  }
+            f_sound_buffer_get_size(this, f.heard)
+            f.give("-")
+        }
+        "FXAudio2Device::GetOutputMatrix" => {
+            let this = blood_ark_client_core.Nl_FXAudio2Device {  }
+            let given = fx_audio2_device_get_output_matrix(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FXAudio2SoundBuffer::CreatePreviewBuffer" => {
+            let this = blood_ark_client_core.Nl_FXAudio2SoundBuffer { buffers_count: f.number(["this.Buffers#num"]).to_i32(), next_resource_id: f.number(["this.NextResourceID"]).to_i32(), buffers_room: f.number(["this.Buffers#max"]).to_i32(), wave_buffer_map_pairs_elements_num_free_indices: f.number(["this.WaveBufferMap.Pairs.Elements.NumFreeIndices"]).to_i32(), wave_buffer_map_pairs_elements_data_count: f.number(["this.WaveBufferMap.Pairs.Elements.Data#num"]).to_i32(), wave_buffer_map_pairs_elements_data_room: f.number(["this.WaveBufferMap.Pairs.Elements.Data#max"]).to_i32(), wave_buffer_map_pairs_elements_allocation_flags_num_bits: f.number(["this.WaveBufferMap.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), wave_buffer_map_pairs_elements_allocation_flags_max_bits: f.number(["this.WaveBufferMap.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), wave_buffer_map_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.WaveBufferMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), wave_buffer_map_pairs_elements_first_free_index: f.number(["this.WaveBufferMap.Pairs.Elements.FirstFreeIndex"]).to_i32(), wave_buffer_map_pairs_hash_size: f.number(["this.WaveBufferMap.Pairs.HashSize"]).to_i32(), wave_buffer_map_pairs_hash_secondary_data_data: f.thing(["this.WaveBufferMap.Pairs.Hash.SecondaryData.Data"]), sources_count: f.number(["this.Sources#num"]).to_i32(), buffers_data: f.thing(["this.Buffers#data"]), wave_buffer_map_pairs_elements_data_data: f.thing(["this.WaveBufferMap.Pairs.Elements.Data#data"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let n1_5 = blood_ark_client_core.Nl_FSoundSource {}
+            let n14_6 = blood_ark_client_core.Nl_FSoundSource {}
+            let arg2_obj = blood_ark_client_core.Nl_FXAudio2SoundBuffer {}
+            let engine = blood_ark_client_core.Nl_UEngine { audio_device: f.thing(["engine.AudioDevice"]) }
+            let n20_16 = blood_ark_client_core.Nl_FAudioDevice {}
+            let arr_833_u32: Vec<u32> = []
+            let arr_854_i32: Vec<i32> = []
+            let arr_2318_u32: Vec<u32> = []
+            let arr_4880_u32: Vec<u32> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_5004_i32: Vec<i32> = []
+            let given = fx_audio2_sound_buffer_create_preview_buffer(this, arg1, arg2, n1_5, n14_6, arg2_obj, engine, n20_16, arr_833_u32, arr_854_i32, arr_2318_u32, arr_4880_u32, arr_3_u32, arr_5004_i32, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UAudioComponent::Activate" => {
+            let this = blood_ark_client_core.Nl_UAudioComponent { b_is_active: f.bool(["this.bIsActive"]), b_auto_play_deprecated: f.bool(["this.bAutoPlay_DEPRECATED"]), b_auto_destroy: f.bool(["this.bAutoDestroy"]), b_stop_when_owner_destroyed: f.bool(["this.bStopWhenOwnerDestroyed"]), b_should_remain_active_if_dropped: f.bool(["this.bShouldRemainActiveIfDropped"]), b_allow_spatialization: f.bool(["this.bAllowSpatialization"]), b_override_attenuation: f.bool(["this.bOverrideAttenuation"]), b_is_ui_sound: f.bool(["this.bIsUISound"]), b_is_ambient: f.bool(["this.bIsAmbient"]), sound: f.thing(["this.Sound"]), attenuation_overrides_attenuation_shape_extents_z: f.f32(["this.AttenuationOverrides.AttenuationShapeExtents.Z"]), attenuation_overrides_cone_offset: f.f32(["this.AttenuationOverrides.ConeOffset"]), attenuation_overrides_attenuation_shape_extents_x: f.f32(["this.AttenuationOverrides.AttenuationShapeExtents.X"]), attenuation_overrides_attenuation_shape_extents_y: f.f32(["this.AttenuationOverrides.AttenuationShapeExtents.Y"]), b_registered: f.bool(["this.bRegistered"]), instance_parameters_data: f.thing(["this.InstanceParameters#data"]), b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_has_been_initialized: f.bool(["this.bHasBeenInitialized"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), net_old_attach_parent: f.number(["this.NetOldAttachParent"]), relative_rotation_yaw: f.f32(["this.RelativeRotation.Yaw"]), relative_rotation_roll: f.f32(["this.RelativeRotation.Roll"]), attach_socket_name: f.number(["this.AttachSocketName"]), bounds_box_extent_x: f.f32(["this.Bounds.BoxExtent.X"]), attach_parent: f.number(["this.AttachParent"]), bounds_origin_x: f.f32(["this.Bounds.Origin.X"]), bounds_origin_y: f.f32(["this.Bounds.Origin.Y"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), b_suppress_subtitles: f.bool(["this.bSuppressSubtitles"]), on_queue_subtitles_function_name: f.number(["this.OnQueueSubtitles.FunctionName"]), attenuation_settings: f.thing(["this.AttenuationSettings"]), instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let world = blood_ark_client_core.Nl_UWorld { b_allow_audio_playback: f.bool(["world.bAllowAudioPlayback"]), internal_index: f.number(["world.InternalIndex"]).to_i32() }
+            let engine = blood_ark_client_core.Nl_UEngine { audio_device: f.thing(["engine.AudioDevice"]) }
+            let n1_66 = blood_ark_client_core.Nl_USoundBase {}
+            let n15_27 = blood_ark_client_core.Nl_FAudioDevice {}
+            let heap67 = blood_ark_client_core.Nl_FActiveSound {}
+            let lvar_0_8 = blood_ark_client_core.Nl_FActiveSound {}
+            let n19_36 = blood_ark_client_core.Nl_Unsigned_int {}
+            let lvar_40_4 = blood_ark_client_core.Nl_FActiveSound {}
+            let lvar_39_11 = blood_ark_client_core.Nl_FActiveSound {}
+            let n80_192 = blood_ark_client_core.Nl_Unsigned_int {}
+            let n81_193 = blood_ark_client_core.Nl_Unsigned_int {}
+            u_audio_component_activate(this, arg1, world, engine, n1_66, n15_27, heap67, lvar_0_8, n19_36, lvar_40_4, lvar_39_11, n80_192, n81_193, mut f.heard)
+            f.give("-")
+        }
+        "UAudioComponent::GetAttenuationSettingsToApply" => {
+            let this = blood_ark_client_core.Nl_UAudioComponent { b_override_attenuation: f.bool(["this.bOverrideAttenuation"]), attenuation_settings: f.thing(["this.AttenuationSettings"]), sound: f.thing(["this.Sound"]) }
+            let n1_9 = blood_ark_client_core.Nl_USoundBase {}
+            let given = u_audio_component_get_attenuation_settings_to_apply(this, n1_9, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UAudioComponent::SetFloatParameter" => {
+            let this = blood_ark_client_core.Nl_UAudioComponent { b_is_active: f.bool(["this.bIsActive"]), instance_parameters_count: f.number(["this.InstanceParameters#num"]).to_i32(), instance_parameters_room: f.number(["this.InstanceParameters#max"]).to_i32(), instance_parameters_data: f.number(["this.InstanceParameters#data"]) }
+            let arg1 = f.name(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let engine = blood_ark_client_core.Nl_UEngine { audio_device: f.thing(["engine.AudioDevice"]) }
+            let n21_23 = blood_ark_client_core.Nl_FAudioDevice {}
+            let n1_1 = blood_ark_client_core.Nl_FAudioComponentParam {}
+            let lvar_0_8 = blood_ark_client_core.Nl_FActiveSound {}
+            let n26_30 = blood_ark_client_core.Nl_FAudioComponentParam {}
+            u_audio_component_set_float_parameter(mut this, arg1, xmm2, engine, n21_23, n1_1, lvar_0_8, n26_30, mut f.heard)
+            f.put(["this.InstanceParameters#data"], f.heard.thing(this.instance_parameters_data))
+            f.put(["this.InstanceParameters#num"], "${this.instance_parameters_count}")
+            f.put(["this.InstanceParameters#max"], "${this.instance_parameters_room}")
+            f.give("-")
+        }
+        "UObjectBaseUtility::IsA<USoundNodeWavePlayer>" => {
+            let this = blood_ark_client_core.Nl_UObjectBaseUtility {  }
+            let given = u_object_base_utility_is_a_u_sound_node_wave_player(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "USoundCue::ConstructSoundNode<USoundNodeModulator>" => {
+            let this = blood_ark_client_core.Nl_USoundCue {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_sound_cue_construct_sound_node_u_sound_node_modulator(this, arg1, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "USoundMix::GetDesc" => {
+            let this = blood_ark_client_core.Nl_USoundMix {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_sound_mix_get_desc(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "USoundNodeAttenuation::MaxAudibleDistance" => {
+            let this = blood_ark_client_core.Nl_USoundNodeAttenuation { b_override_attenuation: f.bool(["this.bOverrideAttenuation"]), attenuation_settings: f.thing(["this.AttenuationSettings"]), attenuation_overrides_attenuation_shape: f.number(["this.AttenuationOverrides.AttenuationShape"]).to_u8(), attenuation_overrides_falloff_distance: f.f32(["this.AttenuationOverrides.FalloffDistance"]), attenuation_overrides_attenuation_shape_extents_x: f.f32(["this.AttenuationOverrides.AttenuationShapeExtents.X"]), attenuation_overrides_attenuation_shape_extents_y: f.f32(["this.AttenuationOverrides.AttenuationShapeExtents.Y"]), attenuation_overrides_attenuation_shape_extents_z: f.f32(["this.AttenuationOverrides.AttenuationShapeExtents.Z"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_3 = blood_ark_client_core.Nl_USoundAttenuation {}
+            let given = u_sound_node_attenuation_max_audible_distance(this, xmm1, n1_3, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "USoundNodeConcatenator::NotifyWaveInstanceFinished" => {
+            let this = blood_ark_client_core.Nl_USoundNodeConcatenator { child_nodes_count: f.number(["this.ChildNodes#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n2_0 = blood_ark_client_core.Nl_FActiveSound {}
+            let n13_3 = blood_ark_client_core.Nl_FSetElementId {}
+            let arg1_obj = blood_ark_client_core.Nl_FWaveInstance { active_sound: f.thing(["arg0*.ActiveSound"]) }
+            let arr_160_u32: Vec<u32> = []
+            let arr_381_u32: Vec<u32> = []
+            let arr_475_u32: Vec<u32> = []
+            let given = u_sound_node_concatenator_notify_wave_instance_finished(this, arg1, arg3, n2_0, n13_3, arg1_obj, arr_160_u32, arr_381_u32, arr_475_u32, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "USoundNodeDistanceCrossFade::GetCurrentDistance" => {
+            let this = blood_ark_client_core.Nl_USoundNodeDistanceCrossFade {  }
+            let arg2_obj = blood_ark_client_core.Nl_FActiveSound { b_location_defined: f.bool(["arg1*.bLocationDefined"]) }
+            let n2_23 = blood_ark_client_core.Nl_FListener {}
+            let arg3_obj = blood_ark_client_core.Nl_FSoundParseParameters { transform_translation_y: f.f32(["arg2*.Transform.Translation.Y"]), transform_translation_x: f.f32(["arg2*.Transform.Translation.X"]), transform_translation_z: f.f32(["arg2*.Transform.Translation.Z"]) }
+            let given = u_sound_node_distance_cross_fade_get_current_distance(this, arg2_obj, n2_23, arg3_obj, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "USoundNodeEnveloper::ParseNodes" => {
+            let this = blood_ark_client_core.Nl_USoundNodeEnveloper { b_loop: f.bool(["this.bLoop"]), loop_end: f.f32(["this.LoopEnd"]), b_loop_indefinitely: f.bool(["this.bLoopIndefinitely"]), loop_start: f.f32(["this.LoopStart"]), loop_count: f.number(["this.LoopCount"]).to_i32(), duration_after_loop: f.f32(["this.DurationAfterLoop"]), child_nodes_count: f.number(["this.ChildNodes#num"]).to_i32(), volume_curve_external_curve: f.thing(["this.VolumeCurve.ExternalCurve"]), pitch_curve_external_curve: f.thing(["this.PitchCurve.ExternalCurve"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = blood_ark_client_core.Nl_FActiveSound { sound_node_offset_map_pairs_hash_size: f.number(["arg2*.SoundNodeOffsetMap.Pairs.HashSize"]).to_i32(), sound_node_offset_map_pairs_hash_secondary_data_data: f.thing(["arg2*.SoundNodeOffsetMap.Pairs.Hash.SecondaryData.Data"]), sound_node_offset_map_pairs_elements_data_data: f.thing(["arg2*.SoundNodeOffsetMap.Pairs.Elements.Data#data"]), sound_node_data_room: f.number(["arg2*.SoundNodeData#max"]).to_i32(), sound_node_data_count: f.number(["arg2*.SoundNodeData#num"]).to_i32(), sound_node_data_data: f.thing(["arg2*.SoundNodeData#data"]), sound_node_offset_map_pairs_elements_num_free_indices: f.number(["arg2*.SoundNodeOffsetMap.Pairs.Elements.NumFreeIndices"]).to_i32(), sound_node_offset_map_pairs_elements_data_room: f.number(["arg2*.SoundNodeOffsetMap.Pairs.Elements.Data#max"]).to_i32(), sound_node_offset_map_pairs_elements_data_count: f.number(["arg2*.SoundNodeOffsetMap.Pairs.Elements.Data#num"]).to_i32(), sound_node_offset_map_pairs_elements_allocation_flags_max_bits: f.number(["arg2*.SoundNodeOffsetMap.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), sound_node_offset_map_pairs_elements_allocation_flags_num_bits: f.number(["arg2*.SoundNodeOffsetMap.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), sound_node_offset_map_pairs_elements_allocation_flags_secondary_data_data: f.thing(["arg2*.SoundNodeOffsetMap.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), sound_node_offset_map_pairs_elements_first_free_index: f.number(["arg2*.SoundNodeOffsetMap.Pairs.Elements.FirstFreeIndex"]).to_i32(), playback_time: f.f32(["arg2*.PlaybackTime"]) }
+            let n1_27 = blood_ark_client_core.Nl_USoundNode {}
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = blood_ark_client_core.Nl_FSoundParseParameters {}
+            let arr_6_u32: Vec<u32> = []
+            let arr_212_i32: Vec<i32> = []
+            let arr_275_u32: Vec<u32> = []
+            let arr_504_u32: Vec<u32> = []
+            let arr_606_u32: Vec<u32> = []
+            u_sound_node_enveloper_parse_nodes(this, arg1, arg2, arg3, arg3_obj, n1_27, arg4, arg4_obj, arr_6_u32, arr_212_i32, arr_275_u32, arr_504_u32, arr_606_u32, mut f.heard)
+            f.give("-")
+        }
+        "USoundNodeLocalPlayer::ParseNodes" => {
+            let this = blood_ark_client_core.Nl_USoundNodeLocalPlayer { child_nodes_count: f.number(["this.ChildNodes#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            u_sound_node_local_player_parse_nodes(this, arg1, arg2, arg3, mut f.heard)
+            f.give("-")
+        }
+        "USoundNodeModulatorContinuous::ParseNodes" => {
+            let this = blood_ark_client_core.Nl_USoundNodeModulatorContinuous { volume_modulation_params_parameter_name: f.number(["this.VolumeModulationParams.ParameterName"]), pitch_modulation_params_parameter_name: f.number(["this.PitchModulationParams.ParameterName"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = blood_ark_client_core.Nl_FSoundParseParameters {}
+            u_sound_node_modulator_continuous_parse_nodes(this, arg1, arg2, arg3, arg4, arg4_obj, mut f.heard)
+            f.give("-")
+        }
+        "USoundNodeSwitch::CreateStartingConnectors" => {
+            let this = blood_ark_client_core.Nl_USoundNodeSwitch { child_nodes_count: f.number(["this.ChildNodes#num"]).to_i32(), child_nodes_room: f.number(["this.ChildNodes#max"]).to_i32(), child_nodes_data: f.number(["this.ChildNodes#data"]) }
+            u_sound_node_switch_create_starting_connectors(this, mut f.heard)
+            f.give("-")
+        }
+        "USoundNodeWavePlayer::GetDuration" => {
+            let this = blood_ark_client_core.Nl_USoundNodeWavePlayer { sound_wave: f.thing(["this.SoundWave"]), b_looping: f.bool(["this.bLooping"]) }
+            let n1_0 = blood_ark_client_core.Nl_USoundWave {}
+            let given = u_sound_node_wave_player_get_duration(this, n1_0, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "USoundWave::GetCompressedData" => {
+            let this = blood_ark_client_core.Nl_USoundWave {  }
+            let given = u_sound_wave_get_compressed_data(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "USoundWave::InitAudioResource#2" => {
+            let this = blood_ark_client_core.Nl_USoundWave { resource_size: f.number(["this.ResourceSize"]).to_i32(), b_really_use_streaming_reserved: f.bool(["this.bReallyUseStreamingReserved"]) }
+            let arg1 = f.name(["arg0"])
+            let given = u_sound_wave_init_audio_resource_2(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

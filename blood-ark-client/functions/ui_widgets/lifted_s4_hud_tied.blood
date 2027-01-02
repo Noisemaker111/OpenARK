@@ -1,0 +1,327 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_hud".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_ui_widgets
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s4_hud_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "ALogVisualizerCameraController::ShowPrevEntry" => {
+            let this = blood_ark_client_core.Nl_ALogVisualizerCameraController {  }
+            a_log_visualizer_camera_controller_show_prev_entry(this, f.heard)
+            f.give("-")
+        }
+        "APrimalStructurePlacer::DrawHUD" => {
+            let this = blood_ark_client_core.Nl_APrimalStructurePlacer { current_state: f.number(["this.CurrentState"]).to_u8(), current_placing_structure: f.thing(["this.CurrentPlacingStructure"]), item_preview_mesh: f.thing(["this.ItemPreviewMesh"]), b_choosing_rotation: f.bool(["this.bChoosingRotation"]), rotation_icon_size: f.f32(["this.RotationIconSize"]), rotation_icon_scale: f.f32(["this.RotationIconScale"]), rotation_icon_texture: f.thing(["this.RotationIcon.Texture"]), rotation_icon_ul: f.f32(["this.RotationIcon.UL"]), rotation_icon_vl: f.f32(["this.RotationIcon.VL"]), item_to_place: f.thing(["this.ItemToPlace"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_AShooterHUD { canvas: f.thing(["arg0*.Canvas"]), player_owner: f.thing(["arg0*.PlayerOwner"]) }
+            let n2_50 = blood_ark_client_core.Nl_APlayerController {}
+            let n17_55 = blood_ark_client_core.Nl_ULocalPlayer {}
+            let n24_56 = blood_ark_client_core.Nl_UGameViewportClient {}
+            let n1_5 = blood_ark_client_core.Nl_APrimalStructure {}
+            let n14_9 = blood_ark_client_core.Nl_USceneComponent {}
+            let n1_202 = blood_ark_client_core.Nl_AStaticMeshActor {}
+            let n31_204 = blood_ark_client_core.Nl_USceneComponent {}
+            a_primal_structure_placer_draw_hud(this, arg1, arg1_obj, n2_50, n17_55, n24_56, n1_5, n14_9, n1_202, n31_204, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ServerSetIsVoiceActive" => {
+            let this = blood_ark_client_core.Nl_AShooterCharacter {  }
+            a_shooter_character_server_set_is_voice_active(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::BPSetHUDRichTextOverlayPosition" => {
+            let this = blood_ark_client_core.Nl_AShooterHUD { my_player_hud: f.thing(["this.MyPlayerHUD"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg3_obj = blood_ark_client_core.Nl_FHUDRichTextOverlayData { display_text_data: f.thing(["arg2*.DisplayText#data"]) }
+            let arg1_obj = blood_ark_client_core.Nl_FHUDRichTextOverlayData { display_text_count: f.number(["arg0*.DisplayText#num"]).to_i32(), display_text_data: f.thing(["arg0*.DisplayText#data"]) }
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            a_shooter_hud_bp_set_hud_rich_text_overlay_position(this, arg1, arg2, arg3, arg3_obj, arg1_obj, arg4, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::DrawCrosshair" => {
+            let this = blood_ark_client_core.Nl_AShooterHUD { player_owner: f.thing(["this.PlayerOwner"]), current_crosshair_alpha: f.f32(["this.CurrentCrosshairAlpha"]), on_destroyed_invocation_list_room: f.number(["this.OnDestroyed.InvocationList#max"]).to_i32(), on_targeting_team_changed_invocation_list_count: f.number(["this.OnTargetingTeamChanged.InvocationList#num"]).to_i32(), on_targeting_team_changed_invocation_list_room: f.number(["this.OnTargetingTeamChanged.InvocationList#max"]).to_i32(), layers_room: f.number(["this.Layers#max"]).to_i32(), anim_update_rate_shift_tag: f.number(["this.AnimUpdateRateShiftTag"]).to_u32(), anim_update_rate_frame_count: f.number(["this.AnimUpdateRateFrameCount"]).to_u32(), render_delta: f.f32(["this.RenderDelta"]), white_color_b: f.number(["this.WhiteColor.B"]).to_u8(), green_color_b: f.number(["this.GreenColor.B"]).to_u8(), green_color_g: f.number(["this.GreenColor.G"]).to_u8(), green_color_r: f.number(["this.GreenColor.R"]).to_u8(), green_color_a: f.number(["this.GreenColor.A"]).to_u8(), canvas: f.thing(["this.Canvas"]), current_crosshair_screen_location_x: f.f32(["this.CurrentCrosshairScreenLocation.X"]), crosshair_4_ul: f.f32(["this.Crosshair.4.UL"]), scale_ui: f.f32(["this.ScaleUI"]), current_crosshair_screen_location_y: f.f32(["this.CurrentCrosshairScreenLocation.Y"]), crosshair_4_vl: f.f32(["this.Crosshair.4.VL"]), crosshair_4_texture: f.thing(["this.Crosshair.4.Texture"]), crosshair_0_ul: f.f32(["this.Crosshair.0.UL"]), crosshair_0_vl: f.f32(["this.Crosshair.0.VL"]), crosshair_0_texture: f.thing(["this.Crosshair.0.Texture"]), crosshair_1_vl: f.f32(["this.Crosshair.1.VL"]), crosshair_1_texture: f.thing(["this.Crosshair.1.Texture"]), crosshair_1_ul: f.f32(["this.Crosshair.1.UL"]), crosshair_2_ul: f.f32(["this.Crosshair.2.UL"]), crosshair_2_vl: f.f32(["this.Crosshair.2.VL"]), crosshair_2_texture: f.thing(["this.Crosshair.2.Texture"]), crosshair_3_ul: f.f32(["this.Crosshair.3.UL"]), crosshair_3_texture: f.thing(["this.Crosshair.3.Texture"]), crosshair_3_vl: f.f32(["this.Crosshair.3.VL"]) }
+            let n1_0 = blood_ark_client_core.Nl_AShooterPlayerController {}
+            let world = blood_ark_client_core.Nl_UWorld { game_state: f.thing(["world.GameState"]), time_seconds: f.f64(["world.TimeSeconds"]), delta_time_seconds: f.f32(["world.DeltaTimeSeconds"]) }
+            let n16_6 = blood_ark_client_core.Nl_AShooterGameState {}
+            let engine = blood_ark_client_core.Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let n14_26 = blood_ark_client_core.Nl_APrimalDinoCharacter {}
+            let n14_26_a_shooter_character = blood_ark_client_core.Nl_AShooterCharacter {}
+            let n42_83 = blood_ark_client_core.Nl_UCharacterMovementComponent {}
+            let n42_130 = blood_ark_client_core.Nl_USceneComponent {}
+            let n42_101 = blood_ark_client_core.Nl_UPrimalCharacterStatusComponent {}
+            let n42_138 = blood_ark_client_core.Nl_AController {}
+            let n42_44 = blood_ark_client_core.Nl_AShooterWeapon_Instant {}
+            let n1_41 = blood_ark_client_core.Nl_UCanvas {}
+            let obj_3 = blood_ark_client_core.Nl_UGameUserSettings {}
+            let arr_3779_u8: Vec<u8> = []
+            a_shooter_hud_draw_crosshair(this, n1_0, world, n16_6, engine, n14_26, n14_26_a_shooter_character, n42_83, n42_130, n42_101, n42_138, n42_44, n1_41, obj_3, arr_3779_u8, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::EndPlay" => {
+            let this = blood_ark_client_core.Nl_AShooterHUD { b_replicates: f.bool(["this.bReplicates"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_only_damage_components: f.bool(["this.bOnlyDamageComponents"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), b_collide_when_placing: f.bool(["this.bCollideWhenPlacing"]), b_prevent_on_dedicated_server: f.bool(["this.bPreventOnDedicatedServer"]), b_net_multicasting: f.bool(["this.bNetMulticasting"]), b_net_connection_did_initial_sort: f.bool(["this.bNetConnectionDidInitialSort"]), b_dormant_net_multicast_force_full_replication: f.bool(["this.bDormantNetMulticastForceFullReplication"]), b_do_override_hidden_shadow: f.bool(["this.bDoOverrideHiddenShadow"]), b_override_hidden_shadow_value: f.bool(["this.bOverrideHiddenShadowValue"]), b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), b_loaded_from_save_game: f.bool(["this.bLoadedFromSaveGame"]), b_prevent_level_bounds_relevant: f.bool(["this.bPreventLevelBoundsRelevant"]), b_force_replicate_dormant_children_without_spatial_relevancy: f.bool(["this.bForceReplicateDormantChildrenWithoutSpatialRelevancy"]), b_find_camera_component_when_view_target: f.bool(["this.bFindCameraComponentWhenViewTarget"]), b_bp_pre_initialize_components: f.bool(["this.bBPPreInitializeComponents"]), b_bp_post_initialize_components: f.bool(["this.bBPPostInitializeComponents"]), b_force_network_spatialization: f.bool(["this.bForceNetworkSpatialization"]), b_stasis_component_radius_force_distance_check: f.bool(["this.bStasisComponentRadiusForceDistanceCheck"]), b_use_bp_inventory_item_used: f.bool(["this.bUseBPInventoryItemUsed"]), b_use_bp_inventory_item_dropped: f.bool(["this.bUseBPInventoryItemDropped"]), b_bp_inventory_item_used_handles_durability: f.bool(["this.bBPInventoryItemUsedHandlesDurability"]), b_use_bp_force_allows_inventory_use: f.bool(["this.bUseBPForceAllowsInventoryUse"]), b_always_create_physics_state: f.bool(["this.bAlwaysCreatePhysicsState"]), b_replicate_rotation_high_quality: f.bool(["this.bReplicateRotationHighQuality"]), b_replicate_velocity_high_quality: f.bool(["this.bReplicateVelocityHighQuality"]), b_only_replicate_on_net_forced_update: f.bool(["this.bOnlyReplicateOnNetForcedUpdate"]), b_actor_seamless_traveled: f.bool(["this.bActorSeamlessTraveled"]), b_ignores_origin_shifting: f.bool(["this.bIgnoresOriginShifting"]), b_replicate_hidden: f.bool(["this.bReplicateHidden"]), player_owner: f.thing(["this.PlayerOwner"]), small_font: f.number(["this.SmallFont"]), class: f.thing(["this.Class"]), on_end_play_invocation_list_count: f.number(["this.OnEndPlay.InvocationList#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = blood_ark_client_core.Nl_AShooterPlayerController {}
+            let n14_6 = blood_ark_client_core.Nl_APawn {}
+            let n14_6_a_shooter_character = blood_ark_client_core.Nl_AShooterCharacter {}
+            let n16_38 = blood_ark_client_core.Nl_AShooterWeapon {}
+            let world = blood_ark_client_core.Nl_UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            a_shooter_hud_end_play(mut this, arg1, n1_0, n14_6, n14_6_a_shooter_character, n16_38, world, mut f.heard)
+            f.put(["this.bAutoDestroyWhenFinished"], if this.b_auto_destroy_when_finished { "T" } else { "F" })
+            f.put(["this.bCanBeDamaged"], if this.b_can_be_damaged { "T" } else { "F" })
+            f.put(["this.bOnlyDamageComponents"], if this.b_only_damage_components { "T" } else { "F" })
+            f.put(["this.bPendingKillPending"], if this.b_pending_kill_pending { "T" } else { "F" })
+            f.put(["this.bCollideWhenPlacing"], if this.b_collide_when_placing { "T" } else { "F" })
+            f.put(["this.bPreventOnDedicatedServer"], if this.b_prevent_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.bNetMulticasting"], if this.b_net_multicasting { "T" } else { "F" })
+            f.put(["this.bNetConnectionDidInitialSort"], if this.b_net_connection_did_initial_sort { "T" } else { "F" })
+            f.put(["this.bDormantNetMulticastForceFullReplication"], if this.b_dormant_net_multicast_force_full_replication { "T" } else { "F" })
+            f.put(["this.bDoOverrideHiddenShadow"], if this.b_do_override_hidden_shadow { "T" } else { "F" })
+            f.put(["this.bOverrideHiddenShadowValue"], if this.b_override_hidden_shadow_value { "T" } else { "F" })
+            f.put(["this.bAllowReceiveTickEventOnDedicatedServer"], if this.b_allow_receive_tick_event_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.bLoadedFromSaveGame"], if this.b_loaded_from_save_game { "T" } else { "F" })
+            f.put(["this.bPreventLevelBoundsRelevant"], if this.b_prevent_level_bounds_relevant { "T" } else { "F" })
+            f.put(["this.bForceReplicateDormantChildrenWithoutSpatialRelevancy"], if this.b_force_replicate_dormant_children_without_spatial_relevancy { "T" } else { "F" })
+            f.put(["this.bFindCameraComponentWhenViewTarget"], if this.b_find_camera_component_when_view_target { "T" } else { "F" })
+            f.put(["this.bBPPreInitializeComponents"], if this.b_bp_pre_initialize_components { "T" } else { "F" })
+            f.put(["this.bBPPostInitializeComponents"], if this.b_bp_post_initialize_components { "T" } else { "F" })
+            f.put(["this.bForceNetworkSpatialization"], if this.b_force_network_spatialization { "T" } else { "F" })
+            f.put(["this.bStasisComponentRadiusForceDistanceCheck"], if this.b_stasis_component_radius_force_distance_check { "T" } else { "F" })
+            f.put(["this.bUseBPInventoryItemUsed"], if this.b_use_bp_inventory_item_used { "T" } else { "F" })
+            f.put(["this.bUseBPInventoryItemDropped"], if this.b_use_bp_inventory_item_dropped { "T" } else { "F" })
+            f.put(["this.bBPInventoryItemUsedHandlesDurability"], if this.b_bp_inventory_item_used_handles_durability { "T" } else { "F" })
+            f.put(["this.bUseBPForceAllowsInventoryUse"], if this.b_use_bp_force_allows_inventory_use { "T" } else { "F" })
+            f.put(["this.bAlwaysCreatePhysicsState"], if this.b_always_create_physics_state { "T" } else { "F" })
+            f.put(["this.bReplicateRotationHighQuality"], if this.b_replicate_rotation_high_quality { "T" } else { "F" })
+            f.put(["this.bReplicateVelocityHighQuality"], if this.b_replicate_velocity_high_quality { "T" } else { "F" })
+            f.put(["this.bOnlyReplicateOnNetForcedUpdate"], if this.b_only_replicate_on_net_forced_update { "T" } else { "F" })
+            f.put(["this.bActorInitialized"], if this.b_actor_initialized { "T" } else { "F" })
+            f.put(["this.bActorSeamlessTraveled"], if this.b_actor_seamless_traveled { "T" } else { "F" })
+            f.put(["this.bIgnoresOriginShifting"], if this.b_ignores_origin_shifting { "T" } else { "F" })
+            f.put(["this.bReplicateHidden"], if this.b_replicate_hidden { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterHUD::NotifyHubRemoveFromViewport" => {
+            let this = blood_ark_client_core.Nl_AShooterHUD { currently_opened_hub_ui: f.thing(["this.CurrentlyOpenedHubUI"]), my_player_hud: f.thing(["this.MyPlayerHUD"]), custom_time_dilation: f.f32(["this.CustomTimeDilation"]), net_driver_name: f.number(["this.NetDriverName"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UPlayerHUDUI {}
+            let n13_5 = blood_ark_client_core.Nl_UWidgetBlueprintGeneratedClass {}
+            let n13_14 = blood_ark_client_core.Nl_UUMGSequencePlayer {}
+            let engine = blood_ark_client_core.Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let obj_20 = blood_ark_client_core.Nl_UGameUserSettings {}
+            a_shooter_hud_notify_hub_remove_from_viewport(mut this, arg1, n1_1, n13_5, n13_14, engine, obj_20, mut f.heard)
+            f.put(["this.CurrentlyOpenedHubUI"], f.heard.thing(this.currently_opened_hub_ui))
+            f.give("-")
+        }
+        "AShooterHUD::ShowSpawnUIForTransferredPlayer" => {
+            let this = blood_ark_client_core.Nl_AShooterHUD { spawn_ui_template_class: f.thing(["this.SpawnUITemplate.Class"]) }
+            a_shooter_hud_show_spawn_ui_for_transferred_player(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterHUD::StartEmoteRadialSelector" => {
+            let this = blood_ark_client_core.Nl_AShooterHUD { player_owner: f.thing(["this.PlayerOwner"]) }
+            a_shooter_hud_start_emote_radial_selector(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::GetDinoOrderGroupName" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arr_3_u32: Vec<u32> = []
+            let arr_3_u64: Vec<u64> = []
+            let given = a_shooter_player_state_get_dino_order_group_name(this, arg1, arg2, arr_3_u32, arr_3_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "FCanvas::CalcBaseTransform2D" => {
+            let this = blood_ark_client_core.Nl_FCanvas {  }
+            let arg1 = f.number(["arg1"])
+            let arg2 = f.number(["arg2"])
+            let given = f_canvas_calc_base_transform2_d(mut this, arg1, arg2, mut f.heard)
+            f.put(["this.AlphaModulate"], f.heard.f32(this.alpha_modulate))
+            f.put(["this.DepthSortKeyStack#data"], f.heard.thing(this.depth_sort_key_stack_data))
+            f.put(["this.DepthSortKeyStack#num"], "${this.depth_sort_key_stack_count}")
+            f.put(["this.DepthSortKeyStack#max"], "${this.depth_sort_key_stack_room}")
+            f.put(["this.TransformStack#data"], f.heard.thing(this.transform_stack_data))
+            f.put(["this.TransformStack#num"], "${this.transform_stack_count}")
+            f.put(["this.TransformStack#max"], "${this.transform_stack_room}")
+            f.put(["this.ViewRect.Min.X"], "${this.view_rect_min_x}")
+            f.put(["this.ViewRect.Min.Y"], "${this.view_rect_min_y}")
+            f.put(["this.ViewRect.Max.X"], "${this.view_rect_max_x}")
+            f.put(["this.ViewRect.Max.Y"], "${this.view_rect_max_y}")
+            f.put(["this.RenderTarget"], f.heard.thing(this.render_target))
+            f.give("${given}")
+        }
+        "FCanvasBatchedElementRenderItem::Render_RenderThread" => {
+            let this = blood_ark_client_core.Nl_FCanvasBatchedElementRenderItem {  }
+            let arg2_obj = blood_ark_client_core.Nl_FCanvas { allowed_modes: f.number(["arg1*.AllowedModes"]).to_u32(), render_target: f.thing(["arg1*.RenderTarget"]), shader_platform: f.number(["arg1*.ShaderPlatform"]).to_u32(), b_allows_to_switch_vertical_axis: f.bool(["arg1*.bAllowsToSwitchVerticalAxis"]), hit_proxy_consumer: f.thing(["arg1*.HitProxyConsumer"]), feature_level: f.number(["arg1*.FeatureLevel"]).to_u32() }
+            let engine = blood_ark_client_core.Nl_UEngine { display_gamma: f.f32(["engine.DisplayGamma"]) }
+            let n1_0 = blood_ark_client_core.Nl_FCanvasBatchedElementRenderItem_FRenderData {}
+            let n13_10 = blood_ark_client_core.Nl_FTexture {}
+            let given = f_canvas_batched_element_render_item_render_render_thread(mut this, arg2_obj, engine, n1_0, n13_10, f.heard)
+            f.put(["this.Data"], f.heard.thing(this.data))
+            f.give(if given { "T" } else { "F" })
+        }
+        "UHUDActiveMissionWidget::AddToViewport" => {
+            let this = blood_ark_client_core.Nl_UHUDActiveMissionWidget { render_transform_pivot_y: f.f32(["this.RenderTransformPivot.Y"]), render_transform_translation_y: f.f32(["this.RenderTransform.Translation.Y"]), render_transform_scale_x: f.f32(["this.RenderTransform.Scale.X"]), render_transform_scale_y: f.f32(["this.RenderTransform.Scale.Y"]), b_ignore_ui_scaling: f.bool(["this.bIgnoreUIScaling"]), dpi_scaler: f.f32(["this.DPIScaler"]), adjacent_left_name: f.number(["this.AdjacentLeftName"]), b_is_gameplay_ui: f.bool(["this.bIsGameplayUI"]), viewport_offsets_left: f.f32(["this.ViewportOffsets.Left"]), class: f.thing(["this.Class"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), active_mission_visibility_widgets_count: f.number(["this.ActiveMissionVisibilityWidgets#num"]).to_i32(), active_mission_visibility_widget_names_count: f.number(["this.ActiveMissionVisibilityWidgetNames#num"]).to_i32(), active_mission_visibility_widgets_room: f.number(["this.ActiveMissionVisibilityWidgets#max"]).to_i32(), active_mission_visibility_widgets_data: f.number(["this.ActiveMissionVisibilityWidgets#data"]), mission_stat_tracker_visibility_widgets_count: f.number(["this.MissionStatTrackerVisibilityWidgets#num"]).to_i32(), mission_stat_tracker_visibility_widget_names_count: f.number(["this.MissionStatTrackerVisibilityWidgetNames#num"]).to_i32(), mission_stat_tracker_visibility_widgets_room: f.number(["this.MissionStatTrackerVisibilityWidgets#max"]).to_i32(), mission_stat_tracker_visibility_widgets_data: f.number(["this.MissionStatTrackerVisibilityWidgets#data"]), alert_flyout_animation_duration: f.f32(["this.AlertFlyoutAnimationDuration"]), top_alert_flyout_start_time: f.f64(["this.TopAlertFlyoutStartTime"]), b_top_alert_flyout_in: f.bool(["this.bTopAlertFlyoutIn"]), alert_flyout_start_time: f.f64(["this.AlertFlyoutStartTime"]), b_alert_flyout_in: f.bool(["this.bAlertFlyoutIn"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), tool_tip_text_display_string_shared_reference_count_reference_controller: f.number(["this.ToolTipText.DisplayString.SharedReferenceCount.ReferenceController"]), tool_tip_text_display_string_object: f.number(["this.ToolTipText.DisplayString.Object"]), race_position_text_block_name: f.number(["this.RacePositionTextBlockName"]), race_max_position_text_block_name: f.number(["this.RaceMaxPositionTextBlockName"]), race_panel_name: f.number(["this.RacePanelName"]), mission_time_value_text_block_name: f.number(["this.MissionTimeValueTextBlockName"]), best_race_time_name: f.number(["this.BestRaceTimeName"]) }
+            let engine = blood_ark_client_core.Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let world = blood_ark_client_core.Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_37 = blood_ark_client_core.Nl_UWidgetBlueprintGeneratedClass {}
+            let obj_3 = blood_ark_client_core.Nl_UGameUserSettings {}
+            let n13_79427264 = blood_ark_client_core.Nl_TConsoleVariableData_int {}
+            let n13_79427336 = blood_ark_client_core.Nl_TConsoleVariableData_int {}
+            let n13_79427312 = blood_ark_client_core.Nl_TConsoleVariableData_int {}
+            let n1_29 = blood_ark_client_core.Nl_UWidgetTree {}
+            let obj_7 = blood_ark_client_core.Nl_UGameUserSettings {}
+            let n1_46 = blood_ark_client_core.Nl_UUMGSequencePlayer {}
+            uhud_active_mission_widget_add_to_viewport(mut this, engine, world, n1_37, obj_3, n13_79427264, n13_79427336, n13_79427312, n1_29, obj_7, n1_46, mut f.heard)
+            f.put(["this.DPIScaler"], f.heard.f32(this.dpi_scaler))
+            f.put(["this.OpenedTime"], f.heard.f64(this.opened_time))
+            f.put(["this.bRemovedFromViewport"], if this.b_removed_from_viewport { "T" } else { "F" })
+            f.put(["this.ShowGlobalChatKey.KeyName"], f.heard.name(this.show_global_chat_key_key_name))
+            f.put(["this.ShowGlobalChatKey.KeyDetails.Object"], f.heard.thing(this.show_global_chat_key_key_details_object))
+            f.put(["this.ShowTribeChatKey.KeyName"], f.heard.name(this.show_tribe_chat_key_key_name))
+            f.put(["this.ShowTribeChatKey.KeyDetails.Object"], f.heard.thing(this.show_tribe_chat_key_key_details_object))
+            f.put(["this.ShowLocalChatKey.KeyName"], f.heard.name(this.show_local_chat_key_key_name))
+            f.put(["this.ShowLocalChatKey.KeyDetails.Object"], f.heard.thing(this.show_local_chat_key_key_details_object))
+            f.put(["this.ShowAllianceChatKey.KeyName"], f.heard.name(this.show_alliance_chat_key_key_name))
+            f.put(["this.ShowAllianceChatKey.KeyDetails.Object"], f.heard.thing(this.show_alliance_chat_key_key_details_object))
+            f.put(["this.ToggleAutoChatKey.KeyName"], f.heard.name(this.toggle_auto_chat_key_key_name))
+            f.put(["this.ToggleAutoChatKey.KeyDetails.Object"], f.heard.thing(this.toggle_auto_chat_key_key_details_object))
+            f.put(["this.ScrollChatDownKey.KeyName"], f.heard.name(this.scroll_chat_down_key_key_name))
+            f.put(["this.ScrollChatDownKey.KeyDetails.Object"], f.heard.thing(this.scroll_chat_down_key_key_details_object))
+            f.put(["this.ScrollChatUpKey.KeyName"], f.heard.name(this.scroll_chat_up_key_key_name))
+            f.put(["this.ScrollChatUpKey.KeyDetails.Object"], f.heard.thing(this.scroll_chat_up_key_key_details_object))
+            f.put(["this.ScrollUpGamePadKey.KeyName"], f.heard.name(this.scroll_up_game_pad_key_key_name))
+            f.put(["this.ScrollUpGamePadKey.KeyDetails.Object"], f.heard.thing(this.scroll_up_game_pad_key_key_details_object))
+            f.put(["this.ScrollDownGamePadKey.KeyName"], f.heard.name(this.scroll_down_game_pad_key_key_name))
+            f.put(["this.ScrollDownGamePadKey.KeyDetails.Object"], f.heard.thing(this.scroll_down_game_pad_key_key_details_object))
+            f.put(["this.RightStickFunctionModifierKey.KeyName"], f.heard.name(this.right_stick_function_modifier_key_key_name))
+            f.put(["this.RightStickFunctionModifierKey.KeyDetails.Object"], f.heard.thing(this.right_stick_function_modifier_key_key_details_object))
+            f.put(["this.bHasCycleHighlighted"], if this.b_has_cycle_highlighted { "T" } else { "F" })
+            f.put(["this.bCachedIsGamepadActive"], if this.b_cached_is_gamepad_active { "T" } else { "F" })
+            f.put(["this.OrgRenderTransformPivotY"], f.heard.f32(this.org_render_transform_pivot_y))
+            f.put(["this.OrgRenderTransformTranslationY"], f.heard.f32(this.org_render_transform_translation_y))
+            f.put(["this.OrgRenderTransformScale.X"], f.heard.f32(this.org_render_transform_scale_x))
+            f.put(["this.OrgRenderTransformScale.Y"], f.heard.f32(this.org_render_transform_scale_y))
+            f.put(["this.BestRaceTimeTextBlock"], f.heard.thing(this.best_race_time_text_block))
+            f.put(["this.TopMissionAlertFlyoutContainer"], f.heard.thing(this.top_mission_alert_flyout_container))
+            f.put(["this.bTopAlertFlyoutIn"], if this.b_top_alert_flyout_in { "T" } else { "F" })
+            f.put(["this.ActiveMissionVisibilityWidgets#data"], f.heard.thing(this.active_mission_visibility_widgets_data))
+            f.put(["this.ActiveMissionVisibilityWidgets#num"], "${this.active_mission_visibility_widgets_count}")
+            f.put(["this.ActiveMissionVisibilityWidgets#max"], "${this.active_mission_visibility_widgets_room}")
+            f.put(["this.MissionNameTextBlock"], f.heard.thing(this.mission_name_text_block))
+            f.put(["this.MissionDifficultyTextBlock"], f.heard.thing(this.mission_difficulty_text_block))
+            f.put(["this.MissionDescTextBlock"], f.heard.thing(this.mission_desc_text_block))
+            f.put(["this.ObjectiveTimeValueTextBlock"], f.heard.thing(this.objective_time_value_text_block))
+            f.put(["this.ObjectiveTimeLabelTextBlock"], f.heard.thing(this.objective_time_label_text_block))
+            f.put(["this.ObjectiveTimePanel"], f.heard.thing(this.objective_time_panel))
+            f.put(["this.ObjectiveTimeProgressBar"], f.heard.thing(this.objective_time_progress_bar))
+            f.put(["this.MissionPhaseRequirementContainer"], f.heard.thing(this.mission_phase_requirement_container))
+            f.put(["this.MissionDifficultyPanel"], f.heard.thing(this.mission_difficulty_panel))
+            f.put(["this.RacePositionTextBlock"], f.heard.thing(this.race_position_text_block))
+            f.put(["this.RaceMaxPositionTextBlock"], f.heard.thing(this.race_max_position_text_block))
+            f.put(["this.RacePanel"], f.heard.thing(this.race_panel))
+            f.put(["this.MissionStatTrackerVisibilityWidgets#data"], f.heard.thing(this.mission_stat_tracker_visibility_widgets_data))
+            f.put(["this.MissionStatTrackerVisibilityWidgets#num"], "${this.mission_stat_tracker_visibility_widgets_count}")
+            f.put(["this.MissionStatTrackerVisibilityWidgets#max"], "${this.mission_stat_tracker_visibility_widgets_room}")
+            f.put(["this.MissionStatTrackerContainer"], f.heard.thing(this.mission_stat_tracker_container))
+            f.put(["this.MissionAlertTitleTextBlock"], f.heard.thing(this.mission_alert_title_text_block))
+            f.put(["this.MissionAlertBorder"], f.heard.thing(this.mission_alert_border))
+            f.put(["this.MissionAlertFlyoutContainer"], f.heard.thing(this.mission_alert_flyout_container))
+            f.put(["this.MissionAlertEntryContainer"], f.heard.thing(this.mission_alert_entry_container))
+            f.put(["this.TopMissionAlertTitleTextBlock"], f.heard.thing(this.top_mission_alert_title_text_block))
+            f.put(["this.TopMissionAlertBorder"], f.heard.thing(this.top_mission_alert_border))
+            f.put(["this.TopMissionAlertEntryContainer"], f.heard.thing(this.top_mission_alert_entry_container))
+            f.put(["this.EffectsPanel"], f.heard.thing(this.effects_panel))
+            f.put(["this.AlertFlyoutStartTime"], f.heard.f64(this.alert_flyout_start_time))
+            f.put(["this.TopAlertFlyoutStartTime"], f.heard.f64(this.top_alert_flyout_start_time))
+            f.put(["this.bAlertFlyoutIn"], if this.b_alert_flyout_in { "T" } else { "F" })
+            f.put(["this.MissionTimeValueTextBlock"], f.heard.thing(this.mission_time_value_text_block))
+            f.give("-")
+        }
+        "UHUDActiveMissionWidget::SyncMissionAlertEntries" => {
+            let this = blood_ark_client_core.Nl_UHUDActiveMissionWidget { alert_entries_count: f.number(["this.AlertEntries#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), top_alert_entries_count: f.number(["this.TopAlertEntries#num"]).to_i32(), alert_entries_room: f.number(["this.AlertEntries#max"]).to_i32(), alert_entries_data: f.number(["this.AlertEntries#data"]), top_alert_entries_room: f.number(["this.TopAlertEntries#max"]).to_i32(), top_alert_entries_data: f.number(["this.TopAlertEntries#data"]) }
+            let arg2 = f.number(["arg1"])
+            uhud_active_mission_widget_sync_mission_alert_entries(mut this, arg2, mut f.heard)
+            f.put(["this.AlertEntries#data"], f.heard.thing(this.alert_entries_data))
+            f.put(["this.AlertEntries#num"], "${this.alert_entries_count}")
+            f.put(["this.AlertEntries#max"], "${this.alert_entries_room}")
+            f.put(["this.TopAlertEntries#data"], f.heard.thing(this.top_alert_entries_data))
+            f.put(["this.TopAlertEntries#num"], "${this.top_alert_entries_count}")
+            f.put(["this.TopAlertEntries#max"], "${this.top_alert_entries_room}")
+            f.give("-")
+        }
+        "UHUDCustomStatusWidget::DestroyHUDElementWidget" => {
+            let this = blood_ark_client_core.Nl_UHUDCustomStatusWidget {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_UUserWidget { slot: f.thing(["arg0*.Slot"]) }
+            let n2_0 = blood_ark_client_core.Nl_UPanelSlot {}
+            let n13_1 = blood_ark_client_core.Nl_UPanelWidget {}
+            let arr_201_u64: Vec<u64> = []
+            uhud_custom_status_widget_destroy_hud_element_widget(this, arg1, arg1_obj, n2_0, n13_1, arr_201_u64, mut f.heard)
+            f.give("-")
+        }
+        "UHUDPressureBarWidget::InitializeMe" => {
+            let this = blood_ark_client_core.Nl_UHUDPressureBarWidget {  }
+            let world = blood_ark_client_core.Nl_UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]) }
+            uhud_pressure_bar_widget_initialize_me(this, world, mut f.heard)
+            f.give("-")
+        }
+        "UPlayerHUDUI::AddHUDRichTextOverlayAtIndex" => {
+            let this = blood_ark_client_core.Nl_UPlayerHUDUI { rich_text_overlay_data_count: f.number(["this.RichTextOverlayData#num"]).to_i32(), rich_text_overlay_data_room: f.number(["this.RichTextOverlayData#max"]).to_i32(), rich_text_overlay_data_data: f.number(["this.RichTextOverlayData#data"]), text_overlay_container: f.thing(["this.TextOverlayContainer"]), rich_text_blocks_count: f.number(["this.RichTextBlocks#num"]).to_i32(), rich_text_blocks_room: f.number(["this.RichTextBlocks#max"]).to_i32(), rich_text_blocks_data: f.number(["this.RichTextBlocks#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_29 = blood_ark_client_core.Nl_UCanvasPanel {}
+            let heap1 = blood_ark_client_core.Nl_FHUDRichTextOverlayData {}
+            let arg1_obj = blood_ark_client_core.Nl_FHUDRichTextOverlayData { display_text_count: f.number(["arg0*.DisplayText#num"]).to_i32(), display_text_data: f.thing(["arg0*.DisplayText#data"]) }
+            u_player_hudui_add_hud_rich_text_overlay_at_index(mut this, arg1, arg2, n1_29, heap1, arg1_obj, mut f.heard)
+            f.put(["this.RichTextOverlayData#data"], f.heard.thing(this.rich_text_overlay_data_data))
+            f.put(["this.RichTextOverlayData#num"], "${this.rich_text_overlay_data_count}")
+            f.put(["this.RichTextOverlayData#max"], "${this.rich_text_overlay_data_room}")
+            f.put(["this.RichTextBlocks#data"], f.heard.thing(this.rich_text_blocks_data))
+            f.put(["this.RichTextBlocks#num"], "${this.rich_text_blocks_count}")
+            f.put(["this.RichTextBlocks#max"], "${this.rich_text_blocks_room}")
+            f.give("-")
+        }
+        "UPlayerHUDUI::OnGamepadActiveChanged" => {
+            let this = blood_ark_client_core.Nl_UPlayerHUDUI { text_overlay_container: f.thing(["this.TextOverlayContainer"]), rich_text_overlay_data_count: f.number(["this.RichTextOverlayData#num"]).to_i32(), rich_text_overlay_data_data: f.number(["this.RichTextOverlayData#data"]), rich_text_overlay_data_room: f.number(["this.RichTextOverlayData#max"]).to_i32(), rich_text_blocks_count: f.number(["this.RichTextBlocks#num"]).to_i32(), rich_text_blocks_room: f.number(["this.RichTextBlocks#max"]).to_i32(), rich_text_blocks_data: f.number(["this.RichTextBlocks#data"]), b_hub_visible: f.bool(["this.bHubVisible"]), alt_modifier_ref: f.thing(["this.Alt_ModifierRef"]), full_screen_widget_object: f.number(["this.FullScreenWidget.Object"]), gamepad_active_background: f.thing(["this.GamepadActiveBackground"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_23 = blood_ark_client_core.Nl_UCanvasPanel {}
+            let engine = blood_ark_client_core.Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let obj_3 = blood_ark_client_core.Nl_UGameUserSettings {}
+            u_player_hudui_on_gamepad_active_changed(mut this, arg1, n1_23, engine, obj_3, mut f.heard)
+            f.put(["this.bCachedIsGamepadActive"], if this.b_cached_is_gamepad_active { "T" } else { "F" })
+            f.put(["this.RichTextOverlayData#data"], f.heard.thing(this.rich_text_overlay_data_data))
+            f.put(["this.RichTextOverlayData#num"], "${this.rich_text_overlay_data_count}")
+            f.put(["this.RichTextOverlayData#max"], "${this.rich_text_overlay_data_room}")
+            f.put(["this.RichTextBlocks#data"], f.heard.thing(this.rich_text_blocks_data))
+            f.put(["this.RichTextBlocks#num"], "${this.rich_text_blocks_count}")
+            f.put(["this.RichTextBlocks#max"], "${this.rich_text_blocks_room}")
+            f.give("-")
+        }
+        "UPlayerHUDUI::UpdateHUDRichTextOverlay" => {
+            let this = blood_ark_client_core.Nl_UPlayerHUDUI {  }
+            let arg1 = f.thing(["arg0"])
+            u_player_hudui_update_hud_rich_text_overlay(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "URadialSelectorHUD_Custom::GetSelectedEntry" => {
+            let this = blood_ark_client_core.Nl_URadialSelectorHUD_Custom { current_selection: f.number(["this.CurrentSelection"]).to_i32(), wheel_entries_count: f.number(["this.WheelEntries#num"]).to_i32(), wheel_entries_data: f.thing(["this.WheelEntries#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FCustomWheelEntry { target_function_name_data: f.thing(["arg0*.TargetFunctionName#data"]), label_data: f.thing(["arg0*.Label#data"]) }
+            let arr_152_f32: Vec<f32> = []
+            let arr_152_i32: Vec<i32> = []
+            let arr_152_u64: Vec<u64> = []
+            let given = u_radial_selector_hud_custom_get_selected_entry(this, arg1, arg1_obj, arr_152_f32, arr_152_i32, arr_152_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "URadialSelectorHUD_MultiUse::RefreshEntries" => {
+            let this = blood_ark_client_core.Nl_URadialSelectorHUD_MultiUse {  }
+            let given = u_radial_selector_hud_multi_use_refresh_entries(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

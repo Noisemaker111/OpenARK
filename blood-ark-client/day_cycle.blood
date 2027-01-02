@@ -82,13 +82,13 @@ pub struct CookedDayCycleSample {
 /// @derived ShooterGame.exe ADayCycleManager::IsDaytime
 @budget(max_heap_allocs: 0)
 pub fn day_cycle_is_daytime(current_time: f32, day_start: f32, day_end: f32, length_mult: f32) -> bool {
-    let dcm = blood_ark_functions.ADayCycleManager {
+    let dcm = blood_ark_client_core.ADayCycleManager {
         current_time,
         day_time_start: day_start,
         day_time_end: day_end,
         day_time_length_multiplier: length_mult,
     }
-    dcm.is_daytime()
+    blood_ark_client_fx_sky.a_day_cycle_manager__is_daytime(dcm)
 }
 
 /// Computes skylight brightness using the lifted `ShooterGame.exe`
@@ -96,16 +96,16 @@ pub fn day_cycle_is_daytime(current_time: f32, day_start: f32, day_end: f32, len
 /// @derived ShooterGame.exe USkyLightComponent::ComputeLightBrightness
 @budget(max_heap_allocs: 0)
 pub fn sky_light_component_brightness(intensity: f32, extra_intensity: f32) -> f32 {
-    let slc = blood_ark_functions.Nl_USkyLightComponent {
+    let slc = blood_ark_client_core.Nl_USkyLightComponent {
         intensity,
         extra_intensity,
     }
-    let world = blood_ark_functions.Nl_UWorld {
+    let world = blood_ark_client_core.Nl_UWorld {
         searched_for_true_sky_actor_state: 1i32,
         persistent_level: 0u64,
     }
-    let actor = blood_ark_functions.Nl_AActor {}
-    let h = blood_ark_functions.Heard { on: false }
+    let actor = blood_ark_client_core.Nl_AActor {}
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sky_light_component_compute_light_brightness(slc, world, actor, mut h)
 }
 
@@ -115,9 +115,9 @@ pub fn sky_light_component_brightness(intensity: f32, extra_intensity: f32) -> f
 /// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAtmospherePrecomputeParameters>::Construct
 @budget(max_heap_allocs: 0)
 pub fn sky_atmosphere_default_params() -> (f32, i32, i32, i32, i32, i32, i32, i32, i32, i32) {
-    let ops = blood_ark_functions.UScriptStruct_TCppStructOps_FAtmospherePrecomputeParameters {}
-    let p = blood_ark_functions.FAtmospherePrecomputeParameters {}
-    ops.construct(1u64, mut p)
+    let ops = blood_ark_client_core.UScriptStruct_TCppStructOps_FAtmospherePrecomputeParameters {}
+    let p = blood_ark_client_core.FAtmospherePrecomputeParameters {}
+    blood_ark_client_fx_sky.u_script_struct_t_cpp_struct_ops_f_atmosphere_precompute_parameters__construct(ops, 1u64, mut p)
     (
         p.density_height,
         p.max_scattering_order,
@@ -137,12 +137,12 @@ pub fn sky_atmosphere_default_params() -> (f32, i32, i32, i32, i32, i32, i32, i3
 /// @derived ShooterGame.exe USkyLightComponent::SetCaptureIsDirty
 @budget(max_heap_allocs: 0)
 pub fn sky_light_set_capture_dirty(visible: bool, affects_world: bool, lock_capture: bool) -> (bool, bool) {
-    let slc = blood_ark_functions.Nl_USkyLightComponent {
+    let slc = blood_ark_client_core.Nl_USkyLightComponent {
         b_visible: visible,
         b_affects_world: affects_world,
         b_lock_capture_data: lock_capture,
     }
-    let h = blood_ark_functions.Heard { on: false }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sky_light_component_set_capture_is_dirty(mut slc, mut h)
     (slc.b_capture_dirty, slc.b_saved_construction_script_values_valid)
 }
@@ -152,8 +152,8 @@ pub fn sky_light_set_capture_dirty(visible: bool, affects_world: bool, lock_capt
 /// @derived ShooterGame.exe USkyLightComponent::DestroyRenderState_Concurrent
 @budget(max_heap_allocs: 0)
 pub fn sky_light_destroy_render_state(created: bool) -> bool {
-    let slc = blood_ark_functions.Nl_USkyLightComponent { b_render_state_created: created }
-    let h = blood_ark_functions.Heard { on: false }
+    let slc = blood_ark_client_core.Nl_USkyLightComponent { b_render_state_created: created }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sky_light_component_destroy_render_state_concurrent(mut slc, h)
     slc.b_render_state_created
 }
@@ -163,8 +163,8 @@ pub fn sky_light_destroy_render_state(created: bool) -> bool {
 /// @derived ShooterGame.exe UAtmosphericFogComponent::DestroyRenderState_Concurrent
 @budget(max_heap_allocs: 0)
 pub fn atmo_fog_destroy_render_state(created: bool) -> bool {
-    let af = blood_ark_functions.Nl_UAtmosphericFogComponent { b_render_state_created: created }
-    let h = blood_ark_functions.Heard { on: false }
+    let af = blood_ark_client_core.Nl_UAtmosphericFogComponent { b_render_state_created: created }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_atmospheric_fog_component_destroy_render_state_concurrent(mut af, h)
     af.b_render_state_created
 }
@@ -174,7 +174,7 @@ pub fn atmo_fog_destroy_render_state(created: bool) -> bool {
 /// @derived ShooterGame.exe USkyLightComponent::GetComponentInstanceDataType
 @budget(max_heap_allocs: 0)
 pub fn sky_light_instance_data_type() -> u64 {
-    blood_ark_functions.USkyLightComponent {}.get_component_instance_data_type()
+    blood_ark_client_fx_sky.u_sky_light_component__get_component_instance_data_type(blood_ark_client_core.USkyLightComponent {})
 }
 
 /// Returns the draw-rectangle uniform buffer parameter binding via lifted `ShooterGame.exe`
@@ -182,9 +182,9 @@ pub fn sky_light_instance_data_type() -> u64 {
 /// @derived ShooterGame.exe FShader::GetUniformBufferParameter<FDrawRectangleParameters>
 @budget(max_heap_allocs: 0)
 pub fn sky_draw_rect_uniform_param(param_count: i32, param_handle: u64) -> u64 {
-    let sh = blood_ark_functions.Nl_FShader { uniform_buffer_parameter_structs_count: param_count }
-    let p = blood_ark_functions.Nl_FShaderUniformBufferParameter { value: param_handle }
-    let h = blood_ark_functions.Heard { on: false }
+    let sh = blood_ark_client_core.Nl_FShader { uniform_buffer_parameter_structs_count: param_count }
+    let p = blood_ark_client_core.Nl_FShaderUniformBufferParameter { value: param_handle }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_shader_get_uniform_buffer_parameter_f_draw_rectangle_parameters(sh, p, h)
 }
 

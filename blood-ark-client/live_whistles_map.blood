@@ -425,25 +425,25 @@ test "whistle, tribe, and TheIsland GPS helpers produce valid wire payloads" {
 /// @derived ShooterGame.exe AShooterPlayerController::GetIsMissionWaypointActive
 @budget(max_heap_allocs: 0)
 pub fn map_mission_waypoint_and_difficulty(active: bool, waypoint_id: u64, raw_diff: u32) -> (bool, u64, bool, i32) {
-    let pc = blood_ark_functions.AShooterPlayerController {
+    let pc = blood_ark_client_core.AShooterPlayerController {
         mission_waypoint_b_waypoint_active: active,
         mission_waypoint_waypoint_id: waypoint_id,
     }
     let out_diff = -1i32
-    let ok = blood_ark_functions.AMissionType.static_get_difficulty_as_int(raw_diff, mut out_diff)
-    (pc.get_is_mission_waypoint_active(), pc.get_mission_waypoint_id(), ok, out_diff)
+    let ok = blood_ark_client_screen.a_mission_type__static_get_difficulty_as_int(raw_diff, mut out_diff)
+    (blood_ark_client_screen.a_shooter_player_controller__get_is_mission_waypoint_active(pc), pc.get_mission_waypoint_id(), ok, out_diff)
 }
 
 /// @derived AShooterHUD::DrawMap (ShooterGame.pdb)
 pub fn gps_map_state(show_map: bool, show_gps: bool, zoom_map: bool, zoom_gps: bool, use_compass: bool) -> (bool, bool, bool, bool) {
-    let g = blood_ark_functions.APrimalWeaponGPS {
+    let g = blood_ark_client_core.APrimalWeaponGPS {
         b_show_map: show_map,
         b_show_gps: show_gps,
         b_zoom_in_map: zoom_map,
         b_zoom_in_gps: zoom_gps,
     }
-    g.server_set_use_compass_instead_of_gps_implementation(use_compass)
-    (g.is_showing_map(), g.is_showing_gps(), g.force_first_person(), g.b_use_compass_instead_of_gps)
+    blood_ark_client_player_base.a_primal_weapon_gps__server_set_use_compass_instead_of_gps_implementation(mut g, use_compass)
+    (blood_ark_client_player_base.a_primal_weapon_gps__is_showing_map(g), g.is_showing_gps(), g.force_first_person(), g.b_use_compass_instead_of_gps)
 }
 
 /// Appends the 5-slice whistle radial wheel overlay (`'` key) centered on `PlayerHUDNew_C`.

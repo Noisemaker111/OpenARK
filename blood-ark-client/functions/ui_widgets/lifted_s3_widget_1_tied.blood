@@ -1,0 +1,82 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_widget_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_ui_widgets
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s3_widget_1_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "UUserWidget::SetPositionInViewport" => {
+            let this = blood_ark_client_core.Nl_UUserWidget {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let world = blood_ark_client_core.Nl_UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
+            u_user_widget_set_position_in_viewport(mut this, arg1, arg2, world, mut f.heard)
+            f.put(["this.ViewportAnchors.Minimum.X"], f.heard.f32(this.viewport_anchors_minimum_x))
+            f.put(["this.ViewportAnchors.Minimum.Y"], f.heard.f32(this.viewport_anchors_minimum_y))
+            f.put(["this.ViewportAnchors.Maximum.X"], f.heard.f32(this.viewport_anchors_maximum_x))
+            f.put(["this.ViewportAnchors.Maximum.Y"], f.heard.f32(this.viewport_anchors_maximum_y))
+            f.put(["this.ViewportOffsets.Left"], f.heard.f32(this.viewport_offsets_left))
+            f.put(["this.ViewportOffsets.Top"], f.heard.f32(this.viewport_offsets_top))
+            f.give("-")
+        }
+        "UWidget::GatherAllChildren" => {
+            let this = blood_ark_client_core.Nl_UWidget {  }
+            u_widget_gather_all_children(this, mut f.heard)
+            f.give("-")
+        }
+        "UWidget::SetVisible" => {
+            let this = blood_ark_client_core.Nl_UWidget {  }
+            u_widget_set_visible(this, mut f.heard)
+            f.give("-")
+        }
+        "UWidgetBlueprintLibrary::Create" => {
+            let this = blood_ark_client_core.Nl_UWidgetBlueprintLibrary {  }
+            let arg1 = f.number(["arg1"])
+            let arg2 = f.number(["arg2"])
+            let world = blood_ark_client_core.Nl_UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]), player_controller_list_count: f.number(["world.PlayerControllerList#num"]).to_i32(), net_driver: f.thing(["world.NetDriver"]) }
+            let arg2_obj = blood_ark_client_core.Nl_APlayerController {}
+            let engine = blood_ark_client_core.Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]), next_world_context_handle: f.number(["engine.NextWorldContextHandle"]).to_i32() }
+            let obj_0 = blood_ark_client_core.Nl_UUserWidget {}
+            let n17_4 = blood_ark_client_core.Nl_UWidgetBlueprintGeneratedClass {}
+            let n18_5 = blood_ark_client_core.Nl_UWidgetTree {}
+            let n13_79188184 = blood_ark_client_core.Nl_UObject {}
+            let n57_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n59_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n14_23 = blood_ark_client_core.Nl_UNetDriver {}
+            let n3_53 = blood_ark_client_core.Nl_UPlayer {}
+            let n22_40 = blood_ark_client_core.Nl_UPanelWidget {}
+            let n25_12 = blood_ark_client_core.Nl_UPanelSlot {}
+            let n27_13 = blood_ark_client_core.Nl_UPanelSlot {}
+            let obj_7 = blood_ark_client_core.Nl_UUserWidget {}
+            let n40_57 = blood_ark_client_core.Nl_UWidgetBlueprintGeneratedClass {}
+            let n79_58 = blood_ark_client_core.Nl_UWidgetTree {}
+            let e_46_4294967295 = blood_ark_client_core.Nl_FWorldContext {}
+            let e_45_4294967295 = blood_ark_client_core.Nl_FWorldContext {}
+            let n81_40 = blood_ark_client_core.Nl_UPanelWidget {}
+            let arr_6661_u64: Vec<u64> = []
+            let arr_6854_u64: Vec<u64> = []
+            let given = u_widget_blueprint_library_create(this, arg1, arg2, world, arg2_obj, engine, obj_0, n17_4, n18_5, n13_79188184, n57_0, n59_0, n14_23, n3_53, n22_40, n25_12, n27_13, obj_7, n40_57, n79_58, e_46_4294967295, e_45_4294967295, n81_40, arr_6661_u64, arr_6854_u64, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UWidgetBlueprintLibrary::MakeBrushFromTexture" => {
+            let this = blood_ark_client_core.Nl_UWidgetBlueprintLibrary {  }
+            let arg1 = f.number(["arg1"])
+            let arg2 = f.number(["arg2"])
+            let arg3 = f.number(["arg3"])
+            let arg1_obj = blood_ark_client_core.Nl_UTexture2D {}
+            let n2_0 = blood_ark_client_core.Nl_FTexturePlatformData {}
+            let given = u_widget_blueprint_library_make_brush_from_texture(mut this, arg1, arg2, arg3, arg1_obj, n2_0, mut f.heard)
+            f.put(["this.InternalIndex"], "${this.internal_index}")
+            f.put(["this.Class"], f.heard.thing(this.class))
+            f.give("${given}")
+        }
+        "UWidgetTree::GetChildWidgets" => {
+            let this = blood_ark_client_core.Nl_UWidgetTree {  }
+            let arg1 = f.thing(["arg0"])
+            u_widget_tree_get_child_widgets(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

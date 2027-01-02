@@ -1,0 +1,782 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_drawing_0".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_drawing
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s7_drawing_0_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "ABiomeZoneVolume::IsPointInShipInterior" => {
+            let this = blood_ark_client_core.Nl_ABiomeZoneVolume {  }
+            let xmm0 = f.number(["xmm1"])
+            let given = a_biome_zone_volume_is_point_in_ship_interior(this, xmm0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "ADynamicCaptureManager::ForceUpdateAllManagers" => {
+            let this = blood_ark_client_core.Nl_ADynamicCaptureManager {  }
+            let given = a_dynamic_capture_manager_force_update_all_managers(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "ADynamicCaptureManager::UploadSnapshot" => {
+            let this = blood_ark_client_core.Nl_ADynamicCaptureManager { loaded_snapshot_index0: f.number(["this.LoadedSnapshotIndex0"]).to_i32(), last_frame_force_net_update: f.number(["this.LastFrameForceNetUpdate"]).to_i32(), replicated_movement_linear_velocity_x: f.f32(["this.ReplicatedMovement.LinearVelocity.X"]), outer: f.thing(["this.Outer"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), editor_sky_lights_count: f.number(["this.EditorSkyLights#num"]).to_i32(), editor_sky_lights_room: f.number(["this.EditorSkyLights#max"]).to_i32(), loaded_snapshot_index1: f.number(["this.LoadedSnapshotIndex1"]).to_i32() }
+            let n17_2552 = blood_ark_client_core.Nl_ADynamicCaptureManager {}
+            a_dynamic_capture_manager_upload_snapshot(this, n17_2552, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStingerShip::CacheFirstFoundShipFuel" => {
+            let this = blood_ark_client_core.Nl_APrimalStingerShip { my_inventory_component: f.thing(["this.MyInventoryComponent"]) }
+            a_primal_stinger_ship_cache_first_found_ship_fuel(mut this, mut f.heard)
+            f.put(["this.CurFuelInfo.FuelItem"], f.heard.thing(this.cur_fuel_info_fuel_item))
+            f.put(["this.CurFuelInfo.Quantity"], "${this.cur_fuel_info_quantity}")
+            f.put(["this.CurFuelInfo.FuelIcon"], f.heard.thing(this.cur_fuel_info_fuel_icon))
+            f.give("-")
+        }
+        "APrimalStingerShip::FormDynamicFuelReqString" => {
+            let this = blood_ark_client_core.Nl_APrimalStingerShip {  }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = f.number(["arg1"])
+            let given = a_primal_stinger_ship_form_dynamic_fuel_req_string(this, arg1, arg2, mut f.heard)
+            f.give("${given}")
+        }
+        "APrimalStingerShip::Server_FireAbilityC_Implementation" => {
+            let this = blood_ark_client_core.Nl_APrimalStingerShip { b_overrides_fire_ability_c: f.bool(["this.bOverridesFireAbilityC"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
+            let n1_2 = blood_ark_client_core.Nl_UPrimalShipAbilityComponent {}
+            let n15_4 = blood_ark_client_core.Nl_AActor {}
+            let cdo_u_object = blood_ark_client_core.Nl_UPrimalAbility {}
+            let n19_15 = blood_ark_client_core.Nl_FAbilityFuel {}
+            let n19_16 = blood_ark_client_core.Nl_FAbilityFuel {}
+            let n15_4_a_player_controller = blood_ark_client_core.Nl_APlayerController {}
+            a_primal_stinger_ship_server_fire_ability_c_implementation(this, n1_2, n15_4, cdo_u_object, n19_15, n19_16, n15_4_a_player_controller, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStingerShip::Server_ToggleHeadlights_Implementation" => {
+            let this = blood_ark_client_core.Nl_APrimalStingerShip { role: f.number(["this.Role"]).to_u8(), moving_sound_cue: f.thing(["this.MovingSoundCue"]), raft_spawn_effect_class: f.thing(["this.RaftSpawnEffect.Class"]), ship_turbine_sk_object: f.thing(["this.ShipTurbineSK.Object"]), b_cur_light_state: f.bool(["this.bCurLightState"]) }
+            a_primal_stinger_ship_server_toggle_headlights_implementation(mut this, mut f.heard)
+            f.put(["this.bCurLightState"], if this.b_cur_light_state { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStingerShip::ToggleHeadlights" => {
+            let this = blood_ark_client_core.Nl_APrimalStingerShip { role: f.number(["this.Role"]).to_u8(), moving_sound_cue: f.thing(["this.MovingSoundCue"]), raft_spawn_effect_class: f.thing(["this.RaftSpawnEffect.Class"]), ship_turbine_sk_object: f.thing(["this.ShipTurbineSK.Object"]), b_cur_light_state: f.bool(["this.bCurLightState"]) }
+            a_primal_stinger_ship_toggle_headlights(mut this, mut f.heard)
+            f.put(["this.bCurLightState"], if this.b_cur_light_state { "T" } else { "F" })
+            f.give("-")
+        }
+        "FBrushSceneProxy::GetViewRelevance" => {
+            let this = blood_ark_client_core.Nl_FBrushSceneProxy { b_solid_when_selected: f.bool(["this.bSolidWhenSelected"]), b_selected: f.bool(["this.bSelected"]), primitive_component_id_prim_id_value: f.number(["this.PrimitiveComponentId.PrimIDValue"]).to_u32(), b_show_in_game: f.bool(["this.bShowInGame"]), draw_in_game: f.bool(["this.DrawInGame"]), b_requires_visible_level_to_render: f.bool(["this.bRequiresVisibleLevelToRender"]), b_is_component_level_visible: f.bool(["this.bIsComponentLevelVisible"]), b_only_owner_see: f.bool(["this.bOnlyOwnerSee"]), owners_data: f.thing(["this.Owners#data"]), owners_count: f.number(["this.Owners#num"]).to_i32(), b_owner_no_see: f.bool(["this.bOwnerNoSee"]), b_volume: f.bool(["this.bVolume"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let given = f_brush_scene_proxy_get_view_relevance(this, arg1, arg2, mut f.heard)
+            f.give("${given}")
+        }
+        "FDebugRenderSceneProxy::GetMemoryFootprint" => {
+            let this = blood_ark_client_core.Nl_FDebugRenderSceneProxy { texts_room: f.number(["this.Texts#max"]).to_i32(), solid_spheres_room: f.number(["this.SolidSpheres#max"]).to_i32(), owners_room: f.number(["this.Owners#max"]).to_i32(), wire_boxes_room: f.number(["this.WireBoxes#max"]).to_i32(), lines_room: f.number(["this.Lines#max"]).to_i32(), dashed_lines_room: f.number(["this.DashedLines#max"]).to_i32(), stars_room: f.number(["this.Stars#max"]).to_i32(), arrow_lines_room: f.number(["this.ArrowLines#max"]).to_i32(), cylinders_room: f.number(["this.Cylinders#max"]).to_i32() }
+            let given = f_debug_render_scene_proxy_get_memory_footprint(this, mut f.heard)
+            f.give("${given}")
+        }
+        "FDeferredShadingSceneRenderer::ShouldCompositeEditorPrimitives" => {
+            let this = blood_ark_client_core.Nl_FDeferredShadingSceneRenderer { view_mesh_elements_array_count: f.number(["this.ViewMeshElements.Array#num"]).to_i32(), top_view_mesh_elements_array_count: f.number(["this.TopViewMeshElements.Array#num"]).to_i32(), batched_view_elements_line_vertices_count: f.number(["this.BatchedViewElements.LineVertices#num"]).to_i32(), batched_view_elements_points_count: f.number(["this.BatchedViewElements.Points#num"]).to_i32(), batched_view_elements_sprites_count: f.number(["this.BatchedViewElements.Sprites#num"]).to_i32(), batched_view_elements_mesh_elements_array_num: f.number(["this.BatchedViewElements.MeshElements.ArrayNum"]).to_i32(), batched_view_elements_quad_mesh_elements_count: f.number(["this.BatchedViewElements.QuadMeshElements#num"]).to_i32(), batched_view_elements_thick_lines_count: f.number(["this.BatchedViewElements.ThickLines#num"]).to_i32(), batched_view_elements_wire_tris_count: f.number(["this.BatchedViewElements.WireTris#num"]).to_i32(), top_batched_view_elements_line_vertices_count: f.number(["this.TopBatchedViewElements.LineVertices#num"]).to_i32(), top_batched_view_elements_points_count: f.number(["this.TopBatchedViewElements.Points#num"]).to_i32(), top_batched_view_elements_sprites_count: f.number(["this.TopBatchedViewElements.Sprites#num"]).to_i32(), top_batched_view_elements_mesh_elements_array_num: f.number(["this.TopBatchedViewElements.MeshElements.ArrayNum"]).to_i32(), top_batched_view_elements_quad_mesh_elements_count: f.number(["this.TopBatchedViewElements.QuadMeshElements#num"]).to_i32(), top_batched_view_elements_thick_lines_count: f.number(["this.TopBatchedViewElements.ThickLines#num"]).to_i32(), top_batched_view_elements_wire_tris_count: f.number(["this.TopBatchedViewElements.WireTris#num"]).to_i32(), visible_editor_primitives_count: f.number(["this.VisibleEditorPrimitives#num"]).to_i32() }
+            let n1_0 = blood_ark_client_core.Nl_FSceneViewFamily {}
+            let given = f_deferred_shading_scene_renderer_should_composite_editor_primitives(this, n1_0, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FDepthDrawingPolicyFactory::AddStaticMesh" => {
+            let this = blood_ark_client_core.Nl_FDepthDrawingPolicyFactory {  }
+            f_depth_drawing_policy_factory_add_static_mesh(this, mut f.heard)
+            f.give("-")
+        }
+        "FDirectionalLightSceneProxy::UpdateWorldToLight" => {
+            let this = blood_ark_client_core.Nl_FDirectionalLightSceneProxy { b_use_ambient_light_info: f.bool(["this.bUseAmbientLightInfo"]), b_is_persistent_primary_light: f.bool(["this.bIsPersistentPrimaryLight"]), b_use_spot_light_info: f.bool(["this.bUseSpotLightInfo"]), light_component: f.thing(["this.LightComponent"]), color_g: f.f32(["this.Color.G"]), color_b: f.f32(["this.Color.B"]), color_a: f.f32(["this.Color.A"]), world_to_light_m_8: f.f32(["this.WorldToLight.M.8"]), shadow_distance_fade_fraction: f.f32(["this.ShadowDistanceFadeFraction"]), color_r: f.f32(["this.Color.R"]), translucency_color_multiplier: f.f32(["this.TranslucencyColorMultiplier"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FSceneView { ambient_light_source_info_b_valid: f.bool(["arg0*.AmbientLightSourceInfo.bValid"]), spot_light_source_info_b_valid: f.bool(["arg0*.SpotLightSourceInfo.bValid"]), spot_light_source_info_b_has_light_direction: f.bool(["arg0*.SpotLightSourceInfo.bHasLightDirection"]), ambient_light_source_info_b_has_light_direction: f.bool(["arg0*.AmbientLightSourceInfo.bHasLightDirection"]), spot_light_source_info_light_direction_x: f.f32(["arg0*.SpotLightSourceInfo.LightDirection.X"]), ambient_light_source_info_light_direction_x: f.f32(["arg0*.AmbientLightSourceInfo.LightDirection.X"]), spot_light_source_info_light_direction_y: f.f32(["arg0*.SpotLightSourceInfo.LightDirection.Y"]), ambient_light_source_info_light_direction_y: f.f32(["arg0*.AmbientLightSourceInfo.LightDirection.Y"]), ambient_light_source_info_shadow_near: f.f32(["arg0*.AmbientLightSourceInfo.ShadowNear"]), spot_light_source_info_shadow_far: f.f32(["arg0*.SpotLightSourceInfo.ShadowFar"]), ambient_light_source_info_shadow_far: f.f32(["arg0*.AmbientLightSourceInfo.ShadowFar"]), spot_light_source_info_shadow_distance_fade_fraction: f.f32(["arg0*.SpotLightSourceInfo.ShadowDistanceFadeFraction"]), spot_light_source_info_light_direction_z: f.f32(["arg0*.SpotLightSourceInfo.LightDirection.Z"]), ambient_light_source_info_light_direction_z: f.f32(["arg0*.AmbientLightSourceInfo.LightDirection.Z"]), spot_light_source_info_b_has_shadow_clip: f.bool(["arg0*.SpotLightSourceInfo.bHasShadowClip"]), ambient_light_source_info_b_has_shadow_clip: f.bool(["arg0*.AmbientLightSourceInfo.bHasShadowClip"]), spot_light_source_info_shadow_near: f.f32(["arg0*.SpotLightSourceInfo.ShadowNear"]), spot_light_source_info_b_has_shadow_distance_fade: f.bool(["arg0*.SpotLightSourceInfo.bHasShadowDistanceFade"]), ambient_light_source_info_b_has_shadow_distance_fade: f.bool(["arg0*.AmbientLightSourceInfo.bHasShadowDistanceFade"]), ambient_light_source_info_shadow_distance_fade_fraction: f.f32(["arg0*.AmbientLightSourceInfo.ShadowDistanceFadeFraction"]), spot_light_source_info_b_has_color: f.bool(["arg0*.SpotLightSourceInfo.bHasColor"]), ambient_light_source_info_b_has_color: f.bool(["arg0*.AmbientLightSourceInfo.bHasColor"]), spot_light_source_info_color_r: f.f32(["arg0*.SpotLightSourceInfo.Color.R"]), ambient_light_source_info_color_r: f.f32(["arg0*.AmbientLightSourceInfo.Color.R"]), spot_light_source_info_color_g: f.f32(["arg0*.SpotLightSourceInfo.Color.G"]), ambient_light_source_info_color_g: f.f32(["arg0*.AmbientLightSourceInfo.Color.G"]), spot_light_source_info_color_b: f.f32(["arg0*.SpotLightSourceInfo.Color.B"]), ambient_light_source_info_color_b: f.f32(["arg0*.AmbientLightSourceInfo.Color.B"]), spot_light_source_info_color_a: f.f32(["arg0*.SpotLightSourceInfo.Color.A"]), ambient_light_source_info_color_a: f.f32(["arg0*.AmbientLightSourceInfo.Color.A"]) }
+            let n1_38 = blood_ark_client_core.Nl_ULightComponent {}
+            f_directional_light_scene_proxy_update_world_to_light(mut this, arg1, arg1_obj, n1_38, mut f.heard)
+            f.put(["this.WorldToLight.M.0"], f.heard.f32(this.world_to_light_m_0))
+            f.put(["this.WorldToLight.M.4"], f.heard.f32(this.world_to_light_m_4))
+            f.put(["this.WorldToLight.M.8"], f.heard.f32(this.world_to_light_m_8))
+            f.put(["this.ShadowNear"], f.heard.f32(this.shadow_near))
+            f.put(["this.ShadowFar"], f.heard.f32(this.shadow_far))
+            f.put(["this.ShadowDistanceFadeFraction"], f.heard.f32(this.shadow_distance_fade_fraction))
+            f.put(["this.TranslucencyColor.R"], f.heard.f32(this.translucency_color_r))
+            f.put(["this.TranslucencyColor.G"], f.heard.f32(this.translucency_color_g))
+            f.put(["this.TranslucencyColor.B"], f.heard.f32(this.translucency_color_b))
+            f.put(["this.TranslucencyColor.A"], f.heard.f32(this.translucency_color_a))
+            f.give("-")
+        }
+        "FDistanceFieldVolumeTextureAtlas::ListMeshDistanceFields" => {
+            let this = blood_ark_client_core.Nl_FDistanceFieldVolumeTextureAtlas {  }
+            f_distance_field_volume_texture_atlas_list_mesh_distance_fields(this, mut f.heard)
+            f.give("-")
+        }
+        "FDrawBasePassForwardShadingDynamicMeshAction::Process<FMovableDirectionalLightCSMLightingPolicy>" => {
+            let this = blood_ark_client_core.Nl_FDrawBasePassForwardShadingDynamicMeshAction {  }
+            let n3_7 = blood_ark_client_core.Nl_FMeshBatch {}
+            let arg2_obj = blood_ark_client_core.Nl_FProcessBasePassMeshParameters { material: f.thing(["arg1*.Material"]) }
+            f_draw_base_pass_forward_shading_dynamic_mesh_action_process_f_movable_directional_light_csm_lighting_policy(this, n3_7, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "FDrawBasePassStaticMeshAction::Process<FCachedPointIndirectLightingPolicy>" => {
+            let this = blood_ark_client_core.Nl_FDrawBasePassStaticMeshAction {  }
+            f_draw_base_pass_static_mesh_action_process_f_cached_point_indirect_lighting_policy(this, f.heard)
+            f.give("-")
+        }
+        "FGroundClutterRenderData::GetDynamicMeshElements" => {
+            let this = blood_ark_client_core.Nl_FGroundClutterRenderData {  }
+            f_ground_clutter_render_data_get_dynamic_mesh_elements(this, f.heard)
+            f.give("-")
+        }
+        "FHeightfieldLightingViewInfo::CompositeHeightfieldsIntoGlobalDistanceField" => {
+            let this = blood_ark_client_core.Nl_FHeightfieldLightingViewInfo {  }
+            f_heightfield_lighting_view_info_composite_heightfields_into_global_distance_field(this, f.heard)
+            f.give("-")
+        }
+        "FHierarchicalStaticMeshSceneProxy::CreateOcclusionIndices" => {
+            let this = blood_ark_client_core.Nl_FHierarchicalStaticMeshSceneProxy { octree_ref: f.thing(["this.OctreeRef"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg6 = f.number(["arg5"])
+            let arg5 = f.number(["arg4"])
+            let arg7 = f.number(["arg6"])
+            let n1_0 = blood_ark_client_core.Nl_TArray_FExpandedUniqueOctreeNode_TSizedDefaultAllocator_32 {}
+            let arg2_obj = blood_ark_client_core.Nl_FMatrix { m_4: f.f32(["arg1*.M.4"]), m_5: f.f32(["arg1*.M.5"]), m_6: f.f32(["arg1*.M.6"]), m_7: f.f32(["arg1*.M.7"]) }
+            let arr_177 = blood_ark_client_core.Nl_FExpandedUniqueOctreeNode {}
+            let arr_177_i32: Vec<i32> = []
+            f_hierarchical_static_mesh_scene_proxy_create_occlusion_indices(this, arg1, arg2, arg3, arg6, arg5, arg7, n1_0, arg2_obj, arr_177, arr_177_i32, mut f.heard)
+            f.give("-")
+        }
+        "FHierarchicalStaticMeshSceneProxy::GetWireframeMeshElement" => {
+            let this = blood_ark_client_core.Nl_FHierarchicalStaticMeshSceneProxy {  }
+            let given = f_hierarchical_static_mesh_scene_proxy_get_wireframe_mesh_element(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FHitProxyDrawingPolicyFactory::AddStaticMesh" => {
+            let this = blood_ark_client_core.Nl_FHitProxyDrawingPolicyFactory {  }
+            f_hit_proxy_drawing_policy_factory_add_static_mesh(this, mut f.heard)
+            f.give("-")
+        }
+        "FLandscapeComponentSceneProxy::CalcLODForSubsectionNoForced" => {
+            let this = blood_ark_client_core.Nl_FLandscapeComponentSceneProxy { lod_falloff: f.number(["this.LODFalloff"]).to_u32(), subsection_size_quads: f.number(["this.SubsectionSizeQuads"]).to_i32(), dist_diff: f.f32(["this.DistDiff"]), lod_distance: f.f32(["this.LODDistance"]), lod_bias: f.number(["this.LODBias"]).to_i32(), heightmap_texture: f.thing(["this.HeightmapTexture"]), max_lod: f.number(["this.MaxLOD"]).to_i32(), subsection_size_verts: f.number(["this.SubsectionSizeVerts"]).to_i32(), local_to_world_m_7: f.f32(["this.LocalToWorld.M.7"]) }
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = blood_ark_client_core.Nl_FSceneView { view_matrices_proj_matrix_m_15: f.f32(["arg0*.ViewMatrices.ProjMatrix.M.15"]), view_rect_max_x: f.number(["arg0*.ViewRect.Max.X"]).to_i32(), view_rect_min_x: f.number(["arg0*.ViewRect.Min.X"]).to_i32(), view_matrices_proj_matrix_m_0: f.f32(["arg0*.ViewMatrices.ProjMatrix.M.0"]) }
+            let n2_11 = blood_ark_client_core.Nl_FSceneViewFamily {}
+            let arg4_obj = blood_ark_client_core.Nl_FVector2D {}
+            let n1_0 = blood_ark_client_core.Nl_UTexture2D {}
+            let n13_1 = blood_ark_client_core.Nl_FTexturePlatformData {}
+            let given = f_landscape_component_scene_proxy_calc_lod_for_subsection_no_forced(this, arg2, arg3, arg1_obj, n2_11, arg4_obj, n1_0, n13_1, f.heard)
+            f.give("${given}")
+        }
+        "FLightPrimitiveInteraction::InitializeMemoryPool" => {
+            let this = blood_ark_client_core.Nl_FLightPrimitiveInteraction {  }
+            f_light_primitive_interaction_initialize_memory_pool(this, mut f.heard)
+            f.give("-")
+        }
+        "FLightSceneInfoCompact::Init" => {
+            let this = blood_ark_client_core.Nl_FLightSceneInfoCompact {  }
+            let arg1 = f.thing(["arg0"])
+            let n2_0 = blood_ark_client_core.Nl_FLightSceneProxy {}
+            f_light_scene_info_compact_init(mut this, arg1, n2_0, mut f.heard)
+            f.put(["this.LightSceneInfo"], f.heard.thing(this.light_scene_info))
+            f.put(["this.BoundingSphereVector.m128_f32.0"], f.heard.f32(this.bounding_sphere_vector_m128_f32_0))
+            f.put(["this.BoundingSphereVector.m128_f32.1"], f.heard.f32(this.bounding_sphere_vector_m128_f32_1))
+            f.put(["this.BoundingSphereVector.m128_f32.2"], f.heard.f32(this.bounding_sphere_vector_m128_f32_2))
+            f.put(["this.BoundingSphereVector.m128_f32.3"], f.heard.f32(this.bounding_sphere_vector_m128_f32_3))
+            f.put(["this.Color.R"], f.heard.f32(this.color_r))
+            f.put(["this.Color.G"], f.heard.f32(this.color_g))
+            f.put(["this.Color.B"], f.heard.f32(this.color_b))
+            f.put(["this.Color.A"], f.heard.f32(this.color_a))
+            f.put(["this.bCastDynamicShadow"], if this.b_cast_dynamic_shadow { "T" } else { "F" })
+            f.put(["this.bCastStaticShadow"], if this.b_cast_static_shadow { "T" } else { "F" })
+            f.put(["this.bStaticLighting"], if this.b_static_lighting { "T" } else { "F" })
+            f.put(["this.LightType"], "${this.light_type}")
+            f.give("-")
+        }
+        "FMaterialShaderMap::GetSizeBytes" => {
+            let this = blood_ark_client_core.Nl_FMaterialShaderMap { friendly_name_room: f.number(["this.FriendlyName#max"]).to_i32(), material_compilation_output_uniform_expression_set_parameter_collections_room: f.number(["this.MaterialCompilationOutput.UniformExpressionSet.ParameterCollections#max"]).to_i32(), material_compilation_output_uniform_expression_set_uniform_buffer_struct_reference: f.thing(["this.MaterialCompilationOutput.UniformExpressionSet.UniformBufferStruct.Reference"]), material_compilation_output_uniform_expression_set_uniform_cube_texture_expressions_room: f.number(["this.MaterialCompilationOutput.UniformExpressionSet.UniformCubeTextureExpressions#max"]).to_i32(), material_compilation_output_uniform_expression_set_uniform2_d_texture_expressions_room: f.number(["this.MaterialCompilationOutput.UniformExpressionSet.Uniform2DTextureExpressions#max"]).to_i32(), material_compilation_output_uniform_expression_set_uniform_scalar_expressions_room: f.number(["this.MaterialCompilationOutput.UniformExpressionSet.UniformScalarExpressions#max"]).to_i32(), material_compilation_output_uniform_expression_set_uniform_vector_expressions_room: f.number(["this.MaterialCompilationOutput.UniformExpressionSet.UniformVectorExpressions#max"]).to_i32(), ordered_mesh_shader_maps_room: f.number(["this.OrderedMeshShaderMaps#max"]).to_i32(), mesh_shader_maps_array_room: f.number(["this.MeshShaderMaps.Array#max"]).to_i32(), debug_description_room: f.number(["this.DebugDescription#max"]).to_i32(), vertex_factory_map_pairs_elements_allocation_flags_max_bits: f.number(["this.VertexFactoryMap.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), vertex_factory_map_pairs_elements_data_room: f.number(["this.VertexFactoryMap.Pairs.Elements.Data#max"]).to_i32(), vertex_factory_map_pairs_hash_size: f.number(["this.VertexFactoryMap.Pairs.HashSize"]).to_i32() }
+            let n1_7 = blood_ark_client_core.Nl_FUniformBufferStruct {}
+            let given = f_material_shader_map_get_size_bytes(this, n1_7, mut f.heard)
+            f.give("${given}")
+        }
+        "FMatineeUtils::FMatineePropertyQuery::PerformQuery" => {
+            let this = blood_ark_client_core.Nl_FMatineeUtils_FMatineePropertyQuery {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg4 = f.number(["arg3"])
+            let arg4_obj = blood_ark_client_core.Nl_FString {}
+            f_matinee_utils_f_matinee_property_query_perform_query(mut this, arg1, arg2, arg3, arg4, arg4_obj, mut f.heard)
+            f.put(["this.OutPropContainer"], f.heard.thing(this.out_prop_container))
+            f.put(["this.OutProperty"], f.heard.thing(this.out_property))
+            f.put(["this.OutObject"], f.heard.thing(this.out_object))
+            f.give("-")
+        }
+        "FMatrix::GetUnitAxes" => {
+            let this = blood_ark_client_core.Nl_FMatrix {  }
+            f_matrix_get_unit_axes(this, f.heard)
+            f.give("-")
+        }
+        "FModelSceneProxy::FElementInfo::GetLightMapInteraction" => {
+            let this = blood_ark_client_core.Nl_FModelSceneProxy_FElementInfo {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_model_scene_proxy_f_element_info_get_light_map_interaction(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FNavLinkRenderingProxy::StorePointLinks" => {
+            let this = blood_ark_client_core.Nl_FNavLinkRenderingProxy {  }
+            f_nav_link_rendering_proxy_store_point_links(this, f.heard)
+            f.give("-")
+        }
+        "FPointLightSceneProxyBase::SetScissorRect" => {
+            let this = blood_ark_client_core.Nl_FPointLightSceneProxyBase { light_to_world_m_13: f.f32(["this.LightToWorld.M.13"]), light_to_world_m_12: f.f32(["this.LightToWorld.M.12"]), light_to_world_m_14: f.f32(["this.LightToWorld.M.14"]), radius: f.f32(["this.Radius"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg2_obj = blood_ark_client_core.Nl_FSceneView { view_matrices_view_origin_y: f.f32(["arg1*.ViewMatrices.ViewOrigin.Y"]), view_matrices_view_origin_x: f.f32(["arg1*.ViewMatrices.ViewOrigin.X"]), view_matrices_view_origin_z: f.f32(["arg1*.ViewMatrices.ViewOrigin.Z"]), view_matrices_view_matrix_m_12: f.f32(["arg1*.ViewMatrices.ViewMatrix.M.12"]), view_matrices_view_matrix_m_8: f.f32(["arg1*.ViewMatrices.ViewMatrix.M.8"]), view_matrices_view_matrix_m_4: f.f32(["arg1*.ViewMatrices.ViewMatrix.M.4"]), view_matrices_view_matrix_m_0: f.f32(["arg1*.ViewMatrices.ViewMatrix.M.0"]), view_matrices_view_matrix_m_14: f.f32(["arg1*.ViewMatrices.ViewMatrix.M.14"]), view_matrices_view_matrix_m_10: f.f32(["arg1*.ViewMatrices.ViewMatrix.M.10"]), view_matrices_view_matrix_m_6: f.f32(["arg1*.ViewMatrices.ViewMatrix.M.6"]), view_matrices_view_matrix_m_2: f.f32(["arg1*.ViewMatrices.ViewMatrix.M.2"]), view_rect_max_x: f.number(["arg1*.ViewRect.Max.X"]).to_i32(), view_matrices_proj_matrix_m_13: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.13"]), view_matrices_proj_matrix_m_9: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.9"]), view_matrices_proj_matrix_m_5: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.5"]), view_matrices_proj_matrix_m_1: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.1"]), view_matrices_proj_matrix_m_12: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.12"]), view_matrices_proj_matrix_m_8: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.8"]), view_matrices_proj_matrix_m_4: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.4"]), view_matrices_proj_matrix_m_0: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.0"]), view_matrices_proj_matrix_m_14: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.14"]), view_matrices_proj_matrix_m_10: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.10"]), view_matrices_proj_matrix_m_6: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.6"]), view_matrices_proj_matrix_m_2: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.2"]), view_matrices_proj_matrix_m_15: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.15"]), view_matrices_proj_matrix_m_11: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.11"]), view_matrices_proj_matrix_m_7: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.7"]), view_matrices_proj_matrix_m_3: f.f32(["arg1*.ViewMatrices.ProjMatrix.M.3"]), view_rect_min_x: f.number(["arg1*.ViewRect.Min.X"]).to_i32() }
+            let arg1_obj = blood_ark_client_core.Nl_FRHICommandList { mem_manager_end: f.thing(["arg0*.MemManager.End"]), mem_manager_top: f.thing(["arg0*.MemManager.Top"]), mem_manager_top_chunk: f.thing(["arg0*.MemManager.TopChunk"]) }
+            f_point_light_scene_proxy_base_set_scissor_rect(this, arg1, arg2, arg2_obj, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "FPrimitiveSceneProxy::GetCustomOcclusionBounds" => {
+            let this = blood_ark_client_core.Nl_FPrimitiveSceneProxy {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_primitive_scene_proxy_get_custom_occlusion_bounds(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FProjectedShadowInfo::GetShadowBufferResolution" => {
+            let this = blood_ark_client_core.Nl_FProjectedShadowInfo { b_allocated_in_preshadow_cache: f.bool(["this.bAllocatedInPreshadowCache"]), b_shadowmaps_with_ray_traced_dfs: f.bool(["this.bShadowmapsWithRayTracedDFS"]), b_shadowmap_cache_dirty: f.bool(["this.bShadowmapCacheDirty"]), b_ortho_spotlight: f.bool(["this.bOrthoSpotlight"]), b_foreground: f.bool(["this.bForeground"]), b_valid_transform: f.bool(["this.bValidTransform"]), light_scene_info_compact_bounding_sphere_vector_m128_f32_0: f.f32(["this.LightSceneInfoCompact.BoundingSphereVector.m128_f32.0"]), light_scene_info_compact_bounding_sphere_vector_m128_f32_1: f.f32(["this.LightSceneInfoCompact.BoundingSphereVector.m128_f32.1"]) }
+            let arg1 = f.number(["arg0"])
+            let given = f_projected_shadow_info_get_shadow_buffer_resolution(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FRCPassPostProcessHMD::ComputeOutputDesc" => {
+            let this = blood_ark_client_core.Nl_FRCPassPostProcessHMD {  }
+            let arg1 = f.number(["arg0"])
+            let given = frc_pass_post_process_hmd_compute_output_desc(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FRCPassPostProcessLpvIndirect::GetDebugName" => {
+            let this = blood_ark_client_core.Nl_FRCPassPostProcessLpvIndirect {  }
+            let given = frc_pass_post_process_lpv_indirect_get_debug_name(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FRCPassPostProcessSunMergeES2::ComputeOutputDesc" => {
+            let this = blood_ark_client_core.Nl_FRCPassPostProcessSunMergeES2 {  }
+            let arg1 = f.number(["arg0"])
+            let given = frc_pass_post_process_sun_merge_es2_compute_output_desc(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FRCPassPostProcessVisualizeBuffer::AddVisualizationBuffer" => {
+            let this = blood_ark_client_core.Nl_FRCPassPostProcessVisualizeBuffer { tiles_count: f.number(["this.Tiles#num"]).to_i32(), tiles_room: f.number(["this.Tiles#max"]).to_i32(), tiles_data: f.number(["this.Tiles#data"]), additional_dependencies_count: f.number(["this.AdditionalDependencies#num"]).to_i32(), additional_dependencies_room: f.number(["this.AdditionalDependencies#max"]).to_i32(), additional_dependencies_data: f.number(["this.AdditionalDependencies#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FRenderingCompositeOutputRef { source: f.thing(["arg0.Source"]) }
+            let arg2_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            let arr_259_u64: Vec<u64> = []
+            let arr_360_u64: Vec<u64> = []
+            frc_pass_post_process_visualize_buffer_add_visualization_buffer(mut this, arg1, arg1_obj, arg2_obj, arr_259_u64, arr_360_u64, mut f.heard)
+            f.put(["this.AdditionalDependencies#data"], f.heard.thing(this.additional_dependencies_data))
+            f.put(["this.AdditionalDependencies#num"], "${this.additional_dependencies_count}")
+            f.put(["this.AdditionalDependencies#max"], "${this.additional_dependencies_room}")
+            f.put(["this.Tiles#data"], f.heard.thing(this.tiles_data))
+            f.put(["this.Tiles#num"], "${this.tiles_count}")
+            f.put(["this.Tiles#max"], "${this.tiles_room}")
+            f.give("-")
+        }
+        "FRHICommand<FRHICommandClearUAV>::ExecuteAndDestruct" => {
+            let this = blood_ark_client_core.Nl_FRHICommand_FRHICommandClearUAV {  }
+            frhi_command_frhi_command_clear_uav_execute_and_destruct(this, f.heard)
+            f.give("-")
+        }
+        "FRHICommand<FRHICommandEndRenderQuery>::ExecuteAndDestruct" => {
+            let this = blood_ark_client_core.Nl_FRHICommand_FRHICommandEndRenderQuery {  }
+            frhi_command_frhi_command_end_render_query_execute_and_destruct(this, f.heard)
+            f.give("-")
+        }
+        "FRWBuffer::Release" => {
+            let this = blood_ark_client_core.Nl_FRWBuffer { buffer_reference: f.thing(["this.Buffer.Reference"]), uav_reference: f.thing(["this.UAV.Reference"]), srv_reference: f.thing(["this.SRV.Reference"]) }
+            let n1_0 = blood_ark_client_core.Nl_FRHIVertexBuffer {}
+            let lvar_0_0 = blood_ark_client_core.Nl_FLockFreeVoidPointerListBase_FLink {}
+            let n1_6 = blood_ark_client_core.Nl_FRHIUnorderedAccessView {}
+            let lvar_2_0 = blood_ark_client_core.Nl_FLockFreeVoidPointerListBase_FLink {}
+            let n1_12 = blood_ark_client_core.Nl_FRHIShaderResourceView {}
+            let lvar_4_0 = blood_ark_client_core.Nl_FLockFreeVoidPointerListBase_FLink {}
+            frw_buffer_release(mut this, n1_0, lvar_0_0, n1_6, lvar_2_0, n1_12, lvar_4_0, mut f.heard)
+            f.put(["this.Buffer.Reference"], f.heard.thing(this.buffer_reference))
+            f.put(["this.UAV.Reference"], f.heard.thing(this.uav_reference))
+            f.put(["this.SRV.Reference"], f.heard.thing(this.srv_reference))
+            f.put(["this.NumBytes"], "${this.num_bytes}")
+            f.give("-")
+        }
+        "FRelevancePacket::ComputeRelevance" => {
+            let this = blood_ark_client_core.Nl_FRelevancePacket {  }
+            f_relevance_packet_compute_relevance(this, f.heard)
+            f.give("-")
+        }
+        "FRenderingCompositionGraph::RecursivelyGatherDependencies" => {
+            let this = blood_ark_client_core.Nl_FRenderingCompositionGraph {  }
+            f_rendering_composition_graph_recursively_gather_dependencies(this, f.heard)
+            f.give("-")
+        }
+        "FScene::AddPrecomputedLightVolume" => {
+            let this = blood_ark_client_core.Nl_FScene { precomputed_light_volumes_count: f.number(["this.PrecomputedLightVolumes#num"]).to_i32(), precomputed_light_volumes_room: f.number(["this.PrecomputedLightVolumes#max"]).to_i32(), precomputed_light_volumes_data: f.number(["this.PrecomputedLightVolumes#data"]) }
+            f_scene_add_precomputed_light_volume(mut this, mut f.heard)
+            f.put(["this.PrecomputedLightVolumes#data"], f.heard.thing(this.precomputed_light_volumes_data))
+            f.put(["this.PrecomputedLightVolumes#num"], "${this.precomputed_light_volumes_count}")
+            f.put(["this.PrecomputedLightVolumes#max"], "${this.precomputed_light_volumes_room}")
+            f.put(["this.IndirectLightingCache.bUpdateAllCacheEntries"], if this.indirect_lighting_cache_b_update_all_cache_entries { "T" } else { "F" })
+            f.give("-")
+        }
+        "FScene::FindClosestReflectionCapture" => {
+            let this = blood_ark_client_core.Nl_FScene {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_scene_find_closest_reflection_capture(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "FScene::RemoveWindSource" => {
+            let this = blood_ark_client_core.Nl_FScene { wind_sources_count: f.number(["this.WindSources#num"]).to_i32() }
+            let arg1_obj = blood_ark_client_core.Nl_UWindDirectionalSourceComponent { scene_proxy: f.thing(["arg0*.SceneProxy"]) }
+            f_scene_remove_wind_source(mut this, arg1_obj, mut f.heard)
+            f.put(["this.WindSources#num"], "${this.wind_sources_count}")
+            f.give("-")
+        }
+        "FScene::UpdateDynamicSkyLight" => {
+            let this = blood_ark_client_core.Nl_FScene {  }
+            let arg1_obj = blood_ark_client_core.Nl_FLinearColor { r: f.f32(["arg0*.R"]), g: f.f32(["arg0*.G"]), b: f.f32(["arg0*.B"]), a: f.f32(["arg0*.A"]) }
+            let arg2_obj = blood_ark_client_core.Nl_FLinearColor { r: f.f32(["arg1*.R"]), g: f.f32(["arg1*.G"]), b: f.f32(["arg1*.B"]), a: f.f32(["arg1*.A"]) }
+            f_scene_update_dynamic_sky_light(mut this, arg1_obj, arg2_obj, f.heard)
+            f.put(["this.UpperDynamicSkylightColor.R"], f.heard.f32(this.upper_dynamic_skylight_color_r))
+            f.put(["this.UpperDynamicSkylightColor.G"], f.heard.f32(this.upper_dynamic_skylight_color_g))
+            f.put(["this.UpperDynamicSkylightColor.B"], f.heard.f32(this.upper_dynamic_skylight_color_b))
+            f.put(["this.UpperDynamicSkylightColor.A"], f.heard.f32(this.upper_dynamic_skylight_color_a))
+            f.put(["this.LowerDynamicSkylightColor.R"], f.heard.f32(this.lower_dynamic_skylight_color_r))
+            f.put(["this.LowerDynamicSkylightColor.G"], f.heard.f32(this.lower_dynamic_skylight_color_g))
+            f.put(["this.LowerDynamicSkylightColor.B"], f.heard.f32(this.lower_dynamic_skylight_color_b))
+            f.put(["this.LowerDynamicSkylightColor.A"], f.heard.f32(this.lower_dynamic_skylight_color_a))
+            f.give("-")
+        }
+        "FSceneRenderTargets::AllocateRenderTargets" => {
+            let this = blood_ark_client_core.Nl_FSceneRenderTargets {  }
+            f_scene_render_targets_allocate_render_targets(this, f.heard)
+            f.give("-")
+        }
+        "FSceneRenderTargets::BeginRenderingShadowDepth" => {
+            let this = blood_ark_client_core.Nl_FSceneRenderTargets {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FRHICommandListImmediate { mem_manager_end: f.thing(["arg0*.MemManager.End"]), mem_manager_top: f.thing(["arg0*.MemManager.Top"]), mem_manager_top_chunk: f.thing(["arg0*.MemManager.TopChunk"]) }
+            f_scene_render_targets_begin_rendering_shadow_depth(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "FSceneRenderTargets::GetSceneColorSurface" => {
+            let this = blood_ark_client_core.Nl_FSceneRenderTargets {  }
+            let given = f_scene_render_targets_get_scene_color_surface(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FSceneRenderer::InitFogConstants" => {
+            let this = blood_ark_client_core.Nl_FSceneRenderer {  }
+            f_scene_renderer_init_fog_constants(this, f.heard)
+            f.give("-")
+        }
+        "FSceneViewState::OnStartPostProcessing" => {
+            let this = blood_ark_client_core.Nl_FSceneViewState { mid_used_count: f.number(["this.MIDUsedCount"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let n14_2 = blood_ark_client_core.Nl_FSceneView_const {}
+            f_scene_view_state_on_start_post_processing(mut this, arg1, n14_2, f.heard)
+            f.put(["this.MIDUsedCount"], "${this.mid_used_count}")
+            f.give("-")
+        }
+        "FShader::GetUniformBufferParameter<FAOSampleData2>" => {
+            let this = blood_ark_client_core.Nl_FShader { uniform_buffer_parameter_structs_count: f.number(["this.UniformBufferParameterStructs#num"]).to_i32() }
+            let n1_4 = blood_ark_client_core.Nl_FShaderUniformBufferParameter {}
+            let given = f_shader_get_uniform_buffer_parameter_fao_sample_data2(this, n1_4, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FShader::GetUniformBufferParameter<FTiledDeferredLightData>" => {
+            let this = blood_ark_client_core.Nl_FShader { uniform_buffer_parameter_structs_count: f.number(["this.UniformBufferParameterStructs#num"]).to_i32() }
+            let n1_4 = blood_ark_client_core.Nl_FShaderUniformBufferParameter {}
+            let given = f_shader_get_uniform_buffer_parameter_f_tiled_deferred_light_data(this, n1_4, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FShadowDepthDrawingPolicyFactory::DrawDynamicMesh" => {
+            let this = blood_ark_client_core.Nl_FShadowDepthDrawingPolicyFactory {  }
+            let given = f_shadow_depth_drawing_policy_factory_draw_dynamic_mesh(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FSimpleElementCollector::DrawLine" => {
+            let this = blood_ark_client_core.Nl_FSimpleElementCollector { batched_elements_thick_lines_count: f.number(["this.BatchedElements.ThickLines#num"]).to_i32(), batched_elements_thick_lines_room: f.number(["this.BatchedElements.ThickLines#max"]).to_i32(), batched_elements_thick_lines_data: f.number(["this.BatchedElements.ThickLines#data"]), batched_elements_wire_tris_count: f.number(["this.BatchedElements.WireTris#num"]).to_i32(), batched_elements_wire_tri_verts_count: f.number(["this.BatchedElements.WireTriVerts#num"]).to_i32(), batched_elements_wire_tri_verts_room: f.number(["this.BatchedElements.WireTriVerts#max"]).to_i32(), batched_elements_wire_tri_verts_data: f.number(["this.BatchedElements.WireTriVerts#data"]), batched_elements_wire_tris_room: f.number(["this.BatchedElements.WireTris#max"]).to_i32(), batched_elements_wire_tris_data: f.number(["this.BatchedElements.WireTris#data"]), batched_elements_line_vertices_count: f.number(["this.BatchedElements.LineVertices#num"]).to_i32(), batched_elements_line_vertices_room: f.number(["this.BatchedElements.LineVertices#max"]).to_i32(), batched_elements_line_vertices_data: f.number(["this.BatchedElements.LineVertices#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg5 = f.number(["arg4"])
+            let arg6 = f.number(["arg5"])
+            f_simple_element_collector_draw_line(mut this, arg1, arg2, arg3, arg5, arg6, mut f.heard)
+            f.put(["this.BatchedElements.LineVertices#data"], f.heard.thing(this.batched_elements_line_vertices_data))
+            f.put(["this.BatchedElements.LineVertices#num"], "${this.batched_elements_line_vertices_count}")
+            f.put(["this.BatchedElements.LineVertices#max"], "${this.batched_elements_line_vertices_room}")
+            f.give("-")
+        }
+        "FSimpleLightArray::GetViewDependentData" => {
+            let this = blood_ark_client_core.Nl_FSimpleLightArray { per_view_data_data: f.thing(["this.PerViewData#data"]), instance_data_count: f.number(["this.InstanceData#num"]).to_i32(), per_view_data_count: f.number(["this.PerViewData#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arr_230_u64: Vec<u64> = []
+            let given = f_simple_light_array_get_view_dependent_data(this, arg1, arg2, arr_230_u64, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FSkeletalMeshObjectCPUSkin::GetCustomLeftRightVectors" => {
+            let this = blood_ark_client_core.Nl_FSkeletalMeshObjectCPUSkin { dynamic_data: f.thing(["this.DynamicData"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = blood_ark_client_core.Nl_FDynamicSkelMeshObjectDataCPUSkin {}
+            let given = f_skeletal_mesh_object_cpu_skin_get_custom_left_right_vectors(this, arg1, n1_0, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "FSkeletalMeshObjectGPUSkin::GetResourceSize" => {
+            let this = blood_ark_client_core.Nl_FSkeletalMeshObjectGPUSkin { lo_ds_count: f.number(["this.LODs#num"]).to_i32(), dynamic_data: f.thing(["this.DynamicData"]), lo_ds_room: f.number(["this.LODs#max"]).to_i32() }
+            let n1_0 = blood_ark_client_core.Nl_FDynamicSkelMeshObjectDataGPUSkin {}
+            let given = f_skeletal_mesh_object_gpu_skin_get_resource_size(this, n1_0, mut f.heard)
+            f.give("${given}")
+        }
+        "FSkeletalMeshSceneProxy::DrawDynamicElementsSection" => {
+            let this = blood_ark_client_core.Nl_FSkeletalMeshSceneProxy { mesh_object: f.thing(["this.MeshObject"]) }
+            let arg5_obj = blood_ark_client_core.Nl_FSkelMeshSection {}
+            let arg7_obj = blood_ark_client_core.Nl_FSkeletalMeshSceneProxy_FSectionElementInfo {}
+            let arg4 = f.number(["arg3"])
+            let arr_392_i32: Vec<i32> = []
+            let arr_438_bool: Vec<bool> = []
+            f_skeletal_mesh_scene_proxy_draw_dynamic_elements_section(this, arg5_obj, arg7_obj, arg4, arr_392_i32, arr_438_bool, mut f.heard)
+            f.give("-")
+        }
+        "FSpeedTreeWind::Gust" => {
+            let this = blood_ark_client_core.Nl_FSpeedTreeWind { m_f_gust_fall_target: f.f64(["this.m_fGustFallTarget"]), m_f_gust_fall_start: f.f64(["this.m_fGustFallStart"]), m_f_gust_rise_target: f.f64(["this.m_fGustRiseTarget"]), m_f_elapsed_time: f.f64(["this.m_fElapsedTime"]), m_s_params_m_f_gust_frequency: f.f32(["this.m_sParams.m_fGustFrequency"]), m_f_gust_start: f.f64(["this.m_fGustStart"]), m_f_gust: f.f32(["this.m_fGust"]), m_f_gust_at_start: f.f64(["this.m_fGustAtStart"]), m_s_params_m_f_gust_strength_max: f.f32(["this.m_sParams.m_fGustStrengthMax"]), m_s_params_m_f_gust_strength_min: f.f32(["this.m_sParams.m_fGustStrengthMin"]), m_f_strength: f.f32(["this.m_fStrength"]), m_f_gust_target: f.f64(["this.m_fGustTarget"]), m_s_params_m_f_strength_response: f.f32(["this.m_sParams.m_fStrengthResponse"]), m_s_params_m_f_gust_fall_scalar: f.f32(["this.m_sParams.m_fGustFallScalar"]), m_s_params_m_f_gust_rise_scalar: f.f32(["this.m_sParams.m_fGustRiseScalar"]), m_s_params_m_f_gust_duration_max: f.f32(["this.m_sParams.m_fGustDurationMax"]), m_s_params_m_f_gust_duration_min: f.f32(["this.m_sParams.m_fGustDurationMin"]) }
+            let xmm1 = std.f64.to_bits(f.f64(["arg0"]))
+            f_speed_tree_wind_gust(this, xmm1, mut f.heard)
+            f.give("-")
+        }
+        "FSplineMeshSceneProxy::ReleaseResources" => {
+            let this = blood_ark_client_core.Nl_FSplineMeshSceneProxy {  }
+            f_spline_mesh_scene_proxy_release_resources(this, f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s7_drawing_0_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "FStaticMeshSceneProxy::DrawStaticElements" => {
+            let this = blood_ark_client_core.Nl_FStaticMeshSceneProxy { b_use_view_owner_depth_priority_group: f.bool(["this.bUseViewOwnerDepthPriorityGroup"]), forced_lod_model: f.number(["this.ForcedLodModel"]).to_i32(), cached_lod_resources_count: f.number(["this.CachedLODResources#num"]).to_i32(), scene: f.thing(["this.Scene"]) }
+            f_static_mesh_scene_proxy_draw_static_elements(this, mut f.heard)
+            f.give("-")
+        }
+        "FStaticMeshSceneProxy::GetMeshElement" => {
+            let this = blood_ark_client_core.Nl_FStaticMeshSceneProxy {  }
+            let arg3 = f.number(["arg2"])
+            let arg5 = (if f.bool(["arg4"]) { 1u64 } else { 0u64 })
+            let arg6 = (if f.bool(["arg5"]) { 1u64 } else { 0u64 })
+            let arr_338_u64: Vec<u64> = []
+            let given = f_static_mesh_scene_proxy_get_mesh_element(this, arg3, arg5, arg6, arr_338_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FStaticMeshStaticLightingMesh::IsControllingShadowPerElement" => {
+            let this = blood_ark_client_core.Nl_FStaticMeshStaticLightingMesh {  }
+            let n1_0 = blood_ark_client_core.Nl_FStaticMeshLODResources {}
+            let given = f_static_mesh_static_lighting_mesh_is_controlling_shadow_per_element(this, n1_0, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FTextRenderSceneProxy::DrawStaticElements" => {
+            let this = blood_ark_client_core.Nl_FTextRenderSceneProxy {  }
+            f_text_render_scene_proxy_draw_static_elements(this, f.heard)
+            f.give("-")
+        }
+        "FTextureLayout::AddSurfaceInner" => {
+            let this = blood_ark_client_core.Nl_FTextureLayout { nodes_allocator_instance_secondary_data_data: f.thing(["this.Nodes.AllocatorInstance.SecondaryData.Data"]), size_x: f.number(["this.SizeX"]).to_u32(), size_y: f.number(["this.SizeY"]).to_u32(), nodes_array_max: f.number(["this.Nodes.ArrayMax"]).to_i32(), nodes_array_num: f.number(["this.Nodes.ArrayNum"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            let arr_3_u32: Vec<u32> = []
+            let arr_169_i32: Vec<i32> = []
+            let arr_3_u8: Vec<u8> = []
+            let arr_169_bool: Vec<bool> = []
+            let arr_3_u16: Vec<u16> = []
+            let arr_169_u16: Vec<u16> = []
+            let given = f_texture_layout_add_surface_inner(this, arg1, arg2, arg3, arg4, arr_3_u32, arr_169_i32, arr_3_u8, arr_169_bool, arr_3_u16, arr_169_u16, mut f.heard)
+            f.give("${given}")
+        }
+        "FTranslucentPrimSet::PlaceScenePrimitive" => {
+            let this = blood_ark_client_core.Nl_FTranslucentPrimSet {  }
+            f_translucent_prim_set_place_scene_primitive(this, f.heard)
+            f.give("-")
+        }
+        "FVertexFactory::GetStreamStrides" => {
+            let this = blood_ark_client_core.Nl_FVertexFactory { streams_array_num: f.number(["this.Streams.ArrayNum"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let given = f_vertex_factory_get_stream_strides(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FViewElementPDI::DrawPoint" => {
+            let this = blood_ark_client_core.Nl_FViewElementPDI { view_info: f.thing(["this.ViewInfo"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg4 = f.number(["arg3"])
+            let n1_0 = blood_ark_client_core.Nl_FViewInfo {}
+            f_view_element_pdi_draw_point(this, arg1, arg2, xmm3, arg4, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "TShaderMap<FGlobalShaderType>::GetShader<PostProcessVisualizeDOFPS>" => {
+            let this = blood_ark_client_core.Nl_TShaderMap_FGlobalShaderType { shaders_pairs_hash_size: f.number(["this.Shaders.Pairs.HashSize"]).to_i32(), shaders_pairs_hash_secondary_data_data: f.thing(["this.Shaders.Pairs.Hash.SecondaryData.Data"]) }
+            let arr_3_u32: Vec<u32> = []
+            let arr_81_i32: Vec<i32> = []
+            let arr_462_u64: Vec<u64> = []
+            let given = t_shader_map_f_global_shader_type_get_shader_post_process_visualize_dofps(this, arr_3_u32, arr_81_i32, arr_462_u64, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UDecalComponent::CreateSceneProxy" => {
+            let this = blood_ark_client_core.Nl_UDecalComponent { cached_owner: f.thing(["this.CachedOwner"]) }
+            let n1_13 = blood_ark_client_core.Nl_AActor {}
+            let given = u_decal_component_create_scene_proxy(this, n1_13, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UInterpData::UpdateEventNames" => {
+            let this = blood_ark_client_core.Nl_UInterpData { all_event_names_room: f.number(["this.AllEventNames#max"]).to_i32(), all_event_names_data: f.number(["this.AllEventNames#data"]), interp_groups_count: f.number(["this.InterpGroups#num"]).to_i32() }
+            u_interp_data_update_event_names(mut this, mut f.heard)
+            f.put(["this.AllEventNames#data"], f.heard.thing(this.all_event_names_data))
+            f.put(["this.AllEventNames#num"], "${this.all_event_names_count}")
+            f.put(["this.AllEventNames#max"], "${this.all_event_names_room}")
+            f.give("-")
+        }
+        "UInterpTrackAnimControl::BeginDrag" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackAnimControl { b_is_anim_control_track: f.bool(["this.bIsAnimControlTrack"]), b_sub_track_only: f.bool(["this.bSubTrackOnly"]), b_visible: f.bool(["this.bVisible"]), b_is_recording: f.bool(["this.bIsRecording"]) }
+            let arg1_obj = blood_ark_client_core.Nl_FInterpEdInputData { input_type: f.number(["arg0*.InputType"]).to_i32(), input_data: f.number(["arg0*.InputData"]).to_i32() }
+            u_interp_track_anim_control_begin_drag(this, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackAnimControl::GetKeyframeColor" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackAnimControl {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_anim_control_get_keyframe_color(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackAnimControl::RemoveKeyframe" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackAnimControl { anim_seqs_count: f.number(["this.AnimSeqs#num"]).to_i32(), anim_seqs_room: f.number(["this.AnimSeqs#max"]).to_i32(), anim_seqs_data: f.number(["this.AnimSeqs#data"]) }
+            let arg1 = f.number(["arg0"])
+            u_interp_track_anim_control_remove_keyframe(mut this, arg1, mut f.heard)
+            f.put(["this.AnimSeqs#data"], f.heard.thing(this.anim_seqs_data))
+            f.put(["this.AnimSeqs#num"], "${this.anim_seqs_count}")
+            f.put(["this.AnimSeqs#max"], "${this.anim_seqs_room}")
+            f.give("-")
+        }
+        "UInterpTrackBoolProp::GetClosestSnapPosition" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackBoolProp { bool_track_count: f.number(["this.BoolTrack#num"]).to_i32() }
+            let given = u_interp_track_bool_prop_get_closest_snap_position(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UInterpTrackColorProp::GetSlateHelperClassName" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackColorProp {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_color_prop_get_slate_helper_class_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackDirector::GenerateCameraShotNumber" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackDirector { cut_track_count: f.number(["this.CutTrack#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arr_184_i32: Vec<i32> = []
+            let given = u_interp_track_director_generate_camera_shot_number(this, arg1, arr_184_i32, mut f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackDirector::GetTrackEndTime" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackDirector { cut_track_count: f.number(["this.CutTrack#num"]).to_i32() }
+            let arr_176_f32: Vec<f32> = []
+            let given = u_interp_track_director_get_track_end_time(this, arr_176_f32, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UInterpTrackEvent::GetEdHelperClassName" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackEvent {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_event_get_ed_helper_class_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackEvent::UpdateTrack" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackEvent {  }
+            u_interp_track_event_update_track(this, f.heard)
+            f.give("-")
+        }
+        "UInterpTrackFloatBase::GetKeyIn" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackFloatBase {  }
+            let arg1 = f.number(["arg0"])
+            let arr_160_u16: Vec<u16> = []
+            let given = u_interp_track_float_base_get_key_in(this, arg1, arr_160_u16, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UInterpTrackFloatBase::SetKeyInterpMode" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackFloatBase { b_one_per_group: f.bool(["this.bOnePerGroup"]), b_dir_group_only: f.bool(["this.bDirGroupOnly"]), b_disable_track: f.bool(["this.bDisableTrack"]), b_is_selected: f.bool(["this.bIsSelected"]), track_title_count: f.number(["this.TrackTitle#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            u_interp_track_float_base_set_key_interp_mode(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackFloatProp::GetEdHelperClassName" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackFloatProp {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_float_prop_get_ed_helper_class_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackInstBoolProp::RestoreActorState" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackInstBoolProp { outer: f.thing(["this.Outer"]) }
+            let n1_0 = blood_ark_client_core.Nl_AActor {}
+            let n13_1 = blood_ark_client_core.Nl_FGraphEvent {}
+            let n17_3 = blood_ark_client_core.Nl_FLockFreeVoidPointerListBase_FLink {}
+            u_interp_track_inst_bool_prop_restore_actor_state(this, n1_0, n13_1, n17_3, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackInstParticleReplay::RestoreActorState" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackInstParticleReplay { outer: f.thing(["this.Outer"]) }
+            let n1_0 = blood_ark_client_core.Nl_AActor {}
+            let n13_1 = blood_ark_client_core.Nl_FGraphEvent {}
+            let n17_3 = blood_ark_client_core.Nl_FLockFreeVoidPointerListBase_FLink {}
+            u_interp_track_inst_particle_replay_restore_actor_state(this, n1_0, n13_1, n17_3, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackInstToggle::SaveActorState" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackInstToggle { outer: f.thing(["this.Outer"]) }
+            let n1_0 = blood_ark_client_core.Nl_AActor {}
+            let n1_0_a_emitter = blood_ark_client_core.Nl_AEmitter {}
+            let n13_1 = blood_ark_client_core.Nl_FGraphEvent {}
+            let n17_3 = blood_ark_client_core.Nl_FLockFreeVoidPointerListBase_FLink {}
+            u_interp_track_inst_toggle_save_actor_state(mut this, n1_0, n1_0_a_emitter, n13_1, n17_3, mut f.heard)
+            f.put(["this.bSavedActiveState"], if this.b_saved_active_state { "T" } else { "F" })
+            f.give("-")
+        }
+        "UInterpTrackLinearColorBase::DuplicateKeyframe" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackLinearColorBase { linear_color_track_points_count: f.number(["this.LinearColorTrack.Points#num"]).to_i32(), linear_color_track_points_room: f.number(["this.LinearColorTrack.Points#max"]).to_i32(), linear_color_track_points_data: f.number(["this.LinearColorTrack.Points#data"]), curve_tension: f.f32(["this.CurveTension"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let given = u_interp_track_linear_color_base_duplicate_keyframe(mut this, arg1, arg3, mut f.heard)
+            f.put(["this.LinearColorTrack.Points#data"], f.heard.thing(this.linear_color_track_points_data))
+            f.put(["this.LinearColorTrack.Points#num"], "${this.linear_color_track_points_count}")
+            f.put(["this.LinearColorTrack.Points#max"], "${this.linear_color_track_points_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackLinearColorBase::GetKeyframeColor" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackLinearColorBase {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_linear_color_base_get_keyframe_color(this, arg1, f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackLinearColorBase::RemoveKeyframe" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackLinearColorBase { linear_color_track_points_count: f.number(["this.LinearColorTrack.Points#num"]).to_i32(), linear_color_track_points_room: f.number(["this.LinearColorTrack.Points#max"]).to_i32(), linear_color_track_points_data: f.number(["this.LinearColorTrack.Points#data"]), curve_tension: f.f32(["this.CurveTension"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            u_interp_track_linear_color_base_remove_keyframe(mut this, arg1, arg2, arg3, mut f.heard)
+            f.put(["this.LinearColorTrack.Points#data"], f.heard.thing(this.linear_color_track_points_data))
+            f.put(["this.LinearColorTrack.Points#num"], "${this.linear_color_track_points_count}")
+            f.put(["this.LinearColorTrack.Points#max"], "${this.linear_color_track_points_room}")
+            f.give("-")
+        }
+        "UInterpTrackLinearColorProp::GetSlateHelperClassName" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackLinearColorProp {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_linear_color_prop_get_slate_helper_class_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackMove::ComputeWorldSpaceKeyTransform" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackMove {  }
+            let arg1_obj = blood_ark_client_core.Nl_UInterpTrackInstMove { outer: f.thing(["arg0*.Outer"]) }
+            let n2_0 = blood_ark_client_core.Nl_AActor {}
+            let n14_1 = blood_ark_client_core.Nl_FGraphEvent {}
+            let n17_3 = blood_ark_client_core.Nl_FLockFreeVoidPointerListBase_FLink {}
+            u_interp_track_move_compute_world_space_key_transform(this, arg1_obj, n2_0, n14_1, n17_3, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackMove::GetClosestSnapPosition" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackMove { pos_track_points_count: f.number(["this.PosTrack.Points#num"]).to_i32() }
+            let given = u_interp_track_move_get_closest_snap_position(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UInterpTrackMove::GetKeyframeIndex" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackMove {  }
+            let given = u_interp_track_move_get_keyframe_index(this, f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackMove::GetNumKeyframes" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackMove { pos_track_points_count: f.number(["this.PosTrack.Points#num"]).to_i32() }
+            let given = u_interp_track_move_get_num_keyframes(this, f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackMove::SetTangents" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackMove {  }
+            u_interp_track_move_set_tangents(this, f.heard)
+            f.give("-")
+        }
+        "UInterpTrackMoveAxis::UpdateKeyframe" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackMoveAxis {  }
+            u_interp_track_move_axis_update_keyframe(this, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackParticleReplay::RemoveKeyframe" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackParticleReplay { track_keys_count: f.number(["this.TrackKeys#num"]).to_i32(), track_keys_room: f.number(["this.TrackKeys#max"]).to_i32(), track_keys_data: f.number(["this.TrackKeys#data"]) }
+            let arg1 = f.number(["arg0"])
+            u_interp_track_particle_replay_remove_keyframe(mut this, arg1, mut f.heard)
+            f.put(["this.TrackKeys#data"], f.heard.thing(this.track_keys_data))
+            f.put(["this.TrackKeys#num"], "${this.track_keys_count}")
+            f.put(["this.TrackKeys#max"], "${this.track_keys_room}")
+            f.give("-")
+        }
+        "UInterpTrackSound::GetEdHelperClassName" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackSound {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_sound_get_ed_helper_class_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackSound::PreviewStopPlayback" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackSound { b_play_on_reverse: f.bool(["this.bPlayOnReverse"]), b_continue_sound_on_matinee_end: f.bool(["this.bContinueSoundOnMatineeEnd"]), b_suppress_subtitles: f.bool(["this.bSuppressSubtitles"]), b_treat_as_dialogue: f.bool(["this.bTreatAsDialogue"]), b_attach: f.bool(["this.bAttach"]) }
+            let n14_19 = blood_ark_client_core.Nl_FAudioDevice {}
+            let lvar_0_8 = blood_ark_client_core.Nl_FActiveSound {}
+            let n2_48 = blood_ark_client_core.Nl_UAudioComponent {}
+            let engine = blood_ark_client_core.Nl_UEngine { audio_device: f.thing(["engine.AudioDevice"]) }
+            let n19_28 = blood_ark_client_core.Nl_Unsigned_int {}
+            u_interp_track_sound_preview_stop_playback(mut this, n14_19, lvar_0_8, n2_48, engine, n19_28, mut f.heard)
+            f.put(["this.bPlaying"], if this.b_playing { "T" } else { "F" })
+            f.give("-")
+        }
+        "UInterpTrackToggle::GetSlateHelperClassName" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackToggle {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_toggle_get_slate_helper_class_name(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackVectorBase::GetInRange" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackVectorBase {  }
+            u_interp_track_vector_base_get_in_range(this, f.heard)
+            f.give("-")
+        }
+        "UInterpTrackVectorBase::GetSubCurveButtonColor" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackVectorBase {  }
+            let arg1 = f.number(["arg0"])
+            let given = u_interp_track_vector_base_get_sub_curve_button_color(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UInterpTrackVectorBase::SetKeyframeTime" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackVectorBase { vector_track_points_count: f.number(["this.VectorTrack.Points#num"]).to_i32(), vector_track_points_room: f.number(["this.VectorTrack.Points#max"]).to_i32(), vector_track_points_data: f.number(["this.VectorTrack.Points#data"]), curve_tension: f.f32(["this.CurveTension"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let given = u_interp_track_vector_base_set_keyframe_time(mut this, arg1, arg3, mut f.heard)
+            f.put(["this.VectorTrack.Points#data"], f.heard.thing(this.vector_track_points_data))
+            f.put(["this.VectorTrack.Points#num"], "${this.vector_track_points_count}")
+            f.put(["this.VectorTrack.Points#max"], "${this.vector_track_points_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackVisibility::DuplicateKeyframe" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackVisibility { visibility_track_count: f.number(["this.VisibilityTrack#num"]).to_i32(), visibility_track_room: f.number(["this.VisibilityTrack#max"]).to_i32(), visibility_track_data: f.number(["this.VisibilityTrack#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let given = u_interp_track_visibility_duplicate_keyframe(mut this, arg1, arg3, mut f.heard)
+            f.put(["this.VisibilityTrack#data"], f.heard.thing(this.visibility_track_data))
+            f.put(["this.VisibilityTrack#num"], "${this.visibility_track_count}")
+            f.put(["this.VisibilityTrack#max"], "${this.visibility_track_room}")
+            f.give("${given}")
+        }
+        _ => return false
+    }
+    true
+}

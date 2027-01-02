@@ -1,0 +1,701 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_screen_0".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_screen
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s6_screen_0_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "AShooterCharacter::GetHeadHairMorphTargetValue" => {
+            let this = blood_ark_client_core.Nl_AShooterCharacter { head_hair_index: f.number(["this.HeadHairIndex"]).to_u8(), primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), percent_of_full_head_hair_growth: f.f32(["this.PercentOfFullHeadHairGrowth"]), b_is_female: f.bool(["this.bIsFemale"]) }
+            let arr_321_u32: Vec<u32> = []
+            let arr_330_u32: Vec<u32> = []
+            let given = a_shooter_character_get_head_hair_morph_target_value(this, arr_321_u32, arr_330_u32, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "AShooterPlayerController::BanPlayer" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0#num"]).to_i32(), data: f.thing(["arg0#data"]) }
+            let n2_1 = blood_ark_client_core.Nl_Wchar_t {}
+            a_shooter_player_controller_ban_player(this, arg1, arg1_obj, n2_1, mut f.heard)
+            f.give("-")
+        }
+        "FKey::ToDisplayString" => {
+            let this = blood_ark_client_core.Nl_FKey { key_name: f.number(["this.KeyName"]) }
+            let arg1 = f.number(["arg0"])
+            let given = f_key_to_display_string(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FTribeAlliance::GetDescriptiveString" => {
+            let this = blood_ark_client_core.Nl_FTribeAlliance {  }
+            let arg1 = f.number(["arg0"])
+            let given = f_tribe_alliance_get_descriptive_string(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "SMultiLineEditableTextBox::ScrollTo" => {
+            let this = blood_ark_client_core.Nl_SMultiLineEditableTextBox { editable_text_object: f.thing(["this.EditableText.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            s_multi_line_editable_text_box_scroll_to(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterViewPanelWidget::ShowPreview" => {
+            let this = blood_ark_client_core.Nl_UCharacterViewPanelWidget { inventory_ui: f.thing(["this.InventoryUI"]) }
+            u_character_view_panel_widget_show_preview(this, mut f.heard)
+            f.give("-")
+        }
+        "UDataListEntryButton::CanBeDragged" => {
+            let this = blood_ark_client_core.Nl_UDataListEntryButton { render_transform_angle: f.f32(["this.RenderTransform.Angle"]), adjacent_left_name: f.number(["this.AdjacentLeftName"]) }
+            let given = u_data_list_entry_button_can_be_dragged(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UDataListEntryButton::SetSelected" => {
+            let this = blood_ark_client_core.Nl_UDataListEntryButton { b_data_list_automatically_override_text: f.bool(["this.bDataListAutomaticallyOverrideText"]), b_data_list_automatically_override_enabled: f.bool(["this.bDataListAutomaticallyOverrideEnabled"]), b_wrap_text: f.bool(["this.bWrapText"]), b_use_data_provider_custom_color: f.bool(["this.bUseDataProviderCustomColor"]), b_override_tint_color: f.bool(["this.bOverrideTintColor"]), b_show_display_string_when_has_item: f.bool(["this.bShowDisplayStringWhenHasItem"]), b_use_custom_text_color: f.bool(["this.bUseCustomTextColor"]), b_force_dragging_disabled: f.bool(["this.bForceDraggingDisabled"]), b_draggable: f.bool(["this.bDraggable"]), b_entry_text_overriden: f.bool(["this.bEntryTextOverriden"]), b_bound_clicked_delegate: f.bool(["this.bBoundClickedDelegate"]), b_allow_extra_icon: f.bool(["this.bAllowExtraIcon"]), b_toggle_button: f.bool(["this.bToggleButton"]), my_data_list_entry_widget: f.thing(["this.MyDataListEntryWidget"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            u_data_list_entry_button_set_selected(mut this, arg1, mut f.heard)
+            f.put(["this.bSelected"], if this.b_selected { "T" } else { "F" })
+            f.give("-")
+        }
+        "UDataListEntryButton_HostSession::SetEntryName" => {
+            let this = blood_ark_client_core.Nl_UDataListEntryButton_HostSession { display_name_data: f.number(["this.DisplayName#data"]), display_name_count: f.number(["this.DisplayName#num"]).to_i32(), display_name_room: f.number(["this.DisplayName#max"]).to_i32(), entry_name_label: f.thing(["this.EntryNameLabel"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            let n2_2 = blood_ark_client_core.Nl_Wchar_t {}
+            u_data_list_entry_button_host_session_set_entry_name(mut this, arg1, arg1_obj, n2_2, mut f.heard)
+            f.put(["this.DisplayName#data"], f.heard.thing(this.display_name_data))
+            f.put(["this.DisplayName#num"], "${this.display_name_count}")
+            f.put(["this.DisplayName#max"], "${this.display_name_room}")
+            f.give("-")
+        }
+        "UDataListEntryButton_MainMenu::SetEntryName" => {
+            let this = blood_ark_client_core.Nl_UDataListEntryButton_MainMenu { entry_name_label: f.thing(["this.EntryNameLabel"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            let n2_2 = blood_ark_client_core.Nl_Wchar_t {}
+            u_data_list_entry_button_main_menu_set_entry_name(this, arg1, arg1_obj, n2_2, mut f.heard)
+            f.give("-")
+        }
+        "UDataListEntryButton_PrimalFolder::NativeTick" => {
+            let this = blood_ark_client_core.Nl_UDataListEntryButton_PrimalFolder { text_label: f.thing(["this.TextLabel"]), b_selected: f.bool(["this.bSelected"]) }
+            let n1_14 = blood_ark_client_core.Nl_UTextBlock {}
+            u_data_list_entry_button_primal_folder_native_tick(this, n1_14, mut f.heard)
+            f.give("-")
+        }
+        "UDataListEntryEngramList::SetStartRow" => {
+            let this = blood_ark_client_core.Nl_UDataListEntryEngramList { engram_row_start: f.thing(["this.EngramRowStart"]), engram_row_middle: f.thing(["this.EngramRowMiddle"]), engram_row_end: f.thing(["this.EngramRowEnd"]) }
+            u_data_list_entry_engram_list_set_start_row(this, mut f.heard)
+            f.give("-")
+        }
+        "UDataListPanel::CreateDataListEntryWidget" => {
+            let this = blood_ark_client_core.Nl_UDataListPanel { null_entry_widget_template_class: f.thing(["this.NullEntryWidgetTemplate.Class"]), entry_widget_template_class: f.thing(["this.EntryWidgetTemplate.Class"]), b_is_variable: f.bool(["this.bIsVariable"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg1_obj = blood_ark_client_core.Nl_UWorld { owning_game_instance: f.thing(["arg0*.OwningGameInstance"]) }
+            let obj_0 = blood_ark_client_core.Nl_UUserWidget {}
+            let n19_6 = blood_ark_client_core.Nl_UWidgetBlueprintGeneratedClass {}
+            let n20_7 = blood_ark_client_core.Nl_UWidgetTree {}
+            let n24_40 = blood_ark_client_core.Nl_UPanelWidget {}
+            let given = u_data_list_panel_create_data_list_entry_widget(this, arg1, arg2, arg1_obj, obj_0, n19_6, n20_7, n24_40, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UDataListPanel::OnCustomFoldersSwap" => {
+            let this = blood_ark_client_core.Nl_UDataListPanel { my_data_list_provider_interface: f.thing(["this.MyDataListProviderInterface"]), my_data_list_provider_object_object_index: f.number(["this.MyDataListProviderObject.ObjectIndex"]).to_i32(), my_data_list_provider_object_object_serial_number: f.number(["this.MyDataListProviderObject.ObjectSerialNumber"]).to_i32(), my_data_list_type: f.number(["this.MyDataListType"]).to_i32(), b_minimal_refresh_mode: f.bool(["this.bMinimalRefreshMode"]), selected_entry_widget: f.number(["this.SelectedEntryWidget"]).to_i32(), entry_widgets_count: f.number(["this.EntryWidgets#num"]).to_i32(), list_widget_offsets_count: f.number(["this.ListWidgetOffsets#num"]).to_i32(), b_use_existing_buttons: f.bool(["this.bUseExistingButtons"]), list_widget_offsets_room: f.number(["this.ListWidgetOffsets#max"]).to_i32(), list_widget_offsets_data: f.number(["this.ListWidgetOffsets#data"]), b_force_refresh_data_list_widget_adjacents: f.bool(["this.bForceRefreshDataListWidgetAdjacents"]) }
+            let e_22_12 = blood_ark_client_core.Nl_UDataListEntryWidget {}
+            let n23_13 = blood_ark_client_core.Nl_UDataListEntryButton {}
+            let arg2_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg1#num"]).to_i32(), data: f.thing(["arg1#data"]) }
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0#num"]).to_i32(), data: f.thing(["arg0#data"]) }
+            let arr_622_u64: Vec<u64> = []
+            u_data_list_panel_on_custom_folders_swap(mut this, e_22_12, n23_13, arg2_obj, arg1_obj, arr_622_u64, mut f.heard)
+            f.put(["this.MyDataListProviderObject.ObjectIndex"], "${this.my_data_list_provider_object_object_index}")
+            f.put(["this.MyDataListProviderObject.ObjectSerialNumber"], "${this.my_data_list_provider_object_object_serial_number}")
+            f.put(["this.MyDataListProviderInterface"], f.heard.thing(this.my_data_list_provider_interface))
+            f.put(["this.MyDataListType"], "${this.my_data_list_type}")
+            f.put(["this.ListWidgetOffsets#data"], f.heard.thing(this.list_widget_offsets_data))
+            f.put(["this.ListWidgetOffsets#num"], "${this.list_widget_offsets_count}")
+            f.put(["this.ListWidgetOffsets#max"], "${this.list_widget_offsets_room}")
+            f.put(["this.bPendingNormalRefresh"], if this.b_pending_normal_refresh { "T" } else { "F" })
+            f.put(["this.SelectedEntryWidget"], "${this.selected_entry_widget}")
+            f.give("-")
+        }
+        "UDataListPanel::SelectEntry" => {
+            let this = blood_ark_client_core.Nl_UDataListPanel {  }
+            let arg1 = f.thing(["arg0"])
+            u_data_list_panel_select_entry(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UDinoListButtonWidget::InitializeMe" => {
+            let this = blood_ark_client_core.Nl_UDinoListButtonWidget { b_allow_button_click: f.bool(["this.bAllowButtonClick"]), dino_status_label_name: f.number(["this.DinoStatusLabelName"]), expiration_label_name: f.number(["this.ExpirationLabelName"]), expiration_label_parent_name: f.number(["this.ExpirationLabelParentName"]), context_menu_anchor_name: f.number(["this.ContextMenuAnchorName"]) }
+            let n1_5 = blood_ark_client_core.Nl_UWidget {}
+            u_dino_list_button_widget_initialize_me(mut this, n1_5, mut f.heard)
+            f.put(["this.Button"], f.heard.thing(this.button))
+            f.put(["this.DinoStatusLabel"], f.heard.thing(this.dino_status_label))
+            f.put(["this.ExpirationLabel"], f.heard.thing(this.expiration_label))
+            f.put(["this.ExpirationLabelParent"], f.heard.thing(this.expiration_label_parent))
+            f.put(["this.SelectedMarker"], f.heard.thing(this.selected_marker))
+            f.put(["this.ContextMenuAnchor"], f.heard.thing(this.context_menu_anchor))
+            f.give("-")
+        }
+        "UDinoListItemTooltip_HelperAddDynamicTextblockItems::Finish" => {
+            let this = blood_ark_client_core.Nl_UDinoListItemTooltip_HelperAddDynamicTextblockItems {  }
+            u_dino_list_item_tooltip_helper_add_dynamic_textblock_items_finish(this, f.heard)
+            f.give("-")
+        }
+        "UEditableTextBox::GetText" => {
+            let this = blood_ark_client_core.Nl_UEditableTextBox { my_editable_text_block_object: f.thing(["this.MyEditableTextBlock.Object"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = blood_ark_client_core.Nl_SEditableTextBox {}
+            let given = u_editable_text_box_get_text(this, arg1, n1_0, mut f.heard)
+            f.give("${given}")
+        }
+        "UHexagonTradableOption::GetDescription" => {
+            let this = blood_ark_client_core.Nl_UHexagonTradableOption { override_description_count: f.number(["this.OverrideDescription#num"]).to_i32(), item_class_class: f.thing(["this.ItemClass.Class"]), override_description_data: f.thing(["this.OverrideDescription#data"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_hexagon_tradable_option_get_description(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UHorizontalBoxSlot::SetHorizontalAlignment" => {
+            let this = blood_ark_client_core.Nl_UHorizontalBoxSlot {  }
+            let arg1 = f.number(["arg0"])
+            u_horizontal_box_slot_set_horizontal_alignment(mut this, arg1, f.heard)
+            f.put(["this.HorizontalAlignment"], "${this.horizontal_alignment}")
+            f.give("-")
+        }
+        "UInventoryArkCreaturesPanel::UploadedDinoSlotButtonSelected" => {
+            let this = blood_ark_client_core.Nl_UInventoryArkCreaturesPanel { download_creature_button: f.thing(["this.DownloadCreatureButton"]) }
+            u_inventory_ark_creatures_panel_uploaded_dino_slot_button_selected(this, mut f.heard)
+            f.give("-")
+        }
+        "UInventoryPanelWidget::OnInventoryPrimalItemAdded" => {
+            let this = blood_ark_client_core.Nl_UInventoryPanelWidget { b_waiting_to_put_item_transfer_in_folder: f.bool(["this.bWaitingToPutItemTransferInFolder"]) }
+            let arg1 = f.thing(["arg0"])
+            u_inventory_panel_widget_on_inventory_primal_item_added(mut this, arg1, mut f.heard)
+            f.put(["this.bWaitingToPutItemTransferInFolder"], if this.b_waiting_to_put_item_transfer_in_folder { "T" } else { "F" })
+            f.give("-")
+        }
+        "UInventoryPanelWidget::ShowQuickSlotPanel" => {
+            let this = blood_ark_client_core.Nl_UInventoryPanelWidget { crafting_button: f.thing(["this.CraftingButton"]), inventory_button: f.thing(["this.InventoryButton"]), creatures_button: f.thing(["this.CreaturesButton"]), tab_bg_switcher: f.thing(["this.TabBgSwitcher"]), inventory_enabled_effect: f.thing(["this.InventoryEnabledEffect"]), crafting_enabled_effect: f.thing(["this.CraftingEnabledEffect"]), data_list_switcher: f.thing(["this.DataListSwitcher"]), crafting_queue_header_box: f.thing(["this.CraftingQueueHeaderBox"]), crafting_queue_items_box: f.thing(["this.CraftingQueueItemsBox"]), header_box: f.thing(["this.HeaderBox"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_widget_object: f.thing(["this.MyWidget.Object"]), switcher_text_inactive_color_r: f.f32(["this.SwitcherTextInactiveColor.R"]), switcher_text_inactive_color_g: f.f32(["this.SwitcherTextInactiveColor.G"]), switcher_text_inactive_color_b: f.f32(["this.SwitcherTextInactiveColor.B"]), switcher_text_inactive_color_a: f.f32(["this.SwitcherTextInactiveColor.A"]) }
+            let n1_27 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_29 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            u_inventory_panel_widget_show_quick_slot_panel(this, n1_27, n1_29, mut f.heard)
+            f.give("-")
+        }
+        "UInventoryPanelWidget::UpdateItemsFolders" => {
+            let this = blood_ark_client_core.Nl_UInventoryPanelWidget {  }
+            u_inventory_panel_widget_update_items_folders(this, mut f.heard)
+            f.give("-")
+        }
+        "UInventoryStatsPanel::ShowLocalStats" => {
+            let this = blood_ark_client_core.Nl_UInventoryStatsPanel { player_stats_tab_button: f.thing(["this.PlayerStatsTabButton"]), remote_stats_tab_button: f.thing(["this.RemoteStatsTabButton"]), tab_bg_switcher: f.thing(["this.TabBgSwitcher"]), player_enabled_effect: f.thing(["this.PlayerEnabledEffect"]), remote_enabled_effect: f.thing(["this.RemoteEnabledEffect"]), stats_widget_switcher: f.thing(["this.StatsWidgetSwitcher"]), root_size_box: f.thing(["this.RootSizeBox"]), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_widget_object: f.thing(["this.MyWidget.Object"]), switcher_text_active_color_r: f.f32(["this.SwitcherTextActiveColor.R"]), switcher_text_active_color_g: f.f32(["this.SwitcherTextActiveColor.G"]), switcher_text_active_color_b: f.f32(["this.SwitcherTextActiveColor.B"]), switcher_text_active_color_a: f.f32(["this.SwitcherTextActiveColor.A"]), switcher_text_inactive_color_r: f.f32(["this.SwitcherTextInactiveColor.R"]), switcher_text_inactive_color_g: f.f32(["this.SwitcherTextInactiveColor.G"]) }
+            let n1_20 = blood_ark_client_core.Nl_USizeBox {}
+            let n1_29 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_31 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_33 = blood_ark_client_core.Nl_SWidget {}
+            let n1_28 = blood_ark_client_core.Nl_SWidget {}
+            let n1_4 = blood_ark_client_core.Nl_UButton {}
+            u_inventory_stats_panel_show_local_stats(this, n1_20, n1_29, n1_31, n1_33, n1_28, n1_4, mut f.heard)
+            f.give("-")
+        }
+        "UMissionRequirementEntryWidget::SetDisplayText" => {
+            let this = blood_ark_client_core.Nl_UMissionRequirementEntryWidget { display_text_data: f.number(["this.DisplayText#data"]), display_text_count: f.number(["this.DisplayText#num"]).to_i32(), display_text_room: f.number(["this.DisplayText#max"]).to_i32(), display_text_block: f.thing(["this.DisplayTextBlock"]) }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0#num"]).to_i32(), data: f.thing(["arg0#data"]) }
+            u_mission_requirement_entry_widget_set_display_text(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.DisplayText#data"], f.heard.thing(this.display_text_data))
+            f.put(["this.DisplayText#num"], "${this.display_text_count}")
+            f.put(["this.DisplayText#max"], "${this.display_text_room}")
+            f.give("-")
+        }
+        "UMultiLineEditableTextBox::SetForegroundColor" => {
+            let this = blood_ark_client_core.Nl_UMultiLineEditableTextBox { my_editable_text_block_object: f.thing(["this.MyEditableTextBlock.Object"]) }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
+            u_multi_line_editable_text_box_set_foreground_color(mut this, arg1, arg1_obj, mut f.heard)
+            f.put(["this.ForegroundColor.R"], f.heard.f32(this.foreground_color_r))
+            f.put(["this.ForegroundColor.G"], f.heard.f32(this.foreground_color_g))
+            f.put(["this.ForegroundColor.B"], f.heard.f32(this.foreground_color_b))
+            f.put(["this.ForegroundColor.A"], f.heard.f32(this.foreground_color_a))
+            f.give("-")
+        }
+        "UPrimalEngramEntry::GetEngramName" => {
+            let this = blood_ark_client_core.Nl_UPrimalEngramEntry { blue_print_entry_class: f.thing(["this.BluePrintEntry.Class"]), custom_folders_names_data: f.number(["this.CustomFoldersNames#data"]) }
+            let arg1 = f.number(["arg0"])
+            let engine = blood_ark_client_core.Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let n15_1 = blood_ark_client_core.Nl_UShooterGameViewportClient {}
+            let n16_2 = blood_ark_client_core.Nl_UWorld {}
+            let n18_4 = blood_ark_client_core.Nl_UNetDriver {}
+            let given = u_primal_engram_entry_get_engram_name(this, arg1, engine, n15_1, n16_2, n18_4, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalLocalProfile::AddMapMarker" => {
+            let this = blood_ark_client_core.Nl_UPrimalLocalProfile { map_markers_count: f.number(["this.MapMarkers#num"]).to_i32(), map_markers_room: f.number(["this.MapMarkers#max"]).to_i32(), map_markers_data: f.number(["this.MapMarkers#data"]), outer: f.thing(["this.Outer"]), on_load_ark_tribute_players_data_finished_invocation_list_count: f.number(["this.OnLoadArkTributePlayersDataFinished.InvocationList#num"]).to_i32(), on_load_ark_tribute_players_data_finished_invocation_list_room: f.number(["this.OnLoadArkTributePlayersDataFinished.InvocationList#max"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0#num"]).to_i32(), data: f.thing(["arg0#data"]) }
+            let arg4 = f.number(["arg3"])
+            let heap2 = blood_ark_client_core.Nl_FPrimalMapMarkerEntryData {}
+            let given = u_primal_local_profile_add_map_marker(mut this, arg1, arg1_obj, arg4, heap2, mut f.heard)
+            f.put(["this.MapMarkers#data"], f.heard.thing(this.map_markers_data))
+            f.put(["this.MapMarkers#num"], "${this.map_markers_count}")
+            f.put(["this.MapMarkers#max"], "${this.map_markers_room}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::BPProcessSplitscreenAndAddToViewport" => {
+            let this = blood_ark_client_core.Nl_UPrimalUI { render_transform_pivot_y: f.f32(["this.RenderTransformPivot.Y"]), render_transform_translation_y: f.f32(["this.RenderTransform.Translation.Y"]), render_transform_scale_x: f.f32(["this.RenderTransform.Scale.X"]), render_transform_scale_y: f.f32(["this.RenderTransform.Scale.Y"]), b_ignore_ui_scaling: f.bool(["this.bIgnoreUIScaling"]), dpi_scaler: f.f32(["this.DPIScaler"]), adjacent_left_name: f.number(["this.AdjacentLeftName"]), b_is_gameplay_ui: f.bool(["this.bIsGameplayUI"]), viewport_offsets_left: f.f32(["this.ViewportOffsets.Left"]), class: f.thing(["this.Class"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let engine = blood_ark_client_core.Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let world = blood_ark_client_core.Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let n1_39 = blood_ark_client_core.Nl_UWidgetBlueprintGeneratedClass {}
+            let obj_4 = blood_ark_client_core.Nl_UGameUserSettings {}
+            let n13_79427264 = blood_ark_client_core.Nl_TConsoleVariableData_int {}
+            let n13_79427336 = blood_ark_client_core.Nl_TConsoleVariableData_int {}
+            let n13_79427312 = blood_ark_client_core.Nl_TConsoleVariableData_int {}
+            let n1_32 = blood_ark_client_core.Nl_UWidgetTree {}
+            let obj_8 = blood_ark_client_core.Nl_UGameUserSettings {}
+            u_primal_ui_bp_process_splitscreen_and_add_to_viewport(mut this, arg1, engine, world, n1_39, obj_4, n13_79427264, n13_79427336, n13_79427312, n1_32, obj_8, mut f.heard)
+            f.put(["this.DPIScaler"], f.heard.f32(this.dpi_scaler))
+            f.put(["this.OpenedTime"], f.heard.f64(this.opened_time))
+            f.put(["this.bRemovedFromViewport"], if this.b_removed_from_viewport { "T" } else { "F" })
+            f.put(["this.ShowGlobalChatKey.KeyName"], f.heard.name(this.show_global_chat_key_key_name))
+            f.put(["this.ShowGlobalChatKey.KeyDetails.Object"], f.heard.thing(this.show_global_chat_key_key_details_object))
+            f.put(["this.ShowTribeChatKey.KeyName"], f.heard.name(this.show_tribe_chat_key_key_name))
+            f.put(["this.ShowTribeChatKey.KeyDetails.Object"], f.heard.thing(this.show_tribe_chat_key_key_details_object))
+            f.put(["this.ShowLocalChatKey.KeyName"], f.heard.name(this.show_local_chat_key_key_name))
+            f.put(["this.ShowLocalChatKey.KeyDetails.Object"], f.heard.thing(this.show_local_chat_key_key_details_object))
+            f.put(["this.ShowAllianceChatKey.KeyName"], f.heard.name(this.show_alliance_chat_key_key_name))
+            f.put(["this.ShowAllianceChatKey.KeyDetails.Object"], f.heard.thing(this.show_alliance_chat_key_key_details_object))
+            f.put(["this.ToggleAutoChatKey.KeyName"], f.heard.name(this.toggle_auto_chat_key_key_name))
+            f.put(["this.ToggleAutoChatKey.KeyDetails.Object"], f.heard.thing(this.toggle_auto_chat_key_key_details_object))
+            f.put(["this.ScrollChatDownKey.KeyName"], f.heard.name(this.scroll_chat_down_key_key_name))
+            f.put(["this.ScrollChatDownKey.KeyDetails.Object"], f.heard.thing(this.scroll_chat_down_key_key_details_object))
+            f.put(["this.ScrollChatUpKey.KeyName"], f.heard.name(this.scroll_chat_up_key_key_name))
+            f.put(["this.ScrollChatUpKey.KeyDetails.Object"], f.heard.thing(this.scroll_chat_up_key_key_details_object))
+            f.put(["this.ScrollUpGamePadKey.KeyName"], f.heard.name(this.scroll_up_game_pad_key_key_name))
+            f.put(["this.ScrollUpGamePadKey.KeyDetails.Object"], f.heard.thing(this.scroll_up_game_pad_key_key_details_object))
+            f.put(["this.ScrollDownGamePadKey.KeyName"], f.heard.name(this.scroll_down_game_pad_key_key_name))
+            f.put(["this.ScrollDownGamePadKey.KeyDetails.Object"], f.heard.thing(this.scroll_down_game_pad_key_key_details_object))
+            f.put(["this.RightStickFunctionModifierKey.KeyName"], f.heard.name(this.right_stick_function_modifier_key_key_name))
+            f.put(["this.RightStickFunctionModifierKey.KeyDetails.Object"], f.heard.thing(this.right_stick_function_modifier_key_key_details_object))
+            f.put(["this.bHasCycleHighlighted"], if this.b_has_cycle_highlighted { "T" } else { "F" })
+            f.put(["this.bCachedIsGamepadActive"], if this.b_cached_is_gamepad_active { "T" } else { "F" })
+            f.put(["this.OrgRenderTransformPivotY"], f.heard.f32(this.org_render_transform_pivot_y))
+            f.put(["this.OrgRenderTransformTranslationY"], f.heard.f32(this.org_render_transform_translation_y))
+            f.put(["this.OrgRenderTransformScale.X"], f.heard.f32(this.org_render_transform_scale_x))
+            f.put(["this.OrgRenderTransformScale.Y"], f.heard.f32(this.org_render_transform_scale_y))
+            f.give("-")
+        }
+        "UPrimalUI::ComponentsHasKeyboardFocus" => {
+            let this = blood_ark_client_core.Nl_UPrimalUI {  }
+            let given = u_primal_ui_components_has_keyboard_focus(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::GetAbsPosSize" => {
+            let this = blood_ark_client_core.Nl_UPrimalUI {  }
+            let arg1 = f.thing(["arg0"])
+            u_primal_ui_get_abs_pos_size(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalUI::HandleControllerButtonReleasedFromViewport" => {
+            let this = blood_ark_client_core.Nl_UPrimalUI { b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_is_closing: f.bool(["this.bIsClosing"]), right_stick_function_modifier_key_key_name: f.number(["this.RightStickFunctionModifierKey.KeyName"]), b_is_painting: f.bool(["this.bIsPainting"]), b_escape_closes_menu: f.bool(["this.bEscapeClosesMenu"]), pressed_select_button_time: f.f64(["this.PressedSelectButtonTime"]), b_select_button_pressed: f.bool(["this.bSelectButtonPressed"]), b_is_holding_select_button: f.bool(["this.bIsHoldingSelectButton"]), b_modify_right_stick_function: f.bool(["this.bModifyRightStickFunction"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), class: f.thing(["this.Class"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), b_removed_from_viewport: f.bool(["this.bRemovedFromViewport"]), b_using_tooltip: f.bool(["this.bUsingTooltip"]), current_tool_tip_instance_object_index: f.number(["this.CurrentToolTipInstance.ObjectIndex"]).to_i32(), current_tool_tip_instance_object_serial_number: f.number(["this.CurrentToolTipInstance.ObjectSerialNumber"]).to_i32(), current_tool_tip_sponsor_object_index: f.number(["this.CurrentToolTipSponsor.ObjectIndex"]).to_i32(), current_tool_tip_sponsor_object_serial_number: f.number(["this.CurrentToolTipSponsor.ObjectSerialNumber"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FControllerEvent { effecting_button_key_name: f.name(["arg0.EffectingButton.KeyName"]), effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg0.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]), modifier_keys_b_is_left_shift_down: f.bool(["arg0.ModifierKeys.bIsLeftShiftDown"]), modifier_keys_b_is_right_shift_down: f.bool(["arg0.ModifierKeys.bIsRightShiftDown"]), modifier_keys_b_is_left_control_down: f.bool(["arg0.ModifierKeys.bIsLeftControlDown"]), modifier_keys_b_is_right_control_down: f.bool(["arg0.ModifierKeys.bIsRightControlDown"]), user_index: f.number(["arg0.UserIndex"]).to_u32(), modifier_keys_b_is_left_alt_down: f.bool(["arg0.ModifierKeys.bIsLeftAltDown"]), modifier_keys_b_is_right_alt_down: f.bool(["arg0.ModifierKeys.bIsRightAltDown"]), modifier_keys_b_is_left_command_down: f.bool(["arg0.ModifierKeys.bIsLeftCommandDown"]), modifier_keys_b_is_right_command_down: f.bool(["arg0.ModifierKeys.bIsRightCommandDown"]), modifier_keys_b_are_caps_locked: f.bool(["arg0.ModifierKeys.bAreCapsLocked"]), b_is_repeat: f.bool(["arg0.bIsRepeat"]), event_path: f.thing(["arg0.EventPath"]), effecting_button_key_details_object: f.thing(["arg0.EffectingButton.KeyDetails.Object"]) }
+            let n1_30 = blood_ark_client_core.Nl_UWidgetBlueprintGeneratedClass {}
+            let n2_13 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let world = blood_ark_client_core.Nl_UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let given = u_primal_ui_handle_controller_button_released_from_viewport(mut this, arg1, arg1_obj, n1_30, n2_13, world, mut f.heard)
+            f.put(["this.PressedSelectButtonTime"], f.heard.f64(this.pressed_select_button_time))
+            f.put(["this.bSelectButtonPressed"], if this.b_select_button_pressed { "T" } else { "F" })
+            f.put(["this.bIsHoldingSelectButton"], if this.b_is_holding_select_button { "T" } else { "F" })
+            f.put(["this.bIsClosing"], if this.b_is_closing { "T" } else { "F" })
+            f.put(["this.bModifyRightStickFunction"], if this.b_modify_right_stick_function { "T" } else { "F" })
+            f.put(["this.bIsPainting"], if this.b_is_painting { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPrimalUI::InitializeButtonWithClick" => {
+            let this = blood_ark_client_core.Nl_UPrimalUI {  }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FString { data: f.thing(["arg0#data"]) }
+            let given = u_primal_ui_initialize_button_with_click(this, arg1, arg1_obj, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UPrimalUI::OnMouseButtonDown_Implementation" => {
+            let this = blood_ark_client_core.Nl_UPrimalUI { b_click_closes_menu: f.bool(["this.bClickClosesMenu"]), b_is_closing: f.bool(["this.bIsClosing"]), class: f.thing(["this.Class"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), b_removed_from_viewport: f.bool(["this.bRemovedFromViewport"]), b_using_tooltip: f.bool(["this.bUsingTooltip"]), current_tool_tip_instance_object_index: f.number(["this.CurrentToolTipInstance.ObjectIndex"]).to_i32(), current_tool_tip_instance_object_serial_number: f.number(["this.CurrentToolTipInstance.ObjectSerialNumber"]).to_i32(), current_tool_tip_sponsor_object_index: f.number(["this.CurrentToolTipSponsor.ObjectIndex"]).to_i32(), current_tool_tip_sponsor_object_serial_number: f.number(["this.CurrentToolTipSponsor.ObjectSerialNumber"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), tool_tip_text_display_string_shared_reference_count_reference_controller: f.number(["this.ToolTipText.DisplayString.SharedReferenceCount.ReferenceController"]), tool_tip_text_display_string_object: f.number(["this.ToolTipText.DisplayString.Object"]), b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_should_validate_input_on_remove: f.bool(["this.bShouldValidateInputOnRemove"]), render_transform_translation_x: f.f32(["this.RenderTransform.Translation.X"]), render_transform_translation_y: f.f32(["this.RenderTransform.Translation.Y"]), tool_tip_text_flags: f.number(["this.ToolTipText.Flags"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let n1_2 = blood_ark_client_core.Nl_UWidgetBlueprintGeneratedClass {}
+            let n1_11 = blood_ark_client_core.Nl_UUMGSequencePlayer {}
+            let engine = blood_ark_client_core.Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]), world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let n13_79331280 = blood_ark_client_core.Nl_FSlateApplication {}
+            let n69_26 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n67_25 = blood_ark_client_core.Nl_UShooterGameViewportClient {}
+            let arr_18129_u64: Vec<u64> = []
+            let arr_18325_u64: Vec<u64> = []
+            let given = u_primal_ui_on_mouse_button_down_implementation(this, arg1, n1_2, n1_11, engine, n13_79331280, n69_26, n67_25, arr_18129_u64, arr_18325_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "UPrimalUI::ShowToolTipForHighlighted" => {
+            let this = blood_ark_client_core.Nl_UPrimalUI { b_removed_from_viewport: f.bool(["this.bRemovedFromViewport"]) }
+            u_primal_ui_show_tool_tip_for_highlighted(this, mut f.heard)
+            f.give("-")
+        }
+        "UScrollBox::GetScrollOffset" => {
+            let this = blood_ark_client_core.Nl_UScrollBox { my_scroll_box_object: f.thing(["this.MyScrollBox.Object"]), desired_scroll_offset: f.f32(["this.DesiredScrollOffset"]) }
+            let n1_0 = blood_ark_client_core.Nl_SScrollBox {}
+            let given = u_scroll_box_get_scroll_offset(this, n1_0, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UShooterGameUserSettings::LoadSettings" => {
+            let this = blood_ark_client_core.Nl_UShooterGameUserSettings { scalability_quality_resolution_quality: f.number(["this.ScalabilityQuality.ResolutionQuality"]).to_i32(), scalability_quality_view_distance_quality: f.number(["this.ScalabilityQuality.ViewDistanceQuality"]).to_i32(), scalability_quality_anti_aliasing_quality: f.number(["this.ScalabilityQuality.AntiAliasingQuality"]).to_i32(), scalability_quality_shadow_quality: f.number(["this.ScalabilityQuality.ShadowQuality"]).to_i32(), scalability_quality_post_process_quality: f.number(["this.ScalabilityQuality.PostProcessQuality"]).to_i32(), scalability_quality_texture_quality: f.number(["this.ScalabilityQuality.TextureQuality"]).to_i32(), scalability_quality_effects_quality: f.number(["this.ScalabilityQuality.EffectsQuality"]).to_i32(), scalability_quality_true_sky_quality: f.number(["this.ScalabilityQuality.TrueSkyQuality"]).to_i32(), scalability_quality_ground_clutter_quality: f.number(["this.ScalabilityQuality.GroundClutterQuality"]).to_i32(), scalability_quality_ibl_quality: f.number(["this.ScalabilityQuality.IBLQuality"]).to_i32(), scalability_quality_hfs_quality: f.number(["this.ScalabilityQuality.HFSQuality"]).to_i32(), scalability_quality_ground_clutter_radius: f.number(["this.ScalabilityQuality.GroundClutterRadius"]).to_i32(), resolution_size_x: f.number(["this.ResolutionSizeX"]).to_u32(), resolution_size_y: f.number(["this.ResolutionSizeY"]).to_u32(), last_user_confirmed_resolution_size_x: f.number(["this.LastUserConfirmedResolutionSizeX"]).to_u32(), fullscreen_mode: f.number(["this.FullscreenMode"]).to_i32(), last_confirmed_fullscreen_mode: f.number(["this.LastConfirmedFullscreenMode"]).to_i32(), last_user_confirmed_resolution_size_y: f.number(["this.LastUserConfirmedResolutionSizeY"]).to_u32(), class: f.thing(["this.Class"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            u_shooter_game_user_settings_load_settings(mut this, arg1, mut f.heard)
+            f.put(["this.LastUserConfirmedResolutionSizeX"], "${this.last_user_confirmed_resolution_size_x}")
+            f.put(["this.LastUserConfirmedResolutionSizeY"], "${this.last_user_confirmed_resolution_size_y}")
+            f.put(["this.LastConfirmedFullscreenMode"], "${this.last_confirmed_fullscreen_mode}")
+            f.give("-")
+        }
+        "USlider::GetValue" => {
+            let this = blood_ark_client_core.Nl_USlider { my_slider_object: f.thing(["this.MySlider.Object"]), value: f.f32(["this.Value"]) }
+            let n1_0 = blood_ark_client_core.Nl_SSlider {}
+            let given = u_slider_get_value(this, n1_0, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UStatsPanelWidget::RefreshStats" => {
+            let this = blood_ark_client_core.Nl_UStatsPanelWidget { multi_use_button1: f.thing(["this.MultiUseButton1"]), multi_use_button2: f.thing(["this.MultiUseButton2"]), multi_use_button3: f.thing(["this.MultiUseButton3"]), multi_use_button4: f.thing(["this.MultiUseButton4"]), multi_use_button5: f.thing(["this.MultiUseButton5"]), multi_use_button6: f.thing(["this.MultiUseButton6"]) }
+            u_stats_panel_widget_refresh_stats(this, mut f.heard)
+            f.give("-")
+        }
+        "UStatsPanelWidget_Structure::RefreshStats" => {
+            let this = blood_ark_client_core.Nl_UStatsPanelWidget_Structure { multi_use_button1: f.thing(["this.MultiUseButton1"]), multi_use_button2: f.thing(["this.MultiUseButton2"]), multi_use_button3: f.thing(["this.MultiUseButton3"]), multi_use_button4: f.thing(["this.MultiUseButton4"]), multi_use_button5: f.thing(["this.MultiUseButton5"]), multi_use_button6: f.thing(["this.MultiUseButton6"]) }
+            u_stats_panel_widget_structure_refresh_stats(this, mut f.heard)
+            f.give("-")
+        }
+        "UStructurePaintingComponent::SendQueuedPaintItemsToServer" => {
+            let this = blood_ark_client_core.Nl_UStructurePaintingComponent {  }
+            let world = blood_ark_client_core.Nl_UWorld { player_controller_list_count: f.number(["world.PlayerControllerList#num"]).to_i32(), player_controller_list_data: f.thing(["world.PlayerControllerList#data"]) }
+            u_structure_painting_component_send_queued_paint_items_to_server(this, world, mut f.heard)
+            f.give("-")
+        }
+        "UTradeItemButtonWidget::SetItemQuantityString" => {
+            let this = blood_ark_client_core.Nl_UTradeItemButtonWidget { item_quantity_text_block: f.thing(["this.ItemQuantityTextBlock"]) }
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            u_trade_item_button_widget_set_item_quantity_string(this, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UTribeMemberButtonWidget::SetTribeOwnership" => {
+            let this = blood_ark_client_core.Nl_UTribeMemberButtonWidget { ownership_label: f.thing(["this.OwnershipLabel"]) }
+            let arg1 = f.thing(["arg0"])
+            u_tribe_member_button_widget_set_tribe_ownership(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UUI_AdminMangment::InitializeBannedPlayerBox" => {
+            let this = blood_ark_client_core.Nl_UUI_AdminMangment { owner_player_controller: f.thing(["this.OwnerPlayerController"]) }
+            let n1_0 = blood_ark_client_core.Nl_AShooterPlayerController {}
+            uui_admin_mangment_initialize_banned_player_box(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UUI_AdminMangment::OnAdminWhiteListPlayerInfoRecived" => {
+            let this = blood_ark_client_core.Nl_UUI_AdminMangment { white_listed_playerslist_data: f.number(["this.WhiteListedPlayerslist#data"]), white_listed_playerslist_count: f.number(["this.WhiteListedPlayerslist#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), white_listed_playerslist_room: f.number(["this.WhiteListedPlayerslist#max"]).to_i32(), num_white_listed: f.thing(["this.NumWhiteListed"]), white_listed_player_panel: f.thing(["this.WhiteListedPlayerPanel"]), refreshing_white_listed_player_panel: f.thing(["this.RefreshingWhiteListedPlayerPanel"]) }
+            let arg1 = f.number(["arg0"])
+            uui_admin_mangment_on_admin_white_list_player_info_recived(mut this, arg1, mut f.heard)
+            f.put(["this.WhiteListedPlayerslist#data"], f.heard.thing(this.white_listed_playerslist_data))
+            f.put(["this.WhiteListedPlayerslist#num"], "${this.white_listed_playerslist_count}")
+            f.put(["this.WhiteListedPlayerslist#max"], "${this.white_listed_playerslist_room}")
+            f.give("-")
+        }
+        "UUI_ChangeTransponderFreqencyEntry::ClickedButton" => {
+            let this = blood_ark_client_core.Nl_UUI_ChangeTransponderFreqencyEntry { close_button: f.thing(["this.CloseButton"]), b_is_closing: f.bool(["this.bIsClosing"]), class: f.thing(["this.Class"]), active_sequence_players_data: f.thing(["this.ActiveSequencePlayers#data"]), active_sequence_players_count: f.number(["this.ActiveSequencePlayers#num"]).to_i32(), active_sequence_players_room: f.number(["this.ActiveSequencePlayers#max"]).to_i32(), b_removed_from_viewport: f.bool(["this.bRemovedFromViewport"]), b_using_tooltip: f.bool(["this.bUsingTooltip"]), current_tool_tip_instance_object_index: f.number(["this.CurrentToolTipInstance.ObjectIndex"]).to_i32(), current_tool_tip_instance_object_serial_number: f.number(["this.CurrentToolTipInstance.ObjectSerialNumber"]).to_i32(), current_tool_tip_sponsor_object_index: f.number(["this.CurrentToolTipSponsor.ObjectIndex"]).to_i32(), current_tool_tip_sponsor_object_serial_number: f.number(["this.CurrentToolTipSponsor.ObjectSerialNumber"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), tool_tip_text_display_string_shared_reference_count_reference_controller: f.number(["this.ToolTipText.DisplayString.SharedReferenceCount.ReferenceController"]), tool_tip_text_display_string_object: f.number(["this.ToolTipText.DisplayString.Object"]), b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_should_validate_input_on_remove: f.bool(["this.bShouldValidateInputOnRemove"]), render_transform_translation_x: f.f32(["this.RenderTransform.Translation.X"]), render_transform_translation_y: f.f32(["this.RenderTransform.Translation.Y"]), tool_tip_text_flags: f.number(["this.ToolTipText.Flags"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_4 = blood_ark_client_core.Nl_UWidgetBlueprintGeneratedClass {}
+            let n1_13 = blood_ark_client_core.Nl_UUMGSequencePlayer {}
+            let engine = blood_ark_client_core.Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]), world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let n13_79331280 = blood_ark_client_core.Nl_FSlateApplication {}
+            let n69_26 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n67_25 = blood_ark_client_core.Nl_UShooterGameViewportClient {}
+            let arr_18035_u64: Vec<u64> = []
+            let arr_18231_u64: Vec<u64> = []
+            uui_change_transponder_freqency_entry_clicked_button(this, arg1, n1_4, n1_13, engine, n13_79331280, n69_26, n67_25, arr_18035_u64, arr_18231_u64, mut f.heard)
+            f.give("-")
+        }
+        "UUI_ChatBox::OnKeyUp_Implementation" => {
+            let this = blood_ark_client_core.Nl_UUI_ChatBox {  }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = blood_ark_client_core.Nl_FKeyboardEvent { key_key_details_shared_reference_count_reference_controller: f.thing(["arg2.Key.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let n4_8 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = uui_chat_box_on_key_up_implementation(this, arg1, arg3, arg3_obj, n4_8, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_ChatBox::SwitchChatMode" => {
+            let this = blood_ark_client_core.Nl_UUI_ChatBox { chat_type: f.number(["this.ChatType"]).to_u32(), send_mode_label: f.thing(["this.SendModeLabel"]) }
+            let world = blood_ark_client_core.Nl_UWorld { game_state: f.thing(["world.GameState"]) }
+            let n23_6 = blood_ark_client_core.Nl_AShooterGameState {}
+            let heap27 = blood_ark_client_core.Nl_FTextHistory_Base {}
+            let n50_22 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let heap21 = blood_ark_client_core.Nl_FTextHistory_Base {}
+            let n43_18 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let heap15 = blood_ark_client_core.Nl_FTextHistory_Base {}
+            let n36_12 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let heap9 = blood_ark_client_core.Nl_FTextHistory_Base {}
+            let n29_8 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            uui_chat_box_switch_chat_mode(mut this, world, n23_6, heap27, n50_22, heap21, n43_18, heap15, n36_12, heap9, n29_8, mut f.heard)
+            f.put(["this.ChatType"], "${this.chat_type}")
+            f.give("-")
+        }
+        "UUI_DyeItem::Gamepad_DidPanZoomRotatePreview" => {
+            let this = blood_ark_client_core.Nl_UUI_DyeItem { gamepad_is_painting: f.bool(["this.Gamepad_IsPainting"]), gamepad_is_erasing: f.bool(["this.Gamepad_IsErasing"]), gamepad_is_rotating_preview: f.bool(["this.Gamepad_IsRotatingPreview"]), gamepad_is_zooming_preview: f.bool(["this.Gamepad_IsZoomingPreview"]), preview_widget: f.thing(["this.PreviewWidget"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg1_obj = blood_ark_client_core.Nl_FKey { key_name: f.name(["arg0*.KeyName"]), key_details_shared_reference_count_reference_controller: f.thing(["arg0*.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let arg2_obj = blood_ark_client_core.Nl_FKey { key_name: f.name(["arg1*.KeyName"]) }
+            let arg6 = f.thing(["arg5"])
+            let arg5 = f.number(["arg4"])
+            let arg4 = f.number(["arg3"])
+            let n2_6 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = uui_dye_item_gamepad_did_pan_zoom_rotate_preview(this, arg1, arg3, arg1_obj, arg2_obj, arg6, arg5, arg4, n2_6, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_DyeItem::OnDropWidgetEx" => {
+            let this = blood_ark_client_core.Nl_UUI_DyeItem {  }
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = blood_ark_client_core.Nl_FDragDropEvent { content_object: f.thing(["arg1.Content.Object"]), content_shared_reference_count_reference_controller: f.thing(["arg1.Content.SharedReferenceCount.ReferenceController"]), effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg1.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let n3_1 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n3_5 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = uui_dye_item_on_drop_widget_ex(this, arg2, arg2_obj, n3_1, n3_5, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_EngramsMenu::EngramDoubleClicked" => {
+            let this = blood_ark_client_core.Nl_UUI_EngramsMenu { delay_input_until: f.f64(["this.DelayInputUntil"]), learn_engram_button: f.thing(["this.LearnEngramButton"]), engrams_data_list: f.thing(["this.EngramsDataList"]) }
+            let world = blood_ark_client_core.Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n1_2 = blood_ark_client_core.Nl_UButton {}
+            let n1_4 = blood_ark_client_core.Nl_UDataListPanel {}
+            let e_17_8 = blood_ark_client_core.Nl_UDataListEntryWidget {}
+            let n18_9 = blood_ark_client_core.Nl_UDataListEntryButton {}
+            let arr_249_u64: Vec<u64> = []
+            uui_engrams_menu_engram_double_clicked(this, world, n1_2, n1_4, e_17_8, n18_9, arr_249_u64, mut f.heard)
+            f.give("-")
+        }
+        "UUI_EngramsMenu::OnHighlightedWidget" => {
+            let this = blood_ark_client_core.Nl_UUI_EngramsMenu {  }
+            let engine = blood_ark_client_core.Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            uui_engrams_menu_on_highlighted_widget(this, engine, mut f.heard)
+            f.give("-")
+        }
+        "UUI_GenericConfirmationDialog::InitializeDialog" => {
+            let this = blood_ark_client_core.Nl_UUI_GenericConfirmationDialog { accept_button_name: f.number(["this.AcceptButtonName"]), cancel_button_name: f.number(["this.CancelButtonName"]), title_label_name: f.number(["this.TitleLabelName"]), message_label_name: f.number(["this.MessageLabelName"]) }
+            uui_generic_confirmation_dialog_initialize_dialog(mut this, mut f.heard)
+            f.put(["this.AcceptButton"], f.heard.thing(this.accept_button))
+            f.put(["this.CancelButton"], f.heard.thing(this.cancel_button))
+            f.put(["this.TitleTextBlock"], f.heard.thing(this.title_text_block))
+            f.put(["this.MessageTextBlock"], f.heard.thing(this.message_text_block))
+            f.give("-")
+        }
+        "UUI_Hairstyle::OnFacialHairStyleButtonClicked" => {
+            let this = blood_ark_client_core.Nl_UUI_Hairstyle {  }
+            uui_hairstyle_on_facial_hair_style_button_clicked(this, mut f.heard)
+            f.give("-")
+        }
+        "UUI_HexagonConversion::HideItem" => {
+            let this = blood_ark_client_core.Nl_UUI_HexagonConversion {  }
+            let arg1 = f.number(["arg0"])
+            uui_hexagon_conversion_hide_item(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UUI_HostSession::FinishLoadMap" => {
+            let this = blood_ark_client_core.Nl_UUI_HostSession {  }
+            uui_host_session_finish_load_map(this, mut f.heard)
+            f.give("-")
+        }
+        "UUI_HostSession::OnDeleteMapSaveDataButtonClicked" => {
+            let this = blood_ark_client_core.Nl_UUI_HostSession {  }
+            uui_host_session_on_delete_map_save_data_button_clicked(this, f.heard)
+            f.give("-")
+        }
+        "UUI_HostSession::PushSelectedModToActive" => {
+            let this = blood_ark_client_core.Nl_UUI_HostSession {  }
+            uui_host_session_push_selected_mod_to_active(this, f.heard)
+            f.give("-")
+        }
+        "UUI_HostSession::SaveSelectedEngramsConfig" => {
+            let this = blood_ark_client_core.Nl_UUI_HostSession { engrams_data_list: f.thing(["this.EngramsDataList"]) }
+            uui_host_session_save_selected_engrams_config(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s6_screen_0_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "UUI_HostSession::SetPasswordPanelToListenServer" => {
+            let this = blood_ark_client_core.Nl_UUI_HostSession { password_server_password_tb: f.thing(["this.PasswordServerPasswordTB"]), password_text_field: f.thing(["this.PasswordTextField"]), password_private_match_tb: f.thing(["this.PasswordPrivateMatchTB"]), password_private_match_cb: f.thing(["this.PasswordPrivateMatchCB"]) }
+            uui_host_session_set_password_panel_to_listen_server(this, mut f.heard)
+            f.give("-")
+        }
+        "UUI_HostSession::UpdateSavedDataButtons" => {
+            let this = blood_ark_client_core.Nl_UUI_HostSession {  }
+            uui_host_session_update_saved_data_buttons(this, f.heard)
+            f.give("-")
+        }
+        "UUI_Hub::CheckGamepadActiveChanged" => {
+            let this = blood_ark_client_core.Nl_UUI_Hub { b_cached_is_gamepad_active: f.bool(["this.bCachedIsGamepadActive"]), gamepad_legend_left: f.thing(["this.GamepadLegend_Left"]), gamepad_legend_right: f.thing(["this.GamepadLegend_Right"]), gamepad_icon_prev_menu: f.thing(["this.GamepadIcon_PrevMenu"]), gamepad_icon_next_menu: f.thing(["this.GamepadIcon_NextMenu"]), active_sub_menu: f.thing(["this.ActiveSubMenu"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_5 = blood_ark_client_core.Nl_UPrimalSubMenuUI {}
+            uui_hub_check_gamepad_active_changed(mut this, arg1, n1_5, mut f.heard)
+            f.put(["this.bCachedIsGamepadActive"], if this.b_cached_is_gamepad_active { "T" } else { "F" })
+            f.give("-")
+        }
+        "UUI_Inventory::CanRemoveAmmo" => {
+            let this = blood_ark_client_core.Nl_UUI_Inventory {  }
+            let arg1 = f.thing(["arg0"])
+            let given = uui_inventory_can_remove_ammo(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UUI_Inventory::CustomItemOptionSelected" => {
+            let this = blood_ark_client_core.Nl_UUI_Inventory {  }
+            let arg1 = f.thing(["arg0"])
+            uui_inventory_custom_item_option_selected(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UUI_Inventory::InternalDoCraftItemQty" => {
+            let this = blood_ark_client_core.Nl_UUI_Inventory {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = f.thing(["arg2"])
+            let arg4 = f.number(["arg3"])
+            let arg1_obj = blood_ark_client_core.Nl_UPrimalInventoryComponent { b_allow_remote_crafting: f.bool(["arg0*.bAllowRemoteCrafting"]), cached_owner: f.thing(["arg0*.CachedOwner"]), b_crafting_enabled: f.bool(["arg0*.bCraftingEnabled"]) }
+            let n2_66 = blood_ark_client_core.Nl_AActor {}
+            let n2_66_a_player_controller = blood_ark_client_core.Nl_APlayerController {}
+            let given = uui_inventory_internal_do_craft_item_qty(this, arg1, arg2, arg3, arg4, arg1_obj, n2_66, n2_66_a_player_controller, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_Inventory::RefreshInventoryKeyBindings" => {
+            let this = blood_ark_client_core.Nl_UUI_Inventory {  }
+            uui_inventory_refresh_inventory_key_bindings(this, mut f.heard)
+            f.give("-")
+        }
+        "UUI_Inventory::SetArkTributeLimits" => {
+            let this = blood_ark_client_core.Nl_UUI_Inventory { b_force_disable_item_tooltips: f.bool(["this.bForceDisableItemTooltips"]), remote_inventory_panel: f.thing(["this.RemoteInventoryPanel"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let arg4 = f.number(["arg3"])
+            let arg5 = f.number(["arg4"])
+            let arg6 = f.number(["arg5"])
+            uui_inventory_set_ark_tribute_limits(mut this, arg1, arg2, arg3, arg4, arg5, arg6, mut f.heard)
+            f.put(["this.bLimitItems"], if this.b_limit_items { "T" } else { "F" })
+            f.put(["this.bLimitDinos"], if this.b_limit_dinos { "T" } else { "F" })
+            f.put(["this.bLimitCharacters"], if this.b_limit_characters { "T" } else { "F" })
+            f.put(["this.MaxTributeItems"], "${this.max_tribute_items}")
+            f.put(["this.MaxTributeDinos"], "${this.max_tribute_dinos}")
+            f.put(["this.MaxTributeCharacters"], "${this.max_tribute_characters}")
+            f.give("-")
+        }
+        "UUI_Inventory::SplitStack_One" => {
+            let this = blood_ark_client_core.Nl_UUI_Inventory {  }
+            let arg1 = f.thing(["arg0"])
+            uui_inventory_split_stack_one(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UUI_ListCharacterData::GetSelectedCharacterForDownload" => {
+            let this = blood_ark_client_core.Nl_UUI_ListCharacterData {  }
+            let arg1 = f.number(["arg0"])
+            let given = uui_list_character_data_get_selected_character_for_download(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UUI_ListCharacterData::RemoveAllSlots" => {
+            let this = blood_ark_client_core.Nl_UUI_ListCharacterData { entry_widgets_room: f.number(["this.EntryWidgets#max"]).to_i32(), entry_widgets_data: f.number(["this.EntryWidgets#data"]) }
+            uui_list_character_data_remove_all_slots(mut this, mut f.heard)
+            f.put(["this.EntryWidgets#data"], f.heard.thing(this.entry_widgets_data))
+            f.put(["this.EntryWidgets#num"], "${this.entry_widgets_count}")
+            f.put(["this.EntryWidgets#max"], "${this.entry_widgets_room}")
+            f.give("-")
+        }
+        "UUI_ListSessions::OnFindSessionsComplete" => {
+            let this = blood_ark_client_core.Nl_UUI_ListSessions { entry_widgets_room: f.number(["this.EntryWidgets#max"]).to_i32(), entry_widgets_data: f.number(["this.EntryWidgets#data"]), entry_widget_i_ps_elements_data_room: f.number(["this.EntryWidgetIPs.Elements.Data#max"]).to_i32(), entry_widget_i_ps_elements_data_data: f.number(["this.EntryWidgetIPs.Elements.Data#data"]), entry_widget_i_ps_elements_allocation_flags_max_bits: f.number(["this.EntryWidgetIPs.Elements.AllocationFlags.MaxBits"]).to_i32(), entry_widget_i_ps_elements_allocation_flags_secondary_data_data: f.number(["this.EntryWidgetIPs.Elements.AllocationFlags.SecondaryData.Data"]), join_last_played_button: f.thing(["this.JoinLastPlayedButton"]), last_played_session_index: f.number(["this.LastPlayedSessionIndex"]).to_i32(), join_button: f.thing(["this.JoinButton"]), refresh_button: f.thing(["this.RefreshButton"]), favorites_button: f.thing(["this.FavoritesButton"]), cancel_button: f.thing(["this.CancelButton"]), show_available_servers_check_box: f.thing(["this.ShowAvailableServersCheckBox"]), show_servers_type_combo_box: f.thing(["this.ShowServersTypeComboBox"]), show_protected_sessions_check_box: f.thing(["this.ShowProtectedSessionsCheckBox"]), entry_widget_i_ps_elements_allocation_flags_num_bits: f.number(["this.EntryWidgetIPs.Elements.AllocationFlags.NumBits"]).to_i32(), sort_combo_box: f.thing(["this.SortComboBox"]), show_server_sort_combo_box_mapping_count: f.number(["this.ShowServerSortComboBox_Mapping#num"]).to_i32(), b_sort_asc: f.bool(["this.bSortAsc"]), game_mode_combo_box: f.thing(["this.GameModeComboBox"]), show_server_game_mode_combo_box_mapping_count: f.number(["this.ShowServerGameModeComboBox_Mapping#num"]).to_i32(), map_combo_box: f.thing(["this.MapComboBox"]), show_server_map_combo_box_mapping_count: f.number(["this.ShowServerMapComboBox_Mapping#num"]).to_i32(), my_scroll_box: f.thing(["this.MyScrollBox"]), searching_text_block: f.thing(["this.SearchingTextBlock"]) }
+            let arg3 = f.number(["arg2"])
+            let world = blood_ark_client_core.Nl_UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n16_18 = blood_ark_client_core.Nl_AGameMode {}
+            let n17_19 = blood_ark_client_core.Nl_AShooterGameSession {}
+            let n19_20 = blood_ark_client_core.Nl_FShooterOnlineSearchSettings {}
+            let n1_26 = blood_ark_client_core.Nl_UComboBoxString {}
+            let engine = blood_ark_client_core.Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let obj_4 = blood_ark_client_core.Nl_UGameUserSettings {}
+            let n1_32 = blood_ark_client_core.Nl_Enum_EListSessionSort_Type {}
+            let n1_60 = blood_ark_client_core.Nl_UComboBoxString {}
+            let n1_68 = blood_ark_client_core.Nl_UComboBoxString {}
+            uui_list_sessions_on_find_sessions_complete(mut this, arg3, world, n16_18, n17_19, n19_20, n1_26, engine, obj_4, n1_32, n1_60, n1_68, mut f.heard)
+            f.put(["this.EntryWidgets#data"], f.heard.thing(this.entry_widgets_data))
+            f.put(["this.EntryWidgets#num"], "${this.entry_widgets_count}")
+            f.put(["this.EntryWidgets#max"], "${this.entry_widgets_room}")
+            f.put(["this.LastPlayedSessionIndex"], "${this.last_played_session_index}")
+            f.put(["this.EntryWidgetIPs.Elements.Data#data"], f.heard.thing(this.entry_widget_i_ps_elements_data_data))
+            f.put(["this.EntryWidgetIPs.Elements.Data#num"], "${this.entry_widget_i_ps_elements_data_count}")
+            f.put(["this.EntryWidgetIPs.Elements.Data#max"], "${this.entry_widget_i_ps_elements_data_room}")
+            f.put(["this.EntryWidgetIPs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.entry_widget_i_ps_elements_allocation_flags_secondary_data_data))
+            f.put(["this.EntryWidgetIPs.Elements.AllocationFlags.NumBits"], "${this.entry_widget_i_ps_elements_allocation_flags_num_bits}")
+            f.put(["this.EntryWidgetIPs.Elements.AllocationFlags.MaxBits"], "${this.entry_widget_i_ps_elements_allocation_flags_max_bits}")
+            f.put(["this.EntryWidgetIPs.Elements.FirstFreeIndex"], "${this.entry_widget_i_ps_elements_first_free_index}")
+            f.put(["this.EntryWidgetIPs.Elements.NumFreeIndices"], "${this.entry_widget_i_ps_elements_num_free_indices}")
+            f.give("-")
+        }
+        "UUI_ListSessions::OnSortComboBoxSelectionChanged" => {
+            let this = blood_ark_client_core.Nl_UUI_ListSessions { entry_widgets_room: f.number(["this.EntryWidgets#max"]).to_i32(), entry_widgets_data: f.number(["this.EntryWidgets#data"]), entry_widget_i_ps_elements_data_room: f.number(["this.EntryWidgetIPs.Elements.Data#max"]).to_i32(), entry_widget_i_ps_elements_data_data: f.number(["this.EntryWidgetIPs.Elements.Data#data"]), entry_widget_i_ps_elements_allocation_flags_max_bits: f.number(["this.EntryWidgetIPs.Elements.AllocationFlags.MaxBits"]).to_i32(), entry_widget_i_ps_elements_allocation_flags_secondary_data_data: f.number(["this.EntryWidgetIPs.Elements.AllocationFlags.SecondaryData.Data"]), sort_combo_box: f.thing(["this.SortComboBox"]), show_server_sort_combo_box_mapping_count: f.number(["this.ShowServerSortComboBox_Mapping#num"]).to_i32(), join_last_played_button: f.thing(["this.JoinLastPlayedButton"]), last_played_session_index: f.number(["this.LastPlayedSessionIndex"]).to_i32(), join_button: f.thing(["this.JoinButton"]), refresh_button: f.thing(["this.RefreshButton"]), favorites_button: f.thing(["this.FavoritesButton"]), cancel_button: f.thing(["this.CancelButton"]), show_available_servers_check_box: f.thing(["this.ShowAvailableServersCheckBox"]), show_servers_type_combo_box: f.thing(["this.ShowServersTypeComboBox"]), show_protected_sessions_check_box: f.thing(["this.ShowProtectedSessionsCheckBox"]), entry_widget_i_ps_elements_allocation_flags_num_bits: f.number(["this.EntryWidgetIPs.Elements.AllocationFlags.NumBits"]).to_i32(), dpi_scaler: f.f32(["this.DPIScaler"]), b_sort_asc: f.bool(["this.bSortAsc"]) }
+            let arg3 = f.number(["arg2"])
+            let n1_0 = blood_ark_client_core.Nl_UComboBoxString {}
+            let engine = blood_ark_client_core.Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let obj_3 = blood_ark_client_core.Nl_UGameUserSettings {}
+            let world = blood_ark_client_core.Nl_UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let n40_44 = blood_ark_client_core.Nl_AGameMode {}
+            let n41_45 = blood_ark_client_core.Nl_AShooterGameSession {}
+            let n43_46 = blood_ark_client_core.Nl_FShooterOnlineSearchSettings {}
+            let obj_8 = blood_ark_client_core.Nl_UGameUserSettings {}
+            let n1_6 = blood_ark_client_core.Nl_Enum_EListSessionSort_Type {}
+            uui_list_sessions_on_sort_combo_box_selection_changed(mut this, arg3, n1_0, engine, obj_3, world, n40_44, n41_45, n43_46, obj_8, n1_6, mut f.heard)
+            f.put(["this.EntryWidgets#data"], f.heard.thing(this.entry_widgets_data))
+            f.put(["this.EntryWidgets#num"], "${this.entry_widgets_count}")
+            f.put(["this.EntryWidgets#max"], "${this.entry_widgets_room}")
+            f.put(["this.LastPlayedSessionIndex"], "${this.last_played_session_index}")
+            f.put(["this.EntryWidgetIPs.Elements.Data#data"], f.heard.thing(this.entry_widget_i_ps_elements_data_data))
+            f.put(["this.EntryWidgetIPs.Elements.Data#num"], "${this.entry_widget_i_ps_elements_data_count}")
+            f.put(["this.EntryWidgetIPs.Elements.Data#max"], "${this.entry_widget_i_ps_elements_data_room}")
+            f.put(["this.EntryWidgetIPs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.entry_widget_i_ps_elements_allocation_flags_secondary_data_data))
+            f.put(["this.EntryWidgetIPs.Elements.AllocationFlags.NumBits"], "${this.entry_widget_i_ps_elements_allocation_flags_num_bits}")
+            f.put(["this.EntryWidgetIPs.Elements.AllocationFlags.MaxBits"], "${this.entry_widget_i_ps_elements_allocation_flags_max_bits}")
+            f.put(["this.EntryWidgetIPs.Elements.FirstFreeIndex"], "${this.entry_widget_i_ps_elements_first_free_index}")
+            f.put(["this.EntryWidgetIPs.Elements.NumFreeIndices"], "${this.entry_widget_i_ps_elements_num_free_indices}")
+            f.give("-")
+        }
+        "UUI_ListSessions::SlotButtonSelected" => {
+            let this = blood_ark_client_core.Nl_UUI_ListSessions { favorites_button: f.thing(["this.FavoritesButton"]) }
+            let arg1 = f.thing(["arg0"])
+            uui_list_sessions_slot_button_selected(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UUI_ListTamedDinos::RemoveFromViewport" => {
+            let this = blood_ark_client_core.Nl_UUI_ListTamedDinos { b_using_tooltip: f.bool(["this.bUsingTooltip"]), current_tool_tip_instance_object_index: f.number(["this.CurrentToolTipInstance.ObjectIndex"]).to_i32(), current_tool_tip_instance_object_serial_number: f.number(["this.CurrentToolTipInstance.ObjectSerialNumber"]).to_i32(), current_tool_tip_sponsor_object_index: f.number(["this.CurrentToolTipSponsor.ObjectIndex"]).to_i32(), current_tool_tip_sponsor_object_serial_number: f.number(["this.CurrentToolTipSponsor.ObjectSerialNumber"]).to_i32(), b_capture_mouse_input: f.bool(["this.bCaptureMouseInput"]), b_should_validate_input_on_remove: f.bool(["this.bShouldValidateInputOnRemove"]), render_transform_translation_x: f.f32(["this.RenderTransform.Translation.X"]), render_transform_translation_y: f.f32(["this.RenderTransform.Translation.Y"]), tool_tip_text_display_string_object: f.number(["this.ToolTipText.DisplayString.Object"]), tool_tip_text_flags: f.number(["this.ToolTipText.Flags"]).to_i32(), internal_index: f.number(["this.InternalIndex"]).to_i32(), custom_tool_tip_blueprint_override_class: f.number(["this.CustomToolTipBlueprintOverride.Class"]) }
+            let engine = blood_ark_client_core.Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]), world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let n13_79331280 = blood_ark_client_core.Nl_FSlateApplication {}
+            let n18_9 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n16_8 = blood_ark_client_core.Nl_UShooterGameViewportClient {}
+            let world = blood_ark_client_core.Nl_UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let n15_39 = blood_ark_client_core.Nl_FTimerManager {}
+            let e_50_49 = blood_ark_client_core.Nl_FTimerData {}
+            let n44_51 = blood_ark_client_core.Nl_FTimerData {}
+            let n44_46 = blood_ark_client_core.Nl_TSetElement_TPair_void_FTimerDataLink {}
+            let arr_1174_u64: Vec<u64> = []
+            let arr_1377_u64: Vec<u64> = []
+            let arr_9484_u32: Vec<u32> = []
+            let arr_10093_i32: Vec<i32> = []
+            let arr_10630_u64: Vec<u64> = []
+            let arr_10630_u32: Vec<u32> = []
+            uui_list_tamed_dinos_remove_from_viewport(mut this, engine, n13_79331280, n18_9, n16_8, world, n15_39, e_50_49, n44_51, n44_46, arr_1174_u64, arr_1377_u64, arr_9484_u32, arr_10093_i32, arr_10630_u64, arr_10630_u32, mut f.heard)
+            f.put(["this.bRemovedFromViewport"], if this.b_removed_from_viewport { "T" } else { "F" })
+            f.put(["this.CurrentToolTipInstance.ObjectIndex"], "${this.current_tool_tip_instance_object_index}")
+            f.put(["this.CurrentToolTipInstance.ObjectSerialNumber"], "${this.current_tool_tip_instance_object_serial_number}")
+            f.put(["this.bUsingTooltip"], if this.b_using_tooltip { "T" } else { "F" })
+            f.put(["this.CurrentToolTipSponsor.ObjectIndex"], "${this.current_tool_tip_sponsor_object_index}")
+            f.put(["this.CurrentToolTipSponsor.ObjectSerialNumber"], "${this.current_tool_tip_sponsor_object_serial_number}")
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

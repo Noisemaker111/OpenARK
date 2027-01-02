@@ -201,10 +201,10 @@ pub fn BuildMode.hold(mut bm: BuildMode, item: Option<ReplicatedInventoryItem>) 
 /// @derived ShooterGame.exe APrimalStructurePlacer::IsPlacingActive
 @budget(max_heap_allocs: 0)
 pub fn BuildMode.is_placing_active(bm: BuildMode) -> bool {
-    let placer = blood_ark_functions.APrimalStructurePlacer {
+    let placer = blood_ark_client_core.APrimalStructurePlacer {
         current_state: if bm.kind != 0u16 { 2u8 } else { 0u8 },
     }
-    placer.is_placing_active()
+    blood_ark_client_player_base.a_primal_structure_placer__is_placing_active(placer)
 }
 
 /// Rotates the build placement preview in 15-degree increments from mouse wheel ticks.
@@ -477,15 +477,15 @@ test "structure_kind_for_item_class maps beds, torches, and tek structures" {
 /// @derived ShooterGame.exe APrimalStructure::NetSetIgnoreDestructionEffects_Implementation
 @budget(max_heap_allocs: 0)
 pub fn structure_net_flags_and_turret_warn(ignore_fx: bool) -> (bool, bool, bool, bool, bool) {
-    let st = blood_ark_functions.APrimalStructure { b_client_received_structures_placed_on_floor: true }
-    st.net_reset_client_received_structuers_placed_on_floors_implementation()
-    st.net_set_ignore_destruction_effects_implementation(ignore_fx)
-    let track = blood_ark_functions.APrimalStructureElevatorTrack {}
-    track.client_has_platform_implementation()
-    let exp = blood_ark_functions.APrimalStructureExplosive {}
-    exp.net_ignore_destruction_events_implementation()
-    let turret = blood_ark_functions.APrimalStructureTurret {}
-    turret.finish_warning()
+    let st = blood_ark_client_core.APrimalStructure { b_client_received_structures_placed_on_floor: true }
+    blood_ark_client_answering.a_primal_structure__net_reset_client_received_structuers_placed_on_floors_implementation(mut st)
+    blood_ark_client_answering.a_primal_structure__net_set_ignore_destruction_effects_implementation(mut st, ignore_fx)
+    let track = blood_ark_client_core.APrimalStructureElevatorTrack {}
+    blood_ark_client_answering.a_primal_structure_elevator_track__client_has_platform_implementation(mut track)
+    let exp = blood_ark_client_core.APrimalStructureExplosive {}
+    blood_ark_client_answering.a_primal_structure_explosive__net_ignore_destruction_events_implementation(mut exp)
+    let turret = blood_ark_client_core.APrimalStructureTurret {}
+    blood_ark_client_answering.a_primal_structure_turret__finish_warning(mut turret)
     (st.b_client_received_structures_placed_on_floor, st.b_ignore_destruction_effects, track.b_has_base, exp.b_ignore_destruction_effects, turret.b_warned)
 }
 
@@ -493,22 +493,22 @@ pub fn structure_net_flags_and_turret_warn(ignore_fx: bool) -> (bool, bool, bool
 /// @derived ShooterGame.exe APrimalStructurePlacer::IsItemFlippable
 @budget(max_heap_allocs: 0)
 pub fn build_placer_item_flippable(item_ptr: u64, flippable: bool) -> bool {
-    let placer = blood_ark_functions.APrimalStructurePlacer { item_to_place: item_ptr }
-    let item = blood_ark_functions.UPrimalItem { b_is_flippable: flippable }
-    placer.is_item_flippable(item)
+    let placer = blood_ark_client_core.APrimalStructurePlacer { item_to_place: item_ptr }
+    let item = blood_ark_client_core.UPrimalItem { b_is_flippable: flippable }
+    blood_ark_client_player_base.a_primal_structure_placer__is_item_flippable(placer, item)
 }
 
 /// Reads a structure placer's last hit location and yaw via lifted `ShooterGame.exe` `APrimalStructurePlacer::GetLastPlacementProperties`.
 /// @derived ShooterGame.exe APrimalStructurePlacer::GetLastPlacementProperties
 @budget(max_heap_allocs: 0)
 pub fn build_placer_last_placement(hx: f32, hy: f32, hz: f32, yaw: f32) -> (f32, f32, f32, f32) {
-    let placer = blood_ark_functions.APrimalStructurePlacer {
+    let placer = blood_ark_client_core.APrimalStructurePlacer {
         last_hit_loc_x: hx, last_hit_loc_y: hy, last_hit_loc_z: hz, last_hit_rotation_yaw: yaw,
     }
-    let loc = blood_ark_functions.FVector {}
-    let hit_rot = blood_ark_functions.FRotator {}
-    let view_rot = blood_ark_functions.FRotator {}
-    placer.get_last_placement_properties(mut loc, mut hit_rot, mut view_rot)
+    let loc = blood_ark_client_core.FVector {}
+    let hit_rot = blood_ark_client_core.FRotator {}
+    let view_rot = blood_ark_client_core.FRotator {}
+    blood_ark_client_player_base.a_primal_structure_placer__get_last_placement_properties(placer, mut loc, mut hit_rot, mut view_rot)
     (loc.x, loc.y, loc.z, hit_rot.yaw)
 }
 

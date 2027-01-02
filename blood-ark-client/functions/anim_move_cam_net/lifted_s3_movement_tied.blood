@@ -1,0 +1,278 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_movement".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_anim_move_cam_net
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s3_movement_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "FNetworkPredictionData_Client_Character::CreateSavedMove" => {
+            let this = blood_ark_client_core.Nl_FNetworkPredictionData_Client_Character { saved_moves_count: f.number(["this.SavedMoves#num"]).to_i32(), max_saved_move_count: f.number(["this.MaxSavedMoveCount"]).to_i32(), saved_moves_room: f.number(["this.SavedMoves#max"]).to_i32(), free_moves_count: f.number(["this.FreeMoves#num"]).to_i32(), free_moves_room: f.number(["this.FreeMoves#max"]).to_i32(), free_moves_data: f.thing(["this.FreeMoves#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let heap1 = blood_ark_client_core.Nl_FSavedMove_Character {}
+            let arr_197 = blood_ark_client_core.Nl_TSharedPtr_FSavedMove_Character_0 {}
+            let e_23_37 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let e_23_36 = blood_ark_client_core.Nl_FSavedMove_Character {}
+            let arr_197_u64: Vec<u64> = []
+            let given = f_network_prediction_data_client_character_create_saved_move(mut this, arg1, arg3, heap1, arr_197, e_23_37, e_23_36, arr_197_u64, mut f.heard)
+            f.put(["this.SavedMoves#data"], f.heard.thing(this.saved_moves_data))
+            f.put(["this.SavedMoves#num"], "${this.saved_moves_count}")
+            f.put(["this.SavedMoves#max"], "${this.saved_moves_room}")
+            f.put(["this.FreeMoves#data"], f.heard.thing(this.free_moves_data))
+            f.put(["this.FreeMoves#num"], "${this.free_moves_count}")
+            f.put(["this.FreeMoves#max"], "${this.free_moves_room}")
+            f.give("${given}")
+        }
+        "FSavedMove_Character::SetInitialPosition" => {
+            let this = blood_ark_client_core.Nl_FSavedMove_Character {  }
+            let arg1_obj = blood_ark_client_core.Nl_ACharacter { root_component: f.thing(["arg0*.RootComponent"]), default_actor_location_x: f.f32(["arg0*.DefaultActorLocation.X"]), default_actor_location_y: f.f32(["arg0*.DefaultActorLocation.Y"]), default_actor_location_z: f.f32(["arg0*.DefaultActorLocation.Z"]), based_movement_movement_base: f.thing(["arg0*.BasedMovement.MovementBase"]), based_movement_bone_name: f.name(["arg0*.BasedMovement.BoneName"]), based_movement_location_x: f.f32(["arg0*.BasedMovement.Location.X"]), based_movement_location_y: f.f32(["arg0*.BasedMovement.Location.Y"]), based_movement_location_z: f.f32(["arg0*.BasedMovement.Location.Z"]), controller: f.thing(["arg0*.Controller"]), character_movement_object: f.thing(["arg0*.CharacterMovement.Object"]) }
+            let n2_0 = blood_ark_client_core.Nl_USceneComponent {}
+            let n2_20 = blood_ark_client_core.Nl_UCharacterMovementComponent {}
+            let n2_24 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let n2_24_u_skeletal_mesh_component = blood_ark_client_core.Nl_USkeletalMeshComponent {}
+            let n2_114 = blood_ark_client_core.Nl_AController {}
+            let n2_118 = blood_ark_client_core.Nl_UCapsuleComponent {}
+            let n17_94 = blood_ark_client_core.Nl_USkeletalMesh {}
+            let arr_1286_u32: Vec<u32> = []
+            f_saved_move_character_set_initial_position(mut this, arg1_obj, n2_0, n2_20, n2_24, n2_24_u_skeletal_mesh_component, n2_114, n2_118, n17_94, arr_1286_u32, mut f.heard)
+            f.put(["this.CustomTimeDilation"], f.heard.f32(this.custom_time_dilation))
+            f.put(["this.StartLocation.X"], f.heard.f32(this.start_location_x))
+            f.put(["this.StartLocation.Y"], f.heard.f32(this.start_location_y))
+            f.put(["this.StartLocation.Z"], f.heard.f32(this.start_location_z))
+            f.put(["this.StartRelativeLocation.X"], f.heard.f32(this.start_relative_location_x))
+            f.put(["this.StartRelativeLocation.Y"], f.heard.f32(this.start_relative_location_y))
+            f.put(["this.StartRelativeLocation.Z"], f.heard.f32(this.start_relative_location_z))
+            f.put(["this.StartVelocity.X"], f.heard.f32(this.start_velocity_x))
+            f.put(["this.StartVelocity.Y"], f.heard.f32(this.start_velocity_y))
+            f.put(["this.StartVelocity.Z"], f.heard.f32(this.start_velocity_z))
+            f.put(["this.StartFloor.bBlockingHit"], if this.start_floor_b_blocking_hit { "T" } else { "F" })
+            f.put(["this.StartFloor.bShouldSlide"], if this.start_floor_b_should_slide { "T" } else { "F" })
+            f.put(["this.StartFloor.bWalkableFloor"], if this.start_floor_b_walkable_floor { "T" } else { "F" })
+            f.put(["this.StartFloor.bLineTrace"], if this.start_floor_b_line_trace { "T" } else { "F" })
+            f.put(["this.StartFloor.FloorDist"], f.heard.f32(this.start_floor_floor_dist))
+            f.put(["this.StartFloor.LineDist"], f.heard.f32(this.start_floor_line_dist))
+            f.put(["this.StartFloor.HitResult.bBlockingHit"], if this.start_floor_hit_result_b_blocking_hit { "T" } else { "F" })
+            f.put(["this.StartFloor.HitResult.bStartPenetrating"], if this.start_floor_hit_result_b_start_penetrating { "T" } else { "F" })
+            f.put(["this.StartFloor.HitResult.bVolatileCollision"], if this.start_floor_hit_result_b_volatile_collision { "T" } else { "F" })
+            f.put(["this.StartFloor.HitResult.Time"], f.heard.f32(this.start_floor_hit_result_time))
+            f.put(["this.StartFloor.HitResult.Location.X"], f.heard.f32(this.start_floor_hit_result_location_x))
+            f.put(["this.StartFloor.HitResult.Location.Y"], f.heard.f32(this.start_floor_hit_result_location_y))
+            f.put(["this.StartFloor.HitResult.Location.Z"], f.heard.f32(this.start_floor_hit_result_location_z))
+            f.put(["this.StartFloor.HitResult.Normal.X"], f.heard.f32(this.start_floor_hit_result_normal_x))
+            f.put(["this.StartFloor.HitResult.Normal.Y"], f.heard.f32(this.start_floor_hit_result_normal_y))
+            f.put(["this.StartFloor.HitResult.Normal.Z"], f.heard.f32(this.start_floor_hit_result_normal_z))
+            f.put(["this.StartFloor.HitResult.ImpactPoint.X"], f.heard.f32(this.start_floor_hit_result_impact_point_x))
+            f.put(["this.StartFloor.HitResult.ImpactPoint.Y"], f.heard.f32(this.start_floor_hit_result_impact_point_y))
+            f.put(["this.StartFloor.HitResult.ImpactPoint.Z"], f.heard.f32(this.start_floor_hit_result_impact_point_z))
+            f.put(["this.StartFloor.HitResult.ImpactNormal.X"], f.heard.f32(this.start_floor_hit_result_impact_normal_x))
+            f.put(["this.StartFloor.HitResult.ImpactNormal.Y"], f.heard.f32(this.start_floor_hit_result_impact_normal_y))
+            f.put(["this.StartFloor.HitResult.ImpactNormal.Z"], f.heard.f32(this.start_floor_hit_result_impact_normal_z))
+            f.put(["this.StartFloor.HitResult.TraceStart.X"], f.heard.f32(this.start_floor_hit_result_trace_start_x))
+            f.put(["this.StartFloor.HitResult.TraceStart.Y"], f.heard.f32(this.start_floor_hit_result_trace_start_y))
+            f.put(["this.StartFloor.HitResult.TraceStart.Z"], f.heard.f32(this.start_floor_hit_result_trace_start_z))
+            f.put(["this.StartFloor.HitResult.TraceEnd.X"], f.heard.f32(this.start_floor_hit_result_trace_end_x))
+            f.put(["this.StartFloor.HitResult.TraceEnd.Y"], f.heard.f32(this.start_floor_hit_result_trace_end_y))
+            f.put(["this.StartFloor.HitResult.TraceEnd.Z"], f.heard.f32(this.start_floor_hit_result_trace_end_z))
+            f.put(["this.StartFloor.HitResult.PenetrationDepth"], f.heard.f32(this.start_floor_hit_result_penetration_depth))
+            f.put(["this.StartFloor.HitResult.Item"], "${this.start_floor_hit_result_item}")
+            f.put(["this.StartFloor.HitResult.PhysMaterial.ObjectIndex"], "${this.start_floor_hit_result_phys_material_object_index}")
+            f.put(["this.StartFloor.HitResult.PhysMaterial.ObjectSerialNumber"], "${this.start_floor_hit_result_phys_material_object_serial_number}")
+            f.put(["this.StartFloor.HitResult.Actor.ObjectIndex"], "${this.start_floor_hit_result_actor_object_index}")
+            f.put(["this.StartFloor.HitResult.Actor.ObjectSerialNumber"], "${this.start_floor_hit_result_actor_object_serial_number}")
+            f.put(["this.StartFloor.HitResult.Component.ObjectIndex"], "${this.start_floor_hit_result_component_object_index}")
+            f.put(["this.StartFloor.HitResult.Component.ObjectSerialNumber"], "${this.start_floor_hit_result_component_object_serial_number}")
+            f.put(["this.StartFloor.HitResult.BodyInstance"], f.heard.thing(this.start_floor_hit_result_body_instance))
+            f.put(["this.StartFloor.HitResult.BoneName"], f.heard.name(this.start_floor_hit_result_bone_name))
+            f.put(["this.StartFloor.HitResult.FaceIndex"], "${this.start_floor_hit_result_face_index}")
+            f.put(["this.StartRotation.Pitch"], f.heard.f32(this.start_rotation_pitch))
+            f.put(["this.StartRotation.Yaw"], f.heard.f32(this.start_rotation_yaw))
+            f.put(["this.StartRotation.Roll"], f.heard.f32(this.start_rotation_roll))
+            f.put(["this.StartControlRotation.Pitch"], f.heard.f32(this.start_control_rotation_pitch))
+            f.put(["this.StartControlRotation.Yaw"], f.heard.f32(this.start_control_rotation_yaw))
+            f.put(["this.StartControlRotation.Roll"], f.heard.f32(this.start_control_rotation_roll))
+            f.put(["this.StartBaseRotation.X"], f.heard.f32(this.start_base_rotation_x))
+            f.put(["this.StartBaseRotation.Y"], f.heard.f32(this.start_base_rotation_y))
+            f.put(["this.StartBaseRotation.Z"], f.heard.f32(this.start_base_rotation_z))
+            f.put(["this.StartCapsuleRadius"], f.heard.f32(this.start_capsule_radius))
+            f.put(["this.StartCapsuleHalfHeight"], f.heard.f32(this.start_capsule_half_height))
+            f.put(["this.StartBase.ObjectIndex"], "${this.start_base_object_index}")
+            f.put(["this.StartBase.ObjectSerialNumber"], "${this.start_base_object_serial_number}")
+            f.put(["this.StartBoneName"], f.heard.name(this.start_bone_name))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::AdjustFloorHeight" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { current_floor_b_blocking_hit: f.bool(["this.CurrentFloor.bBlockingHit"]), current_floor_b_line_trace: f.bool(["this.CurrentFloor.bLineTrace"]), current_floor_floor_dist: f.f32(["this.CurrentFloor.FloorDist"]), b_maintain_horizontal_ground_velocity: f.bool(["this.bMaintainHorizontalGroundVelocity"]), b_impart_base_velocity_x: f.bool(["this.bImpartBaseVelocityX"]), b_impart_base_velocity_y: f.bool(["this.bImpartBaseVelocityY"]), b_impart_base_velocity_z: f.bool(["this.bImpartBaseVelocityZ"]), b_impart_base_angular_velocity: f.bool(["this.bImpartBaseAngularVelocity"]), b_can_slide: f.bool(["this.bCanSlide"]), b_just_teleported: f.bool(["this.bJustTeleported"]), b_network_update_received: f.bool(["this.bNetworkUpdateReceived"]), b_network_movement_mode_changed: f.bool(["this.bNetworkMovementModeChanged"]), b_notify_apex: f.bool(["this.bNotifyApex"]), b_cheat_flying: f.bool(["this.bCheatFlying"]), b_wants_to_crouch: f.bool(["this.bWantsToCrouch"]), b_wants_to_prone: f.bool(["this.bWantsToProne"]), b_crouch_maintains_base_location: f.bool(["this.bCrouchMaintainsBaseLocation"]), b_ignore_base_rotation: f.bool(["this.bIgnoreBaseRotation"]), b_fast_attached_move: f.bool(["this.bFastAttachedMove"]), b_always_check_floor: f.bool(["this.bAlwaysCheckFloor"]), b_use_flat_base_for_floor_checks: f.bool(["this.bUseFlatBaseForFloorChecks"]), b_performing_jump_off: f.bool(["this.bPerformingJumpOff"]), b_requested_move_use_acceleration: f.bool(["this.bRequestedMoveUseAcceleration"]), b_acceleration_follows_rotation: f.bool(["this.bAccelerationFollowsRotation"]), b_prevent_water_surface_hopping: f.bool(["this.bPreventWaterSurfaceHopping"]), b_check_falling_ai_temp_ignore_dino_rider_mesh: f.bool(["this.bCheckFallingAITempIgnoreDinoRiderMesh"]), b_always_check_for_invallid_floor: f.bool(["this.bAlwaysCheckForInvallidFloor"]), b_falling_ai_temp_ignore_dino_rider_mesh: f.bool(["this.bFallingAITempIgnoreDinoRiderMesh"]), b_disable_timestamp_verification: f.bool(["this.bDisableTimestampVerification"]), updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), b_constrain_to_plane: f.bool(["this.bConstrainToPlane"]), plane_constraint_normal_y: f.f32(["this.PlaneConstraintNormal.Y"]), plane_constraint_normal_x: f.f32(["this.PlaneConstraintNormal.X"]), plane_constraint_normal_z: f.f32(["this.PlaneConstraintNormal.Z"]), move_component_flags: f.number(["this.MoveComponentFlags"]).to_u32() }
+            let n1_5 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let n14_48 = blood_ark_client_core.Nl_USceneComponent {}
+            let arr_5537_u64: Vec<u64> = []
+            u_character_movement_component_adjust_floor_height(mut this, n1_5, n14_48, arr_5537_u64, mut f.heard)
+            f.put(["this.CurrentFloor.FloorDist"], f.heard.f32(this.current_floor_floor_dist))
+            f.put(["this.bMaintainHorizontalGroundVelocity"], if this.b_maintain_horizontal_ground_velocity { "T" } else { "F" })
+            f.put(["this.bImpartBaseVelocityX"], if this.b_impart_base_velocity_x { "T" } else { "F" })
+            f.put(["this.bImpartBaseVelocityY"], if this.b_impart_base_velocity_y { "T" } else { "F" })
+            f.put(["this.bImpartBaseVelocityZ"], if this.b_impart_base_velocity_z { "T" } else { "F" })
+            f.put(["this.bImpartBaseAngularVelocity"], if this.b_impart_base_angular_velocity { "T" } else { "F" })
+            f.put(["this.bCanSlide"], if this.b_can_slide { "T" } else { "F" })
+            f.put(["this.bJustTeleported"], if this.b_just_teleported { "T" } else { "F" })
+            f.put(["this.bNetworkUpdateReceived"], if this.b_network_update_received { "T" } else { "F" })
+            f.put(["this.bNetworkMovementModeChanged"], if this.b_network_movement_mode_changed { "T" } else { "F" })
+            f.put(["this.bNotifyApex"], if this.b_notify_apex { "T" } else { "F" })
+            f.put(["this.bCheatFlying"], if this.b_cheat_flying { "T" } else { "F" })
+            f.put(["this.bWantsToCrouch"], if this.b_wants_to_crouch { "T" } else { "F" })
+            f.put(["this.bWantsToProne"], if this.b_wants_to_prone { "T" } else { "F" })
+            f.put(["this.bCrouchMaintainsBaseLocation"], if this.b_crouch_maintains_base_location { "T" } else { "F" })
+            f.put(["this.bIgnoreBaseRotation"], if this.b_ignore_base_rotation { "T" } else { "F" })
+            f.put(["this.bFastAttachedMove"], if this.b_fast_attached_move { "T" } else { "F" })
+            f.put(["this.bAlwaysCheckFloor"], if this.b_always_check_floor { "T" } else { "F" })
+            f.put(["this.bUseFlatBaseForFloorChecks"], if this.b_use_flat_base_for_floor_checks { "T" } else { "F" })
+            f.put(["this.bPerformingJumpOff"], if this.b_performing_jump_off { "T" } else { "F" })
+            f.put(["this.bRequestedMoveUseAcceleration"], if this.b_requested_move_use_acceleration { "T" } else { "F" })
+            f.put(["this.bAccelerationFollowsRotation"], if this.b_acceleration_follows_rotation { "T" } else { "F" })
+            f.put(["this.bPreventWaterSurfaceHopping"], if this.b_prevent_water_surface_hopping { "T" } else { "F" })
+            f.put(["this.bCheckFallingAITempIgnoreDinoRiderMesh"], if this.b_check_falling_ai_temp_ignore_dino_rider_mesh { "T" } else { "F" })
+            f.put(["this.bAlwaysCheckForInvallidFloor"], if this.b_always_check_for_invallid_floor { "T" } else { "F" })
+            f.put(["this.bFallingAITempIgnoreDinoRiderMesh"], if this.b_falling_ai_temp_ignore_dino_rider_mesh { "T" } else { "F" })
+            f.put(["this.bDisableTimestampVerification"], if this.b_disable_timestamp_verification { "T" } else { "F" })
+            f.give("-")
+        }
+        "UCharacterMovementComponent::CalcVelocity" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            u_character_movement_component_calc_velocity(mut this, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ClientAckGoodMove_Implementation" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            u_character_movement_component_client_ack_good_move_implementation(mut this, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::Crouch" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            u_character_movement_component_crouch(mut this, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.give("-")
+        }
+        "UCharacterMovementComponent::FindWaterLine" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), updated_component: f.thing(["this.UpdatedComponent"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let given = u_character_movement_component_find_water_line(this, arg1, arg2, mut f.heard)
+            f.give("${given}")
+        }
+        "UCharacterMovementComponent::GetGravityZ" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { gravity_scale: f.f32(["this.GravityScale"]), updated_component: f.thing(["this.UpdatedComponent"]) }
+            let xmm0 = f.number(["xmm0"])
+            let world = blood_ark_client_core.Nl_UWorld { persistent_level: f.thing(["world.PersistentLevel"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            let n18_5 = blood_ark_client_core.Nl_AActor {}
+            let n1_0 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let given = u_character_movement_component_get_gravity_z(this, xmm0, world, n18_5, n1_0, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UCharacterMovementComponent::GetPredictionData_Server_Character" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent {  }
+            let given = u_character_movement_component_get_prediction_data_server_character(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UCharacterMovementComponent::NewFallVelocity" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]), client_moved_data_count: f.number(["this.ClientMovedData#num"]).to_i32(), buoyancy: f.f32(["this.Buoyancy"]), b_prevent_water_surface_hopping: f.bool(["this.bPreventWaterSurfaceHopping"]), prevent_water_hopping_plane_offset: f.f32(["this.PreventWaterHoppingPlaneOffset"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3_obj = blood_ark_client_core.Nl_FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
+            let arg2_obj = blood_ark_client_core.Nl_FVector { y: f.f32(["arg1*.Y"]), x: f.f32(["arg1*.X"]), z: f.f32(["arg1*.Z"]) }
+            let arg4 = f.number(["arg3"])
+            let n16_10 = blood_ark_client_core.Nl_APhysicsVolume {}
+            let n1_8 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let n15_9 = blood_ark_client_core.Nl_APhysicsVolume {}
+            let n18_55 = blood_ark_client_core.Nl_UBrushComponent {}
+            let n17_56 = blood_ark_client_core.Nl_UBrushComponent {}
+            let n1_0 = blood_ark_client_core.Nl_ACharacter {}
+            let n14_22 = blood_ark_client_core.Nl_USceneComponent {}
+            let n14_21 = blood_ark_client_core.Nl_UCapsuleComponent {}
+            let world = blood_ark_client_core.Nl_UWorld { physics_scene: f.thing(["world.PhysicsScene"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            let given = u_character_movement_component_new_fall_velocity(mut this, arg1, arg3_obj, arg2_obj, arg4, n16_10, n1_8, n15_9, n18_55, n17_56, n1_0, n14_22, n14_21, world, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.give("${given}")
+        }
+        "UCharacterMovementComponent::PhysFlying" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { b_use_async_walking: f.bool(["this.bUseAsyncWalking"]), b_dedicated_force_ticking_every_frame: f.bool(["this.bDedicatedForceTickingEveryFrame"]), b_prevent_exiting_water: f.bool(["this.bPreventExitingWater"]), force_big_pushing_time: f.f64(["this.ForceBigPushingTime"]), root_motion_params_b_has_root_motion: f.bool(["this.RootMotionParams.bHasRootMotion"]), b_cheat_flying: f.bool(["this.bCheatFlying"]), acceleration_x: f.f32(["this.Acceleration.X"]), acceleration_y: f.f32(["this.Acceleration.Y"]), acceleration_z: f.f32(["this.Acceleration.Z"]), b_has_requested_velocity: f.bool(["this.bHasRequestedVelocity"]), b_last_has_requested_velocity: f.bool(["this.bLastHasRequestedVelocity"]), b_force_prevent_exiting_water: f.bool(["this.bForcePreventExitingWater"]), updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), b_maintain_horizontal_ground_velocity: f.bool(["this.bMaintainHorizontalGroundVelocity"]), b_impart_base_velocity_x: f.bool(["this.bImpartBaseVelocityX"]), b_impart_base_velocity_y: f.bool(["this.bImpartBaseVelocityY"]), b_impart_base_velocity_z: f.bool(["this.bImpartBaseVelocityZ"]), b_impart_base_angular_velocity: f.bool(["this.bImpartBaseAngularVelocity"]), b_can_slide: f.bool(["this.bCanSlide"]), b_network_update_received: f.bool(["this.bNetworkUpdateReceived"]), b_network_movement_mode_changed: f.bool(["this.bNetworkMovementModeChanged"]), b_notify_apex: f.bool(["this.bNotifyApex"]), b_wants_to_crouch: f.bool(["this.bWantsToCrouch"]), b_wants_to_prone: f.bool(["this.bWantsToProne"]), b_crouch_maintains_base_location: f.bool(["this.bCrouchMaintainsBaseLocation"]), b_ignore_base_rotation: f.bool(["this.bIgnoreBaseRotation"]), b_fast_attached_move: f.bool(["this.bFastAttachedMove"]), b_always_check_floor: f.bool(["this.bAlwaysCheckFloor"]), b_use_flat_base_for_floor_checks: f.bool(["this.bUseFlatBaseForFloorChecks"]), b_performing_jump_off: f.bool(["this.bPerformingJumpOff"]), b_requested_move_use_acceleration: f.bool(["this.bRequestedMoveUseAcceleration"]), b_acceleration_follows_rotation: f.bool(["this.bAccelerationFollowsRotation"]), b_prevent_water_surface_hopping: f.bool(["this.bPreventWaterSurfaceHopping"]), b_check_falling_ai_temp_ignore_dino_rider_mesh: f.bool(["this.bCheckFallingAITempIgnoreDinoRiderMesh"]), b_always_check_for_invallid_floor: f.bool(["this.bAlwaysCheckForInvallidFloor"]), b_falling_ai_temp_ignore_dino_rider_mesh: f.bool(["this.bFallingAITempIgnoreDinoRiderMesh"]), b_disable_timestamp_verification: f.bool(["this.bDisableTimestampVerification"]), move_component_flags: f.number(["this.MoveComponentFlags"]).to_u32(), plane_constraint_normal_y: f.f32(["this.PlaneConstraintNormal.Y"]), plane_constraint_normal_x: f.f32(["this.PlaneConstraintNormal.X"]), plane_constraint_normal_z: f.f32(["this.PlaneConstraintNormal.Z"]), b_requested_move_with_max_speed: f.bool(["this.bRequestedMoveWithMaxSpeed"]), b_was_avoidance_updated: f.bool(["this.bWasAvoidanceUpdated"]), b_use_rvo_post_process: f.bool(["this.bUseRVOPostProcess"]), b_defer_update_based_movement: f.bool(["this.bDeferUpdateBasedMovement"]), b_prevent_entering_water: f.bool(["this.bPreventEnteringWater"]), b_pending_launch_no_lower_velocity: f.bool(["this.bPendingLaunchNoLowerVelocity"]), b_force_next_tick_update: f.bool(["this.bForceNextTickUpdate"]), requested_velocity_x: f.f32(["this.RequestedVelocity.X"]), requested_velocity_y: f.f32(["this.RequestedVelocity.Y"]), requested_velocity_z: f.f32(["this.RequestedVelocity.Z"]), cached_owner: f.thing(["this.CachedOwner"]), b_constrain_to_plane: f.bool(["this.bConstrainToPlane"]) }
+            let arg2 = f.number(["arg1"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let n1_8 = blood_ark_client_core.Nl_UWorld {}
+            let n14_9 = blood_ark_client_core.Nl_UNetDriver {}
+            let n1_17 = blood_ark_client_core.Nl_ACharacter {}
+            let n1_27 = blood_ark_client_core.Nl_ACharacter {}
+            let world = blood_ark_client_core.Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]), physics_scene: f.thing(["world.PhysicsScene"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n17_64 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let n1_142 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let n16_206 = blood_ark_client_core.Nl_USkeletalMeshComponent {}
+            let n20_144 = blood_ark_client_core.Nl_APhysicsVolume {}
+            let n28_143 = blood_ark_client_core.Nl_APhysicsVolume {}
+            let n30_216 = blood_ark_client_core.Nl_UBrushComponent {}
+            let n29_217 = blood_ark_client_core.Nl_UBrushComponent {}
+            let n17_75 = blood_ark_client_core.Nl_USceneComponent {}
+            let n17_95 = blood_ark_client_core.Nl_UCapsuleComponent {}
+            let n31_195 = blood_ark_client_core.Nl_AActor {}
+            let n28_241 = blood_ark_client_core.Nl_USceneComponent {}
+            u_character_movement_component_phys_flying(this, arg2, xmm1, xmm3, n1_8, n14_9, n1_17, n1_27, world, n17_64, n1_142, n16_206, n20_144, n28_143, n30_216, n29_217, n17_75, n17_95, n31_195, n28_241, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ServerMoveHandleClientErrorForDinos" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent {  }
+            u_character_movement_component_server_move_handle_client_error_for_dinos(this, f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::SetMovementMode" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { b_cheat_flying: f.bool(["this.bCheatFlying"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), custom_movement_mode: f.number(["this.CustomMovementMode"]).to_u8(), character_owner: f.thing(["this.CharacterOwner"]), b_prevent_physics_mode_change: f.bool(["this.bPreventPhysicsModeChange"]), pending_async_traces_count: f.number(["this.PendingAsyncTraces#num"]).to_i32(), pending_async_traces_room: f.number(["this.PendingAsyncTraces#max"]).to_i32(), pending_async_traces_data: f.number(["this.PendingAsyncTraces#data"]), updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            u_character_movement_component_set_movement_mode(mut this, arg1, arg2, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.put(["this.MovementMode"], "${this.movement_mode}")
+            f.put(["this.CustomMovementMode"], "${this.custom_movement_mode}")
+            f.put(["this.PendingAsyncTraces#data"], f.heard.thing(this.pending_async_traces_data))
+            f.put(["this.PendingAsyncTraces#num"], "${this.pending_async_traces_count}")
+            f.put(["this.PendingAsyncTraces#max"], "${this.pending_async_traces_room}")
+            f.give("-")
+        }
+        "UCharacterMovementComponent::StartFalling" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), updated_component: f.thing(["this.UpdatedComponent"]), movement_mode: f.number(["this.MovementMode"]).to_u8(), b_prevent_physics_mode_change: f.bool(["this.bPreventPhysicsModeChange"]), pending_async_traces_count: f.number(["this.PendingAsyncTraces#num"]).to_i32(), pending_async_traces_room: f.number(["this.PendingAsyncTraces#max"]).to_i32(), pending_async_traces_data: f.number(["this.PendingAsyncTraces#data"]), custom_movement_mode: f.number(["this.CustomMovementMode"]).to_u8(), max_simulation_iterations: f.number(["this.MaxSimulationIterations"]).to_i32(), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]) }
+            let arg1 = f.number(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg4_obj = blood_ark_client_core.Nl_FVector {}
+            let n1_0 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let arg5_obj = blood_ark_client_core.Nl_FVector {}
+            u_character_movement_component_start_falling(mut this, arg1, xmm2, xmm3, arg4_obj, n1_0, arg5_obj, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.put(["this.MovementMode"], "${this.movement_mode}")
+            f.put(["this.CustomMovementMode"], "${this.custom_movement_mode}")
+            f.put(["this.PendingAsyncTraces#data"], f.heard.thing(this.pending_async_traces_data))
+            f.put(["this.PendingAsyncTraces#num"], "${this.pending_async_traces_count}")
+            f.put(["this.PendingAsyncTraces#max"], "${this.pending_async_traces_room}")
+            f.give("-")
+        }
+        "UCharacterMovementComponent::UnCrouch" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
+            u_character_movement_component_un_crouch(mut this, mut f.heard)
+            f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
+            f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
+            f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

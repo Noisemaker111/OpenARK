@@ -51,7 +51,7 @@ priv fn umg_compute_desired_size(
         } else {
             (0.0f32, 0.0f32, false, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
         }
-        let sbox = blood_ark_functions.SBox {
+        let sbox = blood_ark_client_core.SBox {
             width_override_value_size: if umg_size_used(n.width_override) is .Some(v) { v * ui_scale } else { -1.0f32 },
             height_override_value_size: if umg_size_used(n.height_override) is .Some(v) { v * ui_scale } else { -1.0f32 },
             min_desired_width_value_size: if umg_size_used(n.min_desired_w) is .Some(v) { v * ui_scale } else { -1.0f32 },
@@ -63,13 +63,13 @@ priv fn umg_compute_desired_size(
             child_slot_slot_padding_value_right: pr,
             child_slot_slot_padding_value_bottom: pb,
         }
-        let child = blood_ark_functions.SWidget {
+        let child = blood_ark_client_core.SWidget {
             visibility_value_value: if collapsed { 2u32 } else { 0u32 },
             desired_size_x: dw,
             desired_size_y: dh,
         }
-        let heard = blood_ark_functions.Heard {}
-        let sz = sbox.compute_desired_size(child, mut heard)
+        let heard = blood_ark_client_core.Heard {}
+        let sz = blood_ark_client_ui_widgets.s_box__compute_desired_size(sbox, child, mut heard)
         return (sz.x, sz.y)
     }
     if cls == "CanvasPanel" {
@@ -130,48 +130,48 @@ priv fn umg_compute_desired_size(
     if cls == "UniformGridPanel" { return umg_even_grid_size(doc, n, umg_child_sizes(doc, n, bank, ui_scale, depth), ui_scale) }
     if cls == "GridPanel" {
         let cells = umg_grid_cells(doc, n, umg_child_sizes(doc, n, bank, ui_scale, depth), ui_scale)
-        let gp = blood_ark_functions.SGridPanel {
+        let gp = blood_ark_client_core.SGridPanel {
             total_desired_sizes_x: umg_grid_reach(cells.cols, 0i32, cells.cols.len().to_i32()).1,
             total_desired_sizes_y: umg_grid_reach(cells.rows, 0i32, cells.rows.len().to_i32()).1,
         }
-        let gsz = gp.compute_desired_size()
+        let gsz = blood_ark_client_ui_widgets.s_grid_panel__compute_desired_size(gp)
         return (gsz.x, gsz.y)
     }
     if cls == "CircularThrobber" {
         let r = if umg_size_used(n.width_override) is .Some(v) { v * 0.5f32 } else { 16.0f32 }
-        let sz = (blood_ark_functions.SCircularThrobber { radius: r }).compute_desired_size()
+        let sz = blood_ark_client_ui_widgets.s_circular_throbber__compute_desired_size((blood_ark_client_core.SCircularThrobber { radius: r }))
         return (sz.x * ui_scale, sz.y * ui_scale)
     }
     if cls == "CustomPaintWidget" {
-        let sz = (blood_ark_functions.SCustomPaintWidget {}).compute_desired_size()
+        let sz = blood_ark_client_ui_widgets.s_custom_paint_widget__compute_desired_size((blood_ark_client_core.SCustomPaintWidget {}))
         return (sz.x * ui_scale, sz.y * ui_scale)
     }
     if cls == "DockingCross" {
-        let sz = (blood_ark_functions.SDockingCross {}).compute_desired_size()
+        let sz = blood_ark_client_ui_widgets.s_docking_cross__compute_desired_size((blood_ark_client_core.SDockingCross {}))
         return (sz.x * ui_scale, sz.y * ui_scale)
     }
     if cls == "PopupLayer" {
-        let sz = (blood_ark_functions.SPopupLayer {}).compute_desired_size()
+        let sz = blood_ark_client_ui_widgets.s_popup_layer__compute_desired_size((blood_ark_client_core.SPopupLayer {}))
         return (sz.x * ui_scale, sz.y * ui_scale)
     }
     if cls == "Separator" {
         let thick = if n.spacer_h > 0.0f32 { n.spacer_h } else { 1.0f32 }
-        let sz = (blood_ark_functions.SSeparator { orientation: 0u32, thickness: thick }).compute_desired_size()
+        let sz = blood_ark_client_ui_widgets.s_separator__compute_desired_size((blood_ark_client_core.SSeparator { orientation: 0u32, thickness: thick }))
         return (sz.x * ui_scale, sz.y * ui_scale)
     }
     if cls == "ThemeColorBlocksBar" {
-        let sz = (blood_ark_functions.SThemeColorBlocksBar {}).compute_desired_size()
+        let sz = blood_ark_client_ui_widgets.s_theme_color_blocks_bar__compute_desired_size((blood_ark_client_core.SThemeColorBlocksBar {}))
         return (sz.x * ui_scale, sz.y * ui_scale)
     }
     if cls == "Slider" {
-        let st = blood_ark_functions.FSliderStyle { normal_thumb_image_image_size_y: n.fill_brush.image_h }
+        let st = blood_ark_client_core.FSliderStyle { normal_thumb_image_image_size_y: n.fill_brush.image_h }
         let orient = if n.live.slider_vertical { 1u32 } else { 0u32 }
-        let sz = (blood_ark_functions.SSlider { style: 1u64, orientation: orient }).compute_desired_size(st)
+        let sz = blood_ark_client_ui_widgets.s_slider__compute_desired_size((blood_ark_client_core.SSlider { style: 1u64, orientation: orient }), st)
         return (sz.x * ui_scale, sz.y * ui_scale)
     }
     if cls == "FxWidget" {
         let (cw, ch) = if !n.children.is_empty() { umg_compute_desired_size(doc, n.children[0], bank, ui_scale, depth + 1u32) } else { (0.0f32, 0.0f32) }
-        let sz = (blood_ark_functions.SFxWidget { layout_scale_value: 1.0f32 }).compute_desired_size(blood_ark_functions.SWidget { desired_size_x: cw, desired_size_y: ch })
+        let sz = blood_ark_client_ui_widgets.s_fx_widget__compute_desired_size((blood_ark_client_core.SFxWidget { layout_scale_value: 1.0f32 }), blood_ark_client_core.SWidget { desired_size_x: cw, desired_size_y: ch })
         return (sz.x, sz.y)
     }
     if cls == "ScissorRectBox" {
@@ -183,7 +183,7 @@ priv fn umg_compute_desired_size(
         } else {
             (0.0f32, 0.0f32, false)
         }
-        let sz = (blood_ark_functions.SScissorRectBox {}).compute_desired_size(blood_ark_functions.SWidget { visibility_value_value: if col { 2u32 } else { 0u32 }, desired_size_x: cw, desired_size_y: ch })
+        let sz = blood_ark_client_ui_widgets.s_scissor_rect_box__compute_desired_size((blood_ark_client_core.SScissorRectBox {}), blood_ark_client_core.SWidget { visibility_value_value: if col { 2u32 } else { 0u32 }, desired_size_x: cw, desired_size_y: ch })
         return (sz.x, sz.y)
     }
     if n.own_size is .Some((w, h)) { return (w * ui_scale, h * ui_scale) }
@@ -578,7 +578,7 @@ priv fn umg_emit_primal_item_slot_overlay(
 pub fn umg_inner_padding(n: UmgWidgetNode) -> UmgMargin {
     if n.class_name == "Border" || n.class_name == "InventoryPanelContainerWidget" { return UmgMargin.zero() }
     if n.is_interactive && !umg_is_edit(n.class_name) {
-        let btn = blood_ark_functions.SButton {
+        let btn = blood_ark_client_core.SButton {
             b_is_pressed: n.is_pressed,
             border_padding_left: n.content_padding.left,
             border_padding_top: n.content_padding.top,
@@ -589,8 +589,8 @@ pub fn umg_inner_padding(n: UmgWidgetNode) -> UmgMargin {
             pressed_border_padding_right: n.pressed_padding.right,
             pressed_border_padding_bottom: n.pressed_padding.bottom,
         }
-        let heard = blood_ark_functions.Heard {}
-        let m = btn.get_combined_padding(mut heard)
+        let heard = blood_ark_client_core.Heard {}
+        let m = blood_ark_client_shared_base.s_button__get_combined_padding(btn, mut heard)
         return UmgMargin { left: m.left, top: m.top, right: m.right, bottom: m.bottom }
     }
     n.content_padding

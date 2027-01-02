@@ -270,19 +270,19 @@ test "a bunch the server never got goes out again until it has it" {
 /// @derived ShooterGame.exe UActorChannel::ReadyForDormancy
 @budget(max_heap_allocs: 0)
 pub fn net_channel_ready_for_dormancy(pending: bool, start_t: f64, now_t: f64) -> bool {
-    let ch = blood_ark_functions.UActorChannel { b_pending_dormancy: pending, start_becoming_dormant_time: start_t }
-    let drv = blood_ark_functions.UNetDriver { time: now_t }
-    ch.ready_for_dormancy(false, drv)
+    let ch = blood_ark_client_core.UActorChannel { b_pending_dormancy: pending, start_becoming_dormant_time: start_t }
+    let drv = blood_ark_client_core.UNetDriver { time: now_t }
+    blood_ark_client_anim_move_cam_net.u_actor_channel__ready_for_dormancy(ch, false, drv)
 }
 
 /// Marks a channel as pending dormancy via lifted `ShooterGame.exe` `UActorChannel::StartBecomingDormant`.
 /// @derived ShooterGame.exe UActorChannel::StartBecomingDormant
 @budget(max_heap_allocs: 0)
 pub fn net_channel_start_dormancy(now_t: f64) -> (bool, f64) {
-    let ch = blood_ark_functions.UActorChannel { connection: 1u64 }
-    let conn = blood_ark_functions.UNetConnection { driver: 1u64 }
-    let drv = blood_ark_functions.UNetDriver { time: now_t }
-    ch.start_becoming_dormant(conn, drv)
+    let ch = blood_ark_client_core.UActorChannel { connection: 1u64 }
+    let conn = blood_ark_client_core.UNetConnection { driver: 1u64 }
+    let drv = blood_ark_client_core.UNetDriver { time: now_t }
+    blood_ark_client_anim_move_cam_net.u_actor_channel__start_becoming_dormant(mut ch, conn, drv)
     (ch.b_pending_dormancy, ch.start_becoming_dormant_time)
 }
 
@@ -290,8 +290,8 @@ pub fn net_channel_start_dormancy(now_t: f64) -> (bool, f64) {
 /// @derived ShooterGame.exe UChannel::SetClosingFlag
 @budget(max_heap_allocs: 0)
 pub fn net_channel_mark_closing() -> bool {
-    let ch = blood_ark_functions.UChannel {}
-    ch.set_closing_flag()
+    let ch = blood_ark_client_core.UChannel {}
+    blood_ark_client_anim_move_cam_net.u_channel__set_closing_flag(mut ch)
     ch.closing
 }
 
@@ -299,27 +299,27 @@ pub fn net_channel_mark_closing() -> bool {
 /// @derived ShooterGame.exe UIpNetDriver::IsNetResourceValid
 @budget(max_heap_allocs: 0)
 pub fn net_ip_driver_has_socket(socket_ptr: u64) -> bool {
-    blood_ark_functions.UIpNetDriver { socket: socket_ptr }.is_net_resource_valid()
+    blood_ark_client_anim_move_cam_net.u_ip_net_driver__is_net_resource_valid(blood_ark_client_core.UIpNetDriver { socket: socket_ptr })
 }
 
 /// Checks server authority via lifted `ShooterGame.exe` `UNetDriver::IsServer`.
 /// @derived ShooterGame.exe UNetDriver::IsServer
 @budget(max_heap_allocs: 0)
 pub fn net_driver_is_server(server_conn_ptr: u64) -> bool {
-    blood_ark_functions.UNetDriver { server_connection: server_conn_ptr }.is_server()
+    blood_ark_client_anim_move_cam_net.u_net_driver__is_server(blood_ark_client_core.UNetDriver { server_connection: server_conn_ptr })
 }
 
 /// Recalculates average player ping from four buckets via lifted `ShooterGame.exe` `APlayerState::RecalculateAvgPing`.
 /// @derived ShooterGame.exe APlayerState::RecalculateAvgPing
 @budget(max_heap_allocs: 0)
 pub fn net_recalculate_avg_ping(count0: u8, sum0: u16, count1: u8, sum1: u16) -> (u8, f32) {
-    let ps = blood_ark_functions.APlayerState {
+    let ps = blood_ark_client_core.APlayerState {
         ping_bucket_0_ping_count: count0,
         ping_bucket_0_ping_sum: sum0,
         ping_bucket_1_ping_count: count1,
         ping_bucket_1_ping_sum: sum1,
     }
-    ps.recalculate_avg_ping()
+    blood_ark_client_anim_move_cam_net.a_player_state__recalculate_avg_ping(mut ps)
     (ps.ping, ps.exact_ping)
 }
 
@@ -352,78 +352,78 @@ test "lifted network channel, dormancy, socket, server, and ping functions match
 /// @derived ShooterGame.exe UPartyBeaconState::IsBeaconFull
 @budget(max_heap_allocs: 0)
 pub fn beacon_full_and_timespan_secs(consumed: i32, max_res: i32, ticks: i64) -> (bool, i32) {
-    let pb = blood_ark_functions.UPartyBeaconState { num_consumed_reservations: consumed, max_reservations: max_res }
-    let ts = blood_ark_functions.FTimespan { ticks }
-    (pb.is_beacon_full(), ts.get_seconds())
+    let pb = blood_ark_client_core.UPartyBeaconState { num_consumed_reservations: consumed, max_reservations: max_res }
+    let ts = blood_ark_client_core.FTimespan { ticks }
+    (blood_ark_client_answering.u_party_beacon_state__is_beacon_full(pb), ts.get_seconds())
 }
 
 /// Sets and reads beacon net connection via lifted `ShooterGame.exe` `AOnlineBeacon`.
 /// @derived ShooterGame.exe AOnlineBeacon::SetNetConnection
 @budget(max_heap_allocs: 0)
 pub fn online_beacon_conn(conn_ptr: u64) -> u64 {
-    let b = blood_ark_functions.AOnlineBeacon {}
-    b.set_net_connection(conn_ptr)
-    b.get_net_connection()
+    let b = blood_ark_client_core.AOnlineBeacon {}
+    blood_ark_client_answering.a_online_beacon__set_net_connection(mut b, conn_ptr)
+    blood_ark_client_answering.a_online_beacon__get_net_connection(b)
 }
 
 /// Reads beacon host listen port via lifted `ShooterGame.exe` `AOnlineBeaconHost::GetListenPort`.
 /// @derived ShooterGame.exe AOnlineBeaconHost::GetListenPort
 @budget(max_heap_allocs: 0)
 pub fn online_beacon_host_port(port: i32) -> i32 {
-    blood_ark_functions.AOnlineBeaconHost { listen_port: port }.get_listen_port()
+    blood_ark_client_answering.a_online_beacon_host__get_listen_port(blood_ark_client_core.AOnlineBeaconHost { listen_port: port })
 }
 
 /// Computes net-relevant actor count across one level via lifted `ShooterGame.exe` `UWorld::GetNetRelevantActorCount`.
 /// @derived ShooterGame.exe UWorld::GetNetRelevantActorCount
 pub fn world_net_relevant_actor_count(total_actors: i32, first_net_relevant: i32) -> i32 {
-    let lvls: Vec<blood_ark_functions.ULevel> = [
-        blood_ark_functions.ULevel { actors_items_data_count: total_actors, i_first_net_relevant_actor: first_net_relevant },
+    let lvls: Vec<blood_ark_client_core.ULevel> = [
+        blood_ark_client_core.ULevel { actors_items_data_count: total_actors, i_first_net_relevant_actor: first_net_relevant },
     ]
-    blood_ark_functions.UWorld { levels_count: 1i32 }.get_net_relevant_actor_count(lvls)
+    blood_ark_client_anim_move_cam_net.u_world__get_net_relevant_actor_count(blood_ark_client_core.UWorld { levels_count: 1i32 }, lvls)
 }
 
 /// Reads net connection driver pointer via lifted `ShooterGame.exe` `UNetConnection::GetDriver`.
 /// @derived ShooterGame.exe UNetConnection::GetDriver
 @budget(max_heap_allocs: 0)
 pub fn net_conn_driver(driver_ptr: u64) -> u64 {
-    blood_ark_functions.UNetConnection { driver: driver_ptr }.get_driver()
+    blood_ark_client_anim_move_cam_net.u_net_connection__get_driver(blood_ark_client_core.UNetConnection { driver: driver_ptr })
 }
 
 /// Checks send-buffer readiness via lifted `ShooterGame.exe` `UNetConnection::IsNetReady`.
 /// @derived ShooterGame.exe UNetConnection::IsNetReady
 @budget(max_heap_allocs: 0)
 pub fn net_conn_is_ready(queued_bytes: i32, send_buffer_bits: i64) -> i32 {
-    let c = blood_ark_functions.UNetConnection { queued_bytes, send_buffer_num: send_buffer_bits }
-    c.is_net_ready(false)
+    let c = blood_ark_client_core.UNetConnection { queued_bytes, send_buffer_num: send_buffer_bits }
+    blood_ark_client_anim_move_cam_net.u_net_connection__is_net_ready(mut c, false)
 }
 
 /// Checks engine version compatibility via lifted `ShooterGame.exe` `FEngineVersion::IsCompatibleWith`.
 /// @derived ShooterGame.exe FEngineVersion::IsCompatibleWith
 @budget(max_heap_allocs: 0)
 pub fn net_engine_version_compatible() -> bool {
-    blood_ark_functions.FEngineVersion {}.is_compatible_with(blood_ark_functions.FEngineVersion {})
+    blood_ark_client_reading.f_engine_version__is_compatible_with(blood_ark_client_core.FEngineVersion {}, blood_ark_client_core.FEngineVersion {})
 }
 
 /// Queries INI file-operation disable state via lifted `ShooterGame.exe` `FConfigCacheIni::AreFileOperationsDisabled`.
 /// @derived ShooterGame.exe FConfigCacheIni::AreFileOperationsDisabled
 @budget(max_heap_allocs: 0)
 pub fn config_file_ops_disabled(disabled: bool) -> bool {
-    blood_ark_functions.FConfigCacheIni { b_are_file_operations_disabled: disabled }.are_file_operations_disabled()
+    blood_ark_client_reading.f_config_cache_ini__are_file_operations_disabled(blood_ark_client_core.FConfigCacheIni { b_are_file_operations_disabled: disabled })
 }
 
 /// Checks whether an archive has extra data archives via lifted `ShooterGame.exe` `FArchive::HasExtraDataArchives`.
 /// @derived ShooterGame.exe FArchive::HasExtraDataArchives
 @budget(max_heap_allocs: 0)
 pub fn archive_has_extra_data(first: u64, last: u64) -> bool {
-    blood_ark_functions.FArchive { extra_data_archives_myfirst: first, extra_data_archives_mylast: last }.has_extra_data_archives()
+    blood_ark_client_reading.f_archive__has_extra_data_archives(blood_ark_client_core.FArchive { extra_data_archives_myfirst: first, extra_data_archives_mylast: last })
 }
 
 /// Advances dummy writer archive position via lifted `ShooterGame.exe` `FArchiveFileWriterDummy::Serialize`.
 /// @derived ShooterGame.exe FArchiveFileWriterDummy::Serialize
 @budget(max_heap_allocs: 0)
 pub fn archive_dummy_write_pos(pos: i64, len: i64) -> i64 {
-    let w = blood_ark_functions.FArchiveFileWriterDummy { pos }
-    w.serialize(0u64, len)
+    let w = blood_ark_client_core.FArchiveFileWriterDummy { pos }
+    blood_ark_client_reading.f_archive_file_writer_dummy__serialize(mut w, 0u64, len)
     w.pos
 }
 
@@ -431,55 +431,55 @@ pub fn archive_dummy_write_pos(pos: i64, len: i64) -> i64 {
 /// @derived ShooterGame.exe FGlobalDynamicMeshPoolPolicy::GetPoolBucketIndex
 @budget(max_heap_allocs: 0)
 pub fn dynamic_mesh_pool_bucket(size: u32) -> u32 {
-    blood_ark_functions.FGlobalDynamicMeshPoolPolicy {}.get_pool_bucket_index(size)
+    blood_ark_client_reading.f_global_dynamic_mesh_pool_policy__get_pool_bucket_index(blood_ark_client_core.FGlobalDynamicMeshPoolPolicy {}, size)
 }
 
 /// Checks whether this `FNetGUIDCache` holds authority (server connection == null) via lifted
 /// `ShooterGame.exe` `FNetGUIDCache::IsNetGUIDAuthority`.
 /// @derived ShooterGame.exe FNetGUIDCache::IsNetGUIDAuthority
 pub fn net_guid_is_authority(driver_ptr: u64, server_conn_ptr: u64) -> bool {
-    let cache = blood_ark_functions.FNetGUIDCache { driver: driver_ptr }
-    let drv = blood_ark_functions.UNetDriver { server_connection: server_conn_ptr }
-    let heard = blood_ark_functions.Heard { on: false }
-    cache.is_net_guid_authority(drv, mut heard)
+    let cache = blood_ark_client_core.FNetGUIDCache { driver: driver_ptr }
+    let drv = blood_ark_client_core.UNetDriver { server_connection: server_conn_ptr }
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.f_net_guid_cache__is_net_guid_authority(cache, drv, mut heard)
 }
 
 /// Ticks dormancy state on a channel via lifted `ShooterGame.exe` `UChannel::Tick`.
 /// @derived ShooterGame.exe UChannel::Tick
 pub fn net_channel_tick(pending_dormancy: bool) {
-    let ch = blood_ark_functions.UChannel { b_pending_dormancy: pending_dormancy }
-    let heard = blood_ark_functions.Heard { on: false }
-    ch.tick(mut heard)
+    let ch = blood_ark_client_core.UChannel { b_pending_dormancy: pending_dormancy }
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_channel__tick(ch, mut heard)
 }
 
 /// Processes a packet ACK through lifted `ShooterGame.exe` `UPackageMapClient::ReceivedAck`.
 /// @derived ShooterGame.exe UPackageMapClient::ReceivedAck
 pub fn net_package_map_ack(packet_id: i32) {
-    let pm = blood_ark_functions.UPackageMapClient {}
-    let heard = blood_ark_functions.Heard { on: false }
-    pm.received_ack(packet_id, mut heard)
+    let pm = blood_ark_client_core.UPackageMapClient {}
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_package_map_client__received_ack(mut pm, packet_id, mut heard)
 }
 
 /// Processes a packet NAK through lifted `ShooterGame.exe` `UPackageMapClient::ReceivedNak`.
 /// @derived ShooterGame.exe UPackageMapClient::ReceivedNak
 pub fn net_package_map_nak(packet_id: i32) {
-    let pm = blood_ark_functions.UPackageMapClient {}
-    let heard = blood_ark_functions.Heard { on: false }
-    pm.received_nak(packet_id, mut heard)
+    let pm = blood_ark_client_core.UPackageMapClient {}
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_package_map_client__received_nak(mut pm, packet_id, mut heard)
 }
 
 /// Validates send buffer via lifted `ShooterGame.exe` `UNetConnection::ValidateSendBuffer`.
 /// @derived ShooterGame.exe UNetConnection::ValidateSendBuffer
 @budget(max_heap_allocs: 0)
 pub fn net_conn_validate_send_buffer() {
-    blood_ark_functions.UNetConnection {}.validate_send_buffer()
+    blood_ark_client_anim_move_cam_net.u_net_connection__validate_send_buffer(blood_ark_client_core.UNetConnection {})
 }
 
 /// Reads connection address as int for BattlEye via lifted `ShooterGame.exe` `UNetConnection::BattlEye_GetAddrAsInt`.
 /// @derived ShooterGame.exe UNetConnection::BattlEye_GetAddrAsInt
 pub fn net_conn_battleye_addr_int() -> i32 {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.UNetConnection {}.battl_eye_get_addr_as_int(mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_net_connection__battl_eye_get_addr_as_int(blood_ark_client_core.UNetConnection {}, mut heard)
 }
 
 /// Reads one bit through lifted `ShooterGame.exe` `FBitReader::ReadBit`.
@@ -487,9 +487,9 @@ pub fn net_conn_battleye_addr_int() -> i32 {
 pub fn net_bit_reader_read_bit(buf: [u8], pos_bits: i64, num_bits: i64) -> (u8, i64, bool) {
     let vec: Vec<u8> = []
     for i in 0..buf.len() { vec.push(buf[i]) }
-    let r = blood_ark_functions.FBitReader { buffer: vec, pos: pos_bits, num: num_bits }
-    let heard = blood_ark_functions.Heard { on: false }
-    let bit = r.read_bit(mut heard)
+    let r = blood_ark_client_core.FBitReader { buffer: vec, pos: pos_bits, num: num_bits }
+    let heard = blood_ark_client_core.Heard { on: false }
+    let bit = blood_ark_client_anim_move_cam_net.f_bit_reader__read_bit(mut r, mut heard)
     (bit, r.pos, r.ar_is_error)
 }
 
@@ -497,9 +497,9 @@ pub fn net_bit_reader_read_bit(buf: [u8], pos_bits: i64, num_bits: i64) -> (u8, 
 /// @derived ShooterGame.exe FBitWriter::WriteBit
 pub fn net_bit_writer_write_bit(bit: u8, num_bits: i64, max_bits: i64) -> i64 {
     let buf: Vec<u8> = [0u8, 0u8, 0u8, 0u8]
-    let w = blood_ark_functions.FBitWriter { buffer: buf, buffer_count: 4i32, buffer_room: 4i32, num: num_bits, max: max_bits }
-    let heard = blood_ark_functions.Heard { on: false }
-    w.write_bit(bit, mut heard)
+    let w = blood_ark_client_core.FBitWriter { buffer: buf, buffer_count: 4i32, buffer_room: 4i32, num: num_bits, max: max_bits }
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.f_bit_writer__write_bit(mut w, bit, mut heard)
     w.num
 }
 
@@ -507,9 +507,9 @@ pub fn net_bit_writer_write_bit(bit: u8, num_bits: i64, max_bits: i64) -> i64 {
 /// @derived ShooterGame.exe FBitWriter::WriteIntWrapped
 pub fn net_bit_writer_write_int_wrapped(value: u32, value_max: u32, max_bits: i64) -> i64 {
     let buf: Vec<u8> = [0u8, 0u8, 0u8, 0u8]
-    let w = blood_ark_functions.FBitWriter { buffer: buf, buffer_count: 4i32, buffer_room: 4i32, num: 0i64, max: max_bits }
-    let heard = blood_ark_functions.Heard { on: false }
-    w.write_int_wrapped(value, value_max, mut heard)
+    let w = blood_ark_client_core.FBitWriter { buffer: buf, buffer_count: 4i32, buffer_room: 4i32, num: 0i64, max: max_bits }
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.f_bit_writer__write_int_wrapped(mut w, value, value_max, mut heard)
     w.num
 }
 
@@ -517,8 +517,8 @@ pub fn net_bit_writer_write_int_wrapped(value: u32, value_max: u32, max_bits: i6
 /// @derived ShooterGame.exe FNetGUIDCache::IsGUIDBroken
 @budget(max_heap_allocs: 0)
 pub fn net_guid_is_broken(guid: u32) -> bool {
-    let cache = blood_ark_functions.FNetGUIDCache {}
-    cache.is_guid_broken(blood_ark_functions.FNetworkGUID { value: guid }, false)
+    let cache = blood_ark_client_core.FNetGUIDCache {}
+    blood_ark_client_anim_move_cam_net.f_net_guid_cache__is_guid_broken(cache, blood_ark_client_core.FNetworkGUID { value: guid }, false)
 }
 
 test "lifted network.blood wrappers execute real state transitions" {

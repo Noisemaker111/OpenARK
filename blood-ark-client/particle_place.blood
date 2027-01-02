@@ -211,13 +211,13 @@ priv fn ParticleVec.through(v: ParticleVec, b: ParticleFrame, w: f32) -> Particl
 /// @derived ShooterGame.pdb FMatrix::InverseFast
 @budget(max_heap_allocs: 0)
 pub fn ParticleFrame.back(m: ParticleFrame) -> ParticleFrame {
-    let mat = blood_ark_functions.FMatrix {
+    let mat = blood_ark_client_core.FMatrix {
         m_0: m.x.x, m_1: m.x.y, m_2: m.x.z, m_3: 0.0f32,
         m_4: m.y.x, m_5: m.y.y, m_6: m.y.z, m_7: 0.0f32,
         m_8: m.z.x, m_9: m.z.y, m_10: m.z.z, m_11: 0.0f32,
         m_12: m.o.x, m_13: m.o.y, m_14: m.o.z, m_15: 1.0f32,
     }
-    let inv = mat.inverse_fast()
+    let inv = blood_ark_client_shared_base.f_matrix__inverse_fast(mat)
     ParticleFrame {
         x: ParticleVec { x: inv.m_0, y: inv.m_1, z: inv.m_2 }
         y: ParticleVec { x: inv.m_4, y: inv.m_5, z: inv.m_6 }

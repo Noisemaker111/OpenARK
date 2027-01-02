@@ -157,7 +157,7 @@ pub fn SlateGeo.holds(g: SlateGeo, cut: SlateClip, x: f32, y: f32) -> bool {
 /// @derived FGeometry::AbsoluteToLocal (ShooterGame.pdb)
 priv fn SlateGeo.to_local(g: SlateGeo, x: f32, y: f32) -> (f32, f32) {
     if g.m00 * g.m11 - g.m01 * g.m10 == 0.0f32 { return (0.0f32, 0.0f32) }
-    let geo = blood_ark_functions.FGeometry {
+    let geo = blood_ark_client_core.FGeometry {
         accumulated_render_transform_m_m_0: g.m00,
         accumulated_render_transform_m_m_1: g.m01,
         accumulated_render_transform_m_m_2: g.m10,
@@ -165,7 +165,7 @@ priv fn SlateGeo.to_local(g: SlateGeo, x: f32, y: f32) -> (f32, f32) {
         accumulated_render_transform_trans_x: g.tx,
         accumulated_render_transform_trans_y: g.ty,
     }
-    let pt = geo.absolute_to_local(blood_ark_functions.FVector2D { x, y })
+    let pt = blood_ark_client_shared_base.f_geometry__absolute_to_local(geo, blood_ark_client_core.FVector2D { x, y })
     (pt.x, pt.y)
 }
 
@@ -176,9 +176,9 @@ priv fn UmgDocument.scroll_from(mut doc: UmgDocument, id: u64, from: f32, long: 
     let part = room / long
     let most = std.f32.max(1.0f32 - part, 0.0f32)
     let f = std.f32.clamp(from, 0.0f32, most)
-    let sbox = blood_ark_functions.SScrollBox { orientation: 0u32 }
-    let spanel = blood_ark_functions.SScrollPanel { desired_size_x: long, desired_size_y: long }
-    sbox.scroll_bar_on_user_scrolled(f, spanel)
+    let sbox = blood_ark_client_core.SScrollBox { orientation: 0u32 }
+    let spanel = blood_ark_client_core.SScrollPanel { desired_size_x: long, desired_size_y: long }
+    blood_ark_client_shared_base.s_scroll_box__scroll_bar_on_user_scrolled(mut sbox, f, spanel)
     let wanted = std.f32.clamp(sbox.desired_scroll_offset, 0.0f32, std.f32.max(long - room, 0.0f32))
     doc.nodes[id].live.scrolled = wanted
     doc.nodes[id].live.scrolled_seen = wanted
@@ -256,22 +256,22 @@ pub fn UmgPointer.move_to(mut m: UmgPointer, mut doc: UmgDocument, painted: Slat
         doc.nodes[id].is_hovered = false
         let cls = doc.nodes[id].class_name.clone()
         if umg_inner_is_button(cls) {
-            let btn = blood_ark_functions.SButton {
+            let btn = blood_ark_client_core.SButton {
                 b_is_hovered: doc.nodes[id].is_hovered,
                 b_is_pressed: doc.nodes[id].is_pressed,
                 click_method: doc.nodes[id].live.click_method,
                 b_force_handle_mouse_down: doc.nodes[id].live.force_handle_mouse_down,
             }
-            btn.on_mouse_leave(blood_ark_functions.FPointerEvent {})
+            blood_ark_client_ui_widgets.s_button__on_mouse_leave(mut btn, blood_ark_client_core.FPointerEvent {})
             doc.nodes[id].is_hovered = btn.b_is_hovered
             doc.nodes[id].is_pressed = btn.b_is_pressed
         } else if cls == "CheckBox" {
-            let cb = blood_ark_functions.SCheckBox {
+            let cb = blood_ark_client_core.SCheckBox {
                 b_is_hovered: doc.nodes[id].is_hovered,
                 b_is_pressed: doc.nodes[id].is_pressed,
                 click_method: doc.nodes[id].live.click_method,
             }
-            cb.on_mouse_leave(blood_ark_functions.FPointerEvent {})
+            blood_ark_client_ui_widgets.s_check_box__on_mouse_leave(mut cb, blood_ark_client_core.FPointerEvent {})
             doc.nodes[id].is_hovered = cb.b_is_hovered
             doc.nodes[id].is_pressed = cb.b_is_pressed
         }
@@ -279,9 +279,9 @@ pub fn UmgPointer.move_to(mut m: UmgPointer, mut doc: UmgDocument, painted: Slat
     for k in 0u64..m.over.len() {
         let oid = m.over[k]
         if umg_inner_is_button(doc.nodes[oid].class_name) {
-            let btn = blood_ark_functions.SButton { b_is_hovered: doc.nodes[oid].is_hovered }
-            let heard = blood_ark_functions.Heard {}
-            btn.on_mouse_enter(blood_ark_functions.FGeometry {}, blood_ark_functions.FPointerEvent {}, mut heard)
+            let btn = blood_ark_client_core.SButton { b_is_hovered: doc.nodes[oid].is_hovered }
+            let heard = blood_ark_client_core.Heard {}
+            blood_ark_client_ui_widgets.s_button__on_mouse_enter(mut btn, blood_ark_client_core.FGeometry {}, blood_ark_client_core.FPointerEvent {}, mut heard)
             doc.nodes[oid].is_hovered = btn.b_is_hovered
         } else {
             doc.nodes[oid].is_hovered = true
@@ -375,11 +375,11 @@ priv fn UmgPointer.slider_to(mut m: UmgPointer, mut doc: UmgDocument, painted: S
     let handle = doc.nodes[id].fill_brush.image_w
     let span = (if vertical { g.h } else { g.w }) - (if indent { handle } else { 0.0f32 })
     if span <= 0.0f32 { return }
-    let sl = blood_ark_functions.SSlider {
+    let sl = blood_ark_client_core.SSlider {
         orientation: if vertical { 1u32 } else { 0u32 },
         indent_handle_value: indent,
     }
-    let geo = blood_ark_functions.FGeometry {
+    let geo = blood_ark_client_core.FGeometry {
         accumulated_render_transform_m_m_0: g.m00,
         accumulated_render_transform_m_m_1: g.m01,
         accumulated_render_transform_m_m_2: g.m10,
@@ -389,9 +389,9 @@ priv fn UmgPointer.slider_to(mut m: UmgPointer, mut doc: UmgDocument, painted: S
         size_x: g.w,
         size_y: g.h,
     }
-    let style = blood_ark_functions.FSliderStyle { normal_thumb_image_image_size_x: handle }
-    let heard = blood_ark_functions.Heard {}
-    let val = sl.position_to_value(geo, blood_ark_functions.FVector2D { x, y }, style, mut heard)
+    let style = blood_ark_client_core.FSliderStyle { normal_thumb_image_image_size_x: handle }
+    let heard = blood_ark_client_core.Heard {}
+    let val = blood_ark_client_ui_widgets.s_slider__position_to_value(sl, geo, blood_ark_client_core.FVector2D { x, y }, style, mut heard)
     doc.set_slider(id, val)
 }
 

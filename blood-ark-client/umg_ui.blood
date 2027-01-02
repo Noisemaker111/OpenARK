@@ -1003,7 +1003,7 @@ pub fn UmgBrush.tinted(move b: UmgBrush, c: UmgColor) -> UmgBrush {
 /// The same in the colour of what is around it.
 /// @derived FSlateColor::UseForeground (ShooterGame.pdb)
 pub fn UmgBrush.in_foreground(move b: UmgBrush) -> UmgBrush {
-    b.use_foreground = blood_ark_functions.FSlateColor.use_foreground().color_use_rule == 2u8
+    b.use_foreground = blood_ark_client_shared_base.f_slate_color__use_foreground().color_use_rule == 2u8
     b
 }
 
@@ -1738,7 +1738,7 @@ pub struct UmgHitEntry {
 /// Returns whether point `(mx, my)` lies inside `r`.
 /// @derived FSlateRect::ContainsPoint (PrimalEarth/UI/CookingUI.uasset)
 pub fn UmgRect.contains(r: UmgRect, mx: f32, my: f32) -> bool {
-    let g = blood_ark_functions.FGeometry {
+    let g = blood_ark_client_core.FGeometry {
         accumulated_render_transform_m_m_0: 1.0f32,
         accumulated_render_transform_m_m_1: 0.0f32,
         accumulated_render_transform_m_m_2: 0.0f32,
@@ -1748,8 +1748,8 @@ pub fn UmgRect.contains(r: UmgRect, mx: f32, my: f32) -> bool {
         size_x: r.w,
         size_y: r.h,
     }
-    let pt = blood_ark_functions.FVector2D { x: mx, y: my }
-    g.is_under_location(pt)
+    let pt = blood_ark_client_core.FVector2D { x: mx, y: my }
+    blood_ark_client_shared_base.f_geometry__is_under_location(g, pt)
 }
 
 /// Returns the topmost laid-out interactive UMG widget under cursor `(mx, my)`.
@@ -3206,18 +3206,18 @@ pub fn UmgRect.new(x: f32, y: f32, w: f32, h: f32) -> UmgRect {
 /// Insets a `UmgRect` by an `FMargin` via lifted `ShooterGame.exe` `FSlateRect::InsetBy`.
 /// @derived ShooterGame.exe FSlateRect::InsetBy
 pub fn UmgRect.inset(r: UmgRect, m: UmgMargin) -> UmgRect {
-    let sr = blood_ark_functions.FSlateRect { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h }
-    let sm = blood_ark_functions.FMargin { left: m.left, top: m.top, right: m.right, bottom: m.bottom }
-    let out = sr.inset_by(sm)
+    let sr = blood_ark_client_core.FSlateRect { left: r.x, top: r.y, right: r.x + r.w, bottom: r.y + r.h }
+    let sm = blood_ark_client_core.FMargin { left: m.left, top: m.top, right: m.right, bottom: m.bottom }
+    let out = blood_ark_client_ui_widgets.f_slate_rect__inset_by(sr, sm)
     UmgRect.new(out.left, out.top, out.right - out.left, out.bottom - out.top)
 }
 
 /// Intersects two axis-aligned `UmgRect`s via lifted `ShooterGame.exe` `FSlateRect::IntersectionWith`.
 /// @derived ShooterGame.exe FSlateRect::IntersectionWith
 pub fn UmgRect.intersect(a: UmgRect, b: UmgRect) -> UmgRect {
-    let sa = blood_ark_functions.FSlateRect { left: a.x, top: a.y, right: a.x + a.w, bottom: a.y + a.h }
-    let sb = blood_ark_functions.FSlateRect { left: b.x, top: b.y, right: b.x + b.w, bottom: b.y + b.h }
-    let out = sa.intersection_with(sb)
+    let sa = blood_ark_client_core.FSlateRect { left: a.x, top: a.y, right: a.x + a.w, bottom: a.y + a.h }
+    let sb = blood_ark_client_core.FSlateRect { left: b.x, top: b.y, right: b.x + b.w, bottom: b.y + b.h }
+    let out = blood_ark_client_ui_widgets.f_slate_rect__intersection_with(sa, sb)
     if out.is_empty() {
         UmgRect.new(0.0f32, 0.0f32, 0.0f32, 0.0f32)
     } else {

@@ -52,7 +52,7 @@ pub fn WornMaterial.shading(m: WornMaterial) -> u32 {
         worn_word(o, "ShadingModel", words, 1u32)
     } else {
         let base_model = worn_word(m.master.props, "ShadingModel", words, 1u32)
-        blood_ark_functions.UMaterial {
+        blood_ark_client_core.UMaterial {
             material_domain: m.domain().to_u8(),
             shading_model: base_model.to_u8(),
         }.get_shading_model_internal()
@@ -73,7 +73,7 @@ pub fn WornMaterial.masked(m: WornMaterial) -> bool {
         let override_base = m.layers[l].props.bool_opt("bOverrideBaseProperties") ?? false
         let blend = worn_word(umg_struct_of(m.layers[l].props, "BasePropertyOverrides"), "BlendMode", MAT_BLENDS, 0u32)
         let out_masked = false
-        if (blood_ark_functions.UMaterialInstance {
+        if (blood_ark_client_core.UMaterialInstance {
             b_override_base_properties: override_base,
             base_property_overrides_blend_mode: blend.to_u8(),
         }).is_masked_override(mut out_masked) {

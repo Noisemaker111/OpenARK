@@ -126,13 +126,13 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     let (off, bar) = umg_scroll_on(0.0f32, 50.0f32, 200.0f32, 100.0f32, 1.0f32)
     assert bar.is_needed() && std.f32.abs(off - 50.0f32) < 0.001f32
     assert std.f32.abs(seg.shows(1.0f32, 1.5f32) - 2.0f32) < 0.001f32
-    assert std.f32.abs(blood_ark_functions.FMath.f_interp_constant_to(0.0f32, 10.0f32, 3.0f32, 1.0f32) - 3.0f32) < 0.001f32
+    assert std.f32.abs(blood_ark_client_shared_base.f_math__f_interp_constant_to(0.0f32, 10.0f32, 3.0f32, 1.0f32) - 3.0f32) < 0.001f32
 
-    let btn = blood_ark_functions.SButton { b_is_hovered: true, b_is_pressed: true, click_method: 1u32, b_force_handle_mouse_down: false }
-    btn.on_mouse_leave(blood_ark_functions.FPointerEvent {})
+    let btn = blood_ark_client_core.SButton { b_is_hovered: true, b_is_pressed: true, click_method: 1u32, b_force_handle_mouse_down: false }
+    blood_ark_client_ui_widgets.s_button__on_mouse_leave(mut btn, blood_ark_client_core.FPointerEvent {})
     assert !btn.b_is_hovered && !btn.b_is_pressed
-    let btn_keep = blood_ark_functions.SButton { b_is_hovered: true, b_is_pressed: true, click_method: 2u32, b_force_handle_mouse_down: false }
-    btn_keep.on_mouse_leave(blood_ark_functions.FPointerEvent {})
+    let btn_keep = blood_ark_client_core.SButton { b_is_hovered: true, b_is_pressed: true, click_method: 2u32, b_force_handle_mouse_down: false }
+    blood_ark_client_ui_widgets.s_button__on_mouse_leave(mut btn_keep, blood_ark_client_core.FPointerEvent {})
     assert !btn_keep.b_is_hovered && btn_keep.b_is_pressed
     assert anim_sequence_is_valid_additive(1u8, 1u8, 0u64, 0i32)
     assert !anim_sequence_is_valid_additive(0u8, 1u8, 0u64, 0i32)
@@ -141,30 +141,30 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert std.f32.abs(later.follow(10.0f32, 0.5f32) - 10.0f32) < 0.001f32
     assert std.f32.abs(later.follow(20.0f32, 1.5f32) - 20.0f32) < 0.001f32
 
-    let sbox = blood_ark_functions.USizeBox {}
-    let sb_obj = blood_ark_functions.SBox {}
-    let heard = blood_ark_functions.Heard {}
-    sbox.set_min_desired_width(64.0f32, mut sb_obj, mut heard)
+    let sbox = blood_ark_client_core.USizeBox {}
+    let sb_obj = blood_ark_client_core.SBox {}
+    let heard = blood_ark_client_core.Heard {}
+    blood_ark_client_ui_widgets.u_size_box__set_min_desired_width(mut sbox, 64.0f32, mut sb_obj, mut heard)
     assert sbox.b_override_min_desired_width && sbox.min_desired_width == 64.0f32
-    sbox.clear_min_desired_width(mut sb_obj, mut heard)
+    blood_ark_client_ui_widgets.u_size_box__clear_min_desired_width(mut sbox, mut sb_obj, mut heard)
     assert !sbox.b_override_min_desired_width
-    let sl = blood_ark_functions.USlider {}
-    let ssl = blood_ark_functions.SSlider {}
-    sl.set_value(0.75f32, mut ssl, mut heard)
+    let sl = blood_ark_client_core.USlider {}
+    let ssl = blood_ark_client_core.SSlider {}
+    blood_ark_client_screen.u_slider__set_value(mut sl, 0.75f32, mut ssl, mut heard)
     assert sl.value == 0.75f32
 
-    let bget = blood_ark_functions.SButton {
+    let bget = blood_ark_client_core.SButton {
         normal_image: 1u64, hover_image: 2u64, pressed_image: 3u64, disabled_image: 4u64,
         b_is_hovered: true, b_is_pressed: false, b_enable_custom_disabled_style: true, enabled_state_value: true,
     }
-    assert bget.get_border(mut heard) == 2u64
-    let cbget = blood_ark_functions.SCustomButtonWidget {
+    assert blood_ark_client_shared_base.s_button__get_border(bget, mut heard) == 2u64
+    let cbget = blood_ark_client_core.SCustomButtonWidget {
         normal_image: 1u64, hover_image: 2u64, pressed_image: 3u64, disabled_image: 4u64,
         b_is_toggle_button: true, b_is_toggled_on: true, enabled_state_value: true,
     }
-    assert cbget.get_border(mut heard) == 3u64
+    assert blood_ark_client_ui_widgets.s_custom_button_widget__get_border(cbget, mut heard) == 3u64
 
-    let nbox = blood_ark_functions.Nl_USizeBox {}
+    let nbox = blood_ark_client_core.Nl_USizeBox {}
     blood_ark_functions.u_size_box_set_width_override(mut nbox, std.f32.to_bits(120.0f32).to_u64(), mut heard)
     assert nbox.b_override_width_override && nbox.width_override == 120.0f32
     blood_ark_functions.u_size_box_clear_width_override(mut nbox, mut heard)
@@ -173,50 +173,50 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert nbox.b_override_height_override && nbox.height_override == 80.0f32
     blood_ark_functions.u_size_box_clear_height_override(mut nbox, mut heard)
     assert !nbox.b_override_height_override
-    let hsl = blood_ark_functions.Nl_UHorizontalBoxSlot {}
+    let hsl = blood_ark_client_core.Nl_UHorizontalBoxSlot {}
     blood_ark_functions.u_horizontal_box_slot_set_horizontal_alignment(mut hsl, 2u64, heard)
     blood_ark_functions.u_horizontal_box_slot_set_vertical_alignment(mut hsl, 3u64, heard)
     assert hsl.horizontal_alignment == 2u8 && hsl.vertical_alignment == 3u8
-    let osl = blood_ark_functions.Nl_UOverlaySlot {}
+    let osl = blood_ark_client_core.Nl_UOverlaySlot {}
     blood_ark_functions.u_overlay_slot_set_horizontal_alignment(mut osl, 1u64, heard)
     blood_ark_functions.u_overlay_slot_set_vertical_alignment(mut osl, 2u64, heard)
     assert osl.horizontal_alignment == 1u8 && osl.vertical_alignment == 2u8
 
-    assert blood_ark_functions.u_panel_widget_get_children_count(blood_ark_functions.Nl_UPanelWidget { slots_count: 5i32 }, heard) == 5i32
-    let tb = blood_ark_functions.Nl_UTextBlock {}
+    assert blood_ark_functions.u_panel_widget_get_children_count(blood_ark_client_core.Nl_UPanelWidget { slots_count: 5i32 }, heard) == 5i32
+    let tb = blood_ark_client_core.Nl_UTextBlock {}
     blood_ark_functions.u_text_block_set_font_draw_scalar(mut tb, std.f32.to_bits(1.5f32).to_u64(), heard)
     assert tb.font_font_draw_scalar == 1.5f32 && tb.widget_style_font_font_draw_scalar == 1.5f32
-    let sw = blood_ark_functions.Nl_UWidgetSwitcher {}
+    let sw = blood_ark_client_core.Nl_UWidgetSwitcher {}
     blood_ark_functions.u_widget_switcher_set_active_widget_index(mut sw, 3u64, heard)
     assert sw.active_widget_index == 3i32
-    let brd = blood_ark_functions.Nl_UBorder {}
+    let brd = blood_ark_client_core.Nl_UBorder {}
     blood_ark_functions.u_border_set_horizontal_alignment(mut brd, 2u64, heard)
     assert brd.horizontal_alignment == 2u8
 
-    let enter_btn = blood_ark_functions.SButton { b_is_hovered: false }
-    enter_btn.on_mouse_enter(blood_ark_functions.FGeometry {}, blood_ark_functions.FPointerEvent {}, mut heard)
+    let enter_btn = blood_ark_client_core.SButton { b_is_hovered: false }
+    blood_ark_client_ui_widgets.s_button__on_mouse_enter(mut enter_btn, blood_ark_client_core.FGeometry {}, blood_ark_client_core.FPointerEvent {}, mut heard)
     assert enter_btn.b_is_hovered
-    let pslider = blood_ark_functions.SSlider { orientation: 0u32, indent_handle_value: false }
-    let pgeo = blood_ark_functions.FGeometry {
+    let pslider = blood_ark_client_core.SSlider { orientation: 0u32, indent_handle_value: false }
+    let pgeo = blood_ark_client_core.FGeometry {
         accumulated_render_transform_m_m_0: 1.0f32, accumulated_render_transform_m_m_3: 1.0f32,
         size_x: 100.0f32, size_y: 20.0f32,
     }
-    let pv = pslider.position_to_value(pgeo, blood_ark_functions.FVector2D { x: 25.0f32, y: 10.0f32 }, blood_ark_functions.FSliderStyle {}, mut heard)
+    let pv = blood_ark_client_ui_widgets.s_slider__position_to_value(pslider, pgeo, blood_ark_client_core.FVector2D { x: 25.0f32, y: 10.0f32 }, blood_ark_client_core.FSliderStyle {}, mut heard)
     assert std.f32.abs(pv - 0.25f32) < 0.001f32
 
-    let sbox_d = blood_ark_functions.SBox {
+    let sbox_d = blood_ark_client_core.SBox {
         width_override_value_size: -1.0f32, height_override_value_size: -1.0f32,
         min_desired_width_value_size: 40.0f32, min_desired_height_value_size: -1.0f32,
         max_desired_width_value_size: 100.0f32, max_desired_height_value_size: 60.0f32,
     }
-    let ch_d = blood_ark_functions.SWidget { desired_size_x: 20.0f32, desired_size_y: 80.0f32 }
+    let ch_d = blood_ark_client_core.SWidget { desired_size_x: 20.0f32, desired_size_y: 80.0f32 }
     let dsz = sbox_d.compute_desired_size(ch_d, mut heard)
     assert dsz.x == 40.0f32 && dsz.y == 60.0f32
-    let ch_col = blood_ark_functions.SWidget { visibility_value_value: 2u32, desired_size_x: 20.0f32, desired_size_y: 80.0f32 }
+    let ch_col = blood_ark_client_core.SWidget { visibility_value_value: 2u32, desired_size_x: 20.0f32, desired_size_y: 80.0f32 }
     let csz = sbox_d.compute_desired_size(ch_col, mut heard)
     assert csz.x == 0.0f32 && csz.y == 0.0f32
 
-    let gclip = blood_ark_functions.FGeometry {
+    let gclip = blood_ark_client_core.FGeometry {
         absolute_position_x: 10.0f32, absolute_position_y: 20.0f32,
         size_x: 100.0f32, size_y: 50.0f32, scale: 2.0f32,
         accumulated_render_transform_m_m_0: 2.0f32, accumulated_render_transform_m_m_3: 2.0f32,
@@ -226,21 +226,21 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert cr.left == 10.0f32 && cr.top == 20.0f32 && cr.right == 210.0f32 && cr.bottom == 120.0f32
     let sr = gclip.get_clipping_rect_with_render_transform()
     assert sr.left == 10.0f32 && sr.top == 20.0f32 && sr.right == 210.0f32 && sr.bottom == 120.0f32
-    assert (blood_ark_functions.SWidget { enabled_state_value: true }).should_be_enabled(true, mut heard)
-    assert !(blood_ark_functions.SWidget { enabled_state_value: false }).should_be_enabled(true, mut heard)
-    let sp = blood_ark_functions.SScrollPanel {
+    assert (blood_ark_client_core.SWidget { enabled_state_value: true }).should_be_enabled(true, mut heard)
+    assert !(blood_ark_client_core.SWidget { enabled_state_value: false }).should_be_enabled(true, mut heard)
+    let sp = blood_ark_client_core.SScrollPanel {
         orientation: 1u32, num_widgets_before_wrapping: 2i32,
         widget_size_x: 50.0f32, widget_size_y: 50.0f32, widget_horizontal_alignment: 2u32,
     }
-    let woff = sp.calculate_wrapping_alignment(blood_ark_functions.FVector2D { x: 200.0f32, y: 100.0f32 }, 4i32)
+    let woff = sp.calculate_wrapping_alignment(blood_ark_client_core.FVector2D { x: 200.0f32, y: 100.0f32 }, 4i32)
     assert std.f32.abs(woff.x - 50.0f32) < 0.001f32 && woff.y == 0.0f32
 
-    let pq = blood_ark_functions.FQuat {}
-    (blood_ark_functions.FQuatFloat32NoW { packed: 0u32 }).to_quat(mut pq)
+    let pq = blood_ark_client_core.FQuat {}
+    (blood_ark_client_core.FQuatFloat32NoW { packed: 0u32 }).to_quat(mut pq)
     assert pq.x == 0.0f32 && pq.y == 0.0f32 && pq.z == 0.0f32 && std.f32.abs(pq.w - 1.0f32) < 0.001f32
 
-    assert (blood_ark_functions.UPrimalItem { item_quantity: 42i32 }).get_item_quantity() == 42i32
-    let sc = blood_ark_functions.USceneComponent {
+    assert (blood_ark_client_core.UPrimalItem { item_quantity: 42i32 }).get_item_quantity() == 42i32
+    let sc = blood_ark_client_core.USceneComponent {
         relative_location_x: 10.0f32, relative_location_y: 20.0f32, relative_location_z: 30.0f32,
         relative_scale3_d_x: 2.0f32, relative_scale3_d_y: 3.0f32, relative_scale3_d_z: 4.0f32,
     }
@@ -248,16 +248,16 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert rel_ft.translation_x == 10.0f32 && rel_ft.translation_y == 20.0f32 && rel_ft.translation_z == 30.0f32
     assert rel_ft.scale3_d_x == 2.0f32 && rel_ft.scale3_d_y == 3.0f32 && rel_ft.scale3_d_z == 4.0f32
 
-    assert (blood_ark_functions.SWidget { enabled_state_value: true }).is_enabled(mut heard)
-    assert !(blood_ark_functions.SWidget { enabled_state_value: false }).is_enabled(mut heard)
+    assert (blood_ark_client_core.SWidget { enabled_state_value: true }).is_enabled(mut heard)
+    assert !(blood_ark_client_core.SWidget { enabled_state_value: false }).is_enabled(mut heard)
 
     let (gf, gl) = umg_grid_reach([10.0f32, 20.0f32, 30.0f32], 1i32, 2i32)
     assert std.f32.abs(gf - 10.0f32) < 0.001f32 && std.f32.abs(gl - 50.0f32) < 0.001f32
-    assert (blood_ark_functions.SCircularThrobber { radius: 8.0f32 }).compute_desired_size().x == 16.0f32
-    assert (blood_ark_functions.SCustomPaintWidget {}).compute_desired_size().x == 128.0f32
-    assert (blood_ark_functions.SDockingCross {}).compute_desired_size().x == 16.0f32
-    assert (blood_ark_functions.SPopupLayer {}).compute_desired_size().x == 100.0f32
-    assert (blood_ark_functions.SThemeColorBlocksBar {}).compute_desired_size().x == 64.0f32
+    assert (blood_ark_client_core.SCircularThrobber { radius: 8.0f32 }).compute_desired_size().x == 16.0f32
+    assert (blood_ark_client_core.SCustomPaintWidget {}).compute_desired_size().x == 128.0f32
+    assert (blood_ark_client_core.SDockingCross {}).compute_desired_size().x == 16.0f32
+    assert (blood_ark_client_core.SPopupLayer {}).compute_desired_size().x == 100.0f32
+    assert (blood_ark_client_core.SThemeColorBlocksBar {}).compute_desired_size().x == 64.0f32
 
     let (dt, tt) = umg_widget_design_and_tooltip(true, true)
     assert dt && tt

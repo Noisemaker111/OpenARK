@@ -1,0 +1,446 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_drawing_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_drawing
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s5_drawing_1_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "UInterpTrackMove::SetKeyframeTime" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackMove { pos_track_points_count: f.number(["this.PosTrack.Points#num"]).to_i32(), pos_track_points_room: f.number(["this.PosTrack.Points#max"]).to_i32(), pos_track_points_data: f.number(["this.PosTrack.Points#data"]), euler_track_points_count: f.number(["this.EulerTrack.Points#num"]).to_i32(), euler_track_points_room: f.number(["this.EulerTrack.Points#max"]).to_i32(), euler_track_points_data: f.number(["this.EulerTrack.Points#data"]), lookup_track_points_count: f.number(["this.LookupTrack.Points#num"]).to_i32(), lookup_track_points_room: f.number(["this.LookupTrack.Points#max"]).to_i32(), lookup_track_points_data: f.number(["this.LookupTrack.Points#data"]), lin_curve_tension: f.f32(["this.LinCurveTension"]), ang_curve_tension: f.f32(["this.AngCurveTension"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = (if f.bool(["arg2"]) { 1u64 } else { 0u64 })
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let given = u_interp_track_move_set_keyframe_time(mut this, arg1, arg3, xmm2, mut f.heard)
+            f.put(["this.PosTrack.Points#data"], f.heard.thing(this.pos_track_points_data))
+            f.put(["this.PosTrack.Points#num"], "${this.pos_track_points_count}")
+            f.put(["this.PosTrack.Points#max"], "${this.pos_track_points_room}")
+            f.put(["this.EulerTrack.Points#data"], f.heard.thing(this.euler_track_points_data))
+            f.put(["this.EulerTrack.Points#num"], "${this.euler_track_points_count}")
+            f.put(["this.EulerTrack.Points#max"], "${this.euler_track_points_room}")
+            f.put(["this.LookupTrack.Points#data"], f.heard.thing(this.lookup_track_points_data))
+            f.put(["this.LookupTrack.Points#num"], "${this.lookup_track_points_count}")
+            f.put(["this.LookupTrack.Points#max"], "${this.lookup_track_points_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackMoveAxis::DeleteKey" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackMoveAxis { track_title_count: f.number(["this.TrackTitle#num"]).to_i32(), track_title_room: f.number(["this.TrackTitle#max"]).to_i32(), track_title_data: f.number(["this.TrackTitle#data"]), float_track_points_data: f.thing(["this.FloatTrack.Points#data"]), b_one_per_group: f.bool(["this.bOnePerGroup"]), b_dir_group_only: f.bool(["this.bDirGroupOnly"]), b_disable_track: f.bool(["this.bDisableTrack"]), b_is_selected: f.bool(["this.bIsSelected"]), b_is_anim_control_track: f.bool(["this.bIsAnimControlTrack"]), b_sub_track_only: f.bool(["this.bSubTrackOnly"]), b_visible: f.bool(["this.bVisible"]), b_is_recording: f.bool(["this.bIsRecording"]) }
+            let arg1 = f.number(["arg0"])
+            u_interp_track_move_axis_delete_key(mut this, arg1, mut f.heard)
+            f.put(["this.TrackTitle#data"], f.heard.thing(this.track_title_data))
+            f.put(["this.TrackTitle#num"], "${this.track_title_count}")
+            f.put(["this.TrackTitle#max"], "${this.track_title_room}")
+            f.put(["this.bIsAnimControlTrack"], if this.b_is_anim_control_track { "T" } else { "F" })
+            f.put(["this.bSubTrackOnly"], if this.b_sub_track_only { "T" } else { "F" })
+            f.put(["this.bVisible"], if this.b_visible { "T" } else { "F" })
+            f.put(["this.bIsRecording"], if this.b_is_recording { "T" } else { "F" })
+            f.put(["this.FloatTrack.Points#data"], f.heard.thing(this.float_track_points_data))
+            f.give("-")
+        }
+        "UInterpTrackMoveAxis::SetKeyIn" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackMoveAxis { track_title_count: f.number(["this.TrackTitle#num"]).to_i32(), track_title_room: f.number(["this.TrackTitle#max"]).to_i32(), track_title_data: f.number(["this.TrackTitle#data"]), float_track_points_data: f.thing(["this.FloatTrack.Points#data"]), b_one_per_group: f.bool(["this.bOnePerGroup"]), b_dir_group_only: f.bool(["this.bDirGroupOnly"]), b_disable_track: f.bool(["this.bDisableTrack"]), b_is_selected: f.bool(["this.bIsSelected"]), b_is_anim_control_track: f.bool(["this.bIsAnimControlTrack"]), b_sub_track_only: f.bool(["this.bSubTrackOnly"]), b_visible: f.bool(["this.bVisible"]), b_is_recording: f.bool(["this.bIsRecording"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let given = u_interp_track_move_axis_set_key_in(mut this, arg1, arg2, xmm2, mut f.heard)
+            f.put(["this.TrackTitle#data"], f.heard.thing(this.track_title_data))
+            f.put(["this.TrackTitle#num"], "${this.track_title_count}")
+            f.put(["this.TrackTitle#max"], "${this.track_title_room}")
+            f.put(["this.bIsAnimControlTrack"], if this.b_is_anim_control_track { "T" } else { "F" })
+            f.put(["this.bSubTrackOnly"], if this.b_sub_track_only { "T" } else { "F" })
+            f.put(["this.bVisible"], if this.b_visible { "T" } else { "F" })
+            f.put(["this.bIsRecording"], if this.b_is_recording { "T" } else { "F" })
+            f.put(["this.FloatTrack.Points#data"], f.heard.thing(this.float_track_points_data))
+            f.give("${given}")
+        }
+        "UInterpTrackParticleReplay::GetTrackEndTime" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackParticleReplay { track_keys_count: f.number(["this.TrackKeys#num"]).to_i32() }
+            let arr_176_f32: Vec<f32> = []
+            let given = u_interp_track_particle_replay_get_track_end_time(this, arr_176_f32, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UInterpTrackSound::DuplicateKeyframe" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackSound { sounds_count: f.number(["this.Sounds#num"]).to_i32(), sounds_room: f.number(["this.Sounds#max"]).to_i32(), sounds_data: f.number(["this.Sounds#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let given = u_interp_track_sound_duplicate_keyframe(mut this, arg1, arg2, arg3, mut f.heard)
+            f.put(["this.Sounds#data"], f.heard.thing(this.sounds_data))
+            f.put(["this.Sounds#num"], "${this.sounds_count}")
+            f.put(["this.Sounds#max"], "${this.sounds_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackSound::GetTimeRange" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackSound {  }
+            u_interp_track_sound_get_time_range(this, f.heard)
+            f.give("-")
+        }
+        "UInterpTrackToggle::DuplicateKeyframe" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackToggle { toggle_track_count: f.number(["this.ToggleTrack#num"]).to_i32(), toggle_track_room: f.number(["this.ToggleTrack#max"]).to_i32(), toggle_track_data: f.number(["this.ToggleTrack#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let given = u_interp_track_toggle_duplicate_keyframe(mut this, arg1, arg3, mut f.heard)
+            f.put(["this.ToggleTrack#data"], f.heard.thing(this.toggle_track_data))
+            f.put(["this.ToggleTrack#num"], "${this.toggle_track_count}")
+            f.put(["this.ToggleTrack#max"], "${this.toggle_track_room}")
+            f.give("${given}")
+        }
+        "UInterpTrackVectorBase::GetKeyframeTime" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackVectorBase { vector_track_points_count: f.number(["this.VectorTrack.Points#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arr_80_f32: Vec<f32> = []
+            let given = u_interp_track_vector_base_get_keyframe_time(this, arg1, arr_80_f32, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UInterpTrackVectorBase::SetKeyInterpMode" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackVectorBase { b_one_per_group: f.bool(["this.bOnePerGroup"]), b_dir_group_only: f.bool(["this.bDirGroupOnly"]), b_disable_track: f.bool(["this.bDisableTrack"]), b_is_selected: f.bool(["this.bIsSelected"]) }
+            u_interp_track_vector_base_set_key_interp_mode(this, mut f.heard)
+            f.give("-")
+        }
+        "UInterpTrackVectorProp::UpdateKeyframe" => {
+            let this = blood_ark_client_core.Nl_UInterpTrackVectorProp { sub_tracks_data: f.number(["this.SubTracks#data"]), vector_track_points_count: f.number(["this.VectorTrack.Points#num"]).to_i32(), curve_tension: f.f32(["this.CurveTension"]) }
+            let arg1 = f.number(["arg0"])
+            u_interp_track_vector_prop_update_keyframe(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterial::CopyExpressionParameters" => {
+            let this = blood_ark_client_core.Nl_UMaterial { class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg1_obj = blood_ark_client_core.Nl_UMaterialExpression {}
+            let given = u_material_copy_expression_parameters(this, arg1, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterial::GetAllParameterNames<UMaterialExpressionLandscapeLayerWeight>" => {
+            let this = blood_ark_client_core.Nl_UMaterial {  }
+            u_material_get_all_parameter_names_u_material_expression_landscape_layer_weight(this, f.heard)
+            f.give("-")
+        }
+        "UMaterial::GetDefaultMaterial" => {
+            let this = blood_ark_client_core.Nl_UMaterial {  }
+            let given = u_material_get_default_material(this, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UMaterial::GetStaticSwitchParameterValue" => {
+            let this = blood_ark_client_core.Nl_UMaterial { expressions_count: f.number(["this.Expressions#num"]).to_i32(), expressions_data: f.thing(["this.Expressions#data"]), diffuse_color_input_name_data: f.number(["this.DiffuseColor.InputName#data"]) }
+            let arg1 = f.name(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UMaterialExpression {}
+            let n13_2 = blood_ark_client_core.Nl_UMaterialExpression {}
+            let given = u_material_get_static_switch_parameter_value(this, arg1, n1_1, n13_2, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterial::PostInitProperties" => {
+            let this = blood_ark_client_core.Nl_UMaterial { object_flags: f.number(["this.ObjectFlags"]).to_u32(), default_material_instances_0: f.number(["this.DefaultMaterialInstances.0"]), material_resources_0: f.thing(["this.MaterialResources.0"]), material_resources_1: f.thing(["this.MaterialResources.1"]), material_resources_2: f.thing(["this.MaterialResources.2"]), material_resources_3: f.thing(["this.MaterialResources.3"]), material_resources_4: f.thing(["this.MaterialResources.4"]), material_resources_5: f.thing(["this.MaterialResources.5"]), material_resources_6: f.thing(["this.MaterialResources.6"]), material_resources_7: f.thing(["this.MaterialResources.7"]), material_resources_8: f.thing(["this.MaterialResources.8"]), material_resources_9: f.thing(["this.MaterialResources.9"]), material_resources_10: f.thing(["this.MaterialResources.10"]), material_resources_11: f.thing(["this.MaterialResources.11"]), material_resources_12: f.thing(["this.MaterialResources.12"]), material_resources_13: f.thing(["this.MaterialResources.13"]), material_resources_14: f.thing(["this.MaterialResources.14"]), material_resources_15: f.thing(["this.MaterialResources.15"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            u_material_post_init_properties(mut this, arg1, arg2, mut f.heard)
+            f.put(["this.StateId.A"], "${this.state_id_a}")
+            f.put(["this.StateId.B"], "${this.state_id_b}")
+            f.put(["this.StateId.C"], "${this.state_id_c}")
+            f.put(["this.StateId.D"], "${this.state_id_d}")
+            f.put(["this.DefaultMaterialInstances.0"], f.heard.thing(this.default_material_instances_0))
+            f.put(["this.MaterialResources.0"], f.heard.thing(this.material_resources_0))
+            f.put(["this.MaterialResources.1"], f.heard.thing(this.material_resources_1))
+            f.put(["this.MaterialResources.2"], f.heard.thing(this.material_resources_2))
+            f.put(["this.MaterialResources.3"], f.heard.thing(this.material_resources_3))
+            f.put(["this.MaterialResources.4"], f.heard.thing(this.material_resources_4))
+            f.put(["this.MaterialResources.5"], f.heard.thing(this.material_resources_5))
+            f.put(["this.MaterialResources.6"], f.heard.thing(this.material_resources_6))
+            f.put(["this.MaterialResources.7"], f.heard.thing(this.material_resources_7))
+            f.put(["this.MaterialResources.8"], f.heard.thing(this.material_resources_8))
+            f.put(["this.MaterialResources.9"], f.heard.thing(this.material_resources_9))
+            f.put(["this.MaterialResources.10"], f.heard.thing(this.material_resources_10))
+            f.put(["this.MaterialResources.11"], f.heard.thing(this.material_resources_11))
+            f.put(["this.MaterialResources.12"], f.heard.thing(this.material_resources_12))
+            f.put(["this.MaterialResources.13"], f.heard.thing(this.material_resources_13))
+            f.put(["this.MaterialResources.14"], f.heard.thing(this.material_resources_14))
+            f.put(["this.MaterialResources.15"], f.heard.thing(this.material_resources_15))
+            f.give("-")
+        }
+        "UMaterial::UpdateExpressionParameterName" => {
+            let this = blood_ark_client_core.Nl_UMaterial { editor_parameters_pairs_elements_allocation_flags_num_bits: f.number(["this.EditorParameters.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), editor_parameters_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.EditorParameters.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), editor_parameters_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.EditorParameters.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), editor_parameters_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.EditorParameters.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), editor_parameters_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.EditorParameters.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), editor_parameters_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.EditorParameters.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), editor_parameters_pairs_hash_size: f.number(["this.EditorParameters.Pairs.HashSize"]).to_i32(), editor_parameters_pairs_hash_secondary_data_data: f.thing(["this.EditorParameters.Pairs.Hash.SecondaryData.Data"]), diffuse_color_input_name_data: f.number(["this.DiffuseColor.InputName#data"]), editor_parameters_pairs_elements_num_free_indices: f.number(["this.EditorParameters.Pairs.Elements.NumFreeIndices"]).to_i32(), editor_parameters_pairs_elements_data_room: f.number(["this.EditorParameters.Pairs.Elements.Data#max"]).to_i32(), editor_parameters_pairs_elements_data_count: f.number(["this.EditorParameters.Pairs.Elements.Data#num"]).to_i32(), editor_parameters_pairs_elements_first_free_index: f.number(["this.EditorParameters.Pairs.Elements.FirstFreeIndex"]).to_i32(), editor_parameters_pairs_elements_data_data: f.thing(["this.EditorParameters.Pairs.Elements.Data#data"]), editor_parameters_pairs_elements_allocation_flags_max_bits: f.number(["this.EditorParameters.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_Unsigned_int {}
+            let arg1_obj = blood_ark_client_core.Nl_UMaterialExpression { class: f.thing(["arg0*.Class"]) }
+            let arr_1429 = blood_ark_client_core.Nl_FSetElementId {}
+            let arr_517 = blood_ark_client_core.Nl_TSetElement_TPair_FName_TArray_UMaterialExpression_TSizedDefaultAllocator_32 {}
+            let e_14_8 = blood_ark_client_core.Nl_UMaterialExpression {}
+            let arr_1412_u32: Vec<u32> = []
+            let arr_1412_u64: Vec<u64> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_1429_i32: Vec<i32> = []
+            let arr_517_u64: Vec<u64> = []
+            let arr_517_i32: Vec<i32> = []
+            let arr_10868_u64: Vec<u64> = []
+            let arr_5583_u64: Vec<u64> = []
+            let arr_10868_u32: Vec<u32> = []
+            let arr_5583_u32: Vec<u32> = []
+            let arr_7622_u64: Vec<u64> = []
+            let arr_7622_u32: Vec<u32> = []
+            let arr_3117_u64: Vec<u64> = []
+            let arr_3117_u32: Vec<u32> = []
+            u_material_update_expression_parameter_name(this, arg1, n1_1, arg1_obj, arr_1429, arr_517, e_14_8, arr_1412_u32, arr_1412_u64, arr_3_u32, arr_1429_i32, arr_517_u64, arr_517_i32, arr_10868_u64, arr_5583_u64, arr_10868_u32, arr_5583_u32, arr_7622_u64, arr_7622_u32, arr_3117_u64, arr_3117_u32, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpression::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpression { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionAntialiasedTextureMask::GetRequirements" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionAntialiasedTextureMask {  }
+            let given = u_material_expression_antialiased_texture_mask_get_requirements(this, f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UMaterialExpressionBreakMaterialAttributes::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionBreakMaterialAttributes { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_break_material_attributes_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionComment::MatchesSearchQuery" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionComment { text_count: f.number(["this.Text#num"]).to_i32(), text_data: f.thing(["this.Text#data"]), desc_count: f.number(["this.Desc#num"]).to_i32(), desc_data: f.thing(["this.Desc#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let given = u_material_expression_comment_matches_search_query(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionConstant4Vector::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionConstant4Vector { constant_b: f.f32(["this.Constant.B"]), constant_r: f.f32(["this.Constant.R"]), constant_g: f.f32(["this.Constant.G"]), constant_a: f.f32(["this.Constant.A"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_constant4_vector_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionCrossProduct::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionCrossProduct { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_cross_product_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionCustomTexture::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionCustomTexture { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_custom_texture_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionDepthFade::GetInputName" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionDepthFade { class: f.thing(["this.Class"]), function: f.number(["this.Function"]), material: f.number(["this.Material"]), desc_room: f.number(["this.Desc#max"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_3 = blood_ark_client_core.Nl_UClass {}
+            let n17_7 = blood_ark_client_core.Nl_UClass {}
+            let n15_4 = blood_ark_client_core.Nl_UField {}
+            let n15_5 = blood_ark_client_core.Nl_UStruct {}
+            let n16_6 = blood_ark_client_core.Nl_UField {}
+            let n17_9 = blood_ark_client_core.Nl_UField {}
+            let n17_23 = blood_ark_client_core.Nl_UObject {}
+            let n19_24 = blood_ark_client_core.Nl_UObject {}
+            let n20_14 = blood_ark_client_core.Nl_UClass {}
+            let n32_15 = blood_ark_client_core.Nl_UClass {}
+            let n19_10 = blood_ark_client_core.Nl_UField {}
+            let n33_16 = blood_ark_client_core.Nl_UClass {}
+            let n20_11 = blood_ark_client_core.Nl_UField {}
+            let n20_25 = blood_ark_client_core.Nl_UObject {}
+            let n16_12 = blood_ark_client_core.Nl_UStruct {}
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0#num"]).to_i32() }
+            let e_54_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_45_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_55_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let arr_10810_u64: Vec<u64> = []
+            let arr_8031_u64: Vec<u64> = []
+            let arr_10812_u64: Vec<u64> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_3_u64: Vec<u64> = []
+            let given = u_material_expression_depth_fade_get_input_name(this, arg1, arg2, n1_3, n17_7, n15_4, n15_5, n16_6, n17_9, n17_23, n19_24, n20_14, n32_15, n19_10, n33_16, n20_11, n20_25, n16_12, arg1_obj, e_54_4294967295, e_45_4294967295, e_55_4294967295, arr_10810_u64, arr_8031_u64, arr_10812_u64, arr_3_u32, arr_3_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "UMaterialExpressionDistance::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionDistance { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_distance_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionDivide::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionDivide { a_expression: f.thing(["this.A.Expression"]), b_expression: f.thing(["this.B.Expression"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), const_a: f.f32(["this.ConstA"]), const_b: f.f32(["this.ConstB"]) }
+            let arg1 = f.thing(["arg0"])
+            let xmm1 = f.number(["xmm1"])
+            u_material_expression_divide_get_caption(this, arg1, xmm1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionFloor::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionFloor { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_floor_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionFunctionInput::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionFunctionInput { input_name_count: f.number(["this.InputName#num"]).to_i32(), input_name_data: f.thing(["this.InputName#data"]), input_type: f.number(["this.InputType"]).to_u8(), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_function_input_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionLandscapeLayerBlend::IsResultMaterialAttributes" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionLandscapeLayerBlend { layers_count: f.number(["this.Layers#num"]).to_i32(), layers_data: f.thing(["this.Layers#data"]) }
+            let n1_1 = blood_ark_client_core.Nl_FLayerBlendInput {}
+            let given = u_material_expression_landscape_layer_blend_is_result_material_attributes(this, n1_1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionLightmapUVs::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionLightmapUVs { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_lightmap_u_vs_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionMaterialFunctionCall::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionMaterialFunctionCall { material_function: f.thing(["this.MaterialFunction"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = blood_ark_client_core.Nl_UMaterialFunction {}
+            let e_28_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_19_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_29_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let arr_7247_u64: Vec<u64> = []
+            let arr_4479_u64: Vec<u64> = []
+            let arr_7249_u64: Vec<u64> = []
+            let arr_4818_u64: Vec<u64> = []
+            let arr_108_u64: Vec<u64> = []
+            let arr_6937_u64: Vec<u64> = []
+            let arr_92_u64: Vec<u64> = []
+            u_material_expression_material_function_call_get_caption(this, arg1, arg3, n1_0, e_28_4294967295, e_19_4294967295, e_29_4294967295, arr_7247_u64, arr_4479_u64, arr_7249_u64, arr_4818_u64, arr_108_u64, arr_6937_u64, arr_92_u64, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionMin::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionMin { a_expression: f.thing(["this.A.Expression"]), b_expression: f.thing(["this.B.Expression"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), const_a: f.f32(["this.ConstA"]), const_b: f.f32(["this.ConstB"]) }
+            let arg1 = f.thing(["arg0"])
+            let xmm1 = f.number(["xmm1"])
+            u_material_expression_min_get_caption(this, arg1, xmm1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionObjectBounds::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionObjectBounds { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_object_bounds_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionOneMinus::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionOneMinus { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_one_minus_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionParticleDirection::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionParticleDirection { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_particle_direction_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionParticleRadius::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionParticleRadius { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_particle_radius_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionParticleSubUV::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionParticleSubUV { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_particle_sub_uv_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionPixelNormalWS::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionPixelNormalWS { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_pixel_normal_ws_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionScalarParameter::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionScalarParameter { default_value: f.f32(["this.DefaultValue"]), parameter_name: f.number(["this.ParameterName"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let xmm1 = f.number(["xmm1"])
+            u_material_expression_scalar_parameter_get_caption(this, arg1, xmm1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionSceneTexelSize::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionSceneTexelSize { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_scene_texel_size_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionSpeedTree::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionSpeedTree { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_speed_tree_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionStaticBool::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionStaticBool { value: f.bool(["this.Value"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_static_bool_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionStaticSwitch::IsResultMaterialAttributes" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionStaticSwitch { a_expression: f.thing(["this.A.Expression"]), function: f.number(["this.Function"]), b_expression: f.thing(["this.B.Expression"]) }
+            let n1_0 = blood_ark_client_core.Nl_UMaterialExpression {}
+            let n13_1 = blood_ark_client_core.Nl_UClass {}
+            let n15_3 = blood_ark_client_core.Nl_UStruct {}
+            let n17_5 = blood_ark_client_core.Nl_UClass {}
+            let n15_2 = blood_ark_client_core.Nl_UField {}
+            let n1_29 = blood_ark_client_core.Nl_UMaterialExpression {}
+            let n47_30 = blood_ark_client_core.Nl_UClass {}
+            let n48_32 = blood_ark_client_core.Nl_UStruct {}
+            let n50_34 = blood_ark_client_core.Nl_UClass {}
+            let n48_31 = blood_ark_client_core.Nl_UField {}
+            let given = u_material_expression_static_switch_is_result_material_attributes(this, n1_0, n13_1, n15_3, n17_5, n15_2, n1_29, n47_30, n48_32, n50_34, n48_31, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionTextureCoordinate::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionTextureCoordinate { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_texture_coordinate_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionTextureSampleParameter2D::TextureIsValid" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionTextureSampleParameter2D {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_UTexture { class: f.thing(["arg0*.Class"]) }
+            let given = u_material_expression_texture_sample_parameter2_d_texture_is_valid(this, arg1, arg1_obj, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UMaterialExpressionTextureSampleParameterCube::SetDefaultTexture" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionTextureSampleParameterCube {  }
+            u_material_expression_texture_sample_parameter_cube_set_default_texture(mut this, mut f.heard)
+            f.put(["this.Texture"], f.heard.thing(this.texture))
+            f.give("-")
+        }
+        "UMaterialExpressionTransform::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionTransform { transform_source_type: f.number(["this.TransformSourceType"]).to_u8(), transform_type: f.number(["this.TransformType"]).to_u8(), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_transform_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialExpressionVertexColor::GetCaption" => {
+            let this = blood_ark_client_core.Nl_UMaterialExpressionVertexColor { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            u_material_expression_vertex_color_get_caption(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UMaterialFunction::GetAllParameterNames<UMaterialExpressionFontSampleParameter>" => {
+            let this = blood_ark_client_core.Nl_UMaterialFunction {  }
+            u_material_function_get_all_parameter_names_u_material_expression_font_sample_parameter(this, f.heard)
+            f.give("-")
+        }
+        "UMaterialFunction::GetAllParameterNames<UMaterialExpressionStaticComponentMaskParameter>" => {
+            let this = blood_ark_client_core.Nl_UMaterialFunction {  }
+            u_material_function_get_all_parameter_names_u_material_expression_static_component_mask_parameter(this, f.heard)
+            f.give("-")
+        }
+        "UMaterialInstance::GetOpacityMaskClipValue_Internal" => {
+            let this = blood_ark_client_core.Nl_UMaterialInstance { b_override_base_properties: f.bool(["this.bOverrideBaseProperties"]), base_property_overrides_b_override_opacity_mask_clip_value: f.bool(["this.BasePropertyOverrides.bOverride_OpacityMaskClipValue"]), base_property_overrides_opacity_mask_clip_value: f.f32(["this.BasePropertyOverrides.OpacityMaskClipValue"]), reentrant_flag: f.bool(["this.ReentrantFlag"]), parent: f.thing(["this.Parent"]), b_has_static_permutation_resource: f.bool(["this.bHasStaticPermutationResource"]), b_override_subsurface_profile: f.bool(["this.bOverrideSubsurfaceProfile"]) }
+            let n13_79241976 = blood_ark_client_core.Nl_UMaterial {}
+            let given = u_material_instance_get_opacity_mask_clip_value_internal(mut this, n13_79241976, mut f.heard)
+            f.put(["this.bHasStaticPermutationResource"], if this.b_has_static_permutation_resource { "T" } else { "F" })
+            f.put(["this.ReentrantFlag"], if this.reentrant_flag { "T" } else { "F" })
+            f.put(["this.bOverrideSubsurfaceProfile"], if this.b_override_subsurface_profile { "T" } else { "F" })
+            f.give(f.heard.f32(given))
+        }
+        _ => return false
+    }
+    true
+}

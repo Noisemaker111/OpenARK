@@ -1,0 +1,8 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: the functions of the part "lifted_change_it_shows".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_sound_calls
+
+/// @derived pure-blood AExponentialHeightFog::OnRep_bEnabled
+pub fn a_exponential_height_fog_on_rep_b_enabled(this: blood_ark_client_core.Nl_AExponentialHeightFog, mut heard: blood_ark_client_core.Heard) {
+    if heard.on { heard.call(">USceneComponent::SetVisibility(${this.component_object},${(if this.b_enabled { 1u8 } else { 0u8 }).to_u64()})") }
+}

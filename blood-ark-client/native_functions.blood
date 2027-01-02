@@ -7,14 +7,14 @@ const CLIENT_OBJ_CHUNK0_BASE: u64 = 0x10000u64
 /// Minimal live `GUObjectArray` + `FUObjectItem` table for calling stateful
 /// `blood_ark_functions` methods directly from client runtime state.
 pub struct ClientLiveObjectTable {
-    pub program: blood_ark_functions.ArkProgram
-    pub items: Map<u64, blood_ark_functions.FUObjectItem>
+    pub program: blood_ark_client_core.ArkProgram
+    pub items: Map<u64, blood_ark_client_core.FUObjectItem>
     pub next_index: i32
 }
 
 pub fn ClientLiveObjectTable.new() -> ClientLiveObjectTable {
     ClientLiveObjectTable {
-        program: blood_ark_functions.ArkProgram {
+        program: blood_ark_client_core.ArkProgram {
             gu_object_array_obj_objects_objects: [CLIENT_OBJ_CHUNK0_BASE],
             gu_object_array_obj_objects_num_elements: 1i32,
         },
@@ -27,7 +27,7 @@ pub fn ClientLiveObjectTable.new() -> ClientLiveObjectTable {
 pub fn ClientLiveObjectTable.register(mut t: ClientLiveObjectTable, object: u64, serial: i32) -> (i32, i32) {
     let idx = t.next_index
     let slot = CLIENT_OBJ_CHUNK0_BASE.wrapping_add(idx.to_u64() << 4u64)
-    t.items.insert(slot, blood_ark_functions.FUObjectItem { object, serial_number: serial })
+    t.items.insert(slot, blood_ark_client_core.FUObjectItem { object, serial_number: serial })
     t.next_index = idx + 1i32
     t.program.gu_object_array_obj_objects_num_elements = t.next_index
     (idx, serial)
@@ -38,15 +38,15 @@ pub fn ClientLiveObjectTable.register(mut t: ClientLiveObjectTable, object: u64,
 /// @derived ShooterGame.exe AShooterHUD::GetMultiUseRadialSelectorTargetActor
 pub fn client_hud_radial_target_actor(selector_ptr: u64, target_actor: u64, pending_kill: bool) -> u64 {
     let objs = ClientLiveObjectTable.new()
-    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
+    let actors: Map<u64, blood_ark_client_core.AActor> = Map.new()
     let (idx, sn) = if target_actor != 0u64 {
-        actors.insert(target_actor, blood_ark_functions.AActor { object_flags: if pending_kill { 0x100u32 } else { 0u32 } })
+        actors.insert(target_actor, blood_ark_client_core.AActor { object_flags: if pending_kill { 0x100u32 } else { 0u32 } })
         objs.register(target_actor, 1i32)
     } else {
         (-1i32, 0i32)
     }
     let hud = client_bridge_to_shooter_hud(selector_ptr, 0u64)
-    let sel = blood_ark_functions.URadialSelectorHUD_MultiUse {
+    let sel = blood_ark_client_core.URadialSelectorHUD_MultiUse {
         target_actor_object_index: idx,
         target_actor_object_serial_number: sn,
     }
@@ -58,19 +58,19 @@ pub fn client_hud_radial_target_actor(selector_ptr: u64, target_actor: u64, pend
 /// @derived ShooterGame.exe AShooterPlayerController::GetPlayerCharacter
 pub fn client_pc_player_character(char_ptr: u64, is_dead: bool) -> u64 {
     let objs = ClientLiveObjectTable.new()
-    let chars: Map<u64, blood_ark_functions.AShooterCharacter> = Map.new()
+    let chars: Map<u64, blood_ark_client_core.AShooterCharacter> = Map.new()
     let (idx, sn) = if char_ptr != 0u64 {
-        chars.insert(char_ptr, blood_ark_functions.AShooterCharacter { object_flags: 0u32, b_is_dead: is_dead })
+        chars.insert(char_ptr, blood_ark_client_core.AShooterCharacter { object_flags: 0u32, b_is_dead: is_dead })
         objs.register(char_ptr, 1i32)
     } else {
         (-1i32, 0i32)
     }
-    let pc = blood_ark_functions.AShooterPlayerController {
+    let pc = blood_ark_client_core.AShooterPlayerController {
         last_controlled_player_character_object_index: idx,
         last_controlled_player_character_object_serial_number: sn,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    pc.get_player_character(chars, objs.items, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_shared_base.a_shooter_player_controller__get_player_character(pc, chars, objs.items, objs.program, mut heard)
 }
 
 /// Resolves the player's inventory component pointer via lifted `ShooterGame.exe`
@@ -78,9 +78,9 @@ pub fn client_pc_player_character(char_ptr: u64, is_dead: bool) -> u64 {
 /// @derived ShooterGame.exe AShooterPlayerController::GetPlayerInventoryComponent
 pub fn client_pc_player_inventory_component(char_ptr: u64, inv_ptr: u64, is_dead: bool) -> u64 {
     let objs = ClientLiveObjectTable.new()
-    let chars: Map<u64, blood_ark_functions.AShooterCharacter> = Map.new()
+    let chars: Map<u64, blood_ark_client_core.AShooterCharacter> = Map.new()
     let (idx, sn) = if char_ptr != 0u64 {
-        chars.insert(char_ptr, blood_ark_functions.AShooterCharacter {
+        chars.insert(char_ptr, blood_ark_client_core.AShooterCharacter {
             object_flags: 0u32,
             b_is_dead: is_dead,
             my_inventory_component: inv_ptr,
@@ -89,12 +89,12 @@ pub fn client_pc_player_inventory_component(char_ptr: u64, inv_ptr: u64, is_dead
     } else {
         (-1i32, 0i32)
     }
-    let pc = blood_ark_functions.AShooterPlayerController {
+    let pc = blood_ark_client_core.AShooterPlayerController {
         last_controlled_player_character_object_index: idx,
         last_controlled_player_character_object_serial_number: sn,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    pc.get_player_inventory_component(chars, objs.items, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_shared_base.a_shooter_player_controller__get_player_inventory_component(pc, chars, objs.items, objs.program, mut heard)
 }
 
 /// Checks whether the local player is riding a dino via lifted `ShooterGame.exe`
@@ -102,9 +102,9 @@ pub fn client_pc_player_inventory_component(char_ptr: u64, inv_ptr: u64, is_dead
 /// @derived ShooterGame.exe AShooterPlayerController::IsRidingDino
 pub fn client_pc_is_riding_dino(char_ptr: u64, is_dead: bool, is_riding: bool) -> bool {
     let objs = ClientLiveObjectTable.new()
-    let chars: Map<u64, blood_ark_functions.AShooterCharacter> = Map.new()
+    let chars: Map<u64, blood_ark_client_core.AShooterCharacter> = Map.new()
     let (idx, sn) = if char_ptr != 0u64 {
-        chars.insert(char_ptr, blood_ark_functions.AShooterCharacter {
+        chars.insert(char_ptr, blood_ark_client_core.AShooterCharacter {
             object_flags: 0u32,
             b_is_dead: is_dead,
             b_is_riding: is_riding,
@@ -113,12 +113,12 @@ pub fn client_pc_is_riding_dino(char_ptr: u64, is_dead: bool, is_riding: bool) -
     } else {
         (-1i32, 0i32)
     }
-    let pc = blood_ark_functions.AShooterPlayerController {
+    let pc = blood_ark_client_core.AShooterPlayerController {
         last_controlled_player_character_object_index: idx,
         last_controlled_player_character_object_serial_number: sn,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    pc.is_riding_dino(chars, objs.items, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_shared_base.a_shooter_player_controller__is_riding_dino(pc, chars, objs.items, objs.program, mut heard)
 }
 
 /// Checks whether a character is carried as a passenger via lifted `ShooterGame.exe`
@@ -126,20 +126,20 @@ pub fn client_pc_is_riding_dino(char_ptr: u64, is_dead: bool, is_riding: bool) -
 /// @derived ShooterGame.exe APrimalCharacter::CharacterIsCarriedAsPassenger
 pub fn client_char_is_carried_as_passenger(is_carried: bool, dino_ptr: u64, pending_kill: bool) -> bool {
     let objs = ClientLiveObjectTable.new()
-    let dinos: Map<u64, blood_ark_functions.APrimalDinoCharacter> = Map.new()
+    let dinos: Map<u64, blood_ark_client_core.APrimalDinoCharacter> = Map.new()
     let (idx, sn) = if dino_ptr != 0u64 {
-        dinos.insert(dino_ptr, blood_ark_functions.APrimalDinoCharacter { object_flags: if pending_kill { 0x100u32 } else { 0u32 } })
+        dinos.insert(dino_ptr, blood_ark_client_core.APrimalDinoCharacter { object_flags: if pending_kill { 0x100u32 } else { 0u32 } })
         objs.register(dino_ptr, 1i32)
     } else {
         (-1i32, 0i32)
     }
-    let ch = blood_ark_functions.APrimalCharacter {
+    let ch = blood_ark_client_core.APrimalCharacter {
         b_is_carried_as_passenger: is_carried,
         carrying_dino_object_index: idx,
         carrying_dino_object_serial_number: sn,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    ch.character_is_carried_as_passenger(dinos, objs.items, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_shared_base.a_primal_character__character_is_carried_as_passenger(ch, dinos, objs.items, objs.program, mut heard)
 }
 
 /// Resolves the player's inventory pointer via lifted `ShooterGame.exe`
@@ -147,9 +147,9 @@ pub fn client_char_is_carried_as_passenger(is_carried: bool, dino_ptr: u64, pend
 /// @derived ShooterGame.exe AShooterPlayerController::GetPlayerInventory
 pub fn client_pc_player_inventory(char_ptr: u64, inv_ptr: u64, is_dead: bool) -> u64 {
     let objs = ClientLiveObjectTable.new()
-    let chars: Map<u64, blood_ark_functions.AShooterCharacter> = Map.new()
+    let chars: Map<u64, blood_ark_client_core.AShooterCharacter> = Map.new()
     let (idx, sn) = if char_ptr != 0u64 {
-        chars.insert(char_ptr, blood_ark_functions.AShooterCharacter {
+        chars.insert(char_ptr, blood_ark_client_core.AShooterCharacter {
             object_flags: 0u32,
             b_is_dead: is_dead,
             my_inventory_component: inv_ptr,
@@ -158,12 +158,12 @@ pub fn client_pc_player_inventory(char_ptr: u64, inv_ptr: u64, is_dead: bool) ->
     } else {
         (-1i32, 0i32)
     }
-    let pc = blood_ark_functions.AShooterPlayerController {
+    let pc = blood_ark_client_core.AShooterPlayerController {
         last_controlled_player_character_object_index: idx,
         last_controlled_player_character_object_serial_number: sn,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    pc.get_player_inventory(chars, objs.items, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_shared_base.a_shooter_player_controller__get_player_inventory(pc, chars, objs.items, objs.program, mut heard)
 }
 
 /// Checks whether a mounted player's dino is carrying something via lifted `ShooterGame.exe`
@@ -171,9 +171,9 @@ pub fn client_pc_player_inventory(char_ptr: u64, inv_ptr: u64, is_dead: bool) ->
 /// @derived ShooterGame.exe AShooterCharacter::IsCarryingSomething
 pub fn client_char_is_carrying_something(dino_ptr: u64, uses_carry_anim: bool, ignore_carrying: bool, pending_kill: bool) -> bool {
     let objs = ClientLiveObjectTable.new()
-    let dinos: Map<u64, blood_ark_functions.APrimalDinoCharacter> = Map.new()
+    let dinos: Map<u64, blood_ark_client_core.APrimalDinoCharacter> = Map.new()
     let (idx, sn) = if dino_ptr != 0u64 {
-        dinos.insert(dino_ptr, blood_ark_functions.APrimalDinoCharacter {
+        dinos.insert(dino_ptr, blood_ark_client_core.APrimalDinoCharacter {
             object_flags: if pending_kill { 0x100u32 } else { 0u32 },
             b_use_player_mounted_carrying_dino_animation: uses_carry_anim,
         })
@@ -181,12 +181,12 @@ pub fn client_char_is_carrying_something(dino_ptr: u64, uses_carry_anim: bool, i
     } else {
         (-1i32, 0i32)
     }
-    let ch = blood_ark_functions.AShooterCharacter {
+    let ch = blood_ark_client_core.AShooterCharacter {
         mounted_dino_object_index: idx,
         mounted_dino_object_serial_number: sn,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    ch.is_carrying_something(ignore_carrying, dinos, objs.items, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_shared_base.a_shooter_character__is_carrying_something(ch, ignore_carrying, dinos, objs.items, objs.program, mut heard)
 }
 
 /// Finds the seat index holding `passenger_ptr` on a dino via lifted `ShooterGame.exe`
@@ -194,34 +194,34 @@ pub fn client_char_is_carrying_something(dino_ptr: u64, uses_carry_anim: bool, i
 /// @derived ShooterGame.exe APrimalDinoCharacter::GetSeatIndexForPassenger
 pub fn client_dino_seat_index_for_passenger(seats: Vec<u64>, passenger_ptr: u64) -> i32 {
     let objs = ClientLiveObjectTable.new()
-    let chars: Map<u64, blood_ark_functions.APrimalCharacter> = Map.new()
-    let seat_ptrs: Vec<blood_ark_functions.TWeakObjectPtr_APrimalCharacter_FWeakObjectPtr_FIndexToObject> = []
+    let chars: Map<u64, blood_ark_client_core.APrimalCharacter> = Map.new()
+    let seat_ptrs: Vec<blood_ark_client_core.TWeakObjectPtr_APrimalCharacter_FWeakObjectPtr_FIndexToObject> = []
     let passenger_idx = -1i32
     for i in 0..seats.len() {
         let p = seats[i]
         if p != 0u64 {
-            chars.insert(p, blood_ark_functions.APrimalCharacter { object_flags: 0u32 })
+            chars.insert(p, blood_ark_client_core.APrimalCharacter { object_flags: 0u32 })
             let (idx, sn) = objs.register(p, 1i32)
             if p == passenger_ptr { passenger_idx = idx }
-            seat_ptrs.push(blood_ark_functions.TWeakObjectPtr_APrimalCharacter_FWeakObjectPtr_FIndexToObject {
+            seat_ptrs.push(blood_ark_client_core.TWeakObjectPtr_APrimalCharacter_FWeakObjectPtr_FIndexToObject {
                 object_index: idx,
                 object_serial_number: sn,
             })
         } else {
-            seat_ptrs.push(blood_ark_functions.TWeakObjectPtr_APrimalCharacter_FWeakObjectPtr_FIndexToObject {
+            seat_ptrs.push(blood_ark_client_core.TWeakObjectPtr_APrimalCharacter_FWeakObjectPtr_FIndexToObject {
                 object_index: -1i32,
                 object_serial_number: 0i32,
             })
         }
     }
     if passenger_ptr != 0u64 && passenger_idx < 0i32 { return -1i32 }
-    let dino = blood_ark_functions.APrimalDinoCharacter {
+    let dino = blood_ark_client_core.APrimalDinoCharacter {
         passenger_per_seat: seat_ptrs,
         passenger_per_seat_count: seats.len().to_i32(),
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    let passenger = blood_ark_functions.APrimalCharacter { object_flags: 0u32, internal_index: passenger_idx }
-    dino.get_seat_index_for_passenger(passenger_ptr, chars, objs.items, passenger, mut objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    let passenger = blood_ark_client_core.APrimalCharacter { object_flags: 0u32, internal_index: passenger_idx }
+    blood_ark_client_shared_base.a_primal_dino_character__get_seat_index_for_passenger(dino, passenger_ptr, chars, objs.items, passenger, mut objs.program, mut heard)
 }
 
 /// Evaluates `UPrimalItem::CanSpoil` directly through `ClientLiveObjectTable`.
@@ -230,16 +230,16 @@ pub fn client_item_can_spoil(is_blueprint: bool, spoiling_time: f32) -> bool {
     let objs = ClientLiveObjectTable.new()
     let inv_ptr = 0x2000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent { object_flags: 0u32 })
-    let item = blood_ark_functions.UPrimalItem {
+    let invs: Map<u64, blood_ark_client_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_client_core.UPrimalInventoryComponent { object_flags: 0u32 })
+    let item = blood_ark_client_core.UPrimalItem {
         b_is_blueprint: is_blueprint,
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         spoiling_time,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    item.can_spoil(objs.items, invs, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__can_spoil(item, objs.items, invs, objs.program, mut heard)
 }
 
 /// Evaluates `UPrimalItem::CanDrop` directly through `ClientLiveObjectTable`.
@@ -248,10 +248,10 @@ pub fn client_item_can_drop(allow_removal: bool, is_engram: bool, hide_inv: bool
     let objs = ClientLiveObjectTable.new()
     let inv_ptr = 0x2000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent { object_flags: 0u32, b_has_cached_owner: true, cached_owner: 0u64 })
-    let item = blood_ark_functions.UPrimalItem {
+    let uobjs: Map<u64, blood_ark_client_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_client_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_client_core.UPrimalInventoryComponent { object_flags: 0u32, b_has_cached_owner: true, cached_owner: 0u64 })
+    let item = blood_ark_client_core.UPrimalItem {
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         b_allow_removal_from_inventory: allow_removal,
@@ -262,8 +262,8 @@ pub fn client_item_can_drop(allow_removal: bool, is_engram: bool, hide_inv: bool
         b_only_equip_when_unconscious: false,
         b_is_egg: false,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    item.can_drop(objs.items, uobjs, mut invs, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__can_drop(item, objs.items, uobjs, mut invs, objs.program, mut heard)
 }
 
 /// Evaluates `UPrimalItem::CanRepair` directly through `ClientLiveObjectTable`.
@@ -272,16 +272,16 @@ pub fn client_item_can_repair(uses_durability: bool, allow_repair: bool, is_blue
     let objs = ClientLiveObjectTable.new()
     let inv_ptr = 0x2000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let classes: Map<u64, blood_ark_functions.UClass> = Map.new()
-    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+    let classes: Map<u64, blood_ark_client_core.UClass> = Map.new()
+    let uobjs: Map<u64, blood_ark_client_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_client_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_client_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: 0u64,
         b_repairing_enabled: true,
     })
-    let item = blood_ark_functions.UPrimalItem {
+    let item = blood_ark_client_core.UPrimalItem {
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         b_use_item_durability: uses_durability,
@@ -293,8 +293,8 @@ pub fn client_item_can_repair(uses_durability: bool, allow_repair: bool, is_blue
         item_durability: durability,
         max_durabiltiy_override: full,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    item.can_repair(true, objs.items, classes, uobjs, mut invs, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__can_repair(item, true, objs.items, classes, uobjs, mut invs, objs.program, mut heard)
 }
 
 /// Evaluates `UPrimalItem::IsValidForCrafting` directly through `ClientLiveObjectTable`.
@@ -303,16 +303,16 @@ pub fn client_item_valid_for_crafting(counts: bool, any_charge: bool, least: f32
     let objs = ClientLiveObjectTable.new()
     let inv_ptr = 0x2000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+    let uobjs: Map<u64, blood_ark_client_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_client_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_client_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: 0u64,
         b_override_crafting_min_durability_requirement: any_charge,
         b_use_parent_structure_is_valid_crafting_resource: false,
     })
-    let item = blood_ark_functions.UPrimalItem {
+    let item = blood_ark_client_core.UPrimalItem {
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         b_valid_crafting_resource: counts,
@@ -324,36 +324,36 @@ pub fn client_item_valid_for_crafting(counts: bool, any_charge: bool, least: f32
         item_durability: durability,
         max_durabiltiy_override: full,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    item.is_valid_for_crafting(objs.items, uobjs, mut invs, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__is_valid_for_crafting(item, objs.items, uobjs, mut invs, objs.program, mut heard)
 }
 
 /// Evaluates `URadialSelectorHUD_MultiUse::GetTargetActor` directly through `ClientLiveObjectTable`.
 /// @derived ShooterGame.exe URadialSelectorHUD_MultiUse::GetTargetActor
 pub fn client_radial_multi_use_target_actor(target_actor: u64, pending_kill: bool) -> u64 {
     let objs = ClientLiveObjectTable.new()
-    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
+    let actors: Map<u64, blood_ark_client_core.AActor> = Map.new()
     let (idx, sn) = if target_actor != 0u64 {
-        actors.insert(target_actor, blood_ark_functions.AActor { object_flags: if pending_kill { 0x100u32 } else { 0u32 } })
+        actors.insert(target_actor, blood_ark_client_core.AActor { object_flags: if pending_kill { 0x100u32 } else { 0u32 } })
         objs.register(target_actor, 1i32)
     } else {
         (-1i32, 0i32)
     }
-    let sel = blood_ark_functions.URadialSelectorHUD_MultiUse {
+    let sel = blood_ark_client_core.URadialSelectorHUD_MultiUse {
         target_actor_object_index: idx,
         target_actor_object_serial_number: sn,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    sel.get_target_actor(actors, objs.items, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_ui_widgets.u_radial_selector_hud_multi_use__get_target_actor(sel, actors, objs.items, objs.program, mut heard)
 }
 
 /// Evaluates `SObjectWidget::SupportsKeyboardFocus` directly through `ClientLiveObjectTable`.
 /// @derived ShooterGame.exe SObjectWidget::SupportsKeyboardFocus
 pub fn client_widget_supports_keyboard_focus(widget_ptr: u64, design_time: bool, supports_focus: bool, pending_kill: bool) -> bool {
     let objs = ClientLiveObjectTable.new()
-    let widgets: Map<u64, blood_ark_functions.UUserWidget> = Map.new()
+    let widgets: Map<u64, blood_ark_client_core.UUserWidget> = Map.new()
     let (idx, sn) = if widget_ptr != 0u64 {
-        widgets.insert(widget_ptr, blood_ark_functions.UUserWidget {
+        widgets.insert(widget_ptr, blood_ark_client_core.UUserWidget {
             object_flags: if pending_kill { 0x100u32 } else { 0u32 },
             b_design_time: design_time,
             b_supports_keyboard_focus: supports_focus,
@@ -362,12 +362,12 @@ pub fn client_widget_supports_keyboard_focus(widget_ptr: u64, design_time: bool,
     } else {
         (-1i32, 0i32)
     }
-    let sw = blood_ark_functions.SObjectWidget {
+    let sw = blood_ark_client_core.SObjectWidget {
         widget_object_object_index: idx,
         widget_object_object_serial_number: sn,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    sw.supports_keyboard_focus(objs.items, widgets, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_ui_widgets.s_object_widget__supports_keyboard_focus(sw, objs.items, widgets, objs.program, mut heard)
 }
 
 /// Evaluates `UPrimalItem::AllowUseInInventory` directly through `ClientLiveObjectTable`.
@@ -376,26 +376,26 @@ pub fn client_item_allow_use_in_inventory(allow_use: bool, allow_remote: bool, f
     let objs = ClientLiveObjectTable.new()
     let inv_ptr = 0x2000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
-    let levels: Map<u64, blood_ark_functions.ULevel> = Map.new()
-    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
-    let worlds: Map<u64, blood_ark_functions.UWorld> = Map.new()
-    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+    let actors: Map<u64, blood_ark_client_core.AActor> = Map.new()
+    let levels: Map<u64, blood_ark_client_core.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_client_core.UObject> = Map.new()
+    let worlds: Map<u64, blood_ark_client_core.UWorld> = Map.new()
+    let invs: Map<u64, blood_ark_client_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_client_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: 0u64,
         b_bp_allow_use_in_inventory: false,
         b_force_allow_all_use_in_inventory: force_all,
     })
-    let item = blood_ark_functions.UPrimalItem {
+    let item = blood_ark_client_core.UPrimalItem {
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         b_allow_use_in_inventory: allow_use,
         b_allow_remote_use_in_inventory: allow_remote,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    item.allow_use_in_inventory(
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__allow_use_in_inventory(item,
         from_outside, 0u64, true, actors, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard,
     )
 }
@@ -408,30 +408,30 @@ pub fn client_item_cooldown_ready(wait: f32, now: f64, last_used: f64) -> bool {
     let world_ptr = 0x3000u64
     let item_cls = blood_ark_functions.ark_place(5u64, 21i64)
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
-    let levels: Map<u64, blood_ark_functions.ULevel> = Map.new()
-    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
-    let worlds: Map<u64, blood_ark_functions.UWorld> = Map.new()
-    worlds.insert(world_ptr, blood_ark_functions.UWorld { time_seconds: now })
-    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+    let actors: Map<u64, blood_ark_client_core.AActor> = Map.new()
+    let levels: Map<u64, blood_ark_client_core.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_client_core.UObject> = Map.new()
+    let worlds: Map<u64, blood_ark_client_core.UWorld> = Map.new()
+    worlds.insert(world_ptr, blood_ark_client_core.UWorld { time_seconds: now })
+    let invs: Map<u64, blood_ark_client_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_client_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: 0u64,
         world: world_ptr,
         b_bp_override_item_minimum_use_interval: false,
-        last_used_item_classes_: [blood_ark_functions.TSubclassOf_UPrimalItem { class: item_cls }],
+        last_used_item_classes_: [blood_ark_client_core.TSubclassOf_UPrimalItem { class: item_cls }],
         last_used_item_classes_count: 1i32,
         last_used_item_times_: [last_used],
     })
-    let item = blood_ark_functions.UPrimalItem {
+    let item = blood_ark_client_core.UPrimalItem {
         class: item_cls,
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         minimum_use_interval: wait,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    item.is_cooldown_ready_for_use(actors, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__is_cooldown_ready_for_use(item, actors, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard)
 }
 
 /// Evaluates `UPrimalInventoryComponent::GetEquippedArmorRating` directly through `ClientLiveObjectTable`.
@@ -439,19 +439,19 @@ pub fn client_item_cooldown_ready(wait: f32, now: f64, last_used: f64) -> bool {
 pub fn client_inventory_equipped_armor_rating(slot: u8, stat_value: u16, initial: f32, mult: f32, scale: f32, max_val: f32) -> f32 {
     let objs = ClientLiveObjectTable.new()
     let item_ptr = 0x2000u64
-    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
-    let buffs: Map<u64, blood_ark_functions.APrimalBuff> = Map.new()
-    let chars: Map<u64, blood_ark_functions.APrimalCharacter> = Map.new()
-    let levels: Map<u64, blood_ark_functions.ULevel> = Map.new()
-    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    let worlds: Map<u64, blood_ark_functions.UWorld> = Map.new()
-    let inv = blood_ark_functions.UPrimalInventoryComponent {
+    let actors: Map<u64, blood_ark_client_core.AActor> = Map.new()
+    let buffs: Map<u64, blood_ark_client_core.APrimalBuff> = Map.new()
+    let chars: Map<u64, blood_ark_client_core.APrimalCharacter> = Map.new()
+    let levels: Map<u64, blood_ark_client_core.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_client_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_client_core.UPrimalInventoryComponent> = Map.new()
+    let worlds: Map<u64, blood_ark_client_core.UWorld> = Map.new()
+    let inv = blood_ark_client_core.UPrimalInventoryComponent {
         b_is_taxidermy_base: false,
         equipped_items___: [item_ptr],
         equipped_items_count: 1i32,
     }
-    let eq = [blood_ark_functions.UPrimalItem {
+    let eq = [blood_ark_client_core.UPrimalItem {
         my_equipment_type: slot,
         owner_inventory_object_index: -1i32,
         owner_inventory_object_serial_number: 0i32,
@@ -462,8 +462,8 @@ pub fn client_inventory_equipped_armor_rating(slot: u8, stat_value: u16, initial
         item_stat_infos_1_absolute_max_value: max_val,
         item_stat_values_1: stat_value,
     }].to_vec()
-    let heard = blood_ark_functions.Heard { on: false }
-    inv.get_equipped_armor_rating(slot.to_u32(), actors, buffs, chars, objs.items, levels, uobjs, mut invs, worlds, objs.program, eq, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_inventory_component__get_equipped_armor_rating(inv, slot.to_u32(), actors, buffs, chars, objs.items, levels, uobjs, mut invs, worlds, objs.program, eq, mut heard)
 }
 
 /// Resolves `(local_player, player_controller, player_pawn)` for a `UUserWidget` directly through
@@ -471,17 +471,17 @@ pub fn client_inventory_equipped_armor_rating(slot: u8, stat_value: u16, initial
 /// @derived ShooterGame.exe UUserWidget::GetOwningPlayer
 pub fn client_widget_owning_handles(local_player_ptr: u64, viewport_ptr: u64, world_ptr: u64, pc_ptr: u64, pawn_ptr: u64, pending_kill: bool) -> (u64, u64, u64) {
     let objs = ClientLiveObjectTable.new()
-    let viewports: Map<u64, blood_ark_functions.UGameViewportClient> = Map.new()
-    let locals: Map<u64, blood_ark_functions.ULocalPlayer> = Map.new()
-    let pcs: Map<u64, blood_ark_functions.APlayerController> = Map.new()
+    let viewports: Map<u64, blood_ark_client_core.UGameViewportClient> = Map.new()
+    let locals: Map<u64, blood_ark_client_core.ULocalPlayer> = Map.new()
+    let pcs: Map<u64, blood_ark_client_core.APlayerController> = Map.new()
     if viewport_ptr != 0u64 {
-        viewports.insert(viewport_ptr, blood_ark_functions.UGameViewportClient { world: world_ptr })
+        viewports.insert(viewport_ptr, blood_ark_client_core.UGameViewportClient { world: world_ptr })
     }
     if pc_ptr != 0u64 {
-        pcs.insert(pc_ptr, blood_ark_functions.APlayerController { pawn: pawn_ptr })
+        pcs.insert(pc_ptr, blood_ark_client_core.APlayerController { pawn: pawn_ptr })
     }
     let (idx, sn) = if local_player_ptr != 0u64 {
-        locals.insert(local_player_ptr, blood_ark_functions.ULocalPlayer {
+        locals.insert(local_player_ptr, blood_ark_client_core.ULocalPlayer {
             object_flags: if pending_kill { 0x100u32 } else { 0u32 },
             viewport_client: viewport_ptr,
             player_controller: pc_ptr,
@@ -490,14 +490,14 @@ pub fn client_widget_owning_handles(local_player_ptr: u64, viewport_ptr: u64, wo
     } else {
         (-1i32, 0i32)
     }
-    let w = blood_ark_functions.UUserWidget {
+    let w = blood_ark_client_core.UUserWidget {
         player_context_local_player_object_index: idx,
         player_context_local_player_object_serial_number: sn,
     }
-    let h1 = blood_ark_functions.Heard { on: false }
-    let h2 = blood_ark_functions.Heard { on: false }
-    let h3 = blood_ark_functions.Heard { on: false }
-    let lp = w.get_owning_local_player(objs.items, viewports, locals, objs.program, mut h1)
+    let h1 = blood_ark_client_core.Heard { on: false }
+    let h2 = blood_ark_client_core.Heard { on: false }
+    let h3 = blood_ark_client_core.Heard { on: false }
+    let lp = blood_ark_client_ui_widgets.u_user_widget__get_owning_local_player(w, objs.items, viewports, locals, objs.program, mut h1)
     let pc = w.get_owning_player(objs.items, viewports, locals, objs.program, mut h2)
     let pawn = w.get_owning_player_pawn(pcs, objs.items, viewports, locals, objs.program, mut h3)
     (lp, pc, pawn)
@@ -507,18 +507,18 @@ pub fn client_widget_owning_handles(local_player_ptr: u64, viewport_ptr: u64, wo
 /// @derived ShooterGame.exe UPrimalItem::GetSpoilingTime
 pub fn client_item_spoiling_time(base_spoiling_time: f32) -> f32 {
     let objs = ClientLiveObjectTable.new()
-    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
-    let containers: Map<u64, blood_ark_functions.APrimalStructureItemContainer> = Map.new()
-    let classes: Map<u64, blood_ark_functions.UClass> = Map.new()
-    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    let item = blood_ark_functions.UPrimalItem {
+    let actors: Map<u64, blood_ark_client_core.AActor> = Map.new()
+    let containers: Map<u64, blood_ark_client_core.APrimalStructureItemContainer> = Map.new()
+    let classes: Map<u64, blood_ark_client_core.UClass> = Map.new()
+    let uobjs: Map<u64, blood_ark_client_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_client_core.UPrimalInventoryComponent> = Map.new()
+    let item = blood_ark_client_core.UPrimalItem {
         owner_inventory_object_index: -1i32,
         owner_inventory_object_serial_number: 0i32,
         spoiling_time: base_spoiling_time,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    item.get_spoiling_time(actors, containers, objs.items, classes, uobjs, mut invs, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__get_spoiling_time(item, actors, containers, objs.items, classes, uobjs, mut invs, objs.program, mut heard)
 }
 
 /// Resolves an item's owning actor pointer directly through `ClientLiveObjectTable`
@@ -528,19 +528,19 @@ pub fn client_item_owner_actor(owner_ptr: u64, pending_kill: bool) -> u64 {
     let objs = ClientLiveObjectTable.new()
     let inv_ptr = 0x2000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+    let uobjs: Map<u64, blood_ark_client_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_client_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_client_core.UPrimalInventoryComponent {
         object_flags: if pending_kill { 0x100u32 } else { 0u32 },
         b_has_cached_owner: true,
         cached_owner: owner_ptr,
     })
-    let item = blood_ark_functions.UPrimalItem {
+    let item = blood_ark_client_core.UPrimalItem {
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    item.get_owner_actor(objs.items, uobjs, mut invs, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__get_owner_actor(item, objs.items, uobjs, mut invs, objs.program, mut heard)
 }
 
 /// Evaluates `UPrimalItem::GetRemainingCooldownTime` directly through `ClientLiveObjectTable`.
@@ -551,30 +551,30 @@ pub fn client_item_remaining_cooldown_time(wait: f32, now: f64, last_used: f64) 
     let world_ptr = 0x3000u64
     let item_cls = blood_ark_functions.ark_place(5u64, 21i64)
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
-    let levels: Map<u64, blood_ark_functions.ULevel> = Map.new()
-    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
-    let worlds: Map<u64, blood_ark_functions.UWorld> = Map.new()
-    worlds.insert(world_ptr, blood_ark_functions.UWorld { time_seconds: now })
-    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+    let actors: Map<u64, blood_ark_client_core.AActor> = Map.new()
+    let levels: Map<u64, blood_ark_client_core.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_client_core.UObject> = Map.new()
+    let worlds: Map<u64, blood_ark_client_core.UWorld> = Map.new()
+    worlds.insert(world_ptr, blood_ark_client_core.UWorld { time_seconds: now })
+    let invs: Map<u64, blood_ark_client_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_client_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: 0u64,
         world: world_ptr,
         b_bp_override_item_minimum_use_interval: false,
-        last_used_item_classes_: [blood_ark_functions.TSubclassOf_UPrimalItem { class: item_cls }],
+        last_used_item_classes_: [blood_ark_client_core.TSubclassOf_UPrimalItem { class: item_cls }],
         last_used_item_classes_count: 1i32,
         last_used_item_times_: [last_used],
     })
-    let item = blood_ark_functions.UPrimalItem {
+    let item = blood_ark_client_core.UPrimalItem {
         class: item_cls,
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         minimum_use_interval: wait,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    item.get_remaining_cooldown_time(actors, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__get_remaining_cooldown_time(item, actors, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard)
 }
 
 /// Evaluates `UPrimalItem::IsReadyToUpload` directly through `ClientLiveObjectTable`.
@@ -585,29 +585,29 @@ pub fn client_item_ready_to_upload(allow_removal: bool, official: bool, save_int
     let world_ptr = 0x3000u64
     let gs_ptr = 0x4000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+    let uobjs: Map<u64, blood_ark_client_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_client_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_client_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: 0u64,
     })
-    let world = blood_ark_functions.UWorld { game_state: gs_ptr }
-    let gs = blood_ark_functions.AShooterGameState {
+    let world = blood_ark_client_core.UWorld { game_state: gs_ptr }
+    let gs = blood_ark_client_core.AShooterGameState {
         b_is_official_server: official,
         server_save_interval: save_interval,
         last_server_save_time: last_save,
         network_time: last_save,
     }
-    let item = blood_ark_functions.UPrimalItem {
+    let item = blood_ark_client_core.UPrimalItem {
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         b_allow_removal_from_inventory: allow_removal,
         creation_time,
         upload_earliest_valid_time: upload_earliest,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    item.is_ready_to_upload(world_ptr, objs.items, uobjs, mut invs, world, gs, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__is_ready_to_upload(item, world_ptr, objs.items, uobjs, mut invs, world, gs, objs.program, mut heard)
 }
 
 /// Evaluates `UPrimalItem::GetTimeUntilUploadAllowed` directly through `ClientLiveObjectTable`.
@@ -618,42 +618,42 @@ pub fn client_item_time_until_upload(allow_removal: bool, official: bool, save_i
     let world_ptr = 0x3000u64
     let gs_ptr = 0x4000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+    let uobjs: Map<u64, blood_ark_client_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_client_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_client_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: 0u64,
     })
-    let world = blood_ark_functions.UWorld { game_state: gs_ptr }
-    let gs = blood_ark_functions.AShooterGameState {
+    let world = blood_ark_client_core.UWorld { game_state: gs_ptr }
+    let gs = blood_ark_client_core.AShooterGameState {
         b_is_official_server: official,
         server_save_interval: save_interval,
         last_server_save_time: last_save,
         network_time,
     }
-    let item = blood_ark_functions.UPrimalItem {
+    let item = blood_ark_client_core.UPrimalItem {
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         b_allow_removal_from_inventory: allow_removal,
         creation_time,
         upload_earliest_valid_time: upload_earliest,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    item.get_time_until_upload_allowed(world_ptr, objs.items, uobjs, mut invs, world, gs, objs.program, mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__get_time_until_upload_allowed(item, world_ptr, objs.items, uobjs, mut invs, world, gs, objs.program, mut heard)
 }
 
 /// Evaluates `UUserWidget::GetWorld` directly through `ClientLiveObjectTable`.
 /// @derived ShooterGame.exe UUserWidget::GetWorld
 pub fn client_widget_world(local_player_ptr: u64, viewport_ptr: u64, world_ptr: u64, pc_ptr: u64, pending_kill: bool) -> u64 {
     let objs = ClientLiveObjectTable.new()
-    let viewports: Map<u64, blood_ark_functions.UGameViewportClient> = Map.new()
-    let locals: Map<u64, blood_ark_functions.ULocalPlayer> = Map.new()
+    let viewports: Map<u64, blood_ark_client_core.UGameViewportClient> = Map.new()
+    let locals: Map<u64, blood_ark_client_core.ULocalPlayer> = Map.new()
     if viewport_ptr != 0u64 {
-        viewports.insert(viewport_ptr, blood_ark_functions.UGameViewportClient { world: world_ptr })
+        viewports.insert(viewport_ptr, blood_ark_client_core.UGameViewportClient { world: world_ptr })
     }
     let (idx, sn) = if local_player_ptr != 0u64 {
-        locals.insert(local_player_ptr, blood_ark_functions.ULocalPlayer {
+        locals.insert(local_player_ptr, blood_ark_client_core.ULocalPlayer {
             object_flags: if pending_kill { 0x100u32 } else { 0u32 },
             viewport_client: viewport_ptr,
             player_controller: pc_ptr,
@@ -662,13 +662,13 @@ pub fn client_widget_world(local_player_ptr: u64, viewport_ptr: u64, world_ptr: 
     } else {
         (-1i32, 0i32)
     }
-    let w = blood_ark_functions.UUserWidget {
+    let w = blood_ark_client_core.UUserWidget {
         player_context_local_player_object_index: idx,
         player_context_local_player_object_serial_number: sn,
         outer: 0u64,
     }
-    let gi = blood_ark_functions.UGameInstance {}
-    let ctx = blood_ark_functions.FWorldContext {}
-    let heard = blood_ark_functions.Heard { on: false }
-    w.get_world(objs.items, viewports, locals, objs.program, gi, ctx, mut heard)
+    let gi = blood_ark_client_core.UGameInstance {}
+    let ctx = blood_ark_client_core.FWorldContext {}
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_ui_widgets.u_user_widget__get_world(w, objs.items, viewports, locals, objs.program, gi, ctx, mut heard)
 }

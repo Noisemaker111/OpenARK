@@ -264,7 +264,7 @@ const UMG_SCROLL_SHADOW: f32 = 0.03125f32
 
 /// @derived SScrollBar::ShouldBeVisible (ShooterGame.pdb)
 pub fn UmgScrollBar.is_needed(b: UmgScrollBar) -> bool {
-    blood_ark_functions.SScrollBarTrack { thumb_size_fraction: b.part }.is_needed()
+    blood_ark_client_shared_base.s_scroll_bar_track__is_needed(blood_ark_client_core.SScrollBarTrack { thumb_size_fraction: b.part })
 }
 
 /// Where the thumb starts on a track, and how long it is.
@@ -281,9 +281,9 @@ pub fn umg_scroll_on(seen: f32, wanted: f32, long: f32, room: f32, seconds: f32)
     let part = room / long
     let from = wanted / long
     if from < 0.0f32 { from = 0.0f32 } else if from >= 1.0f32 - part { from = 1.0f32 - part }
-    let track = blood_ark_functions.SScrollBarTrack {}
-    let heard = blood_ark_functions.Heard {}
-    track.set_sizes(from, part, mut heard)
+    let track = blood_ark_client_core.SScrollBarTrack {}
+    let heard = blood_ark_client_core.Heard {}
+    blood_ark_client_shared_base.s_scroll_bar_track__set_sizes(mut track, from, part, mut heard)
     let bar = UmgScrollBar { from: track.offset_fraction, part: track.thumb_size_fraction }
     if !bar.is_needed() { return (0.0f32, bar) }
     let left = from * long - seen

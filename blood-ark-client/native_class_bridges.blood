@@ -109,8 +109,8 @@ pub fn ClientLiveBridge.register_world(mut b: ClientLiveBridge) -> (u64, u64, u6
 // World, Level, GameState, HUD
 // ============================================================================
 
-pub fn client_bridge_to_world(time_seconds: f64, delta_seconds: f32) -> blood_ark_functions.UWorld {
-    blood_ark_functions.UWorld {
+pub fn client_bridge_to_world(time_seconds: f64, delta_seconds: f32) -> blood_ark_client_core.UWorld {
+    blood_ark_client_core.UWorld {
         time_seconds,
         delta_time_seconds: delta_seconds,
         game_state: CLIENT_BRIDGE_GAME_STATE_PTR,
@@ -118,23 +118,23 @@ pub fn client_bridge_to_world(time_seconds: f64, delta_seconds: f32) -> blood_ar
     }
 }
 
-pub fn client_bridge_to_level() -> blood_ark_functions.ULevel {
-    blood_ark_functions.ULevel {
+pub fn client_bridge_to_level() -> blood_ark_client_core.ULevel {
+    blood_ark_client_core.ULevel {
         object_flags: 0u32,
         owning_world: CLIENT_BRIDGE_WORLD_PTR,
     }
 }
 
-pub fn client_bridge_to_shooter_game_state(network_time: f64, player_count: i32, prevent_offline_pvp: bool) -> blood_ark_functions.AShooterGameState {
-    blood_ark_functions.AShooterGameState {
+pub fn client_bridge_to_shooter_game_state(network_time: f64, player_count: i32, prevent_offline_pvp: bool) -> blood_ark_client_core.AShooterGameState {
+    blood_ark_client_core.AShooterGameState {
         network_time,
         b_prevent_offline_pv_p: prevent_offline_pvp,
         player_array_count: player_count,
     }
 }
 
-pub fn client_bridge_to_shooter_hud(selector_ptr: u64, owner_idx: u64) -> blood_ark_functions.AShooterHUD {
-    blood_ark_functions.AShooterHUD {
+pub fn client_bridge_to_shooter_hud(selector_ptr: u64, owner_idx: u64) -> blood_ark_client_core.AShooterHUD {
+    blood_ark_client_core.AShooterHUD {
         multi_use_radial_selector: selector_ptr,
         player_owner: client_bridge_ctrl_ptr(owner_idx),
     }
@@ -148,8 +148,8 @@ pub fn client_bridge_to_primal_item(
     item: InventoryGridItem,
     owner_inv_handle: (i32, i32),
     spoiling_time: f32,
-) -> blood_ark_functions.UPrimalItem {
-    blood_ark_functions.UPrimalItem {
+) -> blood_ark_client_core.UPrimalItem {
+    blood_ark_client_core.UPrimalItem {
         item_quantity: item.quantity.to_i32(),
         item_durability: item.durability_pct,
         b_is_blueprint: item.is_blueprint,
@@ -167,7 +167,7 @@ pub fn client_bridge_to_primal_item(
     }
 }
 
-pub fn client_bridge_apply_primal_item(mut item: InventoryGridItem, src: blood_ark_functions.UPrimalItem) {
+pub fn client_bridge_apply_primal_item(mut item: InventoryGridItem, src: blood_ark_client_core.UPrimalItem) {
     item.quantity = if src.item_quantity > 0i32 { src.item_quantity.to_u32() } else { 0u32 }
     item.durability_pct = src.item_durability
     item.is_blueprint = src.b_is_blueprint
@@ -180,8 +180,8 @@ pub fn client_bridge_to_inventory_component(
     item_count: i32,
     equipped_count: i32,
     max_weight: f32,
-) -> blood_ark_functions.UPrimalInventoryComponent {
-    blood_ark_functions.UPrimalInventoryComponent {
+) -> blood_ark_client_core.UPrimalInventoryComponent {
+    blood_ark_client_core.UPrimalInventoryComponent {
         max_inventory_weight: max_weight,
         b_has_cached_owner: true,
         cached_owner: client_bridge_actor_ptr(owner_idx),
@@ -195,8 +195,8 @@ pub fn client_bridge_to_inventory_component(
 // Actors, Characters, Controllers, PlayerState, Weapons, Structures
 // ============================================================================
 
-pub fn client_bridge_to_actor(actor_idx: u64, team: i32, hidden: bool, pending_kill: bool) -> blood_ark_functions.AActor {
-    blood_ark_functions.AActor {
+pub fn client_bridge_to_actor(actor_idx: u64, team: i32, hidden: bool, pending_kill: bool) -> blood_ark_client_core.AActor {
+    blood_ark_client_core.AActor {
         object_flags: if pending_kill { 0x100u32 } else { 0u32 },
         class: 0u64,
         owner: client_bridge_actor_ptr(actor_idx),
@@ -207,8 +207,8 @@ pub fn client_bridge_to_actor(actor_idx: u64, team: i32, hidden: bool, pending_k
     }
 }
 
-pub fn client_bridge_to_primal_character(actor_idx: u64, team: i32, dead: bool, sleeping: bool) -> blood_ark_functions.APrimalCharacter {
-    blood_ark_functions.APrimalCharacter {
+pub fn client_bridge_to_primal_character(actor_idx: u64, team: i32, dead: bool, sleeping: bool) -> blood_ark_client_core.APrimalCharacter {
+    blood_ark_client_core.APrimalCharacter {
         b_is_dead: dead,
         b_is_sleeping: sleeping,
         targeting_team: team,
@@ -220,8 +220,8 @@ pub fn client_bridge_to_primal_character(actor_idx: u64, team: i32, dead: bool, 
     }
 }
 
-pub fn client_bridge_to_shooter_character(actor_idx: u64, team: i32, dead: bool, sleeping: bool) -> blood_ark_functions.AShooterCharacter {
-    blood_ark_functions.AShooterCharacter {
+pub fn client_bridge_to_shooter_character(actor_idx: u64, team: i32, dead: bool, sleeping: bool) -> blood_ark_client_core.AShooterCharacter {
+    blood_ark_client_core.AShooterCharacter {
         b_is_dead: dead,
         b_is_sleeping: sleeping,
         b_stasised: false,
@@ -234,8 +234,8 @@ pub fn client_bridge_to_shooter_character(actor_idx: u64, team: i32, dead: bool,
     }
 }
 
-pub fn client_bridge_to_dino_character(actor_idx: u64, team: i32, dead: bool, sleeping: bool) -> blood_ark_functions.APrimalDinoCharacter {
-    blood_ark_functions.APrimalDinoCharacter {
+pub fn client_bridge_to_dino_character(actor_idx: u64, team: i32, dead: bool, sleeping: bool) -> blood_ark_client_core.APrimalDinoCharacter {
+    blood_ark_client_core.APrimalDinoCharacter {
         b_is_dead: dead,
         b_is_sleeping: sleeping,
         b_stasised: false,
@@ -247,8 +247,8 @@ pub fn client_bridge_to_dino_character(actor_idx: u64, team: i32, dead: bool, sl
     }
 }
 
-pub fn client_bridge_to_shooter_player_controller(actor_idx: u64, team: i32, is_admin: bool) -> blood_ark_functions.AShooterPlayerController {
-    blood_ark_functions.AShooterPlayerController {
+pub fn client_bridge_to_shooter_player_controller(actor_idx: u64, team: i32, is_admin: bool) -> blood_ark_client_core.AShooterPlayerController {
+    blood_ark_client_core.AShooterPlayerController {
         pawn: client_bridge_actor_ptr(actor_idx),
         player_state: client_bridge_ps_ptr(actor_idx),
         b_is_admin: is_admin,
@@ -256,8 +256,8 @@ pub fn client_bridge_to_shooter_player_controller(actor_idx: u64, team: i32, is_
     }
 }
 
-pub fn client_bridge_to_player_controller(actor_idx: u64, pitch: f32, yaw: f32, roll: f32) -> blood_ark_functions.APlayerController {
-    blood_ark_functions.APlayerController {
+pub fn client_bridge_to_player_controller(actor_idx: u64, pitch: f32, yaw: f32, roll: f32) -> blood_ark_client_core.APlayerController {
+    blood_ark_client_core.APlayerController {
         pawn: client_bridge_actor_ptr(actor_idx),
         player_state: client_bridge_ps_ptr(actor_idx),
         control_rotation_pitch: pitch,
@@ -266,24 +266,24 @@ pub fn client_bridge_to_player_controller(actor_idx: u64, pitch: f32, yaw: f32, 
     }
 }
 
-pub fn client_bridge_to_shooter_player_state(actor_idx: u64, team: i32) -> blood_ark_functions.AShooterPlayerState {
-    blood_ark_functions.AShooterPlayerState {
+pub fn client_bridge_to_shooter_player_state(actor_idx: u64, team: i32) -> blood_ark_client_core.AShooterPlayerState {
+    blood_ark_client_core.AShooterPlayerState {
         targeting_team: team,
         owner: client_bridge_ctrl_ptr(actor_idx),
     }
 }
 
-pub fn client_bridge_to_shooter_weapon(actor_idx: u64, ammo_in_clip: i32) -> blood_ark_functions.AShooterWeapon {
+pub fn client_bridge_to_shooter_weapon(actor_idx: u64, ammo_in_clip: i32) -> blood_ark_client_core.AShooterWeapon {
     let owner = client_bridge_actor_ptr(actor_idx)
-    blood_ark_functions.AShooterWeapon {
+    blood_ark_client_core.AShooterWeapon {
         current_ammo_in_clip: ammo_in_clip,
         owner,
         instigator: owner,
     }
 }
 
-pub fn client_bridge_to_primal_structure(struct_idx: u64, health: f32, max_health: f32, destroyed: bool) -> blood_ark_functions.APrimalStructure {
-    blood_ark_functions.APrimalStructure {
+pub fn client_bridge_to_primal_structure(struct_idx: u64, health: f32, max_health: f32, destroyed: bool) -> blood_ark_client_core.APrimalStructure {
+    blood_ark_client_core.APrimalStructure {
         object_flags: if destroyed { 0x100u32 } else { 0u32 },
         health,
         max_health,
@@ -291,8 +291,8 @@ pub fn client_bridge_to_primal_structure(struct_idx: u64, health: f32, max_healt
     }
 }
 
-pub fn client_bridge_to_structure_item_container(inv_idx: u64, destroyed: bool) -> blood_ark_functions.APrimalStructureItemContainer {
-    blood_ark_functions.APrimalStructureItemContainer {
+pub fn client_bridge_to_structure_item_container(inv_idx: u64, destroyed: bool) -> blood_ark_client_core.APrimalStructureItemContainer {
+    blood_ark_client_core.APrimalStructureItemContainer {
         object_flags: if destroyed { 0x100u32 } else { 0u32 },
         my_inventory_component: client_bridge_inv_ptr(inv_idx),
     }
@@ -309,8 +309,8 @@ pub fn client_bridge_to_character_movement(
     vz: f32,
     max_walk_speed: f32,
     mode: u8,
-) -> blood_ark_functions.UCharacterMovementComponent {
-    blood_ark_functions.UCharacterMovementComponent {
+) -> blood_ark_client_core.UCharacterMovementComponent {
+    blood_ark_client_core.UCharacterMovementComponent {
         velocity_x: vx,
         velocity_y: vy,
         velocity_z: vz,
@@ -325,8 +325,8 @@ pub fn client_bridge_to_character_movement(
     }
 }
 
-pub fn client_bridge_to_status_component(hud: HudUiState) -> blood_ark_functions.UPrimalCharacterStatusComponent {
-    blood_ark_functions.UPrimalCharacterStatusComponent {
+pub fn client_bridge_to_status_component(hud: HudUiState) -> blood_ark_client_core.UPrimalCharacterStatusComponent {
+    blood_ark_client_core.UPrimalCharacterStatusComponent {
         current_status_values_0: hud.values.health,
         current_status_values_1: hud.values.stamina,
         current_status_values_2: hud.torpor,
@@ -345,8 +345,8 @@ pub fn client_bridge_to_status_component(hud: HudUiState) -> blood_ark_functions
     }
 }
 
-pub fn client_bridge_to_scene_component(actor_idx: u64, interp: RemoteEntityInterp, vx: f32, vy: f32, vz: f32) -> blood_ark_functions.USceneComponent {
-    blood_ark_functions.USceneComponent {
+pub fn client_bridge_to_scene_component(actor_idx: u64, interp: RemoteEntityInterp, vx: f32, vy: f32, vz: f32) -> blood_ark_client_core.USceneComponent {
+    blood_ark_client_core.USceneComponent {
         cached_owner: client_bridge_actor_ptr(actor_idx),
         world: CLIENT_BRIDGE_WORLD_PTR,
         component_to_world_translation_x: interp.x,
@@ -358,8 +358,8 @@ pub fn client_bridge_to_scene_component(actor_idx: u64, interp: RemoteEntityInte
     }
 }
 
-pub fn client_bridge_to_skeletal_mesh_component(actor_idx: u64, interp: RemoteEntityInterp) -> blood_ark_functions.USkeletalMeshComponent {
-    blood_ark_functions.USkeletalMeshComponent {
+pub fn client_bridge_to_skeletal_mesh_component(actor_idx: u64, interp: RemoteEntityInterp) -> blood_ark_client_core.USkeletalMeshComponent {
+    blood_ark_client_core.USkeletalMeshComponent {
         cached_owner: client_bridge_actor_ptr(actor_idx),
         world: CLIENT_BRIDGE_WORLD_PTR,
         component_to_world_translation_x: interp.x,
@@ -368,8 +368,8 @@ pub fn client_bridge_to_skeletal_mesh_component(actor_idx: u64, interp: RemoteEn
     }
 }
 
-pub fn client_bridge_to_skinned_mesh_component(actor_idx: u64, interp: RemoteEntityInterp) -> blood_ark_functions.USkinnedMeshComponent {
-    blood_ark_functions.USkinnedMeshComponent {
+pub fn client_bridge_to_skinned_mesh_component(actor_idx: u64, interp: RemoteEntityInterp) -> blood_ark_client_core.USkinnedMeshComponent {
+    blood_ark_client_core.USkinnedMeshComponent {
         cached_owner: client_bridge_actor_ptr(actor_idx),
         world: CLIENT_BRIDGE_WORLD_PTR,
         component_to_world_translation_x: interp.x,
@@ -378,8 +378,8 @@ pub fn client_bridge_to_skinned_mesh_component(actor_idx: u64, interp: RemoteEnt
     }
 }
 
-pub fn client_bridge_to_primitive_component(actor_idx: u64, interp: RemoteEntityInterp) -> blood_ark_functions.UPrimitiveComponent {
-    blood_ark_functions.UPrimitiveComponent {
+pub fn client_bridge_to_primitive_component(actor_idx: u64, interp: RemoteEntityInterp) -> blood_ark_client_core.UPrimitiveComponent {
+    blood_ark_client_core.UPrimitiveComponent {
         cached_owner: client_bridge_actor_ptr(actor_idx),
         world: CLIENT_BRIDGE_WORLD_PTR,
         component_to_world_translation_x: interp.x,
@@ -388,24 +388,24 @@ pub fn client_bridge_to_primitive_component(actor_idx: u64, interp: RemoteEntity
     }
 }
 
-pub fn client_bridge_to_particle_system_component(actor_idx: u64, active: bool) -> blood_ark_functions.UParticleSystemComponent {
-    blood_ark_functions.UParticleSystemComponent {
+pub fn client_bridge_to_particle_system_component(actor_idx: u64, active: bool) -> blood_ark_client_core.UParticleSystemComponent {
+    blood_ark_client_core.UParticleSystemComponent {
         cached_owner: client_bridge_actor_ptr(actor_idx),
         world: CLIENT_BRIDGE_WORLD_PTR,
         b_is_active: active,
     }
 }
 
-pub fn client_bridge_to_mission_type(start_net_time: f64, max_duration: f32) -> blood_ark_functions.AMissionType {
-    blood_ark_functions.AMissionType {
+pub fn client_bridge_to_mission_type(start_net_time: f64, max_duration: f32) -> blood_ark_client_core.AMissionType {
+    blood_ark_client_core.AMissionType {
         object_flags: 0u32,
         mission_max_duration_seconds: max_duration,
         mission_start_network_time: start_net_time,
     }
 }
 
-pub fn client_bridge_to_primal_buff(actor_idx: u64, start_time: f64, duration: f32, deactivated: bool) -> blood_ark_functions.APrimalBuff {
-    blood_ark_functions.APrimalBuff {
+pub fn client_bridge_to_primal_buff(actor_idx: u64, start_time: f64, duration: f32, deactivated: bool) -> blood_ark_client_core.APrimalBuff {
+    blood_ark_client_core.APrimalBuff {
         b_deactivated: deactivated,
         deactivate_after_time: duration,
         buff_start_time: start_time,
@@ -418,8 +418,8 @@ pub fn client_bridge_to_primal_ui(
     player_handle: (i32, i32),
     capture_mouse: bool,
     closing: bool,
-) -> blood_ark_functions.UPrimalUI {
-    blood_ark_functions.UPrimalUI {
+) -> blood_ark_client_core.UPrimalUI {
+    blood_ark_client_core.UPrimalUI {
         object_flags,
         player_context_local_player_object_index: player_handle.0,
         player_context_local_player_object_serial_number: player_handle.1,
@@ -433,8 +433,8 @@ pub fn client_bridge_to_user_widget(
     dpi_scaler: f32,
     supports_keyboard_focus: bool,
     z_order: i32,
-) -> blood_ark_functions.UUserWidget {
-    blood_ark_functions.UUserWidget {
+) -> blood_ark_client_core.UUserWidget {
+    blood_ark_client_core.UUserWidget {
         object_flags,
         dpi_scaler,
         b_supports_keyboard_focus: supports_keyboard_focus,
@@ -442,8 +442,8 @@ pub fn client_bridge_to_user_widget(
     }
 }
 
-pub fn client_bridge_to_anim_instance(object_flags: u32) -> blood_ark_functions.UAnimInstance {
-    blood_ark_functions.UAnimInstance { object_flags }
+pub fn client_bridge_to_anim_instance(object_flags: u32) -> blood_ark_client_core.UAnimInstance {
+    blood_ark_client_core.UAnimInstance { object_flags }
 }
 
 pub fn client_bridge_to_ui_inventory(
@@ -451,8 +451,8 @@ pub fn client_bridge_to_ui_inventory(
     viewing_inv_handle: (i32, i32),
     dragging: bool,
     shift_down: bool,
-) -> blood_ark_functions.UUI_Inventory {
-    blood_ark_functions.UUI_Inventory {
+) -> blood_ark_client_core.UUI_Inventory {
+    blood_ark_client_core.UUI_Inventory {
         player_context_local_player_object_index: player_handle.0,
         player_context_local_player_object_serial_number: player_handle.1,
         viewing_inventory_comp_object_index: viewing_inv_handle.0,
@@ -470,8 +470,8 @@ pub fn client_bridge_to_widget(
     sx: f32,
     sy: f32,
     angle: f32,
-) -> blood_ark_functions.UWidget {
-    blood_ark_functions.UWidget {
+) -> blood_ark_client_core.UWidget {
+    blood_ark_client_core.UWidget {
         visiblity: visibility,
         render_transform_translation_x: tx,
         render_transform_translation_y: ty,
@@ -481,23 +481,23 @@ pub fn client_bridge_to_widget(
     }
 }
 
-pub fn client_bridge_to_object_widget(widget_handle: (i32, i32)) -> blood_ark_functions.SObjectWidget {
-    blood_ark_functions.SObjectWidget {
+pub fn client_bridge_to_object_widget(widget_handle: (i32, i32)) -> blood_ark_client_core.SObjectWidget {
+    blood_ark_client_core.SObjectWidget {
         widget_object_object_index: widget_handle.0,
         widget_object_object_serial_number: widget_handle.1,
     }
 }
 
-pub fn client_bridge_to_inventory_panel_widget(inv_ui_ptr: u64, inv_list_ptr: u64, craft_list_ptr: u64) -> blood_ark_functions.UInventoryPanelWidget {
-    blood_ark_functions.UInventoryPanelWidget {
+pub fn client_bridge_to_inventory_panel_widget(inv_ui_ptr: u64, inv_list_ptr: u64, craft_list_ptr: u64) -> blood_ark_client_core.UInventoryPanelWidget {
+    blood_ark_client_core.UInventoryPanelWidget {
         inventory_ui: inv_ui_ptr,
         inventory_data_list: inv_list_ptr,
         crafting_data_list: craft_list_ptr,
     }
 }
 
-pub fn client_bridge_to_static_mesh_component(owner_idx: u64, mesh_ptr: u64, x: f32, y: f32, z: f32) -> blood_ark_functions.UStaticMeshComponent {
-    blood_ark_functions.UStaticMeshComponent {
+pub fn client_bridge_to_static_mesh_component(owner_idx: u64, mesh_ptr: u64, x: f32, y: f32, z: f32) -> blood_ark_client_core.UStaticMeshComponent {
+    blood_ark_client_core.UStaticMeshComponent {
         b_has_cached_owner: true,
         cached_owner: client_bridge_actor_ptr(owner_idx),
         static_mesh: mesh_ptr,
@@ -507,8 +507,8 @@ pub fn client_bridge_to_static_mesh_component(owner_idx: u64, mesh_ptr: u64, x: 
     }
 }
 
-pub fn client_bridge_to_day_cycle_manager(current_time: f32, is_raining: bool, day_start: f32, day_end: f32) -> blood_ark_functions.ADayCycleManager {
-    blood_ark_functions.ADayCycleManager {
+pub fn client_bridge_to_day_cycle_manager(current_time: f32, is_raining: bool, day_start: f32, day_end: f32) -> blood_ark_client_core.ADayCycleManager {
+    blood_ark_client_core.ADayCycleManager {
         current_time,
         b_is_raining: is_raining,
         day_time_start: day_start,
@@ -517,8 +517,8 @@ pub fn client_bridge_to_day_cycle_manager(current_time: f32, is_raining: bool, d
     }
 }
 
-pub fn client_bridge_to_actor_component(owner_ptr: u64, registered: bool, tick_enabled: bool) -> blood_ark_functions.UActorComponent {
-    blood_ark_functions.UActorComponent {
+pub fn client_bridge_to_actor_component(owner_ptr: u64, registered: bool, tick_enabled: bool) -> blood_ark_client_core.UActorComponent {
+    blood_ark_client_core.UActorComponent {
         outer: owner_ptr,
         b_registered: registered,
         primary_component_tick_b_registered: registered,
@@ -526,17 +526,17 @@ pub fn client_bridge_to_actor_component(owner_ptr: u64, registered: bool, tick_e
     }
 }
 
-pub fn client_bridge_to_structure_turret(team: i32, battery_powered: bool, last_activated: f64) -> blood_ark_functions.APrimalStructureTurret {
-    blood_ark_functions.APrimalStructureTurret {
+pub fn client_bridge_to_structure_turret(team: i32, battery_powered: bool, last_activated: f64) -> blood_ark_client_core.APrimalStructureTurret {
+    blood_ark_client_core.APrimalStructureTurret {
         targeting_team: team,
         b_powered_using_battery: battery_powered,
         last_activated_time: last_activated,
     }
 }
 
-pub fn client_bridge_to_weapon_climb(actor_idx: u64, climbing_mode: u8, left_arm: bool, anchor_z: f32) -> blood_ark_functions.AShooterWeapon_Climb {
+pub fn client_bridge_to_weapon_climb(actor_idx: u64, climbing_mode: u8, left_arm: bool, anchor_z: f32) -> blood_ark_client_core.AShooterWeapon_Climb {
     let owner = client_bridge_actor_ptr(actor_idx)
-    blood_ark_functions.AShooterWeapon_Climb {
+    blood_ark_client_core.AShooterWeapon_Climb {
         owner,
         my_pawn: owner,
         climbing_mode,
@@ -566,11 +566,11 @@ pub fn client_bridge_movement_can_crouch(actor_idx: u64, vx: f32, vy: f32, vz: f
 
 pub fn client_bridge_hud_radial_target(mut b: ClientLiveBridge, owner_idx: u64, selector_ptr: u64, target_idx: u64, pending_kill: bool) -> u64 {
     let t_ptr = client_bridge_actor_ptr(target_idx)
-    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
+    let actors: Map<u64, blood_ark_client_core.AActor> = Map.new()
     actors.insert(t_ptr, client_bridge_to_actor(target_idx, 0i32, false, pending_kill))
     let (idx, sn) = b.ensure(t_ptr)
     let hud = client_bridge_to_shooter_hud(selector_ptr, owner_idx)
-    let sel = blood_ark_functions.URadialSelectorHUD_MultiUse {
+    let sel = blood_ark_client_core.URadialSelectorHUD_MultiUse {
         target_actor_object_index: idx,
         target_actor_object_serial_number: sn,
     }
@@ -581,7 +581,7 @@ pub fn client_bridge_mission_remaining_time(start_net_time: f64, max_duration: f
     let mission = client_bridge_to_mission_type(start_net_time, max_duration)
     let level = client_bridge_to_level()
     let world = client_bridge_to_world(current_net_time, 0.033333335f32)
-    let gs = blood_ark_functions.AShooterGameState {
+    let gs = blood_ark_client_core.AShooterGameState {
         class: blood_ark_functions.ark_place(5u64, 11i64),
         network_time: current_net_time,
         b_prevent_offline_pv_p: false,
@@ -646,138 +646,138 @@ pub fn ClientLiveBridge.sync_live_state(
 // Live client bindings (moved from deleted `native_bundle_core28.blood`; 31/2551 kept)
 // ============================================================================
 
-pub fn bind_a_mission_type_get_remaining_time(this: blood_ark_functions.AMissionType, this_outer: blood_ark_functions.ULevel, this_outer_owning_world: blood_ark_functions.UWorld, this_outer_owning_world_game_state: blood_ark_functions.AShooterGameState) -> f32 {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.AMissionType.get_remaining_time(this, this_outer, this_outer_owning_world, this_outer_owning_world_game_state, mut heard)
+pub fn bind_a_mission_type_get_remaining_time(this: blood_ark_client_core.AMissionType, this_outer: blood_ark_client_core.ULevel, this_outer_owning_world: blood_ark_client_core.UWorld, this_outer_owning_world_game_state: blood_ark_client_core.AShooterGameState) -> f32 {
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_shared_base.a_mission_type__get_remaining_time(this, this_outer, this_outer_owning_world, this_outer_owning_world_game_state, mut heard)
 }
 
-pub fn bind_a_shooter_hud_get_multi_use_radial_selector_target_actor(this: blood_ark_functions.AShooterHUD, every_a_actor: Map<u64, blood_ark_functions.AActor>, this_multi_use_radial_selector: blood_ark_functions.URadialSelectorHUD_MultiUse, objs: ClientLiveObjectTable) -> u64 {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.AShooterHUD.get_multi_use_radial_selector_target_actor(this, every_a_actor, objs.items, objs.program, this_multi_use_radial_selector, mut heard)
+pub fn bind_a_shooter_hud_get_multi_use_radial_selector_target_actor(this: blood_ark_client_core.AShooterHUD, every_a_actor: Map<u64, blood_ark_client_core.AActor>, this_multi_use_radial_selector: blood_ark_client_core.URadialSelectorHUD_MultiUse, objs: ClientLiveObjectTable) -> u64 {
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_ui_widgets.a_shooter_hud__get_multi_use_radial_selector_target_actor(this, every_a_actor, objs.items, objs.program, this_multi_use_radial_selector, mut heard)
 }
 
-pub fn bind_u_character_movement_component_can_crouch_in_current_state(this: blood_ark_functions.UCharacterMovementComponent) -> bool {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.UCharacterMovementComponent.can_crouch_in_current_state(this, mut heard)
+pub fn bind_u_character_movement_component_can_crouch_in_current_state(this: blood_ark_client_core.UCharacterMovementComponent) -> bool {
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__can_crouch_in_current_state(this, mut heard)
 }
 
-pub fn bind_u_character_movement_component_can_prone_in_current_state(this: blood_ark_functions.UCharacterMovementComponent) -> bool {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.UCharacterMovementComponent.can_prone_in_current_state(this, mut heard)
+pub fn bind_u_character_movement_component_can_prone_in_current_state(this: blood_ark_client_core.UCharacterMovementComponent) -> bool {
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__can_prone_in_current_state(this, mut heard)
 }
 
-pub fn bind_u_character_movement_component_get_max_speed(this: blood_ark_functions.UCharacterMovementComponent, this_character_owner: blood_ark_functions.ACharacter) -> f32 {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.UCharacterMovementComponent.get_max_speed(this, this_character_owner, mut heard)
+pub fn bind_u_character_movement_component_get_max_speed(this: blood_ark_client_core.UCharacterMovementComponent, this_character_owner: blood_ark_client_core.ACharacter) -> f32 {
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__get_max_speed(this, this_character_owner, mut heard)
 }
 
-pub fn bind_u_character_movement_component_is_crouching(this: blood_ark_functions.UCharacterMovementComponent, this_character_owner: blood_ark_functions.ACharacter) -> bool {
-    blood_ark_functions.UCharacterMovementComponent.is_crouching(this, this_character_owner)
+pub fn bind_u_character_movement_component_is_crouching(this: blood_ark_client_core.UCharacterMovementComponent, this_character_owner: blood_ark_client_core.ACharacter) -> bool {
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__is_crouching(this, this_character_owner)
 }
 
-pub fn bind_u_character_movement_component_is_prone(this: blood_ark_functions.UCharacterMovementComponent, this_character_owner: blood_ark_functions.ACharacter) -> bool {
-    blood_ark_functions.UCharacterMovementComponent.is_prone(this, this_character_owner)
+pub fn bind_u_character_movement_component_is_prone(this: blood_ark_client_core.UCharacterMovementComponent, this_character_owner: blood_ark_client_core.ACharacter) -> bool {
+    blood_ark_client_anim_move_cam_net.u_character_movement_component__is_prone(this, this_character_owner)
 }
 
-pub fn bind_u_primal_inventory_component_allow_adding_to_ark_tribute(this: blood_ark_functions.UPrimalInventoryComponent) -> bool {
-    blood_ark_functions.UPrimalInventoryComponent.allow_adding_to_ark_tribute(this)
+pub fn bind_u_primal_inventory_component_allow_adding_to_ark_tribute(this: blood_ark_client_core.UPrimalInventoryComponent) -> bool {
+    blood_ark_client_player_base.u_primal_inventory_component__allow_adding_to_ark_tribute(this)
 }
 
-pub fn bind_u_primal_inventory_component_can_equip_items(this: blood_ark_functions.UPrimalInventoryComponent) -> bool {
-    blood_ark_functions.UPrimalInventoryComponent.can_equip_items(this)
+pub fn bind_u_primal_inventory_component_can_equip_items(this: blood_ark_client_core.UPrimalInventoryComponent) -> bool {
+    blood_ark_client_player_base.u_primal_inventory_component__can_equip_items(this)
 }
 
-pub fn bind_u_primal_inventory_component_can_inventory_item(this: blood_ark_functions.UPrimalInventoryComponent, arg0: u64, arg0_at: blood_ark_functions.UPrimalItem) -> bool {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.UPrimalInventoryComponent.can_inventory_item(this, arg0, arg0_at, mut heard)
+pub fn bind_u_primal_inventory_component_can_inventory_item(this: blood_ark_client_core.UPrimalInventoryComponent, arg0: u64, arg0_at: blood_ark_client_core.UPrimalItem) -> bool {
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_inventory_component__can_inventory_item(this, arg0, arg0_at, mut heard)
 }
 
-pub fn bind_u_primal_inventory_component_can_inventory_items(this: blood_ark_functions.UPrimalInventoryComponent) -> bool {
-    blood_ark_functions.UPrimalInventoryComponent.can_inventory_items(this)
+pub fn bind_u_primal_inventory_component_can_inventory_items(this: blood_ark_client_core.UPrimalInventoryComponent) -> bool {
+    blood_ark_client_player_base.u_primal_inventory_component__can_inventory_items(this)
 }
 
-pub fn bind_u_primal_inventory_component_get_current_num_inventory_items(this: blood_ark_functions.UPrimalInventoryComponent) -> i32 {
-    blood_ark_functions.UPrimalInventoryComponent.get_current_num_inventory_items(this)
+pub fn bind_u_primal_inventory_component_get_current_num_inventory_items(this: blood_ark_client_core.UPrimalInventoryComponent) -> i32 {
+    blood_ark_client_player_base.u_primal_inventory_component__get_current_num_inventory_items(this)
 }
 
-pub fn bind_u_primal_inventory_component_get_inventory_updated_frame(this: blood_ark_functions.UPrimalInventoryComponent) -> i32 {
-    blood_ark_functions.UPrimalInventoryComponent.get_inventory_updated_frame(this)
+pub fn bind_u_primal_inventory_component_get_inventory_updated_frame(this: blood_ark_client_core.UPrimalInventoryComponent) -> i32 {
+    blood_ark_client_player_base.u_primal_inventory_component__get_inventory_updated_frame(this)
 }
 
-pub fn bind_u_primal_inventory_component_get_max_inventory_items(this: blood_ark_functions.UPrimalInventoryComponent, arg0: bool) -> i32 {
-    blood_ark_functions.UPrimalInventoryComponent.get_max_inventory_items(this, arg0)
+pub fn bind_u_primal_inventory_component_get_max_inventory_items(this: blood_ark_client_core.UPrimalInventoryComponent, arg0: bool) -> i32 {
+    blood_ark_client_player_base.u_primal_inventory_component__get_max_inventory_items(this, arg0)
 }
 
-pub fn bind_u_primal_inventory_component_is_server_custom_folder(this: blood_ark_functions.UPrimalInventoryComponent, arg0: i32) -> bool {
-    blood_ark_functions.UPrimalInventoryComponent.is_server_custom_folder(this, arg0)
+pub fn bind_u_primal_inventory_component_is_server_custom_folder(this: blood_ark_client_core.UPrimalInventoryComponent, arg0: i32) -> bool {
+    blood_ark_client_player_base.u_primal_inventory_component__is_server_custom_folder(this, arg0)
 }
 
-pub fn bind_u_primal_item_bp_get_item_durability_percentage(this: blood_ark_functions.UPrimalItem) -> f32 {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.UPrimalItem.bp_get_item_durability_percentage(this, mut heard)
+pub fn bind_u_primal_item_bp_get_item_durability_percentage(this: blood_ark_client_core.UPrimalItem) -> f32 {
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__bp_get_item_durability_percentage(this, mut heard)
 }
 
-pub fn bind_u_primal_item_bp_get_max_ammo(this: blood_ark_functions.UPrimalItem) -> i32 {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.UPrimalItem.bp_get_max_ammo(this, mut heard)
+pub fn bind_u_primal_item_bp_get_max_ammo(this: blood_ark_client_core.UPrimalItem) -> i32 {
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__bp_get_max_ammo(this, mut heard)
 }
 
-pub fn bind_u_primal_item_bp_matches_item_id(this: blood_ark_functions.UPrimalItem, arg0: i32, arg1: i32) -> bool {
-    blood_ark_functions.UPrimalItem.bp_matches_item_id(this, arg0, arg1)
+pub fn bind_u_primal_item_bp_matches_item_id(this: blood_ark_client_core.UPrimalItem, arg0: i32, arg1: i32) -> bool {
+    blood_ark_client_player_base.u_primal_item__bp_matches_item_id(this, arg0, arg1)
 }
 
-pub fn bind_u_primal_item_clear_item_icon(mut this: blood_ark_functions.UPrimalItem) {
-    blood_ark_functions.UPrimalItem.clear_item_icon(mut this)
+pub fn bind_u_primal_item_clear_item_icon(mut this: blood_ark_client_core.UPrimalItem) {
+    blood_ark_client_player_base.u_primal_item__clear_item_icon(mut this)
 }
 
-pub fn bind_u_primal_item_does_item_use_color_region(this: blood_ark_functions.UPrimalItem, arg0: i32) -> bool {
-    blood_ark_functions.UPrimalItem.does_item_use_color_region(this, arg0)
+pub fn bind_u_primal_item_does_item_use_color_region(this: blood_ark_client_core.UPrimalItem, arg0: i32) -> bool {
+    blood_ark_client_player_base.u_primal_item__does_item_use_color_region(this, arg0)
 }
 
-pub fn bind_u_primal_item_get_actual_equipment_type(this: blood_ark_functions.UPrimalItem, arg0: bool) -> u8 {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.UPrimalItem.get_actual_equipment_type(this, arg0, mut heard)
+pub fn bind_u_primal_item_get_actual_equipment_type(this: blood_ark_client_core.UPrimalItem, arg0: bool) -> u8 {
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__get_actual_equipment_type(this, arg0, mut heard)
 }
 
-pub fn bind_u_primal_item_get_crafting_resource_requirement(this: blood_ark_functions.UPrimalItem, arg0: i32) -> i32 {
-    blood_ark_functions.UPrimalItem.get_crafting_resource_requirement(this, arg0)
+pub fn bind_u_primal_item_get_crafting_resource_requirement(this: blood_ark_client_core.UPrimalItem, arg0: i32) -> i32 {
+    blood_ark_client_player_base.u_primal_item__get_crafting_resource_requirement(this, arg0)
 }
 
-pub fn bind_u_primal_item_get_item_color_id(this: blood_ark_functions.UPrimalItem, arg0: i32) -> i32 {
-    blood_ark_functions.UPrimalItem.get_item_color_id(this, arg0)
+pub fn bind_u_primal_item_get_item_color_id(this: blood_ark_client_core.UPrimalItem, arg0: i32) -> i32 {
+    blood_ark_client_player_base.u_primal_item__get_item_color_id(this, arg0)
 }
 
-pub fn bind_u_primal_item_get_item_quantity(this: blood_ark_functions.UPrimalItem) -> i32 {
-    blood_ark_functions.UPrimalItem.get_item_quantity(this)
+pub fn bind_u_primal_item_get_item_quantity(this: blood_ark_client_core.UPrimalItem) -> i32 {
+    blood_ark_client_player_base.u_primal_item__get_item_quantity(this)
 }
 
-pub fn bind_u_primal_item_get_item_stat_values(this: blood_ark_functions.UPrimalItem, arg0: i32) -> i32 {
-    blood_ark_functions.UPrimalItem.get_item_stat_values(this, arg0)
+pub fn bind_u_primal_item_get_item_stat_values(this: blood_ark_client_core.UPrimalItem, arg0: i32) -> i32 {
+    blood_ark_client_player_base.u_primal_item__get_item_stat_values(this, arg0)
 }
 
-pub fn bind_u_primal_item_get_weapon_clip_ammo(this: blood_ark_functions.UPrimalItem) -> i32 {
-    blood_ark_functions.UPrimalItem.get_weapon_clip_ammo(this)
+pub fn bind_u_primal_item_get_weapon_clip_ammo(this: blood_ark_client_core.UPrimalItem) -> i32 {
+    blood_ark_client_player_base.u_primal_item__get_weapon_clip_ammo(this)
 }
 
-pub fn bind_u_primal_item_is_broken(this: blood_ark_functions.UPrimalItem) -> bool {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.UPrimalItem.is_broken(this, mut heard)
+pub fn bind_u_primal_item_is_broken(this: blood_ark_client_core.UPrimalItem) -> bool {
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__is_broken(this, mut heard)
 }
 
-pub fn bind_u_primal_item_set_engram_blueprint(mut this: blood_ark_functions.UPrimalItem) {
-    blood_ark_functions.UPrimalItem.set_engram_blueprint(mut this)
+pub fn bind_u_primal_item_set_engram_blueprint(mut this: blood_ark_client_core.UPrimalItem) {
+    blood_ark_client_player_base.u_primal_item__set_engram_blueprint(mut this)
 }
 
-pub fn bind_u_primal_item_set_item_stat_values(mut this: blood_ark_functions.UPrimalItem, arg0: i32, arg1: i32) {
-    blood_ark_functions.UPrimalItem.set_item_stat_values(mut this, arg0, arg1)
+pub fn bind_u_primal_item_set_item_stat_values(mut this: blood_ark_client_core.UPrimalItem, arg0: i32, arg1: i32) {
+    blood_ark_client_player_base.u_primal_item__set_item_stat_values(mut this, arg0, arg1)
 }
 
-pub fn bind_u_primal_item_use(this: blood_ark_functions.Nl_UPrimalItem) {
-    let heard = blood_ark_functions.Heard { on: false }
+pub fn bind_u_primal_item_use(this: blood_ark_client_core.Nl_UPrimalItem) {
+    let heard = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_primal_item_use(this, mut heard)
 }
 
-pub fn bind_u_primal_item_uses_durability(this: blood_ark_functions.UPrimalItem) -> bool {
-    let heard = blood_ark_functions.Heard { on: false }
-    blood_ark_functions.UPrimalItem.uses_durability(this, mut heard)
+pub fn bind_u_primal_item_uses_durability(this: blood_ark_client_core.UPrimalItem) -> bool {
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__uses_durability(this, mut heard)
 }

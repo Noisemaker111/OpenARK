@@ -49,9 +49,9 @@ pub fn UmgDocument.set_enabled(mut doc: UmgDocument, id: u64, yes: bool) { doc.n
 
 /// @derived UWidget::GetIsEnabled (ShooterGame.pdb)
 pub fn UmgDocument.is_enabled(doc: UmgDocument, id: u64) -> bool {
-    let sw = blood_ark_functions.SWidget { enabled_state_value: !doc.nodes[id].is_disabled }
-    let heard = blood_ark_functions.Heard {}
-    sw.is_enabled(mut heard)
+    let sw = blood_ark_client_core.SWidget { enabled_state_value: !doc.nodes[id].is_disabled }
+    let heard = blood_ark_client_core.Heard {}
+    blood_ark_client_screen.s_widget__is_enabled(sw, mut heard)
 }
 
 /// @derived UWidget::GetIsThisAndParentsEnabled (ShooterGame.pdb)
@@ -70,11 +70,11 @@ pub fn UmgDocument.set_render_angle(mut doc: UmgDocument, id: u64, angle: f32) {
 
 /// @derived UWidget::SetRenderScale, UWidget::UpdateRenderTransform (ShooterGame.pdb)
 pub fn UmgDocument.set_render_scale(mut doc: UmgDocument, id: u64, x: f32, y: f32) {
-    let w = blood_ark_functions.Nl_UWidget {
+    let w = blood_ark_client_core.Nl_UWidget {
         render_transform_scale_x: doc.nodes[id].render_sx,
         render_transform_scale_y: doc.nodes[id].render_sy,
     }
-    let heard = blood_ark_functions.Heard { on: false }
+    let heard = blood_ark_client_core.Heard { on: false }
     let packed = std.f32.to_bits(x).to_u64() | (std.f32.to_bits(y).to_u64() << 32u64)
     blood_ark_functions.u_widget_set_render_scale(mut w, packed, mut heard)
     doc.nodes[id].render_sx = w.render_transform_scale_x
@@ -89,11 +89,11 @@ pub fn UmgDocument.set_render_shear(mut doc: UmgDocument, id: u64, x: f32, y: f3
 
 /// @derived UWidget::SetRenderTranslation, UWidget::UpdateRenderTransform (ShooterGame.pdb)
 pub fn UmgDocument.set_render_translation(mut doc: UmgDocument, id: u64, x: f32, y: f32) {
-    let w = blood_ark_functions.Nl_UWidget {
+    let w = blood_ark_client_core.Nl_UWidget {
         render_transform_translation_x: doc.nodes[id].render_tx,
         render_transform_translation_y: doc.nodes[id].render_ty,
     }
-    let heard = blood_ark_functions.Heard { on: false }
+    let heard = blood_ark_client_core.Heard { on: false }
     let packed = std.f32.to_bits(x).to_u64() | (std.f32.to_bits(y).to_u64() << 32u64)
     blood_ark_functions.u_widget_set_render_translation(mut w, packed, mut heard)
     doc.nodes[id].render_tx = w.render_transform_translation_x
@@ -112,8 +112,8 @@ pub fn UmgDocument.set_clip_children(mut doc: UmgDocument, id: u64, yes: bool) {
 
 /// @derived UPanelWidget::GetChildrenCount, UWidgetSwitcher::GetNumWidgets (ShooterGame.pdb)
 pub fn UmgDocument.children_count(doc: UmgDocument, id: u64) -> i32 {
-    let panel = blood_ark_functions.Nl_UPanelWidget { slots_count: doc.nodes[id].children.len().to_i32() }
-    let heard = blood_ark_functions.Heard {}
+    let panel = blood_ark_client_core.Nl_UPanelWidget { slots_count: doc.nodes[id].children.len().to_i32() }
+    let heard = blood_ark_client_core.Heard {}
     blood_ark_functions.u_panel_widget_get_children_count(panel, heard)
 }
 
@@ -134,12 +134,12 @@ pub fn UmgDocument.clear_children(mut doc: UmgDocument, id: u64) {
 /// @derived UWidget::RemoveFromParent, UPanelWidget::GetChildIndex (ShooterGame.pdb)
 pub fn UmgDocument.remove_from_parent(mut doc: UmgDocument, id: u64) {
     let .Some(up) = doc.nodes[id].parent_id else { return }
-    let slots: Vec<blood_ark_functions.UPanelSlot> = []
+    let slots: Vec<blood_ark_client_core.UPanelSlot> = []
     for i in 0u64..doc.nodes[up].children.len() {
-        slots.push(blood_ark_functions.UPanelSlot { content: doc.nodes[up].children[i].wrapping_add(1u64) })
+        slots.push(blood_ark_client_core.UPanelSlot { content: doc.nodes[up].children[i].wrapping_add(1u64) })
     }
-    let panel = blood_ark_functions.UPanelWidget { slots_count: slots.len().to_i32() }
-    let idx = panel.get_child_index(id.wrapping_add(1u64), slots)
+    let panel = blood_ark_client_core.UPanelWidget { slots_count: slots.len().to_i32() }
+    let idx = blood_ark_client_shared_base.u_panel_widget__get_child_index(panel, id.wrapping_add(1u64), slots)
     if idx >= 0i32 { let _ = doc.remove_child_at(up, idx.to_u64()) }
 }
 
@@ -152,13 +152,13 @@ pub fn UmgDocument.set_slot_padding(mut doc: UmgDocument, child: u64, m: UmgMarg
 /// @derived UHorizontalBoxSlot::SetHorizontalAlignment, UOverlaySlot::SetHorizontalAlignment (ShooterGame.pdb)
 pub fn UmgDocument.set_slot_h_align(mut doc: UmgDocument, child: u64, a: UmgHAlign) {
     let raw = match a { .Fill => 0u64, .Left => 1u64, .Center => 2u64, .Right => 3u64 }
-    let heard = blood_ark_functions.Heard {}
+    let heard = blood_ark_client_core.Heard {}
     let out_raw = if doc.nodes[child].parent_id is .Some(p) && doc.nodes[p].class_name == "Overlay" {
-        let slot = blood_ark_functions.Nl_UOverlaySlot {}
+        let slot = blood_ark_client_core.Nl_UOverlaySlot {}
         blood_ark_functions.u_overlay_slot_set_horizontal_alignment(mut slot, raw, heard)
         slot.horizontal_alignment.to_u64()
     } else {
-        let slot = blood_ark_functions.Nl_UHorizontalBoxSlot {}
+        let slot = blood_ark_client_core.Nl_UHorizontalBoxSlot {}
         blood_ark_functions.u_horizontal_box_slot_set_horizontal_alignment(mut slot, raw, heard)
         slot.horizontal_alignment.to_u64()
     }
@@ -168,13 +168,13 @@ pub fn UmgDocument.set_slot_h_align(mut doc: UmgDocument, child: u64, a: UmgHAli
 /// @derived UHorizontalBoxSlot::SetVerticalAlignment, UOverlaySlot::SetVerticalAlignment (ShooterGame.pdb)
 pub fn UmgDocument.set_slot_v_align(mut doc: UmgDocument, child: u64, a: UmgVAlign) {
     let raw = match a { .Fill => 0u64, .Top => 1u64, .Center => 2u64, .Bottom => 3u64 }
-    let heard = blood_ark_functions.Heard {}
+    let heard = blood_ark_client_core.Heard {}
     let out_raw = if doc.nodes[child].parent_id is .Some(p) && doc.nodes[p].class_name == "Overlay" {
-        let slot = blood_ark_functions.Nl_UOverlaySlot {}
+        let slot = blood_ark_client_core.Nl_UOverlaySlot {}
         blood_ark_functions.u_overlay_slot_set_vertical_alignment(mut slot, raw, heard)
         slot.vertical_alignment.to_u64()
     } else {
-        let slot = blood_ark_functions.Nl_UHorizontalBoxSlot {}
+        let slot = blood_ark_client_core.Nl_UHorizontalBoxSlot {}
         blood_ark_functions.u_horizontal_box_slot_set_vertical_alignment(mut slot, raw, heard)
         slot.vertical_alignment.to_u64()
     }
@@ -238,10 +238,10 @@ pub enum UmgSizeKind {
 /// @derived USizeBox::SetWidthOverride, USizeBox::SetHeightOverride, USizeBox::SetMinDesiredWidth, USizeBox::SetMinDesiredHeight, USizeBox::SetMaxDesiredWidth, USizeBox::SetMaxDesiredHeight (ShooterGame.pdb)
 /// @derived USizeBox::ClearWidthOverride, USizeBox::ClearHeightOverride, USizeBox::ClearMinDesiredWidth, USizeBox::ClearMinDesiredHeight, USizeBox::ClearMaxDesiredWidth, USizeBox::ClearMaxDesiredHeight (ShooterGame.pdb)
 pub fn UmgDocument.hold_size(mut doc: UmgDocument, id: u64, kind: UmgSizeKind, size: Option<f32>) {
-    let box = blood_ark_functions.USizeBox {}
-    let sbox = blood_ark_functions.SBox {}
-    let heard = blood_ark_functions.Heard {}
-    let nbox = blood_ark_functions.Nl_USizeBox {}
+    let box = blood_ark_client_core.USizeBox {}
+    let sbox = blood_ark_client_core.SBox {}
+    let heard = blood_ark_client_core.Heard {}
+    let nbox = blood_ark_client_core.Nl_USizeBox {}
     match kind {
         .Width => {
             if size is .Some(v) { blood_ark_functions.u_size_box_set_width_override(mut nbox, std.f32.to_bits(v).to_u64(), mut heard) } else { blood_ark_functions.u_size_box_clear_width_override(mut nbox, mut heard) }
@@ -252,19 +252,19 @@ pub fn UmgDocument.hold_size(mut doc: UmgDocument, id: u64, kind: UmgSizeKind, s
             doc.nodes[id].height_override = if nbox.b_override_height_override { .Some(nbox.height_override) } else { .None }
         }
         .MinWidth => {
-            if size is .Some(v) { box.set_min_desired_width(v, mut sbox, mut heard) } else { box.clear_min_desired_width(mut sbox, mut heard) }
+            if size is .Some(v) { blood_ark_client_ui_widgets.u_size_box__set_min_desired_width(mut box, v, mut sbox, mut heard) } else { box.clear_min_desired_width(mut sbox, mut heard) }
             doc.nodes[id].min_desired_w = if box.b_override_min_desired_width { .Some(box.min_desired_width) } else { .None }
         }
         .MinHeight => {
-            if size is .Some(v) { box.set_min_desired_height(v, mut sbox, mut heard) } else { box.clear_min_desired_height(mut sbox, mut heard) }
+            if size is .Some(v) { blood_ark_client_ui_widgets.u_size_box__set_min_desired_height(mut box, v, mut sbox, mut heard) } else { box.clear_min_desired_height(mut sbox, mut heard) }
             doc.nodes[id].min_desired_h = if box.b_override_min_desired_height { .Some(box.min_desired_height) } else { .None }
         }
         .MaxWidth => {
-            if size is .Some(v) { box.set_max_desired_width(v, mut sbox, mut heard) } else { box.clear_max_desired_width(mut sbox, mut heard) }
+            if size is .Some(v) { blood_ark_client_ui_widgets.u_size_box__set_max_desired_width(mut box, v, mut sbox, mut heard) } else { box.clear_max_desired_width(mut sbox, mut heard) }
             doc.nodes[id].max_desired_w = if box.b_override_max_desired_width { .Some(box.max_desired_width) } else { .None }
         }
         .MaxHeight => {
-            if size is .Some(v) { box.set_max_desired_height(v, mut sbox, mut heard) } else { box.clear_max_desired_height(mut sbox, mut heard) }
+            if size is .Some(v) { blood_ark_client_ui_widgets.u_size_box__set_max_desired_height(mut box, v, mut sbox, mut heard) } else { box.clear_max_desired_height(mut sbox, mut heard) }
             doc.nodes[id].max_desired_h = if box.b_override_max_desired_height { .Some(box.max_desired_height) } else { .None }
         }
     }
@@ -272,11 +272,11 @@ pub fn UmgDocument.hold_size(mut doc: UmgDocument, id: u64, kind: UmgSizeKind, s
 
 /// @derived USpacer::SetSize (ShooterGame.pdb)
 pub fn UmgDocument.set_spacer(mut doc: UmgDocument, id: u64, w: f32, h: f32) {
-    let sp = blood_ark_functions.Nl_USpacer {
+    let sp = blood_ark_client_core.Nl_USpacer {
         size_x: doc.nodes[id].spacer_w,
         size_y: doc.nodes[id].spacer_h,
     }
-    let heard = blood_ark_functions.Heard { on: false }
+    let heard = blood_ark_client_core.Heard { on: false }
     let packed = std.f32.to_bits(w).to_u64() | (std.f32.to_bits(h).to_u64() << 32u64)
     blood_ark_functions.u_spacer_set_size(mut sp, packed, mut heard)
     doc.nodes[id].spacer_w = sp.size_x
@@ -314,8 +314,8 @@ pub fn UmgDocument.set_content_color(mut doc: UmgDocument, id: u64, c: UmgColor)
 /// How large a text's letters are drawn, as a part of its font's.
 /// @derived UTextBlock::SetFontDrawScalar (ShooterGame.pdb)
 pub fn UmgDocument.set_font_scalar(mut doc: UmgDocument, id: u64, v: f32) {
-    let tb = blood_ark_functions.Nl_UTextBlock {}
-    let heard = blood_ark_functions.Heard {}
+    let tb = blood_ark_client_core.Nl_UTextBlock {}
+    let heard = blood_ark_client_core.Heard {}
     blood_ark_functions.u_text_block_set_font_draw_scalar(mut tb, std.f32.to_bits(v).to_u64(), heard)
     doc.nodes[id].font.draw_scalar = tb.font_font_draw_scalar
     doc.nodes[id].font.has_draw_scalar = true
@@ -350,8 +350,8 @@ pub fn UmgDocument.slider_value(doc: UmgDocument, id: u64) -> f32 { doc.nodes[id
 /// @derived UWidgetSwitcher::SetActiveWidgetIndex (ShooterGame.pdb)
 pub fn UmgDocument.set_active_child(mut doc: UmgDocument, id: u64, k: i32) {
     let clamped = std.num.clamp(k, 0i32, std.num.max(doc.children_count(id) - 1i32, 0i32))
-    let sw = blood_ark_functions.Nl_UWidgetSwitcher {}
-    let heard = blood_ark_functions.Heard {}
+    let sw = blood_ark_client_core.Nl_UWidgetSwitcher {}
+    let heard = blood_ark_client_core.Heard {}
     blood_ark_functions.u_widget_switcher_set_active_widget_index(mut sw, clamped.to_u32().to_u64(), heard)
     doc.nodes[id].active_widget_index = sw.active_widget_index
 }
@@ -536,9 +536,9 @@ pub fn UmgDocument.clear_error(mut doc: UmgDocument, id: u64) { doc.nodes[id].li
 
 /// @derived UScrollBox::SetScrollOffset (ShooterGame.pdb)
 pub fn UmgDocument.scroll_to(mut doc: UmgDocument, id: u64, y: f32) {
-    let sb = blood_ark_functions.UScrollBox {}
-    let ssb = blood_ark_functions.SScrollBox {}
-    sb.set_scroll_offset(y, mut ssb)
+    let sb = blood_ark_client_core.UScrollBox {}
+    let ssb = blood_ark_client_core.SScrollBox {}
+    blood_ark_client_screen.u_scroll_box__set_scroll_offset(mut sb, y, mut ssb)
     doc.nodes[id].live.scrolled = sb.desired_scroll_offset
 }
 
@@ -547,10 +547,10 @@ pub fn UmgDocument.scroll_by(mut doc: UmgDocument, id: u64, y: f32) { doc.scroll
 
 /// @derived USlider::SetValue (ShooterGame.pdb)
 pub fn UmgDocument.set_slider(mut doc: UmgDocument, id: u64, v: f32) {
-    let slider = blood_ark_functions.USlider {}
-    let sslider = blood_ark_functions.SSlider {}
-    let heard = blood_ark_functions.Heard {}
-    slider.set_value(v, mut sslider, mut heard)
+    let slider = blood_ark_client_core.USlider {}
+    let sslider = blood_ark_client_core.SSlider {}
+    let heard = blood_ark_client_core.Heard {}
+    blood_ark_client_screen.u_slider__set_value(mut slider, v, mut sslider, mut heard)
     doc.nodes[id].percent = slider.value
 }
 
@@ -566,8 +566,8 @@ pub fn UmgDocument.set_checked(mut doc: UmgDocument, id: u64, state: u32) {
 /// @derived UBorder::SetHorizontalAlignment (ShooterGame.pdb)
 pub fn UmgDocument.set_inside_h_align(mut doc: UmgDocument, id: u64, a: UmgHAlign) {
     let raw = match a { .Fill => 0u64, .Left => 1u64, .Center => 2u64, .Right => 3u64 }
-    let border = blood_ark_functions.Nl_UBorder {}
-    let heard = blood_ark_functions.Heard {}
+    let border = blood_ark_client_core.Nl_UBorder {}
+    let heard = blood_ark_client_core.Heard {}
     blood_ark_functions.u_border_set_horizontal_alignment(mut border, raw, heard)
     let out = match border.horizontal_alignment { 1u8 => UmgHAlign.Left, 2u8 => UmgHAlign.Center, 3u8 => UmgHAlign.Right, _ => UmgHAlign.Fill }
     doc.nodes[id].content_h_align = out
@@ -602,34 +602,34 @@ pub fn UmgDocument.scroll_content(doc: UmgDocument, id: u64, p: SlatePaint) -> (
 /// Configures a drag-and-drop decorator widget via lifted `ShooterGame.exe` `UDraggedDecoratorWidget`.
 @budget(max_heap_allocs: 0)
 pub fn umg_drag_decorator_config(mat: u64, tex: u64, use_mat: bool, use_tex: bool) -> (u64, u64, bool, bool) {
-    let d = blood_ark_functions.UDraggedDecoratorWidget {}
-    d.set_dragged_material(mat)
-    d.set_dragged_texture(tex)
-    d.set_use_material(use_mat)
-    d.set_use_texture(use_tex)
+    let d = blood_ark_client_core.UDraggedDecoratorWidget {}
+    blood_ark_client_ui_widgets.u_dragged_decorator_widget__set_dragged_material(mut d, mat)
+    blood_ark_client_ui_widgets.u_dragged_decorator_widget__set_dragged_texture(mut d, tex)
+    blood_ark_client_ui_widgets.u_dragged_decorator_widget__set_use_material(mut d, use_mat)
+    blood_ark_client_ui_widgets.u_dragged_decorator_widget__set_use_texture(mut d, use_tex)
     (d.dragged_material, d.dragged_texture, d.b_use_material, d.b_use_texture)
 }
 
 /// Normalizes a float or byte spinbox value into `[0, 1]` via lifted `ShooterGame.exe` `SSpinBox`.
 @budget(max_heap_allocs: 0)
 pub fn umg_spinbox_fraction(val: f64, lo: f32, hi: f32) -> f32 {
-    blood_ark_functions.SSpinBox_float.fraction(val, lo, hi)
+    blood_ark_client_ui_widgets.s_spin_box_float__fraction(val, lo, hi)
 }
 
 /// Normalizes a byte spinbox value into `[0, 1]` via lifted `ShooterGame.exe` `SSpinBox<unsigned char>`.
 @budget(max_heap_allocs: 0)
 pub fn umg_spinbox_fraction_u8(val: f64, lo: u8, hi: u8) -> f32 {
-    blood_ark_functions.SSpinBox_unsigned_char.fraction(val, lo, hi)
+    blood_ark_client_ui_widgets.s_spin_box_unsigned_char__fraction(val, lo, hi)
 }
 
 /// Updates layout block offsets and reads sizes via lifted `ShooterGame.exe` layout blocks.
 @budget(max_heap_allocs: 0)
 pub fn umg_layout_block_offsets(ox: f32, oy: f32, sx: f32, sy: f32) -> (f32, f32, f32, f32) {
-    let wb = blood_ark_functions.FWidgetLayoutBlock {}
-    wb.set_location_offset(blood_ark_functions.FVector2D { x: ox, y: oy })
-    let db = blood_ark_functions.FDefaultLayoutBlock { size_x: sx, size_y: sy }
-    db.set_location_offset(wb.get_location_offset())
-    let lo = db.get_location_offset()
+    let wb = blood_ark_client_core.FWidgetLayoutBlock {}
+    blood_ark_client_ui_widgets.f_widget_layout_block__set_location_offset(mut wb, blood_ark_client_core.FVector2D { x: ox, y: oy })
+    let db = blood_ark_client_core.FDefaultLayoutBlock { size_x: sx, size_y: sy }
+    blood_ark_client_ui_widgets.f_default_layout_block__set_location_offset(mut db, wb.get_location_offset())
+    let lo = blood_ark_client_ui_widgets.f_default_layout_block__get_location_offset(db)
     let sz = db.get_size()
     (lo.x, lo.y, sz.x, sz.y)
 }
@@ -637,10 +637,10 @@ pub fn umg_layout_block_offsets(ox: f32, oy: f32, sx: f32, sy: f32) -> (f32, f32
 /// Appends a layout transform onto `FGeometry` and `FPaintGeometry` via lifted `ShooterGame.exe`.
 @budget(max_heap_allocs: 0)
 pub fn umg_append_layout_transform(scale: f32, tx: f32, ty: f32) -> (f32, f32, f32) {
-    let tr = blood_ark_functions.FSlateLayoutTransform { scale, translation_x: tx, translation_y: ty }
-    let geo = blood_ark_functions.FGeometry { scale: 1.0f32 }
-    geo.append_transform(tr)
-    let pgeo = blood_ark_functions.FPaintGeometry {}
-    pgeo.append_transform(tr)
+    let tr = blood_ark_client_core.FSlateLayoutTransform { scale, translation_x: tx, translation_y: ty }
+    let geo = blood_ark_client_core.FGeometry { scale: 1.0f32 }
+    blood_ark_client_ui_widgets.f_geometry__append_transform(mut geo, tr)
+    let pgeo = blood_ark_client_core.FPaintGeometry {}
+    blood_ark_client_ui_widgets.f_paint_geometry__append_transform(mut pgeo, tr)
     (geo.scale, geo.absolute_position_x, pgeo.draw_position_y)
 }

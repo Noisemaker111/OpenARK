@@ -982,11 +982,11 @@ test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::GetCharacterLevel
 @budget(max_heap_allocs: 0)
 pub fn primal_status_level_and_craft(base_lvl: i32, extra_lvl: i32, craft_bonus: f32, max_xp: f32) -> (i32, i32, bool, f32, f32) {
-    let sc = blood_ark_functions.UPrimalCharacterStatusComponent { current_status_values_11: craft_bonus }
-    sc.set_base_level_no_stat_change(base_lvl)
-    sc.set_extra_character_level(extra_lvl)
+    let sc = blood_ark_client_core.UPrimalCharacterStatusComponent { current_status_values_11: craft_bonus }
+    blood_ark_client_player_base.u_primal_character_status_component__set_base_level_no_stat_change(mut sc, base_lvl)
+    blood_ark_client_player_base.u_primal_character_status_component__set_extra_character_level(mut sc, extra_lvl)
     (
-        sc.get_character_level(),
+        blood_ark_client_player_base.u_primal_character_status_component__get_character_level(sc),
         sc.get_extra_character_level(),
         sc.allow_taming(),
         sc.get_crafting_speed_modifier(),
@@ -998,7 +998,7 @@ pub fn primal_status_level_and_craft(base_lvl: i32, extra_lvl: i32, craft_bonus:
 /// @derived ShooterGame.exe UPrimalInventoryComponent::GetMaxInventoryItems
 @budget(max_heap_allocs: 0)
 pub fn primal_inventory_caps_and_flags(allow_trib: bool, craft_cnt: i32, inv_cnt: i32, def_cnt: i32, max_items: i32, frame: i32) -> (bool, bool, bool, bool, i32, i32, i32, bool) {
-    let inv = blood_ark_functions.UPrimalInventoryComponent {
+    let inv = blood_ark_client_core.UPrimalInventoryComponent {
         b_allow_adding_to_ark_tribute: allow_trib,
         crafting_items_count: craft_cnt,
         b_can_equip_items: true,
@@ -1009,9 +1009,9 @@ pub fn primal_inventory_caps_and_flags(allow_trib: bool, craft_cnt: i32, inv_cnt
         inv_updated_frame: frame,
         b_receiving_ark_inventory_items: true,
     }
-    inv.finished_loading_ark_items()
+    blood_ark_client_player_base.u_primal_inventory_component__finished_loading_ark_items(mut inv)
     (
-        inv.allow_adding_to_ark_tribute(),
+        blood_ark_client_player_base.u_primal_inventory_component__allow_adding_to_ark_tribute(inv),
         inv.allow_owner_stasis(),
         inv.can_equip_items(),
         inv.can_inventory_items(),
@@ -1026,7 +1026,7 @@ pub fn primal_inventory_caps_and_flags(allow_trib: bool, craft_cnt: i32, inv_cnt
 /// @derived ShooterGame.exe UPrimalItem::BPMatchesItemID
 @budget(max_heap_allocs: 0)
 pub fn primal_item_id_and_rules(id1: u32, id2: u32, qty: i32, allow_inv: bool, can_slot: bool) -> (bool, bool, i32, i32, i32, i32, bool, i32) {
-    let it = blood_ark_functions.UPrimalItem {
+    let it = blood_ark_client_core.UPrimalItem {
         item_id_item_id1: id1,
         item_id_item_id2: id2,
         item_quantity: qty,
@@ -1036,12 +1036,12 @@ pub fn primal_item_id_and_rules(id1: u32, id2: u32, qty: i32, allow_inv: bool, c
     }
     let bid1 = 0i32
     let bid2 = 0i32
-    blood_ark_functions.UPrimalItem.bp_break_item_id(blood_ark_functions.FItemNetID { item_id1: id1, item_id2: id2 }, mut bid1, mut bid2)
+    blood_ark_client_player_base.u_primal_item__bp_break_item_id(blood_ark_client_core.FItemNetID { item_id1: id1, item_id2: id2 }, mut bid1, mut bid2)
     let gid1 = 0i32
     let gid2 = 0i32
-    it.bp_get_item_id(mut gid1, mut gid2)
+    blood_ark_client_player_base.u_primal_item__bp_get_item_id(it, mut gid1, mut gid2)
     (
-        it.allow_inventory_item(0u64),
+        blood_ark_client_player_base.u_primal_item__allow_inventory_item(it, 0u64),
         it.allow_slotting(0u64, false),
         bid1, bid2, gid1, gid2,
         it.bp_matches_item_id(id1.to_i32(), id2.to_i32()),
@@ -1053,8 +1053,8 @@ pub fn primal_item_id_and_rules(id1: u32, id2: u32, qty: i32, allow_inv: bool, c
 /// @derived ShooterGame.exe FSlideData::IsActive
 @budget(max_heap_allocs: 0)
 pub fn slide_data_lifecycle(cur_time: f32, duration: f32) -> (bool, bool, bool) {
-    let s = blood_ark_functions.FSlideData { cur_time, duration }
-    let active = s.is_active()
+    let s = blood_ark_client_core.FSlideData { cur_time, duration }
+    let active = blood_ark_client_answering.f_slide_data__is_active(s)
     let done_before = s.is_complete()
     s.force_complete()
     (active, done_before, s.is_complete())
@@ -1063,22 +1063,22 @@ pub fn slide_data_lifecycle(cur_time: f32, duration: f32) -> (bool, bool, bool) 
 /// Exercises component physics flag, preview mesh, AI pawn, free crafting, cable midpoint, and color interp via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation
 pub fn world_actor_misc_state(phys_created: bool, preview_mesh: u64, ai_pawn: u64, free_craft: bool, cable_mid_y: f32) -> (bool, u64, u64, bool, f32, f32) {
-    let ac = blood_ark_functions.UActorComponent { b_physics_state_created: phys_created }
-    let pi = blood_ark_functions.UPreviewImage { preview_mesh }
-    let ai = blood_ark_functions.UPrimalAIState {}
-    ai.set_pawn(ai_pawn)
-    let inv = blood_ark_functions.UPrimalInventoryComponent {}
-    inv.client_update_free_crafting_mode_implementation(free_craft)
-    let pts: Vec<blood_ark_functions.FCableParticle> = [
-        blood_ark_functions.FCableParticle { position_y: 0.0f32 },
-        blood_ark_functions.FCableParticle { position_y: cable_mid_y },
-        blood_ark_functions.FCableParticle { position_y: 14.0f32 },
+    let ac = blood_ark_client_core.UActorComponent { b_physics_state_created: phys_created }
+    let pi = blood_ark_client_core.UPreviewImage { preview_mesh }
+    let ai = blood_ark_client_core.UPrimalAIState {}
+    blood_ark_client_answering.u_primal_ai_state__set_pawn(mut ai, ai_pawn)
+    let inv = blood_ark_client_core.UPrimalInventoryComponent {}
+    blood_ark_client_answering.u_primal_inventory_component__client_update_free_crafting_mode_implementation(mut inv, free_craft)
+    let pts: Vec<blood_ark_client_core.FCableParticle> = [
+        blood_ark_client_core.FCableParticle { position_y: 0.0f32 },
+        blood_ark_client_core.FCableParticle { position_y: cable_mid_y },
+        blood_ark_client_core.FCableParticle { position_y: 14.0f32 },
     ]
-    let cable = blood_ark_functions.UPrimalCableComponent { particles_count: 3i32, particles: pts }
-    let mid = cable.get_cable_mid_point()
-    let c = blood_ark_functions.FMath.c_interp_to(
-        blood_ark_functions.FLinearColor { r: 0.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 },
-        blood_ark_functions.FLinearColor { r: 1.0f32, g: 0.5f32, b: 0.0f32, a: 1.0f32 },
+    let cable = blood_ark_client_core.UPrimalCableComponent { particles_count: 3i32, particles: pts }
+    let mid = blood_ark_client_answering.u_primal_cable_component__get_cable_mid_point(cable)
+    let c = blood_ark_client_answering.f_math__c_interp_to(
+        blood_ark_client_core.FLinearColor { r: 0.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 },
+        blood_ark_client_core.FLinearColor { r: 1.0f32, g: 0.5f32, b: 0.0f32, a: 1.0f32 },
         0.1f32,
         5.0f32,
     )
@@ -1089,10 +1089,10 @@ pub fn world_actor_misc_state(phys_created: bool, preview_mesh: u64, ai_pawn: u6
 /// @derived ShooterGame.exe APrimalDinoCharacter::ClientShouldNotifyLanded_Implementation
 @budget(max_heap_allocs: 0)
 pub fn dino_notify_landed_and_speed(max_walk: f32, run_mod: f32) -> (u8, f32, f32) {
-    let dino = blood_ark_functions.APrimalDinoCharacter { character_movement_object: 1u64 }
-    let mv = blood_ark_functions.UCharacterMovementComponent {}
-    dino.client_should_notify_landed_implementation(mut mv)
-    dino.multicast_set_movement_speed_variables_implementation(max_walk, run_mod, mut mv)
+    let dino = blood_ark_client_core.APrimalDinoCharacter { character_movement_object: 1u64 }
+    let mv = blood_ark_client_core.UCharacterMovementComponent {}
+    blood_ark_client_answering.a_primal_dino_character__client_should_notify_landed_implementation(dino, mut mv)
+    blood_ark_client_answering.a_primal_dino_character__multicast_set_movement_speed_variables_implementation(mut dino, max_walk, run_mod, mut mv)
     (mv.movement_mode, mv.max_walk_speed, dino.running_speed_modifier)
 }
 
@@ -1100,26 +1100,26 @@ pub fn dino_notify_landed_and_speed(max_walk: f32, run_mod: f32) -> (u8, f32, f3
 /// @derived ShooterGame.exe FAvoidanceArea::IsPointNear
 @budget(max_heap_allocs: 0)
 pub fn avoidance_point_near(lx: f32, ly: f32, lz: f32, radius: f32, px: f32, py: f32, pz: f32, scale: f32) -> bool {
-    let area = blood_ark_functions.FAvoidanceArea {
+    let area = blood_ark_client_core.FAvoidanceArea {
         b_block_sphere: true, sphere_radius: radius,
         location_x: lx, location_y: ly, location_z: lz,
     }
-    area.is_point_near(blood_ark_functions.FVector { x: px, y: py, z: pz }, scale)
+    blood_ark_client_answering.f_avoidance_area__is_point_near(area, blood_ark_client_core.FVector { x: px, y: py, z: pz }, scale)
 }
 
 /// Wraps an angle in radians to `[-pi, pi]` via lifted `ShooterGame.exe` `FMath::UnwindRadians`.
 /// @derived ShooterGame.exe FMath::UnwindRadians
 @budget(max_heap_allocs: 0)
 pub fn unwind_angle_radians(rad: f32) -> f32 {
-    blood_ark_functions.FMath.unwind_radians(rad)
+    blood_ark_client_answering.f_math__unwind_radians(rad)
 }
 
 /// Zeroes pitch and roll of a rotator via lifted `ShooterGame.exe` `UVictoryCore::RemovePitchAndRollFromRotator`.
 /// @derived ShooterGame.exe UVictoryCore::RemovePitchAndRollFromRotator
 @budget(max_heap_allocs: 0)
 pub fn remove_pitch_roll(pitch: f32, yaw: f32, roll: f32) -> (f32, f32, f32) {
-    let r = blood_ark_functions.UVictoryCore.remove_pitch_and_roll_from_rotator(
-        blood_ark_functions.FRotator { pitch, yaw, roll },
+    let r = blood_ark_client_answering.u_victory_core__remove_pitch_and_roll_from_rotator(
+        blood_ark_client_core.FRotator { pitch, yaw, roll },
     )
     (r.pitch, r.yaw, r.roll)
 }
@@ -1128,18 +1128,18 @@ pub fn remove_pitch_roll(pitch: f32, yaw: f32, roll: f32) -> (f32, f32, f32) {
 /// @derived ShooterGame.exe APlayerController::ClientSetCameraFade_Implementation
 @budget(max_heap_allocs: 0)
 pub fn player_controller_camera_and_voice(enable_fade: bool, style: u64, duration: f32) -> (bool, u64, bool) {
-    let pc = blood_ark_functions.APlayerController { player_camera_manager: 1u64 }
-    let cam = blood_ark_functions.APlayerCameraManager {}
-    pc.client_set_camera_fade_implementation(
+    let pc = blood_ark_client_core.APlayerController { player_camera_manager: 1u64 }
+    let cam = blood_ark_client_core.APlayerCameraManager {}
+    blood_ark_client_answering.a_player_controller__client_set_camera_fade_implementation(pc,
         enable_fade,
-        blood_ark_functions.FColor { r: 0u8, g: 0u8, b: 0u8, a: 255u8 },
-        blood_ark_functions.FVector2D { x: 0.0f32, y: 1.0f32 },
+        blood_ark_client_core.FColor { r: 0u8, g: 0u8, b: 0u8, a: 255u8 },
+        blood_ark_client_core.FVector2D { x: 0.0f32, y: 1.0f32 },
         duration,
         false,
         mut cam,
     )
-    pc.client_set_camera_mode_implementation(style, mut cam)
-    pc.client_voice_handshake_complete_implementation()
+    blood_ark_client_answering.a_player_controller__client_set_camera_mode_implementation(pc, style, mut cam)
+    blood_ark_client_answering.a_player_controller__client_voice_handshake_complete_implementation(mut pc)
     (cam.b_enable_fading, cam.camera_style, pc.mute_list_b_has_voice_handshake_completed)
 }
 
@@ -1147,10 +1147,10 @@ pub fn player_controller_camera_and_voice(enable_fade: bool, style: u64, duratio
 /// @derived ShooterGame.exe AShooterPlayerController::ClientNotifyAdmin_Implementation
 @budget(max_heap_allocs: 0)
 pub fn shooter_pc_admin_paint_tame_count(paint_ok: bool, tame_count: i32) -> (bool, bool, bool, i32) {
-    let pc = blood_ark_functions.AShooterPlayerController { b_server_is_painting: true }
-    pc.client_notify_admin_implementation()
-    pc.client_notify_paint_finished_implementation(paint_ok)
-    pc.client_set_personal_dino_tame_count_implementation(tame_count)
+    let pc = blood_ark_client_core.AShooterPlayerController { b_server_is_painting: true }
+    blood_ark_client_answering.a_shooter_player_controller__client_notify_admin_implementation(mut pc)
+    blood_ark_client_answering.a_shooter_player_controller__client_notify_paint_finished_implementation(mut pc, paint_ok)
+    blood_ark_client_answering.a_shooter_player_controller__client_set_personal_dino_tame_count_implementation(mut pc, tame_count)
     (pc.b_is_admin, pc.b_server_is_painting, pc.b_server_painting_success, pc.personal_dino_tame_count)
 }
 
@@ -1158,58 +1158,58 @@ pub fn shooter_pc_admin_paint_tame_count(paint_ok: bool, tame_count: i32) -> (bo
 /// @derived ShooterGame.exe UMeshComponent::GetMaterial
 pub fn mesh_component_mat_sim_stat(mat_ptr: u64, mesh_ptr: u64, phys_asset: u64) -> (u64, bool, u64) {
     let mats: Vec<u64> = [mat_ptr]
-    let mc = blood_ark_functions.UMeshComponent { materials_count: 1i32, materials: mats }
-    let skel = blood_ark_functions.USkeletalMeshComponent { skeletal_mesh: mesh_ptr }
-    let sm = blood_ark_functions.USkeletalMesh { physics_asset: phys_asset }
-    let skin = blood_ark_functions.USkinnedMeshComponent { skeletal_mesh: mesh_ptr }
-    (mc.get_material(0i32), skel.can_edit_simulate_physics(sm), skin.additional_stat_object())
+    let mc = blood_ark_client_core.UMeshComponent { materials_count: 1i32, materials: mats }
+    let skel = blood_ark_client_core.USkeletalMeshComponent { skeletal_mesh: mesh_ptr }
+    let sm = blood_ark_client_core.USkeletalMesh { physics_asset: phys_asset }
+    let skin = blood_ark_client_core.USkinnedMeshComponent { skeletal_mesh: mesh_ptr }
+    (blood_ark_client_drawing.u_mesh_component__get_material(mc, 0i32), skel.can_edit_simulate_physics(sm), skin.additional_stat_object())
 }
 
 /// Reads current status value (base + additional) via lifted `ShooterGame.exe` `APrimalCharacter::GetCurrentStatusValue`.
 /// @derived ShooterGame.exe APrimalCharacter::GetCurrentStatusValue
 @budget(max_heap_allocs: 0)
 pub fn primal_char_current_status_value(idx: u32, base_val: f32, add_val: f32) -> f32 {
-    let sc = blood_ark_functions.UPrimalCharacterStatusComponent {
+    let sc = blood_ark_client_core.UPrimalCharacterStatusComponent {
         current_status_values_0: base_val,
         additional_status_values_0: add_val,
     }
-    blood_ark_functions.APrimalCharacter {}.get_current_status_value(idx, sc)
+    blood_ark_client_shared_base.a_primal_character__get_current_status_value(blood_ark_client_core.APrimalCharacter {}, idx, sc)
 }
 
 /// Reads max status value via lifted `ShooterGame.exe` `APrimalCharacter::GetMaxStatusValue`.
 /// @derived ShooterGame.exe APrimalCharacter::GetMaxStatusValue
 @budget(max_heap_allocs: 0)
 pub fn primal_char_max_status_value(idx: u32, max_val: f32) -> f32 {
-    let sc = blood_ark_functions.UPrimalCharacterStatusComponent { max_status_values_0: max_val }
-    blood_ark_functions.APrimalCharacter {}.get_max_status_value(idx, sc)
+    let sc = blood_ark_client_core.UPrimalCharacterStatusComponent { max_status_values_0: max_val }
+    blood_ark_client_shared_base.a_primal_character__get_max_status_value(blood_ark_client_core.APrimalCharacter {}, idx, sc)
 }
 
 /// Reads movement mode via lifted `ShooterGame.exe` `APrimalCharacter::GetPrimalCharMovementMode`.
 /// @derived ShooterGame.exe APrimalCharacter::GetPrimalCharMovementMode
 @budget(max_heap_allocs: 0)
 pub fn primal_char_movement_mode(comp_ptr: u64, mode: u8) -> u32 {
-    let ch = blood_ark_functions.APrimalCharacter { character_movement_object: comp_ptr }
-    let mc = blood_ark_functions.UCharacterMovementComponent { movement_mode: mode }
-    ch.get_primal_char_movement_mode(mc)
+    let ch = blood_ark_client_core.APrimalCharacter { character_movement_object: comp_ptr }
+    let mc = blood_ark_client_core.UCharacterMovementComponent { movement_mode: mode }
+    blood_ark_client_shared_base.a_primal_character__get_primal_char_movement_mode(ch, mc)
 }
 
 /// Reads biome zone volume handle via lifted `ShooterGame.exe` `APrimalCharacter::GetMyBiomeZoneVolume`.
 /// @derived ShooterGame.exe APrimalCharacter::GetMyBiomeZoneVolume
 @budget(max_heap_allocs: 0)
 pub fn primal_char_biome_zone(zone_ptr: u64) -> u64 {
-    blood_ark_functions.APrimalCharacter { my_biome_zone_volume: zone_ptr }.get_my_biome_zone_volume()
+    blood_ark_client_shared_base.a_primal_character__get_my_biome_zone_volume(blood_ark_client_core.APrimalCharacter { my_biome_zone_volume: zone_ptr })
 }
 
 /// Queries dragging, simulated, and wild-slow character flags via lifted `ShooterGame.exe` `APrimalCharacter`.
 /// @derived ShooterGame.exe APrimalCharacter::IsDraggingCharacter
 @budget(max_heap_allocs: 0)
 pub fn primal_char_flags(dragging: bool, role: u8, targeting_team: i32) -> (bool, bool, bool) {
-    let ch = blood_ark_functions.APrimalCharacter {
+    let ch = blood_ark_client_core.APrimalCharacter {
         b_is_dragging: dragging,
         role,
         targeting_team,
     }
-    (ch.is_dragging_character(), ch.is_simulated(), ch.is_wild_slow())
+    (blood_ark_client_shared_base.a_primal_character__is_dragging_character(ch), ch.is_simulated(), ch.is_wild_slow())
 }
 
 /// Resolves whether a mounted dino is carrying something and the seat index of a passenger
@@ -1226,8 +1226,8 @@ pub fn live_dino_passenger_state(dino_ptr: u64, seat_ptrs: Vec<u64>, passenger_p
 /// @derived ShooterGame.exe APrimalDinoCharacter::ResetCurrentAttackIndex
 @budget(max_heap_allocs: 0)
 pub fn dino_reset_current_attack_index(initial: u8) -> u8 {
-    let d = blood_ark_functions.APrimalDinoCharacter { current_attack_index: initial }
-    d.reset_current_attack_index()
+    let d = blood_ark_client_core.APrimalDinoCharacter { current_attack_index: initial }
+    blood_ark_client_shared_base.a_primal_dino_character__reset_current_attack_index(mut d)
     d.current_attack_index
 }
 
@@ -1235,44 +1235,44 @@ pub fn dino_reset_current_attack_index(initial: u8) -> u8 {
 /// @derived ShooterGame.exe AActor::IsPendingKillPending
 @budget(max_heap_allocs: 0)
 pub fn actor_is_pending_kill_pending(pending_flag: bool, object_flags: u32) -> bool {
-    blood_ark_functions.AActor { b_pending_kill_pending: pending_flag, object_flags }.is_pending_kill_pending()
+    blood_ark_client_shared_base.a_actor__is_pending_kill_pending(blood_ark_client_core.AActor { b_pending_kill_pending: pending_flag, object_flags })
 }
 
 /// Reads an actor's 3D root scale via lifted `ShooterGame.exe` `AActor::GetActorScale3D`.
 /// @derived ShooterGame.exe AActor::GetActorScale3D
 @budget(max_heap_allocs: 0)
 pub fn actor_scale_3d(sx: f32, sy: f32, sz: f32) -> (f32, f32, f32) {
-    let a = blood_ark_functions.AActor { root_component: 1u64 }
-    let rc = blood_ark_functions.USceneComponent {
+    let a = blood_ark_client_core.AActor { root_component: 1u64 }
+    let rc = blood_ark_client_core.USceneComponent {
         component_to_world_scale3_d_x: sx,
         component_to_world_scale3_d_y: sy,
         component_to_world_scale3_d_z: sz,
     }
-    let v = a.get_actor_scale3_d(rc)
+    let v = blood_ark_client_answering.a_actor__get_actor_scale3_d(a, rc)
     (v.x, v.y, v.z)
 }
 
 /// Queries bot min/max attack range and alternate mesh state via lifted `ShooterGame.exe` `APrimalBotCharacter`.
 /// @derived ShooterGame.exe APrimalBotCharacter::GetMaxAttackRange
 pub fn bot_attack_ranges_and_alt_mesh(min_r: f32, max_r: f32, alt_mesh: bool) -> (f32, f32, bool) {
-    let infos: Vec<blood_ark_functions.FDinoAttackInfo> = [
-        blood_ark_functions.FDinoAttackInfo { min_attack_range: min_r, attack_range: max_r },
+    let infos: Vec<blood_ark_client_core.FDinoAttackInfo> = [
+        blood_ark_client_core.FDinoAttackInfo { min_attack_range: min_r, attack_range: max_r },
     ]
-    let bot = blood_ark_functions.APrimalBotCharacter {
+    let bot = blood_ark_client_core.APrimalBotCharacter {
         current_attack_index: 255u8,
         last_attack_index: 255u8,
         attack_infos_count: 1i32,
         attack_infos_: infos,
         b_is_using_alternate_mesh: alt_mesh,
     }
-    (bot.get_min_attack_range(), bot.get_max_attack_range(), bot.is_using_alternate_skel_mesh())
+    (blood_ark_client_answering.a_primal_bot_character__get_min_attack_range(bot), bot.get_max_attack_range(), bot.is_using_alternate_skel_mesh())
 }
 
 /// Queries ship speed for the active gear via lifted `ShooterGame.exe` `APrimalShip::GetCurrentSpeedForGear`.
 /// @derived ShooterGame.exe APrimalShip::GetCurrentSpeedForGear
 @budget(max_heap_allocs: 0)
 pub fn ship_speed_for_gear(gear: u8, rev: f32, slow: f32, half: f32, full: f32) -> f32 {
-    blood_ark_functions.APrimalShip {
+    blood_ark_client_core.APrimalShip {
         current_gear: gear,
         ship_movement_speed_reversed: rev,
         ship_movement_speed_slow: slow,
@@ -1286,11 +1286,11 @@ pub fn ship_speed_for_gear(gear: u8, rev: f32, slow: f32, half: f32, full: f32) 
 @budget(max_heap_allocs: 0)
 pub fn world_actor_handles(mv_base: u64, ctrl: u64, target: u64, mission: u64) -> (u64, u64, u64, u64, u64) {
     (
-        blood_ark_functions.ACharacter { based_movement_movement_base: mv_base }.get_movement_base(),
-        blood_ark_functions.APawn { controller: ctrl }.get_character_controller(),
-        blood_ark_functions.APrimalDinoAIController { target }.get_target(),
-        blood_ark_functions.APointOfInterestActor {}.get_my_point_of_interest_data(),
-        blood_ark_functions.APrimalBuff_MissionData { active_mission: mission }.get_active_mission(),
+        blood_ark_client_shared_base.a_character__get_movement_base(blood_ark_client_core.ACharacter { based_movement_movement_base: mv_base }),
+        blood_ark_client_core.APawn { controller: ctrl }.get_character_controller(),
+        blood_ark_client_core.APrimalDinoAIController { target }.get_target(),
+        blood_ark_client_core.APointOfInterestActor {}.get_my_point_of_interest_data(),
+        blood_ark_client_core.APrimalBuff_MissionData { active_mission: mission }.get_active_mission(),
     )
 }
 
@@ -1298,16 +1298,16 @@ pub fn world_actor_handles(mv_base: u64, ctrl: u64, target: u64, mission: u64) -
 /// @derived ShooterGame.exe APrimalStructureElevatorPlatform::GetCurrentLiftedWeight
 @budget(max_heap_allocs: 0)
 pub fn elevator_current_lifted_weight(weight: f32) -> f32 {
-    blood_ark_functions.APrimalStructureElevatorPlatform { current_lifted_weight: weight }.get_current_lifted_weight()
+    blood_ark_client_shared_base.a_primal_structure_elevator_platform__get_current_lifted_weight(blood_ark_client_core.APrimalStructureElevatorPlatform { current_lifted_weight: weight })
 }
 
 /// Reads skeletal mesh scale multiplier via lifted `ShooterGame.exe` `USkeletalMeshComponent::GetMeshScaleMultiplier`.
 /// @derived ShooterGame.exe USkeletalMeshComponent::GetMeshScaleMultiplier
 @budget(max_heap_allocs: 0)
 pub fn skel_mesh_scale_multiplier(mesh_ptr: u64, sx: f32, sy: f32, sz: f32) -> (f32, f32, f32) {
-    let comp = blood_ark_functions.USkeletalMeshComponent { skeletal_mesh: mesh_ptr }
-    let mesh = blood_ark_functions.USkeletalMesh { scale_multiplier_x: sx, scale_multiplier_y: sy, scale_multiplier_z: sz }
-    let v = comp.get_mesh_scale_multiplier(mesh)
+    let comp = blood_ark_client_core.USkeletalMeshComponent { skeletal_mesh: mesh_ptr }
+    let mesh = blood_ark_client_core.USkeletalMesh { scale_multiplier_x: sx, scale_multiplier_y: sy, scale_multiplier_z: sz }
+    let v = blood_ark_client_drawing.u_skeletal_mesh_component__get_mesh_scale_multiplier(comp, mesh)
     (v.x, v.y, v.z)
 }
 
@@ -1315,12 +1315,12 @@ pub fn skel_mesh_scale_multiplier(mesh_ptr: u64, sx: f32, sy: f32, sz: f32) -> (
 /// @derived ShooterGame.exe USkeletalMeshComponent::GetAnimInstance
 @budget(max_heap_allocs: 0)
 pub fn skel_mesh_metadata(anim_inst: u64, num_mats: i32, phys_asset: u64, num_sockets: i32) -> (u64, bool, i32, u64, bool) {
-    let skel = blood_ark_functions.USkeletalMeshComponent { anim_script_instance: anim_inst }
-    skel.ignore_staggered_updates_on_next_tick()
-    let skin = blood_ark_functions.USkinnedMeshComponent { skeletal_mesh: 1u64 }
-    skin.set_physics_asset(phys_asset, false)
-    let sm = blood_ark_functions.USkeletalMesh { materials_count: num_mats, ref_skeleton_ref_bone_info_count: num_sockets }
-    (skel.get_anim_instance(), skel.ignore_staggered_updates_this_tick, skin.get_num_materials(sm), skin.get_physics_asset(sm), skin.has_any_sockets(sm))
+    let skel = blood_ark_client_core.USkeletalMeshComponent { anim_script_instance: anim_inst }
+    blood_ark_client_drawing.u_skeletal_mesh_component__ignore_staggered_updates_on_next_tick(mut skel)
+    let skin = blood_ark_client_core.USkinnedMeshComponent { skeletal_mesh: 1u64 }
+    blood_ark_client_drawing.u_skinned_mesh_component__set_physics_asset(mut skin, phys_asset, false)
+    let sm = blood_ark_client_core.USkeletalMesh { materials_count: num_mats, ref_skeleton_ref_bone_info_count: num_sockets }
+    (blood_ark_client_drawing.u_skeletal_mesh_component__get_anim_instance(skel), skel.ignore_staggered_updates_this_tick, skin.get_num_materials(sm), skin.get_physics_asset(sm), skin.has_any_sockets(sm))
 }
 
 /// Formats a compact replicated dino nametag with HP%, tamed, and unconscious badges.

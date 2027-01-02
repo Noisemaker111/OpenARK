@@ -1,0 +1,295 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client (split wave).
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_lifted_split_1
+
+/// @derived pure-blood UDataListPanel::RefreshEngramList
+pub fn u_data_list_panel_refresh_engram_list(mut this: blood_ark_client_core.UDataListPanel, arg1: u64, e_17_9: blood_ark_client_core.UPrimalUI, world: blood_ark_client_core.UWorld, n19_11: blood_ark_client_core.AShooterGameState, n22_15: blood_ark_client_core.UDataListEntryEngramList, n22_2147483656: blood_ark_client_core.UDataListEntryEngramList, mut n1_32: blood_ark_client_core.SScrollBox, n38_37: blood_ark_client_core.SScrollPanel, n1_14: blood_ark_client_core.UDataListEntryEngramList, e_30_24: blood_ark_client_core.UDataListEntryEngramList, arr_506_u64: Vec<u64>, arr_517_i32: Vec<i32>, arr_517_u64: Vec<u64>, arr_2215_u64: Vec<u64>, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2, b3, b4, v5, b6, b7, b8, b9, b10, b11, b12, b13, b14, v15, v16, v17, v18, v19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, b33, b34, b35, b36, v37, v38, v39, v40) = ((this.entry_list_template_class == 0u64), (this.my_scene_object_serial_number == 0i32), !((this.my_scene_object_index.to_u32() & 0x80000000u32) != 0u32), (this.my_scene_object_index < program.gu_object_array_obj_objects_num_elements), (if ((this.my_scene_object_index.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32(), (world.game_state == 0u64), heard.is_a(world.game_state, "AShooterGameState"), (this.list_widgets_count == 0i32), (blood_ark_client_core.ark_place(4, -2304) < this.list_widget_offsets_data), (blood_ark_client_core.ark_place(4, -2304) < this.list_widget_offsets_data.wrapping_add(((this.list_widget_offsets_room.to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64))), (1i32 < this.list_widgets_count), (n22_15.engram_level == n22_2147483656.engram_level), (this.list_widget_offsets_room.to_u32().wrapping_sub(this.list_widget_offsets_count.to_u32()) == 0u32), (blood_ark_client_core.ark_place(1, 2000).to_u32() == 0u32), ((this.list_widget_offsets_data >> 0u64) & 255u64).to_u8(), ((this.list_widget_offsets_data >> 8u64) & 255u64).to_u8(), ((this.list_widget_offsets_data >> 16u64) & 255u64).to_u8(), ((this.list_widget_offsets_data >> 24u64) & 255u64).to_u8(), ((this.list_widget_offsets_data >> 32u64) & 255u64).to_u8(), ((this.list_widget_offsets_data >> 40u64) & 255u64).to_u8(), ((this.list_widget_offsets_data >> 48u64) & 255u64).to_u8(), ((this.list_widget_offsets_data >> 56u64) & 255u64).to_u8(), this.list_widget_offsets_count.to_u32().wrapping_add(1u32), ((this.list_widget_offsets_room.to_u32() >> 0u32) & 255u32).to_u8(), ((this.list_widget_offsets_room.to_u32() >> 8u32) & 255u32).to_u8(), ((this.list_widget_offsets_room.to_u32() >> 16u32) & 255u32).to_u8(), ((this.list_widget_offsets_room.to_u32() >> 24u32) & 255u32).to_u8(), (if n1_32.use_widget_padding_as_margin { 1u8 } else { 0u8 }), this.list_widgets_count.to_u32().to_u64(), (0u8.to_u64() | (0u8.to_u64() << 8u64) | (0u8.to_u64() << 16u64) | (0u8.to_u64() << 24u64) | (0u8.to_u64() << 32u64) | (0u8.to_u64() << 40u64) | (0u8.to_u64() << 48u64) | (0u8.to_u64() << 56u64)), this.list_widgets_count.to_u32().wrapping_add(0xfffffffeu32), this.list_widgets_count.to_u32().wrapping_add(0xffffffffu32), (this.my_scroll_box_object == 0u64), (n1_32.scroll_panel_object == 0u64), (0i32 < this.list_widgets_count), (this.list_widget_offsets_count == (-1i32)), 0u8, 0u8, 0u8, 0u8)
+    let (v41, v42, v43, v44) = (0u8, 0u8, 0u8, 0u8)
+    let (b45, v46, b47, b48, b49, v50, v51, v52, v53, v54, v55, v56, v57, v58, b59, b60, b61, v62, v63, v64, b65, v66) = (!((b1 || !heard.is_a(this.entry_list_template_class, "UDataListEntryEngramList")) || b1), this.my_scene_object_index.to_u32().wrapping_add(v5), !b4, (this.my_scene_object_serial_number != 0i32), !b11, (if b13 { (if b14 { 0u8 } else { blood_ark_client_core.ark_place(6, 0).to_u8() }) } else { v15 }), (if b13 { (if b14 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 8u64).to_u8() }) } else { v16 }), (if b13 { (if b14 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 16u64).to_u8() }) } else { v17 }), (if b13 { (if b14 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 24u64).to_u8() }) } else { v18 }), (if b13 { (if b14 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 32u64).to_u8() }) } else { v19 }), (if b13 { (if b14 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 40u64).to_u8() }) } else { v20 }), (if b13 { (if b14 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 48u64).to_u8() }) } else { v21 }), (if b13 { (if b14 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 56u64).to_u8() }) } else { v22 }), (arr_2215_u64.get_cloned(v32.to_i32().to_i64().to_u64()) ?? 0u64), (this.my_scroll_box_object != 0u64), (n1_32.scroll_panel_object != 0u64), !b35, (if b36 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), ((v23.to_i32().to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64), (if b36 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), ((((((v37 == 0u8) && (v38 == 0u8)) && (v39 == 0u8)) && (v40 == 0u8)) && (v41 == 0u8)) && (v42 == 0u8)), (v37.to_u64() | (v38.to_u64() << 8u64) | (v39.to_u64() << 16u64) | (v40.to_u64() << 24u64) | (v41.to_u64() << 32u64) | (v42.to_u64() << 40u64) | (v43.to_u64() << 48u64) | (v44.to_u64() << 56u64)))
+    let (v67, v68, b69, b70) = ((v46 & 0xffffu32), (v46 >> 16u32).to_u16(), (b48 && b3), (b65 && (v43 == 0u8)))
+    let (v71, v72, b73, v74, b75) = (v67.wrapping_sub(v5), v68.to_i16().to_i64().to_u64(), (b69 && b4), v68.to_i16().to_i32().to_u32(), (b70 && (v44 == 0u8)))
+    let (v76, v77, v78, b79, b80) = ((v71.to_i32().to_i64().to_u64() & 0xfffffffffffffffu64), (arr_506_u64.get_cloned(v72) ?? 0u64), v71.to_i32().to_i64().to_u64(), (v74.to_i32() < program.gu_object_array_obj_objects_num_chunks), !b75)
+    let (v81, v82, v83, b84) = ((v76 << 4u64), (arr_517_i32.get_cloned(v78) ?? 0i32).to_u32(), (arr_517_u64.get_cloned(v78) ?? 0u64), (v77 == 0u64))
+    let (v85, b86, b87, v88) = (v81.wrapping_add(v77), (v82.to_i32() == this.my_scene_object_serial_number), (v83 == 0u64), v77.wrapping_add(v81))
+    let (b89, b90, b91, b92) = ((v85 == 0u64), (v82.to_i32() != this.my_scene_object_serial_number), (v83 != 0u64), (v88 == 0u64))
+    let (b93, b94, b95, b96, b97, b98, b99) = ((v85 != 0u64), ((((this.my_scene_object_index.to_u32() & 0x80000000u32) != 0u32) || b47) || b89), (b73 && b89), (b90 || b89), (b91 && ((e_17_9.object_flags & 0x100u32) != 0u32)), (b47 || b92), (v88 != 0u64))
+    let (b100, b101, b102, b103) = (((b3 && b4) && b93), (b73 && b93), (((b48 && ((this.my_scene_object_index.to_u32() & 0x80000000u32) != 0u32)) || (b69 && b47)) || b95), (b4 && b99))
+    let (b104, b105, b106, b107) = ((b100 || b94), (b101 || b102), (b102 || b96), (b103 && b91))
+    let (b108, b109, b110, b111, b112) = ((b2 || b104), !b105, (b2 || b105), !b106, (b107 && ((e_17_9.object_flags & 0x4000u32) != 0u32)))
+    let (b113, b114, b115) = ((b109 || b106), (b105 && b111), (b112 || b98))
+    let (b116, b117, v118, b119) = ((b108 && b113), (b110 && b114), (if b115 { 0u64 } else { v83 }), (b110 && b113))
+    let (b120, b121) = ((b117 && b87), (b117 && b91))
+    let (b122, b123) = ((b121 && !((e_17_9.object_flags & 0x100u32) != 0u32)), (b121 && ((e_17_9.object_flags & 0x100u32) != 0u32)))
+    let (b124, v125) = ((b120 || b122), (if b123 { 1u64 } else { 0u64 }))
+    let b126 = (b124 || b123)
+    let b127 = (b126 && b97)
+    let (b128, b129, v130) = ((b116 || b127), (b119 || b127), (if b127 { v125 } else { 0u64 }))
+    let (b131, b132, v133) = ((b45 && b128), !b128, (if b129 { v130 } else { v125 }))
+    let (b134, v135, v136) = ((b45 && b132), (if ((this.my_scene_object_index.to_u32() & 0x80000000u32) != 0u32) { 0x1447402c0u64 } else { v133 }), (if ((this.my_scene_object_index.to_u32() & 0x80000000u32) != 0u32) { 0x14473fcc8u64 } else { v133 }))
+    let (b137, b138, v139) = ((b134 && b98), (b134 && b103), (if b79 { v135 } else { 0x144740300u64 }))
+    let (b140, b141, v142) = ((b138 && b87), (b138 && b91), (if (this.my_scene_object_index < program.gu_object_array_obj_objects_max_elements) { v139 } else { 0x144740360u64 }))
+    let (b143, b144, b145, v146) = ((b137 || b140), (b141 && !((e_17_9.object_flags & 0x4000u32) != 0u32)), (b141 && ((e_17_9.object_flags & 0x4000u32) != 0u32)), (if b84 { 0x14473fcc8u64 } else { v142 }))
+    let (b147, v148) = ((b143 || b144), (if b92 { 0x14473fcc8u64 } else { v146 }))
+    let (b149, v150) = ((b147 || b145), (if b4 { v148 } else { v136 }))
+    let (b151, v152, v153) = ((b131 || b149), (if b149 { v118 } else { 0u64 }), (if b149 { v150 } else { v133 }))
+    let (b154, b155, v156) = ((b151 && (b6 || !b7)), (b151 && ((world.game_state != 0u64) && b7)), (if b35 { v153 } else { 0x14473faa0u64 }))
+    let (b157, b158) = ((b155 && n19_11.b_allow_integrated_s_plus_structures), (b155 && !n19_11.b_allow_integrated_s_plus_structures))
+    let b159 = (b154 || b157)
+    let b160 = (b159 || b158)
+    let (b161, b162) = ((b160 && (this.list_widgets_count != 0i32)), (b160 && b8))
+    let (b163, b164, b165, b166) = ((b161 && b9), (b161 && !b9), (b162 && b80), !b162)
+    let (b167, b168, b169) = ((b164 && !b10), (b164 && b10), (b166 && b80))
+    let (b170, b171, b172, v173, b174, v175, b176, v177, v178, v179) = ((b163 || b167), (b168 || (b61 || ((blood_ark_client_core.ark_place(4, -2448) & 0x1u64) != 0u64))), !b168, (if b168 { 1u8 } else { (if b35 { ((blood_ark_client_core.ark_place(4, -2448) >> 2u64).to_u8() & 0x3u8) } else { 3u8 }) }), (b168 || (b35 && ((blood_ark_client_core.ark_place(4, -2448) & 0x10u64) != 0u64))), (if b168 { 2u8 } else { (if b35 { ((blood_ark_client_core.ark_place(4, -2448) >> 5u64).to_u8() & 0x3u8) } else { 2u8 }) }), (b168 || (b61 || ((blood_ark_client_core.ark_place(4, -2448) & 0x100u64) != 0u64))), (if b168 { 1u32 } else { (if b35 { ((blood_ark_client_core.ark_place(4, -2448) >> 10u64).to_u32() & 0x3fffffu32) } else { 0u32 }) }), (if b168 { 0u32 } else { (if b35 { (blood_ark_client_core.ark_place(4, -2448) >> 32u64).to_u32() } else { 0u32 }) }), (if b168 { 0x14473f590u64 } else { v156 }))
+    let (b180, b181, b182, v183, b184, v185, b186, b187, b188, v189, v190, v191) = ((b170 || b168), (if b13 { ((blood_ark_client_core.ark_place(1, 2000) & 0x1u64) != 0u64) } else { b171 }), (b172 && (b35 && ((blood_ark_client_core.ark_place(4, -2448) & 0x2u64) != 0u64))), (if b13 { ((blood_ark_client_core.ark_place(1, 2000) >> 2u64).to_u8() & 0x3u8) } else { v173 }), (if b13 { ((blood_ark_client_core.ark_place(1, 2000) & 0x10u64) != 0u64) } else { b174 }), (if b13 { ((blood_ark_client_core.ark_place(1, 2000) >> 5u64).to_u8() & 0x3u8) } else { v175 }), (b172 && (b35 && ((blood_ark_client_core.ark_place(4, -2448) & 0x80u64) != 0u64))), (if b13 { ((blood_ark_client_core.ark_place(1, 2000) & 0x100u64) != 0u64) } else { b176 }), (b172 && (b61 || ((blood_ark_client_core.ark_place(4, -2448) & 0x200u64) != 0u64))), (if b13 { ((blood_ark_client_core.ark_place(1, 2000) >> 10u64).to_u32() & 0x3fffffu32) } else { v177 }), (if b13 { 0u32 } else { v178 }), (if b13 { 4u64 } else { v179 }))
+    let (b192, b193, b194, b195, b196, v197) = ((b180 && b49), (b180 && b11), (if b13 { ((blood_ark_client_core.ark_place(1, 2000) & 0x2u64) != 0u64) } else { b182 }), (if b13 { ((blood_ark_client_core.ark_place(1, 2000) & 0x80u64) != 0u64) } else { b186 }), (if b13 { ((blood_ark_client_core.ark_place(1, 2000) & 0x200u64) != 0u64) } else { b188 }), (if (((if ((v31 & 0x80000000u32) != 0u32) { 0u8 } else { 1u8 }) & (if (v31.to_i32() < this.list_widgets_count) { 1u8 } else { 0u8 })) == 0u8) { 0x14473faa0u64 } else { v191 }))
+    let (b198, b199, v200) = ((b193 && (n22_15.engram_level != n22_2147483656.engram_level)), (b193 && b12), (if (((if ((v32 & 0x80000000u32) != 0u32) { 0u8 } else { 1u8 }) & (if (v32.to_i32() < this.list_widgets_count) { 1u8 } else { 0u8 })) == 0u8) { 0x14473faa0u64 } else { v197 }))
+    let (b201, b202, v203, v204, v205, v206, v207) = ((b192 || b198), !b199, (if b199 { 0u8 } else { v183 }), (if b199 { 0u8 } else { v185 }), (if b199 { 0u32 } else { v189 }), (if b199 { 0u32 } else { v190 }), (if b11 { v200 } else { v191 }))
+    let (b208, b209, b210, b211, v212, b213, v214, b215, b216, b217, v218, v219, v220) = ((b201 || b199), (b202 && b198), (b202 && b181), (b202 && b194), (if b11 { 0u8 } else { v203 }), (b202 && b184), (if b11 { 0u8 } else { v204 }), (b202 && b195), (b202 && b187), (b202 && b196), (if b11 { 0u32 } else { v205 }), (if b11 { 0u32 } else { v206 }), (if b33 { 0x14473fcc8u64 } else { v207 }))
+    let (v221, v222, v223, v224, v225, v226, v227, v228, v229, v230, v231, v232, v233, v234, v235, v236, v237, v238, v239, v240, v241, v242, v243, v244, v245, v246, v247, v248, v249, v250, v251, v252, v253, v254, v255, v256, v257, v258, v259, v260) = ((if b208 { v50 } else { v15 }), (if b208 { v51 } else { v16 }), (if b208 { v52 } else { v17 }), (if b208 { v53 } else { v18 }), (if b208 { v54 } else { v19 }), (if b208 { v55 } else { v20 }), (if b208 { v56 } else { v21 }), (if b208 { v57 } else { v22 }), (if b208 { v23.to_u8() } else { ((this.list_widget_offsets_count.to_u32() >> 0u32) & 255u32).to_u8() }), (if b208 { (v23 >> 8u32).to_u8() } else { ((this.list_widget_offsets_count.to_u32() >> 8u32) & 255u32).to_u8() }), (if b208 { (v23 >> 16u32).to_u8() } else { ((this.list_widget_offsets_count.to_u32() >> 16u32) & 255u32).to_u8() }), (if b208 { (v23 >> 24u32).to_u8() } else { ((this.list_widget_offsets_count.to_u32() >> 24u32) & 255u32).to_u8() }), (if b208 { (if b13 { blood_ark_client_core.ark_place(1, 2000).to_u8() } else { v24 }) } else { v24 }), (if b208 { (if b13 { (blood_ark_client_core.ark_place(1, 2000) >> 8u64).to_u8() } else { v25 }) } else { v25 }), (if b208 { (if b13 { (blood_ark_client_core.ark_place(1, 2000) >> 16u64).to_u8() } else { v26 }) } else { v26 }), (if b208 { (if b13 { (blood_ark_client_core.ark_place(1, 2000) >> 24u64).to_u8() } else { v27 }) } else { v27 }), (if b208 { std.f32.to_bits(this.desired_scroll_offset).to_u8() } else { ((std.f32.to_bits(n1_32.desired_scroll_offset) >> 0u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.desired_scroll_offset) >> 8u32).to_u8() } else { ((std.f32.to_bits(n1_32.desired_scroll_offset) >> 8u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.desired_scroll_offset) >> 16u32).to_u8() } else { ((std.f32.to_bits(n1_32.desired_scroll_offset) >> 16u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.desired_scroll_offset) >> 24u32).to_u8() } else { ((std.f32.to_bits(n1_32.desired_scroll_offset) >> 24u32) & 255u32).to_u8() }), (if b208 { (if this.b_design_time { this.num_preview_widgets.to_u32().to_u8() } else { 0u8 }) } else { ((n1_32.num_preview_widgets.to_u32() >> 0u32) & 255u32).to_u8() }), (if b208 { (if this.b_design_time { (this.num_preview_widgets.to_u32() >> 8u32).to_u8() } else { 0u8 }) } else { ((n1_32.num_preview_widgets.to_u32() >> 8u32) & 255u32).to_u8() }), (if b208 { (if this.b_design_time { (this.num_preview_widgets.to_u32() >> 16u32).to_u8() } else { 0u8 }) } else { ((n1_32.num_preview_widgets.to_u32() >> 16u32) & 255u32).to_u8() }), (if b208 { (if this.b_design_time { (this.num_preview_widgets.to_u32() >> 24u32).to_u8() } else { 0u8 }) } else { ((n1_32.num_preview_widgets.to_u32() >> 24u32) & 255u32).to_u8() }), (if b208 { this.num_widgets_before_wrapping.to_u32().to_u8() } else { ((n1_32.num_widgets_before_wrapping.to_u32() >> 0u32) & 255u32).to_u8() }), (if b208 { (this.num_widgets_before_wrapping.to_u32() >> 8u32).to_u8() } else { ((n1_32.num_widgets_before_wrapping.to_u32() >> 8u32) & 255u32).to_u8() }), (if b208 { (this.num_widgets_before_wrapping.to_u32() >> 16u32).to_u8() } else { ((n1_32.num_widgets_before_wrapping.to_u32() >> 16u32) & 255u32).to_u8() }), (if b208 { (this.num_widgets_before_wrapping.to_u32() >> 24u32).to_u8() } else { ((n1_32.num_widgets_before_wrapping.to_u32() >> 24u32) & 255u32).to_u8() }), (if b208 { std.f32.to_bits(this.widget_size_x).to_u8() } else { ((std.f32.to_bits(n1_32.widget_size_x) >> 0u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_size_x) >> 8u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_size_x) >> 8u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_size_x) >> 16u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_size_x) >> 16u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_size_x) >> 24u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_size_x) >> 24u32) & 255u32).to_u8() }), (if b208 { std.f32.to_bits(this.widget_size_y).to_u8() } else { ((std.f32.to_bits(n1_32.widget_size_y) >> 0u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_size_y) >> 8u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_size_y) >> 8u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_size_y) >> 16u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_size_y) >> 16u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_size_y) >> 24u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_size_y) >> 24u32) & 255u32).to_u8() }), (if b208 { std.f32.to_bits(this.widget_padding_x).to_u8() } else { ((std.f32.to_bits(n1_32.widget_padding_x) >> 0u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_padding_x) >> 8u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_padding_x) >> 8u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_padding_x) >> 16u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_padding_x) >> 16u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_padding_x) >> 24u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_padding_x) >> 24u32) & 255u32).to_u8() }))
+    let (v261, v262, v263, v264, b265, v266, v267, v268, v269, v270, v271, v272, v273, v274, v275, v276, v277, v278, v279, v280, v281, v282, v283, v284, v285, v286, v287, v288, v289, v290, b291, b292, b293, b294, b295, b296, v297, b298, v299, b300) = ((if b208 { std.f32.to_bits(this.widget_padding_y).to_u8() } else { ((std.f32.to_bits(n1_32.widget_padding_y) >> 0u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_padding_y) >> 8u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_padding_y) >> 8u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_padding_y) >> 16u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_padding_y) >> 16u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_padding_y) >> 24u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_padding_y) >> 24u32) & 255u32).to_u8() }), (if b208 { this.use_widget_padding_as_margin } else { ((v28 & 0x1u8) != 0u8) }), (if b208 { 0u8 } else { (v28 >> 1u8) }), (if b208 { std.f32.to_bits(this.widget_margin_left).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_left) >> 0u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_margin_left) >> 8u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_left) >> 8u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_margin_left) >> 16u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_left) >> 16u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_margin_left) >> 24u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_left) >> 24u32) & 255u32).to_u8() }), (if b208 { std.f32.to_bits(this.widget_margin_top).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_top) >> 0u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_margin_top) >> 8u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_top) >> 8u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_margin_top) >> 16u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_top) >> 16u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_margin_top) >> 24u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_top) >> 24u32) & 255u32).to_u8() }), (if b208 { std.f32.to_bits(this.widget_margin_right).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_right) >> 0u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_margin_right) >> 8u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_right) >> 8u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_margin_right) >> 16u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_right) >> 16u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_margin_right) >> 24u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_right) >> 24u32) & 255u32).to_u8() }), (if b208 { std.f32.to_bits(this.widget_margin_bottom).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_bottom) >> 0u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_margin_bottom) >> 8u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_bottom) >> 8u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_margin_bottom) >> 16u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_bottom) >> 16u32) & 255u32).to_u8() }), (if b208 { (std.f32.to_bits(this.widget_margin_bottom) >> 24u32).to_u8() } else { ((std.f32.to_bits(n1_32.widget_margin_bottom) >> 24u32) & 255u32).to_u8() }), (if b208 { this.widget_horizontal_alignment } else { ((n1_32.widget_horizontal_alignment >> 0u32) & 255u32).to_u8() }), (if b208 { 0u8 } else { ((n1_32.widget_horizontal_alignment >> 8u32) & 255u32).to_u8() }), (if b208 { 0u8 } else { ((n1_32.widget_horizontal_alignment >> 16u32) & 255u32).to_u8() }), (if b208 { 0u8 } else { ((n1_32.widget_horizontal_alignment >> 24u32) & 255u32).to_u8() }), (if b208 { this.widget_vertical_alignment } else { ((n1_32.widget_vertical_alignment >> 0u32) & 255u32).to_u8() }), (if b208 { 0u8 } else { ((n1_32.widget_vertical_alignment >> 8u32) & 255u32).to_u8() }), (if b208 { 0u8 } else { ((n1_32.widget_vertical_alignment >> 16u32) & 255u32).to_u8() }), (if b208 { 0u8 } else { ((n1_32.widget_vertical_alignment >> 24u32) & 255u32).to_u8() }), (b208 && b13), (b208 && b199), (b208 && b209), (b208 && b11), (b49 && b210), (b49 && b211), (if b33 { 0u8 } else { v212 }), (b49 && b213), (if b33 { 0u8 } else { v214 }), (b49 && b215))
+    let (b301, b302, v303, v304, v305, b306, b307, b308) = ((b49 && b216), (b49 && b217), (if b33 { 0u32 } else { v218 }), (if b33 { 0u32 } else { v219 }), (if b34 { 0x14473fcc8u64 } else { v220 }), (b208 && (this.list_widget_offsets_count != (-1i32))), (b208 && b80), !b208)
+    let (v309, v310, v311, v312, v313, v314, v315, v316, v317, v318, v319, v320, v321, v322, v323, v324, v325, b326, b327, v328, b329, v330, b331, b332, b333, v334, v335, v336, b337, b338, b339, b340) = ((v221.to_u64() | (v222.to_u64() << 8u64) | (v223.to_u64() << 16u64) | (v224.to_u64() << 24u64) | (v225.to_u64() << 32u64) | (v226.to_u64() << 40u64) | (v227.to_u64() << 48u64) | (v228.to_u64() << 56u64)), (v229.to_u32() | (v230.to_u32() << 8u32) | (v231.to_u32() << 16u32) | (v232.to_u32() << 24u32)), (v233.to_u32() | (v234.to_u32() << 8u32) | (v235.to_u32() << 16u32) | (v236.to_u32() << 24u32)), (v237.to_u32() | (v238.to_u32() << 8u32) | (v239.to_u32() << 16u32) | (v240.to_u32() << 24u32)), (v241.to_u32() | (v242.to_u32() << 8u32) | (v243.to_u32() << 16u32) | (v244.to_u32() << 24u32)), (v245.to_u32() | (v246.to_u32() << 8u32) | (v247.to_u32() << 16u32) | (v248.to_u32() << 24u32)), (v249.to_u32() | (v250.to_u32() << 8u32) | (v251.to_u32() << 16u32) | (v252.to_u32() << 24u32)), (v253.to_u32() | (v254.to_u32() << 8u32) | (v255.to_u32() << 16u32) | (v256.to_u32() << 24u32)), (v257.to_u32() | (v258.to_u32() << 8u32) | (v259.to_u32() << 16u32) | (v260.to_u32() << 24u32)), (v261.to_u32() | (v262.to_u32() << 8u32) | (v263.to_u32() << 16u32) | (v264.to_u32() << 24u32)), ((if b265 { 1u8 } else { 0u8 }) | (v266 << 1u8)), (v267.to_u32() | (v268.to_u32() << 8u32) | (v269.to_u32() << 16u32) | (v270.to_u32() << 24u32)), (v271.to_u32() | (v272.to_u32() << 8u32) | (v273.to_u32() << 16u32) | (v274.to_u32() << 24u32)), (v275.to_u32() | (v276.to_u32() << 8u32) | (v277.to_u32() << 16u32) | (v278.to_u32() << 24u32)), (v279.to_u32() | (v280.to_u32() << 8u32) | (v281.to_u32() << 16u32) | (v282.to_u32() << 24u32)), (v283.to_u32() | (v284.to_u32() << 8u32) | (v285.to_u32() << 16u32) | (v286.to_u32() << 24u32)), (v287.to_u32() | (v288.to_u32() << 8u32) | (v289.to_u32() << 16u32) | (v290.to_u32() << 24u32)), (b59 && b295), (b33 || b296), (if b34 { 0u8 } else { v297 }), (b33 || b298), (if b34 { 0u8 } else { v299 }), (b33 || b300), (b59 && b301), (b33 || b302), (if b34 { 0u32 } else { v303 }), (if b34 { 0u32 } else { v304 }), (if b33 { 0x14473fcc8u64 } else { v305 }), (b308 && b162), (b308 && b165), (b308 && b166), (b308 && b169))
+    let (b341, b342, v343, b344, v345, b346, b347, b348, v349, v350, v351) = ((b59 && b326), (b33 || b327), (if b33 { 0u8 } else { v328 }), (b33 || b329), (if b33 { 0u8 } else { v330 }), (b33 || b331), (b59 && b332), (b33 || b333), (if b33 { 0u32 } else { v334 }), (if b33 { 0u32 } else { v335 }), (if b34 { 0x14473fcc8u64 } else { v336 }))
+    let (b352, b353, v354, b355, v356, b357, b358, b359, v360, v361, v362) = ((b59 && b341), (b33 || b342), (if b34 { 0u8 } else { v343 }), (b33 || b344), (if b34 { 0u8 } else { v345 }), (b33 || b346), (b59 && b347), (b33 || b348), (if b34 { 0u32 } else { v349 }), (if b34 { 0u32 } else { v350 }), (if b33 { 0x14473fcc8u64 } else { v351 }))
+    let (b363, b364, v365, b366, v367, b368, b369, b370, v371, v372, v373) = ((b59 && b352), (b33 || b353), (if b33 { 0u8 } else { v354 }), (b33 || b355), (if b33 { 0u8 } else { v356 }), (b33 || b357), (b59 && b358), (b33 || b359), (if b33 { 0u32 } else { v360 }), (if b33 { 0u32 } else { v361 }), (if b34 { 0x14473fcc8u64 } else { v362 }))
+    let (b374, b375, v376, b377, v378, b379, b380, b381, v382, v383, v384) = ((b60 && b363), (b34 || b364), (if b34 { 0u8 } else { v365 }), (b34 || b366), (if b34 { 0u8 } else { v367 }), (b34 || b368), (b60 && b369), (b34 || b370), (if b34 { 0u32 } else { v371 }), (if b34 { 0u32 } else { v372 }), (if b33 { 0x14473fcc8u64 } else { v373 }))
+    let (b385, b386, v387, b388, v389, b390, b391, b392, v393, v394, v395) = ((b59 && b374), (b33 || b375), (if b33 { 0u8 } else { v376 }), (b33 || b377), (if b33 { 0u8 } else { v378 }), (b33 || b379), (b59 && b380), (b33 || b381), (if b33 { 0u32 } else { v382 }), (if b33 { 0u32 } else { v383 }), (if b34 { 0x14473fcc8u64 } else { v384 }))
+    let (b396, b397, v398, b399, v400, b401, b402, b403, v404, v405, v406) = ((b60 && b385), (b34 || b386), (if b34 { 0u8 } else { v387 }), (b34 || b388), (if b34 { 0u8 } else { v389 }), (b34 || b390), (b60 && b391), (b34 || b392), (if b34 { 0u32 } else { v393 }), (if b34 { 0u32 } else { v394 }), (if b33 { 0x14473fcc8u64 } else { v395 }))
+    let (b407, b408, v409, b410, v411, b412, b413, b414, v415, v416, v417) = ((b59 && b396), (b33 || b397), (if b33 { 0u8 } else { v398 }), (b33 || b399), (if b33 { 0u8 } else { v400 }), (b33 || b401), (b59 && b402), (b33 || b403), (if b33 { 0u32 } else { v404 }), (if b33 { 0u32 } else { v405 }), (if b34 { 0x14473fcc8u64 } else { v406 }))
+    let (b418, b419, v420, b421, v422, b423, b424, b425, v426, v427, v428) = ((b60 && b407), (b34 || b408), (if b34 { 0u8 } else { v409 }), (b34 || b410), (if b34 { 0u8 } else { v411 }), (b34 || b412), (b60 && b413), (b34 || b414), (if b34 { 0u32 } else { v415 }), (if b34 { 0u32 } else { v416 }), (if b33 { 0x14473fcc8u64 } else { v417 }))
+    let (b429, b430, v431, b432, v433, b434, b435, b436, v437, v438, v439) = ((b59 && b418), (b33 || b419), (if b33 { 0u8 } else { v420 }), (b33 || b421), (if b33 { 0u8 } else { v422 }), (b33 || b423), (b59 && b424), (b33 || b425), (if b33 { 0u32 } else { v426 }), (if b33 { 0u32 } else { v427 }), (if b34 { 0x14473fcc8u64 } else { v428 }))
+    let (b440, b441, v442, b443, v444, b445, b446, b447, v448, v449, v450) = ((b60 && b429), (b34 || b430), (if b34 { 0u8 } else { v431 }), (b34 || b432), (if b34 { 0u8 } else { v433 }), (b34 || b434), (b60 && b435), (b34 || b436), (if b34 { 0u32 } else { v437 }), (if b34 { 0u32 } else { v438 }), (if b33 { 0x14473fcc8u64 } else { v439 }))
+    let (b451, b452, v453, b454, v455, b456, b457, b458, v459, v460, v461) = ((b59 && b440), (b33 || b441), (if b33 { 0u8 } else { v442 }), (b33 || b443), (if b33 { 0u8 } else { v444 }), (b33 || b445), (b59 && b446), (b33 || b447), (if b33 { 0u32 } else { v448 }), (if b33 { 0u32 } else { v449 }), (if b34 { 0x14473fcc8u64 } else { v450 }))
+    let (b462, b463, v464, b465, v466, b467, b468, b469, v470, v471, v472) = ((b60 && b451), (b34 || b452), (if b34 { 0u8 } else { v453 }), (b34 || b454), (if b34 { 0u8 } else { v455 }), (b34 || b456), (b60 && b457), (b34 || b458), (if b34 { 0u32 } else { v459 }), (if b34 { 0u32 } else { v460 }), (if b33 { 0x14473fcc8u64 } else { v461 }))
+    let (b473, b474, v475, b476, v477, b478, b479, b480, v481, v482) = ((b59 && b462), (b33 || b463), (if b33 { 0u8 } else { v464 }), (b33 || b465), (if b33 { 0u8 } else { v466 }), (b33 || b467), (b59 && b468), (b33 || b469), (if b33 { 0u32 } else { v470 }), (if b33 { 0u32 } else { v471 }))
+    let (b483, b484, b485, b486, b487, b488) = ((b60 && b473), (b34 || b474), (b34 || b476), (b34 || b478), (b60 && b479), (b34 || b480))
+    let (b489, b490, b491, b492, b493, b494) = ((b59 && b483), (b33 || b484), (b33 || b485), (b33 || b486), (b59 && b487), (b33 || b488))
+    let (b495, b496, b497, b498, b499, b500) = ((b60 && b489), (b34 || b490), (b34 || b491), (b34 || b492), (b60 && b493), (b34 || b494))
+    let (b501, b502, b503, b504, b505, b506) = ((b59 && b495), (b33 || b496), (b33 || b497), (b33 || b498), (b59 && b499), (b33 || b500))
+    let v507 = ((if b501 { 1u8 } else { 0u8 }).to_u64() | ((if b502 { 1u8 } else { 0u8 }).to_u64() << 1u64) | (v475.to_u64() << 2u64) | ((if b503 { 1u8 } else { 0u8 }).to_u64() << 4u64) | (v477.to_u64() << 5u64) | ((if b504 { 1u8 } else { 0u8 }).to_u64() << 7u64) | ((if b505 { 1u8 } else { 0u8 }).to_u64() << 8u64) | ((if b506 { 1u8 } else { 0u8 }).to_u64() << 9u64) | (v481.to_u64() << 10u64) | (v482.to_u64() << 32u64))
+    if heard.on && (b208) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(blood_ark_client_core.ark_place(1, 1920))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b208) {
+        heard.call(">UUserWidget::GetWorld(${heard.thing(v152)})")
+    }
+    if heard.on && (b208) {
+        heard.call(">Cast<AShooterGameState%3e(${heard.thing(world.game_state)})")
+    }
+    if heard.on && (b208) {
+        heard.call(">Sort<UDataListEntryEngramList%3e(${heard.thing(this.list_widgets_data)},${(v29).to_i32()})")
+    }
+    if heard.on && (b208) {
+        heard.call(">SortInternal<UDataListEntryEngramList *%2cTDereferenceWrapper<UDataListEntryEngramList *%2cTLess<UDataListEntryEngramList%3e %3e %3e(${heard.thing(this.list_widgets_data)},${(v29).to_i32()},${heard.thing(blood_ark_client_core.ark_place(4, -2448))})")
+    }
+    if heard.on && (b208) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (b208) {
+        heard.call(">UDataListEntryEngramList::GetEngramLevel(${heard.thing(n1_14.value)})")
+    }
+    if heard.on && (b208) {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::Emplace<int%3e/+18%5d()")
+    }
+    if heard.on && (b208) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(1, 2000))},${(1u64).to_i32()})")
+    }
+    if heard.on && (b291) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(1, 2000))},${(this.list_widget_offsets_count.to_u32()).to_i32()},${(blood_ark_client_core.ark_place(1, 2000).to_u32()).to_i32()},${4u64})")
+    }
+    if heard.on && (b208) {
+        heard.call(">operator new(${4u64})")
+    }
+    if heard.on && (b292) {
+        heard.call(">UDataListEntryEngramList::GetEngramLevel(${heard.thing(n1_14.value)})")
+    }
+    if heard.on && (b292) {
+        heard.call(">UDataListEntryEngramList::GetEngramLevel(${heard.thing(v30)})")
+    }
+    if heard.on && (b292) {
+        heard.call(">UDataListEntryEngramList::SetStartRow(${heard.thing(n1_14.value)})")
+    }
+    if heard.on && (b292) {
+        heard.call(">UWidget::SetVisible(${heard.thing(n22_15.engram_row_start)},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (b292) {
+        heard.call(">UWidget::SetVisibility(${heard.thing(n22_15.engram_row_start)},${heard.thing(blood_ark_client_core.ark_place(4, -2464))})")
+    }
+    if heard.on && (b292) {
+        heard.call(">UWidget::SetVisible(${heard.thing(n22_15.engram_row_middle)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b292) {
+        heard.call(">UWidget::SetVisibility(${heard.thing(n22_15.engram_row_middle)},${heard.thing(blood_ark_client_core.ark_place(4, -2464))})")
+    }
+    if heard.on && (b292) {
+        heard.call(">UWidget::SetVisible(${heard.thing(n22_15.engram_row_end)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b292) {
+        heard.call(">UWidget::SetVisibility(${heard.thing(n22_15.engram_row_end)},${heard.thing(blood_ark_client_core.ark_place(4, -2464))})")
+    }
+    if heard.on && (b293) {
+        heard.call(">UDataListEntryEngramList::GetEngramLevel(${heard.thing(n1_14.value)})")
+    }
+    if heard.on && (b293) {
+        heard.call(">UDataListEntryEngramList::GetEngramLevel(${heard.thing(v30)})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UDataListEntryEngramList::GetEngramLevel(${heard.thing((arr_2215_u64.get_cloned(v31.to_i32().to_i64().to_u64()) ?? 0u64))})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UDataListEntryEngramList::GetEngramLevel(${heard.thing(v58)})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UDataListEntryEngramList::SetEndRow(${heard.thing(v58)})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UWidget::SetVisible(${heard.thing(e_30_24.engram_row_start)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UWidget::SetVisibility(${heard.thing(e_30_24.engram_row_start)},${heard.thing(blood_ark_client_core.ark_place(4, -2464))})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UWidget::SetVisible(${heard.thing(e_30_24.engram_row_middle)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UWidget::SetVisibility(${heard.thing(e_30_24.engram_row_middle)},${heard.thing(blood_ark_client_core.ark_place(4, -2464))})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UWidget::SetVisible(${heard.thing(e_30_24.engram_row_end)},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UWidget::SetVisibility(${heard.thing(e_30_24.engram_row_end)},${heard.thing(blood_ark_client_core.ark_place(4, -2464))})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UWidget::SetVisible(${heard.thing(e_30_24.level_label)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UWidget::SetVisibility(${heard.thing(e_30_24.level_label)},${heard.thing(blood_ark_client_core.ark_place(4, -2464))})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UWidget::SetVisible(${heard.thing(e_30_24.element_icon)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UWidget::SetVisibility(${heard.thing(e_30_24.element_icon)},${heard.thing(blood_ark_client_core.ark_place(4, -2464))})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UWidget::SetVisible(${heard.thing(e_30_24.level_enabled_effect)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b294) {
+        heard.call(">UWidget::SetVisibility(${heard.thing(e_30_24.level_enabled_effect)},${heard.thing(blood_ark_client_core.ark_place(4, -2464))})")
+    }
+    if heard.on && (b208) {
+        heard.call(">UDataListPanel::SynchronizeProperties(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b208) {
+        heard.call(">UScrollBox::SynchronizeProperties(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b208) {
+        heard.call(">SScrollBox::SetOrientation(${heard.thing(this.my_scroll_box_object)},${(this.orientation.to_u64()).to_i32()})")
+    }
+    if heard.on && (b208) {
+        heard.call(">SScrollBox::SetOnSortRenderOrderSlotsCallback()")
+    }
+    if heard.on && (b208) {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<int%2cTSizedDefaultAllocator<32%3e %3e/+5%5d()")
+    }
+    if heard.on && (b208) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -2456))},${(0u32).to_i32()},${(v23).to_i32()},${4u64})")
+    }
+    if heard.on && (b208) {
+        heard.call(">memcpy(${heard.thing(v62)},${heard.thing((v50.to_u64() | (v51.to_u64() << 8u64) | (v52.to_u64() << 16u64) | (v53.to_u64() << 24u64) | (v54.to_u64() << 32u64) | (v55.to_u64() << 40u64) | (v56.to_u64() << 48u64) | (v57.to_u64() << 56u64)))},${v63})")
+    }
+    if heard.on && (b208) {
+        heard.call(">SScrollBox::SetWidgetOffsets(${heard.thing(this.my_scroll_box_object)},${heard.thing(blood_ark_client_core.ark_place(4, -2456))})")
+    }
+    if heard.on && (b208) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${this.my_scroll_box_object.wrapping_add(896u64)},${heard.thing(blood_ark_client_core.ark_place(4, -2456))})")
+    }
+    if heard.on && (b208) {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+4%5d(${heard.thing(blood_ark_client_core.ark_place(4, -2584))},${heard.thing(blood_ark_client_core.ark_place(4, -2456))})")
+    }
+    if heard.on && (b208) {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<int%2cTSizedDefaultAllocator<32%3e %3e/+5%5d()")
+    }
+    if heard.on && (b208) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -2584))},${(0u32).to_i32()},${(v23).to_i32()},${4u64})")
+    }
+    if heard.on && (b208) {
+        heard.call(">memcpy(${heard.thing(v64)},${heard.thing(v62)},${v63})")
+    }
+    if heard.on && (b208) {
+        heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${n1_32.scroll_panel_object.wrapping_add(600u64)},${heard.thing(blood_ark_client_core.ark_place(4, -2584))})")
+    }
+    if heard.on && (b208) {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::~TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+20%5d(${heard.thing(blood_ark_client_core.ark_place(4, -2584))})")
+    }
+    if heard.on && (b208) {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d(${heard.thing(blood_ark_client_core.ark_place(4, -2584))},${(0u64).to_i32()})")
+    }
+    if heard.on && (b306) {
+        heard.call(">FSlateControlledConstruction::operator delete(${heard.thing(v64)})")
+    }
+    if heard.on && (b208) {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::~TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+20%5d(${heard.thing(blood_ark_client_core.ark_place(4, -2456))})")
+    }
+    if heard.on && (b208) {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d(${heard.thing(blood_ark_client_core.ark_place(4, -2456))},${(0u64).to_i32()})")
+    }
+    if heard.on && (b306) {
+        heard.call(">FSlateControlledConstruction::operator delete(${heard.thing(v62)})")
+    }
+    if heard.on && (b208) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(arg1)})")
+    }
+    if heard.on && (b208) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d()")
+    }
+    if heard.on && (b307) {
+        heard.call(">FSlateControlledConstruction::operator delete(${heard.thing(v66)})")
+    }
+    if heard.on && (b337) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(blood_ark_client_core.ark_place(1, 1920))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b337) {
+        heard.call(">UUserWidget::GetWorld(${heard.thing(v152)})")
+    }
+    if heard.on && (b337) {
+        heard.call(">Cast<AShooterGameState%3e(${heard.thing(world.game_state)})")
+    }
+    if heard.on && (b337) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(arg1)})")
+    }
+    if heard.on && (b337) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d()")
+    }
+    if heard.on && (b338) {
+        heard.call(">FSlateControlledConstruction::operator delete(${heard.thing(v66)})")
+    }
+    if heard.on && (b339) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(arg1)})")
+    }
+    if heard.on && (b339) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d()")
+    }
+    if heard.on && (b340) {
+        heard.call(">FSlateControlledConstruction::operator delete(${heard.thing(v66)})")
+    }
+    this.list_widget_offsets_data = v309
+    this.list_widget_offsets_count = v310.to_i32()
+    this.list_widget_offsets_room = v311.to_i32()
+    n1_32.desired_scroll_offset = std.f32.from_bits(v312)
+    n1_32.num_preview_widgets = v313.to_i32()
+    n1_32.num_widgets_before_wrapping = v314.to_i32()
+    n1_32.widget_size_x = std.f32.from_bits(v315)
+    n1_32.widget_size_y = std.f32.from_bits(v316)
+    n1_32.widget_padding_x = std.f32.from_bits(v317)
+    n1_32.widget_padding_y = std.f32.from_bits(v318)
+    n1_32.use_widget_padding_as_margin = b265
+    n1_32.widget_margin_left = std.f32.from_bits(v320)
+    n1_32.widget_margin_top = std.f32.from_bits(v321)
+    n1_32.widget_margin_right = std.f32.from_bits(v322)
+    n1_32.widget_margin_bottom = std.f32.from_bits(v323)
+    n1_32.widget_horizontal_alignment = v324
+    n1_32.widget_vertical_alignment = v325
+}

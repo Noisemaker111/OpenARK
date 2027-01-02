@@ -1,0 +1,105 @@
+/// Thin wrapper delegating frame parsing, formatting, and address/name resolution to `blood_ark_frame`.
+/// Keeps the generated `blood_ark_functions` signatures intact without recompiling all 552 generated files on frame edits.
+namespace blood_ark_client_core
+
+/// What a function tells while it runs: the functions it calls in turn. Off unless somebody compares.
+pub struct Heard {
+    pub on: bool = false
+    pub said: Vec<str> = []
+    pub names: Vec<str> = []
+    pub things: Vec<str> = []
+    pub classes: Map<str, str> = Map.new<str, str>()
+    pub texts: Map<str, str> = Map.new()
+}
+
+pub fn Heard.call(mut h: Heard, what: str) {
+    if h.on { h.said.push(what.clone()) }
+}
+
+/// A place inside something the function was handed: 1 is `this`, 2 the result, 3 the program's own things, 5 a class, from 16 the arguments.
+pub fn ark_place(who: u64, off: i64) -> u64 { blood_ark_frame.ark_place(who, off) }
+
+pub fn Heard.thing(h: Heard, v: u64) -> str {
+    blood_ark_frame.format_thing(h.things, v, ark_symbols(), ark_classes())
+}
+
+/// Whether a class is another or made from it, however far up. Nothing is of no class.
+pub fn Heard.is_a(h: Heard, class: u64, kind: str) -> bool {
+    let label = h.thing(class)
+    let known = h.classes.lookup(label.clone()) ?? label
+    blood_ark_frame.is_class_a(known, kind, Map.new(), { cls => ark_parent(cls) })
+}
+
+pub fn Heard.name(h: Heard, v: u64) -> str {
+    blood_ark_frame.format_name(h.names, v, ark_names())
+}
+
+pub fn Heard.f32(_h: Heard, v: f32) -> str { blood_ark_frame.format_f32(v) }
+pub fn Heard.f64(_h: Heard, v: f64) -> str { blood_ark_frame.format_f64(v) }
+pub fn Heard.text(h: Heard, v: u64) -> str { blood_ark_frame.lookup_held(h.thing(v), h.texts, "s;") }
+pub fn Heard.list(h: Heard, v: u64) -> str { blood_ark_frame.lookup_held(h.thing(v), h.texts, "[]") }
+pub fn Heard.weak_ptr(_h: Heard, kind: str, oi: i32, sn: i32) -> str { blood_ark_frame.format_weak_ptr(kind, oi, sn) }
+pub fn Heard.name_text(h: Heard, v: u64) -> str { blood_ark_frame.format_name_text(h.name(v)) }
+
+pub struct Frame {
+    pub heard: Heard
+    pub parts: Vec<blood_ark_frame.Part>
+    pub values: Map<str, str>
+    pub given: str
+    /// The things beside `this` that the frame gives a name and says something of: `.Outer=@level;|.level.OwningWorld=@world;`.
+    pub named: Vec<str>
+    /// Something the frame has no words for: then there is no answer.
+    pub odd: bool
+}
+
+pub fn Frame.weak_ptr(_f: Frame, kind: str, oi: i32, sn: i32) -> str { blood_ark_frame.format_weak_ptr(kind, oi, sn) }
+pub fn Frame.held(mut f: Frame, path: str, n: u64) { blood_ark_frame.record_held(mut f.values, path, n) }
+
+pub fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<blood_ark_frame.Piece>) -> u64 {
+    blood_ark_frame.read_value(mut f.values, mut f.heard.texts, mut f.odd, text, at, path, mut pieces, false)
+}
+
+pub fn Frame.find(f: Frame, paths: Vec<str>) -> Option<str> { blood_ark_frame.find_value(f.values, f.named, paths) }
+pub fn Frame.bool(f: Frame, paths: Vec<str>) -> bool { (f.find(paths) ?? "F") == "T" }
+pub fn Frame.f32(f: Frame, paths: Vec<str>) -> f32 { std.f32.from_bits(blood_ark_frame.from_hex(f.find(paths) ?? "f0").to_u32()) }
+pub fn Frame.f64(f: Frame, paths: Vec<str>) -> f64 { std.f64.from_bits(blood_ark_frame.from_hex(f.find(paths) ?? "d0")) }
+pub fn Frame.number(mut f: Frame, paths: Vec<str>) -> u64 { blood_ark_frame.parse_number(f.values, f.named, mut f.odd, paths) }
+pub fn Frame.count(f: Frame, path: str) -> u64 { blood_ark_frame.count_list(f.values, f.named, path) }
+pub fn Frame.argument(mut f: Frame, text: str) -> u64 { blood_ark_frame.parse_argument(mut f.odd, text) }
+pub fn Frame.holders(f: Frame) -> Vec<str> { blood_ark_frame.list_holders(f.named, f.parts) }
+
+pub fn Frame.holder(mut f: Frame, who: str) -> u64 {
+    if who == "this" { ark_place(1u64, 0i64) } else if who.starts_with("this.") { f.thing([who[5u64..who.len()].clone()]) } else { f.thing([who.clone()]) }
+}
+
+pub fn Frame.thing(mut f: Frame, paths: Vec<str>) -> u64 {
+    let v = blood_ark_frame.resolve_thing(f.values, f.named, f.parts, mut f.heard.things, mut f.odd, paths, ark_classes())
+    let raw = blood_ark_frame.find_value(f.values, f.named, paths) ?? ""
+    if raw.starts_with("@") && raw.ends_with(";") && raw.len() > 2u64 {
+        let label = raw[1u64..raw.len() - 1u64].clone()
+        if !label.starts_with("class ") && !label.starts_with("arg") && !label.starts_with("stack") {
+            if blood_ark_frame.class_of_label(f.values, label) is .Some(cl) {
+                f.heard.classes.insert(blood_ark_frame.format_thing(f.heard.things, v, ark_symbols(), ark_classes()), cl)
+            }
+        }
+    }
+    v
+}
+
+pub fn Frame.name(mut f: Frame, paths: Vec<str>) -> u64 {
+    blood_ark_frame.resolve_name(f.values, f.named, mut f.heard.names, mut f.odd, paths, ark_names())
+}
+
+pub fn Frame.resolve(f: Frame, p: str) -> Option<str> { blood_ark_frame.resolve_hops(f.values, f.named, p, 8u64) }
+pub fn Frame.grow_list(mut f: Frame, list: str, want: u64) { blood_ark_frame.grow_frame_list(mut f.parts, mut f.values, f.named, list, want) }
+
+pub fn Frame.put(mut f: Frame, paths: Vec<str>, text: str) {
+    blood_ark_frame.put_frame_value(mut f.parts, mut f.values, f.named, mut f.odd, paths, text, false)
+}
+
+pub fn Frame.empty(mut f: Frame, count: i32, text: str) -> str {
+    if count != 0i32 { f.odd = true }
+    text.clone()
+}
+
+pub fn Frame.give(mut f: Frame, text: str) { f.given = text.clone() }

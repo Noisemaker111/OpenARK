@@ -1,0 +1,207 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_widget_1".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_ui_widgets
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s2_widget_1_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "UCustomCanvasWidget::DrawWidget#2" => {
+            let this = blood_ark_client_core.Nl_UCustomCanvasWidget { b_ignore_parent_alpha: f.bool(["this.bIgnoreParentAlpha"]), b_override_screen_canvas_projection: f.bool(["this.bOverrideScreenCanvasProjection"]), outer: f.number(["this.Outer"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3_obj = blood_ark_client_core.Nl_FLinearColor { r: f.f32(["arg2*.R"]), g: f.f32(["arg2*.G"]), b: f.f32(["arg2*.B"]), a: f.f32(["arg2*.A"]) }
+            let arg1_obj = blood_ark_client_core.Nl_FCanvas { transform_stack_room: f.number(["arg0*.TransformStack#max"]).to_i32(), transform_stack_count: f.number(["arg0*.TransformStack#num"]).to_i32(), transform_stack_data: f.thing(["arg0*.TransformStack#data"]), view_rect_max_x: f.number(["arg0*.ViewRect.Max.X"]).to_i32(), view_rect_min_x: f.number(["arg0*.ViewRect.Min.X"]).to_i32(), view_rect_max_y: f.number(["arg0*.ViewRect.Max.Y"]).to_i32(), view_rect_min_y: f.number(["arg0*.ViewRect.Min.Y"]).to_i32() }
+            let arg2_obj = blood_ark_client_core.Nl_FVector2D { x: f.f32(["arg1*.X"]), y: f.f32(["arg1*.Y"]) }
+            let n2_14 = blood_ark_client_core.Nl_FCanvas_FTransformEntry {}
+            let obj_0 = blood_ark_client_core.Nl_UCanvas {}
+            u_custom_canvas_widget_draw_widget_2(mut this, arg1, arg3_obj, arg1_obj, arg2_obj, n2_14, obj_0, mut f.heard)
+            f.put(["this.CurrentParentTintColorAndOpacity.R"], f.heard.f32(this.current_parent_tint_color_and_opacity_r))
+            f.put(["this.CurrentParentTintColorAndOpacity.G"], f.heard.f32(this.current_parent_tint_color_and_opacity_g))
+            f.put(["this.CurrentParentTintColorAndOpacity.B"], f.heard.f32(this.current_parent_tint_color_and_opacity_b))
+            f.put(["this.CurrentParentTintColorAndOpacity.A"], f.heard.f32(this.current_parent_tint_color_and_opacity_a))
+            f.put(["this.OriginalParentTintColor.R"], f.heard.f32(this.original_parent_tint_color_r))
+            f.put(["this.OriginalParentTintColor.G"], f.heard.f32(this.original_parent_tint_color_g))
+            f.put(["this.OriginalParentTintColor.B"], f.heard.f32(this.original_parent_tint_color_b))
+            f.put(["this.OriginalParentTintColor.A"], f.heard.f32(this.original_parent_tint_color_a))
+            f.give("-")
+        }
+        "UDataListPanel::SynchronizeProperties" => {
+            let this = blood_ark_client_core.Nl_UDataListPanel { my_scroll_box_object: f.thing(["this.MyScrollBox.Object"]), orientation: f.number(["this.Orientation"]).to_u8(), b_bring_hovered_items_to_top: f.bool(["this.bBringHoveredItemsToTop"]), list_widget_offsets_count: f.number(["this.ListWidgetOffsets#num"]).to_i32(), list_widget_offsets_data: f.thing(["this.ListWidgetOffsets#data"]) }
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = blood_ark_client_core.Nl_SScrollBox {}
+            let n13_5 = blood_ark_client_core.Nl_SScrollPanel {}
+            u_data_list_panel_synchronize_properties(this, arg2, arg3, n1_0, n13_5, mut f.heard)
+            f.give("-")
+        }
+        "UEditableText::HandleOnTextChanged" => {
+            let this = blood_ark_client_core.Nl_UEditableText { on_text_changed_invocation_list_count: f.number(["this.OnTextChanged.InvocationList#num"]).to_i32() }
+            u_editable_text_handle_on_text_changed(this, mut f.heard)
+            f.give("-")
+        }
+        "UEditableTextBox::HandleOnTextChanged" => {
+            let this = blood_ark_client_core.Nl_UEditableTextBox { on_text_changed_invocation_list_count: f.number(["this.OnTextChanged.InvocationList#num"]).to_i32() }
+            u_editable_text_box_handle_on_text_changed(this, mut f.heard)
+            f.give("-")
+        }
+        "UMenuAnchor::OnSlotAdded" => {
+            let this = blood_ark_client_core.Nl_UMenuAnchor { my_menu_anchor_object: f.thing(["this.MyMenuAnchor.Object"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1_obj = blood_ark_client_core.Nl_UPanelSlot { content: f.thing(["arg0*.Content"]) }
+            let n16_3 = blood_ark_client_core.Nl_Void {}
+            u_menu_anchor_on_slot_added(this, arg1_obj, n16_3, mut f.heard)
+            f.give("-")
+        }
+        "UMultiLineEditableText::RebuildWidget" => {
+            let this = blood_ark_client_core.Nl_UMultiLineEditableText { font_font_name: f.number(["this.Font.FontName"]) }
+            let given = u_multi_line_editable_text_rebuild_widget(this, mut f.heard)
+            f.give("${given}")
+        }
+        "UScaleBoxSlot::ReleaseSlateResources" => {
+            let this = blood_ark_client_core.Nl_UScaleBoxSlot { scale_box_shared_reference_count_reference_controller: f.thing(["this.ScaleBox.SharedReferenceCount.ReferenceController"]), content: f.thing(["this.Content"]) }
+            let n1_1 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            u_scale_box_slot_release_slate_resources(mut this, n1_1, mut f.heard)
+            f.put(["this.ScaleBox.Object"], f.heard.thing(this.scale_box_object))
+            f.put(["this.ScaleBox.SharedReferenceCount.ReferenceController"], f.heard.thing(this.scale_box_shared_reference_count_reference_controller))
+            f.give("-")
+        }
+        "USlider::RebuildWidget" => {
+            let this = blood_ark_client_core.Nl_USlider { internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let given = u_slider_rebuild_widget(this, mut f.heard)
+            f.give("${given}")
+        }
+        "USpinBox::HandleOnEndSliderMovement" => {
+            let this = blood_ark_client_core.Nl_USpinBox { b_design_time: f.bool(["this.bDesignTime"]), on_end_slider_movement_invocation_list_count: f.number(["this.OnEndSliderMovement.InvocationList#num"]).to_i32() }
+            u_spin_box_handle_on_end_slider_movement(this, mut f.heard)
+            f.give("-")
+        }
+        "UStructureStatWidget::SynchronizeProperties" => {
+            let this = blood_ark_client_core.Nl_UStructureStatWidget { stat_bar_name: f.number(["this.StatBarName"]), stat_text_block_name: f.number(["this.StatTextBlockName"]), stat_value_block_name: f.number(["this.StatValueBlockName"]), stat_image_name: f.number(["this.StatImageName"]) }
+            u_structure_stat_widget_synchronize_properties(mut this, mut f.heard)
+            f.put(["this.StatBar"], f.heard.thing(this.stat_bar))
+            f.put(["this.StatTextBlock"], f.heard.thing(this.stat_text_block))
+            f.put(["this.StatValueBlock"], f.heard.thing(this.stat_value_block))
+            f.put(["this.StatImage"], f.heard.thing(this.stat_image))
+            f.give("-")
+        }
+        "UTextBlock::SetShadowOffset" => {
+            let this = blood_ark_client_core.Nl_UTextBlock { my_text_block_object: f.thing(["this.MyTextBlock.Object"]) }
+            let arg1 = f.number(["arg0"])
+            u_text_block_set_shadow_offset(mut this, arg1, mut f.heard)
+            f.put(["this.ShadowOffset.X"], f.heard.f32(this.shadow_offset_x))
+            f.put(["this.ShadowOffset.Y"], f.heard.f32(this.shadow_offset_y))
+            f.give("-")
+        }
+        "UUserWidget::OnDragEnter" => {
+            let this = blood_ark_client_core.Nl_UUserWidget { class: f.thing(["this.Class"]) }
+            let arg3 = f.thing(["arg2"])
+            let arg2_obj = blood_ark_client_core.Nl_FPointerEvent { pressed_buttons: f.thing(["arg1.PressedButtons"]), screen_space_position_x: f.f32(["arg1.ScreenSpacePosition.X"]), screen_space_position_y: f.f32(["arg1.ScreenSpacePosition.Y"]), effecting_button_key_details_shared_reference_count_reference_controller: f.thing(["arg1.EffectingButton.KeyDetails.SharedReferenceCount.ReferenceController"]) }
+            let n3_15 = blood_ark_client_core.Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            let arg1_obj = blood_ark_client_core.Nl_FGeometry { size_x: f.f32(["arg0.Size.X"]), size_y: f.f32(["arg0.Size.Y"]), scale: f.f32(["arg0.Scale"]), absolute_position_x: f.f32(["arg0.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg0.AbsolutePosition.Y"]), position_x: f.f32(["arg0.Position.X"]), position_y: f.f32(["arg0.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg0.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_trans_y: f.f32(["arg0.AccumulatedRenderTransform.Trans.Y"]), accumulated_render_transform_m_m_1: f.f32(["arg0.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg0.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg0.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg0.AccumulatedRenderTransform.Trans.X"]) }
+            let n3_33 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            u_user_widget_on_drag_enter(this, arg3, arg2_obj, n3_15, arg1_obj, n3_33, mut f.heard)
+            f.give("-")
+        }
+        "UUserWidget::OnKeyChar" => {
+            let this = blood_ark_client_core.Nl_UUserWidget { class: f.thing(["this.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let given = u_user_widget_on_key_char(this, arg1, arg3, mut f.heard)
+            f.give("${given}")
+        }
+        "UUserWidget::OnMouseEnter" => {
+            let this = blood_ark_client_core.Nl_UUserWidget { class: f.thing(["this.Class"]) }
+            let arg3 = f.number(["arg2"])
+            let arg2_obj = blood_ark_client_core.Nl_FPointerEvent { pressed_buttons: f.thing(["arg1*.PressedButtons"]), screen_space_position_x: f.f32(["arg1*.ScreenSpacePosition.X"]), screen_space_position_y: f.f32(["arg1*.ScreenSpacePosition.Y"]) }
+            let n3_15 = blood_ark_client_core.Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            let arg1_obj = blood_ark_client_core.Nl_FGeometry { size_x: f.f32(["arg0.Size.X"]), size_y: f.f32(["arg0.Size.Y"]), scale: f.f32(["arg0.Scale"]), absolute_position_x: f.f32(["arg0.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg0.AbsolutePosition.Y"]), position_x: f.f32(["arg0.Position.X"]), position_y: f.f32(["arg0.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg0.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_trans_y: f.f32(["arg0.AccumulatedRenderTransform.Trans.Y"]), accumulated_render_transform_m_m_1: f.f32(["arg0.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg0.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg0.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg0.AccumulatedRenderTransform.Trans.X"]) }
+            u_user_widget_on_mouse_enter(this, arg3, arg2_obj, n3_15, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UUserWidget::OnTouchMoved" => {
+            let this = blood_ark_client_core.Nl_UUserWidget { class: f.thing(["this.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3_obj = blood_ark_client_core.Nl_FPointerEvent { pressed_buttons: f.thing(["arg2.PressedButtons"]), screen_space_position_x: f.f32(["arg2.ScreenSpacePosition.X"]), screen_space_position_y: f.f32(["arg2.ScreenSpacePosition.Y"]) }
+            let n4_15 = blood_ark_client_core.Nl_TSet_FKey_DefaultKeyFuncs_FKey_0_FDefaultSetAllocator {}
+            let arg2_obj = blood_ark_client_core.Nl_FGeometry { size_x: f.f32(["arg1*.Size.X"]), size_y: f.f32(["arg1*.Size.Y"]), scale: f.f32(["arg1*.Scale"]), absolute_position_x: f.f32(["arg1*.AbsolutePosition.X"]), absolute_position_y: f.f32(["arg1*.AbsolutePosition.Y"]), position_x: f.f32(["arg1*.Position.X"]), position_y: f.f32(["arg1*.Position.Y"]), accumulated_render_transform_m_m_0: f.f32(["arg1*.AccumulatedRenderTransform.M.M.0"]), accumulated_render_transform_trans_y: f.f32(["arg1*.AccumulatedRenderTransform.Trans.Y"]), accumulated_render_transform_m_m_1: f.f32(["arg1*.AccumulatedRenderTransform.M.M.1"]), accumulated_render_transform_m_m_2: f.f32(["arg1*.AccumulatedRenderTransform.M.M.2"]), accumulated_render_transform_m_m_3: f.f32(["arg1*.AccumulatedRenderTransform.M.M.3"]), accumulated_render_transform_trans_x: f.f32(["arg1*.AccumulatedRenderTransform.Trans.X"]) }
+            let given = u_user_widget_on_touch_moved(this, arg1, arg3_obj, n4_15, arg2_obj, mut f.heard)
+            f.give("${given}")
+        }
+        "UUserWidget::SetPlayerContext" => {
+            let this = blood_ark_client_core.Nl_UUserWidget {  }
+            u_user_widget_set_player_context(mut this, f.heard)
+            f.put(["this.PlayerContext.LocalPlayer.ObjectIndex"], "${this.player_context_local_player_object_index}")
+            f.put(["this.PlayerContext.LocalPlayer.ObjectSerialNumber"], "${this.player_context_local_player_object_serial_number}")
+            f.give("-")
+        }
+        "UWidget::CanNavigateToDifferentPanelRecursive" => {
+            let this = blood_ark_client_core.Nl_UWidget { class: f.thing(["this.Class"]) }
+            let given = u_widget_can_navigate_to_different_panel_recursive(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWidget::SetClipChildren" => {
+            let this = blood_ark_client_core.Nl_UWidget { my_widget_object: f.thing(["this.MyWidget.Object"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]) }
+            let n1_1 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            u_widget_set_clip_children(this, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UWidget::SetVisibility" => {
+            let this = blood_ark_client_core.Nl_UWidget { visiblity: f.number(["this.Visiblity"]).to_u8(), my_gc_widget_object: f.thing(["this.MyGCWidget.Object"]), my_gc_widget_weak_reference_count_reference_controller: f.thing(["this.MyGCWidget.WeakReferenceCount.ReferenceController"]), my_widget_weak_reference_count_reference_controller: f.thing(["this.MyWidget.WeakReferenceCount.ReferenceController"]), my_widget_object: f.thing(["this.MyWidget.Object"]) }
+            let n1_2 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n1_4 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            u_widget_set_visibility(mut this, n1_2, n1_4, mut f.heard)
+            f.put(["this.Visiblity"], "${this.visiblity}")
+            f.give("-")
+        }
+        "UWidgetBlueprintLibrary::CaptureMouse" => {
+            let this = blood_ark_client_core.Nl_UWidgetBlueprintLibrary { native_reply_b_is_handled: f.bool(["this.NativeReply.bIsHandled"]) }
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.number(["arg2"])
+            let arg1_obj = blood_ark_client_core.Nl_FEventReply {}
+            let n3_3 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let arg2_obj = blood_ark_client_core.Nl_UWidget {}
+            let n2_6 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n3_1 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_14 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_17 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_19 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_21 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_23 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_52 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n2_27 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let given = u_widget_blueprint_library_capture_mouse(mut this, arg1, arg2, arg1_obj, n3_3, arg2_obj, n2_6, n3_1, n2_14, n2_17, n2_19, n2_21, n2_23, n2_52, n2_27, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.give("${given}")
+        }
+        "UWidgetBlueprintLibrary::MakeBrushFromMaterial" => {
+            let this = blood_ark_client_core.Nl_UWidgetBlueprintLibrary {  }
+            let arg1 = f.number(["arg1"])
+            let arg2 = f.number(["arg2"])
+            let arg3 = f.number(["arg3"])
+            let n16_0 = blood_ark_client_core.Nl_FNameEntry {}
+            let given = u_widget_blueprint_library_make_brush_from_material(mut this, arg1, arg2, arg3, n16_0, mut f.heard)
+            f.put(["this.InternalIndex"], "${this.internal_index}")
+            f.put(["this.Class"], f.heard.thing(this.class))
+            f.give("${given}")
+        }
+        "UWidgetSwitcher::OnSlotAdded" => {
+            let this = blood_ark_client_core.Nl_UWidgetSwitcher { my_widget_switcher_object: f.thing(["this.MyWidgetSwitcher.Object"]), my_widget_switcher_shared_reference_count_reference_controller: f.thing(["this.MyWidgetSwitcher.SharedReferenceCount.ReferenceController"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_UPanelSlot { class: f.thing(["arg0*.Class"]) }
+            let arg1_obj_u_widget_switcher_slot = blood_ark_client_core.Nl_UWidgetSwitcherSlot { content: f.thing(["arg0*.Content"]), padding_top: f.f32(["arg0*.Padding.Top"]), padding_right: f.f32(["arg0*.Padding.Right"]), padding_bottom: f.f32(["arg0*.Padding.Bottom"]) }
+            let n1_0 = blood_ark_client_core.Nl_SWidgetSwitcher {}
+            let n1_1 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            u_widget_switcher_on_slot_added(this, arg1, arg1_obj, arg1_obj_u_widget_switcher_slot, n1_0, n1_1, mut f.heard)
+            f.give("-")
+        }
+        "UWidgetTree::GetAllWidgets" => {
+            let this = blood_ark_client_core.Nl_UWidgetTree { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), root_widget: f.thing(["this.RootWidget"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = blood_ark_client_core.Nl_UPanelWidget {}
+            let n15_2 = blood_ark_client_core.Nl_UPanelSlot {}
+            let n17_3 = blood_ark_client_core.Nl_UPanelSlot {}
+            u_widget_tree_get_all_widgets(this, arg1, n1_0, n15_2, n17_3, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

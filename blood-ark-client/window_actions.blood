@@ -5,12 +5,12 @@ namespace blood_ark_client
 /// and methods (`blood_ark_functions`).
 /// @derived ShooterGame.exe AShooterWeapon
 pub struct WeaponLiveState {
-    pub raw: blood_ark_functions.AShooterWeapon
+    pub raw: blood_ark_client_core.AShooterWeapon
 }
 
 pub fn WeaponLiveState.new(uses_ammo: bool, allow_running: bool, max_clip: i32) -> WeaponLiveState {
     WeaponLiveState {
-        raw: blood_ark_functions.AShooterWeapon {
+        raw: blood_ark_client_core.AShooterWeapon {
             weapon_config_b_uses_ammo: uses_ammo,
             b_allow_running: allow_running,
             current_ammo: max_clip,
@@ -21,46 +21,46 @@ pub fn WeaponLiveState.new(uses_ammo: bool, allow_running: bool, max_clip: i32) 
 }
 
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.can_run(w: WeaponLiveState) -> bool { w.raw.can_run() }
+pub fn WeaponLiveState.can_run(w: WeaponLiveState) -> bool { blood_ark_client_player_base.a_shooter_weapon__can_run(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.is_firing(w: WeaponLiveState) -> bool { w.raw.is_firing() }
+pub fn WeaponLiveState.is_firing(w: WeaponLiveState) -> bool { blood_ark_client_player_base.a_shooter_weapon__is_firing(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.is_in_melee_attack(w: WeaponLiveState) -> bool { w.raw.is_in_melee_attack() }
+pub fn WeaponLiveState.is_in_melee_attack(w: WeaponLiveState) -> bool { blood_ark_client_player_base.a_shooter_weapon__is_in_melee_attack(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.uses_ammo(w: WeaponLiveState) -> bool { w.raw.uses_ammo() }
+pub fn WeaponLiveState.uses_ammo(w: WeaponLiveState) -> bool { blood_ark_client_player_base.a_shooter_weapon__uses_ammo(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.current_ammo(w: WeaponLiveState) -> i32 { w.raw.get_current_ammo() }
+pub fn WeaponLiveState.current_ammo(w: WeaponLiveState) -> i32 { blood_ark_client_player_base.a_shooter_weapon__get_current_ammo(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.ammo_in_clip(w: WeaponLiveState) -> i32 { w.raw.get_current_ammo_in_clip() }
+pub fn WeaponLiveState.ammo_in_clip(w: WeaponLiveState) -> i32 { blood_ark_client_player_base.a_shooter_weapon__get_current_ammo_in_clip(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.set_ammo_in_clip(mut w: WeaponLiveState, count: i32) { w.raw.set_ammo_in_clip(count) }
+pub fn WeaponLiveState.set_ammo_in_clip(mut w: WeaponLiveState, count: i32) { blood_ark_client_player_base.a_shooter_weapon__set_ammo_in_clip(mut w.raw, count) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.clear_client_reload(mut w: WeaponLiveState) { w.raw.clear_client_reload() }
+pub fn WeaponLiveState.clear_client_reload(mut w: WeaponLiveState) { blood_ark_client_player_base.a_shooter_weapon__clear_client_reload(mut w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.end_melee_swing(mut w: WeaponLiveState) { w.raw.end_do_melee_swing() }
+pub fn WeaponLiveState.end_melee_swing(mut w: WeaponLiveState) { blood_ark_client_player_base.a_shooter_weapon__end_do_melee_swing(mut w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.use_alt_aim_offset(w: WeaponLiveState) -> bool { w.raw.use_alternate_aim_offset_anim() }
+pub fn WeaponLiveState.use_alt_aim_offset(w: WeaponLiveState) -> bool { blood_ark_client_player_base.a_shooter_weapon__use_alternate_aim_offset_anim(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.current_state(w: WeaponLiveState) -> u32 { w.raw.get_current_state() }
+pub fn WeaponLiveState.current_state(w: WeaponLiveState) -> u32 { blood_ark_client_player_base.a_shooter_weapon__get_current_state(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.consume_durability_per_shot(w: WeaponLiveState) -> f32 { w.raw.get_consume_durability_per_shot() }
+pub fn WeaponLiveState.consume_durability_per_shot(w: WeaponLiveState) -> f32 { blood_ark_client_player_base.a_shooter_weapon__get_consume_durability_per_shot(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.is_playing_camera_anim_fpv(w: WeaponLiveState) -> bool { w.raw.is_playing_camera_anim_fpv() }
+pub fn WeaponLiveState.is_playing_camera_anim_fpv(w: WeaponLiveState) -> bool { blood_ark_client_player_base.a_shooter_weapon__is_playing_camera_anim_fpv(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.pawn_owner(w: WeaponLiveState) -> u64 { w.raw.get_pawn_owner() }
+pub fn WeaponLiveState.pawn_owner(w: WeaponLiveState) -> u64 { blood_ark_client_player_base.a_shooter_weapon__get_pawn_owner(w.raw) }
 @budget(max_heap_allocs: 0)
-pub fn WeaponLiveState.skeletal_mesh_component(w: WeaponLiveState) -> u64 { w.raw.get_skeletal_mesh_component() }
+pub fn WeaponLiveState.skeletal_mesh_component(w: WeaponLiveState) -> u64 { blood_ark_client_player_base.a_shooter_weapon__get_skeletal_mesh_component(w.raw) }
 @budget(max_heap_allocs: 0)
 pub fn WeaponLiveState.is_first_person_mesh_visible(w: WeaponLiveState, owner_no_see: bool) -> bool {
-    w.raw.is_first_person_mesh_visible(blood_ark_functions.USkeletalMeshComponent { b_owner_no_see: owner_no_see })
+    blood_ark_client_player_base.a_shooter_weapon__is_first_person_mesh_visible(w.raw, blood_ark_client_core.USkeletalMeshComponent { b_owner_no_see: owner_no_see })
 }
 @budget(max_heap_allocs: 0)
 pub fn character_weapon_attach_point(attach_point: u64) -> u64 {
-    blood_ark_functions.AShooterCharacter { weapon_attach_point: attach_point }.get_weapon_attach_point()
+    blood_ark_client_player_base.a_shooter_character__get_weapon_attach_point(blood_ark_client_core.AShooterCharacter { weapon_attach_point: attach_point })
 }
 @budget(max_heap_allocs: 0)
 pub fn controller_use_from_gamepad(pressed: bool) -> bool {
-    blood_ark_functions.AShooterPlayerController { b_use_pressed_from_gamepad: pressed }.use_was_pressed_from_gamepad()
+    blood_ark_client_player_base.a_shooter_player_controller__use_was_pressed_from_gamepad(blood_ark_client_core.AShooterPlayerController { b_use_pressed_from_gamepad: pressed })
 }
 
 /// Clamps bow/spear projectile launch speed via the lifted `ShooterGame.exe`
@@ -68,11 +68,11 @@ pub fn controller_use_from_gamepad(pressed: bool) -> bool {
 /// @derived ShooterGame.exe APrimalWeaponBow::ServerClampProjectileSpeed
 @budget(max_heap_allocs: 0)
 pub fn bow_clamped_projectile_speed(raw_speed_uu: f32, min_speed_uu: f32, max_speed_uu: f32) -> f32 {
-    let bow = blood_ark_functions.APrimalWeaponBow {
+    let bow = blood_ark_client_core.APrimalWeaponBow {
         minimum_initial_speed: min_speed_uu,
         maximum_initial_speed: max_speed_uu,
     }
-    bow.server_clamp_projectile_speed(raw_speed_uu)
+    blood_ark_client_player_base.a_primal_weapon_bow__server_clamp_projectile_speed(bow, raw_speed_uu)
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::GetBaseEyeHeight (standing 1.72m -> +64 uu offset)

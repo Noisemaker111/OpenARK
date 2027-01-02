@@ -1989,7 +1989,7 @@ pub fn UmgInventoryUi.sync_gpu_overlay(
 /// `UPrimalInventoryComponent` functions (`blood_ark_functions`).
 /// @derived ShooterGame.exe UPrimalInventoryComponent
 pub struct PrimalInventoryRules {
-    pub raw: blood_ark_functions.UPrimalInventoryComponent
+    pub raw: blood_ark_client_core.UPrimalInventoryComponent
 }
 
 pub fn PrimalInventoryRules.new(
@@ -2001,7 +2001,7 @@ pub fn PrimalInventoryRules.new(
     allow_tribute: bool,
 ) -> PrimalInventoryRules {
     PrimalInventoryRules {
-        raw: blood_ark_functions.UPrimalInventoryComponent {
+        raw: blood_ark_client_core.UPrimalInventoryComponent {
             max_inventory_items: max_items,
             inventory_items_count: total_items,
             default_inventory_items_count: default_items,
@@ -2055,12 +2055,12 @@ priv fn displayed_inventory_item(ids: [(u32, u32)], slot: u64, items: [Replicate
 /// Live item state wrapper backed directly by lifted `ShooterGame.exe` `UPrimalItem` functions.
 /// @derived ShooterGame.exe UPrimalItem
 pub struct PrimalItemRules {
-    pub raw: blood_ark_functions.UPrimalItem
+    pub raw: blood_ark_client_core.UPrimalItem
 }
 
 pub fn PrimalItemRules.new(id1: u32, id2: u32, qty: i32, clip_ammo: u32) -> PrimalItemRules {
     PrimalItemRules {
-        raw: blood_ark_functions.UPrimalItem {
+        raw: blood_ark_client_core.UPrimalItem {
             item_id_item_id1: id1,
             item_id_item_id2: id2,
             item_quantity: qty,
@@ -2118,8 +2118,8 @@ pub fn PrimalItemRules.durability_percentage(it: PrimalItemRules) -> f32 {
     bind_u_primal_item_bp_get_item_durability_percentage(it.raw)
 }
 pub fn PrimalItemRules.is_valid_for_crafting(it: PrimalItemRules) -> bool {
-    let heard = blood_ark_functions.Heard { on: false }
-    it.raw.bp_is_valid_for_crafting(mut heard)
+    let heard = blood_ark_client_core.Heard { on: false }
+    blood_ark_client_player_base.u_primal_item__bp_is_valid_for_crafting(it.raw, mut heard)
 }
 pub fn PrimalItemRules.max_ammo(it: PrimalItemRules) -> i32 {
     bind_u_primal_item_bp_get_max_ammo(it.raw)
@@ -2132,7 +2132,7 @@ pub fn PrimalItemRules.crafting_resource_requirement(it: PrimalItemRules, idx: i
 /// Lifted `ShooterGame.exe` `AShooterPlayerController::GetShooterHUD`.
 @budget(max_heap_allocs: 0)
 pub fn controller_shooter_hud_ptr(hud_ptr: u64) -> u64 {
-    blood_ark_functions.AShooterPlayerController { my_hud: hud_ptr }.get_shooter_hud()
+    blood_ark_client_shared_base.a_shooter_player_controller__get_shooter_hud(blood_ark_client_core.AShooterPlayerController { my_hud: hud_ptr })
 }
 
 /// Force-craft press/release flags backed directly by lifted `ShooterGame.exe`
@@ -2140,8 +2140,8 @@ pub fn controller_shooter_hud_ptr(hud_ptr: u64) -> u64 {
 /// @derived ShooterGame.exe AShooterPlayerController::ForceCraftPressed
 @budget(max_heap_allocs: 0)
 pub fn controller_force_craft_state(pressed: bool) -> bool {
-    let pc = blood_ark_functions.AShooterPlayerController {}
-    if pressed { pc.force_craft_pressed() } else { pc.force_craft_released() }
+    let pc = blood_ark_client_core.AShooterPlayerController {}
+    if pressed { blood_ark_client_player_base.a_shooter_player_controller__force_craft_pressed(mut pc) } else { pc.force_craft_released() }
     pc.b_force_craft_button_held
 }
 

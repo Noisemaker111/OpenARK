@@ -299,7 +299,7 @@ pub fn handle_pause_and_craft_progress(
             let p_ms = if ls.rpc_events.last_ack_timestamp > 0.0f32 && sim_t >= ls.rpc_events.last_ack_timestamp {
                 std.f32.round((sim_t - ls.rpc_events.last_ack_timestamp) * 1000.0f32).to_i32()
             } else { 1i32 }
-            let sf = std.f32.round(blood_ark_functions.AShooterGameState { server_framerate: ls.rpc_events.server_fps }.get_server_framerate()).to_i32()
+            let sf = std.f32.round(blood_ark_client_screen.a_shooter_game_state__get_server_framerate(blood_ark_client_core.AShooterGameState { server_framerate: ls.rpc_events.server_fps })).to_i32()
             (world_net_relevant_actor_count(ls.actors.len().to_i32(), 0i32), ls.structures.len().to_i32(), p_ms, sf)
         } else {
             (0i32, 0i32, 0i32, 0i32)
@@ -518,7 +518,7 @@ test "server_day_secs_to_hours wraps 24h day cycle and LivePauseMenu initializes
 /// @derived ShooterGame.exe FSlateRotatedRect::ToBoundingRect
 @budget(max_heap_allocs: 0)
 pub fn UmgRect.from_rotated(tl_x: f32, tl_y: f32, ex_x: f32, ex_y: f32, ey_x: f32, ey_y: f32) -> UmgRect {
-    let rr = blood_ark_functions.FSlateRotatedRect {
+    let rr = blood_ark_client_core.FSlateRotatedRect {
         top_left_x: tl_x, top_left_y: tl_y,
         extent_x_x: ex_x, extent_x_y: ex_y,
         extent_y_x: ey_x, extent_y_y: ey_y,
@@ -530,7 +530,7 @@ pub fn UmgRect.from_rotated(tl_x: f32, tl_y: f32, ex_x: f32, ex_y: f32, ey_x: f3
 /// @derived ShooterGame.exe FGeometry::GetClippingRectWithRenderTransform
 @budget(max_heap_allocs: 0)
 pub fn umg_clip_rect_with_transform(size_x: f32, size_y: f32, m0: f32, m1: f32, m2: f32, m3: f32, tx: f32, ty: f32) -> UmgRect {
-    let r = blood_ark_functions.FGeometry {
+    let r = blood_ark_client_core.FGeometry {
         size_x, size_y,
         accumulated_render_transform_m_m_0: m0,
         accumulated_render_transform_m_m_1: m1,
@@ -546,7 +546,7 @@ pub fn umg_clip_rect_with_transform(size_x: f32, size_y: f32, m0: f32, m1: f32, 
 /// @derived ShooterGame.exe FPointerEvent::GetCursorDelta
 @budget(max_heap_allocs: 0)
 pub fn umg_pointer_cursor_delta(dx: f32, dy: f32) -> (f32, f32) {
-    let d = blood_ark_functions.FPointerEvent { cursor_delta_x: dx, cursor_delta_y: dy }.get_cursor_delta()
+    let d = blood_ark_client_ui_widgets.f_pointer_event__get_cursor_delta(blood_ark_client_core.FPointerEvent { cursor_delta_x: dx, cursor_delta_y: dy })
     (d.x, d.y)
 }
 
@@ -554,10 +554,10 @@ pub fn umg_pointer_cursor_delta(dx: f32, dy: f32) -> (f32, f32) {
 /// @derived ShooterGame.exe FSlateColor::GetSpecifiedColor
 @budget(max_heap_allocs: 0)
 pub fn umg_slate_color_specified(r: f32, g: f32, b: f32, a: f32) -> (f32, f32, f32, f32) {
-    let c = blood_ark_functions.FSlateColor {
+    let c = blood_ark_client_core.FSlateColor {
         specified_color_r: r, specified_color_g: g, specified_color_b: b, specified_color_a: a,
         linked_specified_color_object: 0u64,
-    }.get_specified_color(blood_ark_functions.FLinearColor {})
+    }.get_specified_color(blood_ark_client_core.FLinearColor {})
     (c.r, c.g, c.b, c.a)
 }
 
@@ -565,9 +565,9 @@ pub fn umg_slate_color_specified(r: f32, g: f32, b: f32, a: f32) -> (f32, f32, f
 /// @derived ShooterGame.exe FDefaultLayoutBlock::SetLocationOffset, FDefaultLayoutBlock::GetLocationOffset, FDefaultLayoutBlock::GetSize
 @budget(max_heap_allocs: 0)
 pub fn umg_layout_block_offset_and_size(ox: f32, oy: f32, sx: f32, sy: f32) -> (f32, f32, f32, f32) {
-    let blk = blood_ark_functions.FDefaultLayoutBlock { size_x: sx, size_y: sy }
-    blk.set_location_offset(blood_ark_functions.FVector2D { x: ox, y: oy })
-    let off = blk.get_location_offset()
+    let blk = blood_ark_client_core.FDefaultLayoutBlock { size_x: sx, size_y: sy }
+    blood_ark_client_ui_widgets.f_default_layout_block__set_location_offset(mut blk, blood_ark_client_core.FVector2D { x: ox, y: oy })
+    let off = blood_ark_client_ui_widgets.f_default_layout_block__get_location_offset(blk)
     let sz = blk.get_size()
     (off.x, off.y, sz.x, sz.y)
 }
@@ -576,9 +576,9 @@ pub fn umg_layout_block_offset_and_size(ox: f32, oy: f32, sx: f32, sy: f32) -> (
 /// @derived ShooterGame.exe FSlateHyperlinkRun::SetTextRange, FSlateHyperlinkRun::GetTextRange
 @budget(max_heap_allocs: 0)
 pub fn umg_slate_hyperlink_text_range(begin_idx: i32, end_idx: i32) -> (i32, i32) {
-    let run = blood_ark_functions.FSlateHyperlinkRun {}
-    run.set_text_range(blood_ark_functions.FTextRange { begin_index: begin_idx, end_index: end_idx })
-    let r = run.get_text_range()
+    let run = blood_ark_client_core.FSlateHyperlinkRun {}
+    blood_ark_client_ui_widgets.f_slate_hyperlink_run__set_text_range(mut run, blood_ark_client_core.FTextRange { begin_index: begin_idx, end_index: end_idx })
+    let r = blood_ark_client_ui_widgets.f_slate_hyperlink_run__get_text_range(run)
     (r.begin_index, r.end_index)
 }
 
@@ -586,22 +586,22 @@ pub fn umg_slate_hyperlink_text_range(begin_idx: i32, end_idx: i32) -> (i32, i32
 /// @derived ShooterGame.exe FSlateApplication::GetApplicationScale, FSlateApplication::GetDeltaTime, FSlateApplication::IsExternalUIOpened
 @budget(max_heap_allocs: 0)
 pub fn umg_slate_app_state(scale: f32, dt: f32, external_ui_open: bool) -> (f32, f32, bool) {
-    let app = blood_ark_functions.FSlateApplication {
+    let app = blood_ark_client_core.FSlateApplication {
         scale,
         current_time: dt.to_f64(),
         last_tick_time: 0.0f64,
         b_is_external_ui_opened: external_ui_open,
     }
-    (app.get_application_scale(), app.get_delta_time(), app.is_external_ui_opened())
+    (blood_ark_client_ui_widgets.f_slate_application__get_application_scale(app), app.get_delta_time(), app.is_external_ui_opened())
 }
 
 /// Toggles ambient occlusion and screen-space reflections via lifted `ShooterGame.exe` `FEngineShowFlags`.
 /// @derived ShooterGame.exe FEngineShowFlags::SetAmbientOcclusion
 @budget(max_heap_allocs: 0)
 pub fn umg_show_flags_set(ao: bool, ssr: bool) -> (bool, bool) {
-    let sf = blood_ark_functions.FEngineShowFlags {}
-    sf.set_ambient_occlusion(ao)
-    sf.set_screen_space_reflections(ssr)
+    let sf = blood_ark_client_core.FEngineShowFlags {}
+    blood_ark_client_screen.f_engine_show_flags__set_ambient_occlusion(mut sf, ao)
+    blood_ark_client_screen.f_engine_show_flags__set_screen_space_reflections(mut sf, ssr)
     (sf.ambient_occlusion, sf.screen_space_reflections)
 }
 
@@ -609,11 +609,11 @@ pub fn umg_show_flags_set(ao: bool, ssr: bool) -> (bool, bool) {
 /// @derived ShooterGame.exe FGeometry::MakeRoot
 @budget(max_heap_allocs: 0)
 pub fn umg_geometry_local_to_abs(w: f32, h: f32, scale: f32, tx: f32, ty: f32, lx: f32, ly: f32) -> (f32, f32) {
-    let g = blood_ark_functions.FGeometry.make_root(
-        blood_ark_functions.FVector2D { x: w, y: h },
-        blood_ark_functions.FSlateLayoutTransform { scale, translation_x: tx, translation_y: ty },
+    let g = blood_ark_client_screen.f_geometry__make_root(
+        blood_ark_client_core.FVector2D { x: w, y: h },
+        blood_ark_client_core.FSlateLayoutTransform { scale, translation_x: tx, translation_y: ty },
     )
-    let p = g.local_to_absolute(blood_ark_functions.FVector2D { x: lx, y: ly })
+    let p = blood_ark_client_screen.f_geometry__local_to_absolute(g, blood_ark_client_core.FVector2D { x: lx, y: ly })
     (p.x, p.y)
 }
 
@@ -621,26 +621,26 @@ pub fn umg_geometry_local_to_abs(w: f32, h: f32, scale: f32, tx: f32, ty: f32, l
 /// @derived ShooterGame.exe FGuid::IsValid
 @budget(max_heap_allocs: 0)
 pub fn umg_guid_is_valid(a: u32, b: u32, c: u32, d: u32) -> bool {
-    blood_ark_functions.FGuid { a, b, c, d }.is_valid()
+    blood_ark_client_screen.f_guid__is_valid(blood_ark_client_core.FGuid { a, b, c, d })
 }
 
 /// Queries modifier key flags via lifted `ShooterGame.exe` `FInputEvent`.
 /// @derived ShooterGame.exe FInputEvent::IsAltDown
 @budget(max_heap_allocs: 0)
 pub fn umg_input_modifiers(alt: bool, ctrl: bool, shift: bool) -> (bool, bool, bool) {
-    let ev = blood_ark_functions.FInputEvent {
+    let ev = blood_ark_client_core.FInputEvent {
         modifier_keys_b_is_left_alt_down: alt,
         modifier_keys_b_is_left_control_down: ctrl,
         modifier_keys_b_is_left_shift_down: shift,
     }
-    (ev.is_alt_down(), ev.is_control_down(), ev.is_shift_down())
+    (blood_ark_client_screen.f_input_event__is_alt_down(ev), ev.is_control_down(), ev.is_shift_down())
 }
 
 /// Copies a linear color with replaced alpha via lifted `ShooterGame.exe` `FLinearColor::CopyWithNewOpacity`.
 /// @derived ShooterGame.exe FLinearColor::CopyWithNewOpacity
 @budget(max_heap_allocs: 0)
 pub fn umg_linear_color_with_opacity(r: f32, g: f32, b: f32, new_a: f32) -> (f32, f32, f32, f32) {
-    let c = blood_ark_functions.FLinearColor { r, g, b, a: 1.0f32 }.copy_with_new_opacity(new_a)
+    let c = blood_ark_client_screen.f_linear_color__copy_with_new_opacity(blood_ark_client_core.FLinearColor { r, g, b, a: 1.0f32 }, new_a)
     (c.r, c.g, c.b, c.a)
 }
 
@@ -648,15 +648,15 @@ pub fn umg_linear_color_with_opacity(r: f32, g: f32, b: f32, new_a: f32) -> (f32
 /// @derived ShooterGame.exe FPointerEvent::GetWheelDelta
 @budget(max_heap_allocs: 0)
 pub fn umg_pointer_wheel_delta(delta: f32) -> f32 {
-    blood_ark_functions.FPointerEvent { wheel_or_gesture_delta_y: delta }.get_wheel_delta()
+    blood_ark_client_screen.f_pointer_event__get_wheel_delta(blood_ark_client_core.FPointerEvent { wheel_or_gesture_delta_y: delta })
 }
 
 /// Releases mouse capture and queries handled state via lifted `ShooterGame.exe` `FReply`.
 /// @derived ShooterGame.exe FReply::ReleaseMouseCapture
 @budget(max_heap_allocs: 0)
 pub fn umg_reply_release_mouse(handled: bool) -> (bool, bool) {
-    let r = blood_ark_functions.FReply { b_is_handled: handled }
-    let _ = r.release_mouse_capture()
+    let r = blood_ark_client_core.FReply { b_is_handled: handled }
+    let _ = blood_ark_client_screen.f_reply__release_mouse_capture(mut r)
     (r.is_event_handled(), r.b_release_mouse_capture)
 }
 
@@ -665,11 +665,11 @@ pub fn umg_reply_release_mouse(handled: bool) -> (bool, bool) {
 @budget(max_heap_allocs: 0)
 pub fn umg_widget_refs(btn: u64, preview: u64, opts: i32, active_item: u64, anchor: u64) -> (u64, u64, i32, u64, u64) {
     (
-        blood_ark_functions.UButton { my_button_object: btn }.get_button_ref(),
-        blood_ark_functions.UCharacterViewPanelWidget { preview_widget: preview }.get_preview_widget(),
-        blood_ark_functions.UComboBoxString { options_count: opts }.get_options_count(),
-        blood_ark_functions.UContextMenu { active_item }.get_active_item(),
-        blood_ark_functions.UContextMenuItem { submenu_anchor: anchor }.get_submenu_anchor(),
+        blood_ark_client_screen.u_button__get_button_ref(blood_ark_client_core.UButton { my_button_object: btn }),
+        blood_ark_client_core.UCharacterViewPanelWidget { preview_widget: preview }.get_preview_widget(),
+        blood_ark_client_core.UComboBoxString { options_count: opts }.get_options_count(),
+        blood_ark_client_core.UContextMenu { active_item }.get_active_item(),
+        blood_ark_client_core.UContextMenuItem { submenu_anchor: anchor }.get_submenu_anchor(),
     )
 }
 
@@ -677,20 +677,20 @@ pub fn umg_widget_refs(btn: u64, preview: u64, opts: i32, active_item: u64, anch
 /// @derived ShooterGame.exe FControllerEvent::GetAnalogValue
 @budget(max_heap_allocs: 0)
 pub fn umg_controller_analog(val: f32) -> f32 {
-    blood_ark_functions.FControllerEvent { analog_value: val }.get_analog_value()
+    blood_ark_client_screen.f_controller_event__get_analog_value(blood_ark_client_core.FControllerEvent { analog_value: val })
 }
 
 /// Multiplies a linear color by parent tint and opacity via lifted `ShooterGame.exe` `UCustomCanvasWidget::TintColor`.
 /// @derived ShooterGame.exe UCustomCanvasWidget::TintColor
 @budget(max_heap_allocs: 0)
 pub fn umg_custom_canvas_tint_color(pr: f32, pg: f32, pb: f32, pa: f32, r: f32, g: f32, b: f32, a: f32, mul: f32) -> (f32, f32, f32, f32) {
-    let w = blood_ark_functions.UCustomCanvasWidget {
+    let w = blood_ark_client_core.UCustomCanvasWidget {
         current_parent_tint_color_and_opacity_r: pr,
         current_parent_tint_color_and_opacity_g: pg,
         current_parent_tint_color_and_opacity_b: pb,
         current_parent_tint_color_and_opacity_a: pa,
     }
-    let c = w.tint_color(blood_ark_functions.FLinearColor { r, g, b, a }, mul)
+    let c = blood_ark_client_ui_widgets.u_custom_canvas_widget__tint_color(w, blood_ark_client_core.FLinearColor { r, g, b, a }, mul)
     (c.r, c.g, c.b, c.a)
 }
 
@@ -698,9 +698,9 @@ pub fn umg_custom_canvas_tint_color(pr: f32, pg: f32, pb: f32, pa: f32, r: f32, 
 /// @derived ShooterGame.exe FTextBlockStyle::SetShadowOffset
 @budget(max_heap_allocs: 0)
 pub fn umg_text_style_shadow(r: f32, g: f32, b: f32, a: f32, ox: f32, oy: f32) -> (f32, f32, f32) {
-    let st = blood_ark_functions.FTextBlockStyle {}
-    let _ = st.set_shadow_color_and_opacity(blood_ark_functions.FLinearColor { r, g, b, a })
-    let _ = st.set_shadow_offset(blood_ark_functions.FVector2D { x: ox, y: oy })
+    let st = blood_ark_client_core.FTextBlockStyle {}
+    let _ = blood_ark_client_ui_widgets.f_text_block_style__set_shadow_color_and_opacity(mut st, blood_ark_client_core.FLinearColor { r, g, b, a })
+    let _ = st.set_shadow_offset(blood_ark_client_core.FVector2D { x: ox, y: oy })
     (st.shadow_color_and_opacity_a, st.shadow_offset_x, st.shadow_offset_y)
 }
 
@@ -708,14 +708,14 @@ pub fn umg_text_style_shadow(r: f32, g: f32, b: f32, a: f32, ox: f32, oy: f32) -
 /// @derived ShooterGame.exe FWidgetStyle::BlendColorAndOpacityTint
 @budget(max_heap_allocs: 0)
 pub fn umg_widget_style_tint(r: f32, g: f32, b: f32, a: f32) -> (f32, f32, f32, f32) {
-    let ws = blood_ark_functions.FWidgetStyle {
+    let ws = blood_ark_client_core.FWidgetStyle {
         color_and_opacity_tint_r: 1.0f32,
         color_and_opacity_tint_g: 1.0f32,
         color_and_opacity_tint_b: 1.0f32,
         color_and_opacity_tint_a: 1.0f32,
     }
-    let c = blood_ark_functions.FLinearColor { r, g, b, a }
-    let _ = ws.blend_color_and_opacity_tint(c)
+    let c = blood_ark_client_core.FLinearColor { r, g, b, a }
+    let _ = blood_ark_client_ui_widgets.f_widget_style__blend_color_and_opacity_tint(mut ws, c)
     let _ = ws.set_foreground_color(c)
     (ws.color_and_opacity_tint_r, ws.color_and_opacity_tint_g, ws.color_and_opacity_tint_b, ws.color_and_opacity_tint_a)
 }
@@ -724,12 +724,12 @@ pub fn umg_widget_style_tint(r: f32, g: f32, b: f32, a: f32) -> (f32, f32, f32, 
 /// @derived ShooterGame.exe FSlateTextRun::SetTextRange
 @budget(max_heap_allocs: 0)
 pub fn umg_text_and_widget_run_ranges(begin_idx: i32, end_idx: i32) -> (i32, i32, i32, i32) {
-    let tr = blood_ark_functions.FSlateTextRun {}
-    let wr = blood_ark_functions.FSlateWidgetRun {}
-    let range = blood_ark_functions.FTextRange { begin_index: begin_idx, end_index: end_idx }
-    tr.set_text_range(range)
-    wr.set_text_range(range)
-    let tr_out = tr.get_text_range()
+    let tr = blood_ark_client_core.FSlateTextRun {}
+    let wr = blood_ark_client_core.FSlateWidgetRun {}
+    let range = blood_ark_client_core.FTextRange { begin_index: begin_idx, end_index: end_idx }
+    blood_ark_client_ui_widgets.f_slate_text_run__set_text_range(mut tr, range)
+    blood_ark_client_ui_widgets.f_slate_widget_run__set_text_range(mut wr, range)
+    let tr_out = blood_ark_client_ui_widgets.f_slate_text_run__get_text_range(tr)
     let wr_out = wr.get_text_range()
     (tr_out.begin_index, tr_out.end_index, wr_out.begin_index, wr_out.end_index)
 }
@@ -738,11 +738,11 @@ pub fn umg_text_and_widget_run_ranges(begin_idx: i32, end_idx: i32) -> (i32, i32
 /// @derived ShooterGame.exe FButtonStyle::SetNormalPadding
 @budget(max_heap_allocs: 0)
 pub fn umg_style_padding(left: f32, top: f32, right: f32, bottom: f32) -> (f32, f32, f32) {
-    let m = blood_ark_functions.FMargin { left, top, right, bottom }
-    let bs = blood_ark_functions.FButtonStyle {}
-    let _ = bs.set_normal_padding(m)
+    let m = blood_ark_client_core.FMargin { left, top, right, bottom }
+    let bs = blood_ark_client_core.FButtonStyle {}
+    let _ = blood_ark_client_ui_widgets.f_button_style__set_normal_padding(mut bs, m)
     let _ = bs.set_pressed_padding(m)
-    let sb = blood_ark_functions.FSpinBoxStyle {}
+    let sb = blood_ark_client_core.FSpinBoxStyle {}
     let _ = sb.set_text_padding(m)
     (bs.normal_padding_left, bs.pressed_padding_top, sb.text_padding_right)
 }
@@ -751,11 +751,11 @@ pub fn umg_style_padding(left: f32, top: f32, right: f32, bottom: f32) -> (f32, 
 /// @derived ShooterGame.exe FTextLayout::GetWrappingDrawWidth
 @budget(max_heap_allocs: 0)
 pub fn umg_text_layout_wrap_width(wrap_w: f32, r: f32, g: f32, b: f32, a: f32) -> (f32, f32) {
-    let tl = blood_ark_functions.FTextLayout { wrapping_width: wrap_w }
-    let w = tl.get_wrapping_draw_width()
+    let tl = blood_ark_client_core.FTextLayout { wrapping_width: wrap_w }
+    let w = blood_ark_client_ui_widgets.f_text_layout__get_wrapping_draw_width(tl)
     tl.clear_wrapping_cache()
-    let tbs = blood_ark_functions.FTextBlockStyle {}
-    let _ = tbs.set_highlight_color(blood_ark_functions.FLinearColor { r, g, b, a })
+    let tbs = blood_ark_client_core.FTextBlockStyle {}
+    let _ = tbs.set_highlight_color(blood_ark_client_core.FLinearColor { r, g, b, a })
     (w, tbs.highlight_color_a)
 }
 
@@ -763,14 +763,14 @@ pub fn umg_text_layout_wrap_width(wrap_w: f32, r: f32, g: f32, b: f32, a: f32) -
 /// @derived ShooterGame.exe FCheckBoxStyle::SetCheckBoxType
 @budget(max_heap_allocs: 0)
 pub fn umg_extended_styles(cb_type: u32, overlap_w: f32, pad: f32) -> (u32, f32, f32) {
-    let cb = blood_ark_functions.FCheckBoxStyle {}
-    let _ = cb.set_check_box_type(cb_type)
-    let dt = blood_ark_functions.FDockTabStyle {}
+    let cb = blood_ark_client_core.FCheckBoxStyle {}
+    let _ = blood_ark_client_ui_widgets.f_check_box_style__set_check_box_type(mut cb, cb_type)
+    let dt = blood_ark_client_core.FDockTabStyle {}
     let _ = dt.set_overlap_width(overlap_w)
-    let _ = dt.set_tab_padding(blood_ark_functions.FMargin { left: pad, top: pad, right: pad, bottom: pad })
-    let fi = blood_ark_functions.FSlateFontInfo {}
-    let et = blood_ark_functions.FEditableTextBoxStyle {}
-    let tb = blood_ark_functions.FTextBlockStyle {}
+    let _ = dt.set_tab_padding(blood_ark_client_core.FMargin { left: pad, top: pad, right: pad, bottom: pad })
+    let fi = blood_ark_client_core.FSlateFontInfo {}
+    let et = blood_ark_client_core.FEditableTextBoxStyle {}
+    let tb = blood_ark_client_core.FTextBlockStyle {}
     let _ = et.set_font(fi)
     let _ = tb.set_font(fi)
     (cb.check_box_type.to_u32(), dt.overlap_width, dt.tab_padding_left)
@@ -780,20 +780,20 @@ pub fn umg_extended_styles(cb_type: u32, overlap_w: f32, pad: f32) -> (u32, f32,
 /// @derived ShooterGame.exe FSlateApplication::GetTickCount
 @budget(max_heap_allocs: 0)
 pub fn umg_slate_input_state(tick_s: f64, redirected: bool, img_baseline: i16, mat_h: u32, font_tex: u64) -> (f64, bool, i16, u32, u64) {
-    let app = blood_ark_functions.FSlateApplication { current_time: tick_s, b_redirected_controller_mouse: redirected }
-    let ir = blood_ark_functions.FSlateImageRun { baseline: img_baseline }
-    let mr = blood_ark_functions.FSlateMaterialResource { height: mat_h }
-    let fa = blood_ark_functions.FSlateFontAtlasRHI { font_texture_ptr: font_tex }
-    (app.get_tick_count(), app.is_redirected_controller_mouse(), ir.get_base_line(1.0f32), mr.get_height(), fa.get_engine_texture())
+    let app = blood_ark_client_core.FSlateApplication { current_time: tick_s, b_redirected_controller_mouse: redirected }
+    let ir = blood_ark_client_core.FSlateImageRun { baseline: img_baseline }
+    let mr = blood_ark_client_core.FSlateMaterialResource { height: mat_h }
+    let fa = blood_ark_client_core.FSlateFontAtlasRHI { font_texture_ptr: font_tex }
+    (blood_ark_client_ui_widgets.f_slate_application__get_tick_count(app), app.is_redirected_controller_mouse(), ir.get_base_line(1.0f32), mr.get_height(), fa.get_engine_texture())
 }
 
 /// Calls Slate RHI window-drawing begin/end policy hooks via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FSlateRHIRenderingPolicy::BeginDrawingWindows
 @budget(max_heap_allocs: 0)
 pub fn umg_rhi_window_draw_cycle() -> bool {
-    let p = blood_ark_functions.FSlateRHIRenderingPolicy {}
-    p.begin_drawing_windows()
-    p.end_drawing_windows()
+    let p = blood_ark_client_core.FSlateRHIRenderingPolicy {}
+    blood_ark_client_ui_widgets.f_slate_rhi_rendering_policy__begin_drawing_windows(mut p)
+    blood_ark_client_ui_widgets.f_slate_rhi_rendering_policy__end_drawing_windows(mut p)
     true
 }
 
@@ -801,18 +801,18 @@ pub fn umg_rhi_window_draw_cycle() -> bool {
 /// @derived ShooterGame.exe UDataListEntryButton_PrimalItem::IsCraftingBarVisible
 @budget(max_heap_allocs: 0)
 pub fn umg_item_bar_visibility(craft_queue: u16, repairing: bool, spoil_time: f32, is_bp: bool, folder_type: u8, btn_enabled: bool) -> (bool, bool, bool, bool, bool) {
-    let btn = blood_ark_functions.UDataListEntryButton_PrimalItem {}
-    let item = blood_ark_functions.UPrimalItem {
+    let btn = blood_ark_client_core.UDataListEntryButton_PrimalItem {}
+    let item = blood_ark_client_core.UPrimalItem {
         craft_queue,
         b_is_repairing: repairing,
         spoiling_time: spoil_time,
         b_is_blueprint: is_bp,
     }
-    let folder = blood_ark_functions.UDataListEntryButton_PrimalFolder { folder_type }
-    let eb = blood_ark_functions.UDataListEntryButton {}
-    eb.set_enabled(btn_enabled)
+    let folder = blood_ark_client_core.UDataListEntryButton_PrimalFolder { folder_type }
+    let eb = blood_ark_client_core.UDataListEntryButton {}
+    blood_ark_client_screen.u_data_list_entry_button__set_enabled(mut eb, btn_enabled)
     (
-        btn.is_crafting_bar_visible(item),
+        blood_ark_client_screen.u_data_list_entry_button_primal_item__is_crafting_bar_visible(btn, item),
         btn.is_repairing_bar_visible(item),
         btn.is_spoiling_bar_visible(item),
         folder.allow_dragging(),
@@ -824,23 +824,23 @@ pub fn umg_item_bar_visibility(craft_queue: u16, repairing: bool, spoil_time: f3
 /// @derived ShooterGame.exe UDataListEntryEngramList::GetEngramLevel
 @budget(max_heap_allocs: 0)
 pub fn umg_engram_tribe_mission_widgets(level: i32, count: i32, limit: i32, member_idx: i32, dist: f32) -> (i32, bool, i32, f32) {
-    let e = blood_ark_functions.UDataListEntryEngramList { engram_level: level, entry_count: count, widget_limit: limit }
-    let tm = blood_ark_functions.UTribeMemberButtonWidget {}
-    tm.set_index(member_idx)
-    let ml = blood_ark_functions.UMissionListEntryWidget {}
-    ml.set_distance_to_dispatcher(dist)
-    (e.get_engram_level(), e.is_full(), tm.get_index(), ml.get_distance_to_dispatcher())
+    let e = blood_ark_client_core.UDataListEntryEngramList { engram_level: level, entry_count: count, widget_limit: limit }
+    let tm = blood_ark_client_core.UTribeMemberButtonWidget {}
+    blood_ark_client_screen.u_tribe_member_button_widget__set_index(mut tm, member_idx)
+    let ml = blood_ark_client_core.UMissionListEntryWidget {}
+    blood_ark_client_screen.u_mission_list_entry_widget__set_distance_to_dispatcher(mut ml, dist)
+    (blood_ark_client_screen.u_data_list_entry_engram_list__get_engram_level(e), e.is_full(), tm.get_index(), ml.get_distance_to_dispatcher())
 }
 
 /// Reads and updates display resolution, fullscreen mode, audio volumes, and post-processing quality via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe UGameUserSettings::GetScreenResolution
 @budget(max_heap_allocs: 0)
 pub fn umg_user_settings_display_audio(w: i32, h: i32, mode: u32, master_vol: f32, amb_vol: f32, pp_qual: i32) -> (i32, i32, i32, u32, f32, f32, i32) {
-    let gus = blood_ark_functions.UGameUserSettings {}
-    gus.set_screen_resolution(blood_ark_functions.FIntPoint { x: w, y: h })
-    gus.set_fullscreen_mode(mode)
-    let res = gus.get_screen_resolution()
-    let sus = blood_ark_functions.UShooterGameUserSettings {
+    let gus = blood_ark_client_core.UGameUserSettings {}
+    blood_ark_client_screen.u_game_user_settings__set_screen_resolution(mut gus, blood_ark_client_core.FIntPoint { x: w, y: h })
+    blood_ark_client_screen.u_game_user_settings__set_fullscreen_mode(mut gus, mode)
+    let res = blood_ark_client_screen.u_game_user_settings__get_screen_resolution(gus)
+    let sus = blood_ark_client_core.UShooterGameUserSettings {
         master_audio_volume: master_vol,
         ambient_sound_volume: amb_vol,
         scalability_quality_post_process_quality: pp_qual,
@@ -852,7 +852,7 @@ pub fn umg_user_settings_display_audio(w: i32, h: i32, mode: u32, master_vol: f3
 /// @derived ShooterGame.exe UInventoryPanelWidget::GetInventoryDataList
 @budget(max_heap_allocs: 0)
 pub fn umg_inventory_panel_widgets(creatures: u64, craft: u64, inv: u64, search: u64, sort_btn: u64, tooltip_btn: u64) -> (u64, u64, u64, u64, u64, u64) {
-    let p = blood_ark_functions.UInventoryPanelWidget {
+    let p = blood_ark_client_core.UInventoryPanelWidget {
         ark_creatures_panel: creatures,
         crafting_data_list: craft,
         inventory_data_list: inv,
@@ -860,71 +860,71 @@ pub fn umg_inventory_panel_widgets(creatures: u64, craft: u64, inv: u64, search:
         sort_menu_button: sort_btn,
         tooltip_toggle_button: tooltip_btn,
     }
-    (p.get_ark_creatures_panel(), p.get_crafting_data_list(), p.get_inventory_data_list(), p.get_search_text_box(), p.get_sort_menu_button(), p.get_tooltip_toggle_button())
+    (blood_ark_client_screen.u_inventory_panel_widget__get_ark_creatures_panel(p), p.get_crafting_data_list(), p.get_inventory_data_list(), p.get_search_text_box(), p.get_sort_menu_button(), p.get_tooltip_toggle_button())
 }
 
 /// Reads host/list/main-menu session entry button pointers via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe UDataListEntryButton_HostSession::GetButton
 @budget(max_heap_allocs: 0)
 pub fn umg_session_entry_buttons(host_btn: u64, save_btn: u64, srv_btn: u64, list_btn: u64, main_btn: u64) -> (u64, u64, u64, u64, u64) {
-    let hs = blood_ark_functions.UDataListEntryButton_HostSession {
+    let hs = blood_ark_client_core.UDataListEntryButton_HostSession {
         button: host_btn,
         delete_save_data_button: save_btn,
         delete_server_data_button: srv_btn,
     }
-    let ls = blood_ark_functions.UDataListEntryButton_ListSession { button: list_btn }
-    let mm = blood_ark_functions.UDataListEntryButton_MainMenu { button: main_btn }
-    (hs.get_button(), hs.get_save_data_button(), hs.get_server_data_button(), ls.get_button(), mm.get_button())
+    let ls = blood_ark_client_core.UDataListEntryButton_ListSession { button: list_btn }
+    let mm = blood_ark_client_core.UDataListEntryButton_MainMenu { button: main_btn }
+    (blood_ark_client_screen.u_data_list_entry_button_host_session__get_button(hs), hs.get_save_data_button(), hs.get_server_data_button(), blood_ark_client_screen.u_data_list_entry_button_host_session__get_button(ls), blood_ark_client_screen.u_data_list_entry_button_host_session__get_button(mm))
 }
 
 /// Reads dino upload entry widget pointers and upload-ready flag via lifted `ShooterGame.exe` `UDinoListButtonWidget`.
 /// @derived ShooterGame.exe UDinoListButtonWidget::IsValidForUpload
 @budget(max_heap_allocs: 0)
 pub fn umg_dino_list_entry(btn: u64, ready_upload: bool) -> (u64, u64, bool) {
-    let d = blood_ark_functions.UDinoListButtonWidget { button: btn, b_is_ready_to_upload: ready_upload }
-    (d.get_button(), d.get_dino_info(), d.is_valid_for_upload())
+    let d = blood_ark_client_core.UDinoListButtonWidget { button: btn, b_is_ready_to_upload: ready_upload }
+    (blood_ark_client_screen.u_dino_list_button_widget__get_button(d), d.get_dino_info(), d.is_valid_for_upload())
 }
 
 /// Reads creature/stats panel parent UI and sub-panel pointers via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe UInventoryStatsPanel::GetPlayerStatsPanel
 @budget(max_heap_allocs: 0)
 pub fn umg_stats_and_equipment_panels(inv_ui: u64, player_p: u64, remote_p: u64, char_eq: u64, struct_eq: u64) -> (u64, u64, u64, u64, u64, u64) {
-    let ac = blood_ark_functions.UInventoryArkCreaturesPanel { inventory_ui: inv_ui }
-    let sp = blood_ark_functions.UInventoryStatsPanel { inventory_ui: inv_ui, player_stats_panel: player_p, remote_stats_panel: remote_p }
-    let sc = blood_ark_functions.UStatsPanelWidget_Character { equipment_data_list_panel: char_eq }
-    let ss = blood_ark_functions.UStatsPanelWidget_Structure { equipment_data_list_panel: struct_eq }
-    (ac.get_parent_primal_ui(), sp.get_parent_primal_ui(), sp.get_player_stats_panel(), sp.get_remote_stats_panel(), sc.get_equipment_data_list(), ss.get_equipment_data_list())
+    let ac = blood_ark_client_core.UInventoryArkCreaturesPanel { inventory_ui: inv_ui }
+    let sp = blood_ark_client_core.UInventoryStatsPanel { inventory_ui: inv_ui, player_stats_panel: player_p, remote_stats_panel: remote_p }
+    let sc = blood_ark_client_core.UStatsPanelWidget_Character { equipment_data_list_panel: char_eq }
+    let ss = blood_ark_client_core.UStatsPanelWidget_Structure { equipment_data_list_panel: struct_eq }
+    (blood_ark_client_screen.u_inventory_ark_creatures_panel__get_parent_primal_ui(ac), blood_ark_client_screen.u_inventory_ark_creatures_panel__get_parent_primal_ui(sp), sp.get_player_stats_panel(), sp.get_remote_stats_panel(), sc.get_equipment_data_list(), ss.get_equipment_data_list())
 }
 
 /// Reads mission/submenu/stat/trade widget handles and gamepad state via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe UPrimalUI::OnGamepadActiveChanged
 @budget(max_heap_allocs: 0)
 pub fn umg_misc_panel_handles(hub: u64, gamepad: bool, btn: u64) -> (u64, u64, u64, u64, u64, u64, u64, bool) {
-    let mb = blood_ark_functions.UMissionBiomeCompletionWidget { button: btn }
-    let ml = blood_ark_functions.UMissionListEntryWidget { button: btn }
-    let sm = blood_ark_functions.UPrimalSubMenuUI { parent_hub_ui: hub }
-    let ui = blood_ark_functions.UPrimalUI {}
-    ui.on_gamepad_active_changed(gamepad)
-    let sw = blood_ark_functions.UStatWidget { stat_upgrade_button: btn }
-    let tr = blood_ark_functions.UTradeItemButtonWidget { button: btn }
-    let sb = blood_ark_functions.USizeBox {}
-    (mb.get_button(), ml.get_button(), sm.get_parent_hub(), ui.get_parent_primal_ui_1(), sw.get_upgrade_button(), tr.get_button(), sb.get_slot_class(), ui.b_cached_is_gamepad_active)
+    let mb = blood_ark_client_core.UMissionBiomeCompletionWidget { button: btn }
+    let ml = blood_ark_client_core.UMissionListEntryWidget { button: btn }
+    let sm = blood_ark_client_core.UPrimalSubMenuUI { parent_hub_ui: hub }
+    let ui = blood_ark_client_core.UPrimalUI {}
+    blood_ark_client_screen.u_primal_ui__on_gamepad_active_changed(mut ui, gamepad)
+    let sw = blood_ark_client_core.UStatWidget { stat_upgrade_button: btn }
+    let tr = blood_ark_client_core.UTradeItemButtonWidget { button: btn }
+    let sb = blood_ark_client_core.USizeBox {}
+    (blood_ark_client_screen.u_mission_biome_completion_widget__get_button(mb), blood_ark_client_screen.u_mission_biome_completion_widget__get_button(ml), sm.get_parent_hub(), ui.get_parent_primal_ui_1(), sw.get_upgrade_button(), blood_ark_client_screen.u_mission_biome_completion_widget__get_button(tr), sb.get_slot_class(), ui.b_cached_is_gamepad_active)
 }
 
 /// Evaluates Slate rect inset/intersection/empty/top-left, texture resource dimensions, widget children handle, and wrapping cache reset via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FSlateRect::IntersectionWith
 pub fn umg_slate_rect_and_texture_ops(pad: f32, tex_w: i32, tex_h: i32) -> (f32, f32, f32, f32, bool, u32, u32, u64, bool) {
-    let a = blood_ark_functions.FSlateRect { left: 0.0f32, top: 0.0f32, right: 100.0f32, bottom: 80.0f32 }
-    let inset = a.inset_by(blood_ark_functions.FMargin { left: pad, top: pad, right: pad, bottom: pad })
-    let inter = inset.intersection_with(blood_ark_functions.FSlateRect { left: 20.0f32, top: 20.0f32, right: 200.0f32, bottom: 200.0f32 })
+    let a = blood_ark_client_core.FSlateRect { left: 0.0f32, top: 0.0f32, right: 100.0f32, bottom: 80.0f32 }
+    let inset = blood_ark_client_ui_widgets.f_slate_rect__inset_by(a, blood_ark_client_core.FMargin { left: pad, top: pad, right: pad, bottom: pad })
+    let inter = inset.intersection_with(blood_ark_client_core.FSlateRect { left: 20.0f32, top: 20.0f32, right: 200.0f32, bottom: 200.0f32 })
     let tl = inter.get_top_left()
     let empty = inter.is_empty()
-    let tr = blood_ark_functions.FSlateUTextureResource {}
-    let tex = blood_ark_functions.UTexture2D { platform_data: 1u64 }
-    let pd = blood_ark_functions.FTexturePlatformData { size_x: tex_w, size_y: tex_h }
-    let ch = blood_ark_functions.FSlateWidgetRun {}.get_children()
-    let lm: Vec<blood_ark_functions.FTextLayout_FLineModel> = [blood_ark_functions.FTextLayout_FLineModel { has_wrapping_information: true }]
-    let layout = blood_ark_functions.FTextLayout { line_models_count: 1i32, line_models: lm }
+    let tr = blood_ark_client_core.FSlateUTextureResource {}
+    let tex = blood_ark_client_core.UTexture2D { platform_data: 1u64 }
+    let pd = blood_ark_client_core.FTexturePlatformData { size_x: tex_w, size_y: tex_h }
+    let ch = blood_ark_client_core.FSlateWidgetRun {}.get_children()
+    let lm: Vec<blood_ark_client_core.FTextLayout_FLineModel> = [blood_ark_client_core.FTextLayout_FLineModel { has_wrapping_information: true }]
+    let layout = blood_ark_client_core.FTextLayout { line_models_count: 1i32, line_models: lm }
     layout.clear_wrapping_cache()
     (tl.x, tl.y, inter.right, inter.bottom, empty, tr.get_width(tex, pd), tr.get_height(tex, pd), ch, layout.line_models[0].has_wrapping_information)
 }

@@ -177,17 +177,17 @@ test "ranged projectile RPC bunches encode non-empty wire bitstreams" {
 /// @derived ShooterGame.exe UPrimalItem::SetEngramBlueprint
 @budget(max_heap_allocs: 0)
 pub fn primal_item_stats_and_misc(clip: i32, dmg: f32, stat_val: i32, color_id: i32, sound_ptr: u64) -> (i32, f32, bool, bool, i32, i32, u64, u64, f32) {
-    let it = blood_ark_functions.UPrimalItem {
+    let it = blood_ark_client_core.UPrimalItem {
         weapon_clip_ammo: clip.to_u32(),
         shield_damage_to_durability_ratio: 1.0f32,
         item_color_id_0: color_id.to_u32().to_i16(),
     }
-    it.set_item_stat_values(0i32, stat_val)
-    it.set_engram_blueprint()
-    let blocked = it.handle_shield_damage_blocking_implementation(0u64, dmg, blood_ark_functions.FDamageEvent {}, 0u64, 0u64)
+    blood_ark_client_player_base.u_primal_item__set_item_stat_values(mut it, 0i32, stat_val)
+    blood_ark_client_player_base.u_primal_item__set_engram_blueprint(mut it)
+    let blocked = blood_ark_client_player_base.u_primal_item__handle_shield_damage_blocking_implementation(it, 0u64, dmg, blood_ark_client_core.FDamageEvent {}, 0u64, 0u64)
     let snd = it.override_crouching_sound_implementation(sound_ptr, false, 0i32)
-    let markers = blood_ark_functions.UPrimalLocalProfile {}.get_map_markers()
-    let lerped = blood_ark_functions.UVictoryCore.bpf_lerp_fast(0.0f32, 10.0f32, 0.5f32)
+    let markers = blood_ark_client_core.UPrimalLocalProfile {}.get_map_markers()
+    let lerped = blood_ark_client_player_base.u_victory_core__bpf_lerp_fast(0.0f32, 10.0f32, 0.5f32)
     (it.get_weapon_clip_ammo(), blocked, it.b_is_engram, it.b_is_blueprint, it.get_item_stat_values(0i32), it.get_item_color_id(0i32), snd, markers, lerped)
 }
 
@@ -195,12 +195,12 @@ pub fn primal_item_stats_and_misc(clip: i32, dmg: f32, stat_val: i32, color_id: 
 /// @derived ShooterGame.exe FItemNetID::CombinedNumber
 @budget(max_heap_allocs: 0)
 pub fn net_item_id_and_component_flags(id1: u32, id2: u32, replicates: bool) -> (u64, bool, bool, u64, u64) {
-    let comb = blood_ark_functions.FItemNetID { item_id1: id1, item_id2: id2 }.combined_number()
-    let tf = blood_ark_functions.FTickFunction { b_registered: true }
+    let comb = blood_ark_client_player_base.f_item_net_id__combined_number(blood_ark_client_core.FItemNetID { item_id1: id1, item_id2: id2 })
+    let tf = blood_ark_client_core.FTickFunction { b_registered: true }
     tf.forced_reset()
-    let is_rep = blood_ark_functions.UActorComponent { b_replicates: replicates }.get_is_replicated()
-    let pid = blood_ark_functions.UAssetObjectProperty {}.get_id()
-    let cfg = blood_ark_functions.UCameraModifier_Climbing.static_config_name()
+    let is_rep = blood_ark_client_core.UActorComponent { b_replicates: replicates }.get_is_replicated()
+    let pid = blood_ark_client_core.UAssetObjectProperty {}.get_id()
+    let cfg = blood_ark_client_player_base.u_camera_modifier_climbing__static_config_name()
     (comb, tf.b_registered, is_rep, pid, cfg)
 }
 
@@ -208,15 +208,15 @@ pub fn net_item_id_and_component_flags(id1: u32, id2: u32, replicates: bool) -> 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::BPDirectSetCurrentStatusValue
 @budget(max_heap_allocs: 0)
 pub fn primal_status_direct_and_points(cur: f32, max_v: f32, pts: i32) -> (f32, f32, f32, u32, i32) {
-    let sc = blood_ark_functions.UPrimalCharacterStatusComponent {}
-    sc.bp_direct_set_current_status_value(0u32, cur)
-    sc.bp_direct_set_max_status_value(0u32, max_v)
-    sc.set_level_up_points(0u32, false, pts)
+    let sc = blood_ark_client_core.UPrimalCharacterStatusComponent {}
+    blood_ark_client_player_base.u_primal_character_status_component__bp_direct_set_current_status_value(mut sc, 0u32, cur)
+    blood_ark_client_player_base.u_primal_character_status_component__bp_direct_set_max_status_value(mut sc, 0u32, max_v)
+    blood_ark_client_player_base.u_primal_character_status_component__set_level_up_points(mut sc, 0u32, false, pts)
     (
-        sc.bp_get_current_status_value(0u32),
+        blood_ark_client_player_base.u_primal_character_status_component__bp_get_current_status_value(sc, 0u32),
         sc.bp_get_max_status_value(0u32),
         sc.bp_get_percent_status_value(0u32),
-        blood_ark_functions.UPrimalCharacterStatusComponent.convert_int_to_character_status_enum(0i32),
+        blood_ark_client_player_base.u_primal_character_status_component__convert_int_to_character_status_enum(0i32),
         sc.get_level_up_points(0u32, false),
     )
 }
@@ -225,45 +225,45 @@ pub fn primal_status_direct_and_points(cur: f32, max_v: f32, pts: i32) -> (f32, 
 /// @derived ShooterGame.exe UPrimalInventoryComponent::GetGrinderSettings_Implementation
 @budget(max_heap_allocs: 0)
 pub fn primal_inventory_grinder_and_ids(folder_idx: i32, id1: u32, id2: u32) -> (i32, f32, i32, bool, u32, u32) {
-    let inv = blood_ark_functions.UPrimalInventoryComponent {}
+    let inv = blood_ark_client_core.UPrimalInventoryComponent {}
     let g0 = 0i32
     let g1 = 0.0f32
     let g2 = 0i32
-    inv.get_grinder_settings_implementation(mut g0, mut g1, mut g2)
-    let nid = blood_ark_functions.FItemNetID { item_id1: id1, item_id2: id2 }
-    inv.set_next_item_consumption_id_implementation(nid)
-    inv.set_next_item_spoiling_id_implementation(nid)
-    (g0, g1, g2, inv.is_server_custom_folder(folder_idx), inv.next_item_consumption_id_item_id1, inv.next_item_spoiling_id_item_id2)
+    blood_ark_client_player_base.u_primal_inventory_component__get_grinder_settings_implementation(inv, mut g0, mut g1, mut g2)
+    let nid = blood_ark_client_core.FItemNetID { item_id1: id1, item_id2: id2 }
+    blood_ark_client_player_base.u_primal_inventory_component__set_next_item_consumption_id_implementation(mut inv, nid)
+    blood_ark_client_player_base.u_primal_inventory_component__set_next_item_spoiling_id_implementation(mut inv, nid)
+    (g0, g1, g2, blood_ark_client_player_base.u_primal_inventory_component__is_server_custom_folder(inv, folder_idx), inv.next_item_consumption_id_item_id1, inv.next_item_spoiling_id_item_id2)
 }
 
 /// Queries GPS/map flags, weapon owner/mesh/ammo/aim-offset, and gamepad use-press via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe APrimalWeaponGPS::ForceFirstPerson
 @budget(max_heap_allocs: 0)
 pub fn weapon_gps_and_owner_info(zoom_gps: bool, owner_ptr: u64, mesh_ptr: u64, ammo: i32) -> (bool, bool, bool, u64, u64, i32, bool, bool) {
-    let gps = blood_ark_functions.APrimalWeaponGPS { b_zoom_in_gps: zoom_gps, b_show_gps: zoom_gps, b_show_map: false }
-    let w = blood_ark_functions.AShooterWeapon { my_pawn: owner_ptr, mesh3_p_object: mesh_ptr, b_use_alternate_aim_offset: true }
-    w.set_ammo_in_clip(ammo)
-    let pc = blood_ark_functions.AShooterPlayerController { b_use_pressed_from_gamepad: true }
-    (gps.force_first_person(), gps.is_showing_gps(), gps.is_showing_map(), w.get_pawn_owner(), w.get_skeletal_mesh_component(), w.current_ammo_in_clip, w.use_alternate_aim_offset_anim(), pc.use_was_pressed_from_gamepad())
+    let gps = blood_ark_client_core.APrimalWeaponGPS { b_zoom_in_gps: zoom_gps, b_show_gps: zoom_gps, b_show_map: false }
+    let w = blood_ark_client_core.AShooterWeapon { my_pawn: owner_ptr, mesh3_p_object: mesh_ptr, b_use_alternate_aim_offset: true }
+    blood_ark_client_player_base.a_shooter_weapon__set_ammo_in_clip(mut w, ammo)
+    let pc = blood_ark_client_core.AShooterPlayerController { b_use_pressed_from_gamepad: true }
+    (blood_ark_client_player_base.a_primal_weapon_gps__force_first_person(gps), gps.is_showing_gps(), gps.is_showing_map(), w.get_pawn_owner(), w.get_skeletal_mesh_component(), w.current_ammo_in_clip, w.use_alternate_aim_offset_anim(), pc.use_was_pressed_from_gamepad())
 }
 
 /// Clamps bow projectile speed and queries alternate aim offset via lifted `ShooterGame.exe` `APrimalWeaponBow`.
 /// @derived ShooterGame.exe APrimalWeaponBow::ServerClampProjectileSpeed
 @budget(max_heap_allocs: 0)
 pub fn weapon_bow_clamp_and_aim(speed: f32, min_spd: f32, max_spd: f32, pulling: bool) -> (f32, bool) {
-    let bow = blood_ark_functions.APrimalWeaponBow {
+    let bow = blood_ark_client_core.APrimalWeaponBow {
         minimum_initial_speed: min_spd,
         maximum_initial_speed: max_spd,
         b_is_pulling_string: pulling,
     }
-    (bow.server_clamp_projectile_speed(speed), bow.use_alternate_aim_offset_anim())
+    (blood_ark_client_player_base.a_primal_weapon_bow__server_clamp_projectile_speed(bow, speed), bow.use_alternate_aim_offset_anim())
 }
 
 /// Queries and resets weapon run/fire/melee/reload/ammo flags via lifted `ShooterGame.exe` `AShooterWeapon`.
 /// @derived ShooterGame.exe AShooterWeapon::CanRun
 @budget(max_heap_allocs: 0)
 pub fn weapon_state_flags(state: u32, allow_run: bool, do_melee: bool, uses_ammo: bool) -> (bool, bool, bool, bool, bool, bool, bool) {
-    let w = blood_ark_functions.AShooterWeapon {
+    let w = blood_ark_client_core.AShooterWeapon {
         current_state: state,
         b_allow_running: allow_run,
         b_allow_running_while_melee_attacking: true,
@@ -272,7 +272,7 @@ pub fn weapon_state_flags(state: u32, allow_run: bool, do_melee: bool, uses_ammo
         b_playing_camera_anim_fpv: true,
         weapon_config_b_uses_ammo: uses_ammo,
     }
-    let can_run = w.can_run()
+    let can_run = blood_ark_client_player_base.a_shooter_weapon__can_run(w)
     let firing = w.is_firing()
     let melee = w.is_in_melee_attack()
     let fpv = w.is_playing_camera_anim_fpv()
@@ -286,19 +286,19 @@ pub fn weapon_state_flags(state: u32, allow_run: bool, do_melee: bool, uses_ammo
 /// @derived ShooterGame.exe AShooterWeapon_Climb::IsClimbing
 @budget(max_heap_allocs: 0)
 pub fn weapon_climb_and_tripwire(climb_mode: u8, doing_wire: bool) -> (bool, bool, bool, bool) {
-    let c = blood_ark_functions.AShooterWeapon_Climb { climbing_mode: climb_mode }
-    let tw = blood_ark_functions.APrimalStructureTripwire { b_doing_wire_check: doing_wire }
-    (c.allow_status_recovery(), c.allow_unequip_implementation(), c.is_climbing(), tw.is_doing_wire_check())
+    let c = blood_ark_client_core.AShooterWeapon_Climb { climbing_mode: climb_mode }
+    let tw = blood_ark_client_core.APrimalStructureTripwire { b_doing_wire_check: doing_wire }
+    (blood_ark_client_player_base.a_shooter_weapon_climb__allow_status_recovery(c), c.allow_unequip_implementation(), c.is_climbing(), tw.is_doing_wire_check())
 }
 
 /// Syncs melee lock VFX value and GPS transponder visibility via lifted `ShooterGame.exe` `AShooterWeapon_*`.
 /// @derived ShooterGame.exe AShooterWeapon_MeleeLock::OnRep_LockValue
 @budget(max_heap_allocs: 0)
 pub fn weapon_lock_and_gps_transponders(lock_val: f32, show_transponders: bool) -> (f32, bool) {
-    let lock_w = blood_ark_functions.AShooterWeapon_MeleeLock { lock_value: lock_val }
-    lock_w.on_rep_lock_value()
-    let gps = blood_ark_functions.AShooterWeapon_PlacerTransGPS {}
-    gps.client_show_transponders_implementation(show_transponders)
+    let lock_w = blood_ark_client_core.AShooterWeapon_MeleeLock { lock_value: lock_val }
+    blood_ark_client_answering.a_shooter_weapon_melee_lock__on_rep_lock_value(mut lock_w)
+    let gps = blood_ark_client_core.AShooterWeapon_PlacerTransGPS {}
+    blood_ark_client_answering.a_shooter_weapon_placer_trans_gps__client_show_transponders_implementation(mut gps, show_transponders)
     (lock_w.lock_vfx_value, gps.b_show_transponders_info)
 }
 
@@ -306,43 +306,43 @@ pub fn weapon_lock_and_gps_transponders(lock_val: f32, show_transponders: bool) 
 /// @derived ShooterGame.exe AShooterProjectile::PostNetReceiveVelocity
 @budget(max_heap_allocs: 0)
 pub fn projectile_receive_velocity(vx: f32, vy: f32, vz: f32) -> (f32, f32, f32) {
-    let proj = blood_ark_functions.AShooterProjectile { movement_comp_object: 1u64 }
-    let mv = blood_ark_functions.UProjectileMovementComponent {}
-    proj.post_net_receive_velocity(blood_ark_functions.FVector { x: vx, y: vy, z: vz }, mut mv)
+    let proj = blood_ark_client_core.AShooterProjectile { movement_comp_object: 1u64 }
+    let mv = blood_ark_client_core.UProjectileMovementComponent {}
+    blood_ark_client_answering.a_shooter_projectile__post_net_receive_velocity(mut proj, blood_ark_client_core.FVector { x: vx, y: vy, z: vz }, mut mv)
     (mv.velocity_x, mv.velocity_y, mv.velocity_z)
 }
 
 /// Counts alive boids via lifted `ShooterGame.exe` `AShooterProjectile_Swarm::GetNumberOfBoidsInFlight`.
 /// @derived ShooterGame.exe AShooterProjectile_Swarm::GetNumberOfBoidsInFlight
 pub fn swarm_boids_in_flight(alive_count: u64) -> i32 {
-    let boids: Vec<blood_ark_functions.FBoid> = []
+    let boids: Vec<blood_ark_client_core.FBoid> = []
     for _ in 0u64..alive_count {
-        boids.push(blood_ark_functions.FBoid { b_is_alive: true })
+        boids.push(blood_ark_client_core.FBoid { b_is_alive: true })
     }
-    blood_ark_functions.AShooterProjectile_Swarm { swarm_data_count: boids.len().to_i32(), swarm_data: boids }.get_number_of_boids_in_flight()
+    blood_ark_client_answering.a_shooter_projectile_swarm__get_number_of_boids_in_flight(blood_ark_client_core.AShooterProjectile_Swarm { swarm_data_count: boids.len().to_i32(), swarm_data: boids })
 }
 
 /// Reads turret muzzle flash socket and skeletal mesh component handles via lifted `ShooterGame.exe` `APrimalStructureTurret`.
 /// @derived ShooterGame.exe APrimalStructureTurret::GetMuzzleFlashSocketName
 @budget(max_heap_allocs: 0)
 pub fn turret_mesh_and_socket(mesh_ptr: u64) -> (u64, u64) {
-    let t = blood_ark_functions.APrimalStructureTurret { my_skeletal_mesh_comp: mesh_ptr }
-    (t.get_muzzle_flash_socket_name(), t.get_skeletal_mesh_component())
+    let t = blood_ark_client_core.APrimalStructureTurret { my_skeletal_mesh_comp: mesh_ptr }
+    (blood_ark_client_answering.a_primal_structure_turret__get_muzzle_flash_socket_name(t), t.get_skeletal_mesh_component())
 }
 
 /// Checks whether a placed bear trap is armed (not a preview) via lifted `ShooterGame.exe` `APrimalStructureBearTrap::IsTrapPrepared`.
 /// @derived ShooterGame.exe APrimalStructureBearTrap::IsTrapPrepared
 @budget(max_heap_allocs: 0)
 pub fn bear_trap_is_prepared(is_preview: bool) -> bool {
-    blood_ark_functions.APrimalStructureBearTrap { b_is_preview_structure: is_preview }.is_trap_prepared(0.0f32)
+    blood_ark_client_answering.a_primal_structure_bear_trap__is_trap_prepared(blood_ark_client_core.APrimalStructureBearTrap { b_is_preview_structure: is_preview }, 0.0f32)
 }
 
 /// Checks and clears the controller 3D-values-dirty flag via lifted `ShooterGame.exe` `AShooterPlayerController`.
 /// @derived ShooterGame.exe AShooterPlayerController::Get3DValuesAreDirty
 @budget(max_heap_allocs: 0)
 pub fn controller_clear_3d_dirty(was_dirty: bool) -> bool {
-    let pc = blood_ark_functions.AShooterPlayerController { cached_position_m_dirty: was_dirty }
-    let before = pc.get3_d_values_are_dirty()
+    let pc = blood_ark_client_core.AShooterPlayerController { cached_position_m_dirty: was_dirty }
+    let before = blood_ark_client_answering.a_shooter_player_controller__get3_d_values_are_dirty(pc)
     pc.clear3_d_values_are_dirty()
     before && !pc.get3_d_values_are_dirty()
 }

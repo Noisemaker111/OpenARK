@@ -1,0 +1,61 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_shared_3".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_shared_lifted
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s2_shared_3_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "UWorld::GetPrimitiveOctreeIterator" => {
+            let this = blood_ark_client_core.Nl_UWorld { internal_specialized_primitive_octree_0: f.thing(["this.InternalSpecializedPrimitiveOctree.0"]), foreground_line_batcher: f.number(["this.ForegroundLineBatcher"]), game_state: f.number(["this.GameState"]), linked_proxy_meshes_pairs_elements_data_data: f.number(["this.LinkedProxyMeshes.Pairs.Elements.Data#data"]) }
+            let arg1 = f.number(["arg0"])
+            let xmm3 = f.number(["xmm3"])
+            let n1_0 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n14_13 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_16 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_19 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_22 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_25 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_28 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_31 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n14_34 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n23_47 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let arg4 = f.number(["arg3"])
+            let given = u_world_get_primitive_octree_iterator(this, arg1, xmm3, n1_0, n14_13, n14_16, n14_19, n14_22, n14_25, n14_28, n14_31, n14_34, n23_47, arg4, mut f.heard)
+            f.give("${given}")
+        }
+        "UWorld::LineTraceMulti#1" => {
+            let this = blood_ark_client_core.Nl_UWorld {  }
+            let arg1 = f.thing(["arg0"])
+            let given = u_world_line_trace_multi_1(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWorld::LineTraceMulti#2" => {
+            let this = blood_ark_client_core.Nl_UWorld { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            let given = u_world_line_trace_multi_2(this, arg1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UWorld::ProcessLevelStreamingVolumes" => {
+            let this = blood_ark_client_core.Nl_UWorld { streaming_volume_update_delay: f.number(["this.StreamingVolumeUpdateDelay"]).to_i32(), streaming_levels_count: f.number(["this.StreamingLevels#num"]).to_i32() }
+            let arg3 = f.number(["arg2"])
+            u_world_process_level_streaming_volumes(mut this, arg3, mut f.heard)
+            f.put(["this.StreamingVolumeUpdateDelay"], "${this.streaming_volume_update_delay}")
+            f.give("-")
+        }
+        "UWorld::SetNewWorldOrigin" => {
+            let this = blood_ark_client_core.Nl_UWorld { origin_location_x: f.number(["this.OriginLocation.X"]).to_i32(), origin_location_y: f.number(["this.OriginLocation.Y"]).to_i32(), origin_location_z: f.number(["this.OriginLocation.Z"]).to_i32(), current_level_pending_visibility: f.thing(["this.CurrentLevelPendingVisibility"]), navigation_system: f.thing(["this.NavigationSystem"]), ai_system: f.thing(["this.AISystem"]), requested_origin_location_x: f.number(["this.RequestedOriginLocation.X"]).to_i32(), requested_origin_location_y: f.number(["this.RequestedOriginLocation.Y"]).to_i32(), requested_origin_location_z: f.number(["this.RequestedOriginLocation.Z"]).to_i32(), physics_scene: f.thing(["this.PhysicsScene"]) }
+            let arg1_obj = blood_ark_client_core.Nl_FIntVector { x: f.number(["arg0.X"]).to_i32(), y: f.number(["arg0.Y"]).to_i32(), z: f.number(["arg0.Z"]).to_i32() }
+            let n1_12 = blood_ark_client_core.Nl_UNavigationSystem {}
+            let given = u_world_set_new_world_origin(mut this, arg1_obj, n1_12, mut f.heard)
+            f.put(["this.OriginLocation.X"], "${this.origin_location_x}")
+            f.put(["this.OriginLocation.Y"], "${this.origin_location_y}")
+            f.put(["this.OriginLocation.Z"], "${this.origin_location_z}")
+            f.put(["this.RequestedOriginLocation.X"], "${this.requested_origin_location_x}")
+            f.put(["this.RequestedOriginLocation.Y"], "${this.requested_origin_location_y}")
+            f.put(["this.RequestedOriginLocation.Z"], "${this.requested_origin_location_z}")
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

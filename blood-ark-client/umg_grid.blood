@@ -60,8 +60,8 @@ pub fn umg_grid_reach(cells: [f32], at: i32, span: i32) -> (f32, f32) {
         items.push(cells[i])
         total += cells[i]
     }
-    let arr = blood_ark_functions.TArray_float_TSizedDefaultAllocator_32 { count: items.len().to_i32(), items__: items }
-    blood_ark_functions.SGridPanel.compute_partial_sums(mut arr)
+    let arr = blood_ark_client_core.TArray_float_TSizedDefaultAllocator_32 { count: items.len().to_i32(), items__: items }
+    blood_ark_client_ui_widgets.s_grid_panel__compute_partial_sums(mut arr)
     let from = if at <= 0i32 { 0.0f32 } else if at.to_u64() < arr.items__.len() { arr.items__[at.to_u64()] } else { total }
     let end_i = at + span
     let end = if end_i <= 0i32 { 0.0f32 } else if end_i.to_u64() < arr.items__.len() { arr.items__[end_i.to_u64()] } else { total }

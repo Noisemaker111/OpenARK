@@ -198,12 +198,12 @@ priv fn hud_new_survivor_most() -> SurvivorStats { ReplicatedPlayerStatus.defaul
 @budget(max_heap_allocs: 0)
 pub fn hud_percent_status_value(current: f32, max_val: f32) -> f32 {
     if max_val <= 0.0f32 { return 0.0f32 }
-    let ch = blood_ark_functions.APrimalCharacter {}
-    let sc = blood_ark_functions.UPrimalCharacterStatusComponent {
+    let ch = blood_ark_client_core.APrimalCharacter {}
+    let sc = blood_ark_client_core.UPrimalCharacterStatusComponent {
         current_status_values_0: current,
         max_status_values_0: max_val,
     }
-    ch.get_percent_status_value(0u32, sc)
+    blood_ark_client_player_base.a_primal_character__get_percent_status_value(ch, 0u32, sc)
 }
 
 /// Shows values this client works out itself, until a server tells the real ones.
@@ -853,143 +853,143 @@ pub fn UmgHudUi.emit_quads(
 /// `UHUDCustomStatusWidget` functions (`blood_ark_functions`).
 /// @derived ShooterGame.exe UHUDCustomStatusWidget
 pub struct HudCustomElement {
-    pub raw: blood_ark_functions.FHUDElement
+    pub raw: blood_ark_client_core.FHUDElement
 }
 
 pub fn HudCustomElement.new() -> HudCustomElement {
-    HudCustomElement { raw: blood_ark_functions.FHUDElement {} }
+    HudCustomElement { raw: blood_ark_client_core.FHUDElement {} }
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_anchor(mut el: HudCustomElement, min_x: f32, min_y: f32, max_x: f32, max_y: f32) {
-    let a = blood_ark_functions.FAnchors { minimum_x: min_x, minimum_y: min_y, maximum_x: max_x, maximum_y: max_y }
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_anchor(mut el.raw, a)
+    let a = blood_ark_client_core.FAnchors { minimum_x: min_x, minimum_y: min_y, maximum_x: max_x, maximum_y: max_y }
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_anchor(mut el.raw, a)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_bg_color(mut el: HudCustomElement, r: f32, g: f32, b: f32, a: f32) {
-    let c = blood_ark_functions.FLinearColor { r, g, b, a }
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_background_image_color(mut el.raw, c)
+    let c = blood_ark_client_core.FLinearColor { r, g, b, a }
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_background_image_color(mut el.raw, c)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_icon_color(mut el: HudCustomElement, r: f32, g: f32, b: f32, a: f32) {
-    let c = blood_ark_functions.FLinearColor { r, g, b, a }
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_icon_color(mut el.raw, c)
+    let c = blood_ark_client_core.FLinearColor { r, g, b, a }
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_icon_color(mut el.raw, c)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_icon_padding(mut el: HudCustomElement, left: f32, top: f32, right: f32, bottom: f32) {
-    let m = blood_ark_functions.FMargin { left, top, right, bottom }
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_icon_padding(mut el.raw, m)
+    let m = blood_ark_client_core.FMargin { left, top, right, bottom }
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_icon_padding(mut el.raw, m)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_icon_scale(mut el: HudCustomElement, sx: f32, sy: f32) {
-    let v = blood_ark_functions.FVector2D { x: sx, y: sy }
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_icon_scale(mut el.raw, v)
+    let v = blood_ark_client_core.FVector2D { x: sx, y: sy }
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_icon_scale(mut el.raw, v)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_location(mut el: HudCustomElement, x: f32, y: f32) {
-    let v = blood_ark_functions.FVector2D { x, y }
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_location(mut el.raw, v)
+    let v = blood_ark_client_core.FVector2D { x, y }
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_location(mut el.raw, v)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_progress(mut el: HudCustomElement, pct: f32) {
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_progress(mut el.raw, pct)
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_progress(mut el.raw, pct)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_image(mut el: HudCustomElement, tex: u64, force_show: bool, use_stretch: bool, keep_aspect: bool) {
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_image(mut el.raw, tex, force_show, use_stretch, keep_aspect)
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_image(mut el.raw, tex, force_show, use_stretch, keep_aspect)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_progress_bar_padding(mut el: HudCustomElement, left: f32, top: f32, right: f32, bottom: f32) {
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_progress_bar_padding(mut el.raw, blood_ark_functions.FMargin { left, top, right, bottom })
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_progress_bar_padding(mut el.raw, blood_ark_client_core.FMargin { left, top, right, bottom })
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_progress_bar_scale(mut el: HudCustomElement, sx: f32, sy: f32) {
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_progress_bar_scale(mut el.raw, blood_ark_functions.FVector2D { x: sx, y: sy })
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_progress_bar_scale(mut el.raw, blood_ark_client_core.FVector2D { x: sx, y: sy })
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_progress_color(mut el: HudCustomElement, r: f32, g: f32, b: f32, a: f32) {
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_progress_color(mut el.raw, blood_ark_functions.FLinearColor { r, g, b, a })
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_progress_color(mut el.raw, blood_ark_client_core.FLinearColor { r, g, b, a })
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_scale(mut el: HudCustomElement, sx: f32, sy: f32) {
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_scale(mut el.raw, blood_ark_functions.FVector2D { x: sx, y: sy })
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_scale(mut el.raw, blood_ark_client_core.FVector2D { x: sx, y: sy })
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_size(mut el: HudCustomElement, w: f32, h: f32) {
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_size(mut el.raw, blood_ark_functions.FVector2D { x: w, y: h })
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_size(mut el.raw, blood_ark_client_core.FVector2D { x: w, y: h })
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_text_color(mut el: HudCustomElement, r: f32, g: f32, b: f32, a: f32) {
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_text_color(mut el.raw, blood_ark_functions.FLinearColor { r, g, b, a })
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_text_color(mut el.raw, blood_ark_client_core.FLinearColor { r, g, b, a })
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_text_padding(mut el: HudCustomElement, left: f32, top: f32, right: f32, bottom: f32) {
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_text_padding(mut el.raw, blood_ark_functions.FMargin { left, top, right, bottom })
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_text_padding(mut el.raw, blood_ark_client_core.FMargin { left, top, right, bottom })
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_text_scale(mut el: HudCustomElement, scale: f32) {
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_text_scale(mut el.raw, scale)
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_text_scale(mut el.raw, scale)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_visibility(mut el: HudCustomElement, visible: bool) {
-    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_visibility(mut el.raw, visible)
+    blood_ark_client_ui_widgets.uhud_custom_status_widget__set_hud_element_visibility(mut el.raw, visible)
 }
 
 /// Rich-text HUD overlay wrapper backed directly by lifted `ShooterGame.exe`
 /// `FHUDRichTextOverlayData` functions (`blood_ark_functions`).
 /// @derived ShooterGame.exe FHUDRichTextOverlayData
 pub struct HudRichTextOverlay {
-    pub raw: blood_ark_functions.FHUDRichTextOverlayData
+    pub raw: blood_ark_client_core.FHUDRichTextOverlayData
 }
 
 pub fn HudRichTextOverlay.new() -> HudRichTextOverlay {
-    HudRichTextOverlay { raw: blood_ark_functions.FHUDRichTextOverlayData {} }
+    HudRichTextOverlay { raw: blood_ark_client_core.FHUDRichTextOverlayData {} }
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudRichTextOverlay.set_default_color(mut ov: HudRichTextOverlay, r: f32, g: f32, b: f32, a: f32) {
-    let c = blood_ark_functions.FLinearColor { r, g, b, a }
-    ov.raw.set_hud_rich_text_overlay_default_text_color(c)
+    let c = blood_ark_client_core.FLinearColor { r, g, b, a }
+    blood_ark_client_ui_widgets.fhud_rich_text_overlay_data__set_hud_rich_text_overlay_default_text_color(mut ov.raw, c)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudRichTextOverlay.set_instigator(mut ov: HudRichTextOverlay, instigator: u64) {
-    ov.raw.set_hud_rich_text_overlay_instigator(instigator)
+    blood_ark_client_ui_widgets.fhud_rich_text_overlay_data__set_hud_rich_text_overlay_instigator(mut ov.raw, instigator)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudRichTextOverlay.set_position(mut ov: HudRichTextOverlay, x: f32, y: f32) {
-    let v = blood_ark_functions.FVector2D { x, y }
-    ov.raw.set_hud_rich_text_overlay_position(v)
+    let v = blood_ark_client_core.FVector2D { x, y }
+    blood_ark_client_ui_widgets.fhud_rich_text_overlay_data__set_hud_rich_text_overlay_position(mut ov.raw, v)
 }
 
 @budget(max_heap_allocs: 0)
 pub fn HudRichTextOverlay.set_scale(mut ov: HudRichTextOverlay, scale: f32) {
-    ov.raw.set_hud_rich_text_overlay_scale(scale)
+    blood_ark_client_ui_widgets.fhud_rich_text_overlay_data__set_hud_rich_text_overlay_scale(mut ov.raw, scale)
 }
 
 /// Applies alpha to an RGBA color using lifted `ShooterGame.exe` `FColor::WithAlpha`.
 /// @derived ShooterGame.exe FColor::WithAlpha
 @budget(max_heap_allocs: 0)
 pub fn hud_color_with_alpha(r: u8, g: u8, b: u8, a: u8) -> (u8, u8, u8, u8) {
-    let c = blood_ark_functions.FColor { r, g, b, a: 255u8 }
-    let out = c.with_alpha(a)
+    let c = blood_ark_client_core.FColor { r, g, b, a: 255u8 }
+    let out = blood_ark_client_ui_widgets.f_color__with_alpha(c, a)
     (out.r, out.g, out.b, out.a)
 }
 
@@ -1005,7 +1005,7 @@ pub fn hud_shooter_queries(
     owner: u64,
     subtitles: u64,
 ) -> (f32, f32, bool, u64, u64, u64) {
-    let sh = blood_ark_functions.AShooterHUD {
+    let sh = blood_ark_client_core.AShooterHUD {
         current_crosshair_screen_location_x: cross_x,
         current_crosshair_screen_location_y: cross_y,
         b_chat_visible: chat_visible,
@@ -1013,7 +1013,7 @@ pub fn hud_shooter_queries(
         player_owner: owner,
         my_subtitles_hud: subtitles,
     }
-    let cp = sh.get_current_crosshair_screen_location()
+    let cp = blood_ark_client_ui_widgets.a_shooter_hud__get_current_crosshair_screen_location(sh)
     (cp.x, cp.y, sh.is_chat_box_visible(), sh.get_chat_box_widget(), sh.get_player_owner(), sh.get_subtitles_widget())
 }
 

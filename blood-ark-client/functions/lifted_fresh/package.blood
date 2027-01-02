@@ -1,0 +1,9 @@
+/// Sub-package of `blood_ark_functions` split by subsystem to keep `blood check` fast and bounded in RAM.
+Package {
+    name: "blood_ark_client_lifted_fresh"
+    entry: "blood_ark_client_lifted_fresh"
+    deps: [
+        Dep { name: "blood_ark_client_core", source: .Path { path: "../core" } }
+        Dep { name: "blood_ark_frame", source: .Path { path: "../../../blood-ark-frame" } }
+    ]
+}

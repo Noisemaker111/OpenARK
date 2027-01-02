@@ -1,0 +1,198 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_call_it_sends".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_sound_calls
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s4_call_it_sends_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "APlayerController::ServerProcessNetExecCommandUnreliable" => {
+            let this = blood_ark_client_core.Nl_APlayerController { class: f.thing(["this.Class"]) }
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = blood_ark_client_core.Nl_FBPNetExecParams { string_param1_count: f.number(["arg2.StringParam1#num"]).to_i32(), string_param1_data: f.thing(["arg2.StringParam1#data"]) }
+            a_player_controller_server_process_net_exec_command_unreliable(this, arg3, arg3_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ServerRequestCancelMission" => {
+            let this = blood_ark_client_core.Nl_APrimalBuff_MissionData {  }
+            a_primal_buff_mission_data_server_request_cancel_mission(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ServerCallLandFlyerOne" => {
+            let this = blood_ark_client_core.Nl_APrimalCharacter {  }
+            a_primal_character_server_call_land_flyer_one(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::ServerClearRider" => {
+            let this = blood_ark_client_core.Nl_APrimalDinoCharacter {  }
+            a_primal_dino_character_server_clear_rider(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::ServerUpdateAttackTargets" => {
+            let this = blood_ark_client_core.Nl_APrimalDinoCharacter {  }
+            a_primal_dino_character_server_update_attack_targets(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalShip::Server_ResetPitch" => {
+            let this = blood_ark_client_core.Nl_APrimalShip {  }
+            a_primal_ship_server_reset_pitch(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStingerShip::Server_SetStrafeInputMagnitude" => {
+            let this = blood_ark_client_core.Nl_APrimalStingerShip {  }
+            a_primal_stinger_ship_server_set_strafe_input_magnitude(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalStructureTurretBallista::TryFiring" => {
+            let this = blood_ark_client_core.Nl_APrimalStructureTurretBallista {  }
+            a_primal_structure_turret_ballista_try_firing(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::PlayEmoteAnimation" => {
+            let this = blood_ark_client_core.Nl_AShooterCharacter {  }
+            a_shooter_character_play_emote_animation(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ServerRequestHexagonTrade" => {
+            let this = blood_ark_client_core.Nl_AShooterCharacter {  }
+            a_shooter_character_server_request_hexagon_trade(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ServerUpdateCurrentVoiceModeAsUInt32" => {
+            let this = blood_ark_client_core.Nl_AShooterCharacter {  }
+            a_shooter_character_server_update_current_voice_mode_as_u_int32(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerAddItemFromArkInventory" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_add_item_from_ark_inventory(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerCharacterUploadWithItems_Start" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = blood_ark_client_core.Nl_FArkTributePlayerData { player_data_bytes_count: f.number(["arg1.PlayerDataBytes#num"]).to_i32(), player_data_bytes_data: f.thing(["arg1.PlayerDataBytes#data"]), player_name_count: f.number(["arg1.PlayerName#num"]).to_i32(), player_name_data: f.thing(["arg1.PlayerName#data"]), player_stats_0_count: f.number(["arg1.PlayerStats.0#num"]).to_i32(), player_stats_0_data: f.thing(["arg1.PlayerStats.0#data"]), player_stats_1_count: f.number(["arg1.PlayerStats.1#num"]).to_i32(), player_stats_1_data: f.thing(["arg1.PlayerStats.1#data"]), player_stats_2_count: f.number(["arg1.PlayerStats.2#num"]).to_i32(), player_stats_2_data: f.thing(["arg1.PlayerStats.2#data"]), player_stats_3_count: f.number(["arg1.PlayerStats.3#num"]).to_i32(), player_stats_3_data: f.thing(["arg1.PlayerStats.3#data"]), player_stats_4_count: f.number(["arg1.PlayerStats.4#num"]).to_i32(), player_stats_4_data: f.thing(["arg1.PlayerStats.4#data"]), player_stats_5_count: f.number(["arg1.PlayerStats.5#num"]).to_i32(), player_stats_5_data: f.thing(["arg1.PlayerStats.5#data"]), player_stats_6_count: f.number(["arg1.PlayerStats.6#num"]).to_i32(), player_stats_6_data: f.thing(["arg1.PlayerStats.6#data"]), player_stats_7_count: f.number(["arg1.PlayerStats.7#num"]).to_i32(), player_stats_7_data: f.thing(["arg1.PlayerStats.7#data"]), player_stats_8_count: f.number(["arg1.PlayerStats.8#num"]).to_i32(), player_stats_8_data: f.thing(["arg1.PlayerStats.8#data"]), player_stats_9_count: f.number(["arg1.PlayerStats.9#num"]).to_i32(), player_stats_9_data: f.thing(["arg1.PlayerStats.9#data"]), player_stats_10_count: f.number(["arg1.PlayerStats.10#num"]).to_i32(), player_stats_10_data: f.thing(["arg1.PlayerStats.10#data"]), player_stats_11_count: f.number(["arg1.PlayerStats.11#num"]).to_i32(), player_stats_11_data: f.thing(["arg1.PlayerStats.11#data"]), uploading_server_map_name_count: f.number(["arg1.UploadingServerMapName#num"]).to_i32(), uploading_server_map_name_data: f.thing(["arg1.UploadingServerMapName#data"]), uploading_server_name_count: f.number(["arg1.UploadingServerName#num"]).to_i32(), uploading_server_name_data: f.thing(["arg1.UploadingServerName#data"]) }
+            a_shooter_player_controller_server_character_upload_with_items_start(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerDisallowPlayerToJoinNoCheck" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_server_disallow_player_to_join_no_check(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerGlobalCommand" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_controller_server_global_command(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerMultiUse" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_multi_use(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerReleaseSeatingStructure" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_release_seating_structure(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestDownloadDino" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FARKTributeDino { dino_class_name_count: f.number(["arg0.DinoClassName#num"]).to_i32(), dino_class_name_data: f.thing(["arg0.DinoClassName#data"]), dino_data_count: f.number(["arg0.DinoData#num"]).to_i32(), dino_data_data: f.thing(["arg0.DinoData#data"]), dino_name_count: f.number(["arg0.DinoName#num"]).to_i32(), dino_name_data: f.thing(["arg0.DinoName#data"]), dino_name_in_map_count: f.number(["arg0.DinoNameInMap#num"]).to_i32(), dino_name_in_map_data: f.thing(["arg0.DinoNameInMap#data"]), dino_stats_0_count: f.number(["arg0.DinoStats.0#num"]).to_i32(), dino_stats_0_data: f.thing(["arg0.DinoStats.0#data"]), dino_stats_1_count: f.number(["arg0.DinoStats.1#num"]).to_i32(), dino_stats_1_data: f.thing(["arg0.DinoStats.1#data"]), dino_stats_2_count: f.number(["arg0.DinoStats.2#num"]).to_i32(), dino_stats_2_data: f.thing(["arg0.DinoStats.2#data"]), dino_stats_3_count: f.number(["arg0.DinoStats.3#num"]).to_i32(), dino_stats_3_data: f.thing(["arg0.DinoStats.3#data"]), dino_stats_4_count: f.number(["arg0.DinoStats.4#num"]).to_i32(), dino_stats_4_data: f.thing(["arg0.DinoStats.4#data"]), dino_stats_5_count: f.number(["arg0.DinoStats.5#num"]).to_i32(), dino_stats_5_data: f.thing(["arg0.DinoStats.5#data"]), dino_stats_6_count: f.number(["arg0.DinoStats.6#num"]).to_i32(), dino_stats_6_data: f.thing(["arg0.DinoStats.6#data"]), dino_stats_7_count: f.number(["arg0.DinoStats.7#num"]).to_i32(), dino_stats_7_data: f.thing(["arg0.DinoStats.7#data"]), dino_stats_8_count: f.number(["arg0.DinoStats.8#num"]).to_i32(), dino_stats_8_data: f.thing(["arg0.DinoStats.8#data"]), dino_stats_9_count: f.number(["arg0.DinoStats.9#num"]).to_i32(), dino_stats_9_data: f.thing(["arg0.DinoStats.9#data"]), dino_stats_10_count: f.number(["arg0.DinoStats.10#num"]).to_i32(), dino_stats_10_data: f.thing(["arg0.DinoStats.10#data"]), dino_stats_11_count: f.number(["arg0.DinoStats.11#num"]).to_i32(), dino_stats_11_data: f.thing(["arg0.DinoStats.11#data"]) }
+            a_shooter_player_controller_server_request_download_dino(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestLevelUp" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_level_up(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerRequestRemoveWeaponClipAmmo" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_request_remove_weapon_clip_ammo(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerSendArkDataPayload" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg3 = f.thing(["arg2"])
+            let arg1_obj = blood_ark_client_core.Nl_FGuid { a: f.number(["arg0.A"]).to_u32(), b: f.number(["arg0.B"]).to_u32(), c: f.number(["arg0.C"]).to_u32(), d: f.number(["arg0.D"]).to_u32() }
+            a_shooter_player_controller_server_send_ark_data_payload(this, arg3, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerStartWeaponAltFire" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_start_weapon_alt_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerTransferAllToRemoteInventory" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg2_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg1*#num"]).to_i32(), data: f.thing(["arg1*#data"]) }
+            let arg3_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg2*#num"]).to_i32(), data: f.thing(["arg2*#data"]) }
+            let arg4 = f.thing(["arg3"])
+            let arg4_obj = blood_ark_client_core.Nl_FString {}
+            a_shooter_player_controller_server_transfer_all_to_remote_inventory(this, arg2, arg3, arg2_obj, arg3_obj, arg4, arg4_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ServerUploadDino" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_server_upload_dino(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerGetPlayerConnectedData" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState {  }
+            a_shooter_player_state_server_get_player_connected_data(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerRequestDinoOrderGroups" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState {  }
+            a_shooter_player_state_server_request_dino_order_groups(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerRequestRenameTribe" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FString { count: f.number(["arg0*#num"]).to_i32(), data: f.thing(["arg0*#data"]) }
+            a_shooter_player_state_server_request_rename_tribe(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerTribeRequestApplyRankGroupSettings" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState {  }
+            let arg2 = f.number(["arg1"])
+            let arg2_obj = blood_ark_client_core.Nl_FTribeRankGroup { rank_group_name_count: f.number(["arg1.RankGroupName#num"]).to_i32(), rank_group_name_data: f.thing(["arg1.RankGroupName#data"]) }
+            a_shooter_player_state_server_tribe_request_apply_rank_group_settings(this, arg2, arg2_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::ServerStopFire" => {
+            let this = blood_ark_client_core.Nl_AShooterWeapon {  }
+            a_shooter_weapon_server_stop_fire(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Climb::ServerReleaseClimbingAnchor" => {
+            let this = blood_ark_client_core.Nl_AShooterWeapon_Climb {  }
+            a_shooter_weapon_climb_server_release_climbing_anchor(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_Projectile::ServerFireProjectile" => {
+            let this = blood_ark_client_core.Nl_AShooterWeapon_Projectile {  }
+            a_shooter_weapon_projectile_server_fire_projectile(this, mut f.heard)
+            f.give("-")
+        }
+        "UCharacterMovementComponent::ServerMoveOld" => {
+            let this = blood_ark_client_core.Nl_UCharacterMovementComponent { class: f.thing(["this.Class"]) }
+            u_character_movement_component_server_move_old(this, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::ServerRemoveItemFromSlot" => {
+            let this = blood_ark_client_core.Nl_UPrimalInventoryComponent {  }
+            u_primal_inventory_component_server_remove_item_from_slot(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

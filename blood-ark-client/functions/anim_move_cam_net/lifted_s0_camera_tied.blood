@@ -1,0 +1,54 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_camera".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_anim_move_cam_net
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s0_camera_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "APlayerCameraManager::GetCameraViewPoint" => {
+            let this = blood_ark_client_core.Nl_APlayerCameraManager {  }
+            a_player_camera_manager_get_camera_view_point(this, f.heard)
+            f.give("-")
+        }
+        "FFinalPostProcessSettings::LerpTo" => {
+            let this = blood_ark_client_core.Nl_FFinalPostProcessSettings { contributing_lu_ts_count: f.number(["this.ContributingLUTs#num"]).to_i32(), contributing_lu_ts_room: f.number(["this.ContributingLUTs#max"]).to_i32(), contributing_lu_ts_data: f.number(["this.ContributingLUTs#data"]) }
+            let arg1 = f.thing(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            f_final_post_process_settings_lerp_to(mut this, arg1, xmm2, mut f.heard)
+            f.put(["this.ContributingLUTs#data"], f.heard.thing(this.contributing_lu_ts_data))
+            f.put(["this.ContributingLUTs#num"], "${this.contributing_lu_ts_count}")
+            f.put(["this.ContributingLUTs#max"], "${this.contributing_lu_ts_room}")
+            f.give("-")
+        }
+        "FSceneView::GetLODDistanceFactor" => {
+            let this = blood_ark_client_core.Nl_FSceneView { view_rect_max_x: f.number(["this.ViewRect.Max.X"]).to_i32(), view_rect_min_x: f.number(["this.ViewRect.Min.X"]).to_i32(), view_matrices_proj_matrix_m_0: f.f32(["this.ViewMatrices.ProjMatrix.M.0"]), view_rect_max_y: f.number(["this.ViewRect.Max.Y"]).to_i32(), view_rect_min_y: f.number(["this.ViewRect.Min.Y"]).to_i32(), view_matrices_proj_matrix_m_5: f.f32(["this.ViewMatrices.ProjMatrix.M.5"]) }
+            let given = f_scene_view_get_lod_distance_factor(this, f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UCameraModifier_CameraShake::ModifyCamera" => {
+            let this = blood_ark_client_core.Nl_UCameraModifier_CameraShake { b_pending_disable: f.bool(["this.bPendingDisable"]), alpha_in_time: f.f32(["this.AlphaInTime"]), alpha_out_time: f.f32(["this.AlphaOutTime"]), alpha: f.f32(["this.Alpha"]), active_shakes_count: f.number(["this.ActiveShakes#num"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let arg3_obj = blood_ark_client_core.Nl_FMinimalViewInfo { rotation_roll: f.f32(["arg2*.Rotation.Roll"]), location_x: f.f32(["arg2*.Location.X"]), location_z: f.f32(["arg2*.Location.Z"]), location_y: f.f32(["arg2*.Location.Y"]) }
+            let given = u_camera_modifier_camera_shake_modify_camera(mut this, arg1, xmm2, arg3_obj, mut f.heard)
+            f.put(["this.bDisabled"], if this.b_disabled { "T" } else { "F" })
+            f.put(["this.bPendingDisable"], if this.b_pending_disable { "T" } else { "F" })
+            f.put(["this.Alpha"], f.heard.f32(this.alpha))
+            f.put(["this.TargetAlpha"], f.heard.f32(this.target_alpha))
+            f.give(if given { "T" } else { "F" })
+        }
+        "ULocalPlayer::GetProjectionData" => {
+            let this = blood_ark_client_core.Nl_ULocalPlayer { player_controller: f.thing(["this.PlayerController"]), class: f.number(["this.Class"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), cached_unique_net_id_object: f.number(["this.CachedUniqueNetId.Object"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FViewport { hit_proxy_map_hit_proxies_data: f.thing(["arg0*.HitProxyMap.HitProxies#data"]), hit_proxy_map_hit_proxies_count: f.number(["arg0*.HitProxyMap.HitProxies#num"]).to_i32(), hit_proxy_map_hit_proxies_room: f.number(["arg0*.HitProxyMap.HitProxies#max"]).to_i32() }
+            let lvar_2_0 = blood_ark_client_core.Nl_FLockFreeVoidPointerListBase_FLink {}
+            let lvar_4_0 = blood_ark_client_core.Nl_FLockFreeVoidPointerListBase_FLink {}
+            let lvar_6_0 = blood_ark_client_core.Nl_FLockFreeVoidPointerListBase_FLink {}
+            let lvar_0_0 = blood_ark_client_core.Nl_FLockFreeVoidPointerListBase_FLink {}
+            let given = u_local_player_get_projection_data(this, arg1, arg1_obj, lvar_2_0, lvar_4_0, lvar_6_0, lvar_0_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

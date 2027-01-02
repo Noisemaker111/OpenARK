@@ -18,8 +18,8 @@ pub const PARTICLE_ZERO: ParticleVec = ParticleVec { x: 0.0f32, y: 0.0f32, z: 0.
 @overflow(wrap)
 @budget(max_heap_allocs: 0)
 pub fn particle_roll(mut seed: u32) -> f32 {
-    let rng = blood_ark_functions.FRandomStream { seed: seed.to_i32() }
-    let out = rng.get_fraction()
+    let rng = blood_ark_client_core.FRandomStream { seed: seed.to_i32() }
+    let out = blood_ark_client_shared_base.f_random_stream__get_fraction(mut rng)
     seed = rng.seed.to_u32()
     out
 }
@@ -265,13 +265,13 @@ priv fn particle_brought(given: f32, mode: u8, from_low: f32, from_high: f32, to
 /// @derived ShooterGame.exe UDistributionVectorConstant::GetValue
 @budget(max_heap_allocs: 0)
 fn particle_locked(v: ParticleVec, lock: u8) -> ParticleVec {
-    let dist = blood_ark_functions.UDistributionVectorConstant {
+    let dist = blood_ark_client_core.UDistributionVectorConstant {
         constant_x: v.x,
         constant_y: v.y,
         constant_z: v.z,
         locked_axes: lock,
     }
-    let out = dist.get_value(0.0f32, 0u64, 0i32, 0u64)
+    let out = blood_ark_client_fx_sky.u_distribution_vector_constant__get_value(dist, 0.0f32, 0u64, 0i32, 0u64)
     ParticleVec { x: out.x, y: out.y, z: out.z }
 }
 

@@ -1,9 +1,25 @@
-/// Functions of ARK's own client in Blood, made from the program's machine code by `stock-answers/native_blood.py`:
-/// getters, setters, constructors and the small rules between them, each on a struct with the fields it touches.
+/// Thin facade over the split `blood_ark_client_*` subsystem packages.
 Package {
     name: "blood_ark_functions"
     entry: "blood_ark_functions"
     deps: [
         Dep { name: "blood_ark_frame", source: .Path { path: "../../blood-ark-frame" } }
+        Dep { name: "blood_ark_client_anim_move_cam_net", source: .Path { path: "anim_move_cam_net" } }
+        Dep { name: "blood_ark_client_answering", source: .Path { path: "answering" } }
+        Dep { name: "blood_ark_client_core", source: .Path { path: "core" } }
+        Dep { name: "blood_ark_client_drawing", source: .Path { path: "drawing" } }
+        Dep { name: "blood_ark_client_fx_sky", source: .Path { path: "fx_sky" } }
+        Dep { name: "blood_ark_client_lifted_fresh", source: .Path { path: "lifted_fresh" } }
+        Dep { name: "blood_ark_client_lifted_split_0", source: .Path { path: "lifted_split_0" } }
+        Dep { name: "blood_ark_client_lifted_split_1", source: .Path { path: "lifted_split_1" } }
+        Dep { name: "blood_ark_client_lifted_wave2", source: .Path { path: "lifted_wave2" } }
+        Dep { name: "blood_ark_client_player_base", source: .Path { path: "player_base" } }
+        Dep { name: "blood_ark_client_player_lifted", source: .Path { path: "player_lifted" } }
+        Dep { name: "blood_ark_client_reading", source: .Path { path: "reading" } }
+        Dep { name: "blood_ark_client_screen", source: .Path { path: "screen" } }
+        Dep { name: "blood_ark_client_shared_base", source: .Path { path: "shared_base" } }
+        Dep { name: "blood_ark_client_shared_lifted", source: .Path { path: "shared_lifted" } }
+        Dep { name: "blood_ark_client_sound_calls", source: .Path { path: "sound_calls" } }
+        Dep { name: "blood_ark_client_ui_widgets", source: .Path { path: "ui_widgets" } }
     ]
 }

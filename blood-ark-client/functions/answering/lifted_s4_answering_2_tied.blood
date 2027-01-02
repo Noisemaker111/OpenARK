@@ -1,0 +1,259 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_answering_2".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_answering
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s4_answering_2_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "AShooterGameState::UpdateDynamicMusic" => {
+            let this = blood_ark_client_core.Nl_AShooterGameState { dynamic_music_audio_component: f.thing(["this.DynamicMusicAudioComponent"]), b_playing_dynamic_music: f.bool(["this.bPlayingDynamicMusic"]), net_driver_name: f.number(["this.NetDriverName"]), children_count: f.number(["this.Children#num"]).to_i32(), last_pre_replication_time: f.f64(["this.LastPreReplicationTime"]), network_spatialization_children_count: f.number(["this.NetworkSpatializationChildren#num"]).to_i32(), network_spatialization_children_room: f.number(["this.NetworkSpatializationChildren#max"]).to_i32(), replicated_components_room: f.number(["this.ReplicatedComponents#max"]).to_i32(), replicated_components_data: f.number(["this.ReplicatedComponents#data"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), dynamic_music_audio_component2: f.thing(["this.DynamicMusicAudioComponent2"]), children_data: f.number(["this.Children#data"]), children_room: f.number(["this.Children#max"]).to_i32() }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_0 = blood_ark_client_core.Nl_UAudioComponent {}
+            let engine = blood_ark_client_core.Nl_UEngine { audio_device: f.thing(["engine.AudioDevice"]) }
+            let n16_4 = blood_ark_client_core.Nl_FAudioDevice {}
+            let n1_62 = blood_ark_client_core.Nl_UAudioComponent {}
+            let lvar_2_8 = blood_ark_client_core.Nl_FActiveSound {}
+            let n21_32 = blood_ark_client_core.Nl_Unsigned_int {}
+            let lvar_40_6 = blood_ark_client_core.Nl_FActiveSound {}
+            let n79_87 = blood_ark_client_core.Nl_Unsigned_int {}
+            a_shooter_game_state_update_dynamic_music(this, xmm1, n1_0, engine, n16_4, n1_62, lvar_2_8, n21_32, lvar_40_6, n79_87, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientCollectedAchievementItem_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { primal_local_profile: f.thing(["this.PrimalLocalProfile"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), primary_actor_tick_target: f.number(["this.PrimaryActorTick.Target"]), player: f.thing(["this.Player"]), net_driver_name: f.number(["this.NetDriverName"]), primary_actor_tick_actual_tick_group: f.number(["this.PrimaryActorTick.ActualTickGroup"]).to_u8(), held_item_slot_time_6: f.f64(["this.HeldItemSlotTime.6"]), held_item_slot_time_5: f.f64(["this.HeldItemSlotTime.5"]), stasis_check_component: f.number(["this.StasisCheckComponent"]), primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]) }
+            let arg1 = f.number(["arg0"])
+            let engine = blood_ark_client_core.Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]), game_singleton: f.thing(["engine.GameSingleton"]) }
+            let e_22_4294967295 = blood_ark_client_core.Nl_FWorldContext {}
+            let e_23_4294967295 = blood_ark_client_core.Nl_FWorldContext {}
+            let n39_0 = blood_ark_client_core.Nl_ULocalPlayer {}
+            let n65_0 = blood_ark_client_core.Nl_ULocalPlayer {}
+            let n41_0 = blood_ark_client_core.Nl_ULocalPlayer {}
+            let n42_0 = blood_ark_client_core.Nl_ULocalPlayer {}
+            let n1_0 = blood_ark_client_core.Nl_UPrimalLocalProfile {}
+            let arr_371_u64: Vec<u64> = []
+            let arr_577_u64: Vec<u64> = []
+            let arr_6255_u64: Vec<u64> = []
+            a_shooter_player_controller_client_collected_achievement_item_implementation(this, arg1, engine, e_22_4294967295, e_23_4294967295, n39_0, n65_0, n41_0, n42_0, n1_0, arr_371_u64, arr_577_u64, arr_6255_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientFailedRemoveSaddle_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let world = blood_ark_client_core.Nl_UWorld { net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n16_1 = blood_ark_client_core.Nl_UNetDriver {}
+            let n1_0 = blood_ark_client_core.Nl_AShooterHUD {}
+            a_shooter_player_controller_client_failed_remove_saddle_implementation(this, world, n16_1, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyCantHarvest_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]) }
+            let world = blood_ark_client_core.Nl_UWorld { net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n16_1 = blood_ark_client_core.Nl_UNetDriver {}
+            let n1_0 = blood_ark_client_core.Nl_AShooterHUD {}
+            a_shooter_player_controller_client_notify_cant_harvest_implementation(this, world, n16_1, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyEditText_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), player: f.number(["this.Player"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = blood_ark_client_core.Nl_AShooterHUD {}
+            let world = blood_ark_client_core.Nl_UWorld { owning_game_instance: f.thing(["world.OwningGameInstance"]), net_driver: f.thing(["world.NetDriver"]) }
+            let n14_2 = blood_ark_client_core.Nl_APlayerController {}
+            let engine = blood_ark_client_core.Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let n172_118 = blood_ark_client_core.Nl_UPanelSlot {}
+            let n173_119 = blood_ark_client_core.Nl_UPanelSlot {}
+            let n109_40 = blood_ark_client_core.Nl_UScrollBox {}
+            let obj_0 = blood_ark_client_core.Nl_UPrimalUI {}
+            let n109_40_u_widget_switcher = blood_ark_client_core.Nl_UWidgetSwitcher {}
+            let n68_93 = blood_ark_client_core.Nl_UWidgetSwitcher {}
+            let n111_116 = blood_ark_client_core.Nl_UPanelSlot {}
+            let n112_117 = blood_ark_client_core.Nl_UPanelSlot {}
+            let n21_5 = blood_ark_client_core.Nl_UNetDriver {}
+            let n42_0 = blood_ark_client_core.Nl_AHUD {}
+            let n44_0 = blood_ark_client_core.Nl_AHUD {}
+            let n18_37 = blood_ark_client_core.Nl_UPlayer {}
+            let e_31_4294967295 = blood_ark_client_core.Nl_FWorldContext {}
+            let e_30_4294967295 = blood_ark_client_core.Nl_FWorldContext {}
+            let obj_0_u_user_widget = blood_ark_client_core.Nl_UUserWidget {}
+            let n23_41 = blood_ark_client_core.Nl_UWidgetBlueprintGeneratedClass {}
+            let n64_42 = blood_ark_client_core.Nl_UWidgetTree {}
+            let n20_79188184 = blood_ark_client_core.Nl_UObject {}
+            let obj_6 = blood_ark_client_core.Nl_UObject {}
+            let n68_40 = blood_ark_client_core.Nl_UPanelWidget {}
+            let arr_758_u64: Vec<u64> = []
+            let arr_963_u64: Vec<u64> = []
+            a_shooter_player_controller_client_notify_edit_text_implementation(this, arg1, n1_0, world, n14_2, engine, n172_118, n173_119, n109_40, obj_0, n109_40_u_widget_switcher, n68_93, n111_116, n112_117, n21_5, n42_0, n44_0, n18_37, e_31_4294967295, e_30_4294967295, obj_0_u_user_widget, n23_41, n64_42, n20_79188184, obj_6, n68_40, arr_758_u64, arr_963_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifySummonedDino_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), my_hud: f.thing(["this.MyHUD"]) }
+            let arg1 = f.number(["arg0"])
+            let n15_40 = blood_ark_client_core.Nl_UPrimalGameData {}
+            let n15_48 = blood_ark_client_core.Nl_UPrimalGameData {}
+            let cdo_u_object = blood_ark_client_core.Nl_UObject {}
+            let n18_7 = blood_ark_client_core.Nl_UObjectBaseUtility {}
+            let n25_8 = blood_ark_client_core.Nl_UObject {}
+            let n25_12 = blood_ark_client_core.Nl_UClass {}
+            let cdo_u_object_u_object_base_utility = blood_ark_client_core.Nl_UObjectBaseUtility {}
+            let n18_20 = blood_ark_client_core.Nl_UClass {}
+            let engine = blood_ark_client_core.Nl_UEngine { game_singleton: f.thing(["engine.GameSingleton"]) }
+            let arr_356 = blood_ark_client_core.Nl_FSetElementId {}
+            let arr_357 = blood_ark_client_core.Nl_FSetElementId {}
+            let world = blood_ark_client_core.Nl_UWorld { net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n43_24 = blood_ark_client_core.Nl_UNetDriver {}
+            let n1_23 = blood_ark_client_core.Nl_AShooterHUD {}
+            let heap4 = blood_ark_client_core.Nl_FHUDNotification {}
+            a_shooter_player_controller_client_notify_summoned_dino_implementation(this, arg1, n15_40, n15_48, cdo_u_object, n18_7, n25_8, n25_12, cdo_u_object_u_object_base_utility, n18_20, engine, arr_356, arr_357, world, n43_24, n1_23, heap4, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientOnDropAllNotReadyForUploadItemsFinished_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            let engine = blood_ark_client_core.Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let ui_scene = blood_ark_client_core.Nl_UUI_ClusterServersListSessions {}
+            a_shooter_player_controller_client_on_drop_all_not_ready_for_upload_items_finished_implementation(this, engine, ui_scene, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientReceiveStructuresPlacedOnFloor_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            a_shooter_player_controller_client_receive_structures_placed_on_floor_implementation(this, f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientRemoveItemFromSteamInventory_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { online_sub: f.thing(["this.OnlineSub"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let world = blood_ark_client_core.Nl_UWorld { game_state: f.thing(["world.GameState"]) }
+            let n14_0 = blood_ark_client_core.Nl_AShooterGameState {}
+            a_shooter_player_controller_client_remove_item_from_steam_inventory_implementation(this, world, n14_0, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSetSpectatorLocation_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { state_name: f.number(["this.StateName"]), player_state: f.thing(["this.PlayerState"]), spectator_pawn: f.thing(["this.SpectatorPawn"]) }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_APlayerState {}
+            let n1_8 = blood_ark_client_core.Nl_ASpectatorPawn {}
+            let n14_9 = blood_ark_client_core.Nl_USceneComponent {}
+            a_shooter_player_controller_client_set_spectator_location_implementation(this, arg1, n1_1, n1_8, n14_9, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientStartReceivingActorItems_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { role: f.number(["this.Role"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            a_shooter_player_controller_client_start_receiving_actor_items_implementation(this, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUpdateItemCustomData_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController {  }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let arg3_obj = blood_ark_client_core.Nl_FCustomItemData { custom_data_doubles_doubles_data: f.thing(["arg2.CustomDataDoubles.Doubles#data"]), custom_data_bytes_byte_arrays_data: f.thing(["arg2.CustomDataBytes.ByteArrays#data"]), custom_data_names_data: f.thing(["arg2.CustomDataNames#data"]), custom_data_classes_data: f.thing(["arg2.CustomDataClasses#data"]), custom_data_objects_data: f.thing(["arg2.CustomDataObjects#data"]), custom_data_floats_data: f.thing(["arg2.CustomDataFloats#data"]) }
+            a_shooter_player_controller_client_update_item_custom_data_implementation(this, arg1, arg3, arg3_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::CloseSteamStatusScene" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { my_hud: f.thing(["this.MyHUD"]), custom_time_dilation: f.f32(["this.CustomTimeDilation"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), primary_actor_tick_target: f.number(["this.PrimaryActorTick.Target"]) }
+            let n1_0 = blood_ark_client_core.Nl_AShooterHUD {}
+            let n13_1 = blood_ark_client_core.Nl_UUI_Inventory {}
+            let ui_scene = blood_ark_client_core.Nl_UPrimalUI {}
+            let n20_5 = blood_ark_client_core.Nl_UWidgetBlueprintGeneratedClass {}
+            let n20_14 = blood_ark_client_core.Nl_UUMGSequencePlayer {}
+            let engine = blood_ark_client_core.Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]), world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let n17_79331280 = blood_ark_client_core.Nl_FSlateApplication {}
+            let n74_28 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let n19_27 = blood_ark_client_core.Nl_UShooterGameViewportClient {}
+            let arr_18083_u64: Vec<u64> = []
+            let arr_18279_u64: Vec<u64> = []
+            a_shooter_player_controller_close_steam_status_scene(this, n1_0, n13_1, ui_scene, n20_5, n20_14, engine, n17_79331280, n74_28, n19_27, arr_18083_u64, arr_18279_u64, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::PlayHitMarkerStructureAlly_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerController { last_hit_marker_structure_time: f.f64(["this.LastHitMarkerStructureTime"]), b_last_hit_marker_structure_ally: f.bool(["this.bLastHitMarkerStructureAlly"]), primary_actor_tick_tick_group: f.number(["this.PrimaryActorTick.TickGroup"]).to_u8(), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]) }
+            let engine = blood_ark_client_core.Nl_UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]), game_user_settings_class_class: f.thing(["engine.GameUserSettingsClass.Class"]) }
+            let world = blood_ark_client_core.Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]) }
+            let obj_3 = blood_ark_client_core.Nl_UGameUserSettings {}
+            a_shooter_player_controller_play_hit_marker_structure_ally_implementation(mut this, engine, world, obj_3, mut f.heard)
+            f.put(["this.LastHitMarkerStructureTime"], f.heard.f64(this.last_hit_marker_structure_time))
+            f.put(["this.bLastHitMarkerStructureAlly"], if this.b_last_hit_marker_structure_ally { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerState::AcceptJoinAlliance" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState { my_tribe_data_tribe_id: f.number(["this.MyTribeData.TribeID"]).to_i32(), my_tribe_data_owner_player_data_id: f.number(["this.MyTribeData.OwnerPlayerDataID"]).to_u32(), my_player_data_struct_player_data_id: f.number(["this.MyPlayerDataStruct.PlayerDataID"]), role: f.number(["this.Role"]).to_u8(), my_player_data_struct_next_allowed_respawn_time: f.f64(["this.MyPlayerDataStruct.NextAllowedRespawnTime"]), default_item_slot_classes_5_class: f.number(["this.DefaultItemSlotClasses.5.Class"]), my_tribe_data_tribe_alliances_count: f.number(["this.MyTribeData.TribeAlliances#num"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let world = blood_ark_client_core.Nl_UWorld { game_state: f.thing(["world.GameState"]) }
+            let arg3_obj = blood_ark_client_core.Nl_FString { data: f.thing(["arg2#data"]) }
+            a_shooter_player_state_accept_join_alliance(this, arg1, world, arg3_obj, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerState::ClientRefreshDinoOrderGroup_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arg2_obj = blood_ark_client_core.Nl_FDinoOrderGroup { dino_order_group_name_count: f.number(["arg1.DinoOrderGroupName#num"]).to_i32(), dino_order_group_name_data: f.thing(["arg1.DinoOrderGroupName#data"]), dino_order_classes_count: f.number(["arg1.DinoOrderClasses#num"]).to_i32(), dino_order_classes_data: f.thing(["arg1.DinoOrderClasses#data"]), dino_order_i_ds_count: f.number(["arg1.DinoOrderIDs#num"]).to_i32(), dino_order_i_ds_data: f.thing(["arg1.DinoOrderIDs#data"]) }
+            let engine = blood_ark_client_core.Nl_UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let arr_3_u64: Vec<u64> = []
+            a_shooter_player_state_client_refresh_dino_order_group_implementation(mut this, arg1, arg2, arg3, arg2_obj, engine, arr_3_u64, mut f.heard)
+            f.put(["this.CurrentlySelectedDinoOrderGroup"], "${this.currently_selected_dino_order_group}")
+            f.give("-")
+        }
+        "AShooterPlayerState::ServerDinoOrderGroup_AddOrRemoveDinoCharacter" => {
+            let this = blood_ark_client_core.Nl_AShooterPlayerState {  }
+            a_shooter_player_state_server_dino_order_group_add_or_remove_dino_character(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterProjectile::NetResetTransformAndVelocity_Implementation" => {
+            let this = blood_ark_client_core.Nl_AShooterProjectile { root_component: f.thing(["this.RootComponent"]), movement_comp_object: f.thing(["this.MovementComp.Object"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), attachment_replication_location_offset_z: f.f32(["this.AttachmentReplication.LocationOffset.Z"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_0 = blood_ark_client_core.Nl_UProjectileMovementComponent {}
+            let n1_7 = blood_ark_client_core.Nl_USceneComponent {}
+            let n13_127 = blood_ark_client_core.Nl_FTickTaskLevel {}
+            let n1_33 = blood_ark_client_core.Nl_USphereComponent {}
+            let arr_8513_u32: Vec<u32> = []
+            let arr_8571_u32: Vec<u32> = []
+            let arr_9170_u32: Vec<u32> = []
+            let arr_9624_u32: Vec<u32> = []
+            let arr_10700_u32: Vec<u32> = []
+            let arr_13944_u32: Vec<u32> = []
+            a_shooter_projectile_net_reset_transform_and_velocity_implementation(mut this, arg1, arg3, n1_0, n1_7, n13_127, n1_33, arr_8513_u32, arr_8571_u32, arr_9170_u32, arr_9624_u32, arr_10700_u32, arr_13944_u32, mut f.heard)
+            f.put(["this.DamageCauser.ObjectIndex"], "${this.damage_causer_object_index}")
+            f.put(["this.DamageCauser.ObjectSerialNumber"], "${this.damage_causer_object_serial_number}")
+            f.give("-")
+        }
+        "FBoid::Tick" => {
+            let this = blood_ark_client_core.Nl_FBoid { b_use_targeting: f.bool(["this.bUseTargeting"]), b_has_reached_target: f.bool(["this.bHasReachedTarget"]), b_is_alive: f.bool(["this.bIsAlive"]), target_location_x: f.f32(["this.TargetLocation.X"]), location_x: f.f32(["this.Location.X"]), target_location_y: f.f32(["this.TargetLocation.Y"]), location_y: f.f32(["this.Location.Y"]), target_location_z: f.f32(["this.TargetLocation.Z"]), location_z: f.f32(["this.Location.Z"]), velocity_x: f.f32(["this.Velocity.X"]), acceleration_x: f.f32(["this.Acceleration.X"]), velocity_y: f.f32(["this.Velocity.Y"]), acceleration_y: f.f32(["this.Acceleration.Y"]), velocity_z: f.f32(["this.Velocity.Z"]), acceleration_z: f.f32(["this.Acceleration.Z"]), type_: f.number(["this.Type"]).to_u8(), max_speed: f.f32(["this.MaxSpeed"]), turn_rate: f.f32(["this.TurnRate"]), max_force: f.f32(["this.MaxForce"]) }
+            let arg2 = f.thing(["arg1"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let arg5 = f.number(["arg4"])
+            let arg4_obj = blood_ark_client_core.Nl_FBoidBehavior {}
+            let arg4 = f.number(["arg3"])
+            f_boid_tick(this, arg2, xmm1, arg5, arg4_obj, arg4, mut f.heard)
+            f.give("-")
+        }
+        "FLinearColor::ToString" => {
+            let this = blood_ark_client_core.Nl_FLinearColor { b: f.f32(["this.B"]), r: f.f32(["this.R"]), g: f.f32(["this.G"]) }
+            let arg1 = f.number(["arg0"])
+            let given = f_linear_color_to_string(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "FNiagaraSimulation::SetConstant" => {
+            let this = blood_ark_client_core.Nl_FNiagaraSimulation {  }
+            f_niagara_simulation_set_constant(this, f.heard)
+            f.give("-")
+        }
+        "FPaths::DirectoryExists" => {
+            let this = blood_ark_client_core.Nl_FPaths { count: f.number(["this#num"]).to_i32(), data: f.thing(["this#data"]) }
+            let n1_1 = blood_ark_client_core.Nl_Wchar_t {}
+            let arr_283_u16: Vec<u16> = []
+            let arr_1561_u16: Vec<u16> = []
+            let given = f_paths_directory_exists(this, n1_1, arr_283_u16, arr_1561_u16, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FPropertyWrapper::SetIntValue<int>" => {
+            let this = blood_ark_client_core.Nl_FPropertyWrapper { prop: f.thing(["this.Prop"]), data_ptr: f.thing(["this.DataPtr"]) }
+            let n1_0 = blood_ark_client_core.Nl_UNumericProperty {}
+            let given = f_property_wrapper_set_int_value_int(this, n1_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

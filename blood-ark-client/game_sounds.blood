@@ -320,14 +320,14 @@ pub fn clamp_audio_eq_effect(
     mf_bandwidth: f32,
     mf_gain: f32,
 ) -> (f32, f32, f32, f32, f32) {
-    let eq = blood_ark_functions.Nl_FAudioEQEffect {
+    let eq = blood_ark_client_core.Nl_FAudioEQEffect {
         hf_frequency,
         hf_gain,
         mf_cutoff_frequency,
         mf_bandwidth,
         mf_gain,
     }
-    let h = blood_ark_functions.Heard { on: false }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_audio_eq_effect_clamp_values(mut eq, h)
     (eq.hf_frequency, eq.hf_gain, eq.mf_cutoff_frequency, eq.mf_bandwidth, eq.mf_gain)
 }
@@ -337,8 +337,8 @@ pub fn clamp_audio_eq_effect(
 /// @derived ShooterGame.exe USoundWave::GetDuration
 @budget(max_heap_allocs: 0)
 pub fn sound_wave_duration(duration: f32, looping: bool) -> f32 {
-    let sw = blood_ark_functions.Nl_USoundWave { duration, b_looping: looping }
-    let h = blood_ark_functions.Heard { on: false }
+    let sw = blood_ark_client_core.Nl_USoundWave { duration, b_looping: looping }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sound_wave_get_duration(sw, h)
 }
 
@@ -347,8 +347,8 @@ pub fn sound_wave_duration(duration: f32, looping: bool) -> f32 {
 /// @derived ShooterGame.exe FAudioDevice::LocationIsAudible
 @budget(max_heap_allocs: 0)
 pub fn audio_device_has_listener(listeners_count: i32) -> bool {
-    let dev = blood_ark_functions.Nl_FAudioDevice { listeners_count }
-    let h = blood_ark_functions.Heard { on: false }
+    let dev = blood_ark_client_core.Nl_FAudioDevice { listeners_count }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.f_audio_device_location_is_audible(dev, h)
 }
 
@@ -357,8 +357,8 @@ pub fn audio_device_has_listener(listeners_count: i32) -> bool {
 /// @derived ShooterGame.exe USoundCue::IsPlayable
 @budget(max_heap_allocs: 0)
 pub fn sound_cue_is_playable(first_node: u64) -> bool {
-    let sc = blood_ark_functions.Nl_USoundCue { first_node }
-    let h = blood_ark_functions.Heard { on: false }
+    let sc = blood_ark_client_core.Nl_USoundCue { first_node }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sound_cue_is_playable(sc, h)
 }
 
@@ -367,8 +367,8 @@ pub fn sound_cue_is_playable(first_node: u64) -> bool {
 /// @derived ShooterGame.exe USoundCue::GetVolumeMultiplier
 @budget(max_heap_allocs: 0)
 pub fn sound_cue_volume_multiplier(volume_multiplier: f32) -> f32 {
-    let sc = blood_ark_functions.Nl_USoundCue { volume_multiplier }
-    let h = blood_ark_functions.Heard { on: false }
+    let sc = blood_ark_client_core.Nl_USoundCue { volume_multiplier }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sound_cue_get_volume_multiplier(sc, h)
 }
 
@@ -385,15 +385,15 @@ pub fn sound_wave_max_audible_distance(
     ext_z: f32,
     falloff_distance: f32,
 ) -> f32 {
-    let sw = blood_ark_functions.Nl_USoundWave { attenuation_settings: if has_attenuation { 1u64 } else { 0u64 } }
-    let att = blood_ark_functions.Nl_USoundAttenuation {
+    let sw = blood_ark_client_core.Nl_USoundWave { attenuation_settings: if has_attenuation { 1u64 } else { 0u64 } }
+    let att = blood_ark_client_core.Nl_USoundAttenuation {
         attenuation_attenuation_shape: shape,
         attenuation_attenuation_shape_extents_x: ext_x,
         attenuation_attenuation_shape_extents_y: ext_y,
         attenuation_attenuation_shape_extents_z: ext_z,
         attenuation_falloff_distance: falloff_distance,
     }
-    let h = blood_ark_functions.Heard { on: false }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sound_wave_get_max_audible_distance(sw, att, mut h)
 }
 
@@ -402,8 +402,8 @@ pub fn sound_wave_max_audible_distance(
 /// @derived ShooterGame.exe USoundNodeLooping::GetDuration
 @budget(max_heap_allocs: 0)
 pub fn sound_node_looping_duration() -> f32 {
-    let node = blood_ark_functions.Nl_USoundNodeLooping {}
-    let h = blood_ark_functions.Heard { on: false }
+    let node = blood_ark_client_core.Nl_USoundNodeLooping {}
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sound_node_looping_get_duration(node, h)
 }
 
@@ -412,8 +412,8 @@ pub fn sound_node_looping_duration() -> f32 {
 /// @derived ShooterGame.exe USoundNodeVehicleEngine::GetMaxChildNodes
 @budget(max_heap_allocs: 0)
 pub fn sound_node_vehicle_engine_max_children() -> i32 {
-    let node = blood_ark_functions.Nl_USoundNodeVehicleEngine {}
-    let h = blood_ark_functions.Heard { on: false }
+    let node = blood_ark_client_core.Nl_USoundNodeVehicleEngine {}
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sound_node_vehicle_engine_get_max_child_nodes(node, h)
 }
 
@@ -422,9 +422,9 @@ pub fn sound_node_vehicle_engine_max_children() -> i32 {
 /// @derived ShooterGame.exe USoundNodeDistanceCrossFade::AllowCrossfading
 @budget(max_heap_allocs: 0)
 pub fn sound_cross_fade_allowed(location_defined: bool) -> bool {
-    let node = blood_ark_functions.Nl_USoundNodeDistanceCrossFade {}
-    let active = blood_ark_functions.Nl_FActiveSound { b_location_defined: location_defined }
-    let h = blood_ark_functions.Heard { on: false }
+    let node = blood_ark_client_core.Nl_USoundNodeDistanceCrossFade {}
+    let active = blood_ark_client_core.Nl_FActiveSound { b_location_defined: location_defined }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sound_node_distance_cross_fade_allow_crossfading(node, active, h)
 }
 
@@ -433,19 +433,19 @@ pub fn sound_cross_fade_allowed(location_defined: bool) -> bool {
 /// @derived ShooterGame.exe USoundNodeDistanceCrossFade::GetCurrentDistance
 @budget(max_heap_allocs: 0)
 pub fn sound_cross_fade_distance(lx: f32, ly: f32, lz: f32, sx: f32, sy: f32, sz: f32) -> f32 {
-    let node = blood_ark_functions.Nl_USoundNodeDistanceCrossFade {}
-    let active = blood_ark_functions.Nl_FActiveSound { b_location_defined: true }
-    let listener = blood_ark_functions.Nl_FListener {
+    let node = blood_ark_client_core.Nl_USoundNodeDistanceCrossFade {}
+    let active = blood_ark_client_core.Nl_FActiveSound { b_location_defined: true }
+    let listener = blood_ark_client_core.Nl_FListener {
         transform_translation_x: lx,
         transform_translation_y: ly,
         transform_translation_z: lz,
     }
-    let params = blood_ark_functions.Nl_FSoundParseParameters {
+    let params = blood_ark_client_core.Nl_FSoundParseParameters {
         transform_translation_x: sx,
         transform_translation_y: sy,
         transform_translation_z: sz,
     }
-    let h = blood_ark_functions.Heard { on: false }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sound_node_distance_cross_fade_get_current_distance(node, active, listener, params, h)
 }
 
@@ -454,12 +454,12 @@ pub fn sound_cross_fade_distance(lx: f32, ly: f32, lz: f32, sx: f32, sy: f32, sz
 /// @derived ShooterGame.exe USoundNodeWavePlayer::GetDuration
 @budget(max_heap_allocs: 0)
 pub fn sound_node_wave_player_duration(has_wave: bool, duration: f32, looping: bool) -> f32 {
-    let node = blood_ark_functions.Nl_USoundNodeWavePlayer {
+    let node = blood_ark_client_core.Nl_USoundNodeWavePlayer {
         sound_wave: if has_wave { 1u64 } else { 0u64 },
         b_looping: looping,
     }
-    let wave = blood_ark_functions.Nl_USoundWave { duration }
-    let h = blood_ark_functions.Heard { on: false }
+    let wave = blood_ark_client_core.Nl_USoundWave { duration }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sound_node_wave_player_get_duration(node, wave, h)
 }
 
@@ -468,9 +468,9 @@ pub fn sound_node_wave_player_duration(has_wave: bool, duration: f32, looping: b
 /// @derived ShooterGame.exe USoundNodeDelay::GetDuration
 @budget(max_heap_allocs: 0)
 pub fn sound_node_delay_duration(delay_max: f32) -> f32 {
-    let node = blood_ark_functions.Nl_USoundNodeDelay { delay_max }
-    let child = blood_ark_functions.Nl_USoundNode {}
-    let h = blood_ark_functions.Heard { on: false }
+    let node = blood_ark_client_core.Nl_USoundNodeDelay { delay_max }
+    let child = blood_ark_client_core.Nl_USoundNode {}
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sound_node_delay_get_duration(node, child, mut h)
 }
 
@@ -479,8 +479,8 @@ pub fn sound_node_delay_duration(delay_max: f32) -> f32 {
 /// @derived ShooterGame.exe USoundWave::IsLocalizedResource
 @budget(max_heap_allocs: 0)
 pub fn sound_wave_is_localized(subtitles_count: i32) -> bool {
-    let wave = blood_ark_functions.Nl_USoundWave { subtitles_count }
-    let h = blood_ark_functions.Heard { on: false }
+    let wave = blood_ark_client_core.Nl_USoundWave { subtitles_count }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sound_wave_is_localized_resource(wave, h)
 }
 
@@ -489,7 +489,7 @@ pub fn sound_wave_is_localized(subtitles_count: i32) -> bool {
 /// @derived ShooterGame.exe USoundNodeEnveloper::GetDuration
 @budget(max_heap_allocs: 0)
 pub fn sound_node_enveloper_duration(loop_on: bool, loop_indef: bool, loop_start: f32, loop_end: f32, loop_count: i32, after_loop: f32) -> f32 {
-    let node = blood_ark_functions.Nl_USoundNodeEnveloper {
+    let node = blood_ark_client_core.Nl_USoundNodeEnveloper {
         b_loop: loop_on,
         b_loop_indefinitely: loop_indef,
         loop_start,
@@ -497,8 +497,8 @@ pub fn sound_node_enveloper_duration(loop_on: bool, loop_indef: bool, loop_start
         loop_count,
         duration_after_loop: after_loop,
     }
-    let child = blood_ark_functions.Nl_USoundNode {}
-    let h = blood_ark_functions.Heard { on: false }
+    let child = blood_ark_client_core.Nl_USoundNode {}
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_sound_node_enveloper_get_duration(node, child, mut h)
 }
 
@@ -507,8 +507,8 @@ pub fn sound_node_enveloper_duration(loop_on: bool, loop_indef: bool, loop_start
 /// @derived ShooterGame.exe FXAudio2Device::ValidateAPICall
 @budget(max_heap_allocs: 0)
 pub fn audio_validate_api_call(hresult: u32) -> bool {
-    let dev = blood_ark_functions.Nl_FXAudio2Device {}
-    let h = blood_ark_functions.Heard { on: false }
+    let dev = blood_ark_client_core.Nl_FXAudio2Device {}
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.fx_audio2_device_validate_api_call(dev, hresult.to_u64(), h)
 }
 
@@ -517,9 +517,9 @@ pub fn audio_validate_api_call(hresult: u32) -> bool {
 /// @derived ShooterGame.exe UAudioComponent::AllowRegisterWithWorld
 @budget(max_heap_allocs: 0)
 pub fn audio_allow_register_with_world(has_net_driver: bool, has_server_conn: bool) -> bool {
-    let comp = blood_ark_functions.Nl_UAudioComponent {}
-    let world = blood_ark_functions.Nl_UWorld { net_driver: if has_net_driver { 1u64 } else { 0u64 } }
-    let nd = blood_ark_functions.Nl_UNetDriver { server_connection: if has_server_conn { 1u64 } else { 0u64 } }
-    let h = blood_ark_functions.Heard { on: false }
+    let comp = blood_ark_client_core.Nl_UAudioComponent {}
+    let world = blood_ark_client_core.Nl_UWorld { net_driver: if has_net_driver { 1u64 } else { 0u64 } }
+    let nd = blood_ark_client_core.Nl_UNetDriver { server_connection: if has_server_conn { 1u64 } else { 0u64 } }
+    let h = blood_ark_client_core.Heard { on: false }
     blood_ark_functions.u_audio_component_allow_register_with_world(comp, world, nd, mut h)
 }

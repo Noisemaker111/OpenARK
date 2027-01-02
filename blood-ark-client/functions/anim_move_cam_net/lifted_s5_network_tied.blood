@@ -1,0 +1,178 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_network".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_anim_move_cam_net
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s5_network_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "FNetControlMessage<3>::Discard" => {
+            let this = blood_ark_client_core.Nl_FNetControlMessage_3 { ar_is_loading: f.bool(["this.ArIsLoading"]), ar_force_byte_swapping: f.bool(["this.ArForceByteSwapping"]), ar_is_error: f.bool(["this.ArIsError"]), num: f.number(["this.Num"]).to_i64(), pos: f.number(["this.Pos"]).to_i64(), ar_force_unicode: f.bool(["this.ArForceUnicode"]), ar_max_serialize_size: f.number(["this.ArMaxSerializeSize"]).to_i64(), buffer_data: f.thing(["this.Buffer#data"]) }
+            let arr_120_u8: Vec<u8> = []
+            f_net_control_message_3_discard(this, arr_120_u8, mut f.heard)
+            f.give("-")
+        }
+        "FNetGUIDCache::CleanReferences" => {
+            let this = blood_ark_client_core.Nl_FNetGUIDCache { driver: f.thing(["this.Driver"]), guid_sequence: f.number(["this.GuidSequence"]).to_i32(), object_lookup_pairs_elements_allocation_flags_num_bits: f.number(["this.ObjectLookup.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), object_lookup_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.ObjectLookup.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), object_lookup_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.ObjectLookup.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), object_lookup_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.ObjectLookup.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), object_lookup_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.ObjectLookup.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), object_lookup_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.ObjectLookup.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), net_guid_lookup_pairs_elements_allocation_flags_num_bits: f.number(["this.NetGUIDLookup.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), net_guid_lookup_pairs_elements_allocation_flags_secondary_data_data: f.thing(["this.NetGUIDLookup.Pairs.Elements.AllocationFlags.SecondaryData.Data"]), net_guid_lookup_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.NetGUIDLookup.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), net_guid_lookup_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.NetGUIDLookup.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), net_guid_lookup_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.NetGUIDLookup.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), net_guid_lookup_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.NetGUIDLookup.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), object_lookup_pairs_elements_data_count: f.number(["this.ObjectLookup.Pairs.Elements.Data#num"]).to_i32(), object_lookup_pairs_elements_num_free_indices: f.number(["this.ObjectLookup.Pairs.Elements.NumFreeIndices"]).to_i32(), net_guid_lookup_pairs_elements_data_count: f.number(["this.NetGUIDLookup.Pairs.Elements.Data#num"]).to_i32(), net_guid_lookup_pairs_elements_num_free_indices: f.number(["this.NetGUIDLookup.Pairs.Elements.NumFreeIndices"]).to_i32(), object_lookup_pairs_elements_data_room: f.number(["this.ObjectLookup.Pairs.Elements.Data#max"]).to_i32(), object_lookup_pairs_elements_allocation_flags_max_bits: f.number(["this.ObjectLookup.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), object_lookup_pairs_hash_size: f.number(["this.ObjectLookup.Pairs.HashSize"]).to_i32(), net_guid_lookup_pairs_elements_data_room: f.number(["this.NetGUIDLookup.Pairs.Elements.Data#max"]).to_i32(), net_guid_lookup_pairs_elements_allocation_flags_max_bits: f.number(["this.NetGUIDLookup.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), net_guid_lookup_pairs_hash_size: f.number(["this.NetGUIDLookup.Pairs.HashSize"]).to_i32() }
+            let n1_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n1_4 = blood_ark_client_core.Nl_Unsigned_int {}
+            let n1_23 = blood_ark_client_core.Nl_Unsigned_int {}
+            let heap0 = blood_ark_client_core.Nl_TArray_FCustomVersion_TSizedDefaultAllocator_32 {}
+            f_net_guid_cache_clean_references(mut this, n1_0, n1_4, n1_23, heap0, mut f.heard)
+            f.put(["this.GuidSequence"], "${this.guid_sequence}")
+            f.give("-")
+        }
+        "FNetGUIDCache::ShouldIgnoreWhenMissing" => {
+            let this = blood_ark_client_core.Nl_FNetGUIDCache { driver: f.thing(["this.Driver"]), object_lookup_pairs_hash_size: f.number(["this.ObjectLookup.Pairs.HashSize"]).to_i32(), object_lookup_pairs_hash_secondary_data_data: f.thing(["this.ObjectLookup.Pairs.Hash.SecondaryData.Data"]), object_lookup_pairs_elements_data_data: f.thing(["this.ObjectLookup.Pairs.Elements.Data#data"]), object_lookup_pairs_elements_allocation_flags_max_bits: f.number(["this.ObjectLookup.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32() }
+            let n1_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let arg1_obj = blood_ark_client_core.Nl_FNetworkGUID { value: f.number(["arg0*.Value"]).to_u32() }
+            let arr_3_u32: Vec<u32> = []
+            let arr_126_i32: Vec<i32> = []
+            let arr_176_u32: Vec<u32> = []
+            let arr_176_u8: Vec<u8> = []
+            let given = f_net_guid_cache_should_ignore_when_missing(this, n1_0, arg1_obj, arr_3_u32, arr_126_i32, arr_176_u32, arr_176_u8, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FObjectReplicator::PostSendBunch" => {
+            let this = blood_ark_client_core.Nl_FObjectReplicator {  }
+            f_object_replicator_post_send_bunch(this, mut f.heard)
+            f.give("-")
+        }
+        "FParallelProxy::UnstasisPending" => {
+            let this = blood_ark_client_core.Nl_FParallelProxy { pending_un_stasis_list_room: f.number(["this.PendingUnStasisList#max"]).to_i32(), pending_un_stasis_list_data: f.number(["this.PendingUnStasisList#data"]) }
+            f_parallel_proxy_unstasis_pending(mut this, mut f.heard)
+            f.put(["this.PendingUnStasisList#data"], f.heard.thing(this.pending_un_stasis_list_data))
+            f.put(["this.PendingUnStasisList#num"], "${this.pending_un_stasis_list_count}")
+            f.put(["this.PendingUnStasisList#max"], "${this.pending_un_stasis_list_room}")
+            f.give("-")
+        }
+        "FRepLayout::ConstructProperties" => {
+            let this = blood_ark_client_core.Nl_FRepLayout {  }
+            f_rep_layout_construct_properties(this, f.heard)
+            f.give("-")
+        }
+        "FRepLayout::InitProperties" => {
+            let this = blood_ark_client_core.Nl_FRepLayout {  }
+            f_rep_layout_init_properties(this, f.heard)
+            f.give("-")
+        }
+        "FRepMovement::NetSerialize" => {
+            let this = blood_ark_client_core.Nl_FRepMovement { b_rep_compressed_rotation: f.bool(["this.bRepCompressedRotation"]), b_simulated_physic_sleep: f.bool(["this.bSimulatedPhysicSleep"]), b_rep_physics: f.bool(["this.bRepPhysics"]), b_rep_compressed_rotation_pitch: f.bool(["this.bRepCompressedRotationPitch"]), b_rep_linear_velocity_hq: f.bool(["this.bRepLinearVelocityHQ"]), location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), rotation_yaw: f.f32(["this.Rotation.Yaw"]), rotation_pitch: f.f32(["this.Rotation.Pitch"]), rotation_roll: f.f32(["this.Rotation.Roll"]), linear_velocity_z: f.f32(["this.LinearVelocity.Z"]), linear_velocity_x: f.f32(["this.LinearVelocity.X"]), linear_velocity_y: f.f32(["this.LinearVelocity.Y"]), angular_velocity_z: f.f32(["this.AngularVelocity.Z"]), angular_velocity_x: f.f32(["this.AngularVelocity.X"]), angular_velocity_y: f.f32(["this.AngularVelocity.Y"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]) }
+            let arg3_obj = blood_ark_client_core.Nl_Bool { value: f.bool(["arg2*"]) }
+            let given = f_rep_movement_net_serialize(mut this, arg1, arg1_obj, arg3_obj, mut f.heard)
+            f.put(["this.LinearVelocity.X"], f.heard.f32(this.linear_velocity_x))
+            f.put(["this.LinearVelocity.Y"], f.heard.f32(this.linear_velocity_y))
+            f.put(["this.LinearVelocity.Z"], f.heard.f32(this.linear_velocity_z))
+            f.put(["this.AngularVelocity.X"], f.heard.f32(this.angular_velocity_x))
+            f.put(["this.AngularVelocity.Y"], f.heard.f32(this.angular_velocity_y))
+            f.put(["this.AngularVelocity.Z"], f.heard.f32(this.angular_velocity_z))
+            f.put(["this.Location.X"], f.heard.f32(this.location_x))
+            f.put(["this.Location.Y"], f.heard.f32(this.location_y))
+            f.put(["this.Location.Z"], f.heard.f32(this.location_z))
+            f.put(["this.Rotation.Pitch"], f.heard.f32(this.rotation_pitch))
+            f.put(["this.Rotation.Yaw"], f.heard.f32(this.rotation_yaw))
+            f.put(["this.Rotation.Roll"], f.heard.f32(this.rotation_roll))
+            f.put(["this.bSimulatedPhysicSleep"], if this.b_simulated_physic_sleep { "T" } else { "F" })
+            f.put(["this.bRepPhysics"], if this.b_rep_physics { "T" } else { "F" })
+            f.give(if given { "T" } else { "F" })
+        }
+        "UChannel::Describe" => {
+            let this = blood_ark_client_core.Nl_UChannel { closing: f.bool(["this.Closing"]) }
+            let arg1 = f.number(["arg0"])
+            let given = u_channel_describe(this, arg1, mut f.heard)
+            f.give("${given}")
+        }
+        "UNetConnection::FinishDestroy" => {
+            let this = blood_ark_client_core.Nl_UNetConnection {  }
+            u_net_connection_finish_destroy(this, mut f.heard)
+            f.give("-")
+        }
+        "UNetConnection::InitRemoteConnection" => {
+            let this = blood_ark_client_core.Nl_UNetConnection {  }
+            u_net_connection_init_remote_connection(this, f.heard)
+            f.give("-")
+        }
+        "UNetDriver::GetDescription" => {
+            let this = blood_ark_client_core.Nl_UNetDriver { name: f.number(["this.Name"]), net_driver_name: f.number(["this.NetDriverName"]) }
+            let arg1 = f.number(["arg0"])
+            let e_27_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_18_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_28_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let arr_7172_u64: Vec<u64> = []
+            let arr_4477_u64: Vec<u64> = []
+            let arr_7174_u64: Vec<u64> = []
+            let given = u_net_driver_get_description(this, arg1, e_27_4294967295, e_18_4294967295, e_28_4294967295, arr_7172_u64, arr_4477_u64, arr_7174_u64, mut f.heard)
+            f.give("${given}")
+        }
+        "UNetDriver::PostInitProperties" => {
+            let this = blood_ark_client_core.Nl_UNetDriver { object_flags: f.number(["this.ObjectFlags"]).to_u32(), guid_cache_shared_reference_count_reference_controller: f.thing(["this.GuidCache.SharedReferenceCount.ReferenceController"]), role_property: f.number(["this.RoleProperty"]), remote_role_property: f.number(["this.RemoteRoleProperty"]), guid_cache_object: f.number(["this.GuidCache.Object"]), profile_stats: f.bool(["this.ProfileStats"]) }
+            let n1_7 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            let heap2 = blood_ark_client_core.Nl_FNetGUIDCache {}
+            u_net_driver_post_init_properties(mut this, n1_7, heap2, mut f.heard)
+            f.put(["this.GuidCache.Object"], f.heard.thing(this.guid_cache_object))
+            f.put(["this.GuidCache.SharedReferenceCount.ReferenceController"], f.heard.thing(this.guid_cache_shared_reference_count_reference_controller))
+            f.put(["this.RoleProperty"], f.heard.thing(this.role_property))
+            f.put(["this.RemoteRoleProperty"], f.heard.thing(this.remote_role_property))
+            f.put(["this.NetDriverName"], f.heard.name(this.net_driver_name))
+            f.put(["this.ProfileStats"], if this.profile_stats { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPackageMap::SerializeName" => {
+            let this = blood_ark_client_core.Nl_UPackageMap {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FArchive { ar_is_loading: f.bool(["arg0*.ArIsLoading"]), ar_is_saving: f.bool(["arg0*.ArIsSaving"]), ar_force_byte_swapping: f.bool(["arg0*.ArForceByteSwapping"]), ar_max_serialize_size: f.number(["arg0*.ArMaxSerializeSize"]).to_i64() }
+            let arg2_obj = blood_ark_client_core.Nl_FName { value: f.name(["arg1*"]) }
+            let e_18_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_19_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let arr_4766_u64: Vec<u64> = []
+            let arr_4767_u64: Vec<u64> = []
+            let given = u_package_map_serialize_name(this, arg1, arg1_obj, arg2_obj, e_18_4294967295, e_19_4294967295, arr_4766_u64, arr_4767_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPackageMapClient::IsNetGUIDAuthority" => {
+            let this = blood_ark_client_core.Nl_UPackageMapClient {  }
+            let n1_0 = blood_ark_client_core.Nl_FNetGUIDCache {}
+            let n13_1 = blood_ark_client_core.Nl_UNetDriver {}
+            let given = u_package_map_client_is_net_guid_authority(this, n1_0, n13_1, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UPackageMapClient::ShouldSendFullPath" => {
+            let this = blood_ark_client_core.Nl_UPackageMapClient { current_export_bunch: f.thing(["this.CurrentExportBunch"]), net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: f.number(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.0"]).to_u8(), net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: f.number(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.1"]).to_u8(), net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: f.number(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.2"]).to_u8(), net_guid_ack_status_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: f.number(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.InlineData.0.Padding.Pad.3"]).to_u8(), net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_0: f.number(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.0"]).to_u8(), net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_1: f.number(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.1"]).to_u8(), net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_2: f.number(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.2"]).to_u8(), net_guid_ack_status_pairs_elements_allocation_flags_inline_data_1_padding_pad_3: f.number(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.InlineData.1.Padding.Pad.3"]).to_u8(), net_guid_ack_status_pairs_hash_size: f.number(["this.NetGUIDAckStatus.Pairs.HashSize"]).to_i32(), net_guid_ack_status_pairs_hash_secondary_data_data: f.thing(["this.NetGUIDAckStatus.Pairs.Hash.SecondaryData.Data"]), net_guid_ack_status_pairs_elements_num_free_indices: f.number(["this.NetGUIDAckStatus.Pairs.Elements.NumFreeIndices"]).to_i32(), net_guid_ack_status_pairs_elements_data_room: f.number(["this.NetGUIDAckStatus.Pairs.Elements.Data#max"]).to_i32(), net_guid_ack_status_pairs_elements_data_count: f.number(["this.NetGUIDAckStatus.Pairs.Elements.Data#num"]).to_i32(), net_guid_ack_status_pairs_elements_first_free_index: f.number(["this.NetGUIDAckStatus.Pairs.Elements.FirstFreeIndex"]).to_i32(), net_guid_ack_status_pairs_elements_data_data: f.number(["this.NetGUIDAckStatus.Pairs.Elements.Data#data"]), net_guid_ack_status_pairs_elements_allocation_flags_num_bits: f.number(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.NumBits"]).to_i32(), net_guid_ack_status_pairs_elements_allocation_flags_max_bits: f.number(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.MaxBits"]).to_i32(), net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data: f.number(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.SecondaryData.Data"]) }
+            let arg1 = f.thing(["arg0"])
+            let n1_0 = blood_ark_client_core.Nl_FOutBunch {}
+            let arg2_obj = blood_ark_client_core.Nl_FNetworkGUID { value: f.number(["arg1*.Value"]).to_u32() }
+            let arg1_obj = blood_ark_client_core.Nl_UObjectBaseUtility { outer: f.thing(["arg0*.Outer"]), object_flags: f.number(["arg0*.ObjectFlags"]).to_u32(), class: f.thing(["arg0*.Class"]), name: f.name(["arg0*.Name"]) }
+            let n2_5 = blood_ark_client_core.Nl_UObject {}
+            let n2_9 = blood_ark_client_core.Nl_UClass {}
+            let n1_15 = blood_ark_client_core.Nl_FNetGUIDCache {}
+            let n26_16 = blood_ark_client_core.Nl_UNetDriver {}
+            let arr_3_u32: Vec<u32> = []
+            let arr_2041_i32: Vec<i32> = []
+            let arr_2291_u32: Vec<u32> = []
+            let arr_4755_u32: Vec<u32> = []
+            let arr_2149_i32: Vec<i32> = []
+            let given = u_package_map_client_should_send_full_path(mut this, arg1, n1_0, arg2_obj, arg1_obj, n2_5, n2_9, n1_15, n26_16, arr_3_u32, arr_2041_i32, arr_2291_u32, arr_4755_u32, arr_2149_i32, mut f.heard)
+            f.put(["this.NetGUIDAckStatus.Pairs.Elements.Data#data"], f.heard.thing(this.net_guid_ack_status_pairs_elements_data_data))
+            f.put(["this.NetGUIDAckStatus.Pairs.Elements.Data#num"], "${this.net_guid_ack_status_pairs_elements_data_count}")
+            f.put(["this.NetGUIDAckStatus.Pairs.Elements.Data#max"], "${this.net_guid_ack_status_pairs_elements_data_room}")
+            f.put(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.net_guid_ack_status_pairs_elements_allocation_flags_secondary_data_data))
+            f.put(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.NumBits"], "${this.net_guid_ack_status_pairs_elements_allocation_flags_num_bits}")
+            f.put(["this.NetGUIDAckStatus.Pairs.Elements.AllocationFlags.MaxBits"], "${this.net_guid_ack_status_pairs_elements_allocation_flags_max_bits}")
+            f.put(["this.NetGUIDAckStatus.Pairs.Elements.FirstFreeIndex"], "${this.net_guid_ack_status_pairs_elements_first_free_index}")
+            f.put(["this.NetGUIDAckStatus.Pairs.Elements.NumFreeIndices"], "${this.net_guid_ack_status_pairs_elements_num_free_indices}")
+            f.give(if given { "T" } else { "F" })
+        }
+        "UScriptStruct::TCppStructOps<FVector>::NetSerialize" => {
+            let this = blood_ark_client_core.Nl_UScriptStruct_TCppStructOps_FVector {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg4 = f.thing(["arg3"])
+            let given = u_script_struct_t_cpp_struct_ops_f_vector_net_serialize(this, arg1, arg2, arg3, arg4, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

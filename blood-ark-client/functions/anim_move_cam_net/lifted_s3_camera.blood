@@ -1,0 +1,650 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: the functions of the part "lifted_camera".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_anim_move_cam_net
+
+/// @derived pure-blood ASkeletalMeshActor::FinishAnimControl
+pub fn a_skeletal_mesh_actor_finish_anim_control(this: blood_ark_client_core.Nl_ASkeletalMeshActor, arg3: u64, n1_0: blood_ark_client_core.Nl_USkeletalMeshComponent, n13_11: blood_ark_client_core.Nl_UAnimBlueprintGeneratedClass, n13_12: blood_ark_client_core.Nl_USkeletalMesh, mut heard: blood_ark_client_core.Heard) {
+    let b1 = ((((((this.f_0x690 == 0u8) && (this.f_0x691 == 0u8)) && (this.f_0x692 == 0u8)) && (this.f_0x693 == 0u8)) && (this.f_0x694 == 0u8)) && (this.f_0x695 == 0u8))
+    let b2 = ((b1 && (this.f_0x696 == 0u8)) && (this.f_0x697 == 0u8))
+    let b3 = ((((((this.primary_actor_tick_actual_tick_group == 0u8) && (this.f_0x41 == 0u8)) && (this.f_0x42 == 0u8)) && (this.f_0x43 == 0u8)) && (this.f_0x44 == 0u8)) && (this.f_0x45 == 0u8))
+    let b4 = ((b3 && (this.f_0x46 == 0u8)) && (this.f_0x47 == 0u8))
+    let b5 = !((b2 || b4) || ((!b2 && !b4) && ((this.f_0x7b8 == this.primary_actor_tick_tick_visited_g_frame_counter.to_u32().to_u8()) && ((this.primary_actor_tick_tick_visited_g_frame_counter.to_u32() >> 8u32) == 0u32))))
+    let b6 = (this.primary_actor_tick_tick_visited_g_frame_counter.to_u32().to_u8() == 0u8)
+    let b7 = (n1_0.b_registered && b6)
+    let b8 = (n1_0.anim_blueprint_generated_class == 0u64)
+    let b9 = (b7 && (n1_0.anim_blueprint_generated_class != 0u64))
+    let b10 = (n1_0.skeletal_mesh == 0u64)
+    let b11 = (b9 && (n1_0.skeletal_mesh != 0u64))
+    let b12 = (n13_11.target_skeleton == 0u64)
+    let b13 = (b11 && (n13_11.target_skeleton != 0u64))
+    let b14 = (n13_12.skeleton == n13_11.target_skeleton)
+    let b15 = (((((n1_0.b_registered && (this.primary_actor_tick_tick_visited_g_frame_counter.to_u32().to_u8() != 0u8)) || (b7 && b8)) || (b9 && b10)) || (b11 && b12)) || (b13 && (n13_12.skeleton != n13_11.target_skeleton)))
+    let b16 = (this.primary_actor_tick_tick_visited_g_frame_counter.to_u32().to_u8() == 1u8)
+    let b17 = (b15 && b16)
+    let b18 = ((((b13 && b14) && (n1_0.cached_owner == 0u64)) || b17) || (b15 && (this.primary_actor_tick_tick_visited_g_frame_counter.to_u32().to_u8() != 1u8)))
+    let b19 = (!n1_0.b_registered || b18)
+    let b20 = (!b15 || b16)
+    let b21 = (b5 && (b19 && (b18 && (b20 && b17))))
+    let v22 = blood_ark_client_core.ark_place(5, 0)
+    let b23 = (b5 && (b19 && (b18 && (b20 && !b17))))
+    let b24 = (b5 && (n1_0.b_registered && !b18))
+    if heard.on && (b5) {
+        heard.call(">USkeletalMeshComponent::InitializeAnimScriptInstance(${heard.thing(this.class)},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (b21) {
+        heard.call(">ConstructObject<UAnimSingleNodeInstance%3e(${heard.thing(v22)},${heard.thing(this.class)},${heard.name(0u64)},${arg3})")
+    }
+    if heard.on && (b21) {
+        heard.call(">StaticConstructObject(${v22},${this.class})")
+    }
+    if heard.on && (b21) {
+        heard.call(">UAnimInstance::InitializeAnimation(${blood_ark_client_core.ark_place(16, 0)},${this.class})")
+    }
+    if heard.on && (b23) {
+        heard.call(">ConstructObject<UAnimInstance%3e(${heard.thing(n1_0.anim_blueprint_generated_class)},${heard.thing(this.class)},${heard.name(0u64)},${arg3})")
+    }
+    if heard.on && (b23) {
+        heard.call(">StaticConstructObject(${n1_0.anim_blueprint_generated_class},${this.class})")
+    }
+    if heard.on && (b23) {
+        heard.call(">UAnimInstance::InitializeAnimation(${blood_ark_client_core.ark_place(16, 0)},${this.class})")
+    }
+    if heard.on && (b24) {
+        heard.call(">ConstructObject<UAnimInstance%3e(${heard.thing(n1_0.anim_blueprint_generated_class)},${heard.thing(this.class)},${heard.name(0u64)},${arg3})")
+    }
+    if heard.on && (b24) {
+        heard.call(">StaticConstructObject(${n1_0.anim_blueprint_generated_class},${this.class})")
+    }
+    if heard.on && (b24) {
+        heard.call(">UAnimInstance::InitializeAnimation(${blood_ark_client_core.ark_place(16, 0)},${this.class})")
+    }
+    if heard.on && (b24) {
+        heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
+    }
+}
+
+/// @derived pure-blood FPostProcessSettings::ApplyMaterialCollectionParams
+pub fn f_post_process_settings_apply_material_collection_params(this: blood_ark_client_core.Nl_FPostProcessSettings, mut heard: blood_ark_client_core.Heard) {
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()") }
+    if heard.on { heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()") }
+    if heard.on { heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${if false { "T" } else { "F" }},${0u64})") }
+    if heard.on { heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${if false { "T" } else { "F" }},${0u64})") }
+    if heard.on { heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -80))})") }
+    if heard.on { heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -80))})") }
+    if heard.on { heard.call(">folded%5bTSparseArray<TSetElement<TPair<FName%2cTSet<FName%2cDefaultKeyFuncs<FName%2c0%3e%2cFDefaultSetAllocator%3e %3e %3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty/+4%5d()") }
+    if heard.on { heard.call(">TSparseArray<TSetElement<TPair<FName,TBaseDelegate_RetVal_NoParams<IModuleInterface * __ptr64> > >,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::TConstIterator::TConstIterator(${blood_ark_client_core.ark_place(4, -360)},${blood_ark_client_core.ark_place(4, -136)})") }
+    if heard.on { heard.call(">folded%5bTArray<FCanvasUVTri%2cTSizedDefaultAllocator<32%3e %3e::Empty/TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<96%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty%5d(${heard.thing(blood_ark_client_core.ark_place(4, -136))},${0u64})") }
+    if heard.on { heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Empty(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${0u64})") }
+    if heard.on { heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::~TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(blood_ark_client_core.ark_place(4, -120))})") }
+    if heard.on { heard.call(">folded%5bTArray<FCanvasUVTri%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FCanvasUVTri%2cTSizedDefaultAllocator<32%3e %3e/TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<96%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::~TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<96%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e%5d(${heard.thing(blood_ark_client_core.ark_place(4, -136))})") }
+    if heard.on { heard.call(">folded%5bTArray<FAppIDItem%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+9%5d()") }
+}
+
+/// @derived pure-blood FSceneView::StartFinalPostprocessSettings
+pub fn f_scene_view_start_final_postprocess_settings(mut this: blood_ark_client_core.Nl_FSceneView, n13_79427752: blood_ark_client_core.Nl_TConsoleVariableData_int, n13_79427920: blood_ark_client_core.Nl_TConsoleVariableData_int, n13_79427968: blood_ark_client_core.Nl_TConsoleVariableData_int, n13_79427896: blood_ark_client_core.Nl_TConsoleVariableData_int, n13_79427944: blood_ark_client_core.Nl_TConsoleVariableData_int, n13_79427992: blood_ark_client_core.Nl_TConsoleVariableData_int, mut heard: blood_ark_client_core.Heard) {
+    let b1 = (n13_79427920.shadowed_value_0 == 0i32)
+    if heard.on { heard.call(">FPostProcessSettings::SetBaseValues(${heard.thing(blood_ark_client_core.ark_place(1, 2088))})") }
+    if heard.on { heard.call(">FPostProcessSettings::FPostProcessSettings(${heard.thing(blood_ark_client_core.ark_place(4, -1336))})") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()") }
+    if heard.on { heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()") }
+    if heard.on { heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()") }
+    if heard.on { heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()") }
+    if heard.on { heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()") }
+    if heard.on { heard.call(">FPostProcessSettings::operator%3d(${heard.thing(blood_ark_client_core.ark_place(1, 2088))},${heard.thing(blood_ark_client_core.ark_place(4, -1336))})") }
+    if heard.on { heard.call(">TArray<FOverrideClutterLayer%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_client_core.ark_place(1, 2104))},${heard.thing(blood_ark_client_core.ark_place(4, -1320))})") }
+    if heard.on { heard.call(">TArray<FOverrideClutterLayer%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FOverrideClutterLayer%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(1, 2104))},${heard.thing(blood_ark_client_core.ark_place(4, -1320))},${0u64})") }
+    if heard.on { heard.call(">TArray<FClutterPropertyOverride%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_client_core.ark_place(1, 2120))},${heard.thing(blood_ark_client_core.ark_place(4, -1304))})") }
+    if heard.on { heard.call(">TArray<FClutterPropertyOverride%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FClutterPropertyOverride%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(1, 2120))},${heard.thing(blood_ark_client_core.ark_place(4, -1304))},${0u64})") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+15%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+73%5d()") }
+    if heard.on { heard.call(">TArray<FPostProcessSettingsMaterialAdjuster%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_client_core.ark_place(1, 2920))},${heard.thing(blood_ark_client_core.ark_place(4, -504))})") }
+    if heard.on { heard.call(">TArray<FPostProcessSettingsMaterialAdjuster%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FPostProcessSettingsMaterialAdjuster%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(1, 2920))},${heard.thing(blood_ark_client_core.ark_place(4, -504))},${0u64})") }
+    if heard.on { heard.call(">TArray<FPostProcessSettingsMaterialAdjuster%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FPostProcessSettingsMaterialAdjuster%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(4, -504))})") }
+    if heard.on { heard.call(">folded%5bTArray<FActorClassAttachmentInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+12%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::~TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+344%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()") }
+    if heard.on { heard.call(">folded%5bTArray<FClutterPropertyOverride%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FClutterPropertyOverride%2cTSizedDefaultAllocator<32%3e %3e/TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<80%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::~TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<80%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e%5d(${heard.thing(blood_ark_client_core.ark_place(4, -1304))})") }
+    if heard.on { heard.call(">folded%5bTArray<FActorClassAttachmentInfo%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+12%5d()") }
+    if heard.on { heard.call(">TArray<FOverrideClutterLayer%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FOverrideClutterLayer%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(4, -1320))})") }
+    if heard.on { heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+76%5d()") }
+    if heard.on { heard.call(">TAutoConsoleVariable<int%3e::GetValueOnGameThread(${0x144bbf898u64})") }
+    if heard.on { heard.call(">TConsoleVariableData<int%3e::GetValueOnGameThread(${heard.thing(this.f_0x4bbf8a8)})") }
+    if heard.on { heard.call(">TAutoConsoleVariable<int%3e::GetValueOnGameThread(${0x144bbf928u64})") }
+    if heard.on { heard.call(">TConsoleVariableData<int%3e::GetValueOnGameThread(${heard.thing(this.f_0x4bbf938)})") }
+    if heard.on { heard.call(">TAutoConsoleVariable<int%3e::GetValueOnGameThread(${0x144bbf940u64})") }
+    if heard.on { heard.call(">TConsoleVariableData<int%3e::GetValueOnGameThread(${heard.thing(this.f_0x4bbf950)})") }
+    if heard.on { heard.call(">TAutoConsoleVariable<int%3e::GetValueOnGameThread(${0x144bbf958u64})") }
+    if heard.on { heard.call(">TConsoleVariableData<int%3e::GetValueOnGameThread(${heard.thing(this.f_0x4bbf968)})") }
+    if heard.on { heard.call(">TAutoConsoleVariable<int%3e::GetValueOnGameThread(${0x144bbf970u64})") }
+    if heard.on { heard.call(">TConsoleVariableData<int%3e::GetValueOnGameThread(${heard.thing(this.f_0x4bbf980)})") }
+    if heard.on { heard.call(">TAutoConsoleVariable<int%3e::GetValueOnGameThread(${0x144bbf988u64})") }
+    if heard.on { heard.call(">TConsoleVariableData<int%3e::GetValueOnGameThread(${heard.thing(this.f_0x4bbf998)})") }
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_film_white_point = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_film_saturation = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_film_channel_mixer_red = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_film_channel_mixer_green = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_film_channel_mixer_blue = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_film_contrast = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_film_dynamic_range = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_film_heal_amount = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_film_toe_amount = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_min_exposure_film_toe_amount = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_min_film_toe_amount = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_max_exposure_film_toe_amount = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_max_film_toe_amount = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_film_shadow_tint = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_film_shadow_tint_blend = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_film_shadow_tint_amount = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_scene_color_tint = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_scene_fringe_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_scene_fringe_saturation = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_cubemap_tint = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_cubemap_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom_threshold = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom1_tint = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom1_size = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom2_size = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom2_tint = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom3_tint = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom3_size = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom4_tint = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom4_size = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom5_tint = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom5_size = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom_dirt_mask_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom_dirt_mask_tint = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_bloom_dirt_mask = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_auto_exposure_low_percent = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_auto_exposure_high_percent = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_auto_exposure_min_brightness = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_auto_exposure_max_brightness = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_auto_exposure_speed_up = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_auto_exposure_speed_down = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_auto_exposure_bias = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_histogram_log_min = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_histogram_log_max = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lens_flare_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lens_flare_tint = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lens_flare_tints = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lens_flare_bokeh_size = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lens_flare_bokeh_shape = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lens_flare_threshold = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_vignette_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_vignette_color = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_grain_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_grain_jitter = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_static_fraction = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_radius = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_fade_distance = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_fade_radius = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_distance = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_radius_in_ws = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_power = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_bias = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_quality = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_mip_blend = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_mip_scale = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_ambient_occlusion_mip_threshold = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lpv_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lpv_warp_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lpv_size = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lpv_secondary_occlusion_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lpv_secondary_bounce_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lpv_geometry_volume_bias = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lpv_vpl_injection_bias = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lpv_emissive_injection_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_lpv_transmission_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_indirect_lighting_color = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_indirect_lighting_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_color_grading_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_color_grading_lut = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_focal_distance = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_focal_region = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_near_transition_region = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_far_transition_region = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_scale = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_max_bokeh_size = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_near_blur_size = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_far_blur_size = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_method = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_bokeh_shape = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_occlusion = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_color_threshold = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_size_threshold = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_depth_of_field_sky_focus_distance = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_motion_blur_amount = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_motion_blur_max = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_motion_blur_per_object_size = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_screen_percentage = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_anti_aliasing_method = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_screen_space_reflection_intensity = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_screen_space_reflection_quality = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_screen_space_reflection_max_roughness = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_screen_space_reflection_roughness_scale = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_use_ibl_driven_ssr = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_additional_material_set_sky_light_multiplier = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_b_override_clutter_layers = false
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_override_clutter_layers_data = 0u64
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_override_clutter_layers_count = 0i32
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_override_clutter_layers_room = 0i32
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_clutter_property_overrides_data = 0u64
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_clutter_property_overrides_count = 0i32
+    // FSceneView::StartFinalPostprocessSettings
+    this.final_post_process_settings_clutter_property_overrides_room = 0i32
+    this.final_post_process_settings_film_white_point_r = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_white_point_g = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_white_point_b = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_white_point_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_shadow_tint_r = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_shadow_tint_g = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_shadow_tint_b = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_shadow_tint_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_shadow_tint_blend = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_film_shadow_tint_amount = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_film_saturation = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_channel_mixer_red_r = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_channel_mixer_red_g = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_film_channel_mixer_red_b = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_film_channel_mixer_red_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_channel_mixer_green_r = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_film_channel_mixer_green_g = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_channel_mixer_green_b = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_film_channel_mixer_green_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_channel_mixer_blue_r = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_film_channel_mixer_blue_g = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_film_channel_mixer_blue_b = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_channel_mixer_blue_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_contrast = std.f32.from_bits(0x3cf5c28fu32)
+    this.final_post_process_settings_film_toe_amount = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_film_heal_amount = std.f32.from_bits(0x3e3851ecu32)
+    this.final_post_process_settings_film_dynamic_range = std.f32.from_bits(0x40800000u32)
+    this.final_post_process_settings_min_exposure_film_toe_amount = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_min_film_toe_amount = std.f32.from_bits(0x3f47ae14u32)
+    this.final_post_process_settings_max_exposure_film_toe_amount = std.f32.from_bits(0x3fd9999au32)
+    this.final_post_process_settings_max_film_toe_amount = std.f32.from_bits(0x3dac0831u32)
+    this.final_post_process_settings_scene_color_tint_r = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_scene_color_tint_g = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_scene_color_tint_b = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_scene_color_tint_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_scene_fringe_intensity = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_scene_fringe_saturation = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom_intensity = std.f32.from_bits(((if (n13_79427752.shadowed_value_0 == 0i32) { 0u16 } else { 16256u16 }).to_u32() << 16u32))
+    this.final_post_process_settings_bloom_threshold = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_bloom1_size = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_bloom2_size = std.f32.from_bits(0x40800000u32)
+    this.final_post_process_settings_bloom3_size = std.f32.from_bits(0x41800000u32)
+    this.final_post_process_settings_bloom4_size = std.f32.from_bits(0x42000000u32)
+    this.final_post_process_settings_bloom5_size = std.f32.from_bits(0x42c80000u32)
+    this.final_post_process_settings_bloom1_tint_r = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom1_tint_g = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom1_tint_b = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom1_tint_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_bloom2_tint_r = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom2_tint_g = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom2_tint_b = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom2_tint_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_bloom3_tint_r = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom3_tint_g = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom3_tint_b = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom3_tint_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_bloom4_tint_r = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom4_tint_g = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom4_tint_b = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom4_tint_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_bloom5_tint_r = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom5_tint_g = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom5_tint_b = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom5_tint_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_bloom_dirt_mask_intensity = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_bloom_dirt_mask_tint_r = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom_dirt_mask_tint_g = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom_dirt_mask_tint_b = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_bloom_dirt_mask_tint_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_bloom_dirt_mask = 0u64
+    this.final_post_process_settings_lpv_intensity = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lpv_warp_intensity = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_lpv_vpl_injection_bias = std.f32.from_bits(0x3f23d70au32)
+    this.final_post_process_settings_lpv_size = std.f32.from_bits(0x45a60000u32)
+    this.final_post_process_settings_lpv_secondary_occlusion_intensity = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_lpv_secondary_bounce_intensity = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_lpv_geometry_volume_bias = std.f32.from_bits(0x3ec49ba6u32)
+    this.final_post_process_settings_lpv_emissive_injection_intensity = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lpv_transmission_intensity = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_ambient_cubemap_tint_r = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_ambient_cubemap_tint_g = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_ambient_cubemap_tint_b = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_ambient_cubemap_tint_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_ambient_cubemap_intensity = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_ambient_cubemap = 0u64
+    this.final_post_process_settings_auto_exposure_low_percent = std.f32.from_bits(0x42a00000u32)
+    this.final_post_process_settings_auto_exposure_high_percent = std.f32.from_bits(0x42c4999au32)
+    this.final_post_process_settings_auto_exposure_min_brightness = (if b1 { std.f32.from_bits(0x3f800000u32) } else { std.f32.from_bits(0x3cf5c28fu32) })
+    this.final_post_process_settings_auto_exposure_max_brightness = std.f32.from_bits(((if b1 { 16256u16 } else { 16384u16 }).to_u32() << 16u32))
+    this.final_post_process_settings_auto_exposure_speed_up = std.f32.from_bits(0x40400000u32)
+    this.final_post_process_settings_auto_exposure_speed_down = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_auto_exposure_bias = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_histogram_log_min = std.f32.from_bits(0xc1000000u32)
+    this.final_post_process_settings_histogram_log_max = std.f32.from_bits(0x40800000u32)
+    this.final_post_process_settings_lens_flare_intensity = std.f32.from_bits(((if (n13_79427968.shadowed_value_0 == 0i32) { 0u16 } else { 16256u16 }).to_u32() << 16u32))
+    this.final_post_process_settings_lens_flare_tint_r = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lens_flare_tint_g = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lens_flare_tint_b = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lens_flare_tint_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lens_flare_bokeh_size = std.f32.from_bits(0x40400000u32)
+    this.final_post_process_settings_lens_flare_threshold = std.f32.from_bits(0x41000000u32)
+    this.final_post_process_settings_lens_flare_bokeh_shape = 0u64
+    this.final_post_process_settings_lens_flare_tints_0_r = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lens_flare_tints_0_g = std.f32.from_bits(0x3f4ccccdu32)
+    this.final_post_process_settings_lens_flare_tints_0_b = std.f32.from_bits(0x3ecccccdu32)
+    this.final_post_process_settings_lens_flare_tints_0_a = std.f32.from_bits(0x3f19999au32)
+    this.final_post_process_settings_lens_flare_tints_1_r = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lens_flare_tints_1_g = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lens_flare_tints_1_b = std.f32.from_bits(0x3f19999au32)
+    this.final_post_process_settings_lens_flare_tints_1_a = std.f32.from_bits(0x3f07ae14u32)
+    this.final_post_process_settings_lens_flare_tints_2_r = std.f32.from_bits(0x3f4ccccdu32)
+    this.final_post_process_settings_lens_flare_tints_2_g = std.f32.from_bits(0x3f4ccccdu32)
+    this.final_post_process_settings_lens_flare_tints_2_b = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lens_flare_tints_2_a = std.f32.from_bits(0x3eeb851fu32)
+    this.final_post_process_settings_lens_flare_tints_3_r = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_lens_flare_tints_3_g = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lens_flare_tints_3_b = std.f32.from_bits(0x3ecccccdu32)
+    this.final_post_process_settings_lens_flare_tints_3_a = std.f32.from_bits(0x3ec7ae14u32)
+    this.final_post_process_settings_lens_flare_tints_4_r = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_lens_flare_tints_4_g = std.f32.from_bits(0x3f4ccccdu32)
+    this.final_post_process_settings_lens_flare_tints_4_b = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lens_flare_tints_4_a = std.f32.from_bits(0x3e9eb852u32)
+    this.final_post_process_settings_lens_flare_tints_5_r = std.f32.from_bits(0x3f666666u32)
+    this.final_post_process_settings_lens_flare_tints_5_g = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lens_flare_tints_5_b = std.f32.from_bits(0x3f4ccccdu32)
+    this.final_post_process_settings_lens_flare_tints_5_a = std.f32.from_bits(0x3e8a3d71u32)
+    this.final_post_process_settings_lens_flare_tints_6_r = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_lens_flare_tints_6_g = std.f32.from_bits(0x3f4ccccdu32)
+    this.final_post_process_settings_lens_flare_tints_6_b = std.f32.from_bits(0x3ecccccdu32)
+    this.final_post_process_settings_lens_flare_tints_6_a = std.f32.from_bits(0x3e6147aeu32)
+    this.final_post_process_settings_lens_flare_tints_7_r = std.f32.from_bits(0x3f666666u32)
+    this.final_post_process_settings_lens_flare_tints_7_g = std.f32.from_bits(0x3f333333u32)
+    this.final_post_process_settings_lens_flare_tints_7_b = std.f32.from_bits(0x3f333333u32)
+    this.final_post_process_settings_lens_flare_tints_7_a = std.f32.from_bits(0x3e19999au32)
+    this.final_post_process_settings_vignette_intensity = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_vignette_color_r = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_vignette_color_g = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_vignette_color_b = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_vignette_color_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_grain_jitter = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_grain_intensity = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_ambient_occlusion_intensity = std.f32.from_bits(((if (n13_79427896.shadowed_value_0 == 0i32) { 0u8 } else { 63u8 }).to_u32() << 24u32))
+    this.final_post_process_settings_ambient_occlusion_static_fraction = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_ambient_occlusion_radius = std.f32.from_bits(0x43480000u32)
+    this.final_post_process_settings_ambient_occlusion_radius_in_ws = false
+    this.final_post_process_settings_ambient_occlusion_fade_distance = std.f32.from_bits(0x45fa0000u32)
+    this.final_post_process_settings_ambient_occlusion_fade_radius = std.f32.from_bits(0x459c4000u32)
+    this.final_post_process_settings_ambient_occlusion_distance = std.f32.from_bits(0x42a00000u32)
+    this.final_post_process_settings_ambient_occlusion_power = std.f32.from_bits(0x40000000u32)
+    this.final_post_process_settings_ambient_occlusion_bias = std.f32.from_bits(0x40400000u32)
+    this.final_post_process_settings_ambient_occlusion_quality = std.f32.from_bits(0x42480000u32)
+    this.final_post_process_settings_ambient_occlusion_mip_blend = std.f32.from_bits(0x3f19999au32)
+    this.final_post_process_settings_ambient_occlusion_mip_scale = std.f32.from_bits(0x3fd9999au32)
+    this.final_post_process_settings_ambient_occlusion_mip_threshold = std.f32.from_bits(0x3c23d70au32)
+    this.final_post_process_settings_indirect_lighting_color_r = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_indirect_lighting_color_g = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_indirect_lighting_color_b = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_indirect_lighting_color_a = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_indirect_lighting_intensity = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_color_grading_intensity = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_color_grading_lut = 0u64
+    this.final_post_process_settings_depth_of_field_method = 0u8
+    this.final_post_process_settings_depth_of_field_focal_distance = std.f32.from_bits(0x447a0000u32)
+    this.final_post_process_settings_depth_of_field_focal_region = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_depth_of_field_near_transition_region = std.f32.from_bits(0x43960000u32)
+    this.final_post_process_settings_depth_of_field_far_transition_region = std.f32.from_bits(0x43fa0000u32)
+    this.final_post_process_settings_depth_of_field_scale = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_depth_of_field_max_bokeh_size = std.f32.from_bits(0x41700000u32)
+    this.final_post_process_settings_depth_of_field_near_blur_size = std.f32.from_bits(0x41700000u32)
+    this.final_post_process_settings_depth_of_field_far_blur_size = std.f32.from_bits(0x41700000u32)
+    this.final_post_process_settings_depth_of_field_bokeh_shape = 0u64
+    this.final_post_process_settings_depth_of_field_occlusion = std.f32.from_bits(0x3ecccccdu32)
+    this.final_post_process_settings_depth_of_field_color_threshold = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_depth_of_field_size_threshold = std.f32.from_bits(0x3da3d70au32)
+    this.final_post_process_settings_depth_of_field_sky_focus_distance = std.f32.from_bits(0x0u32)
+    this.final_post_process_settings_motion_blur_amount = std.f32.from_bits(((if (n13_79427944.shadowed_value_0 == 0i32) { 0u8 } else { 63u8 }).to_u32() << 24u32))
+    this.final_post_process_settings_motion_blur_max = std.f32.from_bits(0x40a00000u32)
+    this.final_post_process_settings_motion_blur_per_object_size = std.f32.from_bits(0x3f000000u32)
+    this.final_post_process_settings_screen_percentage = std.f32.from_bits(0x42c80000u32)
+    this.final_post_process_settings_anti_aliasing_method = (if (2u32 < n13_79427992.shadowed_value_0.to_u32()) { 1u8 } else { n13_79427992.shadowed_value_0.to_u32().to_u8() })
+    this.final_post_process_settings_screen_space_reflection_intensity = std.f32.from_bits(0x42c80000u32)
+    this.final_post_process_settings_screen_space_reflection_quality = std.f32.from_bits(0x42480000u32)
+    this.final_post_process_settings_screen_space_reflection_max_roughness = std.f32.from_bits(0x3f19999au32)
+    this.final_post_process_settings_ibl_driven_ssr = false
+    this.final_post_process_settings_additional_material_set_sky_light_multiplier = std.f32.from_bits(0x3f800000u32)
+    this.final_post_process_settings_blendables_data = 0u64
+    this.final_post_process_settings_blendables_count = 0i32
+    this.final_post_process_settings_blendables_room = 0i32
+    this.final_post_process_settings_post_process_settings_material_adjusters_data = 0u64
+    this.final_post_process_settings_post_process_settings_material_adjusters_count = 0i32
+    this.final_post_process_settings_post_process_settings_material_adjusters_room = 0i32
+    this.final_post_process_settings_post_process_ambient_sound = 0u64
+}
+
+/// @derived pure-blood UCameraModifier_Climbing::UpdateClimbingTargetRotation
+pub fn u_camera_modifier_climbing_update_climbing_target_rotation(this: blood_ark_client_core.Nl_UCameraModifier_Climbing, arg1: u64, arg2: u64, n14_5: blood_ark_client_core.Nl_APlayerController, n1_0: blood_ark_client_core.Nl_AShooterWeapon_Climb, cdo_u_primal_climbing_settings: blood_ark_client_core.Nl_UPrimalClimbingSettings, cdo_u_object: blood_ark_client_core.Nl_UPrimalClimbingSettings, arg4: u64, n15_6: blood_ark_client_core.Nl_AShooterCharacter, n16_19: blood_ark_client_core.Nl_USceneComponent, arg2_obj: blood_ark_client_core.Nl_FRotator, n1_4: blood_ark_client_core.Nl_APlayerCameraManager, n15_41: blood_ark_client_core.Nl_USceneComponent, arr_548_u32: Vec<u32>, arr_524_u32: Vec<u32>, arr_548_u8: Vec<u8>, arr_524_u8: Vec<u8>, mut heard: blood_ark_client_core.Heard) -> u64 {
+    let b1 = (this.owning_weapon != 0u64)
+    let b2 = (n14_5.character == 0u64)
+    let b3 = heard.is_a(n14_5.character, "AShooterCharacter")
+    let b4 = (b1 && ((n14_5.character != 0u64) && b3))
+    let b5 = (n1_0.climbing_mode == 2u8)
+    let v6 = std.f32.to_bits((((std.f32.from_bits(std.f32.to_bits((if b5 { n1_0.previous_climbing_anchor_normal_x } else { n1_0.climbing_anchor_normal_x })) ^ 0x80000000u32) * std.f32.from_bits(0x0u32)) + (std.f32.from_bits(std.f32.to_bits((if b5 { n1_0.previous_climbing_anchor_normal_y } else { n1_0.climbing_anchor_normal_y })) ^ 0x80000000u32) * std.f32.from_bits(0x0u32))) + (std.f32.from_bits(std.f32.to_bits((if b5 { n1_0.previous_climbing_anchor_normal_z } else { n1_0.climbing_anchor_normal_z })) ^ 0x80000000u32) * std.f32.from_bits(0x3f800000u32))))
+    let b7 = (n1_0.climbing_settings_class_class == 0u64)
+    let v8 = (if b7 { std.f32.to_bits(cdo_u_primal_climbing_settings.hanging_min_dot_up) } else { std.f32.to_bits(cdo_u_object.hanging_min_dot_up) })
+    let b9 = ((std.f32.is_nan(std.f32.from_bits(v6)) || std.f32.is_nan(std.f32.from_bits(v8))) || (std.f32.from_bits(v6) < std.f32.from_bits(v8)))
+    let b10 = (b4 && !b9)
+    let v11 = n1_0.current_climbing_movement_type.to_u64().wrapping_add(4u64)
+    let v12 = (if b7 { (arr_548_u32.get_cloned(v11) ?? 0u32) } else { (arr_524_u32.get_cloned(v11) ?? 0u32) })
+    let b13 = std.f32.is_nan(std.f32.from_bits(v12))
+    let b14 = ((b13 || std.f32.is_nan(n1_0.climbing_overshoot_time)) || (std.f32.from_bits(v12) <= n1_0.climbing_overshoot_time))
+    let b15 = !b14
+    let b16 = ((b4 && b9) || (b10 && b14))
+    let b17 = ((b10 && b15) || b16)
+    let b18 = (std.f32.is_nan(std.f32.from_bits(arg4.to_u32())) || (std.f32.from_bits(arg4.to_u32()) < std.f32.from_bits(0x0u32)))
+    let b19 = !b18
+    let b20 = (b17 && b19)
+    let b21 = (b9 || b14)
+    let b22 = (n15_6.root_component == 0u64)
+    let v23 = std.f32.to_bits(((n16_19.component_to_world_rotation_x * n16_19.component_to_world_rotation_z) - (n16_19.component_to_world_rotation_y * n16_19.component_to_world_rotation_w)))
+    let b24 = (!std.f32.is_nan(std.f32.from_bits(v23)) && !(std.f32.from_bits(v23) < std.f32.from_bits(0xbeffffefu32)))
+    let b25 = (std.f32.from_bits(v23) <= std.f32.from_bits(0x3effffefu32))
+    let b26 = (b24 && b25)
+    let v27 = std.f32.to_bits((std.f32.from_bits(v23) * std.f32.from_bits(0x40000000u32)))
+    let v28 = std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v27)) & 0x7fffffffu32))
+    let v29 = std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - std.f32.from_bits(v28)))
+    let v30 = std.f32.to_bits((((((std.f32.from_bits(0x3bda90c5u32) - (std.f32.from_bits(v28) * std.f32.from_bits(0x3aa57a2cu32))) * std.f32.from_bits(v28)) - std.f32.from_bits(0x3c8bfc66u32)) * std.f32.from_bits(v28)) + std.f32.from_bits(0x3cfd10f8u32)))
+    let v31 = std.f32.to_bits(((((((std.f32.from_bits(v30) * std.f32.from_bits(v28)) - std.f32.from_bits(0x3d4d8392u32)) * std.f32.from_bits(v28)) + std.f32.from_bits(0x3db63a9eu32)) * std.f32.from_bits(v28)) - std.f32.from_bits(0x3e5bbfcau32)))
+    let v32 = std.f32.to_bits((std.f32.sqrt((if (std.f32.is_nan(std.f32.from_bits(v29)) || (std.f32.from_bits(v29) < std.f32.from_bits(0x0u32))) { std.f32.from_bits(0x0u32) } else { std.f32.from_bits(v29) })) * ((std.f32.from_bits(v31) * std.f32.from_bits(v28)) + std.f32.from_bits(0x3fc90fdau32))))
+    let b33 = (b24 && !b25)
+    let v34 = std.f32.to_bits(((if b26 { (if (std.f32.is_nan(std.f32.from_bits(v27)) || (std.f32.from_bits(v27) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v32) - std.f32.from_bits(0x3fc90fdau32)) } else { (std.f32.from_bits(0x3fc90fdau32) - std.f32.from_bits(v32)) }) } else { (if b33 { std.f32.from_bits(0x3fc90fdbu32) } else { std.f32.from_bits(0x4096cbe4u32) }) }) * std.f32.from_bits(0x0u32)))
+    let v35 = std.f32.to_bits((std.f32.from_bits(v34) - ((blood_ark_client_core.ark_whole_32_32((std.f32.from_bits(v34) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
+    let v36 = std.f32.to_bits((std.f32.from_bits(v35) + std.f32.from_bits(0x0u32)))
+    let v37 = (v36 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v35)) { (v35 ^ v36) } else { 0u32 }))
+    let v38 = (v37 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v37)) { (v37 ^ std.f32.to_bits((std.f32.from_bits(v37) - std.f32.from_bits(0x0u32)))) } else { 0u32 }))
+    let v39 = std.f32.to_bits(std.f32.from_bits(std.f32.to_bits((if b9 { (if b7 { cdo_u_primal_climbing_settings.camera_pitch_down } else { cdo_u_object.camera_pitch_down }) } else { (if b7 { cdo_u_primal_climbing_settings.hanging_camera_pitch_down } else { cdo_u_object.hanging_camera_pitch_down }) })) ^ 0x80000000u32))
+    let v40 = std.f32.to_bits((std.f32.from_bits(v39) + std.f32.from_bits(0x41a00000u32)))
+    let v41 = (if b9 { (if b7 { std.f32.to_bits(cdo_u_primal_climbing_settings.camera_pitch_up) } else { std.f32.to_bits(cdo_u_object.camera_pitch_up) }) } else { (if b7 { std.f32.to_bits(cdo_u_primal_climbing_settings.hanging_camera_pitch_up) } else { std.f32.to_bits(cdo_u_object.hanging_camera_pitch_up) }) })
+    let v42 = std.f32.to_bits((std.f32.from_bits(v41) - std.f32.from_bits(0x41a00000u32)))
+    let b43 = std.f32.is_nan(std.f32.from_bits(v42))
+    let b44 = ((if b7 { (arr_548_u8.get_cloned(v11) ?? 0u8) } else { (arr_524_u8.get_cloned(v11) ?? 0u8) }) == 0u8)
+    let b45 = (std.f32.from_bits(arg4.to_u32()) == std.f32.from_bits(0x0u32))
+    let b46 = !b45
+    let v47 = std.f32.to_bits((n16_19.component_to_world_rotation_y * n16_19.component_to_world_rotation_y))
+    let v48 = std.f32.to_bits(std.f32.atan2((((n16_19.component_to_world_rotation_y * n16_19.component_to_world_rotation_x) + (n16_19.component_to_world_rotation_w * n16_19.component_to_world_rotation_z)) * std.f32.from_bits(0x40000000u32)), (std.f32.from_bits(0x3f800000u32) - (((n16_19.component_to_world_rotation_z * n16_19.component_to_world_rotation_z) + std.f32.from_bits(v47)) * std.f32.from_bits(0x40000000u32)))))
+    let v49 = std.f32.to_bits((std.f32.from_bits(v48) * std.f32.from_bits(0x0u32)))
+    let v50 = std.f32.to_bits((std.f32.from_bits(v49) - ((blood_ark_client_core.ark_whole_32_32((std.f32.from_bits(v49) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
+    let v51 = std.f32.to_bits((std.f32.from_bits(v50) + std.f32.from_bits(0x0u32)))
+    let v52 = (v51 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v50)) { (v50 ^ v51) } else { 0u32 }))
+    let v53 = (v52 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v52)) { (v52 ^ std.f32.to_bits((std.f32.from_bits(v52) - std.f32.from_bits(0x0u32)))) } else { 0u32 }))
+    let v54 = (if b7 { std.f32.to_bits(cdo_u_primal_climbing_settings.camera_yaw_max) } else { std.f32.to_bits(cdo_u_object.camera_yaw_max) })
+    let v55 = (if b7 { std.f32.to_bits(cdo_u_primal_climbing_settings.camera_yaw_min) } else { std.f32.to_bits(cdo_u_object.camera_yaw_min) })
+    let v56 = (if n1_0.b_climbing_left_arm { v54 } else { v55 })
+    let v57 = std.f32.to_bits((std.f32.from_bits(v56) - std.f32.from_bits(0x41a00000u32)))
+    let v58 = std.f32.to_bits(std.f32.from_bits(std.f32.to_bits((if n1_0.b_climbing_left_arm { std.f32.from_bits(v55) } else { std.f32.from_bits(v54) })) ^ 0x80000000u32))
+    let v59 = std.f32.to_bits((std.f32.from_bits(v58) + std.f32.from_bits(0x41a00000u32)))
+    let v60 = std.f32.to_bits((std.f32.from_bits(v57) - std.f32.from_bits(v59)))
+    let v61 = std.f32.to_bits((std.f32.from_bits(v60) % std.f32.from_bits(0x43b40000u32)))
+    let b62 = std.f32.is_nan(std.f32.from_bits(v61))
+    let b63 = (std.f32.from_bits(v61) < std.f32.from_bits(0x0u32))
+    let b64 = (b62 || b63)
+    let v65 = std.f32.to_bits(((if b64 { (std.f32.from_bits(v61) + std.f32.from_bits(0x43b40000u32)) } else { std.f32.from_bits(v61) }) * std.f32.from_bits(0x3f000000u32)))
+    let v66 = std.f32.to_bits(((std.f32.from_bits(v65) + std.f32.from_bits(v59)) % std.f32.from_bits(0x43b40000u32)))
+    let v67 = (if (std.f32.is_nan(std.f32.from_bits(v66)) || (std.f32.from_bits(v66) < std.f32.from_bits(0x0u32))) { std.f32.to_bits((std.f32.from_bits(v66) + std.f32.from_bits(0x43b40000u32))) } else { v66 })
+    let v68 = std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v65)) ^ 0x80000000u32))
+    let v69 = (if b26 { std.f32.to_bits(std.f32.atan2((((n16_19.component_to_world_rotation_w * n16_19.component_to_world_rotation_x) + (n16_19.component_to_world_rotation_y * n16_19.component_to_world_rotation_z)) * std.f32.from_bits(0xc0000000u32)), (std.f32.from_bits(0x3f800000u32) - ((std.f32.from_bits(v47) + (n16_19.component_to_world_rotation_x * n16_19.component_to_world_rotation_x)) * std.f32.from_bits(0x40000000u32))))) } else { std.f32.to_bits(((if b33 { std.f32.from_bits(v48) } else { std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v48)) ^ 0x80000000u32) }) - (std.f32.atan2(n16_19.component_to_world_rotation_x, n16_19.component_to_world_rotation_w) * std.f32.from_bits(0x40000000u32)))) })
+    let v70 = std.f32.to_bits((std.f32.from_bits(v69) * std.f32.from_bits(0x0u32)))
+    let v71 = std.f32.to_bits((std.f32.from_bits(v70) - ((blood_ark_client_core.ark_whole_32_32((std.f32.from_bits(v70) / std.f32.from_bits(0x0u32))).to_f32() - std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))))
+    let v72 = std.f32.to_bits((std.f32.from_bits(v71) + std.f32.from_bits(0x0u32)))
+    let v73 = (v72 ^ (if (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v71)) { (v71 ^ v72) } else { 0u32 }))
+    let v74 = (v73 ^ (if (std.f32.from_bits(0x0u32) < std.f32.from_bits(v73)) { (v73 ^ std.f32.to_bits((std.f32.from_bits(v73) - std.f32.from_bits(0x0u32)))) } else { 0u32 }))
+    let v75 = std.f32.to_bits((std.f32.from_bits(arg4.to_u32()) * std.f32.from_bits(v12)))
+    let b76 = std.f32.is_nan(std.f32.from_bits(v75))
+    let b77 = (std.f32.from_bits(v75) < std.f32.from_bits(0x0u32))
+    let b78 = (std.f32.from_bits(v75) < std.f32.from_bits(0x3f800000u32))
+    let b79 = std.f32.is_nan(std.f32.from_bits(v41))
+    let v80 = blood_ark_client_core.ark_place(5, 0)
+    let b81 = (b2 || !b3)
+    if heard.on { heard.call(">APlayerCameraManager::GetOwningPlayerController(${heard.thing(this.camera_owner)})") }
+    if heard.on { heard.call(">Cast<AShooterCharacter%3e(${heard.thing(n14_5.character)})") }
+    if heard.on { heard.call(">AShooterWeapon_Climb::GetClimbingSettingsFast(${heard.thing(this.owning_weapon)})") }
+    if heard.on { heard.call(">UStruct::IsChildOf(${heard.thing(n1_0.climbing_settings_class_class)},${heard.thing(v80)})") }
+    if heard.on { heard.call(">UStruct::IsChildOf(${heard.thing(n1_0.climbing_settings_class_class)},${heard.thing(v80)})") }
+    if heard.on { heard.call(">APawn::GetActorEyesViewPoint(${(if b81 { 0u64 } else { n14_5.character })},${blood_ark_client_core.ark_place(4, -120)})") }
+    if heard.on { heard.call(">AShooterWeapon_Climb::IsClimbingHanging(${heard.thing(this.owning_weapon)})") }
+    if heard.on { heard.call(">AShooterWeapon_Climb::GetClimbingSettingsFast(${heard.thing(this.owning_weapon)})") }
+    if heard.on { heard.call(">UStruct::IsChildOf(${heard.thing(n1_0.climbing_settings_class_class)},${heard.thing(v80)})") }
+    if heard.on { heard.call(">UStruct::IsChildOf(${heard.thing(n1_0.climbing_settings_class_class)},${heard.thing(v80)})") }
+    if heard.on { heard.call(">FQuat::Rotator(${heard.thing(blood_ark_client_core.ark_place(4, -1320))})") }
+    if heard.on { heard.call(">FMath::ClampAngle()") }
+    if heard.on { heard.call(">FMath::RInterpTo()") }
+    if heard.on { heard.call(">FMath::ClampAngle()") }
+    if heard.on { heard.call(">APlayerCameraManager::GetOwningPlayerController(${heard.thing(this.camera_owner)})") }
+    if heard.on { heard.call(">AController::SetControlRotation(${heard.thing(n1_4.pc_owner)},${heard.thing(arg2)})") }
+    if heard.on { heard.call(">AController::GetControlRotation(${heard.thing(n1_4.pc_owner)})") }
+    if heard.on { heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_client_core.ark_place(4, -2152))})") }
+    if heard.on { heard.call(">USceneComponent::SetWorldRotation(${n14_5.root_component},${blood_ark_client_core.ark_place(4, -2120)})") }
+    if heard.on { heard.call(">APlayerCameraManager::GetOwningPlayerController(${heard.thing(this.camera_owner)})") }
+    if heard.on { heard.call(">Cast<AShooterCharacter%3e(${heard.thing(n14_5.character)})") }
+    arg1
+}

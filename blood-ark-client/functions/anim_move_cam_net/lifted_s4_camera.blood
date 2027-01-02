@@ -1,0 +1,56 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: the functions of the part "lifted_camera".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_anim_move_cam_net
+
+/// @derived pure-blood APlayerController::BuildHiddenComponentList
+pub fn a_player_controller_build_hidden_component_list(this: blood_ark_client_core.Nl_APlayerController, mut heard: blood_ark_client_core.Heard) {
+    if heard.on { heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()") }
+    if heard.on { heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()") }
+}
+
+/// @derived pure-blood ASkeletalMeshActor::GetDetailedInfoInternal
+pub fn a_skeletal_mesh_actor_get_detailed_info_internal(this: blood_ark_client_core.Nl_ASkeletalMeshActor, arg1: u64, n1_0: blood_ark_client_core.Nl_USkeletalMeshComponent, n13_1: blood_ark_client_core.Nl_USkeletalMesh, n15_2: blood_ark_client_core.Nl_UObjectBaseUtility, n16_4: blood_ark_client_core.Nl_UObject, mut heard: blood_ark_client_core.Heard) -> u64 {
+    let b1 = ((this.skeletal_mesh_component_object == 0u64) || (this.skeletal_mesh_component_object == 3u64))
+    let b2 = !b1
+    let b3 = (n1_0.skeletal_mesh == 0u64)
+    let b4 = (n1_0.skeletal_mesh != 0u64)
+    let b5 = (b2 && b4)
+    let b6 = (n13_1.outer != 0u64)
+    let v7 = blood_ark_client_core.ark_place(5, 0)
+    let b8 = (n15_2.class == v7)
+    let b9 = (b6 && (n15_2.class != v7))
+    let b10 = (n16_4.class == v7)
+    let b11 = (b2 && (b4 && ((b9 && b10) || ((b6 && b8) || (b9 && (n16_4.class != v7))))))
+    let b12 = (arg1 == blood_ark_client_core.ark_place(4, -24))
+    if heard.on && (b1) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${50u64})")
+    }
+    if heard.on && (b2) {
+        heard.call(">USkinnedMeshComponent::GetDetailedInfoInternal(${heard.thing(this.skeletal_mesh_component_object)})")
+    }
+    if heard.on && ((b2 && b3)) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${32u64})")
+    }
+    if heard.on && (b5) {
+        heard.call(">USkeletalMesh::GetDetailedInfoInternal(${heard.thing(n1_0.skeletal_mesh)})")
+    }
+    if heard.on && (b5) {
+        heard.call(">UObjectBaseUtility::GetPathName(${heard.thing(n1_0.skeletal_mesh)},${heard.thing(0u64)},${heard.thing(blood_ark_client_core.ark_place(4, -88))})")
+    }
+    if heard.on && (b11) {
+        heard.call(">UObjectBaseUtility::GetPathName(${heard.thing(n13_1.outer)},${heard.thing(0u64)},${heard.thing(blood_ark_client_core.ark_place(4, -88))})")
+    }
+    if heard.on && (b11) {
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${4u64})")
+    }
+    if heard.on && (b5) {
+        heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()")
+    }
+    if heard.on && (b2) {
+        heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()")
+    }
+    if heard.on && ((b2 && (b12 && b3))) {
+        heard.call(">FMalloc::Free(${(if b12 { (if b3 { blood_ark_client_core.ark_place(6, 0) } else { 0u64 }) } else { 0u64 })})")
+    }
+    arg1
+}

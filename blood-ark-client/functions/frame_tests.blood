@@ -16,16 +16,16 @@ test "a function nobody wrote and a frame nobody can read have no answer" {
 }
 
 test "a number too large for its place becomes the lowest one, as on the processor" {
-    assert ark_whole_32_32(3000000000.0f32) == -2147483648i32
-    assert ark_whole_32_32(-2.9f32) == -2i32
-    assert ark_signed_divide(-7i64, 2i64) == -3i64
-    assert ark_umulh(0xffffffffffffffffu64, 0xffffffffffffffffu64) == 0xfffffffffffffffeu64
-    assert ark_umulh(1u64 << 40u64, 1u64 << 40u64) == 1u64 << 16u64
-    assert ark_smulh(-1i64, -1i64) == 0i64
-    assert ark_smulh(-1i64, 1i64) == -1i64
-    assert ark_smulh(std.i64.MIN, std.i64.MIN) == (1i64 << 62i64)
-    assert ark_bsr(1u64) == 0u64 && ark_bsr(0x80000000u64) == 31u64 && ark_bsr(1u64 << 63u64) == 63u64
-    assert ark_bsf(1u64) == 0u64 && ark_bsf(0x80000000u64) == 31u64 && ark_bsf(1u64 << 63u64) == 63u64
+    assert blood_ark_client_core.ark_whole_32_32(3000000000.0f32) == -2147483648i32
+    assert blood_ark_client_core.ark_whole_32_32(-2.9f32) == -2i32
+    assert blood_ark_client_core.ark_signed_divide(-7i64, 2i64) == -3i64
+    assert blood_ark_client_core.ark_umulh(0xffffffffffffffffu64, 0xffffffffffffffffu64) == 0xfffffffffffffffeu64
+    assert blood_ark_client_core.ark_umulh(1u64 << 40u64, 1u64 << 40u64) == 1u64 << 16u64
+    assert blood_ark_client_core.ark_smulh(-1i64, -1i64) == 0i64
+    assert blood_ark_client_core.ark_smulh(-1i64, 1i64) == -1i64
+    assert blood_ark_client_core.ark_smulh(std.i64.MIN, std.i64.MIN) == (1i64 << 62i64)
+    assert blood_ark_client_core.ark_bsr(1u64) == 0u64 && blood_ark_client_core.ark_bsr(0x80000000u64) == 31u64 && blood_ark_client_core.ark_bsr(1u64 << 63u64) == 63u64
+    assert blood_ark_client_core.ark_bsf(1u64) == 0u64 && blood_ark_client_core.ark_bsf(0x80000000u64) == 31u64 && blood_ark_client_core.ark_bsf(1u64 << 63u64) == 63u64
 }
 
 test "a tag is looked for in the whole list" {
@@ -36,8 +36,8 @@ test "a tag is looked for in the whole list" {
 }
 
 test "a name the program makes itself is the same name when the frame says it" {
-    let f = Frame { heard: Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
-    let own = ark_names()[0].clone()
+    let f = blood_ark_client_core.Frame { heard: blood_ark_client_core.Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
+    let own = blood_ark_client_core.ark_names()[0].clone()
     f.values.insert("a", "n$own;")
     assert f.name(["a"]) == 0x80000000u64
     assert f.heard.name(0x80000000u64) == "n$own;"
@@ -56,8 +56,8 @@ test "a thing the frame names is followed by its name" {
 test "a struct handed over by pointer is the argument it is, and an address of nothing here is no crash" {
     let ask = "member|(IntRect Min=(IntPoint X=0,Y=0),Max=(IntPoint X=0,Y=0))|[]|.OutScreenshotData=@;|.ScreenshotRect=(IntRect Min=(IntPoint X=0,Y=0),Max=(IntPoint X=0,Y=0))|.bTakingAScreenShot=T"
     assert (answer("FSlateRHIRenderer::PrepareToTakeScreenshot", ask) ?? "") == "-|.OutScreenshotData=@arg1;"
-    assert Heard {}.thing(7u64) == "@nobody's;"
-    assert Heard {}.thing(ark_place(3u64, -1i64)) == "@nobody's;"
+    assert blood_ark_client_core.Heard {}.thing(7u64) == "@nobody's;"
+    assert blood_ark_client_core.Heard {}.thing(blood_ark_client_core.ark_place(3u64, -1i64)) == "@nobody's;"
 }
 
 test "every generated function resolves to its binding group" {

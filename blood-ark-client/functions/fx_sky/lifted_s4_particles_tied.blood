@@ -1,0 +1,517 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_particles".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_fx_sky
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s4_particles_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "FComposableFloatDistribution::Resample" => {
+            let this = blood_ark_client_core.Nl_FComposableFloatDistribution { lookup_table_op: f.number(["this.LookupTable.Op"]).to_u8(), lookup_table_entry_stride: f.number(["this.LookupTable.EntryStride"]).to_u8(), lookup_table_sub_entry_stride: f.number(["this.LookupTable.SubEntryStride"]).to_u8(), lookup_table_values_room: f.number(["this.LookupTable.Values#max"]).to_i32(), lookup_table_values_data: f.number(["this.LookupTable.Values#data"]), lookup_table_values_count: f.number(["this.LookupTable.Values#num"]).to_i32() }
+            f_composable_float_distribution_resample(mut this, mut f.heard)
+            f.put(["this.LookupTable.EntryCount"], "${this.lookup_table_entry_count}")
+            f.put(["this.LookupTable.TimeScale"], f.heard.f32(this.lookup_table_time_scale))
+            f.put(["this.LookupTable.TimeBias"], f.heard.f32(this.lookup_table_time_bias))
+            f.put(["this.LookupTable.Values#data"], f.heard.thing(this.lookup_table_values_data))
+            f.put(["this.LookupTable.Values#num"], "${this.lookup_table_values_count}")
+            f.put(["this.LookupTable.Values#max"], "${this.lookup_table_values_room}")
+            f.give("-")
+        }
+        "FDistributionHelpers::RestoreDefaultConstant" => {
+            let this = blood_ark_client_core.Nl_FDistributionHelpers { class: f.thing(["this.Class"]), name: f.number(["this.Name"]) }
+            let arg1 = f.thing(["arg1"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let e_28_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_19_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_29_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let arr_7298_u64: Vec<u64> = []
+            let arr_4531_u64: Vec<u64> = []
+            let arr_7300_u64: Vec<u64> = []
+            let given = f_distribution_helpers_restore_default_constant(this, arg1, xmm2, e_28_4294967295, e_19_4294967295, e_29_4294967295, arr_7298_u64, arr_4531_u64, arr_7300_u64, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "FDynamicAnimTrailEmitterData::Init" => {
+            let this = blood_ark_client_core.Nl_FDynamicAnimTrailEmitterData { b_valid: f.bool(["this.bValid"]), source_material_interface: f.thing(["this.Source.MaterialInterface"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            f_dynamic_anim_trail_emitter_data_init(mut this, arg1, mut f.heard)
+            f.put(["this.bSelected"], if this.b_selected { "T" } else { "F" })
+            f.put(["this.SourcePointer"], f.heard.thing(this.source_pointer))
+            f.give("-")
+        }
+        "FDynamicIndexBuffer::ReleaseRHI" => {
+            let this = blood_ark_client_core.Nl_FDynamicIndexBuffer { index_buffer_rhi_reference: f.thing(["this.IndexBufferRHI.Reference"]) }
+            let n1_0 = blood_ark_client_core.Nl_FRHIIndexBuffer {}
+            let lvar_0_0 = blood_ark_client_core.Nl_FLockFreeVoidPointerListBase_FLink {}
+            f_dynamic_index_buffer_release_rhi(mut this, n1_0, lvar_0_0, mut f.heard)
+            f.put(["this.IndexBufferRHI.Reference"], f.heard.thing(this.index_buffer_rhi_reference))
+            f.put(["this.MappedBuffer"], f.heard.thing(this.mapped_buffer))
+            f.put(["this.AllocatedByteCount"], "${this.allocated_byte_count}")
+            f.give("-")
+        }
+        "FDynamicTrailsEmitterData::Init" => {
+            let this = blood_ark_client_core.Nl_FDynamicTrailsEmitterData { b_valid: f.bool(["this.bValid"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_2 = blood_ark_client_core.Nl_FDynamicTrailsEmitterReplayData {}
+            f_dynamic_trails_emitter_data_init(mut this, arg1, n1_2, mut f.heard)
+            f.put(["this.bSelected"], if this.b_selected { "T" } else { "F" })
+            f.give("-")
+        }
+        "FParticleAnimTrailEmitterInstance::Tick_RecalculateTangents" => {
+            let this = blood_ark_client_core.Nl_FParticleAnimTrailEmitterInstance {  }
+            f_particle_anim_trail_emitter_instance_tick_recalculate_tangents(this, f.heard)
+            f.give("-")
+        }
+        "FParticleBeam2EmitterInstance::GetResourceSize" => {
+            let this = blood_ark_client_core.Nl_FParticleBeam2EmitterInstance { component: f.thing(["this.Component"]), dynamic_parameter_data_offset: f.number(["this.DynamicParameterDataOffset"]).to_i32(), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32(), particle_data: f.thing(["this.ParticleData"]), particle_stride: f.number(["this.ParticleStride"]).to_i32() }
+            let arg1 = f.number(["arg0"])
+            let n1_0 = blood_ark_client_core.Nl_UParticleSystemComponent {}
+            let given = f_particle_beam2_emitter_instance_get_resource_size(this, arg1, n1_0, f.heard)
+            f.give("${given}")
+        }
+        "FParticleEmitterInstance::ForceUpdateBoundingBox" => {
+            let this = blood_ark_client_core.Nl_FParticleEmitterInstance { component: f.thing(["this.Component"]), particle_bounding_box_max_x: f.f32(["this.ParticleBoundingBox.Max.X"]), active_particles: f.number(["this.ActiveParticles"]).to_i32(), particle_bounding_box_max_y: f.f32(["this.ParticleBoundingBox.Max.Y"]), particle_bounding_box_is_valid: f.number(["this.ParticleBoundingBox.IsValid"]).to_u8(), particle_bounding_box_max_z: f.f32(["this.ParticleBoundingBox.Max.Z"]), particle_bounding_box_min_x: f.f32(["this.ParticleBoundingBox.Min.X"]), particle_bounding_box_min_y: f.f32(["this.ParticleBoundingBox.Min.Y"]), particle_bounding_box_min_z: f.f32(["this.ParticleBoundingBox.Min.Z"]), module_offset_map_pairs_hash_size: f.number(["this.ModuleOffsetMap.Pairs.HashSize"]).to_i32(), module_offset_map_pairs_hash_secondary_data_data: f.thing(["this.ModuleOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_offset_map_pairs_elements_data_data: f.thing(["this.ModuleOffsetMap.Pairs.Elements.Data#data"]) }
+            let n1_6 = blood_ark_client_core.Nl_UParticleLODLevel {}
+            let arr_739_u64: Vec<u64> = []
+            let arr_3_u32: Vec<u32> = []
+            let arr_768_u32: Vec<u32> = []
+            f_particle_emitter_instance_force_update_bounding_box(mut this, n1_6, arr_739_u64, arr_3_u32, arr_768_u32, mut f.heard)
+            f.put(["this.ParticleBoundingBox.Min.X"], f.heard.f32(this.particle_bounding_box_min_x))
+            f.put(["this.ParticleBoundingBox.Min.Y"], f.heard.f32(this.particle_bounding_box_min_y))
+            f.put(["this.ParticleBoundingBox.Min.Z"], f.heard.f32(this.particle_bounding_box_min_z))
+            f.put(["this.ParticleBoundingBox.Max.X"], f.heard.f32(this.particle_bounding_box_max_x))
+            f.put(["this.ParticleBoundingBox.Max.Y"], f.heard.f32(this.particle_bounding_box_max_y))
+            f.put(["this.ParticleBoundingBox.Max.Z"], f.heard.f32(this.particle_bounding_box_max_z))
+            f.put(["this.ParticleBoundingBox.IsValid"], "${this.particle_bounding_box_is_valid}")
+            f.give("-")
+        }
+        "FParticleEmitterInstance::KillParticlesForced" => {
+            let this = blood_ark_client_core.Nl_FParticleEmitterInstance { instance_data: f.thing(["this.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["this.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["this.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["this.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["this.InstancePayloadSize"]).to_i32() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_1 = blood_ark_client_core.Nl_UParticleLODLevel {}
+            let arr_3_u32: Vec<u32> = []
+            let arr_166_u32: Vec<u32> = []
+            let arr_498_u32: Vec<u32> = []
+            f_particle_emitter_instance_kill_particles_forced(mut this, arg1, n1_1, arr_3_u32, arr_166_u32, arr_498_u32, mut f.heard)
+            f.put(["this.ParticleCounter"], "${this.particle_counter}")
+            f.give("-")
+        }
+        "FParticleEmitterInstance::SpawnParticles" => {
+            let this = blood_ark_client_core.Nl_FParticleEmitterInstance {  }
+            let arg1 = f.number(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UParticleLODLevel {}
+            let arg6 = f.thing(["arg5"])
+            let arg6_obj = blood_ark_client_core.Nl_FParticleEventInstancePayload {}
+            f_particle_emitter_instance_spawn_particles(this, arg1, n1_1, arg6, arg6_obj, mut f.heard)
+            f.give("-")
+        }
+        "FParticleEmitterInstance::UpdateTransforms" => {
+            let this = blood_ark_client_core.Nl_FParticleEmitterInstance { component: f.thing(["this.Component"]) }
+            let n13_2 = blood_ark_client_core.Nl_UParticleModuleRequired {}
+            let n1_3 = blood_ark_client_core.Nl_UParticleSystemComponent {}
+            f_particle_emitter_instance_update_transforms(mut this, n13_2, n1_3, mut f.heard)
+            f.put(["this.EmitterToSimulation.M.0"], f.heard.f32(this.emitter_to_simulation_m_0))
+            f.put(["this.EmitterToSimulation.M.1"], f.heard.f32(this.emitter_to_simulation_m_1))
+            f.give("-")
+        }
+        "FParticleMeshEmitterInstance::Init" => {
+            let this = blood_ark_client_core.Nl_FParticleMeshEmitterInstance { b_requires_sorting: f.bool(["this.bRequiresSorting"]), b_halt_spawning: f.bool(["this.bHaltSpawning"]), b_ignore_component_scale: f.bool(["this.bIgnoreComponentScale"]), b_is_beam: f.bool(["this.bIsBeam"]), instance_data: f.thing(["this.InstanceData"]), instance_payload_size: f.number(["this.InstancePayloadSize"]).to_i32(), component: f.thing(["this.Component"]), particle_data: f.thing(["this.ParticleData"]), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32(), active_particles: f.number(["this.ActiveParticles"]).to_i32(), particle_indices: f.number(["this.ParticleIndices"]), burst_fired_count: f.number(["this.BurstFired#num"]).to_i32(), burst_fired_room: f.number(["this.BurstFired#max"]).to_i32(), burst_fired_data: f.number(["this.BurstFired#data"]) }
+            let n1_0 = blood_ark_client_core.Nl_UParticleSpriteEmitter {}
+            let n18_6 = blood_ark_client_core.Nl_UParticleModuleRequired {}
+            let n1_46 = blood_ark_client_core.Nl_UParticleSystemComponent {}
+            let world = blood_ark_client_core.Nl_UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
+            let n1_5 = blood_ark_client_core.Nl_UParticleLODLevel {}
+            let engine = blood_ark_client_core.Nl_UEngine { max_particle_resize: f.number(["engine.MaxParticleResize"]).to_i32() }
+            let n13_2 = blood_ark_client_core.Nl_UParticleLODLevel {}
+            let n14_3 = blood_ark_client_core.Nl_UParticleLODLevel {}
+            f_particle_mesh_emitter_instance_init(mut this, n1_0, n18_6, n1_46, world, n1_5, engine, n13_2, n14_3, mut f.heard)
+            f.put(["this.TypeDataOffset"], "${this.type_data_offset}")
+            f.put(["this.SubUVDataOffset"], "${this.sub_uv_data_offset}")
+            f.put(["this.DynamicParameterDataOffset"], "${this.dynamic_parameter_data_offset}")
+            f.put(["this.LightDataOffset"], "${this.light_data_offset}")
+            f.put(["this.CameraPayloadOffset"], "${this.camera_payload_offset}")
+            f.put(["this.Location.X"], f.heard.f32(this.location_x))
+            f.put(["this.Location.Y"], f.heard.f32(this.location_y))
+            f.put(["this.Location.Z"], f.heard.f32(this.location_z))
+            f.put(["this.EmitterToSimulation.M.0"], f.heard.f32(this.emitter_to_simulation_m_0))
+            f.put(["this.EmitterToSimulation.M.1"], f.heard.f32(this.emitter_to_simulation_m_1))
+            f.give("-")
+        }
+        "FParticleRibbonEmitterInstance::DetermineVertexAndTriangleCount" => {
+            let this = blood_ark_client_core.Nl_FParticleRibbonEmitterInstance {  }
+            f_particle_ribbon_emitter_instance_determine_vertex_and_triangle_count(mut this, f.heard)
+            f.put(["this.VertexCount"], "${this.vertex_count}")
+            f.put(["this.TriangleCount"], "${this.triangle_count}")
+            f.put(["this.TrailCount"], "${this.trail_count}")
+            f.put(["this.HeadOnlyParticles"], "${this.head_only_particles}")
+            f.give("-")
+        }
+        "FParticleRibbonEmitterInstance::ResolveSource" => {
+            let this = blood_ark_client_core.Nl_FParticleRibbonEmitterInstance { source_module: f.thing(["this.SourceModule"]), source_actor: f.thing(["this.SourceActor"]), source_emitter: f.thing(["this.SourceEmitter"]) }
+            let n1_0 = blood_ark_client_core.Nl_UParticleModuleTrailSource {}
+            let n1_4 = blood_ark_client_core.Nl_UParticleSystemComponent {}
+            let n14_23 = blood_ark_client_core.Nl_FParticleEmitterInstance {}
+            let n49_25 = blood_ark_client_core.Nl_UParticleSpriteEmitter {}
+            let n14_6 = blood_ark_client_core.Nl_FParticleSysParam {}
+            f_particle_ribbon_emitter_instance_resolve_source(mut this, n1_0, n1_4, n14_23, n49_25, n14_6, f.heard)
+            f.put(["this.SourceActor"], f.heard.thing(this.source_actor))
+            f.put(["this.SourceEmitter"], f.heard.thing(this.source_emitter))
+            f.give("-")
+        }
+        "FParticleTrailsEmitterInstance_Base::UpdateBoundingBox" => {
+            let this = blood_ark_client_core.Nl_FParticleTrailsEmitterInstance_Base { component: f.thing(["this.Component"]), active_particles: f.number(["this.ActiveParticles"]).to_i32(), particle_bounding_box_max_y: f.f32(["this.ParticleBoundingBox.Max.Y"]), particle_bounding_box_min_y: f.f32(["this.ParticleBoundingBox.Min.Y"]), particle_bounding_box_max_x: f.f32(["this.ParticleBoundingBox.Max.X"]), particle_bounding_box_min_x: f.f32(["this.ParticleBoundingBox.Min.X"]), particle_bounding_box_max_z: f.f32(["this.ParticleBoundingBox.Max.Z"]), particle_bounding_box_min_z: f.f32(["this.ParticleBoundingBox.Min.Z"]), particle_bounding_box_is_valid: f.number(["this.ParticleBoundingBox.IsValid"]).to_u8() }
+            let n1_0 = blood_ark_client_core.Nl_UParticleSystemComponent {}
+            let n13_2 = blood_ark_client_core.Nl_UParticleSystem {}
+            let n17_8 = blood_ark_client_core.Nl_UParticleModuleRequired {}
+            f_particle_trails_emitter_instance_base_update_bounding_box(this, n1_0, n13_2, n17_8, mut f.heard)
+            f.give("-")
+        }
+        "UDistributionFloatUniformCurve::CreateNewKey" => {
+            let this = blood_ark_client_core.Nl_UDistributionFloatUniformCurve { name: f.number(["this.Name"]), class: f.number(["this.Class"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_1 = blood_ark_client_core.Nl_UClass {}
+            let arr_213_u32: Vec<u32> = []
+            let arr_213_u8: Vec<u8> = []
+            let given = u_distribution_float_uniform_curve_create_new_key(mut this, arg2, xmm1, n1_1, arr_213_u32, arr_213_u8, mut f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.put(["this.Class"], f.heard.thing(this.class))
+            f.put(["this.Name"], f.heard.name(this.name))
+            f.give("${given}")
+        }
+        "UDistributionFloatUniformCurve::GetOutRange" => {
+            let this = blood_ark_client_core.Nl_UDistributionFloatUniformCurve {  }
+            let arg3 = f.number(["arg2"])
+            u_distribution_float_uniform_curve_get_out_range(this, arg3, mut f.heard)
+            f.give("-")
+        }
+        "UDistributionVectorConstant::EvalSub" => {
+            let this = blood_ark_client_core.Nl_UDistributionVectorConstant {  }
+            let xmm0 = f.number(["xmm0"])
+            let given = u_distribution_vector_constant_eval_sub(this, xmm0, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UDistributionVectorUniformCurve::SetTangents" => {
+            let this = blood_ark_client_core.Nl_UDistributionVectorUniformCurve { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            u_distribution_vector_uniform_curve_set_tangents(mut this, f.heard)
+            f.put(["this.ObjectFlags"], "${this.object_flags}")
+            f.give("-")
+        }
+        "UParticleModule::ConvertVectorDistribution" => {
+            let this = blood_ark_client_core.Nl_UParticleModule {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_UDistributionVector { class: f.thing(["arg0*.Class"]) }
+            let given = u_particle_module_convert_vector_distribution(this, arg1, arg1_obj, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UParticleModuleAcceleration::CompileModule" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleAcceleration { acceleration_lookup_table_values_count: f.number(["this.Acceleration.LookupTable.Values#num"]).to_i32(), acceleration_lookup_table_entry_count: f.number(["this.Acceleration.LookupTable.EntryCount"]).to_u8(), acceleration_distribution: f.thing(["this.Acceleration.Distribution"]), acceleration_lookup_table_op: f.number(["this.Acceleration.LookupTable.Op"]).to_u8() }
+            let arg2 = f.number(["arg1"])
+            let xmm1 = f.number(["xmm1"])
+            u_particle_module_acceleration_compile_module(this, arg2, xmm1, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleAccelerationDrag::PostInitProperties" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleAccelerationDrag { object_flags: f.number(["this.ObjectFlags"]).to_u32(), drag_coefficient: f.thing(["this.DragCoefficient"]) }
+            u_particle_module_acceleration_drag_post_init_properties(mut this, mut f.heard)
+            f.put(["this.DragCoefficient"], f.heard.thing(this.drag_coefficient))
+            f.give("-")
+        }
+        "UParticleModuleAttractorLine::InitializeDefaults" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleAttractorLine { strength_distribution: f.thing(["this.Strength.Distribution"]), range_distribution: f.thing(["this.Range.Distribution"]) }
+            u_particle_module_attractor_line_initialize_defaults(mut this, mut f.heard)
+            f.put(["this.Range.Distribution"], f.heard.thing(this.range_distribution))
+            f.put(["this.Strength.Distribution"], f.heard.thing(this.strength_distribution))
+            f.give("-")
+        }
+        "UParticleModuleAttractorParticle::Update" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleAttractorParticle {  }
+            u_particle_module_attractor_particle_update(this, f.heard)
+            f.give("-")
+        }
+        "UParticleModuleBeamModifier::GetCurveObjects" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleBeamModifier { internal_index: f.number(["this.InternalIndex"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), position_distribution: f.thing(["this.Position.Distribution"]), tangent_distribution: f.thing(["this.Tangent.Distribution"]), strength_distribution: f.thing(["this.Strength.Distribution"]) }
+            let arr_106_u64: Vec<u64> = []
+            let arr_105_u64: Vec<u64> = []
+            let arr_828_u64: Vec<u64> = []
+            let arr_1638_u64: Vec<u64> = []
+            u_particle_module_beam_modifier_get_curve_objects(this, arr_106_u64, arr_105_u64, arr_828_u64, arr_1638_u64, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleCollision::PrepPerInstanceBlock" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleCollision {  }
+            let given = u_particle_module_collision_prep_per_instance_block(this, f.heard)
+            f.give("${given}")
+        }
+        "UParticleModuleColor::CompileModule" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleColor { start_color_lookup_table_values_count: f.number(["this.StartColor.LookupTable.Values#num"]).to_i32(), start_color_lookup_table_entry_count: f.number(["this.StartColor.LookupTable.EntryCount"]).to_u8(), start_color_distribution: f.thing(["this.StartColor.Distribution"]), start_color_lookup_table_op: f.number(["this.StartColor.LookupTable.Op"]).to_u8(), start_alpha_lookup_table_values_count: f.number(["this.StartAlpha.LookupTable.Values#num"]).to_i32(), start_alpha_lookup_table_entry_count: f.number(["this.StartAlpha.LookupTable.EntryCount"]).to_u8(), start_alpha_distribution: f.thing(["this.StartAlpha.Distribution"]), start_alpha_lookup_table_op: f.number(["this.StartAlpha.LookupTable.Op"]).to_u8(), start_alpha_lookup_table_time_bias: f.f32(["this.StartAlpha.LookupTable.TimeBias"]), start_alpha_lookup_table_time_scale: f.f32(["this.StartAlpha.LookupTable.TimeScale"]), start_alpha_lookup_table_entry_stride: f.number(["this.StartAlpha.LookupTable.EntryStride"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let xmm1 = f.number(["xmm1"])
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterBuildInfo { color_scale_lookup_table_values_room: f.number(["arg0*.ColorScale.LookupTable.Values#max"]).to_i32(), color_scale_lookup_table_values_data: f.thing(["arg0*.ColorScale.LookupTable.Values#data"]), alpha_scale_lookup_table_values_room: f.number(["arg0*.AlphaScale.LookupTable.Values#max"]).to_i32(), alpha_scale_lookup_table_values_data: f.thing(["arg0*.AlphaScale.LookupTable.Values#data"]) }
+            let arr_2098_f32: Vec<f32> = []
+            u_particle_module_color_compile_module(this, arg1, arg2, xmm1, arg1_obj, arr_2098_f32, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleEventGenerator::HandleParticleKilled" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleEventGenerator { events_count: f.number(["this.Events#num"]).to_i32() }
+            let given = u_particle_module_event_generator_handle_particle_killed(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UParticleModuleKillBox::InitializeDefaults" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleKillBox { lower_left_corner_distribution: f.thing(["this.LowerLeftCorner.Distribution"]), upper_right_corner_distribution: f.thing(["this.UpperRightCorner.Distribution"]) }
+            u_particle_module_kill_box_initialize_defaults(mut this, mut f.heard)
+            f.put(["this.LowerLeftCorner.Distribution"], f.heard.thing(this.lower_left_corner_distribution))
+            f.put(["this.UpperRightCorner.Distribution"], f.heard.thing(this.upper_right_corner_distribution))
+            f.give("-")
+        }
+        "UParticleModuleLifetime::GetLifetimeValue" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleLifetime { lifetime_lookup_table_values_count: f.number(["this.Lifetime.LookupTable.Values#num"]).to_i32(), lifetime_lookup_table_entry_count: f.number(["this.Lifetime.LookupTable.EntryCount"]).to_u8(), lifetime_distribution: f.thing(["this.Lifetime.Distribution"]), lifetime_lookup_table_op: f.number(["this.Lifetime.LookupTable.Op"]).to_u8(), lifetime_lookup_table_time_bias: f.f32(["this.Lifetime.LookupTable.TimeBias"]), lifetime_lookup_table_time_scale: f.f32(["this.Lifetime.LookupTable.TimeScale"]), lifetime_lookup_table_entry_stride: f.number(["this.Lifetime.LookupTable.EntryStride"]).to_u8() }
+            let arg3 = f.thing(["arg2"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let arr_415_f32: Vec<f32> = []
+            let given = u_particle_module_lifetime_get_lifetime_value(this, arg3, xmm2, arr_415_f32, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UParticleModuleLifetime_Seeded::GetLifetimeValue" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleLifetime_Seeded { lifetime_lookup_table_values_count: f.number(["this.Lifetime.LookupTable.Values#num"]).to_i32(), lifetime_lookup_table_entry_count: f.number(["this.Lifetime.LookupTable.EntryCount"]).to_u8(), lifetime_distribution: f.thing(["this.Lifetime.Distribution"]), lifetime_lookup_table_op: f.number(["this.Lifetime.LookupTable.Op"]).to_u8(), lifetime_lookup_table_time_bias: f.f32(["this.Lifetime.LookupTable.TimeBias"]), lifetime_lookup_table_time_scale: f.f32(["this.Lifetime.LookupTable.TimeScale"]), lifetime_lookup_table_entry_stride: f.number(["this.Lifetime.LookupTable.EntryStride"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.thing(["arg2"])
+            let xmm2 = std.f32.to_bits(f.f32(["arg1"])).to_u64()
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterInstance { instance_data: f.thing(["arg0*.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["arg0*.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["arg0*.InstancePayloadSize"]).to_i32() }
+            let arr_1549_f32: Vec<f32> = []
+            let arr_4_u32: Vec<u32> = []
+            let arr_117_u32: Vec<u32> = []
+            let arr_536_u32: Vec<u32> = []
+            let arr_80_u8: Vec<u8> = []
+            let given = u_particle_module_lifetime_seeded_get_lifetime_value(this, arg1, arg3, xmm2, arg1_obj, arr_1549_f32, arr_4_u32, arr_117_u32, arr_536_u32, arr_80_u8, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UParticleModuleLight::Update" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleLight {  }
+            u_particle_module_light_update(this, f.heard)
+            f.give("-")
+        }
+        "UParticleModuleLocationBoneSocket::AutoPopulateInstanceProperties" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleLocationBoneSocket { skel_mesh_actor_param_name: f.number(["this.SkelMeshActorParamName"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_UParticleSystemComponent { instance_parameters_count: f.number(["arg0*.InstanceParameters#num"]).to_i32(), instance_parameters_room: f.number(["arg0*.InstanceParameters#max"]).to_i32(), instance_parameters_data: f.thing(["arg0*.InstanceParameters#data"]) }
+            let n2_1 = blood_ark_client_core.Nl_FParticleSysParam {}
+            u_particle_module_location_bone_socket_auto_populate_instance_properties(this, arg1, arg1_obj, n2_1, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleLocationPrimitiveCylinder_Seeded::Spawn" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleLocationPrimitiveCylinder_Seeded { start_location_lookup_table_values_count: f.number(["this.StartLocation.LookupTable.Values#num"]).to_i32(), start_location_lookup_table_entry_count: f.number(["this.StartLocation.LookupTable.EntryCount"]).to_u8(), start_location_distribution: f.thing(["this.StartLocation.Distribution"]), start_location_lookup_table_op: f.number(["this.StartLocation.LookupTable.Op"]).to_u8(), start_radius_lookup_table_values_count: f.number(["this.StartRadius.LookupTable.Values#num"]).to_i32(), start_radius_lookup_table_entry_count: f.number(["this.StartRadius.LookupTable.EntryCount"]).to_u8(), start_radius_distribution: f.thing(["this.StartRadius.Distribution"]), start_radius_lookup_table_op: f.number(["this.StartRadius.LookupTable.Op"]).to_u8(), start_height_lookup_table_values_count: f.number(["this.StartHeight.LookupTable.Values#num"]).to_i32(), start_height_lookup_table_entry_count: f.number(["this.StartHeight.LookupTable.EntryCount"]).to_u8(), start_height_distribution: f.thing(["this.StartHeight.Distribution"]), start_height_lookup_table_op: f.number(["this.StartHeight.LookupTable.Op"]).to_u8(), height_axis: f.number(["this.HeightAxis"]).to_u8(), surface_only: f.bool(["this.SurfaceOnly"]), start_height_lookup_table_time_bias: f.f32(["this.StartHeight.LookupTable.TimeBias"]), start_height_lookup_table_time_scale: f.f32(["this.StartHeight.LookupTable.TimeScale"]), start_height_lookup_table_entry_stride: f.number(["this.StartHeight.LookupTable.EntryStride"]).to_u8(), start_radius_lookup_table_time_bias: f.f32(["this.StartRadius.LookupTable.TimeBias"]), start_radius_lookup_table_time_scale: f.f32(["this.StartRadius.LookupTable.TimeScale"]), start_radius_lookup_table_entry_stride: f.number(["this.StartRadius.LookupTable.EntryStride"]).to_u8(), velocity: f.bool(["this.Velocity"]), velocity_scale_lookup_table_values_count: f.number(["this.VelocityScale.LookupTable.Values#num"]).to_i32(), velocity_scale_lookup_table_entry_count: f.number(["this.VelocityScale.LookupTable.EntryCount"]).to_u8(), velocity_scale_distribution: f.thing(["this.VelocityScale.Distribution"]), velocity_scale_lookup_table_op: f.number(["this.VelocityScale.LookupTable.Op"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let xmm1 = f.number(["xmm1"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterInstance { instance_data: f.thing(["arg0*.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["arg0*.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["arg0*.InstancePayloadSize"]).to_i32(), component: f.thing(["arg0*.Component"]), emitter_time: f.f32(["arg0*.EmitterTime"]) }
+            let arg4 = f.thing(["arg3"])
+            let arr_4_u32: Vec<u32> = []
+            let arr_107_u32: Vec<u32> = []
+            let arr_526_u32: Vec<u32> = []
+            let arr_5471_f32: Vec<f32> = []
+            let arr_78_u8: Vec<u8> = []
+            let arr_4006_f32: Vec<f32> = []
+            u_particle_module_location_primitive_cylinder_seeded_spawn(this, arg1, xmm1, xmm3, arg1_obj, arg4, arr_4_u32, arr_107_u32, arr_526_u32, arr_5471_f32, arr_78_u8, arr_4006_f32, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleLocationPrimitiveTriangle::InitializeDefaults" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleLocationPrimitiveTriangle { start_offset_distribution: f.thing(["this.StartOffset.Distribution"]), height_distribution: f.thing(["this.Height.Distribution"]), angle_distribution: f.thing(["this.Angle.Distribution"]), thickness_distribution: f.thing(["this.Thickness.Distribution"]) }
+            u_particle_module_location_primitive_triangle_initialize_defaults(mut this, mut f.heard)
+            f.put(["this.StartOffset.Distribution"], f.heard.thing(this.start_offset_distribution))
+            f.put(["this.Height.Distribution"], f.heard.thing(this.height_distribution))
+            f.put(["this.Angle.Distribution"], f.heard.thing(this.angle_distribution))
+            f.put(["this.Thickness.Distribution"], f.heard.thing(this.thickness_distribution))
+            f.give("-")
+        }
+        "UParticleModuleLocationSkelVertSurface::PrepPerInstanceBlock" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleLocationSkelVertSurface { skel_mesh_actor_param_name: f.number(["this.SkelMeshActorParamName"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterInstance { instance_data: f.thing(["arg0*.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["arg0*.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["arg0*.InstancePayloadSize"]).to_i32(), component: f.thing(["arg0*.Component"]) }
+            let n2_8 = blood_ark_client_core.Nl_UParticleSystemComponent {}
+            let n17_11 = blood_ark_client_core.Nl_FParticleSysParam {}
+            let n18_14 = blood_ark_client_core.Nl_AActor {}
+            let arr_4_u32: Vec<u32> = []
+            let arr_398_u32: Vec<u32> = []
+            let arr_797_u32: Vec<u32> = []
+            let given = u_particle_module_location_skel_vert_surface_prep_per_instance_block(this, arg1, arg1_obj, n2_8, n17_11, n18_14, arr_4_u32, arr_398_u32, arr_797_u32, mut f.heard)
+            f.give("${given}")
+        }
+        "UParticleModuleLocationWorldOffset_Seeded::Spawn" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleLocationWorldOffset_Seeded { start_location_lookup_table_values_count: f.number(["this.StartLocation.LookupTable.Values#num"]).to_i32(), start_location_lookup_table_entry_count: f.number(["this.StartLocation.LookupTable.EntryCount"]).to_u8(), start_location_distribution: f.thing(["this.StartLocation.Distribution"]), start_location_lookup_table_op: f.number(["this.StartLocation.LookupTable.Op"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let xmm1 = f.number(["xmm1"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterInstance { instance_data: f.thing(["arg0*.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["arg0*.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["arg0*.InstancePayloadSize"]).to_i32(), current_lod_level: f.thing(["arg0*.CurrentLODLevel"]), component: f.thing(["arg0*.Component"]), emitter_time: f.f32(["arg0*.EmitterTime"]) }
+            let n17_9 = blood_ark_client_core.Nl_UParticleModuleRequired {}
+            let n2_7 = blood_ark_client_core.Nl_UParticleSystemComponent {}
+            let arr_4_u32: Vec<u32> = []
+            let arr_120_u32: Vec<u32> = []
+            let arr_539_u32: Vec<u32> = []
+            u_particle_module_location_world_offset_seeded_spawn(this, arg1, arg2, xmm1, xmm3, arg1_obj, n17_9, n2_7, arr_4_u32, arr_120_u32, arr_539_u32, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleMeshRotationRate::SpawnEx" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleMeshRotationRate {  }
+            u_particle_module_mesh_rotation_rate_spawn_ex(this, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleMeshRotationRate_Seeded::Spawn" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleMeshRotationRate_Seeded {  }
+            let arg1 = f.thing(["arg0"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterInstance { instance_data: f.thing(["arg0*.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["arg0*.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["arg0*.InstancePayloadSize"]).to_i32() }
+            let arg4 = f.thing(["arg3"])
+            let arr_4_u32: Vec<u32> = []
+            let arr_107_u32: Vec<u32> = []
+            let arr_526_u32: Vec<u32> = []
+            u_particle_module_mesh_rotation_rate_seeded_spawn(this, arg1, xmm3, arg1_obj, arg4, arr_4_u32, arr_107_u32, arr_526_u32, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleParameterDynamic::UpdateParameterNames" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleParameterDynamic {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg1_obj = blood_ark_client_core.Nl_UMaterial { class: f.thing(["arg0*.Class"]), diffuse_color_expression: f.thing(["arg0*.DiffuseColor.Expression"]) }
+            u_particle_module_parameter_dynamic_update_parameter_names(this, arg1, arg2, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleRotation::Spawn" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleRotation { start_rotation_lookup_table_values_count: f.number(["this.StartRotation.LookupTable.Values#num"]).to_i32(), start_rotation_lookup_table_entry_count: f.number(["this.StartRotation.LookupTable.EntryCount"]).to_u8(), start_rotation_distribution: f.thing(["this.StartRotation.Distribution"]), start_rotation_lookup_table_op: f.number(["this.StartRotation.LookupTable.Op"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterInstance { emitter_time: f.f32(["arg0*.EmitterTime"]), component: f.thing(["arg0*.Component"]) }
+            u_particle_module_rotation_spawn(this, arg1, arg2, xmm3, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleRotationRate::Spawn" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleRotationRate { start_rotation_rate_lookup_table_values_count: f.number(["this.StartRotationRate.LookupTable.Values#num"]).to_i32(), start_rotation_rate_lookup_table_entry_count: f.number(["this.StartRotationRate.LookupTable.EntryCount"]).to_u8(), start_rotation_rate_distribution: f.thing(["this.StartRotationRate.Distribution"]), start_rotation_rate_lookup_table_op: f.number(["this.StartRotationRate.LookupTable.Op"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterInstance { emitter_time: f.f32(["arg0*.EmitterTime"]), component: f.thing(["arg0*.Component"]) }
+            u_particle_module_rotation_rate_spawn(this, arg1, arg2, xmm3, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleRotation_Seeded::Spawn" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleRotation_Seeded { start_rotation_lookup_table_values_count: f.number(["this.StartRotation.LookupTable.Values#num"]).to_i32(), start_rotation_lookup_table_entry_count: f.number(["this.StartRotation.LookupTable.EntryCount"]).to_u8(), start_rotation_distribution: f.thing(["this.StartRotation.Distribution"]), start_rotation_lookup_table_op: f.number(["this.StartRotation.LookupTable.Op"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let xmm3 = std.f32.to_bits(f.f32(["arg2"])).to_u64()
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterInstance { instance_data: f.thing(["arg0*.InstanceData"]), module_instance_offset_map_pairs_hash_size: f.number(["arg0*.ModuleInstanceOffsetMap.Pairs.HashSize"]).to_i32(), module_instance_offset_map_pairs_hash_secondary_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Hash.SecondaryData.Data"]), module_instance_offset_map_pairs_elements_data_data: f.thing(["arg0*.ModuleInstanceOffsetMap.Pairs.Elements.Data#data"]), instance_payload_size: f.number(["arg0*.InstancePayloadSize"]).to_i32(), emitter_time: f.f32(["arg0*.EmitterTime"]), component: f.thing(["arg0*.Component"]) }
+            let arg4 = f.thing(["arg3"])
+            let arr_4_u32: Vec<u32> = []
+            let arr_107_u32: Vec<u32> = []
+            let arr_526_u32: Vec<u32> = []
+            u_particle_module_rotation_seeded_spawn(this, arg1, xmm3, arg1_obj, arg4, arr_4_u32, arr_107_u32, arr_526_u32, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleSizeMultiplyLife::PostInitProperties" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleSizeMultiplyLife { object_flags: f.number(["this.ObjectFlags"]).to_u32(), life_multiplier_distribution: f.thing(["this.LifeMultiplier.Distribution"]) }
+            u_particle_module_size_multiply_life_post_init_properties(mut this, mut f.heard)
+            f.put(["this.LifeMultiplier.Distribution"], f.heard.thing(this.life_multiplier_distribution))
+            f.give("-")
+        }
+        "UParticleModuleSizeScale::Update" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleSizeScale {  }
+            u_particle_module_size_scale_update(this, f.heard)
+            f.give("-")
+        }
+        "UParticleModuleSpawn::GetSpawnAmount" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleSpawn {  }
+            let given = u_particle_module_spawn_get_spawn_amount(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UParticleModuleSubUV::DetermineImageIndex" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleSubUV { b_use_real_time: f.bool(["this.bUseRealTime"]), sub_image_index_lookup_table_values_count: f.number(["this.SubImageIndex.LookupTable.Values#num"]).to_i32(), sub_image_index_lookup_table_entry_count: f.number(["this.SubImageIndex.LookupTable.EntryCount"]).to_u8(), sub_image_index_distribution: f.thing(["this.SubImageIndex.Distribution"]), sub_image_index_lookup_table_op: f.number(["this.SubImageIndex.LookupTable.Op"]).to_u8(), sub_image_index_lookup_table_time_bias: f.f32(["this.SubImageIndex.LookupTable.TimeBias"]), sub_image_index_lookup_table_time_scale: f.f32(["this.SubImageIndex.LookupTable.TimeScale"]), sub_image_index_lookup_table_entry_stride: f.number(["this.SubImageIndex.LookupTable.EntryStride"]).to_u8() }
+            let xmm0 = f.number(["xmm0"])
+            let arg4 = f.number(["arg3"])
+            let n13_1 = blood_ark_client_core.Nl_UParticleModuleRequired {}
+            let arg3_obj = blood_ark_client_core.Nl_FBaseParticle { relative_time: f.f32(["arg2*.RelativeTime"]) }
+            let arg5_obj = blood_ark_client_core.Nl_FFullSubUVPayload {}
+            let world = blood_ark_client_core.Nl_UWorld { persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n20_21 = blood_ark_client_core.Nl_AActor {}
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterInstance { component: f.thing(["arg0*.Component"]) }
+            let arr_689_f32: Vec<f32> = []
+            let given = u_particle_module_sub_uv_determine_image_index(this, xmm0, arg4, n13_1, arg3_obj, arg5_obj, world, n20_21, arg1_obj, arr_689_f32, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "UParticleModuleSubUVMovie::PostInitProperties" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleSubUVMovie { object_flags: f.number(["this.ObjectFlags"]).to_u32(), sub_image_index_distribution: f.number(["this.SubImageIndex.Distribution"]), frame_rate_distribution: f.thing(["this.FrameRate.Distribution"]) }
+            u_particle_module_sub_uv_movie_post_init_properties(mut this, mut f.heard)
+            f.put(["this.SubImageIndex.Distribution"], f.heard.thing(this.sub_image_index_distribution))
+            f.put(["this.FrameRate.Distribution"], f.heard.thing(this.frame_rate_distribution))
+            f.give("-")
+        }
+        "UParticleModuleTypeDataBeam2::CreateInstance" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleTypeDataBeam2 {  }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let heap0 = blood_ark_client_core.Nl_FParticleBeam2EmitterInstance {}
+            let n14_35 = blood_ark_client_core.Nl_UParticleSpriteEmitter {}
+            let given = u_particle_module_type_data_beam2_create_instance(this, arg1, arg2, arg3, heap0, n14_35, mut f.heard)
+            f.give(f.heard.thing(given))
+        }
+        "UParticleModuleVectorFieldScale::CompileModule" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleVectorFieldScale { vector_field_scale: f.thing(["this.VectorFieldScale"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FParticleEmitterBuildInfo { vector_field_scale_lookup_table_values_room: f.number(["arg0*.VectorFieldScale.LookupTable.Values#max"]).to_i32(), vector_field_scale_lookup_table_values_data: f.thing(["arg0*.VectorFieldScale.LookupTable.Values#data"]), vector_field_scale_lookup_table_values_count: f.number(["arg0*.VectorFieldScale.LookupTable.Values#num"]).to_i32(), vector_field_scale_lookup_table_op: f.number(["arg0*.VectorFieldScale.LookupTable.Op"]).to_u8(), vector_field_scale_lookup_table_entry_stride: f.number(["arg0*.VectorFieldScale.LookupTable.EntryStride"]).to_u8(), vector_field_scale_lookup_table_sub_entry_stride: f.number(["arg0*.VectorFieldScale.LookupTable.SubEntryStride"]).to_u8() }
+            u_particle_module_vector_field_scale_compile_module(this, arg1, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "UParticleModuleVelocityInheritParent::InitializeDefaults" => {
+            let this = blood_ark_client_core.Nl_UParticleModuleVelocityInheritParent { scale_distribution: f.thing(["this.Scale.Distribution"]) }
+            u_particle_module_velocity_inherit_parent_initialize_defaults(mut this, mut f.heard)
+            f.put(["this.Scale.Distribution"], f.heard.thing(this.scale_distribution))
+            f.give("-")
+        }
+        "UParticleSystemComponent::Activate" => {
+            let this = blood_ark_client_core.Nl_UParticleSystemComponent { async_work_reference: f.thing(["this.AsyncWork.Reference"]), b_is_active: f.bool(["this.bIsActive"]), b_was_deactivated: f.bool(["this.bWasDeactivated"]), b_was_completed: f.bool(["this.bWasCompleted"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let n1_0 = blood_ark_client_core.Nl_FGraphEvent {}
+            u_particle_system_component_activate(this, arg1, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "UParticleSystemComponent::SetLODLevel" => {
+            let this = blood_ark_client_core.Nl_UParticleSystemComponent { template: f.thing(["this.Template"]), lod_level: f.number(["this.LODLevel"]).to_i32(), emitter_instances_count: f.number(["this.EmitterInstances#num"]).to_i32(), b_render_state_dirty: f.bool(["this.bRenderStateDirty"]), b_registered: f.bool(["this.bRegistered"]), b_render_state_created: f.bool(["this.bRenderStateCreated"]), b_render_transform_dirty: f.bool(["this.bRenderTransformDirty"]), b_render_dynamic_data_dirty: f.bool(["this.bRenderDynamicDataDirty"]), b_auto_register: f.bool(["this.bAutoRegister"]), b_tick_in_editor: f.bool(["this.bTickInEditor"]), b_never_needs_render_update: f.bool(["this.bNeverNeedsRenderUpdate"]), b_allow_concurrent_tick: f.bool(["this.bAllowConcurrentTick"]), b_created_by_construction_script: f.bool(["this.bCreatedByConstructionScript"]), b_auto_activate: f.bool(["this.bAutoActivate"]), b_is_active: f.bool(["this.bIsActive"]), b_wants_initialize_component: f.bool(["this.bWantsInitializeComponent"]), b_has_been_created: f.bool(["this.bHasBeenCreated"]), b_has_been_initialized: f.bool(["this.bHasBeenInitialized"]), b_always_replicate_property_conditional: f.bool(["this.bAlwaysReplicatePropertyConditional"]), b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_use_bp_on_component_destroyed: f.bool(["this.bUseBPOnComponentDestroyed"]), b_use_bp_on_component_created: f.bool(["this.bUseBPOnComponentCreated"]), b_only_initial_replication: f.bool(["this.bOnlyInitialReplication"]), async_work_reference: f.thing(["this.AsyncWork.Reference"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), on_component_hit_invocation_list_data: f.number(["this.OnComponentHit.InvocationList#data"]), move_ignore_actors_count: f.number(["this.MoveIgnoreActors#num"]).to_i32(), on_component_begin_overlap_invocation_list_data: f.number(["this.OnComponentBeginOverlap.InvocationList#data"]) }
+            let arg1 = f.number(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_2 = blood_ark_client_core.Nl_UParticleSystem {}
+            let world = blood_ark_client_core.Nl_UWorld { b_post_tick_component_update: f.bool(["world.bPostTickComponentUpdate"]), components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.NumFreeIndices"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_room: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#max"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_count: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#num"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#data"]), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_max_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.MaxBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.NumBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_size: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.HashSize"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_hash_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_inline_data_0: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.InlineData.0"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_first_free_index: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.FirstFreeIndex"]).to_i32() }
+            let n17_44 = blood_ark_client_core.Nl_FSetElementId {}
+            let arr_690_u64: Vec<u64> = []
+            let arr_953_u32: Vec<u32> = []
+            let arr_3030_u32: Vec<u32> = []
+            u_particle_system_component_set_lod_level(mut this, arg1, arg3, n1_2, world, n17_44, arr_690_u64, arr_953_u32, arr_3030_u32, mut f.heard)
+            f.put(["this.bRegistered"], if this.b_registered { "T" } else { "F" })
+            f.put(["this.bRenderStateDirty"], if this.b_render_state_dirty { "T" } else { "F" })
+            f.put(["this.bRenderTransformDirty"], if this.b_render_transform_dirty { "T" } else { "F" })
+            f.put(["this.bRenderDynamicDataDirty"], if this.b_render_dynamic_data_dirty { "T" } else { "F" })
+            f.put(["this.bAutoRegister"], if this.b_auto_register { "T" } else { "F" })
+            f.put(["this.bTickInEditor"], if this.b_tick_in_editor { "T" } else { "F" })
+            f.put(["this.bNeverNeedsRenderUpdate"], if this.b_never_needs_render_update { "T" } else { "F" })
+            f.put(["this.bAllowConcurrentTick"], if this.b_allow_concurrent_tick { "T" } else { "F" })
+            f.put(["this.bCreatedByConstructionScript"], if this.b_created_by_construction_script { "T" } else { "F" })
+            f.put(["this.bAutoActivate"], if this.b_auto_activate { "T" } else { "F" })
+            f.put(["this.bIsActive"], if this.b_is_active { "T" } else { "F" })
+            f.put(["this.bWantsInitializeComponent"], if this.b_wants_initialize_component { "T" } else { "F" })
+            f.put(["this.bHasBeenCreated"], if this.b_has_been_created { "T" } else { "F" })
+            f.put(["this.bHasBeenInitialized"], if this.b_has_been_initialized { "T" } else { "F" })
+            f.put(["this.bAlwaysReplicatePropertyConditional"], if this.b_always_replicate_property_conditional { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentTick"], if this.b_use_bp_on_component_tick { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentDestroyed"], if this.b_use_bp_on_component_destroyed { "T" } else { "F" })
+            f.put(["this.bUseBPOnComponentCreated"], if this.b_use_bp_on_component_created { "T" } else { "F" })
+            f.put(["this.bOnlyInitialReplication"], if this.b_only_initial_replication { "T" } else { "F" })
+            f.put(["this.LODLevel"], "${this.lod_level}")
+            f.give("-")
+        }
+        "UScriptStruct::TCppStructOps<FEmitterDynamicParameter>::Copy" => {
+            let this = blood_ark_client_core.Nl_UScriptStruct_TCppStructOps_FEmitterDynamicParameter {  }
+            let given = u_script_struct_t_cpp_struct_ops_f_emitter_dynamic_parameter_copy(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        _ => return false
+    }
+    true
+}

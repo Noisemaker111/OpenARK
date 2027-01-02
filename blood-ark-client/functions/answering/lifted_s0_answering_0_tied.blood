@@ -1,0 +1,496 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client: how the general comparer calls the functions of the part "lifted_answering_0".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_client_answering
+
+/// @derived ShooterGame.exe native-lifter dispatch
+pub fn lifted_s0_answering_0_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    match function {
+        "AAIAttackCoordinator::UpdateAttackGroup" => {
+            let this = blood_ark_client_core.Nl_AAIAttackCoordinator { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg1 = f.thing(["arg0"])
+            aai_attack_coordinator_update_attack_group(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AActor::NetDetachRootComponentFromAny_Implementation" => {
+            let this = blood_ark_client_core.Nl_AActor { role: f.number(["this.Role"]).to_u8(), root_component: f.thing(["this.RootComponent"]) }
+            a_actor_net_detach_root_component_from_any_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "AActor::SetActorRelativeRotation" => {
+            let this = blood_ark_client_core.Nl_AActor { root_component: f.thing(["this.RootComponent"]) }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let n1_0 = blood_ark_client_core.Nl_USceneComponent {}
+            a_actor_set_actor_relative_rotation(this, arg2, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "ABasePlayerController::ClientGameStarted_Implementation" => {
+            let this = blood_ark_client_core.Nl_ABasePlayerController { b_is_using_streaming_volumes: f.bool(["this.bIsUsingStreamingVolumes"]), b_player_is_waiting: f.bool(["this.bPlayerIsWaiting"]), b_cheat_player: f.bool(["this.bCheatPlayer"]), b_is_admin: f.bool(["this.bIsAdmin"]), b_cinema_disable_input_move: f.bool(["this.bCinemaDisableInputMove"]), ignore_move_input: f.number(["this.IgnoreMoveInput"]).to_u8(), b_acknowledged_client_received_actor: f.bool(["this.bAcknowledgedClientReceivedActor"]), b_input_enabled: f.bool(["this.bInputEnabled"]), b_should_perform_full_tick_when_paused: f.bool(["this.bShouldPerformFullTickWhenPaused"]), b_cinema_disable_input_look: f.bool(["this.bCinemaDisableInputLook"]), ignore_look_input: f.number(["this.IgnoreLookInput"]).to_u8(), pawn: f.thing(["this.Pawn"]), class: f.thing(["this.Class"]), player: f.thing(["this.Player"]) }
+            let n1_7 = blood_ark_client_core.Nl_APawn {}
+            a_base_player_controller_client_game_started_implementation(mut this, n1_7, mut f.heard)
+            f.put(["this.bCinematicMode"], if this.b_cinematic_mode { "T" } else { "F" })
+            f.put(["this.bCinemaDisableInputMove"], if this.b_cinema_disable_input_move { "T" } else { "F" })
+            f.put(["this.bCinemaDisableInputLook"], if this.b_cinema_disable_input_look { "T" } else { "F" })
+            f.put(["this.bAcknowledgedClientReceivedActor"], if this.b_acknowledged_client_received_actor { "T" } else { "F" })
+            f.put(["this.bInputEnabled"], if this.b_input_enabled { "T" } else { "F" })
+            f.put(["this.bShouldPerformFullTickWhenPaused"], if this.b_should_perform_full_tick_when_paused { "T" } else { "F" })
+            f.put(["this.IgnoreMoveInput"], "${this.ignore_move_input}")
+            f.put(["this.IgnoreLookInput"], "${this.ignore_look_input}")
+            f.put(["this.bGameEndedFrame"], if this.b_game_ended_frame { "T" } else { "F" })
+            f.put(["this.bAllowGameActions"], if this.b_allow_game_actions { "T" } else { "F" })
+            f.give("-")
+        }
+        "ABrush::Destroyed" => {
+            let this = blood_ark_client_core.Nl_ABrush { b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), b_hidden: f.bool(["this.bHidden"]), b_net_connection_did_initial_sort: f.bool(["this.bNetConnectionDidInitialSort"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_dormant_net_multicast_force_full_replication: f.bool(["this.bDormantNetMulticastForceFullReplication"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_do_override_hidden_shadow: f.bool(["this.bDoOverrideHiddenShadow"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_override_hidden_shadow_value: f.bool(["this.bOverrideHiddenShadowValue"]), b_added_performance_throttled_tick: f.bool(["this.bAddedPerformanceThrottledTick"]), b_wants_performance_throttled_tick: f.bool(["this.bWantsPerformanceThrottledTick"]), b_find_camera_component_when_view_target: f.bool(["this.bFindCameraComponentWhenViewTarget"]), b_force_infinite_draw_distance: f.bool(["this.bForceInfiniteDrawDistance"]), b_use_bp_check_for_errors: f.bool(["this.bUseBPCheckForErrors"]), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), b_use_bp_override_targeting_location: f.bool(["this.bUseBPOverrideTargetingLocation"]), b_use_bp_get_hud_draw_location_offset: f.bool(["this.bUseBPGetHUDDrawLocationOffset"]), b_prevent_npc_spawn_floor: f.bool(["this.bPreventNPCSpawnFloor"]), b_net_critical: f.bool(["this.bNetCritical"]), b_bp_pre_initialize_components: f.bool(["this.bBPPreInitializeComponents"]), b_use_bp_custom_is_relevant_for_client: f.bool(["this.bUseBPCustomIsRelevantForClient"]), b_use_stasis_grid: f.bool(["this.bUseStasisGrid"]), b_prevent_cliff_platforms: f.bool(["this.bPreventCliffPlatforms"]), b_bp_post_initialize_components: f.bool(["this.bBPPostInitializeComponents"]), b_force_network_spatialization: f.bool(["this.bForceNetworkSpatialization"]), network_spatialization_parent: f.thing(["this.NetworkSpatializationParent"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), net_driver_name: f.number(["this.NetDriverName"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), outer: f.thing(["this.Outer"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), class: f.thing(["this.Class"]), on_destroyed_invocation_list_count: f.number(["this.OnDestroyed.InvocationList#num"]).to_i32(), on_destroyed_invocation_list_data: f.thing(["this.OnDestroyed.InvocationList#data"]), brush_component_object: f.thing(["this.BrushComponent.Object"]), timer_stasis_store_room: f.number(["this.TimerStasisStore#max"]).to_i32(), network_spatialization_children_room: f.number(["this.NetworkSpatializationChildren#max"]).to_i32(), network_spatialization_children_data: f.number(["this.NetworkSpatializationChildren#data"]), b_actor_initialized: f.bool(["this.bActorInitialized"]), stasis_set_index: f.number(["this.StasisSetIndex"]).to_u8(), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_only_damage_components: f.bool(["this.bOnlyDamageComponents"]), network_spatialization_children_count: f.number(["this.NetworkSpatializationChildren#num"]).to_i32(), name: f.number(["this.Name"]) }
+            let arg3 = f.number(["arg2"])
+            let engine = blood_ark_client_core.Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = blood_ark_client_core.Nl_UWorld { net_driver: f.thing(["world.NetDriver"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]), network_actors_count: f.number(["world.NetworkActors#num"]).to_i32(), persistent_level: f.thing(["world.PersistentLevel"]), network_actors_data: f.thing(["world.NetworkActors#data"]) }
+            let n33_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n35_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n14_54 = blood_ark_client_core.Nl_UNetDriver {}
+            let heap20 = blood_ark_client_core.Nl_TScriptDelegate_FWeakObjectPtr {}
+            let n1_164 = blood_ark_client_core.Nl_TScriptDelegate_FWeakObjectPtr {}
+            let n1_173 = blood_ark_client_core.Nl_UBrushComponent {}
+            let n90_96 = blood_ark_client_core.Nl_AActor {}
+            let n1_114 = blood_ark_client_core.Nl_AActor {}
+            let e_94_4294967295 = blood_ark_client_core.Nl_UObjectBase {}
+            let e_63_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_54_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_64_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let heap22 = blood_ark_client_core.Nl_TScriptDelegate_FWeakObjectPtr {}
+            let arr_450_u64: Vec<u64> = []
+            let arr_653_u64: Vec<u64> = []
+            let arr_17394_u64: Vec<u64> = []
+            let arr_14645_u64: Vec<u64> = []
+            let arr_17396_u64: Vec<u64> = []
+            let arr_14970_u64: Vec<u64> = []
+            let arr_10399_u64: Vec<u64> = []
+            let arr_17084_u64: Vec<u64> = []
+            let arr_10385_u64: Vec<u64> = []
+            let arr_24737_u64: Vec<u64> = []
+            let arr_24539_u64: Vec<u64> = []
+            a_brush_destroyed(mut this, arg3, engine, world, n33_0, n35_0, n14_54, heap20, n1_164, n1_173, n90_96, n1_114, e_94_4294967295, e_63_4294967295, e_54_4294967295, e_64_4294967295, heap22, arr_450_u64, arr_653_u64, arr_17394_u64, arr_14645_u64, arr_17396_u64, arr_14970_u64, arr_10399_u64, arr_17084_u64, arr_10385_u64, arr_24737_u64, arr_24539_u64, mut f.heard)
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bWantsPerformanceThrottledTick"], if this.b_wants_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedPerformanceThrottledTick"], if this.b_added_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bForceInfiniteDrawDistance"], if this.b_force_infinite_draw_distance { "T" } else { "F" })
+            f.put(["this.bUseBPCheckForErrors"], if this.b_use_bp_check_for_errors { "T" } else { "F" })
+            f.put(["this.bPreventRegularForceNetUpdate"], if this.b_prevent_regular_force_net_update { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideTargetingLocation"], if this.b_use_bp_override_targeting_location { "T" } else { "F" })
+            f.put(["this.bUseBPGetHUDDrawLocationOffset"], if this.b_use_bp_get_hud_draw_location_offset { "T" } else { "F" })
+            f.put(["this.bPreventNPCSpawnFloor"], if this.b_prevent_npc_spawn_floor { "T" } else { "F" })
+            f.put(["this.bNetCritical"], if this.b_net_critical { "T" } else { "F" })
+            f.put(["this.bUseBPCustomIsRelevantForClient"], if this.b_use_bp_custom_is_relevant_for_client { "T" } else { "F" })
+            f.put(["this.bUseStasisGrid"], if this.b_use_stasis_grid { "T" } else { "F" })
+            f.put(["this.bPreventCliffPlatforms"], if this.b_prevent_cliff_platforms { "T" } else { "F" })
+            f.put(["this.NetworkSpatializationChildren#data"], f.heard.thing(this.network_spatialization_children_data))
+            f.put(["this.NetworkSpatializationChildren#num"], "${this.network_spatialization_children_count}")
+            f.put(["this.NetworkSpatializationChildren#max"], "${this.network_spatialization_children_room}")
+            f.put(["this.StasisSetIndex"], "${this.stasis_set_index}")
+            f.give("-")
+        }
+        "AController::ClientSetRotation_Implementation" => {
+            let this = blood_ark_client_core.Nl_AController { root_component: f.thing(["this.RootComponent"]), pawn: f.thing(["this.Pawn"]) }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FRotator { pitch: f.f32(["arg0.Pitch"]), yaw: f.f32(["arg0.Yaw"]), roll: f.f32(["arg0.Roll"]) }
+            let n1_3 = blood_ark_client_core.Nl_USceneComponent {}
+            let n1_15 = blood_ark_client_core.Nl_APawn {}
+            a_controller_client_set_rotation_implementation(mut this, arg1, arg1_obj, n1_3, n1_15, mut f.heard)
+            f.put(["this.ControlRotation.Pitch"], f.heard.f32(this.control_rotation_pitch))
+            f.put(["this.ControlRotation.Yaw"], f.heard.f32(this.control_rotation_yaw))
+            f.put(["this.ControlRotation.Roll"], f.heard.f32(this.control_rotation_roll))
+            f.give("-")
+        }
+        "ADroppedItemTorch::LoadData" => {
+            let this = blood_ark_client_core.Nl_ADroppedItemTorch { my_item: f.thing(["this.MyItem"]), passive_durability_cost_per_interval: f.f32(["this.PassiveDurabilityCostPerInterval"]), passive_durability_cost_interval: f.f32(["this.PassiveDurabilityCostInterval"]), last_durability_consumption_time: f.f32(["this.LastDurabilityConsumptionTime"]), b_hidden: f.bool(["this.bHidden"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let world = blood_ark_client_core.Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let n1_0 = blood_ark_client_core.Nl_UPrimalItem {}
+            a_dropped_item_torch_load_data(mut this, world, n1_0, mut f.heard)
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.DroppedItemDestructionTime"], f.heard.f64(this.dropped_item_destruction_time))
+            f.give("-")
+        }
+        "AGameMode::ForceClearUnpauseDelegates" => {
+            let this = blood_ark_client_core.Nl_AGameMode {  }
+            let arg1 = f.thing(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_APlayerController { player_state: f.thing(["arg0*.PlayerState"]) }
+            let world = blood_ark_client_core.Nl_UWorld { persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n16_4 = blood_ark_client_core.Nl_AActor {}
+            let n17_5 = blood_ark_client_core.Nl_AWorldSettings {}
+            a_game_mode_force_clear_unpause_delegates(this, arg1, arg1_obj, world, n16_4, n17_5, mut f.heard)
+            f.give("-")
+        }
+        "AHazardTrigger::Activate" => {
+            let this = blood_ark_client_core.Nl_AHazardTrigger { last_activation_time: f.f64(["this.LastActivationTime"]) }
+            let world = blood_ark_client_core.Nl_UWorld { net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n14_0 = blood_ark_client_core.Nl_UNetDriver {}
+            a_hazard_trigger_activate(mut this, world, n14_0, mut f.heard)
+            f.put(["this.bIsActive"], if this.b_is_active { "T" } else { "F" })
+            f.put(["this.LastActivationTime"], f.heard.f64(this.last_activation_time))
+            f.give("-")
+        }
+        "AHazardTrigger_Slide::Activate" => {
+            let this = blood_ark_client_core.Nl_AHazardTrigger_Slide { b_is_active: f.bool(["this.bIsActive"]), last_activation_time: f.f64(["this.LastActivationTime"]), min_time_between_activations: f.f32(["this.MinTimeBetweenActivations"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]), max_projectile_interval: f.f32(["this.MaxProjectileInterval"]), projectile_timer: f.f32(["this.ProjectileTimer"]), activation_chance: f.f32(["this.ActivationChance"]), current_activation_chance: f.f32(["this.CurrentActivationChance"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]) }
+            let world = blood_ark_client_core.Nl_UWorld { game_state: f.thing(["world.GameState"]), net_driver: f.thing(["world.NetDriver"]), internal_specialized_primitive_octree_16: f.thing(["world.InternalSpecializedPrimitiveOctree.16"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n14_3 = blood_ark_client_core.Nl_AShooterGameState {}
+            let n14_5 = blood_ark_client_core.Nl_UNetDriver {}
+            let n14_31 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n28_78 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let n1_7 = blood_ark_client_core.Nl_USceneComponent {}
+            let n19_44 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_47 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_50 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_53 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_56 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_59 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_62 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n19_65 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            a_hazard_trigger_slide_activate(mut this, world, n14_3, n14_5, n14_31, n28_78, n1_7, n19_44, n19_47, n19_50, n19_53, n19_56, n19_59, n19_62, n19_65, mut f.heard)
+            f.put(["this.bIsActive"], if this.b_is_active { "T" } else { "F" })
+            f.put(["this.LastActivationTime"], f.heard.f64(this.last_activation_time))
+            f.put(["this.CurrentActivationChance"], f.heard.f32(this.current_activation_chance))
+            f.put(["this.ProjectileTimer"], f.heard.f32(this.projectile_timer))
+            f.give("-")
+        }
+        "AHazardTrigger_Slide::OnConstruction" => {
+            let this = blood_ark_client_core.Nl_AHazardTrigger_Slide { trigger_box_object: f.thing(["this.TriggerBox.Object"]), impulse: f.f32(["this.Impulse"]), min_warning_interval: f.f32(["this.MinWarningInterval"]), structure_damage_type_class: f.number(["this.StructureDamageType.Class"]), min_projectile_interval: f.f32(["this.MinProjectileInterval"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg3 = f.number(["arg2"])
+            let n1_3 = blood_ark_client_core.Nl_UBoxComponent {}
+            let world = blood_ark_client_core.Nl_UWorld { b_post_tick_component_update: f.bool(["world.bPostTickComponentUpdate"]), components_that_need_end_of_frame_update_on_game_thread_elements_num_free_indices: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.NumFreeIndices"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_room: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#max"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_count: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#num"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.Data#data"]), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_max_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.MaxBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_num_bits: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.NumBits"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_allocation_flags_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.AllocationFlags.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_size: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.HashSize"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_hash_secondary_data_data: f.thing(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.SecondaryData.Data"]), components_that_need_end_of_frame_update_on_game_thread_hash_inline_data_0: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Hash.InlineData.0"]).to_i32(), components_that_need_end_of_frame_update_on_game_thread_elements_first_free_index: f.number(["world.ComponentsThatNeedEndOfFrameUpdate_OnGameThread.Elements.FirstFreeIndex"]).to_i32() }
+            let n15_39 = blood_ark_client_core.Nl_FSetElementId {}
+            let arr_416_u64: Vec<u64> = []
+            let arr_693_u32: Vec<u32> = []
+            let arr_2781_u32: Vec<u32> = []
+            a_hazard_trigger_slide_on_construction(this, arg1, arg3, n1_3, world, n15_39, arr_416_u64, arr_693_u32, arr_2781_u32, mut f.heard)
+            f.give("-")
+        }
+        "AHazardTrigger_Slide::UpdateInactive" => {
+            let this = blood_ark_client_core.Nl_AHazardTrigger_Slide { b_is_active: f.bool(["this.bIsActive"]), last_activation_time: f.f64(["this.LastActivationTime"]), min_time_between_activations: f.f32(["this.MinTimeBetweenActivations"]), warning_timer: f.f32(["this.WarningTimer"]), characters_in_zone_count: f.number(["this.CharactersInZone#num"]).to_i32(), min_warning_interval: f.f32(["this.MinWarningInterval"]), max_warning_interval: f.f32(["this.MaxWarningInterval"]), current_activation_chance: f.f32(["this.CurrentActivationChance"]), activation_increment: f.f32(["this.ActivationIncrement"]), activation_chance: f.f32(["this.ActivationChance"]), projectile_timer: f.f32(["this.ProjectileTimer"]), max_projectile_interval: f.f32(["this.MaxProjectileInterval"]), attachment_replication_attach_component: f.number(["this.AttachmentReplication.AttachComponent"]), on_actor_hit_invocation_list_data: f.number(["this.OnActorHit.InvocationList#data"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let world = blood_ark_client_core.Nl_UWorld { game_state: f.thing(["world.GameState"]), net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]), internal_specialized_primitive_octree_16: f.thing(["world.InternalSpecializedPrimitiveOctree.16"]) }
+            let n14_3 = blood_ark_client_core.Nl_AShooterGameState {}
+            let n14_5 = blood_ark_client_core.Nl_UNetDriver {}
+            let n14_34 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {}
+            let n29_81 = blood_ark_client_core.Nl_UPrimitiveComponent {}
+            let n1_10 = blood_ark_client_core.Nl_USceneComponent {}
+            let n20_47 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n20_50 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n20_53 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n20_56 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n20_59 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n20_62 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n20_65 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            let n20_68 = blood_ark_client_core.Nl_TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {}
+            a_hazard_trigger_slide_update_inactive(mut this, xmm1, world, n14_3, n14_5, n14_34, n29_81, n1_10, n20_47, n20_50, n20_53, n20_56, n20_59, n20_62, n20_65, n20_68, mut f.heard)
+            f.put(["this.bIsActive"], if this.b_is_active { "T" } else { "F" })
+            f.put(["this.LastActivationTime"], f.heard.f64(this.last_activation_time))
+            f.put(["this.WarningTimer"], f.heard.f32(this.warning_timer))
+            f.put(["this.CurrentActivationChance"], f.heard.f32(this.current_activation_chance))
+            f.put(["this.ProjectileTimer"], f.heard.f32(this.projectile_timer))
+            f.give("-")
+        }
+        "AMetaballs::ComputeGridPointEnergy" => {
+            let this = blood_ark_client_core.Nl_AMetaballs { m_n_grid_size: f.number(["this.m_nGridSize"]).to_i32(), m_f_voxel_size: f.f32(["this.m_fVoxelSize"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let arr_77_i8: Vec<i8> = []
+            let arr_89_f32: Vec<f32> = []
+            let given = a_metaballs_compute_grid_point_energy(this, arg1, arg2, arg3, arr_77_i8, arr_89_f32, mut f.heard)
+            f.give(f.heard.f32(given))
+        }
+        "AMetaballs::Update" => {
+            let this = blood_ark_client_core.Nl_AMetaballs {  }
+            a_metaballs_update(this, f.heard)
+            f.give("-")
+        }
+        "AMissionSpline::Destroyed" => {
+            let this = blood_ark_client_core.Nl_AMissionSpline { b_added_server_throttled_tick: f.bool(["this.bAddedServerThrottledTick"]), b_hidden: f.bool(["this.bHidden"]), b_net_connection_did_initial_sort: f.bool(["this.bNetConnectionDidInitialSort"]), b_net_temporary: f.bool(["this.bNetTemporary"]), b_is_map_actor: f.bool(["this.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["this.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["this.bNetStartup"]), b_prevent_character_basing: f.bool(["this.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["this.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["this.bAlwaysRelevant"]), b_dormant_net_multicast_force_full_replication: f.bool(["this.bDormantNetMulticastForceFullReplication"]), b_force_hidden_replication: f.bool(["this.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["this.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["this.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["this.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["this.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["this.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["this.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["this.bUnstreamComponentsUseEndOverlap"]), b_do_override_hidden_shadow: f.bool(["this.bDoOverrideHiddenShadow"]), b_use_bp_override_ui_location: f.bool(["this.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["this.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["this.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["this.bWantsServerThrottledTick"]), b_override_hidden_shadow_value: f.bool(["this.bOverrideHiddenShadowValue"]), b_added_performance_throttled_tick: f.bool(["this.bAddedPerformanceThrottledTick"]), b_wants_performance_throttled_tick: f.bool(["this.bWantsPerformanceThrottledTick"]), b_find_camera_component_when_view_target: f.bool(["this.bFindCameraComponentWhenViewTarget"]), b_force_infinite_draw_distance: f.bool(["this.bForceInfiniteDrawDistance"]), b_use_bp_check_for_errors: f.bool(["this.bUseBPCheckForErrors"]), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), b_use_bp_override_targeting_location: f.bool(["this.bUseBPOverrideTargetingLocation"]), b_use_bp_get_hud_draw_location_offset: f.bool(["this.bUseBPGetHUDDrawLocationOffset"]), b_prevent_npc_spawn_floor: f.bool(["this.bPreventNPCSpawnFloor"]), b_net_critical: f.bool(["this.bNetCritical"]), b_bp_pre_initialize_components: f.bool(["this.bBPPreInitializeComponents"]), b_use_bp_custom_is_relevant_for_client: f.bool(["this.bUseBPCustomIsRelevantForClient"]), b_use_stasis_grid: f.bool(["this.bUseStasisGrid"]), b_prevent_cliff_platforms: f.bool(["this.bPreventCliffPlatforms"]), b_bp_post_initialize_components: f.bool(["this.bBPPostInitializeComponents"]), b_force_network_spatialization: f.bool(["this.bForceNetworkSpatialization"]), network_spatialization_parent: f.thing(["this.NetworkSpatializationParent"]), b_prevent_saving: f.bool(["this.bPreventSaving"]), net_driver_name: f.number(["this.NetDriverName"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), outer: f.thing(["this.Outer"]), attachment_replication_rotation_offset_roll: f.f32(["this.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_socket: f.number(["this.AttachmentReplication.AttachSocket"]), class: f.thing(["this.Class"]), trigger_key: f.number(["this.TriggerKey"]), network_spatialization_children_room: f.number(["this.NetworkSpatializationChildren#max"]).to_i32(), network_spatialization_children_data: f.number(["this.NetworkSpatializationChildren#data"]), b_actor_initialized: f.bool(["this.bActorInitialized"]), stasis_set_index: f.number(["this.StasisSetIndex"]).to_u8(), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_only_damage_components: f.bool(["this.bOnlyDamageComponents"]), network_spatialization_children_count: f.number(["this.NetworkSpatializationChildren#num"]).to_i32(), name: f.number(["this.Name"]), on_destroyed_invocation_list_count: f.number(["this.OnDestroyed.InvocationList#num"]).to_i32(), on_destroyed_invocation_list_data: f.thing(["this.OnDestroyed.InvocationList#data"]) }
+            let arg3 = f.number(["arg2"])
+            let engine = blood_ark_client_core.Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = blood_ark_client_core.Nl_UWorld { net_driver: f.thing(["world.NetDriver"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]), world_type: f.number(["world.WorldType"]).to_u8(), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n33_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n35_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n14_54 = blood_ark_client_core.Nl_UNetDriver {}
+            let heap20 = blood_ark_client_core.Nl_TScriptDelegate_FWeakObjectPtr {}
+            let n91_97 = blood_ark_client_core.Nl_AWorldSettings {}
+            let arr_34921 = blood_ark_client_core.Nl_FSetElementId {}
+            let n1_169 = blood_ark_client_core.Nl_TScriptDelegate_FWeakObjectPtr {}
+            let heap22 = blood_ark_client_core.Nl_TScriptDelegate_FWeakObjectPtr {}
+            let n90_96 = blood_ark_client_core.Nl_AActor {}
+            let n1_114 = blood_ark_client_core.Nl_AActor {}
+            let e_94_4294967295 = blood_ark_client_core.Nl_UObjectBase {}
+            let e_63_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_54_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let e_64_4294967295 = blood_ark_client_core.Nl_FNameEntry {}
+            let arr_450_u64: Vec<u64> = []
+            let arr_653_u64: Vec<u64> = []
+            let arr_17394_u64: Vec<u64> = []
+            let arr_14645_u64: Vec<u64> = []
+            let arr_17396_u64: Vec<u64> = []
+            let arr_14970_u64: Vec<u64> = []
+            let arr_10399_u64: Vec<u64> = []
+            let arr_17084_u64: Vec<u64> = []
+            let arr_10385_u64: Vec<u64> = []
+            let arr_24737_u64: Vec<u64> = []
+            let arr_24539_u64: Vec<u64> = []
+            a_mission_spline_destroyed(mut this, arg3, engine, world, n33_0, n35_0, n14_54, heap20, n91_97, arr_34921, n1_169, heap22, n90_96, n1_114, e_94_4294967295, e_63_4294967295, e_54_4294967295, e_64_4294967295, arr_450_u64, arr_653_u64, arr_17394_u64, arr_14645_u64, arr_17396_u64, arr_14970_u64, arr_10399_u64, arr_17084_u64, arr_10385_u64, arr_24737_u64, arr_24539_u64, mut f.heard)
+            f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
+            f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
+            f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
+            f.put(["this.bHasHighVolumeRPCs"], if this.b_has_high_volume_rp_cs { "T" } else { "F" })
+            f.put(["this.bNetStartup"], if this.b_net_startup { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasing"], if this.b_prevent_character_basing { "T" } else { "F" })
+            f.put(["this.bPreventCharacterBasingAllowSteppingUp"], if this.b_prevent_character_basing_allow_stepping_up { "T" } else { "F" })
+            f.put(["this.bOnlyRelevantToOwner"], if this.b_only_relevant_to_owner { "T" } else { "F" })
+            f.put(["this.bAlwaysRelevant"], if this.b_always_relevant { "T" } else { "F" })
+            f.put(["this.bForceHiddenReplication"], if this.b_force_hidden_replication { "T" } else { "F" })
+            f.put(["this.bUseBPChangedActorTeam"], if this.b_use_bp_changed_actor_team { "T" } else { "F" })
+            f.put(["this.bHasExecutedActorConstruction"], if this.b_has_executed_actor_construction { "T" } else { "F" })
+            f.put(["this.bEverSetTimer"], if this.b_ever_set_timer { "T" } else { "F" })
+            f.put(["this.bIgnoredByCharacterEncroachment"], if this.b_ignored_by_character_encroachment { "T" } else { "F" })
+            f.put(["this.bClimbable"], if this.b_climbable { "T" } else { "F" })
+            f.put(["this.bAttachmentReplicationUseNetworkParent"], if this.b_attachment_replication_use_network_parent { "T" } else { "F" })
+            f.put(["this.bUnstreamComponentsUseEndOverlap"], if this.b_unstream_components_use_end_overlap { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideUILocation"], if this.b_use_bp_override_ui_location { "T" } else { "F" })
+            f.put(["this.bForceBasedActorsOutOfFastTick"], if this.b_force_based_actors_out_of_fast_tick { "T" } else { "F" })
+            f.put(["this.bUseBPGetShowDebugAnimationComponents"], if this.b_use_bp_get_show_debug_animation_components { "T" } else { "F" })
+            f.put(["this.bWantsServerThrottledTick"], if this.b_wants_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedServerThrottledTick"], if this.b_added_server_throttled_tick { "T" } else { "F" })
+            f.put(["this.bWantsPerformanceThrottledTick"], if this.b_wants_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bAddedPerformanceThrottledTick"], if this.b_added_performance_throttled_tick { "T" } else { "F" })
+            f.put(["this.bForceInfiniteDrawDistance"], if this.b_force_infinite_draw_distance { "T" } else { "F" })
+            f.put(["this.bUseBPCheckForErrors"], if this.b_use_bp_check_for_errors { "T" } else { "F" })
+            f.put(["this.bPreventRegularForceNetUpdate"], if this.b_prevent_regular_force_net_update { "T" } else { "F" })
+            f.put(["this.bUseBPOverrideTargetingLocation"], if this.b_use_bp_override_targeting_location { "T" } else { "F" })
+            f.put(["this.bUseBPGetHUDDrawLocationOffset"], if this.b_use_bp_get_hud_draw_location_offset { "T" } else { "F" })
+            f.put(["this.bPreventNPCSpawnFloor"], if this.b_prevent_npc_spawn_floor { "T" } else { "F" })
+            f.put(["this.bNetCritical"], if this.b_net_critical { "T" } else { "F" })
+            f.put(["this.bUseBPCustomIsRelevantForClient"], if this.b_use_bp_custom_is_relevant_for_client { "T" } else { "F" })
+            f.put(["this.bUseStasisGrid"], if this.b_use_stasis_grid { "T" } else { "F" })
+            f.put(["this.bPreventCliffPlatforms"], if this.b_prevent_cliff_platforms { "T" } else { "F" })
+            f.put(["this.NetworkSpatializationChildren#data"], f.heard.thing(this.network_spatialization_children_data))
+            f.put(["this.NetworkSpatializationChildren#num"], "${this.network_spatialization_children_count}")
+            f.put(["this.NetworkSpatializationChildren#max"], "${this.network_spatialization_children_room}")
+            f.put(["this.StasisSetIndex"], "${this.stasis_set_index}")
+            f.give("-")
+        }
+        "AOceanDinoManager::Tick" => {
+            let this = blood_ark_client_core.Nl_AOceanDinoManager { net_driver_name: f.number(["this.NetDriverName"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]), b_can_be_damaged: f.bool(["this.bCanBeDamaged"]), b_only_damage_components: f.bool(["this.bOnlyDamageComponents"]), b_pending_kill_pending: f.bool(["this.bPendingKillPending"]), b_collide_when_placing: f.bool(["this.bCollideWhenPlacing"]), b_prevent_on_dedicated_server: f.bool(["this.bPreventOnDedicatedServer"]), b_net_multicasting: f.bool(["this.bNetMulticasting"]), b_net_connection_did_initial_sort: f.bool(["this.bNetConnectionDidInitialSort"]), ocean_dino_depth_entries_count: f.number(["this.OceanDinoDepthEntries#num"]).to_i32(), used_stasised_ocean_dinos_elements_data_count: f.number(["this.UsedStasisedOceanDinos.Elements.Data#num"]).to_i32(), used_stasised_ocean_dinos_elements_data_room: f.number(["this.UsedStasisedOceanDinos.Elements.Data#max"]).to_i32(), used_stasised_ocean_dinos_elements_data_data: f.number(["this.UsedStasisedOceanDinos.Elements.Data#data"]), used_stasised_ocean_dinos_elements_first_free_index: f.number(["this.UsedStasisedOceanDinos.Elements.FirstFreeIndex"]).to_i32(), used_stasised_ocean_dinos_elements_num_free_indices: f.number(["this.UsedStasisedOceanDinos.Elements.NumFreeIndices"]).to_i32(), used_stasised_ocean_dinos_elements_allocation_flags_num_bits: f.number(["this.UsedStasisedOceanDinos.Elements.AllocationFlags.NumBits"]).to_i32(), used_stasised_ocean_dinos_elements_allocation_flags_max_bits: f.number(["this.UsedStasisedOceanDinos.Elements.AllocationFlags.MaxBits"]).to_i32(), used_stasised_ocean_dinos_elements_allocation_flags_secondary_data_data: f.number(["this.UsedStasisedOceanDinos.Elements.AllocationFlags.SecondaryData.Data"]), viewers_previous_updated_elements_data_count: f.number(["this.ViewersPreviousUpdated.Elements.Data#num"]).to_i32(), viewers_previous_updated_elements_data_room: f.number(["this.ViewersPreviousUpdated.Elements.Data#max"]).to_i32(), viewers_previous_updated_elements_data_data: f.number(["this.ViewersPreviousUpdated.Elements.Data#data"]), viewers_previous_updated_elements_first_free_index: f.number(["this.ViewersPreviousUpdated.Elements.FirstFreeIndex"]).to_i32(), viewers_previous_updated_elements_num_free_indices: f.number(["this.ViewersPreviousUpdated.Elements.NumFreeIndices"]).to_i32(), viewers_previous_updated_elements_allocation_flags_num_bits: f.number(["this.ViewersPreviousUpdated.Elements.AllocationFlags.NumBits"]).to_i32(), viewers_previous_updated_elements_allocation_flags_max_bits: f.number(["this.ViewersPreviousUpdated.Elements.AllocationFlags.MaxBits"]).to_i32(), viewers_previous_updated_elements_allocation_flags_secondary_data_data: f.number(["this.ViewersPreviousUpdated.Elements.AllocationFlags.SecondaryData.Data"]), class: f.thing(["this.Class"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), primary_actor_tick_target: f.number(["this.PrimaryActorTick.Target"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let engine = blood_ark_client_core.Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = blood_ark_client_core.Nl_UWorld { net_driver: f.thing(["world.NetDriver"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n35_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n37_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n15_36 = blood_ark_client_core.Nl_UNetDriver {}
+            let n15_72 = blood_ark_client_core.Nl_ULevel {}
+            let arr_969_u64: Vec<u64> = []
+            let arr_1168_u64: Vec<u64> = []
+            a_ocean_dino_manager_tick(mut this, xmm1, engine, world, n35_0, n37_0, n15_36, n15_72, arr_969_u64, arr_1168_u64, mut f.heard)
+            f.put(["this.UsedStasisedOceanDinos.Elements.Data#data"], f.heard.thing(this.used_stasised_ocean_dinos_elements_data_data))
+            f.put(["this.UsedStasisedOceanDinos.Elements.Data#num"], "${this.used_stasised_ocean_dinos_elements_data_count}")
+            f.put(["this.UsedStasisedOceanDinos.Elements.Data#max"], "${this.used_stasised_ocean_dinos_elements_data_room}")
+            f.put(["this.UsedStasisedOceanDinos.Elements.AllocationFlags.SecondaryData.Data"], f.heard.thing(this.used_stasised_ocean_dinos_elements_allocation_flags_secondary_data_data))
+            f.put(["this.UsedStasisedOceanDinos.Elements.AllocationFlags.NumBits"], "${this.used_stasised_ocean_dinos_elements_allocation_flags_num_bits}")
+            f.put(["this.UsedStasisedOceanDinos.Elements.AllocationFlags.MaxBits"], "${this.used_stasised_ocean_dinos_elements_allocation_flags_max_bits}")
+            f.put(["this.UsedStasisedOceanDinos.Elements.FirstFreeIndex"], "${this.used_stasised_ocean_dinos_elements_first_free_index}")
+            f.put(["this.UsedStasisedOceanDinos.Elements.NumFreeIndices"], "${this.used_stasised_ocean_dinos_elements_num_free_indices}")
+            f.put(["this.ViewersPreviousUpdated.Elements.Data#data"], f.heard.thing(this.viewers_previous_updated_elements_data_data))
+            f.give("-")
+        }
+        "AOnlineBeacon::NotifyAcceptingConnection" => {
+            let this = blood_ark_client_core.Nl_AOnlineBeacon { outer: f.thing(["this.Outer"]) }
+            let given = a_online_beacon_notify_accepting_connection(this, f.heard)
+            f.give("${given}")
+        }
+        "AOnlineBeaconHostObject::ClientConnected" => {
+            let this = blood_ark_client_core.Nl_AOnlineBeaconHostObject {  }
+            a_online_beacon_host_object_client_connected(this, f.heard)
+            f.give("-")
+        }
+        "APartyBeaconClient::ServerCancelReservationRequest" => {
+            let this = blood_ark_client_core.Nl_APartyBeaconClient { class: f.thing(["this.Class"]) }
+            let arg1 = f.number(["arg0"])
+            let arg1_obj = blood_ark_client_core.Nl_FUniqueNetIdRepl { unique_net_id_shared_reference_count_reference_controller: f.thing(["arg0.UniqueNetId.SharedReferenceCount.ReferenceController"]), unique_net_id_object: f.thing(["arg0.UniqueNetId.Object"]) }
+            let n2_0 = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}
+            a_party_beacon_client_server_cancel_reservation_request(this, arg1, arg1_obj, n2_0, mut f.heard)
+            f.give("-")
+        }
+        "APlayerCameraManager::PostInitializeComponents" => {
+            let this = blood_ark_client_core.Nl_APlayerCameraManager { free_anims_count: f.number(["this.FreeAnims#num"]).to_i32(), free_anims_room: f.number(["this.FreeAnims#max"]).to_i32(), free_anims_data: f.number(["this.FreeAnims#data"]) }
+            let arg1 = f.number(["arg0"])
+            let obj_8 = blood_ark_client_core.Nl_UObject {}
+            let obj_10 = blood_ark_client_core.Nl_UObject {}
+            let obj_12 = blood_ark_client_core.Nl_UObject {}
+            let obj_14 = blood_ark_client_core.Nl_UObject {}
+            let obj_16 = blood_ark_client_core.Nl_UObject {}
+            let obj_18 = blood_ark_client_core.Nl_UObject {}
+            let obj_20 = blood_ark_client_core.Nl_UObject {}
+            let obj_22 = blood_ark_client_core.Nl_UObject {}
+            a_player_camera_manager_post_initialize_components(mut this, arg1, obj_8, obj_10, obj_12, obj_14, obj_16, obj_18, obj_20, obj_22, mut f.heard)
+            f.put(["this.AnimInstPool.0"], f.heard.thing(this.anim_inst_pool_0))
+            f.put(["this.AnimInstPool.1"], f.heard.thing(this.anim_inst_pool_1))
+            f.put(["this.AnimInstPool.2"], f.heard.thing(this.anim_inst_pool_2))
+            f.put(["this.AnimInstPool.3"], f.heard.thing(this.anim_inst_pool_3))
+            f.put(["this.AnimInstPool.4"], f.heard.thing(this.anim_inst_pool_4))
+            f.put(["this.AnimInstPool.5"], f.heard.thing(this.anim_inst_pool_5))
+            f.put(["this.AnimInstPool.6"], f.heard.thing(this.anim_inst_pool_6))
+            f.put(["this.AnimInstPool.7"], f.heard.thing(this.anim_inst_pool_7))
+            f.give("-")
+        }
+        "APlayerController::ClientForceGarbageCollection_Implementation" => {
+            let this = blood_ark_client_core.Nl_APlayerController {  }
+            a_player_controller_client_force_garbage_collection_implementation(this, f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientPlayForceFeedback" => {
+            let this = blood_ark_client_core.Nl_APlayerController { class: f.thing(["this.Class"]) }
+            a_player_controller_client_play_force_feedback(this, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientStopCameraAnim_Implementation" => {
+            let this = blood_ark_client_core.Nl_APlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]) }
+            let arg1 = f.thing(["arg0"])
+            a_player_controller_client_stop_camera_anim_implementation(this, arg1, mut f.heard)
+            f.give("-")
+        }
+        "APlayerState::OnRep_PlayerName" => {
+            let this = blood_ark_client_core.Nl_APlayerState { player_name_count: f.number(["this.PlayerName#num"]).to_i32(), b_has_been_welcomed: f.bool(["this.bHasBeenWelcomed"]), b_is_spectator: f.bool(["this.bIsSpectator"]), b_is_inactive: f.bool(["this.bIsInactive"]), net_driver_name: f.number(["this.NetDriverName"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), old_name_data: f.thing(["this.OldName#data"]), player_name_data: f.thing(["this.PlayerName#data"]), b_only_spectator: f.bool(["this.bOnlySpectator"]), b_is_a_bot: f.bool(["this.bIsABot"]), b_from_previous_level: f.bool(["this.bFromPreviousLevel"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), primary_actor_tick_target: f.number(["this.PrimaryActorTick.Target"]) }
+            let world = blood_ark_client_core.Nl_UWorld { time_seconds: f.f64(["world.TimeSeconds"]), net_driver: f.thing(["world.NetDriver"]) }
+            let engine = blood_ark_client_core.Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let arr_478_u64: Vec<u64> = []
+            let arr_684_u64: Vec<u64> = []
+            let arr_13789_u64: Vec<u64> = []
+            a_player_state_on_rep_player_name(mut this, world, engine, arr_478_u64, arr_684_u64, arr_13789_u64, mut f.heard)
+            f.put(["this.OldName#data"], f.heard.thing(this.old_name_data))
+            f.put(["this.OldName#num"], "${this.old_name_count}")
+            f.put(["this.OldName#max"], "${this.old_name_room}")
+            f.put(["this.bIsSpectator"], if this.b_is_spectator { "T" } else { "F" })
+            f.put(["this.bOnlySpectator"], if this.b_only_spectator { "T" } else { "F" })
+            f.put(["this.bIsABot"], if this.b_is_a_bot { "T" } else { "F" })
+            f.put(["this.bHasBeenWelcomed"], if this.b_has_been_welcomed { "T" } else { "F" })
+            f.put(["this.bIsInactive"], if this.b_is_inactive { "T" } else { "F" })
+            f.put(["this.bFromPreviousLevel"], if this.b_from_previous_level { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalBotAIController::ChangedAITarget" => {
+            let this = blood_ark_client_core.Nl_APrimalBotAIController { pawn: f.thing(["this.Pawn"]), target: f.thing(["this.Target"]) }
+            let n1_0 = blood_ark_client_core.Nl_APrimalBotCharacter {}
+            a_primal_bot_ai_controller_changed_ai_target(this, n1_0, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBotAIController::SetAttackCoordinator" => {
+            let this = blood_ark_client_core.Nl_APrimalBotAIController { has_attack_priority: f.bool(["this.HasAttackPriority"]), brain_component: f.thing(["this.BrainComponent"]), pawn: f.thing(["this.Pawn"]), internal_index: f.number(["this.InternalIndex"]).to_i32() }
+            let arg1 = f.thing(["arg0"])
+            let n1_1 = blood_ark_client_core.Nl_UBrainComponent {}
+            let n14_2 = blood_ark_client_core.Nl_UBlackboardComponent {}
+            let n15_3 = blood_ark_client_core.Nl_UBlackboardData {}
+            let n16_5 = blood_ark_client_core.Nl_FBlackboardEntry {}
+            let e_19_9 = blood_ark_client_core.Nl_UBlackboardKeyType {}
+            let arg1_obj = blood_ark_client_core.Nl_AAIAttackCoordinator { attackers_room: f.number(["arg0*.Attackers#max"]).to_i32(), attackers_count: f.number(["arg0*.Attackers#num"]).to_i32(), attackers_data: f.thing(["arg0*.Attackers#data"]) }
+            let arr_985_u16: Vec<u16> = []
+            let arr_979_u8: Vec<u8> = []
+            a_primal_bot_ai_controller_set_attack_coordinator(mut this, arg1, n1_1, n14_2, n15_3, n16_5, e_19_9, arg1_obj, arr_985_u16, arr_979_u8, mut f.heard)
+            f.put(["this.HasAttackPriority"], if this.has_attack_priority { "T" } else { "F" })
+            f.put(["this.AttackCoordinator"], f.heard.thing(this.attack_coordinator))
+            f.give("-")
+        }
+        "APrimalBuff_Companion::Client_AddCompanionReaction_Implementation" => {
+            let this = blood_ark_client_core.Nl_APrimalBuff_Companion {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let arg3 = f.thing(["arg2"])
+            let arg1_obj = blood_ark_client_core.Nl_FCompanionReactionData { explorer_note_index_to_unlock: f.number(["arg0.ExplorerNoteIndexToUnlock"]).to_i32(), reaction_sfx_array_count: f.number(["arg0.ReactionSFXArray#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_count: f.number(["arg0.FallbackSharedAnimTexture.AssetLongPathname#num"]).to_i32(), fallback_shared_anim_texture_asset_long_pathname_data: f.thing(["arg0.FallbackSharedAnimTexture.AssetLongPathname#data"]), localized_sound_waves_count: f.number(["arg0.LocalizedSoundWaves#num"]).to_i32(), localized_sound_waves_data: f.thing(["arg0.LocalizedSoundWaves#data"]), reaction_sfx_array_data: f.thing(["arg0.ReactionSFXArray#data"]) }
+            a_primal_buff_companion_client_add_companion_reaction_implementation(this, arg1, arg2, arg3, arg1_obj, mut f.heard)
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ClientUnloadMissionLevels_Implementation" => {
+            let this = blood_ark_client_core.Nl_APrimalBuff_MissionData {  }
+            let arg1 = f.name(["arg0"])
+            let world = blood_ark_client_core.Nl_UWorld { persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n15_2 = blood_ark_client_core.Nl_AActor {}
+            a_primal_buff_mission_data_client_unload_mission_levels_implementation(this, arg1, world, n15_2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::CheckOnDinoPlatformSaddle" => {
+            let this = blood_ark_client_core.Nl_APrimalCharacter { b_allow_air_jump: f.bool(["this.bAllowAirJump"]), b_sleeping_use_ragdoll: f.bool(["this.bSleepingUseRagdoll"]), b_dedi_force_unregister_sk_mesh: f.bool(["this.bDediForceUnregisterSKMesh"]), b_ready_to_poop: f.bool(["this.bReadyToPoop"]), b_has_dynamic_base: f.bool(["this.bHasDynamicBase"]), b_is_dragging_dino_stopped: f.bool(["this.bIsDraggingDinoStopped"]), b_missing_dynamic_base: f.bool(["this.bMissingDynamicBase"]), root_component: f.thing(["this.RootComponent"]) }
+            let n1_0 = blood_ark_client_core.Nl_USceneComponent {}
+            a_primal_character_check_on_dino_platform_saddle(mut this, n1_0, mut f.heard)
+            f.put(["this.bIsBeingDraggedByDino"], if this.b_is_being_dragged_by_dino { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalCharacter::ClientStopAnimation_Implementation" => {
+            let this = blood_ark_client_core.Nl_APrimalCharacter { role: f.number(["this.Role"]).to_u8(), controller: f.thing(["this.Controller"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), synced_montage: f.number(["this.SyncedMontage"]), last_montage_sync_time: f.f64(["this.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.SyncedMontageDuration"]), attachment_replication_location_offset_x: f.f32(["this.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["this.AttachmentReplication.LocationOffset.Y"]), primary_actor_tick_target: f.number(["this.PrimaryActorTick.Target"]) }
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let n1_1 = blood_ark_client_core.Nl_AController {}
+            let engine = blood_ark_client_core.Nl_UEngine { world_list_array_room: f.number(["engine.WorldList.Array#max"]).to_i32(), world_list_array_count: f.number(["engine.WorldList.Array#num"]).to_i32(), world_list_array_data: f.thing(["engine.WorldList.Array#data"]) }
+            let world = blood_ark_client_core.Nl_UWorld { net_driver: f.thing(["world.NetDriver"]) }
+            let e_22_4294967295 = blood_ark_client_core.Nl_FWorldContext {}
+            let n34_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n36_0 = blood_ark_client_core.Nl_UNetDriver {}
+            let n15_3 = blood_ark_client_core.Nl_UNetDriver {}
+            let arr_411_u64: Vec<u64> = []
+            let arr_619_u64: Vec<u64> = []
+            a_primal_character_client_stop_animation_implementation(mut this, arg2, n1_1, engine, world, e_22_4294967295, n34_0, n36_0, n15_3, arr_411_u64, arr_619_u64, mut f.heard)
+            f.put(["this.SyncedMontage"], f.heard.thing(this.synced_montage))
+            f.give("-")
+        }
+        "APrimalCharacter::NetForceUpdateAimedCharacters_Implementation" => {
+            let this = blood_ark_client_core.Nl_APrimalCharacter {  }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.thing(["arg2"])
+            let arg5 = f.number(["arg4"])
+            let arg4 = (if f.bool(["arg3"]) { 1u64 } else { 0u64 })
+            a_primal_character_net_force_update_aimed_characters_implementation(this, arg1, arg2, arg3, arg5, arg4, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::TryMultiUse" => {
+            let this = blood_ark_client_core.Nl_APrimalCharacter { b_blueprint_multi_use_entries: f.bool(["this.bBlueprintMultiUseEntries"]), current_transponder: f.thing(["this.CurrentTransponder"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_allow_character_painting: f.bool(["this.bAllowCharacterPainting"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_prevent_per_pixel_painting: f.bool(["this.bPreventPerPixelPainting"]), class: f.thing(["this.Class"]) }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let world = blood_ark_client_core.Nl_UWorld { game_state: f.thing(["world.GameState"]), authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            let arg1_obj = blood_ark_client_core.Nl_AShooterPlayerController { pawn: f.thing(["arg0*.Pawn"]) }
+            let n1_30 = blood_ark_client_core.Nl_APrimalStructureExplosiveTransGPS {}
+            let arg1_obj_a_player_controller = blood_ark_client_core.Nl_APlayerController { targeting_team: f.number(["arg0*.TargetingTeam"]).to_i32() }
+            let n1_30_a_primal_character = blood_ark_client_core.Nl_APrimalCharacter {}
+            let n14_50 = blood_ark_client_core.Nl_AGameMode {}
+            let n14_0 = blood_ark_client_core.Nl_AShooterGameState {}
+            let given = a_primal_character_try_multi_use(this, arg1, arg2, world, arg1_obj, n1_30, arg1_obj_a_player_controller, n1_30_a_primal_character, n14_50, n14_0, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoCharacter::BPCheckSeven" => {
+            let this = blood_ark_client_core.Nl_APrimalDinoCharacter {  }
+            let given = a_primal_dino_character_bp_check_seven(this, mut f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
+        "APrimalDinoCharacter::DoNeuter" => {
+            let this = blood_ark_client_core.Nl_APrimalDinoCharacter {  }
+            a_primal_dino_character_do_neuter(this, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

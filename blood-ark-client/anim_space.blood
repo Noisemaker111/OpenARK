@@ -76,18 +76,18 @@ pub fn AnimLater.over(over_s: f32, smooth: AnimSmooth) -> AnimLater { AnimLater 
 pub fn AnimLater.follow(mut l: AnimLater, to: f32, dt: f32) -> f32 {
     l.now += dt
     if l.over_s <= 0.0f32 { return to }
-    let win: Vec<blood_ark_functions.FFilterData> = []
+    let win: Vec<blood_ark_client_core.FFilterData> = []
     for i in 0..l.was.len() {
         let (_, at) = l.was[i]
-        win.push(blood_ark_functions.FFilterData { time: at })
+        win.push(blood_ark_client_core.FFilterData { time: at })
     }
-    let fir = blood_ark_functions.FFIRFilterTimeBased {
+    let fir = blood_ark_client_core.FFIRFilterTimeBased {
         time_duration: l.over_s,
         current_time: l.now,
         filter_window_count: win.len().to_i32(),
         filter_window: win,
     }
-    fir.refresh_valid_filters()
+    blood_ark_client_anim_move_cam_net.ffir_filter_time_based__refresh_valid_filters(mut fir)
     for i in 0..l.was.len() {
         let (v, _) = l.was[i]
         l.was[i] = (v, fir.filter_window[i].time)
@@ -137,9 +137,9 @@ pub fn AnimAxis.on_grid(a: AnimAxis, v: f32) -> f32 {
 @budget(max_heap_allocs: 0)
 pub fn AnimSpace.axis_to_scale_lifted(s: AnimSpace, axis_index: u8) -> u32 {
     if s.line {
-        blood_ark_functions.UBlendSpace1D { b_scale_animation: axis_index != 0u8 }.get_axis_to_scale()
+        blood_ark_client_anim_move_cam_net.u_blend_space1_d__get_axis_to_scale(blood_ark_client_core.UBlendSpace1D { b_scale_animation: axis_index != 0u8 })
     } else {
-        blood_ark_functions.UBlendSpace { axis_to_scale_animation: axis_index }.get_axis_to_scale()
+        blood_ark_client_core.UBlendSpace { axis_to_scale_animation: axis_index }.get_axis_to_scale()
     }
 }
 
@@ -207,7 +207,7 @@ pub fn AnimSpace.seconds(s: AnimSpace, book: AnimBook, seen: Vec<AnimShare>) -> 
 /// @derived ShooterGame.pdb FMath::FInterpConstantTo
 @budget(max_heap_allocs: 0)
 priv fn anim_towards(from: f32, to: f32, most: f32) -> f32 {
-    blood_ark_functions.FMath.f_interp_constant_to(from, to, most, 1.0f32)
+    blood_ark_client_shared_base.f_math__f_interp_constant_to(from, to, most, 1.0f32)
 }
 
 /// The shares on their way from `old` to `new`; nothing when none of them is seen.

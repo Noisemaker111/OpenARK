@@ -102,7 +102,7 @@ pub fn resolve_item_craft_metadata(content_root: str, mut items: Vec<ReplicatedI
     }
 }
 
-/// Runtime inputs for the generated `blood_ark_functions.UPrimalItem.get_crafting_percent` call.
+/// Runtime inputs for the generated `blood_ark_client_core.UPrimalItem.get_crafting_percent` call.
 /// @derived UPrimalItem::GetCraftingPercent (ShooterGame.exe)
 @derive(Copy, Eq, Show)
 pub struct CraftProgressRuntime {
@@ -183,7 +183,7 @@ pub fn CraftProgressRuntime.from_events_for_inventory(
     inv_guid: u32,
     owner_is_character: bool,
 ) -> CraftProgressRuntime {
-    let comp = blood_ark_functions.UPrimalCharacterStatusComponent {
+    let comp = blood_ark_client_core.UPrimalCharacterStatusComponent {
         current_status_values_11: status.current_status_crafting,
         additional_status_values_11: status.additional_status_crafting,
     }
@@ -191,7 +191,7 @@ pub fn CraftProgressRuntime.from_events_for_inventory(
         network_time: ev.network_time,
         current_status_crafting: status.current_status_crafting,
         additional_status_crafting: status.additional_status_crafting,
-        status_speed_modifier: comp.get_crafting_speed_modifier(),
+        status_speed_modifier: blood_ark_client_player_base.u_primal_character_status_component__get_crafting_speed_modifier(comp),
         inventory_crafting_speed: ev.inventory_crafting_speed_for(inv_guid),
         owner_is_character,
         use_singleplayer_settings: ev.use_singleplayer_settings,
@@ -217,7 +217,7 @@ pub fn CraftProgressRuntime.from_status(
     network_time: f64,
     use_singleplayer_settings: bool,
 ) -> CraftProgressRuntime {
-    let comp = blood_ark_functions.UPrimalCharacterStatusComponent {
+    let comp = blood_ark_client_core.UPrimalCharacterStatusComponent {
         current_status_values_11: status.current_status_crafting,
         additional_status_values_11: status.additional_status_crafting,
     }
@@ -225,7 +225,7 @@ pub fn CraftProgressRuntime.from_status(
         network_time,
         current_status_crafting: status.current_status_crafting,
         additional_status_crafting: status.additional_status_crafting,
-        status_speed_modifier: comp.get_crafting_speed_modifier(),
+        status_speed_modifier: blood_ark_client_player_base.u_primal_character_status_component__get_crafting_speed_modifier(comp),
         inventory_crafting_speed: inventory_crafting_item_speed_default(),
         owner_is_character: true,
         use_singleplayer_settings,
@@ -249,24 +249,24 @@ const GENERATED_CLASS_APRIMAL_CHARACTER: i64 = 16i64
 const CRAFT_OBJECT_ARRAY_CHUNK_BASE: u64 = 16u64
 
 /// Persistent client runtime object graph fed directly into generated
-/// `blood_ark_functions.UPrimalItem.get_crafting_percent`.
+/// `blood_ark_client_core.UPrimalItem.get_crafting_percent`.
 /// Inventories are registered once under their real network GUID and updated in place instead of
 /// rebuilding ephemeral maps per item.
 /// @derived ShooterGame.exe UPrimalItem::GetCraftingPercent
 pub struct CraftRuntimeGraph {
-    every_a_actor: Map<u64, blood_ark_functions.AActor>
-    every_a_game_mode: Map<u64, blood_ark_functions.AShooterGameMode>
-    every_a_game_state: Map<u64, blood_ark_functions.AShooterGameState>
-    every_a_primal_character: Map<u64, blood_ark_functions.APrimalCharacter>
-    every_a_shooter_game_state: Map<u64, blood_ark_functions.AShooterGameState>
-    every_fu_object_item: Map<u64, blood_ark_functions.FUObjectItem>
-    every_u_level: Map<u64, blood_ark_functions.ULevel>
-    every_u_object: Map<u64, blood_ark_functions.UObject>
-    every_u_primal_character_status_component: Map<u64, blood_ark_functions.UPrimalCharacterStatusComponent>
-    every_u_primal_inventory_component: Map<u64, blood_ark_functions.UPrimalInventoryComponent>
-    every_u_world: Map<u64, blood_ark_functions.UWorld>
-    program: blood_ark_functions.ArkProgram
-    heard: blood_ark_functions.Heard
+    every_a_actor: Map<u64, blood_ark_client_core.AActor>
+    every_a_game_mode: Map<u64, blood_ark_client_core.AShooterGameMode>
+    every_a_game_state: Map<u64, blood_ark_client_core.AShooterGameState>
+    every_a_primal_character: Map<u64, blood_ark_client_core.APrimalCharacter>
+    every_a_shooter_game_state: Map<u64, blood_ark_client_core.AShooterGameState>
+    every_fu_object_item: Map<u64, blood_ark_client_core.FUObjectItem>
+    every_u_level: Map<u64, blood_ark_client_core.ULevel>
+    every_u_object: Map<u64, blood_ark_client_core.UObject>
+    every_u_primal_character_status_component: Map<u64, blood_ark_client_core.UPrimalCharacterStatusComponent>
+    every_u_primal_inventory_component: Map<u64, blood_ark_client_core.UPrimalInventoryComponent>
+    every_u_world: Map<u64, blood_ark_client_core.UWorld>
+    program: blood_ark_client_core.ArkProgram
+    heard: blood_ark_client_core.Heard
     pub inv_slots: Map<u32, i32>
     world_key: u64
     gs_key: u64
@@ -289,11 +289,11 @@ pub fn CraftRuntimeGraph.new() -> CraftRuntimeGraph {
         every_u_primal_character_status_component: Map.new(),
         every_u_primal_inventory_component: Map.new(),
         every_u_world: Map.new(),
-        program: blood_ark_functions.ArkProgram {
+        program: blood_ark_client_core.ArkProgram {
             gu_object_array_obj_objects_objects: chunks,
             gu_object_array_obj_objects_num_elements: 0i32,
         },
-        heard: blood_ark_functions.Heard { on: false },
+        heard: blood_ark_client_core.Heard { on: false },
         inv_slots: Map.new(),
         world_key: 1u64,
         gs_key: 2u64,
@@ -301,14 +301,14 @@ pub fn CraftRuntimeGraph.new() -> CraftRuntimeGraph {
         owner_key: 4u64,
         status_key: 5u64,
     }
-    graph.every_u_world.insert(graph.world_key, blood_ark_functions.UWorld {
+    graph.every_u_world.insert(graph.world_key, blood_ark_client_core.UWorld {
         game_state: graph.gs_key,
         authority_game_mode: graph.gm_key,
     })
-    graph.every_a_actor.insert(graph.owner_key, blood_ark_functions.AActor {
+    graph.every_a_actor.insert(graph.owner_key, blood_ark_client_core.AActor {
         class: blood_ark_functions.ark_place(5u64, GENERATED_CLASS_APRIMAL_CHARACTER),
     })
-    graph.every_a_primal_character.insert(graph.owner_key, blood_ark_functions.APrimalCharacter {
+    graph.every_a_primal_character.insert(graph.owner_key, blood_ark_client_core.APrimalCharacter {
         my_character_status_component: graph.status_key,
     })
     graph
@@ -325,7 +325,7 @@ fn CraftRuntimeGraph.ensure_inventory(mut g: CraftRuntimeGraph, inv_guid: u32) -
     let slot = g.inv_slots.len().to_i32()
     g.inv_slots.insert(inv_guid, slot)
     let fu_slot = CRAFT_OBJECT_ARRAY_CHUNK_BASE.wrapping_add(slot.to_i64().to_u64() << 4u64)
-    g.every_fu_object_item.insert(fu_slot, blood_ark_functions.FUObjectItem {
+    g.every_fu_object_item.insert(fu_slot, blood_ark_client_core.FUObjectItem {
         object: inv_guid.to_u64(),
         serial_number: inv_guid.to_i32(),
     })
@@ -336,23 +336,23 @@ fn CraftRuntimeGraph.ensure_inventory(mut g: CraftRuntimeGraph, inv_guid: u32) -
 /// Updates the persistent world/game-state/status/inventory records in place.
 /// When `inv_guid == 0`, no stand-in inventory slot is created.
 pub fn CraftRuntimeGraph.sync(mut g: CraftRuntimeGraph, runtime: CraftProgressRuntime, inv_guid: u32) {
-    g.every_a_shooter_game_state.insert(g.gs_key, blood_ark_functions.AShooterGameState {
+    g.every_a_shooter_game_state.insert(g.gs_key, blood_ark_client_core.AShooterGameState {
         network_time: runtime.network_time,
     })
-    g.every_a_game_state.insert(g.gs_key, blood_ark_functions.AShooterGameState {
+    g.every_a_game_state.insert(g.gs_key, blood_ark_client_core.AShooterGameState {
         b_use_singleplayer_settings: runtime.use_singleplayer_settings,
     })
-    g.every_a_game_mode.insert(g.gm_key, blood_ark_functions.AShooterGameMode {
+    g.every_a_game_mode.insert(g.gm_key, blood_ark_client_core.AShooterGameMode {
         crop_growth_speed_multiplier: runtime.crop_growth_speed_multiplier,
     })
     if runtime.owner_is_character {
-        g.every_u_primal_character_status_component.insert(g.status_key, blood_ark_functions.UPrimalCharacterStatusComponent {
+        g.every_u_primal_character_status_component.insert(g.status_key, blood_ark_client_core.UPrimalCharacterStatusComponent {
             current_status_values_11: runtime.current_status_crafting,
             additional_status_values_11: runtime.additional_status_crafting,
         })
     }
     if g.ensure_inventory(inv_guid).is_some() {
-        g.every_u_primal_inventory_component.insert(inv_guid.to_u64(), blood_ark_functions.UPrimalInventoryComponent {
+        g.every_u_primal_inventory_component.insert(inv_guid.to_u64(), blood_ark_client_core.UPrimalInventoryComponent {
             b_has_cached_owner: true,
             cached_owner: if runtime.owner_is_character { g.owner_key } else { 0u64 },
             world: g.world_key,
@@ -363,7 +363,7 @@ pub fn CraftRuntimeGraph.sync(mut g: CraftRuntimeGraph, runtime: CraftProgressRu
 }
 
 /// Evaluates crafting progress against the persistent graph using the original generated
-/// `blood_ark_functions.UPrimalItem.get_crafting_percent`. Returns `0.0` when item metadata is
+/// `blood_ark_client_core.UPrimalItem.get_crafting_percent`. Returns `0.0` when item metadata is
 /// absent (unmounted class package) or `inv_guid == 0` (invalid weak pointer).
 /// @derived ShooterGame.exe UPrimalItem::GetCraftingPercent
 pub fn CraftRuntimeGraph.eval_item_percent(
@@ -379,7 +379,7 @@ pub fn CraftRuntimeGraph.eval_item_percent(
         .Some(pair) => pair
         .None => (-1i32, 0i32)
     }
-    let this = blood_ark_functions.UPrimalItem {
+    let this = blood_ark_client_core.UPrimalItem {
         b_divide_time_to_craft_by_global_crop_growth_speed: meta.divide_time_to_craft_by_global_crop_growth_speed,
         crafting_min_level_requirement: meta.crafting_min_level_requirement,
         craft_queue: item.craft_queue,
@@ -390,7 +390,7 @@ pub fn CraftRuntimeGraph.eval_item_percent(
         min_blueprint_time_to_craft: meta.min_blueprint_time_to_craft,
         single_player_crafting_speed_multiplier: meta.single_player_crafting_speed_multiplier,
     }
-    blood_ark_functions.UPrimalItem.get_crafting_percent(
+    blood_ark_client_player_base.u_primal_item__get_crafting_percent(
         this,
         g.every_a_actor,
         g.every_a_game_mode,
@@ -421,7 +421,7 @@ pub fn craft_progress_percent(item: ReplicatedInventoryItem, runtime: CraftProgr
 
 /// Reuses the generated `UDataListEntryButton_PrimalItem::IsCraftingBarVisible` predicate.
 pub fn craft_bar_visible(craft_queue: u16) -> bool {
-    let btn = blood_ark_functions.UDataListEntryButton_PrimalItem {}
-    let item = blood_ark_functions.UPrimalItem { craft_queue }
-    btn.is_crafting_bar_visible(item)
+    let btn = blood_ark_client_core.UDataListEntryButton_PrimalItem {}
+    let item = blood_ark_client_core.UPrimalItem { craft_queue }
+    blood_ark_client_screen.u_data_list_entry_button_primal_item__is_crafting_bar_visible(btn, item)
 }
