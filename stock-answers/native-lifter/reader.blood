@@ -3166,6 +3166,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "USkeletalMeshComponent::SetAnimInstanceClass"
         || cname == "USkeletalMeshComponent::ClearAnimScriptInstance"
         || cname == "UPrimitiveComponent::CreatePhysicsState"
+        || cname == "USkeletalMeshComponent::DestroyPhysicsState"
+        || cname == "UPrimitiveComponent::SetCollisionEnabled"
         || cname == "UPrimitiveComponent::OnRegister"
         || cname == "USceneComponent::AttachTo"
         || cname == "USceneComponent::DetachFromParent"
@@ -3224,6 +3226,36 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let z64 = r.arena.const_u64(0u64, 64u32)
         let res = r.arena.ite(found_b, item_ptr, z64)
         s.set_reg(mut r.arena, REG_RAX, res)
+        return true
+    }
+    if cname == "USkinnedMeshComponent::ShouldUpdateTransform"
+        || cname == "APawn::IsLocallyControlledByPlayer"
+        || cname == "APlayerController::IsLocalPlayerController"
+        || cname == "APlayerController::IsLocalController"
+        || cname == "AController::IsLocalPlayerController" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let id_num = r.arena.nodes.len()
+        let p_name = if cname == "USkinnedMeshComponent::ShouldUpdateTransform" {
+            "pred_should_update_transform_${id_num}"
+        } else {
+            "pred_is_local_${id_num}"
+        }
+        let pred_sym = r.arena.intern_sym(p_name.clone())
+        let pred_v = r.arena.named(pred_sym, p_name)
+        s.set_reg(mut r.arena, REG_RAX, pred_v)
+        return true
+    }
+    if cname == "TArray<unsigned int,TSizedDefaultAllocator<32> >::TArray<unsigned int,TSizedDefaultAllocator<32> >" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let _ = try {
+            r.store_mem(mut pl, rcx, z64, mut s)?
+            r.store_mem(mut pl, r.arena.add(rcx, r.arena.const_u64(8u64, 64u32)), z64, mut s)?
+        } catch { _ => {} }
+        s.set_reg(mut r.arena, REG_RAX, rcx)
         return true
     }
     if cname == "AActor::Stasis" || cname == "AActor::Unstasis" {
