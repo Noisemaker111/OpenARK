@@ -448,7 +448,9 @@ pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<Handwritten
             for fi in 0..fns.len() {
                 let lf = fns[fi]
                 if lf.body_shape != "inspect" { continue }
-                if hw.body_text.contains("${pkg}.${lf.blood_ident}") {
+                let ms = to_snake(lf.method_name)
+                if hw.body_text.contains("${pkg}.${lf.blood_ident}") ||
+                   (hw.body_text.contains("${pkg}.${lf.class_name}") && ms.len() >= 6u64 && hw.body_text.contains(".${ms}(")) {
                     push_unique_caller(mut direct_callers, lf.symbol.clone(), short_hw.clone())
                 }
             }
