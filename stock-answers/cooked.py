@@ -364,24 +364,27 @@ def _string(a, value):
 
 def asset(a, reference):
     """Something to point at. Its own fields are not loaded, so a read of one is an error."""
+    if reference in a.assets:
+        return a.assets[reference]
     kind, _, path = reference.rstrip("'").partition("'")
     if kind in ANIMATIONS and getattr(a, "animation", None) and (made := a.animation(path)):
-        return made
-    if reference not in a.assets and getattr(a, "load_asset", None) and (made := a.load_asset(kind, path, reference)):
         a.assets[reference] = made
-    if reference not in a.assets:
-        at = a.assets[reference] = a.alloc(0x400, note=f"asset {reference}", zero=False, keep=True)
-        if a.layouts.known("U" + kind):
-            # A loaded thing of its class. What the file says of it is not here.
-            table = a.table_of("U" + kind)
-            if table:
-                a.write(at, struct.pack("<Q", BASE + table))
-            a.set(at, "UObject", "ObjectFlags", 0)
-            a.set(at, "UObject", "Class", a.blueprint_class("/Script/Engine." + kind))
-            if kind == "StaticMesh":
-                # Nothing that was made yet wears it.
-                a.set(at, "UStaticMesh", "LinkedStaticMeshComponents", 0)
-    return a.assets[reference]
+        return made
+    if getattr(a, "load_asset", None) and (made := a.load_asset(kind, path, reference)):
+        a.assets[reference] = made
+        return made
+    at = a.assets[reference] = a.alloc(0x400, note=f"asset {reference}", zero=False, keep=True)
+    if a.layouts.known("U" + kind):
+        # A loaded thing of its class. What the file says of it is not here.
+        table = a.table_of("U" + kind)
+        if table:
+            a.write(at, struct.pack("<Q", BASE + table))
+        a.set(at, "UObject", "ObjectFlags", 0)
+        a.set(at, "UObject", "Class", a.blueprint_class("/Script/Engine." + kind))
+        if kind == "StaticMesh":
+            # Nothing that was made yet wears it.
+            a.set(at, "UStaticMesh", "LinkedStaticMeshComponents", 0)
+    return at
 
 
 def _struct(a, kind, value):

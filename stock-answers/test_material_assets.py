@@ -197,6 +197,7 @@ class MaterialAssets(unittest.TestCase):
 
         def fake_apply(ark, obj, native, props):
             if ("Nested", 0) in props:
+                ark.assets["SoundNodeWavePlayer_0 (SoundNodeWavePlayer)"] = 0x9999
                 first = world_module.asset(ark, "MaterialFunction'/Game/Inner.Inner'")
                 second = world_module.asset(ark, "MaterialFunction'/Game/Inner.Inner'")
                 self.assertEqual(first, second)
@@ -213,7 +214,46 @@ class MaterialAssets(unittest.TestCase):
         self.assertEqual(w.ark.assets["Shared (Material)"], 0x1000)
         self.assertNotIn("Outer (Material)", w.ark.assets)
         self.assertNotIn("Inner (MaterialFunction)", w.ark.assets)
+        self.assertNotIn("SoundNodeWavePlayer_0 (SoundNodeWavePlayer)", w.ark.assets)
         self.assertEqual(len(created), 3)
+
+        # Failed load still cleans up export-local keys and restores outer bindings.
+        def failing_apply(ark, obj, native, props):
+            ark.assets["Transient (SoundNodeMixer)"] = 0x8888
+            raise KeyError("boom")
+
+        with patch.object(world_module, "package_file") as pkg_file, \
+             patch.object(world_module, "construct", side_effect=fake_construct), \
+             patch.object(world_module, "apply", side_effect=failing_apply):
+            pkg_file.return_value.exists.return_value = True
+            self.assertEqual(w.loaded("Material", "/Game/Outer.Outer", "Material'/Game/Outer.Outer'"), 0)
+
+        self.assertEqual(w.ark.assets["Shared (Material)"], 0x1000)
+        self.assertNotIn("Outer (Material)", w.ark.assets)
+        self.assertNotIn("Transient (SoundNodeMixer)", w.ark.assets)
+        self.assertIn(inner_ref, w.ark.assets)
+
+    def test_animation_asset_preserves_identity_and_caches_once(self):
+        class FakeArk:
+            def __init__(self):
+                self.assets = {"AnimSequence'/Game/Pre.Pre'": 0x1111}
+                self.calls = []
+
+            def animation(self, path):
+                self.calls.append(path)
+                return 0x2222 + len(self.calls)
+
+        ark = FakeArk()
+        # Already-cached animation returns the existing pointer without calling animation().
+        self.assertEqual(world_module.asset(ark, "AnimSequence'/Game/Pre.Pre'"), 0x1111)
+        self.assertEqual(ark.calls, [])
+        # Uncached animation calls animation() once and caches in a.assets for repeat lookups.
+        first = world_module.asset(ark, "AnimSequence'/Game/New.New'")
+        second = world_module.asset(ark, "AnimSequence'/Game/New.New'")
+        self.assertEqual(first, 0x2223)
+        self.assertEqual(second, 0x2223)
+        self.assertEqual(ark.calls, ["/Game/New.New"])
+        self.assertEqual(ark.assets["AnimSequence'/Game/New.New'"], 0x2223)
 
 
 if __name__ == "__main__":

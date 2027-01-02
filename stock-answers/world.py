@@ -604,10 +604,14 @@ class World:
             if kind in ("InterpData", "ParticleSystem", "BehaviorTree", "BlackboardData", "Material", "MaterialFunction")
             else [(f"{own['name']} ({kind})", own)]
         )
-        # Only export-local `name (class)` keys are scoped to this package; nested
-        # `asset(a, reference)` loads stay cached in `a.assets` so shared assets are
-        # constructed and registered once with one identity.
-        prev_locals = {said: a.assets[said] for said, _ in items if said in a.assets}
+        # Export-local `name (class)` keys (no `'`) are scoped to this package, including
+        # any inserted indirectly while `apply()` resolves sub-exports outside `made`.
+        # Canonical `Kind'/Path.Name'` references stay cached in `a.assets` so shared
+        # assets are constructed and registered once with one identity.
+        def _is_local(k):
+            return "'" not in k and " (" in k
+
+        prev_locals = {k: v for k, v in a.assets.items() if _is_local(k)}
         keeping, made = a.keeping, {}
         a.keeping = True
         try:
@@ -651,11 +655,12 @@ class World:
             return 0
         finally:
             a.keeping = keeping
-            for said in made:
-                if said in prev_locals:
-                    a.assets[said] = prev_locals[said]
-                else:
-                    a.assets.pop(said, None)
+            for k in list(a.assets):
+                if _is_local(k):
+                    if k in prev_locals:
+                        a.assets[k] = prev_locals[k]
+                    else:
+                        a.assets.pop(k, None)
         at = made[f"{own['name']} ({kind})"]
         a.noted[at] = f"asset {reference}"
         return at
