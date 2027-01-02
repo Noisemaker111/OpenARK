@@ -205,15 +205,8 @@ function defaultRunBuild(repoRoot: string, bloodBin: string, tmpOut: string, env
     };
   };
 
-  if (!existsSync(path.join(repoRoot, ".blood", "pkgs"))) {
-    const fetchRes = runCmd([bloodBin, "pkg", "fetch"]);
-    if (fetchRes.code !== 0) {
-      return { code: fetchRes.code, output: `blood pkg fetch failed:\n${fetchRes.output}` };
-    }
-  }
-
   let buildRes = runCmd([bloodBin, "build", "--release", "blood/cli", "-o", tmpOut]);
-  if (buildRes.code !== 0 && /run blood pkg fetch/i.test(buildRes.output)) {
+  if (buildRes.code !== 0 && /run blood pkg fetch|package cache|missing package/i.test(buildRes.output)) {
     const fetchRes = runCmd([bloodBin, "pkg", "fetch"]);
     if (fetchRes.code !== 0) {
       return { code: fetchRes.code, output: `blood pkg fetch failed:\n${fetchRes.output}` };
