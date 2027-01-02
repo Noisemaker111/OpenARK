@@ -346,6 +346,53 @@ test "lifted network channel, dormancy, socket, server, and ping functions match
     assert world_net_relevant_actor_count(100i32, 20i32) == 80i32
     let (full, secs) = beacon_full_and_timespan_secs(4i32, 4i32, 650_000_000i64)
     assert full && secs == 5i32
+    assert beacon_reservation_fits(2i32, 4i32, 1i32, 4i32) && !beacon_reservation_fits(3i32, 4i32, 2i32, 4i32)
+    let (init_ok, init_state) = beacon_host_init_state(0u64, 77u64)
+    assert init_ok && init_state == 77u64
+    let (auth_done, auth_ok) = login_auth_check_status(true, true, true, false)
+    assert auth_done && !auth_ok
+    let (wid1, wid2) = character_receive_next_weapon_id(111u32, 222u32)
+    assert wid1 == 111u32 && wid2 == 222u32
+}
+
+/// Checks whether a party reservation fits in beacon capacity via lifted `UPartyBeaconState::DoesReservationFit`.
+@budget(max_heap_allocs: 0)
+pub fn beacon_reservation_fits(members: i32, per_team: i32, consumed: i32, max_res: i32) -> bool {
+    let pb = blood_ark_client_core.UPartyBeaconState {
+        num_players_per_team: per_team,
+        num_consumed_reservations: consumed,
+        max_reservations: max_res,
+    }
+    blood_ark_client_answering.u_party_beacon_state__does_reservation_fit(pb, blood_ark_client_core.FPartyReservation { party_members_count: members })
+}
+
+/// Initializes a party beacon host from a beacon state pointer via lifted `APartyBeaconHost::InitFromBeaconState`.
+@budget(max_heap_allocs: 0)
+pub fn beacon_host_init_state(existing_state: u64, new_state: u64) -> (bool, u64) {
+    let host = blood_ark_client_core.APartyBeaconHost { state: existing_state }
+    let ok = blood_ark_client_answering.a_party_beacon_host__init_from_beacon_state(mut host, new_state)
+    (ok, host.state)
+}
+
+/// Reports completion and success of a login auth check via lifted `FCurrentLoginAuthCheck`.
+@budget(max_heap_allocs: 0)
+pub fn login_auth_check_status(lock_done: bool, auth_done: bool, lock_ok: bool, auth_ok: bool) -> (bool, bool) {
+    let chk = blood_ark_client_core.FCurrentLoginAuthCheck {
+        b_login_lock_finished: lock_done, b_auth_check_finished: auth_done,
+        b_login_lock_result: lock_ok, b_auth_check_result: auth_ok,
+    }
+    (blood_ark_client_answering.f_current_login_auth_check__is_finished(chk), blood_ark_client_answering.f_current_login_auth_check__was_successful_login(chk))
+}
+
+/// Stores the pre-inventory next weapon item net ID via lifted `AShooterCharacter::ClientReceiveNextWeaponID_Implementation`.
+@budget(max_heap_allocs: 0)
+pub fn character_receive_next_weapon_id(id1: u32, id2: u32) -> (u32, u32) {
+    let ch = blood_ark_client_core.AShooterCharacter {}
+    blood_ark_client_answering.a_shooter_character__client_receive_next_weapon_id_implementation(
+        mut ch,
+        blood_ark_client_core.FItemNetID { item_id1: id1, item_id2: id2 },
+    )
+    (ch.pre_inventory_weapon_item_net_id_item_id1, ch.pre_inventory_weapon_item_net_id_item_id2)
 }
 
 /// Checks beacon capacity and timespan seconds modulo 60 via lifted `ShooterGame.exe` `UPartyBeaconState` / `FTimespan`.

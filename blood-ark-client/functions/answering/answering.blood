@@ -353,7 +353,7 @@ pub fn blood_ark_client_core.AActor.get_components_u_movement_component(this: bl
 }
 
 /// @derived ShooterGame.exe AActor::GetInstigatorController
-pub fn blood_ark_client_core.AActor.get_instigator_controller(this: blood_ark_client_core.AActor, this_instigator: blood_ark_client_core.APawn) -> u64 {
+pub fn a_actor__get_instigator_controller(this: blood_ark_client_core.AActor, this_instigator: blood_ark_client_core.APawn) -> u64 {
     (if (this.instigator == 0u64) { this.instigator } else { this_instigator.controller })
 }
 
@@ -3188,7 +3188,7 @@ pub fn blood_ark_client_core.APartyBeaconHost.get_party_beacon_host_class(this: 
 }
 
 /// @derived ShooterGame.exe APartyBeaconHost::InitFromBeaconState
-pub fn blood_ark_client_core.APartyBeaconHost.init_from_beacon_state(mut this: blood_ark_client_core.APartyBeaconHost, arg0: u64) -> bool {
+pub fn a_party_beacon_host__init_from_beacon_state(mut this: blood_ark_client_core.APartyBeaconHost, arg0: u64) -> bool {
     let was_state = this.state
     let v1 = was_state == 0u64
     let v2 = arg0 == 0u64
@@ -10007,7 +10007,7 @@ pub fn blood_ark_client_core.APrimalStructureBearTrap.trigger_touched(this: bloo
 }
 
 /// @derived ShooterGame.exe APrimalStructureElevatorPlatform::PostNetReceiveLocationAndRotation
-pub fn blood_ark_client_core.APrimalStructureElevatorPlatform.post_net_receive_location_and_rotation(mut this: blood_ark_client_core.APrimalStructureElevatorPlatform) {
+pub fn a_primal_structure_elevator_platform__post_net_receive_location_and_rotation(mut this: blood_ark_client_core.APrimalStructureElevatorPlatform) {
     this.replicated_z = this.replicated_movement_location_z
 }
 
@@ -12617,7 +12617,7 @@ pub fn blood_ark_client_core.AShooterCharacter.client_notify_tribe_request_imple
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::ClientReceiveNextWeaponID_Implementation
-pub fn blood_ark_client_core.AShooterCharacter.client_receive_next_weapon_id_implementation(mut this: blood_ark_client_core.AShooterCharacter, arg0: blood_ark_client_core.FItemNetID) {
+pub fn a_shooter_character__client_receive_next_weapon_id_implementation(mut this: blood_ark_client_core.AShooterCharacter, arg0: blood_ark_client_core.FItemNetID) {
     this.pre_inventory_weapon_item_net_id_item_id1 = arg0.item_id1
     this.pre_inventory_weapon_item_net_id_item_id2 = arg0.item_id2
 }
@@ -19119,7 +19119,7 @@ pub fn a_shooter_weapon_placer_trans_gps__client_show_transponders_implementatio
 }
 
 /// @derived ShooterGame.exe AWaterVolumeWithFlow::UpdateGridSize
-pub fn blood_ark_client_core.AWaterVolumeWithFlow.update_grid_size(mut this: blood_ark_client_core.AWaterVolumeWithFlow, this_brush_component_object: blood_ark_client_core.UBrushComponent) {
+pub fn a_water_volume_with_flow__update_grid_size(mut this: blood_ark_client_core.AWaterVolumeWithFlow, this_brush_component_object: blood_ark_client_core.UBrushComponent) {
     let v1 = (this_brush_component_object.bounds_box_extent_y * 2.0f32) / this.cell_size
     let v2 = (this_brush_component_object.bounds_box_extent_x * 2.0f32) / this.cell_size
     this.cached_grid_size_x = 0i32.wrapping_sub((((blood_ark_client_core.ark_whole_32_32(std.f32.round_ties_even(((-0.5f32) - (v1 + v1)))).to_u32() >> 1u32) << 1u32).to_i32() >> 1i32))
@@ -19348,7 +19348,7 @@ pub fn blood_ark_client_core.FAvoidanceArea.get_closest_surface_point(this: bloo
 }
 
 /// @derived ShooterGame.exe FAvoidanceArea::GetWorldLocation
-pub fn blood_ark_client_core.FAvoidanceArea.get_world_location(this: blood_ark_client_core.FAvoidanceArea) -> blood_ark_client_core.FVector {
+pub fn f_avoidance_area__get_world_location(this: blood_ark_client_core.FAvoidanceArea) -> blood_ark_client_core.FVector {
     let v1 = this.transform_scale3_d_w * 0.0f32
     let v2 = this.transform_scale3_d_x * this.location_x
     let v3 = this.transform_scale3_d_y * this.location_y
@@ -20231,7 +20231,7 @@ pub fn blood_ark_client_core.FBoid.separate(this: blood_ark_client_core.FBoid, a
 }
 
 /// @derived ShooterGame.exe FCollisionObjectQueryParams::IsValid
-pub fn blood_ark_client_core.FCollisionObjectQueryParams.is_valid(this: blood_ark_client_core.FCollisionObjectQueryParams) -> bool {
+pub fn f_collision_object_query_params__is_valid(this: blood_ark_client_core.FCollisionObjectQueryParams) -> bool {
     (this.object_types_to_query != 0i32)
 }
 
@@ -20511,12 +20511,12 @@ pub fn blood_ark_client_core.FComponentReference.get_component(this: blood_ark_c
 }
 
 /// @derived ShooterGame.exe FCurrentLoginAuthCheck::IsFinished
-pub fn blood_ark_client_core.FCurrentLoginAuthCheck.is_finished(this: blood_ark_client_core.FCurrentLoginAuthCheck) -> bool {
+pub fn f_current_login_auth_check__is_finished(this: blood_ark_client_core.FCurrentLoginAuthCheck) -> bool {
     (this.b_login_lock_finished && this.b_auth_check_finished)
 }
 
 /// @derived ShooterGame.exe FCurrentLoginAuthCheck::WasSuccessfulLogin
-pub fn blood_ark_client_core.FCurrentLoginAuthCheck.was_successful_login(this: blood_ark_client_core.FCurrentLoginAuthCheck) -> bool {
+pub fn f_current_login_auth_check__was_successful_login(this: blood_ark_client_core.FCurrentLoginAuthCheck) -> bool {
     (this.b_login_lock_result && this.b_auth_check_result)
 }
 
@@ -21914,7 +21914,7 @@ pub fn f_slide_data__force_complete(mut this: blood_ark_client_core.FSlideData) 
 }
 
 /// @derived ShooterGame.exe FSlideData::GetInitialPosition
-pub fn blood_ark_client_core.FSlideData.get_initial_position(this: blood_ark_client_core.FSlideData, mut arg0: blood_ark_client_core.FVector, mut arg1: blood_ark_client_core.FVector) {
+pub fn f_slide_data__get_initial_position(this: blood_ark_client_core.FSlideData, mut arg0: blood_ark_client_core.FVector, mut arg1: blood_ark_client_core.FVector) {
     let v1 = 0i32 < this.points_count
     let v2 = (this.points.get_cloned(0u64) ?? blood_ark_client_core.FVector {}).x
     let v3 = (this.points.get_cloned(0u64) ?? blood_ark_client_core.FVector {}).y
@@ -21940,12 +21940,12 @@ pub fn blood_ark_client_core.FSlideData.get_initial_position(this: blood_ark_cli
 }
 
 /// @derived ShooterGame.exe FSlideData::GetLocation
-pub fn blood_ark_client_core.FSlideData.get_location(this: blood_ark_client_core.FSlideData) -> blood_ark_client_core.FVector {
+pub fn f_slide_data__get_location(this: blood_ark_client_core.FSlideData) -> blood_ark_client_core.FVector {
     blood_ark_client_core.FVector { x: this.location_x, y: this.location_y, z: this.location_z }
 }
 
 /// @derived ShooterGame.exe FSlideData::GetLocationAndTangent
-pub fn blood_ark_client_core.FSlideData.get_location_and_tangent(this: blood_ark_client_core.FSlideData, mut arg0: blood_ark_client_core.FVector, mut arg1: blood_ark_client_core.FVector) {
+pub fn f_slide_data__get_location_and_tangent(this: blood_ark_client_core.FSlideData, mut arg0: blood_ark_client_core.FVector, mut arg1: blood_ark_client_core.FVector) {
     arg0.x = this.location_x
     arg0.y = this.location_y
     arg0.z = this.location_z
@@ -22085,7 +22085,7 @@ pub fn blood_ark_client_core.FTribeData.get_tribe_rank_group_index_for_player(th
 }
 
 /// @derived ShooterGame.exe FTribeData::HasTribeWarRequest
-pub fn blood_ark_client_core.FTribeData.has_tribe_war_request(this: blood_ark_client_core.FTribeData, arg0: i32, arg1: u64, arg1_at: blood_ark_client_core.UWorld, arg1_at_game_state: blood_ark_client_core.AShooterGameState) -> bool {
+pub fn f_tribe_data__has_tribe_war_request(this: blood_ark_client_core.FTribeData, arg0: i32, arg1: u64, arg1_at: blood_ark_client_core.UWorld, arg1_at_game_state: blood_ark_client_core.AShooterGameState) -> bool {
     let x1: u32 = 0
     let way1: u8 = 0
     let v1 = this.tribe_wars_count == 0i32
@@ -22519,12 +22519,12 @@ pub fn blood_ark_client_core.UHUDPingWidget.is_ping_valid(arg0: blood_ark_client
 }
 
 /// @derived ShooterGame.exe UHUDPingWidget::OnPingHovered_Implementation
-pub fn blood_ark_client_core.UHUDPingWidget.on_ping_hovered_implementation(mut this: blood_ark_client_core.UHUDPingWidget, arg0: u64) {
+pub fn uhud_ping_widget__on_ping_hovered_implementation(mut this: blood_ark_client_core.UHUDPingWidget, arg0: u64) {
     this.b_is_hovered = true
 }
 
 /// @derived ShooterGame.exe UHUDPingWidget::OnPingUnhovered_Implementation
-pub fn blood_ark_client_core.UHUDPingWidget.on_ping_unhovered_implementation(mut this: blood_ark_client_core.UHUDPingWidget, arg0: u64) {
+pub fn uhud_ping_widget__on_ping_unhovered_implementation(mut this: blood_ark_client_core.UHUDPingWidget, arg0: u64) {
     this.b_is_hovered = false
 }
 
@@ -23621,7 +23621,7 @@ pub fn blood_ark_client_core.UPaintingStreamingComponent.server_request_painting
 }
 
 /// @derived ShooterGame.exe UPartyBeaconState::DoesReservationFit
-pub fn blood_ark_client_core.UPartyBeaconState.does_reservation_fit(this: blood_ark_client_core.UPartyBeaconState, arg0: blood_ark_client_core.FPartyReservation) -> bool {
+pub fn u_party_beacon_state__does_reservation_fit(this: blood_ark_client_core.UPartyBeaconState, arg0: blood_ark_client_core.FPartyReservation) -> bool {
     !(((arg0.party_members_count < 0i32) || (arg0.party_members_count == 0i32)) || ((this.num_players_per_team < arg0.party_members_count) || (this.max_reservations < arg0.party_members_count.wrapping_add(this.num_consumed_reservations))))
 }
 
@@ -24455,7 +24455,7 @@ pub fn blood_ark_client_core.UPrimalCableComponent.spread_out_particles(mut this
 }
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::OnRep_CurrentStatusValues
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_current_status_values(mut this: blood_ark_client_core.UPrimalCharacterStatusComponent) {
+pub fn u_primal_character_status_component__on_rep_current_status_values(mut this: blood_ark_client_core.UPrimalCharacterStatusComponent) {
     this.current_status_values_0 = this.replicated_current_status_values_0
     this.current_status_values_1 = this.replicated_current_status_values_1
     this.current_status_values_2 = this.replicated_current_status_values_2
@@ -24471,7 +24471,7 @@ pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_current_stat
 }
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::OnRep_GlobalBaseLevelMaxStatusValues
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_global_base_level_max_status_values(mut this: blood_ark_client_core.UPrimalCharacterStatusComponent) {
+pub fn u_primal_character_status_component__on_rep_global_base_level_max_status_values(mut this: blood_ark_client_core.UPrimalCharacterStatusComponent) {
     this.base_level_max_status_values_0 = this.replicated_base_level_max_status_values_0
     this.base_level_max_status_values_1 = this.replicated_base_level_max_status_values_1
     this.base_level_max_status_values_2 = this.replicated_base_level_max_status_values_2
@@ -24487,7 +24487,7 @@ pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_global_base_
 }
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::OnRep_GlobalCurrentStatusValues
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_global_current_status_values(mut this: blood_ark_client_core.UPrimalCharacterStatusComponent) {
+pub fn u_primal_character_status_component__on_rep_global_current_status_values(mut this: blood_ark_client_core.UPrimalCharacterStatusComponent) {
     let v1 = (0.0f32 == this.replicated_global_current_status_values_0) || std.f32.is_nan(this.replicated_global_current_status_values_0)
     if !v1 {
         this.current_status_values_0 = this.replicated_global_current_status_values_0
@@ -24506,7 +24506,7 @@ pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_global_curre
 }
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::OnRep_GlobalMaxStatusValues
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_global_max_status_values(mut this: blood_ark_client_core.UPrimalCharacterStatusComponent) {
+pub fn u_primal_character_status_component__on_rep_global_max_status_values(mut this: blood_ark_client_core.UPrimalCharacterStatusComponent) {
     this.max_status_values_0 = this.replicated_global_max_status_values_0
     this.max_status_values_1 = this.replicated_global_max_status_values_1
     this.max_status_values_2 = this.replicated_global_max_status_values_2
@@ -24522,7 +24522,7 @@ pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_global_max_s
 }
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::OnRep_ReplicatedExperiencePoints
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_replicated_experience_points(mut this: blood_ark_client_core.UPrimalCharacterStatusComponent) {
+pub fn u_primal_character_status_component__on_rep_replicated_experience_points(mut this: blood_ark_client_core.UPrimalCharacterStatusComponent) {
     this.experience_points = this.replicated_experience_points
 }
 
@@ -25375,7 +25375,7 @@ pub fn u_victory_core__remove_pitch_and_roll_from_rotator(arg0: blood_ark_client
 }
 
 /// @derived ShooterGame.exe UVictoryCore::TimeSeconds
-pub fn blood_ark_client_core.UVictoryCore.time_seconds(arg0: u64, arg0_at: blood_ark_client_core.UWorld) -> f64 {
+pub fn u_victory_core__time_seconds(arg0: u64, arg0_at: blood_ark_client_core.UWorld) -> f64 {
     (if (arg0 == 0u64) { 0.0f64 } else { arg0_at.time_seconds })
 }
 
@@ -25479,7 +25479,7 @@ pub fn blood_ark_client_core.UVictoryCore.trace_projectile_arc(arg0: u64, arg1: 
 }
 
 /// @derived ShooterGame.exe UWheeledVehicleMovementComponent::SetSteeringInput
-pub fn blood_ark_client_core.UWheeledVehicleMovementComponent.set_steering_input(mut this: blood_ark_client_core.UWheeledVehicleMovementComponent, arg0: f32) {
+pub fn u_wheeled_vehicle_movement_component__set_steering_input(mut this: blood_ark_client_core.UWheeledVehicleMovementComponent, arg0: f32) {
     if (-1.0f32) <= arg0 {
         if 1.0f32 <= arg0 {
             this.raw_steering_input = 1.0f32

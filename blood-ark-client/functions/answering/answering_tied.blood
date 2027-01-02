@@ -90,7 +90,7 @@ pub fn answering_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "AActor::GetInstigatorController" => {
             let this = blood_ark_client_core.AActor { instigator: f.thing(["this.Instigator"]) }
             let this_instigator = blood_ark_client_core.APawn { controller: f.thing(["this.Instigator.Controller"]) }
-            let given = blood_ark_client_core.AActor.get_instigator_controller(this, this_instigator)
+            let given = a_actor__get_instigator_controller(this, this_instigator)
             f.give(f.heard.thing(given))
         }
         "AActor::GetMultiUseCenterText" => {
@@ -722,7 +722,7 @@ pub fn answering_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "APartyBeaconHost::InitFromBeaconState" => {
             let this = blood_ark_client_core.APartyBeaconHost { state: f.thing(["this.State"]) }
             let arg0 = f.thing(["arg0"])
-            let given = blood_ark_client_core.APartyBeaconHost.init_from_beacon_state(mut this, arg0)
+            let given = a_party_beacon_host__init_from_beacon_state(mut this, arg0)
             f.put(["this.State"], f.heard.thing(this.state))
             f.give(if given { "T" } else { "F" })
         }
@@ -2011,7 +2011,7 @@ pub fn answering_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "APrimalStructureElevatorPlatform::PostNetReceiveLocationAndRotation" => {
             let this = blood_ark_client_core.APrimalStructureElevatorPlatform { replicated_movement_location_z: f.f32(["this.ReplicatedMovement.Location.Z"]), replicated_z: f.f32(["this.ReplicatedZ"]) }
-            blood_ark_client_core.APrimalStructureElevatorPlatform.post_net_receive_location_and_rotation(mut this)
+            a_primal_structure_elevator_platform__post_net_receive_location_and_rotation(mut this)
             f.put(["this.ReplicatedZ"], f.heard.f32(this.replicated_z))
             f.give("-")
         }
@@ -2579,7 +2579,7 @@ pub fn answering_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "AShooterCharacter::ClientReceiveNextWeaponID_Implementation" => {
             let this = blood_ark_client_core.AShooterCharacter { pre_inventory_weapon_item_net_id_item_id1: f.number(["this.PreInventoryWeaponItemNetID.ItemID1"]).to_u32(), pre_inventory_weapon_item_net_id_item_id2: f.number(["this.PreInventoryWeaponItemNetID.ItemID2"]).to_u32() }
             let arg0 = blood_ark_client_core.FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
-            blood_ark_client_core.AShooterCharacter.client_receive_next_weapon_id_implementation(mut this, arg0)
+            a_shooter_character__client_receive_next_weapon_id_implementation(mut this, arg0)
             f.put(["this.PreInventoryWeaponItemNetID.ItemID1"], "${this.pre_inventory_weapon_item_net_id_item_id1}")
             f.put(["this.PreInventoryWeaponItemNetID.ItemID2"], "${this.pre_inventory_weapon_item_net_id_item_id2}")
             f.give("-")
@@ -3598,7 +3598,7 @@ pub fn answering_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "AWaterVolumeWithFlow::UpdateGridSize" => {
             let this = blood_ark_client_core.AWaterVolumeWithFlow { cell_size: f.f32(["this.CellSize"]), cached_grid_size_x: f.number(["this.CachedGridSize.X"]).to_i32(), cached_grid_size_y: f.number(["this.CachedGridSize.Y"]).to_i32() }
             let this_brush_component_object = blood_ark_client_core.UBrushComponent { bounds_box_extent_x: f.f32(["this.BrushComponent.Object.Bounds.BoxExtent.X"]), bounds_box_extent_y: f.f32(["this.BrushComponent.Object.Bounds.BoxExtent.Y"]) }
-            blood_ark_client_core.AWaterVolumeWithFlow.update_grid_size(mut this, this_brush_component_object)
+            a_water_volume_with_flow__update_grid_size(mut this, this_brush_component_object)
             f.put(["this.CachedGridSize.X"], "${this.cached_grid_size_x}")
             f.put(["this.CachedGridSize.Y"], "${this.cached_grid_size_y}")
             f.give("-")
@@ -3624,7 +3624,7 @@ pub fn answering_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "FAvoidanceArea::GetWorldLocation" => {
             let this = blood_ark_client_core.FAvoidanceArea { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]), transform_rotation_x: f.f32(["this.Transform.Rotation.X"]), transform_rotation_y: f.f32(["this.Transform.Rotation.Y"]), transform_rotation_z: f.f32(["this.Transform.Rotation.Z"]), transform_rotation_w: f.f32(["this.Transform.Rotation.W"]), transform_translation_x: f.f32(["this.Transform.Translation.X"]), transform_translation_y: f.f32(["this.Transform.Translation.Y"]), transform_translation_z: f.f32(["this.Transform.Translation.Z"]), transform_scale3_d_x: f.f32(["this.Transform.Scale3D.X"]), transform_scale3_d_y: f.f32(["this.Transform.Scale3D.Y"]), transform_scale3_d_z: f.f32(["this.Transform.Scale3D.Z"]), transform_scale3_d_w: f.f32(["this.Transform.Scale3D.W"]) }
-            let given = blood_ark_client_core.FAvoidanceArea.get_world_location(this)
+            let given = f_avoidance_area__get_world_location(this)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "FAvoidanceArea::IsPointInside" => {
@@ -3700,7 +3700,7 @@ pub fn answering_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "FCollisionObjectQueryParams::IsValid" => {
             let this = blood_ark_client_core.FCollisionObjectQueryParams { object_types_to_query: f.number(["this.ObjectTypesToQuery"]).to_i32() }
-            let given = blood_ark_client_core.FCollisionObjectQueryParams.is_valid(this)
+            let given = f_collision_object_query_params__is_valid(this)
             f.give(if given { "T" } else { "F" })
         }
         "FComponentReference::GetComponent" => {
@@ -3738,12 +3738,12 @@ pub fn answering_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "FCurrentLoginAuthCheck::IsFinished" => {
             let this = blood_ark_client_core.FCurrentLoginAuthCheck { b_login_lock_finished: f.bool(["this.bLoginLock_Finished"]), b_auth_check_finished: f.bool(["this.bAuthCheck_Finished"]) }
-            let given = blood_ark_client_core.FCurrentLoginAuthCheck.is_finished(this)
+            let given = f_current_login_auth_check__is_finished(this)
             f.give(if given { "T" } else { "F" })
         }
         "FCurrentLoginAuthCheck::WasSuccessfulLogin" => {
             let this = blood_ark_client_core.FCurrentLoginAuthCheck { b_login_lock_result: f.bool(["this.bLoginLock_Result"]), b_auth_check_result: f.bool(["this.bAuthCheck_Result"]) }
-            let given = blood_ark_client_core.FCurrentLoginAuthCheck.was_successful_login(this)
+            let given = f_current_login_auth_check__was_successful_login(this)
             f.give(if given { "T" } else { "F" })
         }
         "FImageWrapperBase::GetHeight" => {
@@ -3965,7 +3965,7 @@ pub fn answering_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bo
             let was_3 = arg1.x
             let was_4 = arg1.y
             let was_5 = arg1.z
-            blood_ark_client_core.FSlideData.get_initial_position(this, mut arg0, mut arg1)
+            f_slide_data__get_initial_position(this, mut arg0, mut arg1)
             if arg0.x.to_bits() != was_0.to_bits() { f.put(["arg0.X"], f.heard.f32(arg0.x)) }
             if arg0.y.to_bits() != was_1.to_bits() { f.put(["arg0.Y"], f.heard.f32(arg0.y)) }
             if arg0.z.to_bits() != was_2.to_bits() { f.put(["arg0.Z"], f.heard.f32(arg0.z)) }
@@ -3976,7 +3976,7 @@ pub fn answering_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "FSlideData::GetLocation" => {
             let this = blood_ark_client_core.FSlideData { location_x: f.f32(["this.Location.X"]), location_y: f.f32(["this.Location.Y"]), location_z: f.f32(["this.Location.Z"]) }
-            let given = blood_ark_client_core.FSlideData.get_location(this)
+            let given = f_slide_data__get_location(this)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "FSlideData::GetLocationAndTangent" => {
@@ -3989,7 +3989,7 @@ pub fn answering_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bo
             let was_3 = arg1.x
             let was_4 = arg1.y
             let was_5 = arg1.z
-            blood_ark_client_core.FSlideData.get_location_and_tangent(this, mut arg0, mut arg1)
+            f_slide_data__get_location_and_tangent(this, mut arg0, mut arg1)
             if arg0.x.to_bits() != was_0.to_bits() { f.put(["arg0.X"], f.heard.f32(arg0.x)) }
             if arg0.y.to_bits() != was_1.to_bits() { f.put(["arg0.Y"], f.heard.f32(arg0.y)) }
             if arg0.z.to_bits() != was_2.to_bits() { f.put(["arg0.Z"], f.heard.f32(arg0.z)) }
@@ -4059,7 +4059,7 @@ pub fn answering_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bo
             let arg1 = f.thing(["arg1"])
             let arg1_at = blood_ark_client_core.UWorld { game_state: f.thing(["arg1*.GameState"]) }
             let arg1_at_game_state = blood_ark_client_core.AShooterGameState { day_number: f.number(["arg1*.GameState.DayNumber"]).to_i32(), day_time: f.f32(["arg1*.GameState.DayTime"]) }
-            let given = blood_ark_client_core.FTribeData.has_tribe_war_request(this, arg0, arg1, arg1_at, arg1_at_game_state)
+            let given = f_tribe_data__has_tribe_war_request(this, arg0, arg1, arg1_at, arg1_at_game_state)
             f.give(if given { "T" } else { "F" })
         }
         "UActorComponent::IsPhysicsStateCreated" => {
@@ -4280,14 +4280,14 @@ pub fn answering_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "UHUDPingWidget::OnPingHovered_Implementation" => {
             let this = blood_ark_client_core.UHUDPingWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
             let arg0 = f.thing(["arg0"])
-            blood_ark_client_core.UHUDPingWidget.on_ping_hovered_implementation(mut this, arg0)
+            uhud_ping_widget__on_ping_hovered_implementation(mut this, arg0)
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
         }
         "UHUDPingWidget::OnPingUnhovered_Implementation" => {
             let this = blood_ark_client_core.UHUDPingWidget { b_is_hovered: f.bool(["this.bIsHovered"]) }
             let arg0 = f.thing(["arg0"])
-            blood_ark_client_core.UHUDPingWidget.on_ping_unhovered_implementation(mut this, arg0)
+            uhud_ping_widget__on_ping_unhovered_implementation(mut this, arg0)
             f.put(["this.bIsHovered"], if this.b_is_hovered { "T" } else { "F" })
             f.give("-")
         }
@@ -4494,7 +4494,7 @@ pub fn answering_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "UPartyBeaconState::DoesReservationFit" => {
             let this = blood_ark_client_core.UPartyBeaconState { num_consumed_reservations: f.number(["this.NumConsumedReservations"]).to_i32(), max_reservations: f.number(["this.MaxReservations"]).to_i32(), num_players_per_team: f.number(["this.NumPlayersPerTeam"]).to_i32() }
             let arg0 = blood_ark_client_core.FPartyReservation { party_members_count: f.number(["arg0.PartyMembers#num"]).to_i32() }
-            let given = blood_ark_client_core.UPartyBeaconState.does_reservation_fit(this, arg0)
+            let given = u_party_beacon_state__does_reservation_fit(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "UPartyBeaconState::IsBeaconFull" => {
@@ -4735,7 +4735,7 @@ pub fn answering_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "UPrimalCharacterStatusComponent::OnRep_CurrentStatusValues" => {
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent { current_status_values_0: f.f32(["this.CurrentStatusValues.0"]), current_status_values_1: f.f32(["this.CurrentStatusValues.1"]), current_status_values_2: f.f32(["this.CurrentStatusValues.2"]), current_status_values_3: f.f32(["this.CurrentStatusValues.3"]), current_status_values_4: f.f32(["this.CurrentStatusValues.4"]), current_status_values_5: f.f32(["this.CurrentStatusValues.5"]), current_status_values_6: f.f32(["this.CurrentStatusValues.6"]), current_status_values_7: f.f32(["this.CurrentStatusValues.7"]), current_status_values_8: f.f32(["this.CurrentStatusValues.8"]), current_status_values_9: f.f32(["this.CurrentStatusValues.9"]), current_status_values_10: f.f32(["this.CurrentStatusValues.10"]), current_status_values_11: f.f32(["this.CurrentStatusValues.11"]), replicated_current_status_values_0: f.f32(["this.ReplicatedCurrentStatusValues.0"]), replicated_current_status_values_1: f.f32(["this.ReplicatedCurrentStatusValues.1"]), replicated_current_status_values_2: f.f32(["this.ReplicatedCurrentStatusValues.2"]), replicated_current_status_values_3: f.f32(["this.ReplicatedCurrentStatusValues.3"]), replicated_current_status_values_4: f.f32(["this.ReplicatedCurrentStatusValues.4"]), replicated_current_status_values_5: f.f32(["this.ReplicatedCurrentStatusValues.5"]), replicated_current_status_values_6: f.f32(["this.ReplicatedCurrentStatusValues.6"]), replicated_current_status_values_7: f.f32(["this.ReplicatedCurrentStatusValues.7"]), replicated_current_status_values_8: f.f32(["this.ReplicatedCurrentStatusValues.8"]), replicated_current_status_values_9: f.f32(["this.ReplicatedCurrentStatusValues.9"]), replicated_current_status_values_10: f.f32(["this.ReplicatedCurrentStatusValues.10"]), replicated_current_status_values_11: f.f32(["this.ReplicatedCurrentStatusValues.11"]) }
-            blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_current_status_values(mut this)
+            u_primal_character_status_component__on_rep_current_status_values(mut this)
             f.put(["this.CurrentStatusValues.0"], f.heard.f32(this.current_status_values_0))
             f.put(["this.CurrentStatusValues.1"], f.heard.f32(this.current_status_values_1))
             f.put(["this.CurrentStatusValues.2"], f.heard.f32(this.current_status_values_2))
@@ -4752,7 +4752,7 @@ pub fn answering_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "UPrimalCharacterStatusComponent::OnRep_GlobalBaseLevelMaxStatusValues" => {
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent { base_level_max_status_values_0: f.f32(["this.BaseLevelMaxStatusValues.0"]), base_level_max_status_values_1: f.f32(["this.BaseLevelMaxStatusValues.1"]), base_level_max_status_values_2: f.f32(["this.BaseLevelMaxStatusValues.2"]), base_level_max_status_values_3: f.f32(["this.BaseLevelMaxStatusValues.3"]), base_level_max_status_values_4: f.f32(["this.BaseLevelMaxStatusValues.4"]), base_level_max_status_values_5: f.f32(["this.BaseLevelMaxStatusValues.5"]), base_level_max_status_values_6: f.f32(["this.BaseLevelMaxStatusValues.6"]), base_level_max_status_values_7: f.f32(["this.BaseLevelMaxStatusValues.7"]), base_level_max_status_values_8: f.f32(["this.BaseLevelMaxStatusValues.8"]), base_level_max_status_values_9: f.f32(["this.BaseLevelMaxStatusValues.9"]), base_level_max_status_values_10: f.f32(["this.BaseLevelMaxStatusValues.10"]), base_level_max_status_values_11: f.f32(["this.BaseLevelMaxStatusValues.11"]), replicated_base_level_max_status_values_0: f.f32(["this.ReplicatedBaseLevelMaxStatusValues.0"]), replicated_base_level_max_status_values_1: f.f32(["this.ReplicatedBaseLevelMaxStatusValues.1"]), replicated_base_level_max_status_values_2: f.f32(["this.ReplicatedBaseLevelMaxStatusValues.2"]), replicated_base_level_max_status_values_3: f.f32(["this.ReplicatedBaseLevelMaxStatusValues.3"]), replicated_base_level_max_status_values_4: f.f32(["this.ReplicatedBaseLevelMaxStatusValues.4"]), replicated_base_level_max_status_values_5: f.f32(["this.ReplicatedBaseLevelMaxStatusValues.5"]), replicated_base_level_max_status_values_6: f.f32(["this.ReplicatedBaseLevelMaxStatusValues.6"]), replicated_base_level_max_status_values_7: f.f32(["this.ReplicatedBaseLevelMaxStatusValues.7"]), replicated_base_level_max_status_values_8: f.f32(["this.ReplicatedBaseLevelMaxStatusValues.8"]), replicated_base_level_max_status_values_9: f.f32(["this.ReplicatedBaseLevelMaxStatusValues.9"]), replicated_base_level_max_status_values_10: f.f32(["this.ReplicatedBaseLevelMaxStatusValues.10"]), replicated_base_level_max_status_values_11: f.f32(["this.ReplicatedBaseLevelMaxStatusValues.11"]) }
-            blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_global_base_level_max_status_values(mut this)
+            u_primal_character_status_component__on_rep_global_base_level_max_status_values(mut this)
             f.put(["this.BaseLevelMaxStatusValues.0"], f.heard.f32(this.base_level_max_status_values_0))
             f.put(["this.BaseLevelMaxStatusValues.1"], f.heard.f32(this.base_level_max_status_values_1))
             f.put(["this.BaseLevelMaxStatusValues.2"], f.heard.f32(this.base_level_max_status_values_2))
@@ -4769,7 +4769,7 @@ pub fn answering_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "UPrimalCharacterStatusComponent::OnRep_GlobalCurrentStatusValues" => {
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent { current_status_values_0: f.f32(["this.CurrentStatusValues.0"]), current_status_values_1: f.f32(["this.CurrentStatusValues.1"]), current_status_values_2: f.f32(["this.CurrentStatusValues.2"]), current_status_values_3: f.f32(["this.CurrentStatusValues.3"]), current_status_values_4: f.f32(["this.CurrentStatusValues.4"]), current_status_values_5: f.f32(["this.CurrentStatusValues.5"]), current_status_values_6: f.f32(["this.CurrentStatusValues.6"]), current_status_values_7: f.f32(["this.CurrentStatusValues.7"]), current_status_values_8: f.f32(["this.CurrentStatusValues.8"]), current_status_values_9: f.f32(["this.CurrentStatusValues.9"]), current_status_values_10: f.f32(["this.CurrentStatusValues.10"]), current_status_values_11: f.f32(["this.CurrentStatusValues.11"]), replicated_global_current_status_values_0: f.f32(["this.ReplicatedGlobalCurrentStatusValues.0"]), replicated_global_current_status_values_1: f.f32(["this.ReplicatedGlobalCurrentStatusValues.1"]), replicated_global_current_status_values_2: f.f32(["this.ReplicatedGlobalCurrentStatusValues.2"]), replicated_global_current_status_values_3: f.f32(["this.ReplicatedGlobalCurrentStatusValues.3"]), replicated_global_current_status_values_4: f.f32(["this.ReplicatedGlobalCurrentStatusValues.4"]), replicated_global_current_status_values_5: f.f32(["this.ReplicatedGlobalCurrentStatusValues.5"]), replicated_global_current_status_values_6: f.f32(["this.ReplicatedGlobalCurrentStatusValues.6"]), replicated_global_current_status_values_7: f.f32(["this.ReplicatedGlobalCurrentStatusValues.7"]), replicated_global_current_status_values_8: f.f32(["this.ReplicatedGlobalCurrentStatusValues.8"]), replicated_global_current_status_values_9: f.f32(["this.ReplicatedGlobalCurrentStatusValues.9"]), replicated_global_current_status_values_10: f.f32(["this.ReplicatedGlobalCurrentStatusValues.10"]), replicated_global_current_status_values_11: f.f32(["this.ReplicatedGlobalCurrentStatusValues.11"]) }
-            blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_global_current_status_values(mut this)
+            u_primal_character_status_component__on_rep_global_current_status_values(mut this)
             f.put(["this.CurrentStatusValues.0"], f.heard.f32(this.current_status_values_0))
             f.put(["this.CurrentStatusValues.1"], f.heard.f32(this.current_status_values_1))
             f.put(["this.CurrentStatusValues.2"], f.heard.f32(this.current_status_values_2))
@@ -4786,7 +4786,7 @@ pub fn answering_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "UPrimalCharacterStatusComponent::OnRep_GlobalMaxStatusValues" => {
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent { max_status_values_0: f.f32(["this.MaxStatusValues.0"]), max_status_values_1: f.f32(["this.MaxStatusValues.1"]), max_status_values_2: f.f32(["this.MaxStatusValues.2"]), max_status_values_3: f.f32(["this.MaxStatusValues.3"]), max_status_values_4: f.f32(["this.MaxStatusValues.4"]), max_status_values_5: f.f32(["this.MaxStatusValues.5"]), max_status_values_6: f.f32(["this.MaxStatusValues.6"]), max_status_values_7: f.f32(["this.MaxStatusValues.7"]), max_status_values_8: f.f32(["this.MaxStatusValues.8"]), max_status_values_9: f.f32(["this.MaxStatusValues.9"]), max_status_values_10: f.f32(["this.MaxStatusValues.10"]), max_status_values_11: f.f32(["this.MaxStatusValues.11"]), replicated_global_max_status_values_0: f.f32(["this.ReplicatedGlobalMaxStatusValues.0"]), replicated_global_max_status_values_1: f.f32(["this.ReplicatedGlobalMaxStatusValues.1"]), replicated_global_max_status_values_2: f.f32(["this.ReplicatedGlobalMaxStatusValues.2"]), replicated_global_max_status_values_3: f.f32(["this.ReplicatedGlobalMaxStatusValues.3"]), replicated_global_max_status_values_4: f.f32(["this.ReplicatedGlobalMaxStatusValues.4"]), replicated_global_max_status_values_5: f.f32(["this.ReplicatedGlobalMaxStatusValues.5"]), replicated_global_max_status_values_6: f.f32(["this.ReplicatedGlobalMaxStatusValues.6"]), replicated_global_max_status_values_7: f.f32(["this.ReplicatedGlobalMaxStatusValues.7"]), replicated_global_max_status_values_8: f.f32(["this.ReplicatedGlobalMaxStatusValues.8"]), replicated_global_max_status_values_9: f.f32(["this.ReplicatedGlobalMaxStatusValues.9"]), replicated_global_max_status_values_10: f.f32(["this.ReplicatedGlobalMaxStatusValues.10"]), replicated_global_max_status_values_11: f.f32(["this.ReplicatedGlobalMaxStatusValues.11"]) }
-            blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_global_max_status_values(mut this)
+            u_primal_character_status_component__on_rep_global_max_status_values(mut this)
             f.put(["this.MaxStatusValues.0"], f.heard.f32(this.max_status_values_0))
             f.put(["this.MaxStatusValues.1"], f.heard.f32(this.max_status_values_1))
             f.put(["this.MaxStatusValues.2"], f.heard.f32(this.max_status_values_2))
@@ -4803,7 +4803,7 @@ pub fn answering_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "UPrimalCharacterStatusComponent::OnRep_ReplicatedExperiencePoints" => {
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent { experience_points: f.f32(["this.ExperiencePoints"]), replicated_experience_points: f.f32(["this.ReplicatedExperiencePoints"]) }
-            blood_ark_client_core.UPrimalCharacterStatusComponent.on_rep_replicated_experience_points(mut this)
+            u_primal_character_status_component__on_rep_replicated_experience_points(mut this)
             f.put(["this.ExperiencePoints"], f.heard.f32(this.experience_points))
             f.give("-")
         }
@@ -5106,7 +5106,7 @@ pub fn answering_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "UVictoryCore::TimeSeconds" => {
             let arg0 = f.thing(["arg0"])
             let arg0_at = blood_ark_client_core.UWorld { time_seconds: f.f64(["arg0*.TimeSeconds"]) }
-            let given = blood_ark_client_core.UVictoryCore.time_seconds(arg0, arg0_at)
+            let given = u_victory_core__time_seconds(arg0, arg0_at)
             f.give(f.heard.f64(given))
         }
         "UVictoryCore::TraceProjectileArc" => {
@@ -5178,7 +5178,7 @@ pub fn answering_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "UWheeledVehicleMovementComponent::SetSteeringInput" => {
             let this = blood_ark_client_core.UWheeledVehicleMovementComponent { raw_steering_input: f.f32(["this.RawSteeringInput"]) }
             let arg0 = f.f32(["arg0"])
-            blood_ark_client_core.UWheeledVehicleMovementComponent.set_steering_input(mut this, arg0)
+            u_wheeled_vehicle_movement_component__set_steering_input(mut this, arg0)
             f.put(["this.RawSteeringInput"], f.heard.f32(this.raw_steering_input))
             f.give("-")
         }

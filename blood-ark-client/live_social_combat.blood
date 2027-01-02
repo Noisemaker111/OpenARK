@@ -313,6 +313,39 @@ test "dino taming progress, saddle indicator, and cooked armor/saddle icons reso
     assert wcat == -1i32 && hptr == 11u64 && pptr == 22u64
     let (_, _, sptr) = player_controller_ui_handles(11u64, 0u64, 33u64)
     assert sptr == 33u64
+    let (h_on, h_off) = hud_ping_hover_toggle(5u64)
+    assert h_on && !h_off
+    assert tribe_has_war_request(42i32, 10i32, 12.0f32, 10i32, 10.0f32)
+    assert !tribe_has_war_request(42i32, 10i32, 12.0f32, 10i32, 15.0f32)
+    assert std.f64.abs(world_time_seconds_safe(1u64, 321.5f64) - 321.5f64) < 1.0e-6f64
+    assert std.f64.abs(world_time_seconds_safe(0u64, 321.5f64)) < 1.0e-6f64
+}
+
+/// Toggles HUD ping widget hover state via lifted `UHUDPingWidget::OnPingHovered/Unhovered_Implementation`.
+@budget(max_heap_allocs: 0)
+pub fn hud_ping_hover_toggle(ping_id: u64) -> (bool, bool) {
+    let w = blood_ark_client_core.UHUDPingWidget {}
+    blood_ark_client_answering.uhud_ping_widget__on_ping_hovered_implementation(mut w, ping_id)
+    let on = w.b_is_hovered
+    blood_ark_client_answering.uhud_ping_widget__on_ping_unhovered_implementation(mut w, ping_id)
+    (on, w.b_is_hovered)
+}
+
+/// Checks whether a tribe has a pending war request before start time via lifted `FTribeData::HasTribeWarRequest`.
+pub fn tribe_has_war_request(enemy_id: i32, start_day: i32, start_time: f32, cur_day: i32, cur_time: f32) -> bool {
+    let wars: Vec<blood_ark_client_core.FTribeWar> = [
+        blood_ark_client_core.FTribeWar { enemy_tribe_id: enemy_id, start_day_number: start_day, start_day_time: start_time, b_is_approved: false },
+    ]
+    let td = blood_ark_client_core.FTribeData { tribe_wars_count: 1i32, tribe_wars: wars }
+    let world = blood_ark_client_core.UWorld { game_state: 1u64 }
+    let gs = blood_ark_client_core.AShooterGameState { day_number: cur_day, day_time: cur_time }
+    blood_ark_client_answering.f_tribe_data__has_tribe_war_request(td, enemy_id, 1u64, world, gs)
+}
+
+/// Returns world time seconds or 0 when world pointer is null via lifted `UVictoryCore::TimeSeconds`.
+@budget(max_heap_allocs: 0)
+pub fn world_time_seconds_safe(world_ptr: u64, time_sec: f64) -> f64 {
+    blood_ark_client_answering.u_victory_core__time_seconds(world_ptr, blood_ark_client_core.UWorld { time_seconds: time_sec })
 }
 
 /// Reads notification display interval via lifted `ShooterGame.exe` `ASOTFNotification::GetDefaultDisplayInterval`.

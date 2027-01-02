@@ -471,6 +471,15 @@ test "structure_kind_for_item_class maps beds, torches, and tek structures" {
     assert std.f32.abs(lx - 10.0f32) < 1.0e-4f32 && std.f32.abs(ly - 20.0f32) < 1.0e-4f32 && std.f32.abs(lz - 30.0f32) < 1.0e-4f32 && std.f32.abs(lyaw - 90.0f32) < 1.0e-4f32
     let (recv_floor, ign_fx, has_plat, exp_ign, warned) = structure_net_flags_and_turret_warn(true)
     assert !recv_floor && ign_fx && has_plat && exp_ign && warned
+    assert std.f32.abs(elevator_platform_replicated_z(1234.5f32) - 1234.5f32) < 1.0e-3f32
+}
+
+/// Syncs elevator platform replicated Z from replicated movement location via lifted `APrimalStructureElevatorPlatform::PostNetReceiveLocationAndRotation`.
+@budget(max_heap_allocs: 0)
+pub fn elevator_platform_replicated_z(loc_z: f32) -> f32 {
+    let plat = blood_ark_client_core.APrimalStructureElevatorPlatform { replicated_movement_location_z: loc_z }
+    blood_ark_client_answering.a_primal_structure_elevator_platform__post_net_receive_location_and_rotation(mut plat)
+    plat.replicated_z
 }
 
 /// Applies structure floor/destruction/platform/turret flags via lifted `ShooterGame.exe` `APrimalStructure*`.

@@ -976,6 +976,103 @@ test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers 
     assert trib_ok && stasis_ok && eq_ok && inv_ok && cur_n == 10i32 && max_n == 302i32 && upd_f == 77i32 && !recv_after
     let (allow_inv, allow_slot, bid1, bid2, gid1, gid2, id_match, qty) = primal_item_id_and_rules(101u32, 202u32, 15i32, true, true)
     assert allow_inv && allow_slot && bid1 == 101i32 && bid2 == 202i32 && gid1 == 101i32 && gid2 == 202i32 && id_match && qty == 15i32
+    let (sc_cur, sc_base, sc_gcur, sc_gmax, sc_xp) = primal_status_on_rep_sync(120.0f32, 150.0f32, 130.0f32, 200.0f32, 450.0f32)
+    assert std.f32.abs(sc_cur - 120.0f32) < 1.0e-3f32 && std.f32.abs(sc_base - 150.0f32) < 1.0e-3f32 && std.f32.abs(sc_gcur - 130.0f32) < 1.0e-3f32 && std.f32.abs(sc_gmax - 200.0f32) < 1.0e-3f32 && std.f32.abs(sc_xp - 450.0f32) < 1.0e-3f32
+    let (s_init_x, s_tan_x, s_loc_y, s_lt_z) = slide_data_positions(10.0f32, 1.0f32, 25.0f32, 7.0f32)
+    assert std.f32.abs(s_init_x - 10.0f32) < 1.0e-3f32 && std.f32.abs(s_tan_x - 1.0f32) < 1.0e-3f32 && std.f32.abs(s_loc_y - 25.0f32) < 1.0e-3f32 && std.f32.abs(s_lt_z - 7.0f32) < 1.0e-3f32
+    let (ax, ay, az) = avoidance_world_location(5.0f32, 10.0f32, 15.0f32, 100.0f32, 200.0f32, 300.0f32)
+    assert std.f32.abs(ax - 105.0f32) < 1.0e-3f32 && std.f32.abs(ay - 210.0f32) < 1.0e-3f32 && std.f32.abs(az - 315.0f32) < 1.0e-3f32
+    assert std.f32.abs(vehicle_clamped_steering(2.5f32) - 1.0f32) < 1.0e-4f32 && std.f32.abs(vehicle_clamped_steering(-2.5f32) + 1.0f32) < 1.0e-4f32
+    assert actor_instigator_controller(11u64, 99u64) == 99u64 && actor_instigator_controller(0u64, 99u64) == 0u64
+    let (gx, gy) = water_volume_grid_size(100.0f32, 50.0f32, 50.0f32)
+    assert gx > 0i32 && gy > 0i32
+    assert collision_object_query_valid(3i32) && !collision_object_query_valid(0i32)
+}
+
+/// Applies replicated status values, global status values, and experience points via lifted `UPrimalCharacterStatusComponent::OnRep_*`.
+@budget(max_heap_allocs: 0)
+pub fn primal_status_on_rep_sync(cur0: f32, base0: f32, gcur0: f32, gmax0: f32, rep_xp: f32) -> (f32, f32, f32, f32, f32) {
+    let sc = blood_ark_client_core.UPrimalCharacterStatusComponent {
+        replicated_current_status_values_0: cur0,
+        replicated_base_level_max_status_values_0: base0,
+        replicated_global_max_status_values_0: gmax0,
+        replicated_experience_points: rep_xp,
+    }
+    blood_ark_client_answering.u_primal_character_status_component__on_rep_current_status_values(mut sc)
+    blood_ark_client_answering.u_primal_character_status_component__on_rep_global_base_level_max_status_values(mut sc)
+    blood_ark_client_answering.u_primal_character_status_component__on_rep_global_max_status_values(mut sc)
+    blood_ark_client_answering.u_primal_character_status_component__on_rep_replicated_experience_points(mut sc)
+    let cur_after_rep = sc.current_status_values_0
+    let sc_g = blood_ark_client_core.UPrimalCharacterStatusComponent {
+        replicated_global_current_status_values_0: gcur0,
+    }
+    blood_ark_client_answering.u_primal_character_status_component__on_rep_global_current_status_values(mut sc_g)
+    (cur_after_rep, sc.base_level_max_status_values_0, sc_g.current_status_values_0, sc.max_status_values_0, sc.experience_points)
+}
+
+/// Reads slide initial position/tangent and current location/tangent via lifted `FSlideData`.
+pub fn slide_data_positions(pt0_x: f32, tan0_x: f32, loc_y: f32, tan_z: f32) -> (f32, f32, f32, f32) {
+    let pts: Vec<blood_ark_client_core.FVector> = [blood_ark_client_core.FVector { x: pt0_x, y: 0.0f32, z: 0.0f32 }]
+    let tans: Vec<blood_ark_client_core.FVector> = [blood_ark_client_core.FVector { x: tan0_x, y: 0.0f32, z: 0.0f32 }]
+    let s = blood_ark_client_core.FSlideData {
+        points_count: 1i32, points: pts,
+        tangents_data: 1u64, tangents_count: 1i32, tangents: tans,
+        location_y: loc_y, tangent_z: tan_z,
+    }
+    let init_p = blood_ark_client_core.FVector {}
+    let init_t = blood_ark_client_core.FVector {}
+    blood_ark_client_answering.f_slide_data__get_initial_position(s, mut init_p, mut init_t)
+    let loc = blood_ark_client_answering.f_slide_data__get_location(s)
+    let cur_p = blood_ark_client_core.FVector {}
+    let cur_t = blood_ark_client_core.FVector {}
+    blood_ark_client_answering.f_slide_data__get_location_and_tangent(s, mut cur_p, mut cur_t)
+    (init_p.x, init_t.x, loc.y, cur_t.z)
+}
+
+/// Computes world-space location of an avoidance area via lifted `FAvoidanceArea::GetWorldLocation`.
+@budget(max_heap_allocs: 0)
+pub fn avoidance_world_location(lx: f32, ly: f32, lz: f32, tx: f32, ty: f32, tz: f32) -> (f32, f32, f32) {
+    let area = blood_ark_client_core.FAvoidanceArea {
+        location_x: lx, location_y: ly, location_z: lz,
+        transform_rotation_w: 1.0f32,
+        transform_translation_x: tx, transform_translation_y: ty, transform_translation_z: tz,
+        transform_scale3_d_x: 1.0f32, transform_scale3_d_y: 1.0f32, transform_scale3_d_z: 1.0f32,
+    }
+    let w = blood_ark_client_answering.f_avoidance_area__get_world_location(area)
+    (w.x, w.y, w.z)
+}
+
+/// Clamps and stores raw vehicle steering input via lifted `UWheeledVehicleMovementComponent::SetSteeringInput`.
+@budget(max_heap_allocs: 0)
+pub fn vehicle_clamped_steering(steer: f32) -> f32 {
+    let vm = blood_ark_client_core.UWheeledVehicleMovementComponent {}
+    blood_ark_client_answering.u_wheeled_vehicle_movement_component__set_steering_input(mut vm, steer)
+    vm.raw_steering_input
+}
+
+/// Resolves an actor's instigator controller via lifted `AActor::GetInstigatorController`.
+@budget(max_heap_allocs: 0)
+pub fn actor_instigator_controller(instigator: u64, controller: u64) -> u64 {
+    let a = blood_ark_client_core.AActor { instigator }
+    let p = blood_ark_client_core.APawn { controller }
+    blood_ark_client_answering.a_actor__get_instigator_controller(a, p)
+}
+
+/// Updates cached flow-grid dimensions from brush extents via lifted `AWaterVolumeWithFlow::UpdateGridSize`.
+@budget(max_heap_allocs: 0)
+pub fn water_volume_grid_size(ext_x: f32, ext_y: f32, cell_size: f32) -> (i32, i32) {
+    let vol = blood_ark_client_core.AWaterVolumeWithFlow { cell_size }
+    let brush = blood_ark_client_core.UBrushComponent { bounds_box_extent_x: ext_x, bounds_box_extent_y: ext_y }
+    blood_ark_client_answering.a_water_volume_with_flow__update_grid_size(mut vol, brush)
+    (vol.cached_grid_size_x, vol.cached_grid_size_y)
+}
+
+/// Checks whether a collision object query mask is non-empty via lifted `FCollisionObjectQueryParams::IsValid`.
+@budget(max_heap_allocs: 0)
+pub fn collision_object_query_valid(mask: i32) -> bool {
+    blood_ark_client_answering.f_collision_object_query_params__is_valid(
+        blood_ark_client_core.FCollisionObjectQueryParams { object_types_to_query: mask },
+    )
 }
 
 /// Evaluates character base/extra level, taming eligibility, crafting speed modifier, and XP hook via lifted `ShooterGame.exe` `UPrimalCharacterStatusComponent`.
