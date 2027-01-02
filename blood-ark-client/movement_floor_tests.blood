@@ -48,3 +48,133 @@ test "lifted HandleSlopeBoosting, AdjustUpperHemisphereImpact, and Launch execut
     assert no_lower
     assert lv.x == 1.0f32 && lv.y == 2.0f32 && lv.z == 3.0f32
 }
+
+priv fn make_water_and_step_terrain() -> DecodedIslandTerrain {
+    // 33x33 grid covering [-16m .. +16m]: flat shore at y=0 for z<0, sloping into lagoon y=-4 for z>0
+    // with sea_y_m = -0.2m so walking +Z enters water (y < sea_y - 1.25) and walking -Z exits back onto land.
+    let gw = 33u64
+    let gh = 33u64
+    let heights = Vec.with_capacity<f32>(gw * gh)
+    for gy in 0..gh {
+        let wz = -16.0f32 + gy.to_f32()
+        let h = if wz <= 0.0f32 { 0.0f32 } else { std.f32.max(-4.0f32, -wz * 0.6f32) }
+        for _ in 0..gw {
+            heights.push(h)
+        }
+    }
+    let empty_mesh = GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 }
+    DecodedIslandTerrain {
+        mesh: GpuMeshBuffer { vertex_bytes: Vec.new<u8>(), index_bytes: Vec.new<u8>(), vertex_count: 0u32, index_count: 0u32 },
+        ocean_mesh: move empty_mesh,
+        splatmap_rgba: Vec.new<u8>(),
+        component_count: 1u64,
+        weightmap_tex_count: 0u64,
+        weightmap_layer_count: 0u64,
+        origin_ue_x: 0.0f32,
+        origin_ue_y: 0.0f32,
+        origin_ue_z: 0.0f32,
+        sea_y_m: -0.2f32,
+        world_scale: 0.01f32,
+        grid_w: gw,
+        grid_h: gh,
+        grid_min_x_m: -16.0f32,
+        grid_min_z_m: -16.0f32,
+        grid_step_m: 1.0f32,
+        grid_step_z_m: 1.0f32,
+        heights_m: move heights,
+        min_ue_z: -400.0f32,
+        max_ue_z: 400.0f32,
+    }
+}
+
+test "lifted CMC mode state, max speed, crouch/prone, ledge, perch, floor angle, flags, and accel" {
+    let (w, f, sw, fl) = movement_mode_state(1u8)
+    assert w && !f && !sw && !fl
+    let (w2, f2, sw2, fl2) = movement_mode_state(3u8)
+    assert !w2 && !f2 && sw2 && !fl2
+    let (w3, f3, sw3, fl3) = movement_mode_state(2u8)
+    assert !w3 && f3 && !sw3 && !fl3
+
+    assert std.f32.abs(movement_max_speed(1u8, 4.8f32, 2.6f32, 1.3f32, 3.9f32, 6.0f32, false, false) - 4.8f32) < 1.0e-4f32
+    assert std.f32.abs(movement_max_speed(1u8, 4.8f32, 2.6f32, 1.3f32, 3.9f32, 6.0f32, true, false) - 2.6f32) < 1.0e-4f32
+    assert std.f32.abs(movement_max_speed(1u8, 4.8f32, 2.6f32, 1.3f32, 3.9f32, 6.0f32, false, true) - 1.3f32) < 1.0e-4f32
+    assert std.f32.abs(movement_max_speed(3u8, 4.8f32, 2.6f32, 1.3f32, 3.9f32, 6.0f32, false, false) - 3.9f32) < 1.0e-4f32
+
+    let (cc_walk, cp_walk) = movement_can_crouch_prone(1u8, true)
+    assert cc_walk && cp_walk
+    let (cc_swim, cp_swim) = movement_can_crouch_prone(3u8, true)
+    assert !cc_swim && !cp_swim
+    let (cc_fall, cp_fall) = movement_can_crouch_prone(2u8, true)
+    assert cc_fall && !cp_fall
+
+    assert movement_can_walk_off_ledges(true, false, false)
+    assert !movement_can_walk_off_ledges(true, false, true)
+    assert movement_can_walk_off_ledges(true, true, true)
+
+    assert !movement_should_compute_perch_result(true, false, 0.0f32, 0.0f32, 30.0f32, 0.0f32, 34.0f32, 0.0f32, true)
+    assert movement_should_compute_perch_result(true, false, 0.0f32, 0.0f32, 30.0f32, 0.0f32, 34.0f32, 10.0f32, true)
+    assert !movement_should_compute_perch_result(true, true, 0.0f32, 0.0f32, 30.0f32, 0.0f32, 34.0f32, 10.0f32, true)
+
+    let (fz, fa) = movement_set_walkable_floor_z(0.7099999785423279f32)
+    assert std.f32.abs(fz - 0.7099999785423279f32) < 1.0e-5f32
+    assert std.f32.abs(fa - 44.76508331298828f32) < 0.05f32
+
+    let packed = movement_compressed_flags(true, true, false)
+    let (jump, crouch, prone, hold) = movement_update_from_compressed_flags(packed, false)
+    assert jump && crouch && !prone && hold == 0.0f32
+
+    let (sx, sy, sz, analog) = movement_scale_input_accel(3.0f32, 4.0f32, 0.0f32, 100.0f32, 1.0f32)
+    assert std.f32.abs(sx - 60.0f32) < 0.01f32
+    assert std.f32.abs(sy - 80.0f32) < 0.01f32
+    assert sz == 0.0f32
+    assert analog == 1.0f32
+}
+
+test "water entry, swimming, shore exit, and ServerJumpOutOfWater RPC work end-to-end" {
+    let terrain = make_water_and_step_terrain()
+    let no_boxes = Vec.new<WorldColliderBox>()
+    let s = SurvivorController.spawn_grounded(0.0f32, -3.0f32, math.Vec3.new(0.0f32, 0.0f32, 10.0f32), terrain, no_boxes.view_of())
+    assert s.grounded && !s.swimming && s.current_movement_mode() == 1u8
+
+    // Walk +Z into lagoon until swimming begins
+    let fwd = WindowPollState { running: true, width: 1920u32, height: 1080u32, key_mask: WIN_KEY_W, mouse_dx: 0i32, mouse_dy: 0i32 }
+    let entered = false
+    for _ in 0..120 {
+        s.step(fwd, 0.01666667f32, terrain, no_boxes.view_of())
+        if s.swimming {
+            entered = true
+            break
+        }
+    }
+    assert entered && s.current_movement_mode() == 3u8
+    let (w, f, sw, _) = movement_mode_state(s.current_movement_mode())
+    assert !w && !f && sw
+
+    // Verify outgoing ServerJumpOutOfWater builds cleanly from live SurvivorController
+    let jw = s.build_jump_out_of_water_rpc(88u32, 0.0f32, 0.0f32, 1.0f32, 1u8)
+    assert jw.num_bits > 0u64
+
+    // Turn around and swim back onto dry shore (-Z)
+    s.yaw_rad += std.f32.PI
+    let exited = false
+    for _ in 0..240 {
+        s.step(fwd, 0.01666667f32, terrain, no_boxes.view_of())
+        if !s.swimming && s.grounded {
+            exited = true
+            break
+        }
+    }
+    assert exited && s.current_movement_mode() == 1u8
+}
+
+test "step30 traversable and step60 blocked with UE4 45cm MaxStepHeight" {
+    let terrain = make_water_and_step_terrain()
+    let step30: Vec<WorldColliderBox> = [WorldColliderBox { min_x: -2.0f32, min_y: -0.1f32, min_z: -2.0f32, max_x: 2.0f32, max_y: 0.30f32, max_z: 2.0f32, walkable_top: true }]
+    let step60: Vec<WorldColliderBox> = [WorldColliderBox { min_x: -2.0f32, min_y: -0.1f32, min_z: -2.0f32, max_x: 2.0f32, max_y: 0.60f32, max_z: 2.0f32, walkable_top: true }]
+
+    let s_ok = sample_support_y(terrain, step30.view_of(), 0.0f32, -2.1f32, 0.0f32, 0.45f32, 0.34f32)
+    assert std.f32.abs(s_ok - 0.30f32) < 1.0e-4f32
+
+    let s_blocked = sample_support_y(terrain, step60.view_of(), 0.0f32, -2.1f32, 0.0f32, 0.45f32, 0.34f32)
+    assert std.f32.abs(s_blocked - 0.0f32) < 1.0e-4f32
+}
