@@ -44,10 +44,15 @@ if (( $# )); then
     (
       flock 9
       if [ -x "$reader_bin" ] || [ -x "$shared_bin" ]; then exit 0; fi
+      jobs=${BLOOD_JOBS:-}
+      if [ -z "$jobs" ] && [ -r /proc/meminfo ]; then
+        mem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)
+        if [ "${mem_kb:-0}" -gt 0 ] && [ "$mem_kb" -le 12582912 ]; then jobs=1; fi
+      fi
       tmp=$reader_bin.$$.part
-      if ! (cd blood-ark-client && blood build --dev blood_ark_client_stock.main -o "$tmp"); then
+      if ! (cd blood-ark-client && env ${jobs:+"BLOOD_JOBS=$jobs"} blood build --dev blood_ark_client_stock.main -o "$tmp"); then
         (cd blood-ark-client && blood pkg fetch || true)
-        (cd blood-ark-client && blood build --dev blood_ark_client_stock.main -o "$tmp") || { rm -f "$tmp"; exit 1; }
+        (cd blood-ark-client && env ${jobs:+"BLOOD_JOBS=$jobs"} blood build --dev blood_ark_client_stock.main -o "$tmp") || { rm -f "$tmp"; exit 1; }
       fi
       mv -f "$tmp" "$reader_bin"
       if [ -d "$shared_dir" ] && [ -w "$shared_dir" ]; then

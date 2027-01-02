@@ -43,10 +43,15 @@ elif [ ! -x "$client_bin" ]; then
   (
     flock 9
     if [ -x "$client_bin" ] || [ -x "$shared_bin" ]; then exit 0; fi
+    jobs=${BLOOD_JOBS:-}
+    if [ -z "$jobs" ] && [ -r /proc/meminfo ]; then
+      mem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)
+      if [ "${mem_kb:-0}" -gt 0 ] && [ "$mem_kb" -le 12582912 ]; then jobs=1; fi
+    fi
     tmp=$client_bin.$$.part
-    if ! (cd blood-ark-client && blood build --dev -o "$tmp" >"$out/build.log" 2>&1); then
+    if ! (cd blood-ark-client && env ${jobs:+"BLOOD_JOBS=$jobs"} blood build --dev -o "$tmp" >"$out/build.log" 2>&1); then
       (cd blood-ark-client && blood pkg fetch >>"$out/build.log" 2>&1 || true)
-      if ! (cd blood-ark-client && blood build --dev -o "$tmp" >>"$out/build.log" 2>&1); then
+      if ! (cd blood-ark-client && env ${jobs:+"BLOOD_JOBS=$jobs"} blood build --dev -o "$tmp" >>"$out/build.log" 2>&1); then
         rm -f "$tmp"
         cat "$out/build.log" >&2
         exit 1

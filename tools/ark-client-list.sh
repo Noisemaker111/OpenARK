@@ -25,8 +25,13 @@ ensure_list_bin() {
 }
 ensure_client_cli_bin() {
   if [ -z "$client_bin" ]; then
-    local tmp=${TMPDIR:-/var/tmp}/blood-ark-client-bin-$$
-    blood build --dev blood-ark-client -o "$tmp" >&2
+    local tmp=${TMPDIR:-/var/tmp}/blood-ark-client-bin-$$ jobs=${BLOOD_JOBS:-}
+    if [ -z "$jobs" ] && [ -r /proc/meminfo ]; then
+      local mem_kb
+      mem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)
+      if [ "${mem_kb:-0}" -gt 0 ] && [ "$mem_kb" -le 12582912 ]; then jobs=1; fi
+    fi
+    env ${jobs:+"BLOOD_JOBS=$jobs"} blood build --dev blood-ark-client -o "$tmp" >&2
     client_bin=$tmp
     trap 'rm -f "$list_bin" "$client_bin"' EXIT
   fi
