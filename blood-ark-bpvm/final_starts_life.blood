@@ -215,6 +215,25 @@ pub fn ArkNativeHost.drive_final_server_starts(mut host: ArkNativeHost, actor: O
 /// @runs APrimalDinoCharacter::BndEvt__CapsuleComponent_K2Node_ComponentBoundEvent_234_PhysicsVolumeChanged__DelegateSignature
 /// @runs APrimalProjectileBoomerang::BndEvt__Projectile SFX_K2Node_ComponentBoundEvent_111_OnAudioFinished__DelegateSignature
 pub fn ArkNativeHost.dispatch_bound_actor_delegates(mut host: ArkNativeHost, actor: ObjectId, other: Option<ObjectId>, signature_filter: str) {
+    host.dispatch_bound_actor_delegates_with(actor, other, Vec3.zero(), empty_hit_result_value(), signature_filter)
+}
+
+/// Broadcasts bound `BndEvt__*ComponentHitSignature__*` handlers on `actor` with the real colliding
+/// actor, normal impulse, and hit result.
+/// @derived ShooterGameServer.pdb UPrimitiveComponent::DispatchBlockingHit, FComponentHitSignature
+pub fn ArkNativeHost.notify_component_hit(mut host: ArkNativeHost, actor: ObjectId, other: Option<ObjectId>, normal_impulse: Vec3, hit: Value) {
+    if !host.is_valid_object(actor) { return }
+    host.dispatch_bound_actor_delegates_with(actor, other, normal_impulse, hit, "_ComponentHitSignature__")
+}
+
+/// Broadcasts bound `BndEvt__*OnAudioFinished__*` handlers on `actor` when an attached audio component finishes.
+/// @derived ShooterGameServer.pdb UAudioComponent::PlaybackCompleted, FOnAudioFinished
+pub fn ArkNativeHost.notify_audio_finished(mut host: ArkNativeHost, actor: ObjectId) {
+    if !host.is_valid_object(actor) { return }
+    host.dispatch_bound_actor_delegates_with(actor, .None, Vec3.zero(), empty_hit_result_value(), "_OnAudioFinished__")
+}
+
+priv fn ArkNativeHost.dispatch_bound_actor_delegates_with(mut host: ArkNativeHost, actor: ObjectId, other: Option<ObjectId>, normal_impulse: Vec3, hit: Value, signature_filter: str) {
     if !host.is_valid_object(actor) { return }
     let .Some(cls_name) = host.memory.get_class_name(actor) else { return }
     let .Some(def) = host.memory.classes.get_view(ascii_lower(cls_name)) else { return }
@@ -237,7 +256,7 @@ pub fn ArkNativeHost.dispatch_bound_actor_delegates(mut host: ArkNativeHost, act
         } else if fn_name.contains("_ComponentEndOverlapSignature__") {
             let _ = host.raise(actor, fn_name, [.Object(other), .Object(.None), .Int(0i32)])
         } else if fn_name.contains("_ComponentHitSignature__") {
-            let _ = host.raise(actor, fn_name, [.Object(other), .Object(.None), .Vector(Vec3.zero()), empty_hit_result_value()])
+            let _ = host.raise(actor, fn_name, [.Object(other), .Object(.None), .Vector(normal_impulse), hit.clone()])
         } else if fn_name.contains("_PhysicsVolumeChanged__") {
             let _ = host.raise(actor, fn_name, [.Object(other)])
         } else if fn_name.contains("_TickingHelperDelegate__") {

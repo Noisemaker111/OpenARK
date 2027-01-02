@@ -250,6 +250,7 @@ fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) needs { std.sys.
     let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return }
     let at = srv.script_body(mut rt, ai)
     let born_with = Vec.new<str>()
+    let started_timeline: Option<(blood_ark_bpvm.ObjectId, str)> = .None
     if !srv.creature_scripts.bodies[at].started {
         srv.creature_scripts.bodies[at].started = true
         if srv.creature_scripts.species.get_view(slot) is .Some(kind) {
@@ -264,6 +265,11 @@ fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) needs { std.sys.
             let _ = rt.host.begin_life(mind)
             rt.host.creature_possessed(object, mind)
             let _ = rt.host.raise_if(object, "bUseBPDinoPostBeginPlay", STARTS, [])
+            if srv.creature_scripts.species.get_view(slot) is .Some(kind) {
+                if srv.creature_scripts.package_named(ascii_lower_str(kind.class)) is .Some(pkg) {
+                    started_timeline = .Some((object, pkg))
+                }
+            }
         }
         srv.tell_script_faults(mut rt)
         if srv.gameplay.is_tamed[ai] != 0u8 { rt.host.creature_tamed(object, false) }
@@ -272,6 +278,9 @@ fn ArkServer.start_creature_script(mut srv: ArkServer, ai: u64) needs { std.sys.
         let _ = srv.take_script_changes(rt, at)
     }
     srv.creature_scripts.rt = .Some(move rt)
+    if started_timeline is .Some((obj, pkg)) {
+        srv.start_actor_timelines(obj, pkg)
+    }
     // @derived ShooterGameServer.pdb APrimalCharacter::BeginPlay DefaultBuffs
     for k in 0..born_with.len() {
         if srv.buff_of_class(born_with[k].clone()) is .Some(buff) { srv.give_buff(ai, buff, .None) }

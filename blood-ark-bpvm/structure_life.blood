@@ -23,6 +23,9 @@ pub fn ArkNativeHost.structure_adjusts_blow(mut host: ArkNativeHost, who: Object
     if host.is_a(who, "PrimalStructure") && host.held_flag(who, "bUseBPImpactEffect") {
         let _ = host.raise(who, "BPImpactEffect", [hit.clone(), .Vector(way)])
     }
+    if blow.causer is .Some(_) && !blow.blast {
+        host.notify_component_hit(who, blow.causer, way, hit.clone())
+    }
     match host.raise_if(who, "bUseBPAdjustDamage", "BPAdjustDamage", [.Float(damage), blow.event_value(damage), blow.controller(host), .Object(blow.causer), .Bool(blow.is_point()), hit]) {
         .Some(v) => v.as_f32()
         .None => damage

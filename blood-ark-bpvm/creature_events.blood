@@ -96,6 +96,9 @@ pub fn ArkNativeHost.actor_hears_blow(mut host: ArkNativeHost, victim: ObjectId,
         let args: Vec<Value> = [.Float(damage), kind.clone(), at, back, .Object(.None), .Name("None"), .Vector(way), dealer.clone(), causer.clone()]
         let _ = host.raise(victim, "ReceivePointDamage", args.clone())
         host.fire_delegate(victim, "OnTakePointDamage", args)
+        if blow.causer is .Some(_) {
+            host.notify_component_hit(victim, blow.causer, way, hit)
+        }
     }
     if damage == 0.0f32 { return }
     host.mission_hears_harm(victim, false, damage, blow)

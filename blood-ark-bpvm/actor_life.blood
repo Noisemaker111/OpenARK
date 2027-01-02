@@ -262,6 +262,9 @@ pub fn ArkNativeHost.leave_world(mut host: ArkNativeHost, who: ObjectId) {
     // Its own last script may ask for this again.
     if host.begun.remove(who.id) {
         if host.is_a(who, "MissionType") { host.listen_for_mission_events(who, false) }
+        if host.is_a(who, "ShooterProjectile") || host.is_a(who, "AudioComponent") {
+            host.notify_audio_finished(who)
+        }
         let _ = host.raise(who, "ReceiveDestroyed", [])
         // @derived ShooterGameServer.pdb AActor::Destroyed OnDestroyed
         if host.held(who, "OnDestroyed") is .MulticastDelegate(_) {

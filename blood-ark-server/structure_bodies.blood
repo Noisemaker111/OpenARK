@@ -359,12 +359,14 @@ fn ArkServer.structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, si: u64
     let _ = srv.structure_scripts.begun.insert(id)
     let _ = rt.host.begin_life(object)
     rt.host.structure_set_up(object)
+    srv.start_actor_timelines(object, package)
     .Some(k)
 }
 
 /// Forgets the script object of body `k`; the next use makes it anew from the world.
 priv fn ArkServer.drop_structure_body(mut srv: ArkServer, mut rt: ServerBpRuntime, k: u64) {
     srv.script_tells.gone.push((srv.structure_scripts.bodies[k].object.id, srv.structure_scripts.bodies[k].id))
+    srv.stop_actor_timelines(srv.structure_scripts.bodies[k].object)
     rt.host.destroy_actor(srv.structure_scripts.bodies[k].object)
     rt.host.forget_items_of(srv.structure_scripts.bodies[k].bag, .None)
     rt.host.destroy_actor(srv.structure_scripts.bodies[k].bag)

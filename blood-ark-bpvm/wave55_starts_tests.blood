@@ -7,5 +7,21 @@ test "wave55 final server starts and wave56 bound actor delegate dispatch" {
     host.drive_final_server_starts(act, 0.033f32)
     host.dispatch_bound_actor_delegates(act, .None, "_ActorMatineeUpdated__")
     host.dispatch_bound_actor_delegates(act, .Some(act), "_ComponentHitSignature__")
+    host.notify_component_hit(act, .Some(act), Vec3.new(0.0f32, 0.0f32, 1.0f32), empty_hit_result_value())
+    host.notify_audio_finished(act)
     assert host.is_valid_object(act)
+}
+
+test "component hit and audio finished dispatch through blow and leave_world paths" {
+    let host = ArkNativeHost.new()
+    let shooter = host.memory.spawn_object("Proj_W56", "ShooterProjectile")
+    let target = host.memory.spawn_object("Target_W56", "Actor")
+    host.keep(target, "bCanBeDamaged", .Bool(true))
+    assert host.begin_life(shooter)
+    let blow = Blow { kind: "", causer: .Some(shooter), from: Vec3.zero(), blast: false, point: true }
+    host.actor_hears_blow(target, 10.0f32, blow)
+    let _ = host.structure_adjusts_blow(target, 10.0f32, Blow { kind: "", causer: .Some(shooter), from: Vec3.zero(), blast: false, point: true })
+    host.leave_world(shooter)
+    assert !host.is_valid_object(shooter)
+    assert host.script_faults.is_empty()
 }
