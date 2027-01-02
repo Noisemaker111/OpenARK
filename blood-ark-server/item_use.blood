@@ -73,7 +73,13 @@ fn ArkServer.tell_item_used(mut srv: ArkServer, at: InventoryRef, s: ClassSettin
 /// Whether the durability of items of this class counts.
 /// @derived ShooterGameServer.pdb UPrimalItem::IsBroken (0x007a8000) UsesDurability, bPreventNativeItemBroken
 fn ClassSettings.is_broken(s: ClassSettings, it: InventoryItem) -> bool {
-    s.on("bUseItemDurability") && !(it.durability > 0.0f32) && !s.on("bPreventNativeItemBroken")
+    native_item_is_broken(
+        s.on("bUseItemDurability"),
+        s.on("bIsEgg"),
+        !s.text("EggDinoClassToSpawn").is_empty(),
+        s.on("bPreventNativeItemBroken"),
+        it.durability,
+    ) ?? false
 }
 
 /// Whoever is about to use an item, and how things stand with them and with it.

@@ -592,6 +592,16 @@ fn ArkServer.live_body_hair(srv: ArkServer, actor_idx: u64) -> Option<HairStats>
     body_hair_stats(rt, body.object)
 }
 
+/// Hair stats from the live script body, else the survivor's loaded profile before a body spawns.
+/// @derived ShooterGameServer.pdb AShooterCharacter::GetPercentageOfHeadHairGrowth, GetPercentageOfFacialHairGrowth, FacialHairIndex, HeadHairIndex
+fn ArkServer.live_or_profile_hair(srv: ArkServer, actor_idx: u64) -> Option<HairStats> {
+    if srv.live_body_hair(actor_idx) is .Some(h) { return .Some(h) }
+    if actor_idx >= srv.actors.len() || srv.actors.kind[actor_idx] != KIND_PLAYER { return .None }
+    let .Some(sid) = srv.persistent_steam_of_row(actor_idx) else { return .None }
+    let .Some(prof) = srv.profiles.get_view(sid) else { return .None }
+    prof.hair_stats()
+}
+
 fn record_matches_buff(rt: ServerBpRuntime, rec: PersistentBuffRecord, full: str, path: str) -> bool {
     if record_ref_full(rec) is .Some(f) {
         if f == full || persistent_path_of_full(f) == path { return true }

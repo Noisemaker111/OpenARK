@@ -444,6 +444,13 @@ test "live body hair overrides stale sleeper look for replication and disconnect
         assert loaded.is_some()
         assert back.sleeper_look.lookup(0u64) is .Some(_)
         let pi = persistent_arrive(mut back, raw_absent, join_dir.clone())
+        // Even before the script body spawns on this boot, the loaded profile hair wins over stale sleeper_look.
+        assert back.live_body_hair(0u64).is_none()
+        let initial_vals = back.build_char_props(0u64, NetworkGuid.invalid(), "User")
+        assert back.layout_char.get_by_name(initial_vals, "PercentOfFullHeadHairGrowth") == .Some(RepPropValue.Float { v: 0.25f32 })
+        assert back.layout_char.get_by_name(initial_vals, "PercentOfFullFacialHairGrowth") == .Some(RepPropValue.Float { v: 0.5f32 })
+        assert back.layout_char.get_by_name(initial_vals, "FacialHairIndex") == .Some(RepPropValue.Byte { v: 2u8 })
+        assert back.layout_char.get_by_name(initial_vals, "HeadHairIndex") == .Some(RepPropValue.Byte { v: 3u8 })
         let _ = persistent_test_body(mut back)
 
         let cvals = back.build_char_props(0u64, NetworkGuid.invalid(), "User")
@@ -456,5 +463,77 @@ test "live body hair overrides stale sleeper look for replication and disconnect
         let saved = persistent_test_saved_profile(back, join_dir)
         let .Some(h) = saved.hair_stats() else { assert false; return }
         assert h.head_growth == 0.25f32 && h.facial_growth == 0.5f32 && h.facial_index == 2u8 && h.head_index == 3u8
+    }
+}
+
+test "non-empty MissionData round-trips through apply, BPVM thunks, save, and rejoin without duplicating" {
+    provide { std.sys.Host } {
+        let base = persistent_profile_parse(PROFILE_MISSION_HEX)
+        let recs = base.persistent_buff_records()
+        assert recs.len() == 1u64
+        recs[0].properties.upsert(StrProperty.new_i32("ActiveMissionIndex", 2i32))
+        let row = StrProps.empty()
+        row.upsert(StrProperty.new_name("MissionTag", "Hunt_Dodo"))
+        row.upsert(StrProperty.new_str("SerializedData", "{\"complete\":true,\"version\":3}"))
+        let rows = Vec.new<StrProps>()
+        rows.push(move row)
+        recs[0].properties.upsert(StrProperty.new_struct_array("MissionData", rows))
+        base.set_persistent_buff_records(recs)
+
+        let raw = write_ark_profile(base)
+        let parsed = parse_ark_profile(raw.view_of()) catch { SaveError { .. } => { assert false; return } }
+        assert write_ark_profile(parsed) == raw
+
+        let srv = lone_survivor("MissionDataRoundTrip")
+        let rt = srv.script_runtime()
+        rt.host.keep(rt.host.singleton_world_settings, "bUseMissions", .Bool(true))
+        rt.know_persistent_buff_classes()
+        let body = rt.host.memory.spawn_object("SurvivorBody", "ShooterCharacter")
+        rt.apply_persistent_buffs(body, mut parsed)
+        let on = rt.host.active_buff_actors(body)
+        assert on.len() == 1u64
+        let buff = on[0]
+        assert rt.host.held(buff, "ActiveMissionIndex").as_i32() == 2i32
+        assert rt.host.held(buff, "missiondata:hunt_dodo:complete").as_bool()
+        assert rt.host.held(buff, "missiondata:hunt_dodo:version").as_i32() == 3i32
+
+        // Verify all four MissionData BPVM thunks dispatch cleanly on the live buff.
+        assert blood_ark_bpvm.is_supported_thunk(.None, "SetMissionData_Bool")
+        assert blood_ark_bpvm.is_supported_thunk(.None, "GetMissionData_Bool")
+        assert blood_ark_bpvm.is_supported_thunk(.None, "SetMissionData_Int")
+        assert blood_ark_bpvm.is_supported_thunk(.None, "GetMissionData_Int")
+        let set_b_args = [blood_ark_bpvm.Value.Name("Hunt_Dodo"), blood_ark_bpvm.Value.Name("Complete"), blood_ark_bpvm.Value.Bool(false)].to_vec()
+        let set_b = try { rt.host.call_native(.Some(buff), .None, "SetMissionData_Bool", mut set_b_args)? } catch { _ => .None }
+        assert set_b.is_none()
+        let get_b_args = [blood_ark_bpvm.Value.Name("Hunt_Dodo"), blood_ark_bpvm.Value.Name("Complete"), blood_ark_bpvm.Value.Bool(true)].to_vec()
+        let got_b = try { rt.host.call_native(.Some(buff), .None, "GetMissionData_Bool", mut get_b_args)? } catch { _ => .None }
+        assert got_b == .Some(.Bool(true))
+        assert get_b_args[2] == .Bool(false)
+        let set_i_args = [blood_ark_bpvm.Value.Name("Hunt_Dodo"), blood_ark_bpvm.Value.Name("Version"), blood_ark_bpvm.Value.Int(7i32)].to_vec()
+        let _ = try { rt.host.call_native(.Some(buff), .None, "SetMissionData_Int", mut set_i_args)? } catch { _ => .None }
+        let get_i_args = [blood_ark_bpvm.Value.Name("Hunt_Dodo"), blood_ark_bpvm.Value.Name("Version"), blood_ark_bpvm.Value.Int(0i32)].to_vec()
+        let got_i = try { rt.host.call_native(.Some(buff), .None, "GetMissionData_Int", mut get_i_args)? } catch { _ => .None }
+        assert got_i == .Some(.Bool(true))
+        assert get_i_args[2] == .Int(7i32)
+
+        // Save/refresh to profile, re-parse, and rejoin onto a fresh body.
+        rt.refresh_persistent_profile(body, mut parsed)
+        let saved_bytes = write_ark_profile(parsed)
+        let rejoined = parse_ark_profile(saved_bytes.view_of()) catch { SaveError { .. } => { assert false; return } }
+        let rrecs = rejoined.persistent_buff_records()
+        assert rrecs.len() == 1u64
+        assert persistent_prop_i32(rrecs[0].properties, "ActiveMissionIndex") == .Some(2i32)
+        assert rrecs[0].properties.find_cloned("MissionData").is_some()
+
+        let body2 = rt.host.memory.spawn_object("SurvivorBody2", "ShooterCharacter")
+        rt.apply_persistent_buffs(body2, mut rejoined)
+        // Calling apply a second time does not duplicate the buff.
+        rt.apply_persistent_buffs(body2, mut rejoined)
+        let on2 = rt.host.active_buff_actors(body2)
+        assert on2.len() == 1u64
+        let buff2 = on2[0]
+        assert rt.host.held(buff2, "ActiveMissionIndex").as_i32() == 2i32
+        assert !rt.host.held(buff2, "missiondata:hunt_dodo:complete").as_bool()
+        assert rt.host.held(buff2, "missiondata:hunt_dodo:version").as_i32() == 7i32
     }
 }

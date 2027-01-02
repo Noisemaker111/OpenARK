@@ -39,7 +39,13 @@ fn time_to_make(seconds: f32, least: f32, speed: f32) -> f32 {
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::UsesDurability (0x007ffe60)
-fn wears_out(c: ClassSettings) -> bool { c.on("bUseItemDurability") || c.on("bIsEgg") && !c.text("EggDinoClassToSpawn").is_empty() }
+fn wears_out(c: ClassSettings) -> bool {
+    native_item_uses_durability(
+        c.on("bUseItemDurability"),
+        c.on("bIsEgg"),
+        !c.text("EggDinoClassToSpawn").is_empty(),
+    ) ?? false
+}
 
 /// Whether it may go up to another ARK. `first` is the first item of the game's list of all items: servers that share an
 /// ARK take that one for an item that is not listed at all.
