@@ -1457,7 +1457,8 @@ priv fn call_array_native(host: MemoryHost, f: str, mut args: Vec<Value>) -> Opt
                 let arr = take_array_arg(mut args, 0)
                 let next = Vec.with_capacity<Value>(arr.len())
                 for i in 0..arr.len() {
-                    if arr[i].ue_eq(item) {
+                    let is_empty_str_zero = item == .Int(0i32) && match arr[i] { .Str(s) => s.is_empty(), _ => false }
+                    if arr[i].ue_eq(item) || is_empty_str_zero {
                         removed = true
                     } else {
                         next.push(arr[i].clone())

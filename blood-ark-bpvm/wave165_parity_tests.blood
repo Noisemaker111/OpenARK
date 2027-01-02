@@ -1,0 +1,40 @@
+/// Wave 165 parity tests (verified against ARK stock script traces):
+/// - `SimpleConstructionScript.RootNodes[0]` becomes `RootComponent` in `give_parts` when no native root component is set (`ForestKaijuAppendage_Actor` / `K2_GetRootComponent`).
+/// - `UKismetArrayLibrary::Array_RemoveItem` treats `EX_IntZero` (`.Int(0)`) as empty string `""` for `TArray<FString>` (`BP_OverseerText::Setup`).
+namespace blood_ark_bpvm
+
+test "wave165_scs_root_node_sets_root_component" {
+    let host = ArkNativeHost.new()
+    let def = ClassDef.new("Wave165RootActor_C", .Some("Actor"))
+    host.memory.register_class(move def)
+    let parts: Vec<MadePart> = [
+        MadePart { name: "DefaultSceneRoot", class: "SceneComponent", set: [], is_root: true },
+        MadePart { name: "ExtraScene", class: "SceneComponent", set: [], is_root: false },
+    ]
+    host.memory.parts.insert("wave165rootactor_c", move parts)
+    let actor = host.spawn_actor_at("Wave165RootActor_C", Vec3.zero(), .None)
+    let root = host.held(actor, "RootComponent").as_object()
+    let dsr = host.held(actor, "DefaultSceneRoot").as_object()
+    assert(dsr.is_some())
+    assert(root == dsr)
+}
+
+test "wave165_array_remove_item_int_zero_matches_empty_string" {
+    let host = ArkNativeHost.new()
+    let args: Vec<Value> = [.Array([.Str("")]), .Int(0i32)]
+    let got = host.call_native(.None, .Some("KismetArrayLibrary"), "Array_RemoveItem", mut args) catch { _ => .None }
+    assert(got == .Some(.Bool(true)))
+    match args[0] {
+        .Array(rem) => assert(rem.is_empty()),
+        _ => assert(false),
+    }
+
+    // Non-empty strings including "0" must NOT be removed by .Int(0).
+    let args2: Vec<Value> = [.Array([.Str("0"), .Str("hello")]), .Int(0i32)]
+    let got2 = host.call_native(.None, .Some("KismetArrayLibrary"), "Array_RemoveItem", mut args2) catch { _ => .None }
+    assert(got2 == .Some(.Bool(false)))
+    match args2[0] {
+        .Array(rem) => assert(rem.len() == 2u64),
+        _ => assert(false),
+    }
+}
