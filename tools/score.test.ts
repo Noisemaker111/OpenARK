@@ -68,7 +68,8 @@ describe("score helpers", () => {
       writeFileSync(existingTarget, "original-content\n");
 
       const seen = withEphemeralVerdicts(root, scoresDir, "server", () => {
-        expect(lstatSync(existingTarget).isSymbolicLink()).toBe(true);
+        expect(lstatSync(existingTarget).isFile()).toBe(true);
+        expect(lstatSync(existingTarget).isSymbolicLink()).toBe(false);
         return readFileSync(existingTarget, "utf8");
       });
       expect(seen).toContain("dummy-server-verdicts.tsv");
@@ -80,7 +81,8 @@ describe("score helpers", () => {
       // Cleanup also runs when the callback throws.
       expect(() =>
         withEphemeralVerdicts(root, scoresDir, "client", () => {
-          expect(lstatSync(path.join(root, "client-answers/verdicts.tsv")).isSymbolicLink()).toBe(true);
+          expect(lstatSync(path.join(root, "client-answers/verdicts.tsv")).isFile()).toBe(true);
+          expect(lstatSync(path.join(root, "client-answers/verdicts.tsv")).isSymbolicLink()).toBe(false);
           throw new Error("boom");
         }),
       ).toThrow("boom");

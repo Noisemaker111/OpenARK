@@ -20,7 +20,9 @@ import { createHash } from "node:crypto";
 import {
   appendFileSync,
   closeSync,
+  copyFileSync,
   existsSync,
+  linkSync,
   lstatSync,
   mkdirSync,
   openSync,
@@ -29,7 +31,6 @@ import {
   renameSync,
   rmSync,
   statSync,
-  symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -391,7 +392,11 @@ export function withEphemeralVerdicts<T>(
         backupPath = `${absTarget}.score-bak-${process.pid}`;
         renameSync(absTarget, backupPath);
       }
-      symlinkSync(m.source, absTarget);
+      try {
+        linkSync(m.source, absTarget);
+      } catch {
+        copyFileSync(m.source, absTarget);
+      }
       backups.push({ absTarget, backupPath, createdLink: true });
     }
     return fn();
