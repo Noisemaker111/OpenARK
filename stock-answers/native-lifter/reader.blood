@@ -2991,7 +2991,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
     if cname == "_vsnwprintf" || cname == "_vsnprintf" || cname == "_vswprintf_c_l" || cname == "DecodePointer"
-        || cname == "QueryPerformanceCounter" || cname == "GetCurrentThreadId" || cname == "GetCurrentProcessId" || cname == "TlsAlloc" || cname == "GetLastError" || cname == "Sleep"
+        || cname == "QueryPerformanceCounter" || cname == "GetCurrentThreadId" || cname == "GetCurrentProcessId" || cname == "TlsAlloc" || cname == "GetLastError" || cname == "Sleep" || cname == "MessageBoxW" || cname == "MessageBoxA"
         || cname == "atexit" || cname == "_onexit" || cname == "IsDebuggerPresent"
         || cname.starts_with("ucln_")
         || cname.starts_with("icu_53::")
@@ -3554,6 +3554,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FNavigationRelevantData::~FNavigationRelevantData"
         || cname == "FRWBuffer::Initialize"
         || cname == "FRHICommandListBase::Reset"
+        || cname == "FShaderResource::InitRHI"
+        || (cname == "UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
         || cname == "GetPixelFormatFromRenderTargetFormat"
         || cname == "AShooterCharacter::IsFirstPerson"
         || cname == "UObject::SetLinker"
