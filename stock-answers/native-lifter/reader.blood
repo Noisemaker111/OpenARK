@@ -3505,11 +3505,16 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if cname == "APrimalStructure::CanPickupStructureFromRecentPlacement"
         || cname == "AActor::GetAttachedActors"
         || cname == "FMulticastDelegateBase<FWeakObjectPtr>::AddInternal"
+        || cname == "TMulticastScriptDelegate<FWeakObjectPtr>::AddInternal"
         || cname == "FPrimitiveSceneProxy::SetCollisionEnabled_RenderThread"
         || cname == "FMaterialParameterCollectionInstanceResource::UpdateContents"
         || cname == "USkinnedMeshComponent::InvalidateCachedBounds"
         || cname == "USkeletalMeshComponent::SetMorphTarget"
         || cname == "FRWBuffer::Release"
+        || cname == "FRWBuffer::Initialize"
+        || cname == "FRHICommandListBase::Reset"
+        || cname == "GetPixelFormatFromRenderTargetFormat"
+        || cname == "AShooterCharacter::IsFirstPerson"
         || cname == "UObject::SetLinker"
         || (cname.starts_with("TGraphTask<") && cname.ends_with(">::SetupPrereqs"))
         || cname == "UObject::Serialize"
@@ -3525,6 +3530,14 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             s.set_reg(mut r.arena, REG_RAX, pred_v)
         } else if cname == "APrimalStructure::CanPickupStructureFromRecentPlacement" {
             let p_name = "pred_can_pickup_${r.arena.nodes.len()}"
+            let pred_v = r.arena.named(64u32, p_name)
+            s.set_reg(mut r.arena, REG_RAX, pred_v)
+        } else if cname == "AShooterCharacter::IsFirstPerson" {
+            let p_name = "pred_is_first_person_${r.arena.nodes.len()}"
+            let pred_v = r.arena.named(64u32, p_name)
+            s.set_reg(mut r.arena, REG_RAX, pred_v)
+        } else if cname == "GetPixelFormatFromRenderTargetFormat" {
+            let p_name = "pred_pixel_format_${r.arena.nodes.len()}"
             let pred_v = r.arena.named(64u32, p_name)
             s.set_reg(mut r.arena, REG_RAX, pred_v)
         } else {
@@ -3607,6 +3620,16 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         }
         let pred_v = r.arena.named(64u32, p_name)
         s.set_reg(mut r.arena, REG_RAX, pred_v)
+        return true
+    }
+    if cname == "TArray<wchar_t,TSizedDefaultAllocator<32> >::TArray<wchar_t,TSizedDefaultAllocator<32> >" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let _ = try {
+            r.store_mem(mut pl, rcx, z64, mut s)?
+            r.store_mem(mut pl, r.arena.add(rcx, r.arena.const_u64(8u64, 64u32)), z64, mut s)?
+        } catch { _ => {} }
+        s.set_reg(mut r.arena, REG_RAX, rcx)
         return true
     }
     if cname == "TArray<unsigned int,TSizedDefaultAllocator<32> >::TArray<unsigned int,TSizedDefaultAllocator<32> >" {
