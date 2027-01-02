@@ -3183,6 +3183,28 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, z)
         return true
     }
+    if cname == "UPrimalInventoryComponent::FindItem" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let rdx = s.get_reg(mut r.arena, REG_RDX)
+        let r8 = r.arena.ext(s.get_reg(mut r.arena, REG_R8), 0u32, 1u32)
+        let r9 = r.arena.ext(s.get_reg(mut r.arena, REG_R9), 0u32, 1u32)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        args.push(rdx)
+        args.push(r8)
+        args.push(r9)
+        let kinds = Vec.new<str>()
+        kinds.push("thing")
+        kinds.push("thing")
+        kinds.push("bool")
+        kinds.push("bool")
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">${cname}", args: args, arg_kinds: kinds })
+        let item_sym = r.arena.intern_sym("found_item_${r.arena.nodes.len()}")
+        if !r.base_kinds.contains(item_sym) { r.base_kinds.insert(item_sym, "UPrimalItem") }
+        let item_ptr = r.arena.ptr_sym(item_sym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, item_ptr)
+        return true
+    }
     if cname == "AActor::Stasis" || cname == "AActor::Unstasis" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let args = Vec.new<u32>()
@@ -3807,8 +3829,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
 
-    // 1b. UE4 type-check intrinsics (`UObjectBaseUtility::IsA`, `UClass::IsChildOf`)
-    if cname == "UObjectBaseUtility::IsA" || cname == "UClass::IsChildOf" || cname.starts_with("UObjectBaseUtility::IsA<") {
+    // 1b. UE4 type-check intrinsics (`UObjectBaseUtility::IsA`, `UStruct::IsChildOf`, `UClass::IsChildOf`)
+    if cname == "UObjectBaseUtility::IsA" || cname == "UStruct::IsChildOf" || cname == "UClass::IsChildOf" || cname.starts_with("UObjectBaseUtility::IsA<") {
         let obj = s.get_reg(mut r.arena, REG_RCX)
         let cls_arg = s.get_reg(mut r.arena, REG_RDX)
         let cls_name = match r.arena.nodes[cls_arg.to_u64()].op.clone() {

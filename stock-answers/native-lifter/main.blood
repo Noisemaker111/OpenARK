@@ -125,7 +125,7 @@ fn write_line(s: str) needs { std.sys.Stdio } {
 /// when the dynamic state joins would exceed the arena guard or budget.
 fn lift_function_with_fallback(pe: PeImage, syms: SymbolTable, mut pl: Places, sig: FnSig, emit_name: str, code: [u8], start: u64) -> Result<(SymReader, LiftedFunction), LiftError> {
     let r = SymReader.new()
-    r.max_insns = 40000u64
+    r.max_insns = 100000u64
     let first: Result<LiftedFunction, LiftError> = try {
         let lifted = r.lift_function_full(pe, syms, mut pl, true, sig.clone(), emit_name.clone(), code, start)?
         if r.arena.nodes.len() > 131072u64 {
@@ -140,7 +140,7 @@ fn lift_function_with_fallback(pe: PeImage, syms: SymbolTable, mut pl: Places, s
         .Err(e1) => {
             if r.dyn_used {
                 let r2 = SymReader.new()
-                r2.max_insns = 40000u64
+                r2.max_insns = 100000u64
                 r2.no_dynamic = true
                 let second: Result<LiftedFunction, LiftError> = try {
                     let lifted2 = r2.lift_function_full(pe, syms, mut pl, true, sig.clone(), emit_name.clone(), code, start)?

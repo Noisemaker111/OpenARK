@@ -357,3 +357,31 @@ test "AActor::Stasis and Unstasis set and clear bStasised bit at +0x90" {
     let after_unstasis = r.fetch_mem(pe, syms, mut pl, f_addr, 4u32, s) catch { _ => r.arena.const_u64(0xffu64, 32u32) }
     assert(r.arena.is_const_val(after_unstasis, 0u64))
 }
+
+test "UPrimalInventoryComponent::FindItem returns typed UPrimalItem pointer and UStruct::IsChildOf emits Isa" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    let syms = SymbolTable.empty()
+    let pl = Places.empty()
+    let s = SymState.new()
+    let inv_sym = r.arena.intern_sym("inv")
+    let inv_ptr = r.arena.ptr_sym(inv_sym, 0i64)
+    let id_ptr = r.arena.ptr_sym(r.arena.intern_sym("id"), 0i64)
+    let z64 = r.arena.const_u64(0u64, 64u32)
+    s.set_reg(mut r.arena, REG_RCX, inv_ptr)
+    s.set_reg(mut r.arena, REG_RDX, id_ptr)
+    s.set_reg(mut r.arena, REG_R8, z64)
+    s.set_reg(mut r.arena, REG_R9, z64)
+    assert(r.try_intrinsic(pe, syms, mut pl, "UPrimalInventoryComponent::FindItem", mut s) catch { _ => false })
+    let item = s.get_reg(mut r.arena, REG_RAX)
+    assert(!r.arena.is_const_val(item, 0u64))
+    let .Some(pair) = r.resolve_ptr(item) else { assert(false); return }
+    assert((r.base_kinds.lookup(pair.0) ?? "") == "UPrimalItem")
+
+    let cls_sym = r.arena.registered(REG_CLASS, "APrimalCharacter")
+    s.set_reg(mut r.arena, REG_RCX, item)
+    s.set_reg(mut r.arena, REG_RDX, cls_sym)
+    assert(r.try_intrinsic(pe, syms, mut pl, "UStruct::IsChildOf", mut s) catch { _ => false })
+    let is_child = s.get_reg(mut r.arena, REG_RAX)
+    assert(!r.arena.is_const_val(is_child, 0u64))
+}
