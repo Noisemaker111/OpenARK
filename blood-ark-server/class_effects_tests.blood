@@ -166,6 +166,22 @@ test "APrimalDinoCharacter::CanDragCharacter emits BPCanDragCharacter trace when
     assert out.contains(">AActor::ProcessEvent(@this;,@function APrimalDinoCharacter::BPCanDragCharacter;,@stack65624;{Character=@;})")
 }
 
+test "APrimalCharacter::OnStartJump and OnStopJump route PrimalDinoCharacter through InterceptInputEvent trace" {
+    let dino = native_settings("PrimalDinoCharacter")
+    dino.values.insert("bJumpOnRelease", .Flag { v: false })
+    dino.values.insert("bUseBlueprintJumpInputEvents", .Flag { v: false })
+    let frame = "exec|.Class=@class APrimalDinoCharacter;|.Outer=@level;|.Role=3|.bPressedJump=F|.bReplicateDesiredRotation=T|.level.Actors=(TransArray Items=(Container Data=[@settings;],Capacity=1,Storage=@object5;),Owner=@level;)|.level.OwningWorld=@world;|.world.PersistentLevel=@level;|.world.bActorsInitialized=T|.world.bBegunPlay=T"
+    let start_out = dino.method_effect("APrimalCharacter::OnStartJump", frame) ?? ""
+    assert start_out.starts_with("-|.bPressedJump=T|>folded%5bFGuid::FGuid/+77%5d(@stack66104;)")
+    assert start_out.contains(">APawn::InterceptInputEvent_Implementation(@this;,@stack70400;)")
+    assert start_out.contains(">AActor::IsShooterCharacter(@this;)")
+    let stop_out = dino.method_effect("APrimalCharacter::OnStopJump", frame) ?? ""
+    assert stop_out.starts_with("-|>folded%5bFGuid::FGuid/+77%5d(@stack65560;)")
+    assert stop_out.contains(">FMalloc::Realloc(@GMalloc;,@;,66,0)")
+    assert stop_out.contains(">FGenericPlatformString::Convert<char%2cwchar_t%3e(@object2;,13,@constant5795;,13,63)")
+    assert stop_out.contains(">APawn::InterceptInputEvent_Implementation(@this;,@stack69520;)")
+}
+
 test "a folded home-slot save retains its symbol group without arguments" {
     let container = native_settings("PrimalStructureItemContainer")
     container.values.insert("bUseBPSetPlayerConstructor", .Flag { v: false })

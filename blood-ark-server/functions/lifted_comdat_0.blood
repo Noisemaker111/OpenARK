@@ -1534,7 +1534,114 @@ pub fn a_primal_character_net_update_tribe_name(this: APrimalCharacter, arg1: u6
 }
 
 /// @derived pure-blood APrimalCharacter::OnStartJump
-pub fn a_primal_character_on_start_jump(mut this: APrimalCharacter, n1_1: AShooterPlayerController, n20_9: APrimalCharacter, mut heard: Heard) {
+priv fn emit_intercept_input_event(input_name: str, len: u64, native: str, is_start: bool, mut heard: Heard) {
+    if !heard.on { return }
+    let start_cls = if native.is_empty() { "APrimalCharacter" } else { "A$native" }
+    let (s_str, s_arg, s_map, s_if, s_frm, s_prp, s_hlp, s_def, c_const, dbg_idx) = if is_start {
+        ("@stack66104;", "@stack66576;", "@stack66600;", "@stack66592;", "@stack66872;", "@stack66912;", "@stack66776;", "@stack70400;", "@constant5779;", "20")
+    } else {
+        ("@stack65560;", "@stack65696;", "@stack65720;", "@stack65712;", "@stack65992;", "@stack66032;", "@stack65896;", "@stack69520;", "@constant5795;", "20")
+    }
+    let s_pad = if is_start { "@stack66896;" } else { "@stack66016;" }
+    let realloc_sz = if is_start { 32u64 } else { 33u64 }
+    let bytes = len * 2u64
+    let realloc_bytes = if is_start { 64u64 } else { 66u64 }
+    let fn_tag = "@function APawn::InterceptInputEvent;"
+    let prop_tag = "@property APawn::InterceptInputEvent.InputName;"
+    let arg_obj = "$s_arg{InputName=s$input_name;}"
+    heard.call(">folded%5bFGuid::FGuid/+77%5d($s_str)")
+    heard.call(">folded%5bCXAPOBase::CalcInputFrames/+6%5d(~,$len)")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized($s_str,$len)")
+    heard.call(">DefaultCalculateSlack<int%3e($len,0,2)")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation($s_str,0,$realloc_sz,2)")
+    heard.call(">FMalloc::Realloc(@GMalloc;,@;,$realloc_bytes,0)")
+    heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(@object2;,$len,$c_const,$len,63)")
+    heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},$s_str)")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation($s_arg,0,$len,2)")
+    heard.call(">FMalloc::Realloc(@GMalloc;,@;,$bytes,0)")
+    heard.call(">MSVCR120%21memcpy(@object3;,@object2;,$bytes)")
+    heard.call(">UClass::FindFunctionByName(@class $start_cls;,nInterceptInputEvent;,~)")
+    let cur = start_cls.clone()
+    for _step in 0u64..8u64 {
+        if cur.is_empty() { break }
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map $cur;,$s_map,nInterceptInputEvent;)")
+        heard.call(">folded-low32(nInterceptInputEvent;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map $cur+56;)")
+        if cur == "APrimalDinoCharacter" {
+            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UDataListEntryInterface;,$s_if,nInterceptInputEvent;)")
+        } else if cur == "APrimalCharacter" {
+            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UHUDInterface;,$s_if,nInterceptInputEvent;)")
+            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UTargetableInterface;,$s_if,nInterceptInputEvent;)")
+            heard.call(">folded-low32(nInterceptInputEvent;)")
+            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UTargetableInterface+56;)")
+        }
+        if cur == "APawn" { break }
+        cur = ark_parent(cur)
+    }
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APawn;,$dbg_idx)")
+    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},$fn_tag,$arg_obj)")
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},$fn_tag,$arg_obj)")
+    heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},$fn_tag,$arg_obj,@;)")
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(@this+304;)")
+    heard.call(">__chkstk(32)")
+    heard.call(">FFrame::FFrame($s_frm,${heard.thing(ark_place(1, 0))},$fn_tag,$s_prp,@;,$prop_tag)")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e($s_hlp)")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType($s_hlp)")
+    heard.call(">MSVCR120%21memcpy($s_prp,$s_arg,16)")
+    heard.call(">MSVCR120%21memset($s_pad,0,0)")
+    heard.call(">UFunction::Invoke($fn_tag,${heard.thing(ark_place(1, 0))},$s_frm,@no result;)")
+    heard.call(">APawn::execInterceptInputEvent(${heard.thing(ark_place(1, 0))},$s_frm,@no result;)")
+    heard.call(">TPropertyTypeFundamentals<FString%3e::GetDefaultPropertyValue($s_def)")
+    heard.call(">folded%5bFGuid::FGuid/+77%5d($s_def)")
+    heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d($prop_tag,$s_def,$s_prp)")
+    heard.call(">TProperty<FString%2cUProperty%3e::CopyValuesInternal($prop_tag,$s_def,$s_prp,1)")
+    heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d($s_def,$s_prp)")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation($s_def,0,$len,2)")
+    heard.call(">FMalloc::Realloc(@GMalloc;,@;,$bytes,0)")
+    heard.call(">MSVCR120%21memcpy(@object4;,@object3;,$bytes)")
+    heard.call(">APawn::InterceptInputEvent_Implementation(${heard.thing(ark_place(1, 0))},$s_def)")
+    heard.call(">FMalloc::Free(@GMalloc;,@object4;)")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    heard.call(">FFrame::~FFrame($s_frm)")
+    heard.call(">KERNEL32%21GetCurrentThreadId()")
+    heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e($s_hlp)")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    heard.call(">FMalloc::Free(@GMalloc;,@object3;)")
+    heard.call(">folded%5bFString::~FString/+1185%5d($s_str)")
+    heard.call(">FMalloc::Free(@GMalloc;,@object2;)")
+}
+
+priv fn emit_bp_jump_event(ev_name: str, native: str, s_map: str, s_if: str, dbg_idx: str, mut heard: Heard) {
+    if !heard.on { return }
+    let start_cls = if native.is_empty() { "APrimalCharacter" } else { "A$native" }
+    let fn_tag = "@function APrimalCharacter::$ev_name;"
+    heard.call(">APrimalCharacter::$ev_name(${heard.thing(ark_place(1, 0))})")
+    heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},n$ev_name;)")
+    heard.call(">UClass::FindFunctionByName(@class $start_cls;,n$ev_name;,~)")
+    let cur = start_cls.clone()
+    for _step in 0u64..8u64 {
+        if cur.is_empty() { break }
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map $cur;,$s_map,n$ev_name;)")
+        heard.call(">folded-low32(n$ev_name;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map $cur+56;)")
+        if cur == "APrimalDinoCharacter" {
+            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UDataListEntryInterface;,$s_if,n$ev_name;)")
+        }
+        if cur == "APrimalCharacter" { break }
+        cur = ark_parent(cur)
+    }
+    heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APrimalCharacter;,$dbg_idx)")
+    heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},$fn_tag,@;)")
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},$fn_tag,@;)")
+    heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+}
+
+pub fn a_primal_character_on_start_jump(mut this: APrimalCharacter, n1_1: AShooterPlayerController, n20_9: APrimalCharacter, native: str, mut heard: Heard) {
     let b1 = (this.controller == 0u64)
     let b2 = (b1 || !heard.is_a(this.controller, "AShooterPlayerController"))
     let b3 = (b2 || b1)
@@ -1575,20 +1682,14 @@ pub fn a_primal_character_on_start_jump(mut this: APrimalCharacter, n1_1: AShoot
     let b38 = (b30 && (b36 && b21))
     let b39 = (b30 && (b36 && b26))
     let b40 = (b30 && this.b_use_blueprint_jump_input_events)
-    if heard.on { heard.call(">folded%5bFGuid::FGuid/+78%5d()") }
-    if heard.on { heard.call(">folded%5bCXAPOBase::CalcInputFrames/+6%5d()") }
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -568))},${12u64})") }
-    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(0u64)},${24u64})") }
-    if heard.on { heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${heard.thing(ark_place(6, 0))},${12u64},${0x143a47540u64},${12u64})") }
-    if heard.on { heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -568))})") }
-    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(0u64)},${24u64})") }
-    if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x495d758)})") }
-    if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(v14)},${heard.thing(ark_place(4, -1040))})") }
-    if heard.on { heard.call(">FMalloc::Free(${heard.thing(ark_place(6, 0))})") }
-    if heard.on { heard.call(">folded%5bFString::~FString/+1185%5d()") }
-    if heard.on { heard.call(">FMalloc::Free(${heard.thing(ark_place(6, 0))})") }
+    emit_intercept_input_event("JumpPressed", 12u64, native, true, mut heard)
     if heard.on { heard.call(">APrimalCharacter::IsInputAllowed(${heard.thing(ark_place(1, 0))})") }
-    if heard.on { heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d()") }
+    if heard.on {
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(this.controller)})")
+        heard.call(">AShooterPlayerController::StaticClass()")
+        heard.call(">AShooterPlayerController::GetPrivateStaticClass(@symbol `string';)")
+        heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.controller)},@class AShooterPlayerController;)")
+    }
     if heard.on && (b16) {
         heard.call(">AShooterPlayerController::IsGameInputAllowed(${heard.thing(v17)})")
     }
@@ -1692,82 +1793,24 @@ pub fn a_primal_character_on_start_jump(mut this: APrimalCharacter, n1_1: AShoot
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(n1_1.pawn)})")
     }
     if heard.on && (b40) {
-        heard.call(">APrimalCharacter::BP_OnJumpPressed(${heard.thing(ark_place(1, 0))})")
-    }
-    if heard.on && (b40) {
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(this.f_0x4932f10)})")
-    }
-    if heard.on && (b40) {
-        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(v14)},${heard.thing(0u64)})")
+        emit_bp_jump_event("BP_OnJumpPressed", native, "@stack66632;", "@stack66624;", "379", mut heard)
     }
     if heard.on && (b30) {
-        heard.call(">folded%5bRendererExec/+13073%5d()")
+        heard.call(">AActor::IsShooterCharacter(${heard.thing(ark_place(1, 0))})")
     }
-    this.b_is_crouched = (if b13 { ((this.f_0x59c & 0x1u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59c & 0x1u8) != 0u8) } else { this.b_is_crouched }) })
-    this.b_is_prone = (if b13 { ((this.f_0x59c & 0x2u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59c & 0x2u8) != 0u8) } else { this.b_is_prone }) })
-    this.b_can_ever_prone = (if b13 { ((this.f_0x59c & 0x4u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59c & 0x4u8) != 0u8) } else { this.b_can_ever_prone }) })
-    this.b_can_ever_crouch = (if b13 { ((this.f_0x59c & 0x8u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59c & 0x8u8) != 0u8) } else { this.b_can_ever_crouch }) })
-    this.b_replicate_desired_rotation = (if b13 { ((this.f_0x59c & 0x10u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59c & 0x10u8) != 0u8) } else { this.b_replicate_desired_rotation }) })
-    // APrimalCharacter::OnStartJump
-    this.b_use_bp_override_character_sound = (if b13 { ((this.f_0x59c & 0x20u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59c & 0x20u8) != 0u8) } else { this.b_use_bp_override_character_sound }) })
-    // APrimalCharacter::OnStartJump
-    this.b_use_bp_override_character_particle = (if b13 { ((this.f_0x59c & 0x40u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59c & 0x40u8) != 0u8) } else { this.b_use_bp_override_character_particle }) })
-    this.b_pressed_jump = (if b13 { ((this.f_0x59c & 0x80u8) != 0u8) } else { (!this.b_jump_on_release || ((this.f_0x59c & 0x80u8) != 0u8)) })
-    this.b_client_updating = (if b13 { ((this.f_0x59d & 0x1u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59d & 0x1u8) != 0u8) } else { this.b_client_updating }) })
-    this.b_is_playing_turning_anim = (if b13 { ((this.f_0x59d & 0x2u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59d & 0x2u8) != 0u8) } else { this.b_is_playing_turning_anim }) })
-    this.b_client_was_falling = (if b13 { ((this.f_0x59d & 0x4u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59d & 0x4u8) != 0u8) } else { this.b_client_was_falling }) })
-    this.b_client_resimulate_root_motion = (if b13 { ((this.f_0x59d & 0x8u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59d & 0x8u8) != 0u8) } else { this.b_client_resimulate_root_motion }) })
-    this.b_sim_gravity_disabled = (if b13 { ((this.f_0x59d & 0x10u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59d & 0x10u8) != 0u8) } else { this.b_sim_gravity_disabled }) })
-    this.b_is_big_pusher = (if b13 { ((this.f_0x59d & 0x20u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59d & 0x20u8) != 0u8) } else { this.b_is_big_pusher }) })
-    this.b_can_be_pushed = (if b13 { ((this.f_0x59d & 0x40u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59d & 0x40u8) != 0u8) } else { this.b_can_be_pushed }) })
-    this.b_can_push_others = (if b13 { ((this.f_0x59d & 0x80u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59d & 0x80u8) != 0u8) } else { this.b_can_push_others }) })
-    this.b_set_default_movement_mode = (if b13 { ((this.f_0x59e & 0x1u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59e & 0x1u8) != 0u8) } else { this.b_set_default_movement_mode }) })
-    // APrimalCharacter::OnStartJump
-    this.b_override_walking_velocity = (if b13 { ((this.f_0x59e & 0x2u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59e & 0x2u8) != 0u8) } else { this.b_override_walking_velocity }) })
-    // APrimalCharacter::OnStartJump
-    this.b_override_swimming_buoyancy = (if b13 { ((this.f_0x59e & 0x4u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59e & 0x4u8) != 0u8) } else { this.b_override_swimming_buoyancy }) })
-    // APrimalCharacter::OnStartJump
-    this.b_override_swimming_velocity = (if b13 { ((this.f_0x59e & 0x8u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59e & 0x8u8) != 0u8) } else { this.b_override_swimming_velocity }) })
-    // APrimalCharacter::OnStartJump
-    this.b_override_swimming_acceleration = (if b13 { ((this.f_0x59e & 0x10u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59e & 0x10u8) != 0u8) } else { this.b_override_swimming_acceleration }) })
-    // APrimalCharacter::OnStartJump
-    this.b_override_new_fall_velocity = (if b13 { ((this.f_0x59e & 0x20u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59e & 0x20u8) != 0u8) } else { this.b_override_new_fall_velocity }) })
-    // APrimalCharacter::OnStartJump
-    this.b_override_flying_velocity = (if b13 { ((this.f_0x59e & 0x40u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59e & 0x40u8) != 0u8) } else { this.b_override_flying_velocity }) })
-    this.b_prevent_water_hop_correction_vel_change = (if b13 { ((this.f_0x59e & 0x80u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59e & 0x80u8) != 0u8) } else { this.b_prevent_water_hop_correction_vel_change }) })
-    this.b_uses_root_motion = (if b13 { ((this.f_0x59f & 0x1u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59f & 0x1u8) != 0u8) } else { this.b_uses_root_motion }) })
-    this.b_based_uses_fast_path_smc_tick = (if b13 { ((this.f_0x59f & 0x2u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59f & 0x2u8) != 0u8) } else { this.b_based_uses_fast_path_smc_tick }) })
-    this.b_based_uses_fast_path_move_tick = (if b13 { ((this.f_0x59f & 0x4u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59f & 0x4u8) != 0u8) } else { this.b_based_uses_fast_path_move_tick }) })
-    this.b_force_unfreeze_ik_next_frame = (if b13 { ((this.f_0x59f & 0x8u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59f & 0x8u8) != 0u8) } else { this.b_force_unfreeze_ik_next_frame }) })
-    this.b_force_replication_without_controller = (if b13 { ((this.f_0x59f & 0x10u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59f & 0x10u8) != 0u8) } else { this.b_force_replication_without_controller }) })
-    this.b_use_modify_saved_move_acceleration_pre_rep = (if b13 { ((this.f_0x59f & 0x20u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59f & 0x20u8) != 0u8) } else { this.b_use_modify_saved_move_acceleration_pre_rep }) })
-    this.b_use_modify_saved_move_acceleration_post_rep = (if b13 { ((this.f_0x59f & 0x40u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59f & 0x40u8) != 0u8) } else { this.b_use_modify_saved_move_acceleration_post_rep }) })
-    this.b_use_bp_validate_stored_client_movement_inputs = (if b13 { ((this.f_0x59f & 0x80u8) != 0u8) } else { (if this.b_jump_on_release { ((this.f_0x59f & 0x80u8) != 0u8) } else { this.b_use_bp_validate_stored_client_movement_inputs }) })
+    if heard.on {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if !b13 && !this.b_jump_on_release {
+        this.b_pressed_jump = true
+    }
 }
 
 /// @derived pure-blood APrimalCharacter::OnStopJump
-pub fn a_primal_character_on_stop_jump(mut this: APrimalCharacter, mut heard: Heard) {
-    let v1 = ark_place(3, 0)
-    if heard.on { heard.call(">folded%5bFGuid::FGuid/+78%5d()") }
-    if heard.on { heard.call(">folded%5bCXAPOBase::CalcInputFrames/+6%5d()") }
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(4, -24))},${13u64})") }
-    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(0u64)},${26u64})") }
-    if heard.on { heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e(${heard.thing(ark_place(6, 0))},${13u64},${0x143a47698u64},${13u64})") }
-    if heard.on { heard.call(">APawn::InterceptInputEvent(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -24))})") }
-    if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(0u64)},${26u64})") }
-    if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x495d758)})") }
-    if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(v1)},${heard.thing(ark_place(4, -160))})") }
-    if heard.on { heard.call(">FMalloc::Free(${heard.thing(ark_place(6, 0))})") }
-    if heard.on { heard.call(">folded%5bFString::~FString/+1185%5d()") }
-    if heard.on { heard.call(">FMalloc::Free(${heard.thing(ark_place(6, 0))})") }
-    if heard.on && (this.b_use_blueprint_jump_input_events) {
-        heard.call(">APrimalCharacter::BP_OnJumpReleased(${heard.thing(ark_place(1, 0))})")
-    }
-    if heard.on && (this.b_use_blueprint_jump_input_events) {
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(this.f_0x4932f18)})")
-    }
-    if heard.on && (this.b_use_blueprint_jump_input_events) {
-        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(v1)},${heard.thing(0u64)})")
+pub fn a_primal_character_on_stop_jump(mut this: APrimalCharacter, native: str, mut heard: Heard) {
+    emit_intercept_input_event("JumpReleased", 13u64, native, false, mut heard)
+    if heard.on && this.b_use_blueprint_jump_input_events {
+        emit_bp_jump_event("BP_OnJumpReleased", native, "@stack65752;", "@stack65744;", "378", mut heard)
     }
     this.b_pressed_jump = this.b_jump_on_release
 }
