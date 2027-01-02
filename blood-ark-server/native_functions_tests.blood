@@ -681,6 +681,11 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
     assert !native_item_can_be_ark_tribute(true, true, false)
     assert !native_item_can_be_ark_tribute(false, false, false)
     assert !native_item_can_be_ark_tribute(false, true, true)
+    assert native_item_can_repair(true, true, false, 50.0f32, 100.0f32)
+    assert !native_item_can_repair(true, true, false, 100.0f32, 100.0f32)
+    assert !native_item_can_repair(false, true, false, 50.0f32, 100.0f32)
+    assert !native_item_can_repair(true, false, false, 50.0f32, 100.0f32)
+    assert !native_item_can_repair(true, true, true, 50.0f32, 100.0f32)
 }
 
 test "step_charges stops on sharp turn and applies knock-back impulse on ram" {

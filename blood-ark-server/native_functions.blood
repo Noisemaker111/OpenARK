@@ -2137,6 +2137,36 @@ pub fn native_item_can_be_ark_tribute(prevent_upload: bool, can_tribute: bool, m
     )
 }
 
+/// Evaluates `UPrimalItem::CanRepair` directly through `LiveObjectTable` for an item with durability `durability`/`full`.
+pub fn native_item_can_repair(uses_durability: bool, allow_repair: bool, is_blueprint: bool, durability: f32, full: f32) -> bool {
+    let objs = LiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let classes: Map<u64, blood_ark_server_functions.UClass> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent {
+        object_flags: 0u32,
+        b_has_cached_owner: true,
+        cached_owner: 0u64,
+        b_repairing_enabled: true,
+    })
+    let item = blood_ark_server_functions.UPrimalItem {
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        b_use_item_durability: uses_durability,
+        b_allow_repair: allow_repair,
+        b_is_blueprint: is_blueprint,
+        b_use_bp_get_item_durability_percentage: false,
+        crafting_resource_requirements_count: 1i32,
+        crafting_requires_inventory_component_count: 0i32,
+        item_durability: durability,
+        max_durabiltiy_override: full,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.UPrimalItem.can_repair(item, true, objs.items, classes, uobjs, mut invs, objs.program, mut heard)
+}
+
 /// Evaluates `APrimalCharacter::CanIgnoreImmobilizationTrap` flags, returning `(ignores, force_trigger)`.
 pub fn native_character_can_ignore_trap(ignore_all: bool, prevent_immob: bool, force_trigger: bool, trap_pkg: str) -> Option<(bool, bool)> {
     let frame = "member|@class $trap_pkg;|F|.bIgnoreAllImmobilizationTraps=${if ignore_all { "T" } else { "F" }}|.bForceTriggerIgnoredTraps=${if force_trigger { "T" } else { "F" }}|.bPreventImmobilization=${if prevent_immob { "T" } else { "F" }}|.ImmobilizationTrapsToIgnore#num=0"

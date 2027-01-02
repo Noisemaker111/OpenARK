@@ -376,7 +376,7 @@ priv fn ArkServer.queue_repair(mut srv: ArkServer, pi: u64, ai: u64, comp: Netwo
     }
     if !inv.takes_an_entry() { return }
     let s = srv.item_settings(it.kind)
-    if !s.on("bUseItemDurability") || !s.on("bAllowRepair") { return }
+    if !native_item_can_repair(s.on("bUseItemDurability"), s.on("bAllowRepair"), it.is_blueprint, it.durability, full) { return }
     if !srv.can_make_at(at, it.kind, true) {
         srv.log_net("[net-repair] pi=$pi ${item_name(it.kind)} is not mended here")
         return
