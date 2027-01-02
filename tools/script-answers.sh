@@ -111,16 +111,35 @@ ensure_bpvm() {
   if [ -n "$part" ] && [ "$part" != "moving bodies" ]; then
     profile=dev flag=--dev
   fi
-  local key tmp
+  local key shared_dir shared_bin tmp
   key=$(bpvm_build_key "$profile")
+  shared_dir=${OPENARK_TOOLS_CACHE:-/insta_volume/box-cache/openark-tools}
   bpvm_bin=$cache/bin/bpvm-$profile-$key
-  if [ ! -x "$bpvm_bin" ]; then
-    tmp=$bpvm_bin.$$.part
-    if ! (cd bin/blood-ark-bpvm && blood build "$flag" -o "$tmp" >&2); then
-      blood pkg fetch >&2
-      (cd bin/blood-ark-bpvm && blood build "$flag" -o "$tmp" >&2)
+  shared_bin=$shared_dir/bpvm-$profile-$key
+  if [ ! -x "$bpvm_bin" ] && [ -x "$shared_bin" ]; then
+    bpvm_bin=$shared_bin
+  elif [ ! -x "$bpvm_bin" ]; then
+    mkdir -p "$cache/bin"
+    (
+      flock 9
+      if [ -x "$bpvm_bin" ] || [ -x "$shared_bin" ]; then exit 0; fi
+      tmp=$bpvm_bin.$$.part
+      if ! (cd bin/blood-ark-bpvm && blood build "$flag" -o "$tmp" >&2); then
+        blood pkg fetch >&2
+        if ! (cd bin/blood-ark-bpvm && blood build "$flag" -o "$tmp" >&2); then
+          rm -f "$tmp"
+          exit 1
+        fi
+      fi
+      mv -f "$tmp" "$bpvm_bin"
+      if [ -d "$shared_dir" ] && [ -w "$shared_dir" ]; then
+        ln -f "$bpvm_bin" "$shared_bin.$$.part" 2>/dev/null || cp -f "$bpvm_bin" "$shared_bin.$$.part" 2>/dev/null || true
+        [ ! -e "$shared_bin.$$.part" ] || mv -f "$shared_bin.$$.part" "$shared_bin" 2>/dev/null || rm -f "$shared_bin.$$.part"
+      fi
+    ) 9>"$bpvm_bin.lock"
+    if [ ! -x "$bpvm_bin" ] && [ -x "$shared_bin" ]; then
+      bpvm_bin=$shared_bin
     fi
-    mv "$tmp" "$bpvm_bin"
   fi
   export BPVM=$bpvm_bin
 }
@@ -168,22 +187,8 @@ if [ -n "$ask" ]; then
   rm -f "$out"/*.gz
   bpvm_pid=""
   if [ -z "$number" ] && [ -z "$bpvm_bin" ]; then
-    bpvm_profile=release bpvm_flag=--release
-    if [ -n "$part" ] && [ "$part" != "moving bodies" ]; then
-      bpvm_profile=dev bpvm_flag=--dev
-    fi
-    bpvm_bin=$cache/bin/bpvm-$bpvm_profile-$(bpvm_build_key "$bpvm_profile")
-    if [ ! -x "$bpvm_bin" ]; then
-      (
-        tmp=$bpvm_bin.$$.part
-        if ! (cd bin/blood-ark-bpvm && blood build "$bpvm_flag" -o "$tmp" >&2); then
-          blood pkg fetch >&2
-          (cd bin/blood-ark-bpvm && blood build "$bpvm_flag" -o "$tmp" >&2)
-        fi
-        mv "$tmp" "$bpvm_bin"
-      ) &
-      bpvm_pid=$!
-    fi
+    ensure_bpvm &
+    bpvm_pid=$!
   fi
   # What is worked out from ARK's program once is kept, so the first process does it alone.
   [ -e "$cache/worked-out" ] || { "$venv/bin/python" stock-answers/script_questions.py prime && touch "$cache/worked-out"; }

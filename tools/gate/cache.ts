@@ -22,16 +22,54 @@ const FIXED_TOOLS = [
   "repo-check", "portmap", "perl", "python3", "tsc", "npx",
 ];
 
-// Hashing a >5 MB compiler/runtime binary once per process is enough; small tools are hashed
-// every time so a rewritten script always invalidates the cache even with similar metadata.
+// Hashing a >5 MB compiler/runtime binary once per (real, size, mtime, ctime, ino) is enough;
+// small tools are hashed every time so a rewritten script always invalidates the cache.
 const bigFileHashes = new Map<string, string>();
+const BIG_FILE_CACHE_PATH = path.join(process.env.TMPDIR ?? "/var/tmp", "openark-tool-hash-cache-v1.json");
+let bigFileCacheLoaded = false;
+let bigFileCacheDirty = false;
+function loadBigFileCache(): void {
+  if (bigFileCacheLoaded) return;
+  bigFileCacheLoaded = true;
+  try {
+    const raw = JSON.parse(readFileSync(BIG_FILE_CACHE_PATH, "utf8")) as Record<string, string>;
+    if (raw && typeof raw === "object") {
+      for (const [k, v] of Object.entries(raw)) {
+        if (typeof v === "string" && /^[0-9a-f]{64}$/.test(v)) bigFileHashes.set(k, v);
+      }
+    }
+  } catch {
+    // Missing or corrupt memo just recomputes exact hashes.
+  }
+}
+function saveBigFileCache(): void {
+  if (!bigFileCacheDirty) return;
+  bigFileCacheDirty = false;
+  try {
+    const obj: Record<string, string> = {};
+    for (const [k, v] of bigFileHashes) obj[k] = v;
+    const tmp = `${BIG_FILE_CACHE_PATH}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(tmp, JSON.stringify(obj));
+    renameSync(tmp, BIG_FILE_CACHE_PATH);
+  } catch {
+    // Best-effort memo write.
+  }
+}
 function hashFileExact(real: string, size: number, mtimeMs: number): string {
   if (size < 5 * 1024 * 1024) return sha256(readFileSync(real));
-  const key = `${real}\0${size}\0${mtimeMs}`;
+  loadBigFileCache();
+  let key = `${real}\0${size}\0${mtimeMs}`;
+  try {
+    const st = statSync(real);
+    key = `${real}\0${st.size}\0${st.mtimeMs}\0${st.ctimeMs}\0${st.ino}`;
+  } catch {
+    // Fall back to passed metadata.
+  }
   const cached = bigFileHashes.get(key);
   if (cached) return cached;
   const h = sha256(readFileSync(real));
   bigFileHashes.set(key, h);
+  bigFileCacheDirty = true;
   return h;
 }
 
@@ -244,6 +282,7 @@ export function createCacheContext(
   } catch {
     // keep path
   }
+  saveBigFileCache();
   ctx.baseKey = sha256(
     [
       `schema=${SCHEMA}`,
@@ -455,6 +494,7 @@ export function staticCacheKey(
   } catch {
     // keep path
   }
+  saveBigFileCache();
   return sha256(
     [
       "static-v1",

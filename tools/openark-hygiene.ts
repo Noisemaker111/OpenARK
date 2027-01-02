@@ -225,11 +225,7 @@ export function findAntiGamingViolations(relPath: string, text: string): AntiGam
 }
 
 function stripBloodLineComments(text: string): string {
-  return text
-    .split(/\r?\n/)
-    .filter((line) => !line.trimStart().startsWith("//"))
-    .map((line) => line.replace(/\/\/.*$/, ""))
-    .join("\n");
+  return text.replace(/\/\/[^\n]*/g, "");
 }
 
 /** Pattern C: detect any non-test .blood file with >=3 `@derived` or `Class::Fn` citations that has 0 real callers in any other non-test engine .blood file. */
