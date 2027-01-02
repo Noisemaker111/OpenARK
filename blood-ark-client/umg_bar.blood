@@ -91,9 +91,7 @@ pub fn UmgBarLive.new() -> UmgBarLive {
 /// Moves `from` towards `to`, faster the further it is.
 /// @derived FMath::FInterpTo (ShooterGame.pdb)
 pub fn umg_interp_to(from: f32, to: f32, dt: f32, speed: f32) -> f32 {
-    let far = to - from
-    if speed == 0.0f32 || far * far < 1.0e-8f32 { return to }
-    from + far * std.f32.clamp(dt * speed, 0.0f32, 1.0f32)
+    blood_ark_functions.FMath.f_interp_to(from, to, dt, speed)
 }
 
 /// `value` with `digits` digits after the point.

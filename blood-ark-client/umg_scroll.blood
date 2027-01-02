@@ -263,7 +263,9 @@ const UMG_SCROLL_THUMB_FAINT: f32 = 0.75f32
 const UMG_SCROLL_SHADOW: f32 = 0.03125f32
 
 /// @derived SScrollBar::ShouldBeVisible (ShooterGame.pdb)
-pub fn UmgScrollBar.is_needed(b: UmgScrollBar) -> bool { b.part < 0.9999f32 }
+pub fn UmgScrollBar.is_needed(b: UmgScrollBar) -> bool {
+    blood_ark_functions.SScrollBarTrack { thumb_size_fraction: b.part }.is_needed()
+}
 
 /// Where the thumb starts on a track, and how long it is.
 /// @derived SScrollBarTrack::OnArrangeChildren (ShooterGame.pdb)

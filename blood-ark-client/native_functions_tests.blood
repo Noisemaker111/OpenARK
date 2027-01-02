@@ -96,4 +96,26 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
 
     assert client_widget_world(0x1001u64, 0x1002u64, 0x1003u64, 0x1004u64, false) == 0x1003u64
     assert client_widget_world(0x1001u64, 0x1002u64, 0x1003u64, 0x1004u64, true) == 0u64
+
+    assert umg_interp_to(0.0f32, 10.0f32, 0.5f32, 1.0f32) == 5.0f32
+    assert umg_interp_to(2.0f32, 10.0f32, 0.5f32, 0.0f32) == 10.0f32
+    assert umg_interp_to(10.0f32, 10.0f32, 0.5f32, 2.0f32) == 10.0f32
+
+    let child = SkelTransform { pos_x: 10.0f32, pos_y: 4.0f32, pos_z: 2.0f32, scale_x: 4.0f32, scale_y: 2.0f32, scale_z: 6.0f32, ..SkelTransform.identity() }
+    let parent = SkelTransform { pos_x: 2.0f32, pos_y: 2.0f32, pos_z: 0.0f32, scale_x: 2.0f32, scale_y: 2.0f32, scale_z: 3.0f32, ..SkelTransform.identity() }
+    let rel = child.seen_from(parent)
+    assert std.f32.abs(rel.pos_x - 4.0f32) < 0.001f32
+    assert std.f32.abs(rel.pos_y - 1.0f32) < 0.001f32
+    assert std.f32.abs(rel.scale_x - 2.0f32) < 0.001f32
+    assert std.f32.abs(rel.scale_z - 2.0f32) < 0.001f32
+
+    let bones = [SkelBone { name: "root", parent: .None, local: SkelTransform.identity() }, SkelBone { name: "head", parent: .Some(0u64), local: SkelTransform.identity() }]
+    let body = AnimInBody.of([SkelTransform.identity(), SkelTransform { pos_x: 1.0f32, ..SkelTransform.identity() }])
+    let looked = body.looking(bones, SkelTransform.identity(), 1u64, .None, [1.0f32, 10.0f32, 0.0f32], 0u64)
+    assert std.f32.abs(looked.rot_z - 0.70710677f32) < 0.01f32
+    assert std.f32.abs(looked.rot_w - 0.70710677f32) < 0.01f32
+
+    assert (UmgScrollBar { from: 0.0f32, part: 0.5f32 }).is_needed()
+    assert !(UmgScrollBar { from: 0.0f32, part: 1.0f32 }).is_needed()
+    assert UmgBrush.empty().in_foreground().use_foreground
 }

@@ -6,19 +6,23 @@ namespace blood_ark_client
 /// @derived ShooterGame.pdb FTransform::SetToRelativeTransform, FTransform::GetRelativeTransform
 @budget(max_heap_allocs: 0)
 pub fn SkelTransform.seen_from(t: SkelTransform, o: SkelTransform) -> SkelTransform {
-    let back = AnimQuat { x: -o.rot_x, y: -o.rot_y, z: -o.rot_z, w: o.rot_w }
-    let q = AnimQuat.mul(back, t.to_quat())
-    let (x, y, z) = AnimQuat.rotate(back, t.pos_x - o.pos_x, t.pos_y - o.pos_y, t.pos_z - o.pos_z)
-    let (sx, sy, sz) = (anim_part_of(o.scale_x), anim_part_of(o.scale_y), anim_part_of(o.scale_z))
+    let lt = blood_ark_functions.FTransform {
+        rotation_x: t.rot_x, rotation_y: t.rot_y, rotation_z: t.rot_z, rotation_w: t.rot_w,
+        translation_x: t.pos_x, translation_y: t.pos_y, translation_z: t.pos_z,
+        scale3_d_x: t.scale_x, scale3_d_y: t.scale_y, scale3_d_z: t.scale_z,
+    }
+    let lo = blood_ark_functions.FTransform {
+        rotation_x: o.rot_x, rotation_y: o.rot_y, rotation_z: o.rot_z, rotation_w: o.rot_w,
+        translation_x: o.pos_x, translation_y: o.pos_y, translation_z: o.pos_z,
+        scale3_d_x: o.scale_x, scale3_d_y: o.scale_y, scale3_d_z: o.scale_z,
+    }
+    lt.set_to_relative_transform(lo)
     SkelTransform {
-        rot_x: q.x, rot_y: q.y, rot_z: q.z, rot_w: q.w, pos_x: x * sx, pos_y: y * sy, pos_z: z * sz,
-        scale_x: t.scale_x * sx, scale_y: t.scale_y * sy, scale_z: t.scale_z * sz,
+        rot_x: lt.rotation_x, rot_y: lt.rotation_y, rot_z: lt.rotation_z, rot_w: lt.rotation_w,
+        pos_x: lt.translation_x, pos_y: lt.translation_y, pos_z: lt.translation_z,
+        scale_x: lt.scale3_d_x, scale_y: lt.scale3_d_y, scale_z: lt.scale3_d_z,
     }
 }
-
-/// @derived ShooterGame.pdb FTransform::GetSafeScaleReciprocal
-@budget(max_heap_allocs: 0)
-priv fn anim_part_of(scale: f32) -> f32 { if scale == 0.0f32 { 0.0f32 } else { 1.0f32 / scale } }
 
 /// Bones some of which are where the body sees them, the others on their parents.
 /// @derived ShooterGame.pdb FA2CSPose
@@ -184,12 +188,15 @@ pub fn AnimInBody.looking(mut b: AnimInBody, bones: [SkelBone], stands: SkelTran
         let s = SkelTransform { pos_x: place[0], pos_y: place[1], pos_z: place[2], ..SkelTransform.identity() }.seen_from(stands)
         (s.pos_x, s.pos_y, s.pos_z)
     }
-    let one = [0.0f32, 0.0f32, 0.0f32]
-    one[axis % 3u64] = 1.0f32
-    let (ax, ay, az) = AnimQuat.rotate(t.to_quat(), one[0], one[1], one[2])
+    let ft = blood_ark_functions.FTransform {
+        rotation_x: t.rot_x, rotation_y: t.rot_y, rotation_z: t.rot_z, rotation_w: t.rot_w,
+        translation_x: t.pos_x, translation_y: t.pos_y, translation_z: t.pos_z,
+        scale3_d_x: t.scale_x, scale3_d_y: t.scale_y, scale3_d_z: t.scale_z,
+    }
+    let aligned = blood_ark_functions.FAnimNode_LookAt {}.get_align_vector(ft, axis.to_u32())
     let way = particle_vec(x - t.pos_x, y - t.pos_y, z - t.pos_z).lengthened()
     if axis >= 3u64 { way = way.times(-1.0f32) }
-    let turn = ParticleTurn.between(particle_vec(ax, ay, az), way)
+    let turn = ParticleTurn.between(particle_vec(aligned.x, aligned.y, aligned.z), way)
     let q = AnimQuat.mul(AnimQuat { x: turn.x, y: turn.y, z: turn.z, w: turn.w }, t.to_quat())
     SkelTransform { rot_x: q.x, rot_y: q.y, rot_z: q.z, rot_w: q.w, ..t }
 }

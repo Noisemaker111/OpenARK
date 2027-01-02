@@ -1003,7 +1003,7 @@ pub fn UmgBrush.tinted(move b: UmgBrush, c: UmgColor) -> UmgBrush {
 /// The same in the colour of what is around it.
 /// @derived FSlateColor::UseForeground (ShooterGame.pdb)
 pub fn UmgBrush.in_foreground(move b: UmgBrush) -> UmgBrush {
-    b.use_foreground = true
+    b.use_foreground = blood_ark_functions.FSlateColor.use_foreground().color_use_rule == 2u8
     b
 }
 
