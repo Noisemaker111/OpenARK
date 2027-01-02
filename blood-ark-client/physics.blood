@@ -1778,6 +1778,83 @@ pub fn movement_floor_result_from_sweep(
     (ff.b_blocking_hit, ff.b_walkable_floor, ff.b_line_trace, ff.floor_dist, ff.line_dist)
 }
 
+/// Looks up the index of a saved client move by timestamp via lifted `ShooterGame.exe`
+/// `FNetworkPredictionData_Client_Character::GetSavedMoveIndex`.
+/// @derived ShooterGame.exe FNetworkPredictionData_Client_Character::GetSavedMoveIndex
+pub fn movement_get_saved_move_index(time_stamp: f32, move_ts: [f32]) -> i32 {
+    let moves = Vec.with_capacity<blood_ark_functions.FSavedMove_Character>(move_ts.len())
+    for ts in move_ts {
+        moves.push(blood_ark_functions.FSavedMove_Character { time_stamp: ts })
+    }
+    let pd = blood_ark_functions.FNetworkPredictionData_Client_Character {
+        saved_moves_count: moves.len().to_i32(),
+        last_acked_move_object: 0u64,
+    }
+    pd.get_saved_move_index(time_stamp, blood_ark_functions.FSavedMove_Character {}, moves)
+}
+
+/// Checks whether path following can stop in the current movement mode via lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::CanStopPathFollowing`.
+/// @derived ShooterGame.exe UCharacterMovementComponent::CanStopPathFollowing
+pub fn movement_can_stop_path_following(mode: u8) -> bool {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {
+        character_owner: 1u64,
+        updated_component: 1u64,
+        movement_mode: mode,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    cmc.can_stop_path_following(mut heard)
+}
+
+/// Checks whether the character is flying or in controlled falling via lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::IsFlyingOrControlledFalling`.
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsFlyingOrControlledFalling
+pub fn movement_is_flying_or_controlled_falling(mode: u8, override_new_fall_vel: bool) -> bool {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {
+        character_owner: 1u64,
+        movement_mode: mode,
+    }
+    let ch = blood_ark_functions.ACharacter { b_override_new_fall_velocity: override_new_fall_vel }
+    let heard = blood_ark_functions.Heard { on: false }
+    cmc.is_flying_or_controlled_falling(ch, mut heard)
+}
+
+/// Queries modified max acceleration via lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::GetModifiedMaxAcceleration` and `K2_GetModifiedMaxAcceleration`.
+/// @derived ShooterGame.exe UCharacterMovementComponent::GetModifiedMaxAcceleration
+pub fn movement_modified_max_accel(max_accel: f32, accel_mod: f32) -> (f32, f32) {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {
+        character_owner: 1u64,
+        max_acceleration: max_accel,
+    }
+    let ch = blood_ark_functions.ACharacter { extra_max_acceleration_modifier: accel_mod }
+    let heard = blood_ark_functions.Heard { on: false }
+    (cmc.get_modified_max_acceleration(ch, mut heard), cmc.k2_get_modified_max_acceleration(ch, mut heard))
+}
+
+/// Reads the root motion anim montage instance pointer via lifted `ShooterGame.exe`
+/// `ACharacter::GetRootMotionAnimMontageInstance`.
+/// @derived ShooterGame.exe ACharacter::GetRootMotionAnimMontageInstance
+@budget(max_heap_allocs: 0)
+pub fn movement_root_motion_montage(mesh_ptr: u64, anim_inst_ptr: u64, montage_ptr: u64) -> u64 {
+    let ch = blood_ark_functions.ACharacter { mesh_object: mesh_ptr }
+    let sk = blood_ark_functions.USkeletalMeshComponent { anim_script_instance: anim_inst_ptr }
+    let ai = blood_ark_functions.UAnimInstance { active_root_motion_montage_instance: montage_ptr }
+    ch.get_root_motion_anim_montage_instance(sk, ai)
+}
+
+/// Checks whether dedicated-server ticking is forced every frame via lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame`.
+/// @derived ShooterGame.exe UCharacterMovementComponent::ShouldForceDedicatedTickEveryFrame
+pub fn movement_should_force_dedicated_tick(force_every_frame: bool) -> bool {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {
+        character_owner: 1u64,
+        b_dedicated_force_ticking_every_frame: force_every_frame,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    cmc.should_force_dedicated_tick_every_frame(mut heard)
+}
+
 /// Reads movement base and verifies client timestamp via lifted `ShooterGame.exe` `UCharacterMovementComponent`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetMovementBase
 @budget(max_heap_allocs: 0)

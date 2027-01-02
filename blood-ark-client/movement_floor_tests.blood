@@ -224,3 +224,23 @@ test "lifted SetFromSweep, ComputeSlideVector, OrientToMovement, PackNetworkMode
     assert std.f32.abs(movement_modify_walkable_floor_z(2u8, 30.0f32, walk_z) - 0.8660254f32) < 1.0e-3f32
     assert movement_modify_walkable_floor_z(3u8, 60.0f32, walk_z) == 2.0f32
 }
+
+test "lifted saved-move lookup, path-follow stop, controlled falling, modified accel, and dedicated tick" {
+    let ts: Vec<f32> = [10.0f32, 10.5f32, 11.0f32, 11.5f32]
+    assert movement_get_saved_move_index(11.0f32, ts.view_of()) == 2i32
+    assert movement_get_saved_move_index(99.0f32, ts.view_of()) == -1i32
+
+    assert movement_can_stop_path_following(1u8)
+    assert !movement_can_stop_path_following(2u8)
+
+    assert movement_is_flying_or_controlled_falling(4u8, false)
+    assert movement_is_flying_or_controlled_falling(2u8, true)
+    assert !movement_is_flying_or_controlled_falling(2u8, false)
+
+    let (m0, m1) = movement_modified_max_accel(200.0f32, 1.5f32)
+    assert std.f32.abs(m0 - 300.0f32) < 0.01f32
+    assert std.f32.abs(m1 - 300.0f32) < 0.01f32
+
+    assert movement_should_force_dedicated_tick(true)
+    assert !movement_should_force_dedicated_tick(false)
+}
