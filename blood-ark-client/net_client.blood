@@ -2113,13 +2113,104 @@ pub fn LiveUdpSession.send_chat_message_rpc(
 /// Sends a live reliable `ShooterPlayerController::ServerRequestRespawnAtPoint` (RPC 321).
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestRespawnAtPoint_Implementation (0x00e6daa0)
 pub fn LiveUdpSession.send_respawn_rpc(mut sess: LiveUdpSession, spawn_point_id: i32, spawn_region_index: i32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_request_respawn_at_point_rpc_bunch(spawn_point_id, spawn_region_index))
+}
+
+priv fn LiveUdpSession.send_framed_rpc(mut sess: LiveUdpSession, ch_index: u32, body: ClientBitWriter) -> bool needs { std.sys.Net } {
     if sess.stage != 4u8 { return false }
-    let body = build_server_request_respawn_at_point_rpc_bunch(spawn_point_id, spawn_region_index)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
+    let pkt = sess.conn.frame_actor_rpc_packet(ch_index, body)
     let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
         std.sys.IoError { .. } => 0u64
     }
     sent > 0u64
+}
+
+pub fn LiveUdpSession.send_repair_item_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_repair_item_rpc_bunch(inv_comp_guid, item_id1, item_id2))
+}
+
+pub fn LiveUdpSession.send_swap_items_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, id1_a: u32, id1_b: u32, id2_a: u32, id2_b: u32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_swap_items_rpc_bunch(inv_comp_guid, id1_a, id1_b, id2_a, id2_b))
+}
+
+pub fn LiveUdpSession.send_drop_all_items_rpc(mut sess: LiveUdpSession, folder_filter: str, name_filter: str) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_drop_all_items_rpc_bunch(folder_filter, name_filter))
+}
+
+pub fn LiveUdpSession.send_drop_from_remote_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_drop_from_remote_rpc_bunch(inv_comp_guid, item_id1, item_id2))
+}
+
+pub fn LiveUdpSession.send_remote_drop_all_items_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, folder_filter: str, name_filter: str) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_remote_drop_all_items_rpc_bunch(inv_comp_guid, folder_filter, name_filter))
+}
+
+pub fn LiveUdpSession.send_transfer_all_to_remote_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, folder_filter: str, name_filter: str, dest_folder: str, no_folder_view: bool) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_transfer_all_to_remote_rpc_bunch(inv_comp_guid, folder_filter, name_filter, dest_folder, no_folder_view))
+}
+
+pub fn LiveUdpSession.send_transfer_all_from_remote_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, folder_filter: str, name_filter: str, dest_folder: str, no_folder_view: bool) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_transfer_all_from_remote_rpc_bunch(inv_comp_guid, folder_filter, name_filter, dest_folder, no_folder_view))
+}
+
+pub fn LiveUdpSession.send_equip_to_remote_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_equip_to_remote_rpc_bunch(inv_comp_guid, item_id1, item_id2))
+}
+
+pub fn LiveUdpSession.send_remove_pawn_item_rpc(mut sess: LiveUdpSession, item_id1: u32, item_id2: u32, secondary_action: bool) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_remove_pawn_item_rpc_bunch(item_id1, item_id2, secondary_action))
+}
+
+pub fn LiveUdpSession.send_merge_item_stack_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_server_merge_item_stack_rpc_bunch(inv_comp_guid, item_id1, item_id2))
+}
+
+pub fn LiveUdpSession.send_force_merge_item_stack_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, id1_a: u32, id1_b: u32, id2_a: u32, id2_b: u32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_server_force_merge_item_stack_rpc_bunch(inv_comp_guid, id1_a, id1_b, id2_a, id2_b))
+}
+
+pub fn LiveUdpSession.send_remove_item_from_slot_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_server_remove_item_from_slot_rpc_bunch(inv_comp_guid, item_id1, item_id2))
+}
+
+pub fn LiveUdpSession.send_add_item_to_custom_folder_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, folder_name: str, comp_type: i32, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_add_item_to_custom_folder_rpc_bunch(inv_comp_guid, folder_name, comp_type, item_id1, item_id2))
+}
+
+pub fn LiveUdpSession.send_delete_item_from_custom_folder_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, folder_name: str, comp_type: i32, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_delete_item_from_custom_folder_rpc_bunch(inv_comp_guid, folder_name, comp_type, item_id1, item_id2))
+}
+
+pub fn LiveUdpSession.send_delete_custom_folder_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, folder_name: str, comp_type: i32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_delete_custom_folder_rpc_bunch(inv_comp_guid, folder_name, comp_type))
+}
+
+pub fn LiveUdpSession.send_set_pin_rpc(mut sess: LiveUdpSession, target_guid: u32, pin_value: i32, is_setting: bool, custom_index: i32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_request_set_pin_rpc_bunch(target_guid, pin_value, is_setting, custom_index))
+}
+
+pub fn LiveUdpSession.send_request_tribe_log_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_request_tribe_log_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_request_tribe_online_list_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_request_my_tribe_online_list_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_suicide_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_suicide_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_leave_tribe_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_STATE, build_server_request_leave_tribe_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_rename_tribe_rpc(mut sess: LiveUdpSession, new_name: str) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_STATE, build_server_request_rename_tribe_rpc_bunch(new_name))
+}
+
+pub fn LiveUdpSession.send_request_my_spawn_points_rpc(mut sess: LiveUdpSession, ignore_bed_id: i32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_STATE, build_server_request_my_spawn_points_rpc_bunch(ignore_bed_id))
 }
 
 /// Returns the live replicated inventory item currently assigned to 0-based hotbar `slot_idx` (`0..9`), if any.

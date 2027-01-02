@@ -622,4 +622,26 @@ test "Outgoing inventory, folder, pin, tribe, and spawn RPC builders encode non-
     for b in bunches {
         assert b.num_bits > 0u64
     }
+
+    // Round-trip key outgoing RPC payloads through wire_hear against wire_tables.blood.
+    let items = WireItems.none()
+    let pin = inner_actor_rpc("AShooterPlayerController", "ServerRequestSetPin", [wire_object(700u32), wire_whole(1234i32), wire_bit(true), wire_whole(0i32)])?
+    let pin_r = ClientBitReader.new(pin.num_bits)
+    let .Some(pin_h) = wire_hear("AShooterPlayerController", mut pin_r, pin.buf.view_of(), mut items)? else { assert false; return }
+    assert pin_h.call.name == "ServerRequestSetPin"
+    assert pin_h.word("ForTarget").n.to_u32() == 700u32
+    assert pin_h.word("PinValue").i32() == 1234i32
+    assert pin_h.word("bIsSetting").n != 0u64
+
+    let sp = inner_actor_rpc("UPrimalInventoryComponent", "ServerSplitItemStack", [wire_pair(65537u32, 6u32), wire_whole(10i32)])?
+    let sp_r = ClientBitReader.new(sp.num_bits)
+    let .Some(sp_h) = wire_hear("UPrimalInventoryComponent", mut sp_r, sp.buf.view_of(), mut items)? else { assert false; return }
+    assert sp_h.call.name == "ServerSplitItemStack"
+    assert sp_h.word("AmountToSplit").i32() == 10i32
+
+    let tr = inner_actor_rpc("AShooterPlayerState", "ServerRequestRenameTribe", [wire_text("IronPact")])?
+    let tr_r = ClientBitReader.new(tr.num_bits)
+    let .Some(tr_h) = wire_hear("AShooterPlayerState", mut tr_r, tr.buf.view_of(), mut items)? else { assert false; return }
+    assert tr_h.call.name == "ServerRequestRenameTribe"
+    assert tr_h.word("ServerRequestRenameTribe").text == "IronPact"
 }
