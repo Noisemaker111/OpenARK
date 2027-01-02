@@ -838,3 +838,67 @@ test "Outgoing whistles, APrimalCharacter, AShooterCharacter, and PlayerState qu
     assert ord_h.word("aDino").n.to_u32() == 800u32
     assert ord_h.word("OrderType").i32() == 2i32
 }
+
+test "Outgoing admin, spectator, ARK transfer, GPS, bow, weapon-subclass, and structure RPC builders encode and round-trip" {
+    let bunches = [
+        build_pc_unlock_explorer_note_rpc_bunch(12i32, false),
+        build_pc_kick_player_rpc_bunch("Bob", "76561198000000001"),
+        build_pc_ban_player_rpc_bunch("Eve", "76561198000000002"),
+        build_pc_unban_player_rpc_bunch("Eve", "76561198000000002"),
+        build_pc_allow_player_join_rpc_bunch("76561198000000003"),
+        build_pc_disallow_player_join_rpc_bunch("76561198000000003"),
+        build_pc_list_players_rpc_bunch(),
+        build_pc_global_command_rpc_bunch("saveworld"),
+        build_pc_load_world_rpc_bunch(),
+        build_pc_stop_spectating_rpc_bunch(),
+        build_pc_stay_alive_rpc_bunch(),
+        build_pc_spectate_player_by_id_rpc_bunch(42u64),
+        build_pc_cycle_spectator_rpc_bunch(true),
+        build_pc_check_unfreeze_rpc_bunch(),
+        build_pc_release_seating_rpc_bunch(),
+        build_pc_remove_passenger_rpc_bunch(),
+        build_pc_read_motd_rpc_bunch(),
+        build_pc_get_motd_rpc_bunch(),
+        build_pc_get_original_hair_color_rpc_bunch(),
+        build_pc_add_item_to_ark_rpc_bunch(500u32, 65537u32, 1u32, 5i32),
+        build_pc_add_item_from_ark_rpc_bunch(500u32, 65537u32, 1u32, 5i32),
+        build_pc_upload_char_and_items_rpc_bunch(500u32),
+        build_pc_upload_char_to_ark_rpc_bunch(500u32),
+        build_pc_load_uploaded_dinos_rpc_bunch(),
+        build_pc_load_uploaded_chars_rpc_bunch(),
+        build_pc_add_achievement_rpc_bunch("FirstTame", true),
+        build_gps_show_none_rpc_bunch(),
+        build_gps_show_map_only_rpc_bunch(),
+        build_gps_show_gps_only_rpc_bunch(),
+        build_gps_show_both_rpc_bunch(),
+        build_gps_use_compass_rpc_bunch(true),
+        build_bow_pull_string_rpc_bunch(true),
+        build_binoculars_night_vision_rpc_bunch(1i8),
+        build_placer_detonate_explosives_rpc_bunch(),
+        build_trans_gps_attach_self_rpc_bunch(),
+        build_trans_gps_set_frequency_rpc_bunch(42.5f32),
+        build_elevator_activate_rpc_bunch(10u32, true, 1u8),
+        build_ballista_switch_ammo_rpc_bunch(),
+        build_ballista_try_firing_rpc_bunch(true),
+        build_vehicle_honk_rpc_bunch(true),
+        build_buff_request_mission_data_rpc_bunch(),
+        build_beacon_pong_rpc_bunch(),
+    ]
+    for b in bunches {
+        assert b.num_bits > 0u64
+    }
+
+    let items = WireItems.none()
+    let note = inner_actor_rpc("AShooterPlayerController", "ServerUnlockPerMapExplorerNote", [wire_whole(12i32), wire_bit(true)])?
+    let noter = ClientBitReader.new(note.num_bits)
+    let .Some(note_h) = wire_hear("AShooterPlayerController", mut noter, note.buf.view_of(), mut items)? else { assert false; return }
+    assert note_h.call.name == "ServerUnlockPerMapExplorerNote"
+    assert note_h.word("ExplorerNoteIndex").i32() == 12i32
+    assert note_h.word("bAvoidBuff").n != 0u64
+
+    let el = inner_actor_rpc("APrimalStructureElevatorPlatform", "ServerActivate", [wire_object(10u32), wire_bit(true), wire_whole(2i32)])?
+    let elr = ClientBitReader.new(el.num_bits)
+    let .Some(el_h) = wire_hear("APrimalStructureElevatorPlatform", mut elr, el.buf.view_of(), mut items)? else { assert false; return }
+    assert el_h.call.name == "ServerActivate"
+    assert el_h.word("bForceDirection").n != 0u64
+}

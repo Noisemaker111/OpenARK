@@ -631,6 +631,176 @@ pub fn build_ps_get_alive_connected_data_rpc_bunch() -> ClientBitWriter {
     wire_send("AShooterPlayerState", "ServerGetAlivePlayerConnectedData", [])
 }
 
+/// Encodes wire-exact Client -> Server `AShooterPlayerController` admin, spectator, note, and ARK-transfer RPCs.
+pub fn build_pc_unlock_explorer_note_rpc_bunch(note_index: i32, avoid_buff: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerUnlockPerMapExplorerNote", [wire_whole(note_index), wire_bit(avoid_buff)])
+}
+
+pub fn build_pc_kick_player_rpc_bunch(steam_name: str, steam_id: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerKickPlayer", [wire_text(steam_name), wire_text(steam_id)])
+}
+
+pub fn build_pc_ban_player_rpc_bunch(steam_name: str, steam_id: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerBanPlayer", [wire_text(steam_name), wire_text(steam_id)])
+}
+
+pub fn build_pc_unban_player_rpc_bunch(steam_name: str, steam_id: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerUnbanPlayer", [wire_text(steam_name), wire_text(steam_id)])
+}
+
+pub fn build_pc_allow_player_join_rpc_bunch(player_id: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerAllowPlayerToJoinNoCheck", [wire_text(player_id)])
+}
+
+pub fn build_pc_disallow_player_join_rpc_bunch(player_id: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerDisallowPlayerToJoinNoCheck", [wire_text(player_id)])
+}
+
+pub fn build_pc_list_players_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerListPlayers", [])
+}
+
+pub fn build_pc_global_command_rpc_bunch(msg: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerGlobalCommand", [wire_text(msg)])
+}
+
+pub fn build_pc_load_world_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerLoadWorld", [])
+}
+
+pub fn build_pc_stop_spectating_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerStopSpectating", [])
+}
+
+pub fn build_pc_stay_alive_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerStayAlive", [])
+}
+
+pub fn build_pc_spectate_player_by_id_rpc_bunch(player_id: u64) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerSpectateToPlayerByID", [wire_whole(player_id.to_i32())])
+}
+
+pub fn build_pc_cycle_spectator_rpc_bunch(next: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerCycleSpectator", [wire_bit(next)])
+}
+
+pub fn build_pc_check_unfreeze_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerCheckUnfreeze", [])
+}
+
+pub fn build_pc_release_seating_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerReleaseSeatingStructure", [])
+}
+
+pub fn build_pc_remove_passenger_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRemovePassenger", [])
+}
+
+pub fn build_pc_read_motd_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerReadMessageOFTheDay", [])
+}
+
+pub fn build_pc_get_motd_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerGetMessageOfTheDay", [])
+}
+
+pub fn build_pc_get_original_hair_color_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerGetOriginalHairColor", [])
+}
+
+pub fn build_pc_add_item_to_ark_rpc_bunch(inv_guid: u32, id1: u32, id2: u32, qty: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerAddItemToArkInventory", [wire_object(inv_guid), wire_pair(id1, id2), wire_whole(qty)])
+}
+
+pub fn build_pc_add_item_from_ark_rpc_bunch(inv_guid: u32, id1: u32, id2: u32, qty: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerAddItemFromArkInventory", [wire_object(inv_guid), wire_pair(id1, id2), wire_whole(qty)])
+}
+
+pub fn build_pc_upload_char_and_items_rpc_bunch(inv_guid: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerUploadCurrentCharacterAndItems", [wire_object(inv_guid)])
+}
+
+pub fn build_pc_upload_char_to_ark_rpc_bunch(inv_guid: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerUploadCharaterDataToArk", [wire_object(inv_guid)])
+}
+
+pub fn build_pc_load_uploaded_dinos_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerLoadUploadedDinos", [])
+}
+
+pub fn build_pc_load_uploaded_chars_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerLoadUploadedCharacters", [])
+}
+
+pub fn build_pc_add_achievement_rpc_bunch(achievement_id: str, on_spawn: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerAddAchievementID", [wire_text(achievement_id), wire_bit(on_spawn)])
+}
+
+/// Encodes wire-exact Client -> Server weapon-subclass, structure, vehicle, buff, and beacon RPCs.
+pub fn build_gps_show_none_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalWeaponGPS", "ServerShowNone", [])
+}
+
+pub fn build_gps_show_map_only_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalWeaponGPS", "ServerShowMapOnly", [])
+}
+
+pub fn build_gps_show_gps_only_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalWeaponGPS", "ServerShowGPSOnly", [])
+}
+
+pub fn build_gps_show_both_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalWeaponGPS", "ServerShowBoth", [])
+}
+
+pub fn build_gps_use_compass_rpc_bunch(use_compass: bool) -> ClientBitWriter {
+    wire_send("APrimalWeaponGPS", "ServerSetUseCompassInsteadOfGPS", [wire_bit(use_compass)])
+}
+
+pub fn build_bow_pull_string_rpc_bunch(is_pulling: bool) -> ClientBitWriter {
+    wire_send("APrimalWeaponBow", "ServerSetPullString", [wire_bit(is_pulling)])
+}
+
+pub fn build_binoculars_night_vision_rpc_bunch(active: i8) -> ClientBitWriter {
+    wire_send("APrimalWeaponElectronicBinoculars", "ServerSetActivateNightVision", [wire_whole(active.to_i32())])
+}
+
+pub fn build_placer_detonate_explosives_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterWeapon_Placer", "ServerDetonateExplosives", [])
+}
+
+pub fn build_trans_gps_attach_self_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterWeapon_PlacerTransGPS", "ServerAttachToSelf", [])
+}
+
+pub fn build_trans_gps_set_frequency_rpc_bunch(freq: f32) -> ClientBitWriter {
+    wire_send("AShooterWeapon_PlacerTransGPS", "ServerSetFrequency", [wire_float(freq)])
+}
+
+pub fn build_elevator_activate_rpc_bunch(for_pc_guid: u32, force_dir: bool, dir: u8) -> ClientBitWriter {
+    wire_send("APrimalStructureElevatorPlatform", "ServerActivate", [wire_object(for_pc_guid), wire_bit(force_dir), wire_whole(dir.to_i32())])
+}
+
+pub fn build_ballista_switch_ammo_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalStructureTurretBallista", "ServerSwitchAmmoType", [])
+}
+
+pub fn build_ballista_try_firing_rpc_bunch(should_fire: bool) -> ClientBitWriter {
+    wire_send("APrimalStructureTurretBallista", "TryFiring", [wire_bit(should_fire)])
+}
+
+pub fn build_vehicle_honk_rpc_bunch(enable: bool) -> ClientBitWriter {
+    wire_send("APrimalWheeledVehicleCharacter", "ServerHonk", [wire_bit(enable)])
+}
+
+pub fn build_buff_request_mission_data_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalBuff", "ServerRequestRelatedMissionData", [])
+}
+
+pub fn build_beacon_pong_rpc_bunch() -> ClientBitWriter {
+    wire_send("ATestBeaconClient", "ServerPong", [])
+}
+
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerStartWeaponAltFire` (RPC 342)
 /// to trigger authoritative foliage/resource harvesting on `blood-ark-server`.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerStartWeaponAltFire_Implementation
