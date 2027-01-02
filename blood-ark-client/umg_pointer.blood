@@ -72,11 +72,12 @@ pub fn UmgPointer.wheel(mut m: UmgPointer, mut doc: UmgDocument, painted: SlateP
     for k in 0u64..m.over.len() {
         let id = m.over[m.over.len() - 1u64 - k]
         if doc.nodes[id].scroll.is_none() || !doc.nodes[id].live.bar.is_needed() { continue }
+        if doc.scrolled_children(id) == 0u64 { continue }
         let .Some(g) = painted.places[id] else { continue }
         let (long, room) = doc.scroll_room(id, painted, g)
         let was = doc.nodes[id].live.scrolled
         let now = std.f32.clamp(was - turned * UMG_SCROLL_WHEEL, 0.0f32, std.f32.max(long - room, 0.0f32))
-        doc.scroll_to(id, now)
+        doc.scroll_by(id, now - was)
         if now != was { return }
     }
 }

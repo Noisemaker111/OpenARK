@@ -90,7 +90,8 @@ pub fn ParticleShow.tick(mut w: ParticleShow, e: ParticleEffect, seconds: f32, e
     for idx in 0u64..w.flows.len() {
         if !w.flows[idx].runs || !e.emitters[w.flows[idx].emitter].lods[w.flows[idx].level].on { continue }
         let f = std.mem.replace(mut w.flows[idx], ParticleFlow.none(idx))
-        f.tick_with_siblings(e, mut w.stage, w.flows.view_of(), dt)
+        if w.flows.len() <= 1u64 { f.tick(e, mut w.stage, dt) }
+        else { f.tick_with_siblings(e, mut w.stage, w.flows.view_of(), dt) }
         w.flows[idx] = move f
     }
     for idx in 0u64..w.flows.len() {
