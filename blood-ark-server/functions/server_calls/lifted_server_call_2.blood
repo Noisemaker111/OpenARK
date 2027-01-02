@@ -5626,7 +5626,7 @@ pub fn a_primal_structure_net_spawn_core_structure_death_actor_implementation(th
 /// @derived pure-blood APrimalStructure::NetUpdateTeamAndOwnerName
 pub fn a_primal_structure_net_update_team_and_owner_name(this: blood_ark_server_core.APrimalStructure, arg2: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${arg2})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(arg2)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000309u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -32))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(v1)})") }
@@ -5636,7 +5636,7 @@ pub fn a_primal_structure_net_update_team_and_owner_name(this: blood_ark_server_
 pub fn a_primal_structure_net_update_team_and_owner_name_implementation(mut this: blood_ark_server_core.APrimalStructure, arg1: u64, arg2: u64, mut heard: blood_ark_server_core.Heard) {
     let round2_2: u64 = 0u64
     let b1 = (0i32 < this.on_targeting_team_changed_invocation_list_count)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(1, 2232))},${arg2})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(1, 2232))},${heard.thing(arg2)})") }
     if heard.on { heard.call(">AActor::TargetingTeamChanged(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
     if heard.on { heard.call(">TMulticastScriptDelegate<FWeakObjectPtr%3e::ProcessMulticastDelegate<UObject%3e(${heard.thing(blood_ark_server_core.ark_place(1, 896))},${heard.thing(0u64)})") }
     if heard.on && (b1) {

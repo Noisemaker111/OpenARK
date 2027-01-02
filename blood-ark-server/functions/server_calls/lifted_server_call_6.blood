@@ -1634,7 +1634,7 @@ pub fn a_shooter_player_controller_client_receive_buff_from_day_cycle(this: bloo
 /// @derived pure-blood AShooterPlayerController::NotifyTribeWarStatus
 pub fn a_shooter_player_controller_notify_tribe_war_status(this: blood_ark_server_core.AShooterPlayerController, arg1: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${arg1})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(arg1)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000035fu64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -32))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(v1)})") }
@@ -3210,7 +3210,7 @@ pub fn a_shooter_player_state_client_refresh_dino_order_group(this: blood_ark_se
     let b1 = (blood_ark_server_core.ark_place(4, -48) != arg2.wrapping_add(16u64))
     if heard.on { heard.call(">FDinoOrderGroup::FDinoOrderGroup(${heard.thing(blood_ark_server_core.ark_place(4, -64))})") }
     if heard.on { heard.call(">FDinoOrderGroup::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -64))},${heard.thing(arg2)})") }
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -64))},${arg2})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -64))},${heard.thing(arg2)})") }
     if heard.on && (b1) {
         heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FName%2cTSizedDefaultAllocator<32%3e %3e/+47%5d()")
     }
@@ -3298,7 +3298,7 @@ pub fn a_shooter_player_state_client_refresh_dino_order_group_implementation(mut
 /// @derived pure-blood AShooterPlayerState::NotifyPlayerJoined
 pub fn a_shooter_player_state_notify_player_joined(this: blood_ark_server_core.AShooterPlayerState, arg1: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${arg1})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(arg1)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000363u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -32))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(v1)})") }
@@ -3307,8 +3307,8 @@ pub fn a_shooter_player_state_notify_player_joined(this: blood_ark_server_core.A
 /// @derived pure-blood AShooterPlayerState::NotifyPlayerJoinedTribe
 pub fn a_shooter_player_state_notify_player_joined_tribe(this: blood_ark_server_core.AShooterPlayerState, arg1: u64, arg2: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -40))},${arg1})") }
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${arg2})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -40))},${heard.thing(arg1)})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(arg2)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000364u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -40))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(v1)})") }
@@ -3686,7 +3686,7 @@ pub fn a_shooter_player_state_notify_player_joined_implementation(this: blood_ar
 /// @derived pure-blood AShooterPlayerState::NotifyPlayerLeft
 pub fn a_shooter_player_state_notify_player_left(this: blood_ark_server_core.AShooterPlayerState, arg1: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${arg1})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(arg1)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000365u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -32))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(v1)})") }
@@ -3695,8 +3695,8 @@ pub fn a_shooter_player_state_notify_player_left(this: blood_ark_server_core.ASh
 /// @derived pure-blood AShooterPlayerState::NotifyPlayerLeftTribe
 pub fn a_shooter_player_state_notify_player_left_tribe(this: blood_ark_server_core.AShooterPlayerState, arg1: u64, arg2: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -40))},${arg1})") }
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${arg2})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -40))},${heard.thing(arg1)})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(arg2)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000366u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -40))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(v1)})") }
@@ -4074,7 +4074,7 @@ pub fn a_shooter_player_state_notify_player_left_implementation(this: blood_ark_
 /// @derived pure-blood AShooterPlayerState::NotifyTribememberJoined
 pub fn a_shooter_player_state_notify_tribemember_joined(this: blood_ark_server_core.AShooterPlayerState, arg1: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${arg1})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(arg1)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000367u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -32))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(v1)})") }
@@ -4268,7 +4268,7 @@ pub fn a_shooter_player_state_notify_tribemember_joined_implementation(this: blo
 /// @derived pure-blood AShooterPlayerState::NotifyTribememberLeft
 pub fn a_shooter_player_state_notify_tribemember_left(this: blood_ark_server_core.AShooterPlayerState, arg1: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${arg1})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(arg1)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000368u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -32))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(v1)})") }
@@ -4462,7 +4462,7 @@ pub fn a_shooter_player_state_notify_tribemember_left_implementation(this: blood
 /// @derived pure-blood AShooterPlayerState::NotifyUniqueDinoDownloadAllowed
 pub fn a_shooter_player_state_notify_unique_dino_download_allowed(this: blood_ark_server_core.AShooterPlayerState, arg1: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${arg1})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(arg1)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000369u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -32))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(v1)})") }

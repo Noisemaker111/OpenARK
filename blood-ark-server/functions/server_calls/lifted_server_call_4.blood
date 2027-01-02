@@ -1284,7 +1284,7 @@ pub fn a_shooter_player_controller_client_add_actor_item_to_folder(this: blood_a
     if heard.on { heard.call(">TArray<FCraftingResourceRequirement%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -224))},${arg2.wrapping_add(256u64)})") }
     if heard.on { heard.call(">TArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -96))},${arg2.wrapping_add(384u64)})") }
     if heard.on { heard.call(">TArray<FDinoAncestorsEntry%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -80))},${arg2.wrapping_add(400u64)})") }
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -40))},${arg5})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -40))},${heard.thing(arg5)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000031au64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v13)},${heard.thing(blood_ark_server_core.ark_place(4, -488))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -40))},${heard.thing(v13)})") }
@@ -1320,7 +1320,7 @@ pub fn a_shooter_player_controller_client_add_actor_item_to_folder(this: blood_a
 /// @derived pure-blood AShooterPlayerController::ClientAddFloatingText
 pub fn a_shooter_player_controller_client_add_floating_text(this: blood_ark_server_core.AShooterPlayerController, arg2: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${arg2})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${heard.thing(arg2)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000031bu64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -104))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${heard.thing(v1)})") }
@@ -1397,7 +1397,7 @@ pub fn a_shooter_player_controller_client_add_item_to_ark(this: blood_ark_server
 pub fn a_shooter_player_controller_client_chat_message(this: blood_ark_server_core.AShooterPlayerController, arg1: u64, arg1_obj: blood_ark_server_core.FChatMessage, mut heard: blood_ark_server_core.Heard) {
     if heard.on { heard.call(">FChatMessage::FChatMessage(${heard.thing(blood_ark_server_core.ark_place(4, -152))})") }
     if heard.on { heard.call(">FChatMessage::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -152))},${heard.thing(arg1)})") }
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -152))},${arg1})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -152))},${heard.thing(arg1)})") }
     if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -136))},${arg1.wrapping_add(16u64)})") }
     if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -120))},${arg1.wrapping_add(32u64)})") }
     if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -96))},${arg1.wrapping_add(56u64)})") }
@@ -1788,8 +1788,8 @@ pub fn a_shooter_player_controller_client_data_set_rpc_implementation(this: bloo
 /// @derived pure-blood AShooterPlayerController::ClientDisplayNotificationDialog
 pub fn a_shooter_player_controller_client_display_notification_dialog(this: blood_ark_server_core.AShooterPlayerController, arg1: u64, arg2: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -80))},${arg1})") }
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -64))},${arg2})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -80))},${heard.thing(arg1)})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -64))},${heard.thing(arg2)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000320u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -80))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -64))},${heard.thing(v1)})") }
@@ -2705,7 +2705,7 @@ pub fn a_shooter_player_controller_client_insert_actor_item(this: blood_ark_serv
 /// @derived pure-blood AShooterPlayerController::ClientJoinVivoxChannel
 pub fn a_shooter_player_controller_client_join_vivox_channel(this: blood_ark_server_core.AShooterPlayerController, arg1: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -48))},${arg1})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -48))},${heard.thing(arg1)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000022du64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -48))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -48))},${heard.thing(v1)})") }
@@ -2721,7 +2721,7 @@ pub fn a_shooter_player_controller_client_load_ark_items(this: blood_ark_server_
 /// @derived pure-blood AShooterPlayerController::ClientLoginToVivox
 pub fn a_shooter_player_controller_client_login_to_vivox(this: blood_ark_server_core.AShooterPlayerController, arg1: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${arg1})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(arg1)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800001ecu64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -32))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(v1)})") }
@@ -3070,8 +3070,8 @@ pub fn a_shooter_player_controller_client_notify_defeated_dino_implementation(th
 /// @derived pure-blood AShooterPlayerController::ClientNotifyDinoDeath
 pub fn a_shooter_player_controller_client_notify_dino_death(this: blood_ark_server_core.AShooterPlayerController, arg1: u64, arg2: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -48))},${arg1})") }
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${arg2})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -48))},${heard.thing(arg1)})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(arg2)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000327u64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -48))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(v1)})") }

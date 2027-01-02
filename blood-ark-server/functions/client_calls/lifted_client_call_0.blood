@@ -5,7 +5,7 @@ namespace blood_ark_server_client_calls
 /// @derived pure-blood ABasePlayerController::ServerCheat
 pub fn a_base_player_controller_server_cheat(this: blood_ark_server_core.ABasePlayerController, arg1: u64, mut heard: blood_ark_server_core.Heard) {
     let v1 = blood_ark_server_core.ark_place(3, 27)
-    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${arg1})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(arg1)})") }
     if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000012eu64)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v1)},${heard.thing(blood_ark_server_core.ark_place(4, -32))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(v1)})") }
@@ -539,7 +539,7 @@ pub fn a_player_controller_server_notify_loaded_world_validate(this: blood_ark_s
 
 /// @derived pure-blood APlayerController::ServerProcessNetExecCommand
 pub fn a_player_controller_server_process_net_exec_command(this: blood_ark_server_core.APlayerController, arg2: u64, arg3: u64, arg3_obj: blood_ark_server_core.FBPNetExecParams, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">FBPNetExecParams::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -72))},${arg3})") }
+    if heard.on { heard.call(">FBPNetExecParams::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -72))},${heard.thing(arg3)})") }
     if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x80000134u64)},~)") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -88))})") }
     if heard.on && ((arg3_obj.string_param1_data != 0u64)) {
@@ -549,7 +549,7 @@ pub fn a_player_controller_server_process_net_exec_command(this: blood_ark_serve
 
 /// @derived pure-blood APlayerController::ServerProcessNetExecCommandUnreliable
 pub fn a_player_controller_server_process_net_exec_command_unreliable(this: blood_ark_server_core.APlayerController, arg2: u64, arg3: u64, arg3_obj: blood_ark_server_core.FBPNetExecParams, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">FBPNetExecParams::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -72))},${arg3})") }
+    if heard.on { heard.call(">FBPNetExecParams::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -72))},${heard.thing(arg3)})") }
     if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x80000135u64)},~)") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -88))})") }
     if heard.on && ((arg3_obj.string_param1_data != 0u64)) {
@@ -567,7 +567,7 @@ pub fn a_player_controller_server_process_net_exec_command_unreliable_implementa
         heard.call(">AActor::BPServerHandleNetExecCommand(${heard.thing(arg1)},${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(arg2)},${heard.thing(arg3)})")
     }
     if heard.on && (b1) {
-        heard.call(">FBPNetExecParams::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -200))},${arg3})")
+        heard.call(">FBPNetExecParams::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -200))},${heard.thing(arg3)})")
     }
     if heard.on && (b1) {
         heard.call(">UClass::FindFunctionByName(${heard.thing(arg1_obj.class)},${heard.name(0x80000136u64)},~)")
@@ -590,7 +590,7 @@ pub fn a_player_controller_server_process_net_exec_command_implementation(this: 
         heard.call(">AActor::BPServerHandleNetExecCommand(${heard.thing(arg1)},${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(arg2)},${heard.thing(arg3)})")
     }
     if heard.on && (b1) {
-        heard.call(">FBPNetExecParams::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -200))},${arg3})")
+        heard.call(">FBPNetExecParams::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -200))},${heard.thing(arg3)})")
     }
     if heard.on && (b1) {
         heard.call(">UClass::FindFunctionByName(${heard.thing(arg1_obj.class)},${heard.name(0x80000136u64)},~)")
