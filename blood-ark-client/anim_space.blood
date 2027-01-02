@@ -195,10 +195,7 @@ pub fn AnimSpace.seconds(s: AnimSpace, book: AnimBook, seen: Vec<AnimShare>) -> 
 /// @derived ShooterGame.pdb FMath::FInterpConstantTo
 @budget(max_heap_allocs: 0)
 priv fn anim_towards(from: f32, to: f32, most: f32) -> f32 {
-    let gap = to - from
-    if gap * gap < 0.00000001f32 { return to }
-    let step = if gap < -most { -most } else if gap < most { gap } else { most }
-    step + from
+    blood_ark_functions.FMath.f_interp_constant_to(from, to, most, 1.0f32)
 }
 
 /// The shares on their way from `old` to `new`; nothing when none of them is seen.

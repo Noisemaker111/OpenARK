@@ -125,4 +125,6 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert std.f32.abs(seg.long(1.0f32) - 3.0f32) < 0.001f32
     let (off, bar) = umg_scroll_on(0.0f32, 50.0f32, 200.0f32, 100.0f32, 1.0f32)
     assert bar.is_needed() && std.f32.abs(off - 50.0f32) < 0.001f32
+    assert std.f32.abs(seg.shows(1.0f32, 1.5f32) - 2.0f32) < 0.001f32
+    assert std.f32.abs(blood_ark_functions.FMath.f_interp_constant_to(0.0f32, 10.0f32, 3.0f32, 1.0f32) - 3.0f32) < 0.001f32
 }

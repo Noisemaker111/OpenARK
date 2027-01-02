@@ -167,11 +167,16 @@ pub fn AnimPiece.long(p: AnimPiece, rate: f32) -> f32 {
 /// Which time of its own animation a piece shows at the time `at` of the montage.
 /// @derived ShooterGame.pdb FAnimSegment::ConvertTrackPosToAnimPos
 pub fn AnimPiece.shows(p: AnimPiece, rate: f32, at: f32) -> f32 {
-    let once = p.to - p.from
-    let gone = (at - p.at) * p.speed(rate)
-    let rounds = std.f32.round_ties_even(gone / once * 2.0f32 - 0.5f32).to_i64() >> 1i64
-    let round = std.num.min(rounds, std.num.max(p.times - 1i64, 0i64))
-    p.from + gone - round.to_f32() * once
+    let seg = blood_ark_functions.FAnimSegment {
+        anim_reference: 1u64,
+        start_pos: p.at,
+        anim_start_time: p.from,
+        anim_end_time: p.to,
+        anim_play_rate: p.rate,
+        looping_count: p.times.to_i32(),
+    }
+    let seq = blood_ark_functions.UAnimSequenceBase { rate_scale: rate }
+    seg.convert_track_pos_to_anim_pos(at, seq)
 }
 
 /// The moments of the animation `of` that a montage passes in this piece between two of its times.

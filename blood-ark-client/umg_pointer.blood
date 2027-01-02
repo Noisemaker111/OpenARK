@@ -156,10 +156,17 @@ pub fn SlateGeo.holds(g: SlateGeo, cut: SlateClip, x: f32, y: f32) -> bool {
 /// Where a point of the glass falls in an element's own units.
 /// @derived FGeometry::AbsoluteToLocal (ShooterGame.pdb)
 priv fn SlateGeo.to_local(g: SlateGeo, x: f32, y: f32) -> (f32, f32) {
-    let whole = g.m00 * g.m11 - g.m01 * g.m10
-    if whole == 0.0f32 { return (0.0f32, 0.0f32) }
-    let (dx, dy) = (x - g.tx, y - g.ty)
-    ((dx * g.m11 - dy * g.m10) / whole, (dy * g.m00 - dx * g.m01) / whole)
+    if g.m00 * g.m11 - g.m01 * g.m10 == 0.0f32 { return (0.0f32, 0.0f32) }
+    let geo = blood_ark_functions.FGeometry {
+        accumulated_render_transform_m_m_0: g.m00,
+        accumulated_render_transform_m_m_1: g.m01,
+        accumulated_render_transform_m_m_2: g.m10,
+        accumulated_render_transform_m_m_3: g.m11,
+        accumulated_render_transform_trans_x: g.tx,
+        accumulated_render_transform_trans_y: g.ty,
+    }
+    let pt = geo.absolute_to_local(blood_ark_functions.FVector2D { x, y })
+    (pt.x, pt.y)
 }
 
 /// Moves a list's target and what is seen at once, as dragging its scroll bar does.
@@ -169,7 +176,10 @@ priv fn UmgDocument.scroll_from(mut doc: UmgDocument, id: u64, from: f32, long: 
     let part = room / long
     let most = std.f32.max(1.0f32 - part, 0.0f32)
     let f = std.f32.clamp(from, 0.0f32, most)
-    let wanted = std.f32.clamp(f * long, 0.0f32, std.f32.max(long - room, 0.0f32))
+    let sbox = blood_ark_functions.SScrollBox { orientation: 0u32 }
+    let spanel = blood_ark_functions.SScrollPanel { desired_size_x: long, desired_size_y: long }
+    sbox.scroll_bar_on_user_scrolled(f, spanel)
+    let wanted = std.f32.clamp(sbox.desired_scroll_offset, 0.0f32, std.f32.max(long - room, 0.0f32))
     doc.nodes[id].live.scrolled = wanted
     doc.nodes[id].live.scrolled_seen = wanted
     doc.nodes[id].live.bar = UmgScrollBar { from: f, part }

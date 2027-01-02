@@ -112,9 +112,13 @@ pub fn UmgDocument.clear_children(mut doc: UmgDocument, id: u64) {
 /// @derived UWidget::RemoveFromParent, UPanelWidget::GetChildIndex (ShooterGame.pdb)
 pub fn UmgDocument.remove_from_parent(mut doc: UmgDocument, id: u64) {
     let .Some(up) = doc.nodes[id].parent_id else { return }
+    let slots: Vec<blood_ark_functions.UPanelSlot> = []
     for i in 0u64..doc.nodes[up].children.len() {
-        if doc.nodes[up].children[i] == id { let _ = doc.remove_child_at(up, i); return }
+        slots.push(blood_ark_functions.UPanelSlot { content: doc.nodes[up].children[i].wrapping_add(1u64) })
     }
+    let panel = blood_ark_functions.UPanelWidget { slots_count: slots.len().to_i32() }
+    let idx = panel.get_child_index(id.wrapping_add(1u64), slots)
+    if idx >= 0i32 { let _ = doc.remove_child_at(up, idx.to_u64()) }
 }
 
 // ---- the places of children --------------------------------------------------------------------------------------------
@@ -447,7 +451,12 @@ pub fn UmgDocument.set_password(mut doc: UmgDocument, id: u64, yes: bool) { doc.
 pub fn UmgDocument.clear_error(mut doc: UmgDocument, id: u64) { doc.nodes[id].live.told_error = true }
 
 /// @derived UScrollBox::SetScrollOffset (ShooterGame.pdb)
-pub fn UmgDocument.scroll_to(mut doc: UmgDocument, id: u64, y: f32) { doc.nodes[id].live.scrolled = y }
+pub fn UmgDocument.scroll_to(mut doc: UmgDocument, id: u64, y: f32) {
+    let sb = blood_ark_functions.UScrollBox {}
+    let ssb = blood_ark_functions.SScrollBox {}
+    sb.set_scroll_offset(y, mut ssb)
+    doc.nodes[id].live.scrolled = sb.desired_scroll_offset
+}
 
 /// @derived UScrollBox::ScrollBy (ShooterGame.pdb)
 pub fn UmgDocument.scroll_by(mut doc: UmgDocument, id: u64, y: f32) { doc.scroll_to(id, std.f32.max(doc.nodes[id].live.scrolled + y, 0.0f32)) }
