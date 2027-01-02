@@ -427,3 +427,15 @@ test "directional light CSM/transition/cascades, ground clutter radius, and view
     assert !light_scene_info_should_render_light_view_independent(1.0f32, 1.0f32, 1.0f32, false, true, true)
     assert light_scene_info_should_render_light_view_independent(1.0f32, 1.0f32, 1.0f32, false, true, false)
 }
+
+test "primitive shadow cast, whole-scene directional shadow, and material expression height" {
+    assert primitive_proxy_is_shadow_cast(true, false, false, true, false, false)
+    assert !primitive_proxy_is_shadow_cast(false, false, false, true, false, false)
+    assert primitive_proxy_is_shadow_cast(true, false, true, false, false, false)
+    assert !primitive_proxy_is_shadow_cast(true, true, false, false, false, false)
+    assert projected_shadow_is_whole_scene_directional(true, 0i32, 0.0f32)
+    assert !projected_shadow_is_whole_scene_directional(false, 0i32, 0.0f32)
+    assert !projected_shadow_is_whole_scene_directional(true, -1i32, 0.0f32)
+    assert material_expression_height(0i32) == 130i32
+    assert material_expression_height(10i32) == 228i32
+}

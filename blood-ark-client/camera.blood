@@ -1700,7 +1700,9 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     let csm_trans = directional_light_shadow_transition_scale(1.0f32)
     let csm_cascades = directional_light_whole_scene_shadow_count(4i32, sky.shadow_half_extent, 4i32, false, 0i32, 0i32)
     let clutter_r = ground_clutter_radius(true, 100i32)
-    let shadow_ready = (df_pen > 0.0f32 && dyn_sh && sun_vis && csm_max > 0.0f32 && csm_trans >= 0.0f32 && csm_cascades > 0i32 && clutter_r >= 0.0f32) || def_occ
+    let prim_shadow = primitive_proxy_is_shadow_cast(true, true, false, true, false, false)
+    let whole_dir_shadow = projected_shadow_is_whole_scene_directional(true, 0i32, 0.0f32)
+    let shadow_ready = (df_pen > 0.0f32 && dyn_sh && sun_vis && prim_shadow && whole_dir_shadow && csm_max > 0.0f32 && csm_trans >= 0.0f32 && csm_cascades > 0i32 && clutter_r >= 0.0f32) || def_occ
     let (occ_on, occ_dark, _occ_rng) = directional_light_shaft_occlusion(shadow_ready, df_pen, cam.z_far)
     write_f32_le(mut out, 256u64, sky.sun_r)
     write_f32_le(mut out, 260u64, sky.sun_g)
@@ -3417,4 +3419,59 @@ pub fn light_scene_info_should_render_light_view_independent(
     }
     let h = blood_ark_functions.Heard { on: false }
     blood_ark_functions.f_light_scene_info_should_render_light_view_independent(info, proxy, h)
+}
+
+/// Checks whether a primitive casts shadows in a scene view via lifted `ShooterGame.exe`
+/// `FPrimitiveSceneProxy::IsShadowCast`.
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::IsShadowCast
+@budget(max_heap_allocs: 0)
+pub fn primitive_proxy_is_shadow_cast(
+    cast_static: bool,
+    cast_dynamic: bool,
+    cast_hidden: bool,
+    draw_in_game: bool,
+    only_owner_see: bool,
+    owner_no_see: bool,
+) -> bool {
+    let proxy = blood_ark_functions.Nl_FPrimitiveSceneProxy {
+        b_cast_static_shadow: cast_static,
+        b_cast_dynamic_shadow: cast_dynamic,
+        b_cast_hidden_shadow: cast_hidden,
+        draw_in_game,
+        b_only_owner_see: only_owner_see,
+        b_owner_no_see: owner_no_see,
+    }
+    let view = blood_ark_functions.Nl_FSceneView { hidden_primitives_hash_size: 0i32 }
+    let empty_u32: Vec<u32> = []
+    let empty_i32: Vec<i32> = []
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_primitive_scene_proxy_is_shadow_cast(proxy, view, empty_u32, empty_i32, h)
+}
+
+/// Checks whether a projected shadow is a whole-scene directional shadow via lifted `ShooterGame.exe`
+/// `FProjectedShadowInfo::IsWholeSceneDirectionalShadow`.
+/// @derived ShooterGame.exe FProjectedShadowInfo::IsWholeSceneDirectionalShadow
+@budget(max_heap_allocs: 0)
+pub fn projected_shadow_is_whole_scene_directional(
+    whole_scene: bool,
+    split_index: i32,
+    inv_receiver_m6: f32,
+) -> bool {
+    let info = blood_ark_functions.Nl_FProjectedShadowInfo {
+        b_whole_scene_shadow: whole_scene,
+        split_index,
+        inv_receiver_matrix_m_6: inv_receiver_m6,
+    }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_projected_shadow_info_is_whole_scene_directional_shadow(info, h)
+}
+
+/// Computes material expression node height via lifted `ShooterGame.exe`
+/// `UMaterialExpression::GetHeight`.
+/// @derived ShooterGame.exe UMaterialExpression::GetHeight
+@budget(max_heap_allocs: 0)
+pub fn material_expression_height(outputs_count: i32) -> i32 {
+    let expr = blood_ark_functions.Nl_UMaterialExpression { outputs_count }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_material_expression_get_height(expr, h)
 }
