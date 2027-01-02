@@ -666,6 +666,10 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
     assert !native_item_valid_for_crafting(false, false, 0.0f32, false, 100.0f32, 100.0f32)
     assert native_item_valid_for_crafting(true, true, 0.5f32, true, 50.0f32, 100.0f32)
     assert !native_item_valid_for_crafting(true, true, 0.5f32, true, 100.0f32, 100.0f32)
+    assert native_item_cooldown_ready(0.0f32, 10.0, 10.0)
+    assert native_item_cooldown_ready(5.0f32, 15.0, 10.0)
+    assert !native_item_cooldown_ready(5.0f32, 12.0, 10.0)
+    assert native_item_cooldown_ready(5.0f32, 1.0, NEVER_USED)
 }
 
 test "step_charges stops on sharp turn and applies knock-back impulse on ram" {
