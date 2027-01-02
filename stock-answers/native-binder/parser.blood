@@ -405,13 +405,18 @@ pub fn parse_handwritten_source(path: str, source: str, side: str, mut out: Vec<
 }
 
 /// Finds exact live call-site drop-ins where handwritten functions overlap a lifted `inspect` symbol.
+/// Resolves direct calls (`pkg.ident` / `.method(`) AND one-hop calls through adapter helpers
+/// (such as `native_item_can_drop` or `CorpseLifespans.of`).
 pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<HandwrittenFn>) -> Vec<DropInEntry> {
     let pkg = if side == "client" { "blood_ark_functions" } else { "blood_ark_server_functions" }
     let by_symbol = Map.new<str, LiftedFn>()
     let by_method_snake = Map.new<str, LiftedFn>()
+    let known_class_method = Set.new<str>()
     for i in 0..fns.len() {
         let f = fns[i]
         if f.body_shape != "inspect" { continue }
+        let cm = "${f.class_name}.${to_snake(f.method_name)}"
+        let _ = known_class_method.insert(cm)
         if !by_symbol.contains(f.symbol) {
             by_symbol.insert(f.symbol.clone(), f.clone())
         }
@@ -420,6 +425,38 @@ pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<Handwritten
             by_method_snake.insert(ms, f.clone())
         }
     }
+
+    // Build set of handwritten functions that directly call each lifted symbol, then propagate 1 hop.
+    let direct_callers = Map.new<str, Vec<str>>()
+    for h in 0..handwritten.len() {
+        let hw = handwritten[h]
+        let short_hw = if hw.name.contains(".") {
+            let dot = hw.name.find(".") catch { _ => 0u64 }
+            hw.name[dot + 1u64..hw.name.len()].clone()
+        } else {
+            hw.name.clone()
+        }
+        if short_hw.len() < 4u64 { continue }
+        for d in 0..hw.derived_symbols.len() {
+            let sym = hw.derived_symbols[d]
+            if by_symbol.lookup(sym) is .Some(lf) {
+                let direct = hw.body_text.contains("${pkg}.${lf.blood_ident}") ||
+                             hw.body_text.contains("${lf.blood_ident}(") ||
+                             hw.body_text.contains(".${to_snake(lf.method_name)}(")
+                if direct {
+                    if direct_callers.remove(lf.symbol.clone()) is .Some(list) {
+                        list.push(short_hw.clone())
+                        direct_callers.insert(lf.symbol.clone(), move list)
+                    } else {
+                        let list = Vec.new<str>()
+                        list.push(short_hw.clone())
+                        direct_callers.insert(lf.symbol.clone(), move list)
+                    }
+                }
+            }
+        }
+    }
+
     let out = Vec.new<DropInEntry>()
     let seen = Set.new<str>()
     for h in 0..handwritten.len() {
@@ -428,15 +465,27 @@ pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<Handwritten
         for d in 0..hw.derived_symbols.len() {
             let sym = hw.derived_symbols[d]
             if by_symbol.lookup(sym) is .Some(lf) {
-                let wired = hw.body_text.contains("${pkg}.${lf.blood_ident}") ||
-                            hw.body_text.contains(".${to_snake(lf.method_name)}(")
+                let direct = hw.body_text.contains("${pkg}.${lf.blood_ident}") ||
+                             hw.body_text.contains("${lf.blood_ident}(") ||
+                             hw.body_text.contains(".${to_snake(lf.method_name)}(")
+                let via_helper = false
+                if !direct {
+                    if direct_callers.lookup(lf.symbol) is .Some(helpers) {
+                        for hi in 0..helpers.len() {
+                            if hw.body_text.contains("${helpers[hi]}(") {
+                                via_helper = true
+                                break
+                            }
+                        }
+                    }
+                }
                 let key = "${hw.loc}|${lf.symbol}"
                 if !seen.contains(key) {
                     let _ = seen.insert(key)
                     out.push(DropInEntry {
                         side: side.clone(),
-                        status: if wired { "already_wired".clone() } else { "drop_in_candidate".clone() },
-                        match_kind: "derived_symbol".clone(),
+                        status: if direct || via_helper { "already_wired".clone() } else { "drop_in_candidate".clone() },
+                        match_kind: if via_helper { "derived_via_helper".clone() } else { "derived_symbol".clone() },
                         handwritten_fn: hw.name.clone(),
                         handwritten_loc: hw.loc.clone(),
                         lifted_symbol: lf.symbol.clone(),
@@ -446,7 +495,7 @@ pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<Handwritten
                 }
             }
         }
-        // 2. Match via exact method snake name suffix (for long unambiguous names)
+        // 2. Match via exact method snake name suffix (skip when hw.name is already Class.method of another lifted class)
         let hw_short = if hw.name.contains(".") {
             let dot = hw.name.find(".") catch { _ => 0u64 }
             hw.name[dot + 1u64..hw.name.len()].clone()
@@ -454,6 +503,11 @@ pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<Handwritten
             hw.name.clone()
         }
         if hw_short.len() >= 10u64 && by_method_snake.lookup(hw_short) is .Some(lf) {
+            if hw.name.contains(".") && hw.name != "${lf.class_name}.${hw_short}" {
+                if known_class_method.contains(hw.name) || hw.loc.contains("class_queries.blood") {
+                    continue
+                }
+            }
             let key = "${hw.loc}|${lf.symbol}"
             if !seen.contains(key) {
                 let _ = seen.insert(key)

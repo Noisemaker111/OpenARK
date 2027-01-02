@@ -122,3 +122,27 @@ test "find_drop_ins distinguishes already_wired vs drop_in_candidate" {
     assert(drops[0u64].status == "already_wired")
     assert(drops[1u64].status == "drop_in_candidate")
 }
+
+test "find_drop_ins resolves one-hop helper calls as already_wired" {
+    let gen_src = "/// @derived ShooterGameServer.exe UPrimalItem::CanDrop\n"
+    gen_src.push("pub fn UPrimalItem.can_drop(this: UPrimalItem, program: ArkProgram, mut heard: Heard) -> bool { true }\n")
+    let fns = Vec.new<LiftedFn>()
+    parse_functions_source("gen.blood", gen_src, "server", mut fns)
+
+    let hw_src = "/// @derived ShooterGameServer.pdb UPrimalItem::CanDrop\n"
+    hw_src.push("pub fn native_item_can_drop() -> bool {\n")
+    hw_src.push("    blood_ark_server_functions.UPrimalItem.can_drop(item, objs.program, mut heard)\n")
+    hw_src.push("}\n")
+    hw_src.push("/// @derived ShooterGameServer.pdb UPrimalItem::CanDrop\n")
+    hw_src.push("pub fn ArkServer.drop_from_remote() -> bool {\n")
+    hw_src.push("    native_item_can_drop()\n")
+    hw_src.push("}\n")
+    let hw = Vec.new<HandwrittenFn>()
+    parse_handwritten_source("hw.blood", hw_src, "server", mut hw)
+
+    let drops = find_drop_ins("server", fns, hw)
+    assert(drops.len() == 2u64)
+    assert(drops[0u64].status == "already_wired")
+    assert(drops[1u64].status == "already_wired")
+    assert(drops[1u64].match_kind == "derived_via_helper")
+}
