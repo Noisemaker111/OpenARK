@@ -298,6 +298,7 @@ pub fn main() -> u8 {
             }
             let syms = SymbolTable.from_tsv(syms_txt)
             syms.populate_static_classes(pe)
+            syms.populate_static_fnames(pe)
             syms.populate_derived(mut pl)
             let targets_txt = std.sys.Fs.read_text(targets_path) catch {
                 _ => { write_line("error: cannot read targets tsv"); return 2u8 }
@@ -453,6 +454,7 @@ pub fn main() -> u8 {
             }
             let syms = SymbolTable.from_tsv(syms_txt)
             syms.populate_static_classes(pe)
+            syms.populate_static_fnames(pe)
             syms.populate_derived(mut pl)
             let targets_txt = std.sys.Fs.read_text(targets_path) catch {
                 _ => { write_line("error: cannot read targets tsv"); return 2u8 }

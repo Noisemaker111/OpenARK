@@ -749,3 +749,89 @@ test "try_small_type_intrinsic ForElementType ctor zeroes pointer and returns th
     let stored = r.fetch_mem(pe, syms, mut pl, buf_ptr, 8u32, s) catch { _ => r.arena.const_u64(99u64, 64u32) }
     assert(r.arena.is_const_val(stored, 0u64))
 }
+
+fn make_test_pe_with_fname_init(init_rva: u64, str_rva: u64, dst_rva: u64, wname: str) -> PeImage {
+    let raw = Vec.with_capacity<u8>(0x3000u64)
+    let zi = 0u64
+    while zi < 0x3000u64 {
+        raw.push(0u8)
+        zi += 1u64
+    }
+    // .text at rva 0x1000, raw 0x0000: lea rcx, [rip + dst_rva]; lea rdx, [rip + str_rva]; ret
+    let d_rcx = (dst_rva.to_i64() - (init_rva.to_i64() + 7i64)).to_i32().to_u32()
+    raw[0u64] = 0x48u8
+    raw[1u64] = 0x8Du8
+    raw[2u64] = 0x0Du8
+    raw[3u64] = (d_rcx & 0xffu32).to_u8()
+    raw[4u64] = ((d_rcx >> 8u32) & 0xffu32).to_u8()
+    raw[5u64] = ((d_rcx >> 16u32) & 0xffu32).to_u8()
+    raw[6u64] = ((d_rcx >> 24u32) & 0xffu32).to_u8()
+    let d_rdx = (str_rva.to_i64() - (init_rva.to_i64() + 14i64)).to_i32().to_u32()
+    raw[7u64] = 0x48u8
+    raw[8u64] = 0x8Du8
+    raw[9u64] = 0x15u8
+    raw[10u64] = (d_rdx & 0xffu32).to_u8()
+    raw[11u64] = ((d_rdx >> 8u32) & 0xffu32).to_u8()
+    raw[12u64] = ((d_rdx >> 16u32) & 0xffu32).to_u8()
+    raw[13u64] = ((d_rdx >> 24u32) & 0xffu32).to_u8()
+    raw[14u64] = 0xC3u8
+    // .rdata at rva 0x2000, raw 0x1000: UTF-16LE null-terminated string
+    let wi = 0u64
+    while wi < wname.len() {
+        raw[0x1000u64 + wi * 2u64] = wname.byte(wi)
+        raw[0x1000u64 + wi * 2u64 + 1u64] = 0u8
+        wi += 1u64
+    }
+    raw[0x1000u64 + wname.len() * 2u64] = 0u8
+    raw[0x1000u64 + wname.len() * 2u64 + 1u64] = 0u8
+    // .data at rva 0x3000, raw 0x2000: zeroed 8-byte global FName slot
+    let sections = Vec.new<PeSection>()
+    sections.push(PeSection { name: ".text", vaddr: 0x1000u64, vsize: 0x1000u64, raw_off: 0x0000u64, raw_size: 0x1000u64, flags: 0x60000020u32 })
+    sections.push(PeSection { name: ".rdata", vaddr: 0x2000u64, vsize: 0x1000u64, raw_off: 0x1000u64, raw_size: 0x1000u64, flags: 0x40000040u32 })
+    sections.push(PeSection { name: ".data", vaddr: 0x3000u64, vsize: 0x1000u64, raw_off: 0x2000u64, raw_size: 0x1000u64, flags: 0xC0000040u32 })
+    PeImage {
+        image_base: ARK_BASE
+        image_size: 0x4000u64
+        sections: sections
+        imports: Map.new<u64, str>()
+        pdata: Map.new<u64, u64>()
+        raw: raw
+    }
+}
+
+test "populate_static_fnames resolves UE4 FName globals from symbols and PE initializers" {
+    let pe = make_test_pe_with_fname_init(0x1000u64, 0x2000u64, 0x3000u64, "DinoFireProjectileEx")
+    let tsv = "SHOOTERGAME_DinoFireProjectileEx\t0x3000\t0x8\t?SHOOTERGAME_DinoFireProjectileEx@@3VFName@@A\n"
+    tsv.push("SHOOTERGAME_DidTeleport\t0x3008\t0x0\t?SHOOTERGAME_DidTeleport@@3VFName@@A\n")
+    tsv.push("SHOOTERGAME_ClientSendMissionNotification\t0x3010\t0x8\t?SHOOTERGAME_ClientSendMissionNotification@@3VFName@@A\n")
+    tsv.push("ENGINE_ClientAdjustPosition\t0x3018\t0x8\t?ENGINE_ClientAdjustPosition@@3VFName@@A\n")
+    tsv.push("NAME_None\t0x3020\t0x8\t?NAME_None@@3VFName@@A\n")
+    tsv.push("SHOOTERGAME_DinoFireProjectileEx$$initializer$$\t0x1000\t0x10\t?SHOOTERGAME_DinoFireProjectileEx$$initializer$$@@3P6AXXZEA\n")
+    let syms = SymbolTable.from_tsv(tsv)
+    syms.populate_static_fnames(pe)
+    assert((syms.static_fnames.lookup(0x3000u64) ?? "") == "DinoFireProjectileEx")
+    assert((syms.static_fnames.lookup(0x3008u64) ?? "") == "DidTeleport")
+    assert((syms.static_fnames.lookup(0x3010u64) ?? "") == "ClientSendMissionNotification")
+    assert((syms.static_fnames.lookup(0x3018u64) ?? "") == "ClientAdjustPosition")
+    assert(!syms.static_fnames.contains(0x3020u64))
+
+    // Pass 2 PE UTF-16LE literal overrides Pass 1 symbol suffix when they differ.
+    let pe2 = make_test_pe_with_fname_init(0x1000u64, 0x2000u64, 0x3000u64, "RealRpcFromPe")
+    let syms2 = SymbolTable.from_tsv(tsv)
+    syms2.populate_static_fnames(pe2)
+    assert((syms2.static_fnames.lookup(0x3000u64) ?? "") == "RealRpcFromPe")
+
+    // fetch_mem returns REG_NAME instead of a zeroed program.f_0x... leaf.
+    let pl = Places.empty()
+    let r = SymReader.new()
+    let s = SymState.new()
+    let addr = r.arena.const_u64(ARK_BASE + 0x3000u64, 64u32)
+    let got = r.fetch_mem(pe, syms, mut pl, addr, 8u32, s) catch { _ => r.arena.const_u64(0u64, 64u32) }
+    match r.arena.nodes[got.to_u64()].op.clone() {
+        .Registered { kind, sym } => {
+            assert(kind == REG_NAME)
+            assert(r.arena.sym_str(sym) == "DinoFireProjectileEx")
+        }
+        _ => assert(false)
+    }
+}

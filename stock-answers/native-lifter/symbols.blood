@@ -19,6 +19,7 @@ pub struct SymbolTable {
     pub vtable_ranks: Map<str, u8>
     pub secondary_vtables: Map<str, u64>
     pub own_class: Map<u64, str>
+    pub static_fnames: Map<u64, str>
     pub gmalloc_rva: u64
     pub gengine_rva: u64
     pub gworld_rva: u64
@@ -38,6 +39,7 @@ pub fn SymbolTable.empty() -> SymbolTable {
         vtable_ranks: Map.new<str, u8>()
         secondary_vtables: Map.new<str, u64>()
         own_class: Map.new<u64, str>()
+        static_fnames: Map.new<u64, str>()
         gmalloc_rva: 0u64
         gengine_rva: 0u64
         gworld_rva: 0u64
@@ -516,6 +518,169 @@ pub fn SymbolTable.populate_static_classes(mut st: SymbolTable, pe: PeImage) {
                     break
                 }
                 j += 1u64
+            }
+        }
+    }
+}
+
+fn read_rip_rel32_target(raw: [u8], base_rva: u64, off: u64, insn_len: u64) -> u64 {
+    let disp_off = off + insn_len - 4u64
+    let d32 = (raw[disp_off].to_u32()
+        | (raw[disp_off + 1u64].to_u32() << 8u32)
+        | (raw[disp_off + 2u64].to_u32() << 16u32)
+        | (raw[disp_off + 3u64].to_u32() << 24u32)).to_i32().to_i64()
+    (base_rva.to_i64() + off.to_i64() + insn_len.to_i64() + d32).to_u64()
+}
+
+fn is_ascii_ident_start(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || b == 95u8
+}
+
+fn is_ascii_ident_char(b: u8) -> bool {
+    is_ascii_ident_start(b) || (b >= 48u8 && b <= 57u8)
+}
+
+fn read_utf16le_ident(pe: PeImage, rva: u64) -> Option<str> {
+    if rva == 0u64 || rva >= pe.image_size || !pe.is_readonly_rva(rva, 4u64) {
+        return .None
+    }
+    let bytes_opt: Option<Vec<u8>> = if pe.read_rva(rva, 256u64) is .Some(b256) {
+        .Some(b256)
+    } else if pe.read_rva(rva, 64u64) is .Some(b64) {
+        .Some(b64)
+    } else if pe.read_rva(rva, 16u64) is .Some(b16) {
+        .Some(b16)
+    } else {
+        pe.read_rva(rva, 4u64)
+    }
+    let .Some(raw) = bytes_opt else { return .None }
+    let out = std.bytes.Bytes.with_capacity(64u64)
+    let i = 0u64
+    let found_nul = false
+    while i + 1u64 < raw.len() {
+        let lo = raw[i]
+        let hi = raw[i + 1u64]
+        if lo == 0u8 && hi == 0u8 {
+            found_nul = true
+            break
+        }
+        if hi != 0u8 { return .None }
+        if i == 0u64 {
+            if !is_ascii_ident_start(lo) { return .None }
+        } else {
+            if !is_ascii_ident_char(lo) { return .None }
+        }
+        out.push_byte(lo)
+        i += 2u64
+    }
+    if !found_nul || out.len() == 0u64 { return .None }
+    let s = out.to_str() catch { _ => return .None }
+    .Some(s)
+}
+
+fn strip_ue4_fname_prefix(name: str) -> Option<str> {
+    if name.contains("$$initializer$$") || name.starts_with("??_B") {
+        return .None
+    }
+    let b = std.bytes.of_str(name)
+    let v = b.view_of()
+    let us = name.find("_") catch { _ => return .None }
+    if us < 2u64 || us + 1u64 >= v.len() { return .None }
+    let c0 = v[0u64]
+    if !(c0 >= 65u8 && c0 <= 90u8) { return .None }
+    let i = 1u64
+    while i < us {
+        let c = v[i]
+        if !((c >= 65u8 && c <= 90u8) || (c >= 48u8 && c <= 57u8)) {
+            return .None
+        }
+        i += 1u64
+    }
+    let prefix = std.text.from_utf8_slice(v[0u64..us]) catch { _ => return .None }
+    if prefix == "NAME" { return .None }
+    let rest_first = v[us + 1u64]
+    if !is_ascii_ident_start(rest_first) { return .None }
+    let rest = std.text.from_utf8_slice(v[us + 1u64..v.len()]) catch { _ => return .None }
+    if rest.is_empty() { return .None }
+    .Some(rest)
+}
+
+/// Resolves UE4 static global `FName` slots (e.g. `SHOOTERGAME_<Event>`, `ENGINE_<Event>`,
+/// and any `@@3VFName@@A` / `@@3VFName@@B` global whose dynamic initializer invokes
+/// `FName::FName(L"...")`) directly from PDB symbols and PE machine code.
+pub fn SymbolTable.populate_static_fnames(mut st: SymbolTable, pe: PeImage) {
+    let names = st.by_name.keys_view()
+    // Pass 1: general UE4 `FName` global symbol convention (`<MODULE>_<EventName>` with `@@3VFName@@A|B`).
+    let ni = 0u64
+    while ni < names.len() {
+        let name = names[ni].clone()
+        ni += 1u64
+        let .Some(entries) = st.by_name.lookup(name.clone()) else { continue }
+        let ei = 0u64
+        while ei < entries.len() {
+            let entry = entries[ei].clone()
+            ei += 1u64
+            if entry.rva == 0u64 { continue }
+            if entry.size != 0u64 && entry.size != 8u64 { continue }
+            if entry.mangled.ends_with("@@3VFName@@A") || entry.mangled.ends_with("@@3VFName@@B") {
+                if strip_ue4_fname_prefix(entry.name.clone()) is .Some(ev_name) {
+                    if !st.static_fnames.contains(entry.rva) {
+                        st.static_fnames.insert(entry.rva, ev_name)
+                    }
+                }
+            }
+        }
+    }
+    if pe.image_size == 0u64 { return }
+    // Pass 2: PE machine-code scan of dynamic initializers (`*$initializer$` / `dynamic initializer for '...'`).
+    // Matches `lea rcx, [rip + dst_rva]` + `lea rdx, [rip + wstring_rva]` and reads the UTF-16LE literal
+    // straight from PE `.rdata`, overriding Pass 1 whenever both operands resolve cleanly.
+    ni = 0u64
+    while ni < names.len() {
+        let name = names[ni].clone()
+        ni += 1u64
+        if !name.contains("$$initializer$$") && !name.starts_with("`dynamic initializer for '") {
+            continue
+        }
+        let .Some(entries) = st.by_name.lookup(name.clone()) else { continue }
+        let ei = 0u64
+        while ei < entries.len() {
+            let entry = entries[ei].clone()
+            ei += 1u64
+            if entry.rva == 0u64 { continue }
+            let scan_len = if entry.size > 0u64 && entry.size <= 256u64 { entry.size } else { 128u64 }
+            let .Some(raw) = pe.read_rva(entry.rva, scan_len) else { continue }
+            let dst_rva = 0u64
+            let str_rva = 0u64
+            let j = 0u64
+            while j + 7u64 <= raw.len() {
+                if raw[j] == 0x48u8 && raw[j + 1u64] == 0x8Du8 {
+                    let modrm = raw[j + 2u64]
+                    if modrm == 0x0Du8 && dst_rva == 0u64 {
+                        dst_rva = read_rip_rel32_target(raw.view_of(), entry.rva, j, 7u64)
+                        j += 7u64
+                        continue
+                    } else if modrm == 0x15u8 && str_rva == 0u64 {
+                        str_rva = read_rip_rel32_target(raw.view_of(), entry.rva, j, 7u64)
+                        j += 7u64
+                        continue
+                    }
+                }
+                j += 1u64
+            }
+            if dst_rva > 0u64 && dst_rva < pe.image_size && str_rva > 0u64 && str_rva < pe.image_size {
+                let is_fname = st.static_fnames.contains(dst_rva)
+                if !is_fname {
+                    let mang = st.mangled_by_rva.lookup(dst_rva) ?? ""
+                    if mang.ends_with("@@3VFName@@A") || mang.ends_with("@@3VFName@@B") {
+                        is_fname = true
+                    }
+                }
+                if is_fname {
+                    if read_utf16le_ident(pe, str_rva) is .Some(wname) {
+                        st.static_fnames.insert(dst_rva, wname)
+                    }
+                }
             }
         }
     }

@@ -825,6 +825,9 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                     if syms.own_class.lookup(rva) is .Some(cls) {
                         return r.arena.registered(REG_CLASS, cls)
                     }
+                    if syms.static_fnames.lookup(rva) is .Some(fname) {
+                        return r.arena.registered(REG_NAME, fname)
+                    }
                 }
                 // Check symbol metadata for function-local static guards (initialized on 2nd+ call -> -1)
                 // and FCommandLine / security cookie globals.

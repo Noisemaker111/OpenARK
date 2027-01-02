@@ -249,3 +249,36 @@ test "can_emit_node checks deep shared DAGs linearly and rejects unk" {
     let bad = a.raw_node(64u32, ExprOp.Binary { op: BOP_ADD, a: cur, b: a.unk(64u32) })
     assert(!can_emit_node(a, bad, mut memo))
 }
+
+test "emit_typed_fn emits resolved REG_NAME globals via ark_names instead of f_0x" {
+    let dump = "class AActor  // size 0x10 (16)\n  0x008     +0x4     int Tag;\n"
+    let r = SymReader.new()
+    let this_ptr = r.arena.ptr_sym(r.arena.intern_sym("arg0"), 0i64)
+    let fn_name = r.arena.registered(REG_NAME, "DinoFireProjectileEx")
+    assert(!is_thing_node(r.arena, fn_name, 0u32))
+    let calls = Vec.new<CallRecord>()
+    calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">UObject::FindFunctionChecked"
+        args: [this_ptr, fn_name]
+        arg_kinds: ["thing", "name"]
+    })
+    let lifted = LiftedFunction {
+        name: "APrimalDinoCharacter::DinoFireProjectileEx"
+        start: 0x1000u64
+        ret_rax: r.arena.const_u64(0u64, 64u32)
+        ret_xmm0: r.arena.unk(128u32)
+        writes: Map.new<MemKey, u32>()
+        calls: calls
+        insns_executed: 2u64
+    }
+    let sig = parse_msvc_sig("?DinoFireProjectileEx@APrimalDinoCharacter@@QEAAXXZ", true)
+    let pl = Places.new(PdbTypeIndex.from_bytes(std.bytes.of_str(dump)))
+    let mp = MadePackage.new("server", "ShooterGameServer.pdb", "probe")
+    let res = emit_typed_fn(mut r.arena, r.leaf_meta, lifted, "AActor", mut pl, mut mp, sig) catch { _ => { assert(false); return } }
+    let src = res.0
+    assert(mp.names.len() == 1u64)
+    assert(mp.names[0u64] == "DinoFireProjectileEx")
+    assert(src.contains("heard.name(0x80000000u64)"))
+    assert(!src.contains("f_0x"))
+}

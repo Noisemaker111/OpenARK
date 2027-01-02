@@ -247,6 +247,7 @@ pub struct ExprWriter {
     pub leaf_kinds: Map<u32, str>
     pub reg_class_idx: Map<u32, u32>
     pub reg_sym_idx: Map<u32, u32>
+    pub reg_name_idx: Map<u32, u32>
     pub ptr_names: Map<u32, str>
     pub size: u64
 }
@@ -262,6 +263,7 @@ pub fn ExprWriter.new() -> ExprWriter {
         leaf_kinds: Map.new<u32, str>()
         reg_class_idx: Map.new<u32, u32>()
         reg_sym_idx: Map.new<u32, u32>()
+        reg_name_idx: Map.new<u32, u32>()
         ptr_names: Map.new<u32, str>()
         size: 0u64
     }
@@ -326,6 +328,9 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
                 "ark_place(5, ${idx})"
             } else if kind == REG_GMALLOC {
                 "ark_place(6, 0)"
+            } else if kind == REG_NAME {
+                let idx = ew.reg_name_idx.lookup(sym) ?? 0u32
+                format_u_const(0x80000000u64 | idx.to_u64(), 64u32)
             } else {
                 let idx = ew.reg_sym_idx.lookup(sym) ?? 0u32
                 "ark_place(3, ${idx})"

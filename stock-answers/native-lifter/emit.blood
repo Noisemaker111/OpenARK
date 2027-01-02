@@ -323,7 +323,7 @@ fn is_thing_node(arena: ExprArena, id: u32, depth: u32) -> bool {
     if depth > 6u32 { return false }
     match arena.nodes[id.to_u64()].op.clone() {
         .Ptr { .. } => true
-        .Registered { .. } => true
+        .Registered { kind, .. } => kind != REG_NAME
         .Leaf { is_ptr_kind, .. } => is_ptr_kind
         .Elem { is_ptr_kind, .. } => is_ptr_kind
         .Named { sym, .. } => arena.sym_str(sym) == "arg0"
@@ -573,6 +573,11 @@ pub fn emit_typed_fn(
                 if !w.reg_class_idx.contains(sym) {
                     let idx = mp.intern_class(arena.sym_str(sym))
                     w.reg_class_idx.insert(sym, idx)
+                }
+            } else if kind == REG_NAME {
+                if !w.reg_name_idx.contains(sym) {
+                    let idx = mp.intern_name(arena.sym_str(sym))
+                    w.reg_name_idx.insert(sym, idx)
                 }
             } else if kind != REG_GMALLOC {
                 if !w.reg_sym_idx.contains(sym) {
