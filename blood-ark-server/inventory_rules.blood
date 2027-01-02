@@ -8,9 +8,11 @@ priv const DEATH_CACHE_PACKAGE: str = "/Game/PrimalEarth/Structures/DeathItemCac
 /// The stacks that count against how many an inventory may hold at all: learned engrams raise that by one each.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::NotifyItemAdded, LoadedFromSaveGame bIsEngram AbsoluteMaxInventoryItems + 1
 fn ActorInventory.stacks_carried(inv: ActorInventory) -> u64 {
-    let n = 0u64
-    for i in 0..inv.items.len() { if !inv.items[i].is_engram && !inv.items[i].in_equipped_list() { n += 1u64 } }
-    n
+    let excluded = 0i32
+    for i in 0..inv.items.len() { if inv.items[i].is_engram || inv.items[i].in_equipped_list() { excluded += 1i32 } }
+    let total = inv.items.len().to_i32()
+    let count = native_inventory_current_num_items(total, excluded) ?? (total - excluded)
+    if count < 0i32 { 0u64 } else { count.to_u64() }
 }
 
 /// The class that carries the inventory at `at`.

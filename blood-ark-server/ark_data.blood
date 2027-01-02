@@ -145,7 +145,8 @@ fn ArkServer.upload_item(mut srv: ArkServer, pi: u64, ai: u64, id: ItemNetId, wa
     if !srv.cluster_cfg.is_enabled() || ai >= srv.inventories.len() { return }
     let .Some(slot) = srv.inventories[ai].find_by_id(id) else { return }
     let it = srv.inventories[ai].items[slot]
-    if it.is_engram || !it.allow_removal || !srv.may_upload_item(it.kind) { return }
+    let allow_tribute = native_inventory_allow_ark_tribute(srv.bag_settings(.Actor { i: ai }).on("bAllowAddingToArkTribute")) ?? true
+    if it.is_engram || !it.allow_removal || !allow_tribute || !srv.may_upload_item(it.kind) { return }
     let account = srv.ark_account(pi, ai)
     let take = if wanted < 1i32 { 1u32 } else if wanted.to_u32() > it.quantity { it.quantity } else { wanted.to_u32() }
     // Stored before it is taken, so a failed write loses nothing.
