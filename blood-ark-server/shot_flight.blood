@@ -106,9 +106,7 @@ fn ShotFlight.speed_after(f: ShotFlight, speed: Vec3, pull: Vec3, dt: f32) -> Ve
 /// The pull towards `target` of a projectile at `at`.
 /// @derived ShooterGameServer.pdb UProjectileMovementComponent::ComputeHomingAcceleration (0x02658890)
 fn ShotFlight.chase(f: ShotFlight, at: Vec3, target: Vec3) -> Vec3 {
-    let way = target.sub(at)
-    let far = std.f32.sqrt(way.len_sq())
-    if way.len_sq() < 1.0e-8f32 { Vec3.zero() } else { way.scale(f.chase_pull / far) }
+    native_projectile_homing_accel(at, target, f.chase_pull)
 }
 
 /// How fast it leaves a surface facing `normal`, or nothing when it comes to rest there.

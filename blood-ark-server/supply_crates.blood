@@ -436,7 +436,7 @@ fn level_within(level: i32, least: i32, most: i32) -> bool { level >= least && (
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate::CanOpen
 pub fn WorldEventsState.can_access_crate(ev: WorldEventsState, ci: u64, player_level: i32) -> bool {
     if ci >= ev.crates.len() || ev.crates[ci].state != SUPPLY_STATE_LANDED { return false }
-    level_within(player_level, ev.crates[ci].min_level, ev.crates[ci].max_level)
+    native_supply_crate_can_open(ev.crates[ci].min_level, ev.crates[ci].max_level, player_level, false)
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer_SupplyCrate live instances

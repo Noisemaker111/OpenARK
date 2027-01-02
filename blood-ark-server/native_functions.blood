@@ -1659,6 +1659,148 @@ pub fn native_buff_template_allow_spawn(replicates: bool) -> Option<bool> {
     .Some(out.starts_with("T"))
 }
 
+/// Minimal live `GUObjectArray` + `FUObjectItem` adapter feeding real `ArkServer` object
+/// handles directly into generated `blood_ark_server_functions` methods without frame strings.
+pub struct LiveObjectTable {
+    pub program: blood_ark_server_functions.ArkProgram
+    pub items: Map<u64, blood_ark_server_functions.FUObjectItem>
+    pub next_index: i32
+}
+
+const LIVE_OBJ_CHUNK0_BASE: u64 = 0x10000u64
+
+pub fn LiveObjectTable.new() -> LiveObjectTable {
+    LiveObjectTable {
+        program: blood_ark_server_functions.ArkProgram {
+            gu_object_array_obj_objects_objects: [LIVE_OBJ_CHUNK0_BASE],
+            gu_object_array_obj_objects_num_elements: 1i32,
+        },
+        items: Map.new(),
+        next_index: 1i32,
+    }
+}
+
+/// Registers an object pointer in chunk 0 of `GUObjectArray`, returning `(ObjectIndex, ObjectSerialNumber)`.
+pub fn LiveObjectTable.register(mut t: LiveObjectTable, object: u64, serial: i32) -> (i32, i32) {
+    let idx = t.next_index
+    let slot = LIVE_OBJ_CHUNK0_BASE.wrapping_add(idx.to_u64() << 4u64)
+    t.items.insert(slot, blood_ark_server_functions.FUObjectItem { object, serial_number: serial })
+    t.next_index = idx + 1i32
+    t.program.gu_object_array_obj_objects_num_elements = t.next_index
+    (idx, serial)
+}
+
+/// Evaluates `UPrimalItem::CanSpoil` directly through `LiveObjectTable` with a valid owner inventory.
+pub fn native_item_can_spoil(is_blueprint: bool, spoiling_time: f32) -> bool {
+    let objs = LiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent { object_flags: 0u32 })
+    let item = blood_ark_server_functions.UPrimalItem {
+        b_is_blueprint: is_blueprint,
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        spoiling_time,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.UPrimalItem.can_spoil(item, objs.items, invs, objs.program, mut heard)
+}
+
+/// Evaluates `APrimalStructureItemContainer_SupplyCrate::CanOpen` directly through `LiveObjectTable`.
+pub fn native_supply_crate_can_open(min_level: i32, max_level: i32, player_level: i32, is_dead: bool) -> bool {
+    let objs = LiveObjectTable.new()
+    let char_ptr = 0x3000u64
+    let status_ptr = 0x4000u64
+    let pc_ptr = 0x5000u64
+    let (char_idx, char_sn) = objs.register(char_ptr, 1i32)
+    let chars: Map<u64, blood_ark_server_functions.AShooterCharacter> = Map.new()
+    chars.insert(char_ptr, blood_ark_server_functions.AShooterCharacter {
+        object_flags: 0u32,
+        b_is_dead: is_dead,
+        my_character_status_component: status_ptr,
+    })
+    let statuses: Map<u64, blood_ark_server_functions.UPrimalCharacterStatusComponent> = Map.new()
+    statuses.insert(status_ptr, blood_ark_server_functions.UPrimalCharacterStatusComponent {
+        base_character_level: player_level,
+        extra_character_level: 0u16,
+    })
+    let pc = blood_ark_server_functions.AShooterPlayerController {
+        last_controlled_player_character_object_index: char_idx,
+        last_controlled_player_character_object_serial_number: char_sn,
+    }
+    let crate_actor = blood_ark_server_functions.APrimalStructureItemContainer_SupplyCrate {
+        required_level_to_access: min_level,
+        max_level_to_access: max_level,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.APrimalStructureItemContainer_SupplyCrate.can_open(crate_actor, pc_ptr, chars, objs.items, statuses, pc, objs.program, mut heard)
+}
+
+/// Evaluates `UPrimalItem::CanDrop` directly through `LiveObjectTable`.
+pub fn native_item_can_drop(allow_removal: bool, is_engram: bool, hide_inv: bool, hide_remote: bool, equipped: bool) -> bool {
+    let objs = LiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent { object_flags: 0u32, b_has_cached_owner: true, cached_owner: 0u64 })
+    let item = blood_ark_server_functions.UPrimalItem {
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        b_allow_removal_from_inventory: allow_removal,
+        b_is_engram: is_engram,
+        b_hide_from_inventory_display: hide_inv,
+        b_hide_from_remote_inventory_display: hide_remote,
+        b_equipped_item: equipped,
+        b_only_equip_when_unconscious: false,
+        b_is_egg: false,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.UPrimalItem.can_drop(item, objs.items, uobjs, mut invs, objs.program, mut heard)
+}
+
+/// Evaluates `UProjectileMovementComponent::ComputeHomingAcceleration` directly through `LiveObjectTable`.
+pub fn native_projectile_homing_accel(at: Vec3, target: Vec3, pull: f32) -> Vec3 {
+    let objs = LiveObjectTable.new()
+    let tgt_ptr = 0x6000u64
+    let (tgt_idx, tgt_sn) = objs.register(tgt_ptr, 1i32)
+    let comps: Map<u64, blood_ark_server_functions.USceneComponent> = Map.new()
+    comps.insert(tgt_ptr, blood_ark_server_functions.USceneComponent {
+        object_flags: 0u32,
+        component_to_world_translation_x: target.x,
+        component_to_world_translation_y: target.y,
+        component_to_world_translation_z: target.z,
+        component_to_world_scale3_d_x: 1.0f32,
+        component_to_world_scale3_d_y: 1.0f32,
+        component_to_world_scale3_d_z: 1.0f32,
+        component_to_world_rotation_w: 1.0f32,
+    })
+    let updated = blood_ark_server_functions.UPrimitiveComponent {
+        component_to_world_translation_x: at.x,
+        component_to_world_translation_y: at.y,
+        component_to_world_translation_z: at.z,
+    }
+    let pm = blood_ark_server_functions.UProjectileMovementComponent {
+        homing_target_component_object_index: tgt_idx,
+        homing_target_component_object_serial_number: tgt_sn,
+        homing_acceleration_magnitude: pull,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    let out = blood_ark_server_functions.UProjectileMovementComponent.compute_homing_acceleration(
+        pm,
+        blood_ark_server_functions.FVector {},
+        0.0f32,
+        false,
+        objs.items,
+        comps,
+        objs.program,
+        updated,
+        mut heard,
+    )
+    Vec3.new(out.x, out.y, out.z)
+}
+
 /// Evaluates `APrimalCharacter::CanIgnoreImmobilizationTrap` flags, returning `(ignores, force_trigger)`.
 pub fn native_character_can_ignore_trap(ignore_all: bool, prevent_immob: bool, force_trigger: bool, trap_pkg: str) -> Option<(bool, bool)> {
     let frame = "member|@class $trap_pkg;|F|.bIgnoreAllImmobilizationTraps=${if ignore_all { "T" } else { "F" }}|.bForceTriggerIgnoredTraps=${if force_trigger { "T" } else { "F" }}|.bPreventImmobilization=${if prevent_immob { "T" } else { "F" }}|.ImmobilizationTrapsToIgnore#num=0"

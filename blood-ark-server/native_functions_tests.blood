@@ -637,6 +637,21 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
     assert native_item_set_engram_blueprint() == .Some((true, false))
     assert native_inventory_override_min_use_interval(1.5f32) == .Some(1.5f32)
     assert native_buff_template_allow_spawn(true) == .Some(true)
+    // LiveObjectTable stateful GUObjectArray adapter tests
+    assert native_item_can_spoil(false, 60.0f32)
+    assert !native_item_can_spoil(true, 60.0f32)
+    assert !native_item_can_spoil(false, 0.0f32)
+    assert native_supply_crate_can_open(15i32, 0i32, 20i32, false)
+    assert !native_supply_crate_can_open(15i32, 0i32, 10i32, false)
+    assert !native_supply_crate_can_open(15i32, 30i32, 35i32, false)
+    assert !native_supply_crate_can_open(15i32, 0i32, 20i32, true)
+    assert native_item_can_drop(true, false, false, false, false)
+    assert !native_item_can_drop(false, false, false, false, false)
+    assert !native_item_can_drop(true, true, false, false, false)
+    let chase = native_projectile_homing_accel(Vec3.zero(), Vec3.new(100.0f32, 0.0f32, 0.0f32), 25.0f32)
+    assert std.f32.abs(chase.x - 25.0f32) < 0.01f32 && std.f32.abs(chase.y) < 0.01f32 && std.f32.abs(chase.z) < 0.01f32
+    let still = native_projectile_homing_accel(Vec3.zero(), Vec3.zero(), 25.0f32)
+    assert still.x == 0.0f32 && still.y == 0.0f32 && still.z == 0.0f32
 }
 
 test "step_charges stops on sharp turn and applies knock-back impulse on ram" {

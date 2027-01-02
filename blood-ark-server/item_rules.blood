@@ -25,7 +25,9 @@ fn stack_of(most: i32, multiplier: f32) -> i32 {
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::CanSpoil (0x0081aa90)
-fn can_spoil(c: ClassSettings, is_blueprint: bool) -> bool { !is_blueprint && !c.on("bIsBlueprint") && c.number("SpoilingTime") > 0.0f32 }
+fn can_spoil(c: ClassSettings, is_blueprint: bool) -> bool {
+    native_item_can_spoil(is_blueprint || c.on("bIsBlueprint"), c.number("SpoilingTime"))
+}
 
 /// The least time making it takes. What asks for a level has none.
 /// @derived ShooterGameServer.pdb UPrimalItem::GetTimeToCraftBlueprint (0x0080a700) CraftingMinLevelRequirement, MinBlueprintTimeToCraft
