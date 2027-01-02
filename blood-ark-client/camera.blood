@@ -3163,3 +3163,52 @@ pub fn material_param_name_lookups(
         mpc.get_vector_parameter_by_name(target_name),
     )
 }
+
+/// Computes static mesh proxy total 3D scale on transform change and queries its static mesh pointer
+/// via lifted `ShooterGame.exe` `FStaticMeshSceneProxy::OnTransformChanged`.
+/// @derived ShooterGame.exe FStaticMeshSceneProxy::OnTransformChanged
+@budget(max_heap_allocs: 0)
+pub fn static_mesh_proxy_scale_and_mesh(
+    sx: f32, sy: f32, sz: f32,
+    mesh_ptr: u64,
+) -> (f32, f32, f32, u64) {
+    let sm = blood_ark_functions.FStaticMeshSceneProxy {
+        local_to_world_m_0: sx,
+        local_to_world_m_5: sy,
+        local_to_world_m_10: sz,
+        static_mesh: mesh_ptr,
+    }
+    sm.on_transform_changed()
+    (sm.total_scale3_d_x, sm.total_scale3_d_y, sm.total_scale3_d_z, sm.get_static_mesh(0u64))
+}
+
+/// Computes maximum bones per chunk across skeletal mesh LODs and finds a texture-layout parent node
+/// via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FSkeletalMeshResource::GetMaxBonesPerChunk
+pub fn skel_max_bones_and_texture_parent(
+    chunk_bone_counts: Vec<i32>,
+    children: Vec<(i32, i32)>,
+    target_child: i32,
+) -> (i32, i32) {
+    let chunks: Vec<blood_ark_functions.FSkelMeshChunk> = []
+    for i in 0u64..chunk_bone_counts.len() {
+        chunks.push(blood_ark_functions.FSkelMeshChunk { bone_map_count: chunk_bone_counts[i] })
+    }
+    let lods: Vec<blood_ark_functions.FStaticLODModel> = [
+        blood_ark_functions.FStaticLODModel { chunks_count: chunks.len().to_i32(), chunks_: chunks },
+    ]
+    let res = blood_ark_functions.FSkeletalMeshResource { lod_models_array_count: 1i32 }
+    let nodes: Vec<blood_ark_functions.FTextureLayout_FTextureLayoutNode> = []
+    for i in 0u64..children.len() {
+        nodes.push(blood_ark_functions.FTextureLayout_FTextureLayoutNode {
+            child_a: children[i].0,
+            child_b: children[i].1,
+        })
+    }
+    let tl = blood_ark_functions.FTextureLayout {
+        nodes_array_num: nodes.len().to_i32(),
+        nodes_allocator_instance_secondary_data_data: if nodes.is_empty() { 0u64 } else { 1u64 },
+        nodes_allocator_instance_secondary_data_data_: nodes,
+    }
+    (res.get_max_bones_per_chunk(lods), tl.find_parent_node(target_child))
+}

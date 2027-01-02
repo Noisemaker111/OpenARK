@@ -387,3 +387,15 @@ test "light_scene_info_should_render and material parameter name lookups" {
     assert ms_hit != ms_miss && mv_hit != mv_miss && ps_hit != ps_miss && pv_hit != pv_miss
     assert ms_miss == 0u64 && mv_miss == 0u64 && ps_miss == 0u64 && pv_miss == 0u64
 }
+
+test "static mesh proxy scale/mesh, skeletal max bones per chunk, and texture layout parent lookup" {
+    let (sx, sy, sz, mp) = static_mesh_proxy_scale_and_mesh(2.0f32, 3.0f32, 4.0f32, 0xcafeu64)
+    assert std.f32.abs(sx - 2.0f32) < 1.0e-5f32 && std.f32.abs(sy - 3.0f32) < 1.0e-5f32 && std.f32.abs(sz - 4.0f32) < 1.0e-5f32
+    assert mp == 0xcafeu64
+
+    let bones: Vec<i32> = [12i32, 75i32, 40i32]
+    let kids: Vec<(i32, i32)> = [(1i32, 2i32), (3i32, 4i32), (-1i32, -1i32)]
+    let (max_b, p_found) = skel_max_bones_and_texture_parent(bones.clone(), kids.clone(), 4i32)
+    let (_, p_miss) = skel_max_bones_and_texture_parent(bones, kids, 99i32)
+    assert max_b == 75i32 && p_found == 1i32 && p_miss == -1i32
+}
