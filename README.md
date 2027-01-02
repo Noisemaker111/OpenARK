@@ -62,4 +62,4 @@ Start with [translating a family of functions](docs/translation.md). Find existi
 | warm | [`.github/workflows/warm.yml`](.github/workflows/warm.yml) |
 <!-- generated:end workflows -->
 
-Commit locally and run `land` to push directly to `main` (PR-free linear trunk).
+Commit locally and run `land` to push directly to `main` (PR-free linear trunk). OpenARK GitHub Actions is disabled; run full local checks (including `bun tools/openark.ts hygiene-check` until `land` runs it automatically) and verify the pushed revision locally.
