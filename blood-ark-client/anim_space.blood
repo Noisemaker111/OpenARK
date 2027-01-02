@@ -76,9 +76,21 @@ pub fn AnimLater.over(over_s: f32, smooth: AnimSmooth) -> AnimLater { AnimLater 
 pub fn AnimLater.follow(mut l: AnimLater, to: f32, dt: f32) -> f32 {
     l.now += dt
     if l.over_s <= 0.0f32 { return to }
+    let win: Vec<blood_ark_functions.FFilterData> = []
     for i in 0..l.was.len() {
-        let (v, at) = l.was[i]
-        if l.now - at > l.over_s { l.was[i] = (v, 0.0f32) }
+        let (_, at) = l.was[i]
+        win.push(blood_ark_functions.FFilterData { time: at })
+    }
+    let fir = blood_ark_functions.FFIRFilterTimeBased {
+        time_duration: l.over_s,
+        current_time: l.now,
+        filter_window_count: win.len().to_i32(),
+        filter_window: win,
+    }
+    fir.refresh_valid_filters()
+    for i in 0..l.was.len() {
+        let (v, _) = l.was[i]
+        l.was[i] = (v, fir.filter_window[i].time)
     }
     let place = l.was.len()
     for k in 0..l.was.len() {

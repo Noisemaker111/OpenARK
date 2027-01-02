@@ -136,4 +136,8 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert !btn_keep.b_is_hovered && btn_keep.b_is_pressed
     assert anim_sequence_is_valid_additive(1u8, 1u8, 0u64, 0i32)
     assert !anim_sequence_is_valid_additive(0u8, 1u8, 0u64, 0i32)
+
+    let later = AnimLater.over(1.0f32, AnimSmooth.Average)
+    assert std.f32.abs(later.follow(10.0f32, 0.5f32) - 10.0f32) < 0.001f32
+    assert std.f32.abs(later.follow(20.0f32, 1.5f32) - 20.0f32) < 0.001f32
 }
