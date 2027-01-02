@@ -3516,7 +3516,22 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         }
         return true
     }
-    if cname == "AShooterCharacter::SetCurrentWeapon"
+    if cname == "UShooterGameViewportClient::GetGameWorld" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let wsym = r.arena.intern_sym("world")
+        if !r.base_kinds.contains(wsym) { r.base_kinds.insert(wsym, "UWorld") }
+        let wptr = r.arena.ptr_sym(wsym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, wptr)
+        return true
+    }
+    if cname == "JsonHelpers::ToJsonObject"
+        || cname == "GetMaxSupportedFeatureLevel"
+        || cname == "UPrimalUI::UnHighlightWidget"
+        || (cname == "APrimalBuff::AddBuff" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "AShooterCharacter::SetCurrentWeapon"
         || cname == "APrimalStructure::CanPickupStructureFromRecentPlacement"
         || cname == "AActor::GetAttachedActors"
         || cname == "FMulticastDelegateBase<FWeakObjectPtr>::AddInternal"
@@ -3534,8 +3549,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UObject::SetLinker"
         || (cname.starts_with("TGraphTask<") && cname.ends_with(">::SetupPrereqs"))
         || cname == "UObject::Serialize"
-        || (cname == "UPrimalUI::Tick_Implementation" && r.call_depth >= 1u32)
-        || (cname == "APrimalStructure::IsAllowedToBuild" && r.call_depth >= 1u32) {
+        || (cname == "UPrimalUI::Tick_Implementation" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APrimalStructure::IsAllowedToBuild" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64)) {
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
         args.push(s.get_reg(mut r.arena, REG_RDX))
@@ -3554,6 +3569,10 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             s.set_reg(mut r.arena, REG_RAX, pred_v)
         } else if cname == "GetPixelFormatFromRenderTargetFormat" {
             let p_name = "pred_pixel_format_${r.arena.nodes.len()}"
+            let pred_v = r.arena.named(64u32, p_name)
+            s.set_reg(mut r.arena, REG_RAX, pred_v)
+        } else if cname == "GetMaxSupportedFeatureLevel" {
+            let p_name = "pred_max_feature_level_${r.arena.nodes.len()}"
             let pred_v = r.arena.named(64u32, p_name)
             s.set_reg(mut r.arena, REG_RAX, pred_v)
         } else {
