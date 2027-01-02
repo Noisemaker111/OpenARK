@@ -896,7 +896,13 @@ priv fn sync_survivor_preview_viewport(
         return
     }
     // UI_PreviewWidget: its own FOV, CameraDistance x DefaultZoomMultiplier around CameraPivotOffset (UE cm -> m).
-    let dist = std.f32.max(style.camera_distance * style.default_zoom_multiplier * 0.01f32, 0.01f32)
+    let pw = blood_ark_client_core.UUI_PreviewWidget {
+        preview_mesh: preview.body_slot.to_u64(),
+        capture_component: preview.head_slot.to_u64(),
+    }
+    blood_ark_client_screen.uui_preview_widget__can_be_painted(mut pw)
+    blood_ark_client_screen.uui_preview_widget__reset_zoom_to(mut pw, style.default_zoom_multiplier)
+    let dist = std.f32.max(style.camera_distance * pw.zoom_multiplier * 0.01f32, 0.01f32)
     let pivot_y = style.pivot_z * 0.01f32
     let sy = std.f32.sin(preview.yaw_rad)
     let cy = std.f32.cos(preview.yaw_rad)
@@ -2234,4 +2240,225 @@ pub fn InventoryUiState.apply_search_edit(mut st: InventoryUiState, ch: str, is_
     st.search_text = next
     st.selected_recipe_idx = 0u64
     true
+}
+
+// ---------------------------------------------------------------------------
+// Live-wired ShooterGame.exe `screen` lifted state (UUI_PreviewWidget,
+// UUI_SurvivorProfile, UUI_Inventory, UPrimalUI, UUI_MapMarkersEntry,
+// UUI_DyeItem, UUI_Subtitles)
+// ---------------------------------------------------------------------------
+
+/// Live wrapper over lifted `UUI_PreviewWidget` state.
+/// @derived ShooterGame.exe UUI_PreviewWidget
+pub struct PreviewWidgetControl {
+    pub raw: blood_ark_client_core.UUI_PreviewWidget
+}
+
+pub fn PreviewWidgetControl.new(mesh_handle: u64, capture_handle: u64) -> PreviewWidgetControl {
+    PreviewWidgetControl {
+        raw: blood_ark_client_core.UUI_PreviewWidget {
+            preview_mesh: mesh_handle,
+            capture_component: capture_handle,
+        }
+    }
+}
+
+pub fn PreviewWidgetControl.enable_painting(mut p: PreviewWidgetControl) {
+    blood_ark_client_screen.uui_preview_widget__can_be_painted(mut p.raw)
+}
+
+pub fn PreviewWidgetControl.pan(mut p: PreviewWidgetControl, dx: f32, dy: f32) {
+    blood_ark_client_screen.uui_preview_widget__do_pan(mut p.raw, blood_ark_client_core.FVector2D { x: dx, y: dy })
+}
+
+pub fn PreviewWidgetControl.rotate(mut p: PreviewWidgetControl, dx: f32, dy: f32) {
+    blood_ark_client_screen.uui_preview_widget__do_rotate(mut p.raw, blood_ark_client_core.FVector2D { x: dx, y: dy })
+}
+
+pub fn PreviewWidgetControl.capture_handle(p: PreviewWidgetControl) -> u64 {
+    blood_ark_client_screen.uui_preview_widget__get_capture_component(p.raw)
+}
+
+pub fn PreviewWidgetControl.mesh_handle(p: PreviewWidgetControl) -> u64 {
+    blood_ark_client_screen.uui_preview_widget__get_preview_mesh(p.raw)
+}
+
+pub fn PreviewWidgetControl.reset_panning(mut p: PreviewWidgetControl) {
+    blood_ark_client_screen.uui_preview_widget__reset_panning(mut p.raw)
+}
+
+pub fn PreviewWidgetControl.reset_rotation(mut p: PreviewWidgetControl, auto_rotate: bool) {
+    blood_ark_client_screen.uui_preview_widget__reset_rotation(mut p.raw, auto_rotate)
+}
+
+pub fn PreviewWidgetControl.reset_zoom_to(mut p: PreviewWidgetControl, zoom: f32) {
+    blood_ark_client_screen.uui_preview_widget__reset_zoom_to(mut p.raw, zoom)
+}
+
+pub fn PreviewWidgetControl.set_female_preview(mut p: PreviewWidgetControl, is_female: bool) {
+    blood_ark_client_screen.uui_preview_widget__set_is_female_character_preview(mut p.raw, is_female)
+}
+
+pub fn PreviewWidgetControl.set_pan_velocity(mut p: PreviewWidgetControl, vx: f32, vy: f32) {
+    blood_ark_client_screen.uui_preview_widget__set_pan_velocity(mut p.raw, blood_ark_client_core.FVector2D { x: vx, y: vy })
+}
+
+pub fn PreviewWidgetControl.set_color(mut p: PreviewWidgetControl, r: f32, g: f32, b: f32, a: f32) {
+    blood_ark_client_screen.uui_preview_widget__set_preview_widget_color_and_opacity(mut p.raw, blood_ark_client_core.FLinearColor { r, g, b, a })
+}
+
+/// Live wrapper over lifted `UUI_SurvivorProfile` panel display state.
+/// @derived ShooterGame.exe UUI_SurvivorProfile
+pub struct SurvivorProfileState {
+    pub raw: blood_ark_client_core.UUI_SurvivorProfile
+}
+
+pub fn SurvivorProfileState.new() -> SurvivorProfileState {
+    SurvivorProfileState {
+        raw: blood_ark_client_core.UUI_SurvivorProfile {
+            panel_slots_0: -1i32,
+            panel_slots_1: -1i32,
+            panel_slots_2: -1i32,
+            panel_slots_3: -1i32,
+        }
+    }
+}
+
+pub fn SurvivorProfileState.category_matches_note(category: u8, note: blood_ark_client_core.FExplorerNoteEntry) -> bool {
+    blood_ark_client_screen.uui_survivor_profile__category_matches_explorer_note(category, note)
+}
+
+pub fn SurvivorProfileState.num_panels(s: SurvivorProfileState) -> i32 {
+    blood_ark_client_screen.uui_survivor_profile__get_num_panels(s.raw)
+}
+
+pub fn SurvivorProfileState.settings_index_for_slot(idx: u32) -> i32 {
+    blood_ark_client_screen.uui_survivor_profile__get_profile_settings_index_1(idx)
+}
+
+pub fn SurvivorProfileState.settings_index_for_category(category: u8) -> i32 {
+    blood_ark_client_screen.uui_survivor_profile__get_profile_settings_index_2(category)
+}
+
+pub fn SurvivorProfileState.is_display_full(s: SurvivorProfileState) -> bool {
+    blood_ark_client_screen.uui_survivor_profile__is_display_full(s.raw)
+}
+
+pub fn SurvivorProfileState.is_panel_displayed(s: SurvivorProfileState, panel_id: i32) -> bool {
+    blood_ark_client_screen.uui_survivor_profile__is_panel_displayed(s.raw, panel_id)
+}
+
+pub fn SurvivorProfileState.pop_display(mut s: SurvivorProfileState) {
+    blood_ark_client_screen.uui_survivor_profile__pop_display(mut s.raw)
+}
+
+pub fn SurvivorProfileState.push_display(mut s: SurvivorProfileState, panel_id: i32) {
+    blood_ark_client_screen.uui_survivor_profile__set_first_fit_display(mut s.raw, panel_id)
+}
+
+/// Queries live `UUI_Inventory` panel handles, shift state, and data-list bitmask via lifted functions.
+/// @derived ShooterGame.exe UUI_Inventory
+pub fn inventory_panel_state(player_panel: u64, remote_panel: u64, shift_down: bool, list_type_mask: i32, query_mask: i32) -> (u64, u64, bool, bool) {
+    let inv = blood_ark_client_core.UUI_Inventory {
+        player_inventory_panel: player_panel,
+        remote_inventory_panel: remote_panel,
+        b_is_shift_down: shift_down,
+    }
+    let panel = blood_ark_client_core.UDataListPanel { my_data_list_type: list_type_mask }
+    (
+        blood_ark_client_screen.uui_inventory__get_player_inventory_panel(inv),
+        blood_ark_client_screen.uui_inventory__get_remote_inventory_panel(inv),
+        blood_ark_client_screen.uui_inventory__is_shift_down(inv),
+        blood_ark_client_screen.uui_inventory__is_data_list_of_type(inv, player_panel, query_mask, panel),
+    )
+}
+
+/// Caches split-screen render transform values and records select-button hold via lifted `UPrimalUI`.
+/// @derived ShooterGame.exe UPrimalUI
+pub fn primal_ui_cache_split_and_hold(pivot_y: f32, ty: f32, sx: f32, sy: f32) -> (f32, f32, f32, f32, bool) {
+    let ui = blood_ark_client_core.UPrimalUI {
+        render_transform_pivot_y: pivot_y,
+        render_transform_translation_y: ty,
+        render_transform_scale_x: sx,
+        render_transform_scale_y: sy,
+    }
+    blood_ark_client_screen.u_primal_ui__cache_split_screen_values(mut ui)
+    blood_ark_client_screen.u_primal_ui__on_hold_select_button(mut ui)
+    (ui.org_render_transform_pivot_y, ui.org_render_transform_translation_y, ui.org_render_transform_scale_x, ui.org_render_transform_scale_y, ui.b_is_holding_select_button)
+}
+
+/// Interpolates a map marker color along a marker gradient via lifted `UUI_MapMarkersEntry::GetInterpolatedMarkerColor`.
+/// @derived ShooterGame.exe UUI_MapMarkersEntry::GetInterpolatedMarkerColor
+pub fn interpolated_map_marker_color(stops: Vec<blood_ark_client_core.FLinearColor>, t: f32) -> blood_ark_client_core.FLinearColor {
+    let entry = blood_ark_client_core.UUI_MapMarkersEntry {
+        color_set_markers_count: stops.len().to_i32(),
+        color_set_markers: stops.clone(),
+    }
+    blood_ark_client_screen.uui_map_markers_entry__get_interpolated_marker_color(entry, t)
+}
+
+/// Reads cached gamepad mode via lifted `UUI_DyeItem::IsGamepadMode`.
+/// @derived ShooterGame.exe UUI_DyeItem::IsGamepadMode
+pub fn dye_item_is_gamepad_mode(active: bool) -> bool {
+    blood_ark_client_screen.uui_dye_item__is_gamepad_mode(blood_ark_client_core.UUI_DyeItem { b_cached_is_gamepad_active: active })
+}
+
+/// Reads subtitle dialogue icon visibility via lifted `UUI_Subtitles::IsIconVisible`.
+/// @derived ShooterGame.exe UUI_Subtitles::IsIconVisible
+pub fn subtitle_icon_visible(visibility: u8) -> bool {
+    blood_ark_client_screen.uui_subtitles__is_icon_visible(blood_ark_client_core.UUI_Subtitles {}, blood_ark_client_core.UImage { visiblity: visibility })
+}
+
+test "live-wired screen preview, survivor profile, inventory, primal UI, and helper functions" {
+    let pw = PreviewWidgetControl.new(10u64, 20u64)
+    assert pw.mesh_handle() == 10u64 && pw.capture_handle() == 20u64
+    pw.enable_painting()
+    assert pw.raw.b_can_be_painted
+    pw.pan(20.0f32, -40.0f32)
+    assert pw.raw.pan_velocity_x == 1.0f32 && pw.raw.pan_velocity_y == -2.0f32
+    pw.set_pan_velocity(3.0f32, 4.0f32)
+    assert pw.raw.pan_velocity_x == 3.0f32 && pw.raw.pan_velocity_y == 4.0f32
+    pw.reset_panning()
+    assert pw.raw.pan_x == 0.0f32 && pw.raw.pan_y == 0.0f32
+    pw.rotate(5.0f32, -6.0f32)
+    assert pw.raw.rotation_velocity_x == 5.0f32 && pw.raw.rotation_velocity_y == -6.0f32
+    pw.reset_rotation(true)
+    assert pw.raw.b_auto_rotate_widget && pw.raw.orbit_rotation_yaw == 0.0f32
+    pw.reset_zoom_to(1.5f32)
+    assert pw.raw.zoom_multiplier == 1.5f32 && pw.raw.target_zoom_multiplier == 1.5f32
+    pw.set_female_preview(true)
+    assert pw.raw.b_is_female_character_preview
+    pw.set_color(0.2f32, 0.4f32, 0.6f32, 0.8f32)
+    assert pw.raw.preview_widget_color_factor_r == 0.2f32 && pw.raw.preview_widget_color_factor_a == 0.8f32
+
+    let sp = SurvivorProfileState.new()
+    assert sp.num_panels() == 0i32 && !sp.is_display_full()
+    sp.push_display(1i32)
+    sp.push_display(2i32)
+    sp.push_display(3i32)
+    sp.push_display(4i32)
+    assert sp.num_panels() == 4i32 && sp.is_display_full() && sp.is_panel_displayed(3i32)
+    sp.pop_display()
+    assert sp.num_panels() == 3i32 && !sp.is_panel_displayed(4i32)
+    assert SurvivorProfileState.settings_index_for_slot(5u32) == 5i32
+    assert SurvivorProfileState.settings_index_for_slot(99u32) == -1i32
+    assert SurvivorProfileState.settings_index_for_category(2u8) == 19i32
+    assert SurvivorProfileState.category_matches_note(1u8, blood_ark_client_core.FExplorerNoteEntry { b_is_island: true })
+    assert !SurvivorProfileState.category_matches_note(0u8, blood_ark_client_core.FExplorerNoteEntry { b_is_island: true })
+
+    let (pp, rp, sh, dt) = inventory_panel_state(100u64, 200u64, true, 0x05i32, 0x04i32)
+    assert pp == 100u64 && rp == 200u64 && sh && dt
+
+    let (op, ot, osx, osy, held) = primal_ui_cache_split_and_hold(0.5f32, 12.0f32, 1.0f32, 0.5f32)
+    assert op == 0.5f32 && ot == 12.0f32 && osx == 1.0f32 && osy == 0.5f32 && held
+
+    let mc = interpolated_map_marker_color([
+        blood_ark_client_core.FLinearColor { r: 0.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 },
+        blood_ark_client_core.FLinearColor { r: 1.0f32, g: 0.0f32, b: 0.0f32, a: 1.0f32 },
+    ], 0.5f32)
+    assert mc.r == 0.5f32 && mc.a == 1.0f32
+    assert dye_item_is_gamepad_mode(true) && !dye_item_is_gamepad_mode(false)
+    assert subtitle_icon_visible(0u8) && !subtitle_icon_visible(2u8)
+    assert umg_scroll_visible_children_offset(1u64, 7i32) == 7i32
+    assert umg_scroll_visible_children_offset(0u64, 7i32) == 0i32
 }

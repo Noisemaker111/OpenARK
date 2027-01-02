@@ -301,3 +301,11 @@ pub fn umg_scroll_parts(st: UmgScrollStyle, rect: UmgRect, needed: bool) -> (Umg
     }
     (UmgRect.new(rect.x, rect.y, std.f32.max(0.0f32, rect.w - bar), rect.h), .Some(UmgRect.new(rect.x + rect.w - bar, rect.y, bar, rect.h)))
 }
+
+/// Reads the visible-children offset of a scroll box via lifted `UScrollBox::GetVisibleChildrenOffset`.
+/// @derived ShooterGame.exe UScrollBox::GetVisibleChildrenOffset
+pub fn umg_scroll_visible_children_offset(scroll_box_obj: u64, offset: i32) -> i32 {
+    let sb = blood_ark_client_core.UScrollBox { my_scroll_box_object: scroll_box_obj }
+    let panel = blood_ark_client_core.SScrollPanel { visible_children_offset: offset }
+    blood_ark_client_screen.u_scroll_box__get_visible_children_offset(sb, panel)
+}

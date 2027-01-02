@@ -9321,7 +9321,7 @@ pub fn blood_ark_client_core.UPrimalUI.cache_last_highlighted_widget(mut this: b
 }
 
 /// @derived ShooterGame.exe UPrimalUI::CacheSplitScreenValues
-pub fn blood_ark_client_core.UPrimalUI.cache_split_screen_values(mut this: blood_ark_client_core.UPrimalUI) {
+pub fn u_primal_ui__cache_split_screen_values(mut this: blood_ark_client_core.UPrimalUI) {
     this.org_render_transform_pivot_y = this.render_transform_pivot_y
     this.org_render_transform_translation_y = this.render_transform_translation_y
     this.org_render_transform_scale_x = this.render_transform_scale_x
@@ -10499,7 +10499,7 @@ pub fn u_primal_ui__on_gamepad_active_changed(mut this: blood_ark_client_core.UP
 }
 
 /// @derived ShooterGame.exe UPrimalUI::OnHoldSelectButton
-pub fn blood_ark_client_core.UPrimalUI.on_hold_select_button(mut this: blood_ark_client_core.UPrimalUI) {
+pub fn u_primal_ui__on_hold_select_button(mut this: blood_ark_client_core.UPrimalUI) {
     this.b_is_holding_select_button = true
 }
 
@@ -11442,7 +11442,7 @@ pub fn blood_ark_client_core.UScriptStruct_TCppStructOps_FPrimalFolderIcons.cons
 }
 
 /// @derived ShooterGame.exe UScrollBox::GetVisibleChildrenOffset
-pub fn blood_ark_client_core.UScrollBox.get_visible_children_offset(this: blood_ark_client_core.UScrollBox, this_my_scroll_box_object_scroll_panel_object: blood_ark_client_core.SScrollPanel) -> i32 {
+pub fn u_scroll_box__get_visible_children_offset(this: blood_ark_client_core.UScrollBox, this_my_scroll_box_object_scroll_panel_object: blood_ark_client_core.SScrollPanel) -> i32 {
     (if (this.my_scroll_box_object == 0u64) { 0i32 } else { this_my_scroll_box_object_scroll_panel_object.visible_children_offset })
 }
 
@@ -14053,7 +14053,7 @@ pub fn blood_ark_client_core.UUI_DyeItem.is_erasing(this: blood_ark_client_core.
 }
 
 /// @derived ShooterGame.exe UUI_DyeItem::IsGamepadMode
-pub fn blood_ark_client_core.UUI_DyeItem.is_gamepad_mode(this: blood_ark_client_core.UUI_DyeItem) -> bool {
+pub fn uui_dye_item__is_gamepad_mode(this: blood_ark_client_core.UUI_DyeItem) -> bool {
     this.b_cached_is_gamepad_active
 }
 
@@ -17402,12 +17402,12 @@ pub fn blood_ark_client_core.UUI_Inventory.get_inventory_comp_from_data_list_ent
 }
 
 /// @derived ShooterGame.exe UUI_Inventory::GetPlayerInventoryPanel
-pub fn blood_ark_client_core.UUI_Inventory.get_player_inventory_panel(this: blood_ark_client_core.UUI_Inventory) -> u64 {
+pub fn uui_inventory__get_player_inventory_panel(this: blood_ark_client_core.UUI_Inventory) -> u64 {
     this.player_inventory_panel
 }
 
 /// @derived ShooterGame.exe UUI_Inventory::GetRemoteInventoryPanel
-pub fn blood_ark_client_core.UUI_Inventory.get_remote_inventory_panel(this: blood_ark_client_core.UUI_Inventory) -> u64 {
+pub fn uui_inventory__get_remote_inventory_panel(this: blood_ark_client_core.UUI_Inventory) -> u64 {
     this.remote_inventory_panel
 }
 
@@ -17666,12 +17666,12 @@ pub fn blood_ark_client_core.UUI_Inventory.get_selected_remote_item(this: blood_
 }
 
 /// @derived ShooterGame.exe UUI_Inventory::IsDataListOfType
-pub fn blood_ark_client_core.UUI_Inventory.is_data_list_of_type(this: blood_ark_client_core.UUI_Inventory, arg0: u64, arg1: i32, arg0_at: blood_ark_client_core.UDataListPanel) -> bool {
+pub fn uui_inventory__is_data_list_of_type(this: blood_ark_client_core.UUI_Inventory, arg0: u64, arg1: i32, arg0_at: blood_ark_client_core.UDataListPanel) -> bool {
     !((arg0 == 0u64) || ((arg1.to_u32() & arg0_at.my_data_list_type.to_u32()) == 0u32))
 }
 
 /// @derived ShooterGame.exe UUI_Inventory::IsShiftDown
-pub fn blood_ark_client_core.UUI_Inventory.is_shift_down(this: blood_ark_client_core.UUI_Inventory) -> bool {
+pub fn uui_inventory__is_shift_down(this: blood_ark_client_core.UUI_Inventory) -> bool {
     this.b_is_shift_down
 }
 
@@ -20004,7 +20004,7 @@ pub fn blood_ark_client_core.UUI_MainMenu.get_selected_total_conversion(this: bl
 }
 
 /// @derived ShooterGame.exe UUI_MapMarkersEntry::GetInterpolatedMarkerColor
-pub fn blood_ark_client_core.UUI_MapMarkersEntry.get_interpolated_marker_color(this: blood_ark_client_core.UUI_MapMarkersEntry, arg0: f32) -> blood_ark_client_core.FLinearColor {
+pub fn uui_map_markers_entry__get_interpolated_marker_color(this: blood_ark_client_core.UUI_MapMarkersEntry, arg0: f32) -> blood_ark_client_core.FLinearColor {
     let x1: u32 = 0
     let x2: f32 = 0.0
     let v1 = this.color_set_markers_count == 0i32
@@ -20813,7 +20813,7 @@ pub fn blood_ark_client_core.UUI_PaintingsList.update_preview(this: blood_ark_cl
 }
 
 /// @derived ShooterGame.exe UUI_PreviewWidget::CanBePainted
-pub fn blood_ark_client_core.UUI_PreviewWidget.can_be_painted(mut this: blood_ark_client_core.UUI_PreviewWidget) {
+pub fn uui_preview_widget__can_be_painted(mut this: blood_ark_client_core.UUI_PreviewWidget) {
     let was_b_can_be_painted = this.b_can_be_painted
     this.b_auto_rotate_widget = (was_b_can_be_painted && this.b_auto_rotate_widget)
     this.b_can_be_painted = true
@@ -20825,13 +20825,13 @@ pub fn blood_ark_client_core.UUI_PreviewWidget.can_be_painted(mut this: blood_ar
 }
 
 /// @derived ShooterGame.exe UUI_PreviewWidget::DoPan
-pub fn blood_ark_client_core.UUI_PreviewWidget.do_pan(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: blood_ark_client_core.FVector2D) {
+pub fn uui_preview_widget__do_pan(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: blood_ark_client_core.FVector2D) {
     this.pan_velocity_x = (this.pan_velocity_x + (arg0.x * 0.05f32))
     this.pan_velocity_y = (this.pan_velocity_y + (arg0.y * 0.05f32))
 }
 
 /// @derived ShooterGame.exe UUI_PreviewWidget::DoRotate
-pub fn blood_ark_client_core.UUI_PreviewWidget.do_rotate(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: blood_ark_client_core.FVector2D) {
+pub fn uui_preview_widget__do_rotate(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: blood_ark_client_core.FVector2D) {
     this.rotation_velocity_x = (this.rotation_velocity_x + arg0.x)
     this.rotation_velocity_y = (this.rotation_velocity_y + arg0.y)
 }
@@ -20853,12 +20853,12 @@ pub fn blood_ark_client_core.UUI_PreviewWidget.force_lod0(this: blood_ark_client
 }
 
 /// @derived ShooterGame.exe UUI_PreviewWidget::GetCaptureComponent
-pub fn blood_ark_client_core.UUI_PreviewWidget.get_capture_component(this: blood_ark_client_core.UUI_PreviewWidget) -> u64 {
+pub fn uui_preview_widget__get_capture_component(this: blood_ark_client_core.UUI_PreviewWidget) -> u64 {
     this.capture_component
 }
 
 /// @derived ShooterGame.exe UUI_PreviewWidget::GetPreviewMesh
-pub fn blood_ark_client_core.UUI_PreviewWidget.get_preview_mesh(this: blood_ark_client_core.UUI_PreviewWidget) -> u64 {
+pub fn uui_preview_widget__get_preview_mesh(this: blood_ark_client_core.UUI_PreviewWidget) -> u64 {
     this.preview_mesh
 }
 
@@ -20870,13 +20870,13 @@ pub fn blood_ark_client_core.UUI_PreviewWidget.handle_drag_over(this: blood_ark_
 }
 
 /// @derived ShooterGame.exe UUI_PreviewWidget::ResetPanning
-pub fn blood_ark_client_core.UUI_PreviewWidget.reset_panning(mut this: blood_ark_client_core.UUI_PreviewWidget) {
+pub fn uui_preview_widget__reset_panning(mut this: blood_ark_client_core.UUI_PreviewWidget) {
     this.pan_x = 0.0f32
     this.pan_y = 0.0f32
 }
 
 /// @derived ShooterGame.exe UUI_PreviewWidget::ResetRotation
-pub fn blood_ark_client_core.UUI_PreviewWidget.reset_rotation(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: bool) {
+pub fn uui_preview_widget__reset_rotation(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: bool) {
     this.b_auto_rotate_widget = arg0
     this.orbit_rotation_pitch = 0.0f32
     this.orbit_rotation_yaw = 0.0f32
@@ -20884,24 +20884,24 @@ pub fn blood_ark_client_core.UUI_PreviewWidget.reset_rotation(mut this: blood_ar
 }
 
 /// @derived ShooterGame.exe UUI_PreviewWidget::ResetZoomTo
-pub fn blood_ark_client_core.UUI_PreviewWidget.reset_zoom_to(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: f32) {
+pub fn uui_preview_widget__reset_zoom_to(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: f32) {
     this.zoom_multiplier = arg0
     this.target_zoom_multiplier = arg0
 }
 
 /// @derived ShooterGame.exe UUI_PreviewWidget::SetIsFemaleCharacterPreview
-pub fn blood_ark_client_core.UUI_PreviewWidget.set_is_female_character_preview(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: bool) {
+pub fn uui_preview_widget__set_is_female_character_preview(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: bool) {
     this.b_is_female_character_preview = arg0
 }
 
 /// @derived ShooterGame.exe UUI_PreviewWidget::SetPanVelocity
-pub fn blood_ark_client_core.UUI_PreviewWidget.set_pan_velocity(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: blood_ark_client_core.FVector2D) {
+pub fn uui_preview_widget__set_pan_velocity(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: blood_ark_client_core.FVector2D) {
     this.pan_velocity_x = arg0.x
     this.pan_velocity_y = arg0.y
 }
 
 /// @derived ShooterGame.exe UUI_PreviewWidget::SetPreviewWidgetColorAndOpacity
-pub fn blood_ark_client_core.UUI_PreviewWidget.set_preview_widget_color_and_opacity(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: blood_ark_client_core.FLinearColor) {
+pub fn uui_preview_widget__set_preview_widget_color_and_opacity(mut this: blood_ark_client_core.UUI_PreviewWidget, arg0: blood_ark_client_core.FLinearColor) {
     this.preview_widget_color_factor_r = arg0.r
     this.preview_widget_color_factor_g = arg0.g
     this.preview_widget_color_factor_b = arg0.b
@@ -21438,7 +21438,7 @@ pub fn blood_ark_client_core.UUI_Subtitles.is_current_icon_equal_to_given_icon(t
 }
 
 /// @derived ShooterGame.exe UUI_Subtitles::IsIconVisible
-pub fn blood_ark_client_core.UUI_Subtitles.is_icon_visible(this: blood_ark_client_core.UUI_Subtitles, this_dialogue_icon_image: blood_ark_client_core.UImage) -> bool {
+pub fn uui_subtitles__is_icon_visible(this: blood_ark_client_core.UUI_Subtitles, this_dialogue_icon_image: blood_ark_client_core.UImage) -> bool {
     (this_dialogue_icon_image.visiblity == 0u8)
 }
 
@@ -21471,7 +21471,7 @@ pub fn blood_ark_client_core.UUI_Subtitles.on_show_subtitles(this: blood_ark_cli
 }
 
 /// @derived ShooterGame.exe UUI_SurvivorProfile::CategoryMatchesExplorerNote
-pub fn blood_ark_client_core.UUI_SurvivorProfile.category_matches_explorer_note(arg0: u8, arg1: blood_ark_client_core.FExplorerNoteEntry) -> bool {
+pub fn uui_survivor_profile__category_matches_explorer_note(arg0: u8, arg1: blood_ark_client_core.FExplorerNoteEntry) -> bool {
     !((8u32 < arg0.to_u32()) || (((arg0 == 0u8) || (arg0 == 8u8)) || !(if (arg0 == 1u8) { arg1.b_is_island } else { (if (arg0 == 2u8) { arg1.b_is_scorched_earth } else { (if (arg0 == 3u8) { arg1.b_is_aberration } else { (if (arg0 == 4u8) { arg1.b_is_extinction } else { (if (arg0 == 5u8) { arg1.b_is_genesis1 } else { (if (arg0 == 6u8) { arg1.b_is_genesis2 } else { arg1.b_is_aquatica }) }) }) }) }) })))
 }
 
@@ -22119,7 +22119,7 @@ pub fn blood_ark_client_core.UUI_SurvivorProfile.get_data_list_type_for_panel(th
 }
 
 /// @derived ShooterGame.exe UUI_SurvivorProfile::GetNumPanels
-pub fn blood_ark_client_core.UUI_SurvivorProfile.get_num_panels(this: blood_ark_client_core.UUI_SurvivorProfile) -> i32 {
+pub fn uui_survivor_profile__get_num_panels(this: blood_ark_client_core.UUI_SurvivorProfile) -> i32 {
     let v1 = this.panel_slots_3 == (-1i32)
     let v2 = this.panel_slots_2 == (-1i32)
     let v3 = this.panel_slots_1 == (-1i32)
@@ -22135,12 +22135,12 @@ pub fn blood_ark_client_core.UUI_SurvivorProfile.get_num_panels(this: blood_ark_
 }
 
 /// @derived ShooterGame.exe UUI_SurvivorProfile::GetProfileSettingsIndex#1
-pub fn blood_ark_client_core.UUI_SurvivorProfile.get_profile_settings_index_1(arg0: u32) -> i32 {
+pub fn uui_survivor_profile__get_profile_settings_index_1(arg0: u32) -> i32 {
     (if ((arg0 & 0x80000000u32) != 0u32) { (-1i32) } else { (if (17i32 < arg0.to_i32()) { (-1i32) } else { arg0.to_i32() }) })
 }
 
 /// @derived ShooterGame.exe UUI_SurvivorProfile::GetProfileSettingsIndex#2
-pub fn blood_ark_client_core.UUI_SurvivorProfile.get_profile_settings_index_2(arg0: u8) -> i32 {
+pub fn uui_survivor_profile__get_profile_settings_index_2(arg0: u8) -> i32 {
     (if (8i32 < arg0.to_u32().to_i32()) { (-1i32) } else { arg0.to_u32().to_i32().wrapping_add(17i32) })
 }
 
@@ -22921,17 +22921,17 @@ pub fn blood_ark_client_core.UUI_SurvivorProfile.hide_dossier(this: blood_ark_cl
 }
 
 /// @derived ShooterGame.exe UUI_SurvivorProfile::IsDisplayFull
-pub fn blood_ark_client_core.UUI_SurvivorProfile.is_display_full(this: blood_ark_client_core.UUI_SurvivorProfile) -> bool {
+pub fn uui_survivor_profile__is_display_full(this: blood_ark_client_core.UUI_SurvivorProfile) -> bool {
     !((this.panel_slots_0 == (-1i32)) || ((this.panel_slots_1 == (-1i32)) || ((this.panel_slots_2 == (-1i32)) || (this.panel_slots_3 == (-1i32)))))
 }
 
 /// @derived ShooterGame.exe UUI_SurvivorProfile::IsPanelDisplayed
-pub fn blood_ark_client_core.UUI_SurvivorProfile.is_panel_displayed(this: blood_ark_client_core.UUI_SurvivorProfile, arg0: i32) -> bool {
+pub fn uui_survivor_profile__is_panel_displayed(this: blood_ark_client_core.UUI_SurvivorProfile, arg0: i32) -> bool {
     ((this.panel_slots_0 == arg0) || ((this.panel_slots_1 == arg0) || ((this.panel_slots_2 == arg0) || (this.panel_slots_3 == arg0))))
 }
 
 /// @derived ShooterGame.exe UUI_SurvivorProfile::PopDisplay
-pub fn blood_ark_client_core.UUI_SurvivorProfile.pop_display(mut this: blood_ark_client_core.UUI_SurvivorProfile) {
+pub fn uui_survivor_profile__pop_display(mut this: blood_ark_client_core.UUI_SurvivorProfile) {
     let was_panel_slots_1 = this.panel_slots_1
     let was_panel_slots_2 = this.panel_slots_2
     let was_panel_slots_3 = this.panel_slots_3
@@ -22950,7 +22950,7 @@ pub fn blood_ark_client_core.UUI_SurvivorProfile.pop_display(mut this: blood_ark
 }
 
 /// @derived ShooterGame.exe UUI_SurvivorProfile::SetFirstFitDisplay
-pub fn blood_ark_client_core.UUI_SurvivorProfile.set_first_fit_display(mut this: blood_ark_client_core.UUI_SurvivorProfile, arg0: i32) {
+pub fn uui_survivor_profile__set_first_fit_display(mut this: blood_ark_client_core.UUI_SurvivorProfile, arg0: i32) {
     let was_panel_slots_0 = this.panel_slots_0
     let was_panel_slots_1 = this.panel_slots_1
     let was_panel_slots_2 = this.panel_slots_2
