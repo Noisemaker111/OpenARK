@@ -296,11 +296,69 @@ test "mounted attack: Crab stale stamina after script init still refuses low-sta
         send_request_attack(mut srv, pi, dg, 0i32)
         srv.step_attack_anims()
         assert srv.total_mount_attacks == before
+        assert srv.actors.stamina[di] == 0.0f32
         assert outbound_anim_calls(srv, pi, dg).is_empty()
         assert !srv.ran(di, "BPShouldCancelDoAttack")
         assert !srv.ran(di, "BPDoAttack")
         assert live_dino_prop(srv, di, "CurrentAttackIndex") is .Byte(0u8)
         assert live_dino_prop(srv, di, "LastAttackIndex") is .Byte(0u8)
         if live_dino_prop(srv, di, "LastAttackedTime") is .Double(t) { assert t == -1000.0 } else { assert false }
+    }
+}
+
+@tag("game-files")
+test "mounted attack: Crab external stamina drop spends only cost without double delta across repeats" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("CrabStaminaNoDoubleDelta")
+        let (pi, di, _, dg) = mount_cooked(mut srv, "Crab_Character_BP_C", 0x510au32)
+        srv.actors.mode[di] = MODE_WALKING
+        // Drop live stamina from 660.0 to 40.0 and adjust max_stamina after script init.
+        let new_max = srv.actors.max_stamina[di] + 100.0f32
+        srv.actors.max_stamina[di] = new_max
+        srv.actors.stamina[di] = 40.0f32
+        let before = srv.total_mount_attacks
+        send_request_attack(mut srv, pi, dg, 0i32)
+        srv.step_attack_anims()
+        assert srv.total_mount_attacks == before + 1u64
+        assert outbound_anim_calls(srv, pi, dg).len() == 1u64
+        assert srv.actors.stamina[di] == 35.0f32
+        assert srv.actors.max_stamina[di] == new_max
+
+        // Second attack at 35.0 spends 5.0 again, leaving 30.0.
+        send_request_attack(mut srv, pi, dg, 0i32)
+        srv.step_attack_anims()
+        assert srv.total_mount_attacks == before + 2u64
+        assert srv.actors.stamina[di] == 30.0f32
+        assert srv.actors.max_stamina[di] == new_max
+    }
+}
+
+@tag("game-files")
+test "mounted attack: Crab canceled attack after external stamina drop leaves live stamina intact" {
+    provide { std.sys.Host } {
+        let srv = lone_survivor("CrabCancelStaminaIntact")
+        let di = srv.stands_here("Crab_Character_BP_C")
+        srv.gameplay.is_tamed[di] = 1u8
+        srv.gameplay.targeting_team[di] = srv.gameplay.targeting_team[0]
+        srv.prepare_ride(di)
+        let (pi, dg) = mounted_peer(mut srv, di, 0x510bu32)
+        srv.actors.mode[di] = 0u8
+        srv.gameplay.rider_actor_idx[di] = -1i32
+        set_live_dino_prop(mut srv, di, "Rider", .Object(.None))
+        set_live_attack_field(mut srv, di, 0u64, "bUseBlueprintCanRiderAttack", .Bool(false))
+        set_live_dino_prop(mut srv, di, "bUseBPShouldCancelDoAttack", .Bool(true))
+        set_live_dino_prop(mut srv, di, "CurrentAttackIndex", .Byte(255u8))
+        set_live_dino_prop(mut srv, di, "LastAttackIndex", .Byte(255u8))
+        set_live_dino_prop(mut srv, di, "LastAttackedTime", .Double(-1000.0))
+        srv.actors.stamina[di] = 40.0f32
+        let .Some(fact) = srv.mounted_attack_fact(srv.gameplay.species_id[di], 0i32) else { assert false; return }
+        let before = srv.total_mount_attacks
+        srv.mounted_cooked_attack(pi, 0u64, di, 0i32, fact)
+        srv.step_attack_anims()
+        assert srv.total_mount_attacks == before
+        assert srv.actors.stamina[di] == 40.0f32
+        assert outbound_anim_calls(srv, pi, dg).is_empty()
+        assert live_dino_prop(srv, di, "CurrentAttackIndex") is .Byte(255u8)
+        assert live_dino_prop(srv, di, "LastAttackIndex") is .Byte(0u8)
     }
 }
