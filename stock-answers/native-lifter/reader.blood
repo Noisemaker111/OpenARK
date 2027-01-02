@@ -3031,30 +3031,28 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, rcx)
         return true
     }
-    if cname == "_finite" || cname == "_finitef" || cname == "TryEnterCriticalSection" {
-        if cname == "_finite" || cname == "_finitef" {
-            let x0 = s.get_reg(mut r.arena, REG_XMM0)
-            let fw: u32 = if cname == "_finitef" { 32u32 } else { 64u32 }
-            let f0 = r.arena.ext(x0, 0u32, fw)
-            let margs = Vec.new<u32>()
-            margs.push(f0)
-            let mk = Vec.new<str>()
-            mk.push(if fw == 64u32 { "f64" } else { "f32" })
-            s.calls.push(CallRecord { cond: NODE_ONE, name: ">MSVCR120!${cname}", args: margs, arg_kinds: mk })
-        }
+    if cname == "TryEnterCriticalSection" {
         let o = r.arena.const_u64(1u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, o)
+        return true
+    }
+    if cname == "_finite" || cname == "_finitef" {
+        let x0 = s.get_reg(mut r.arena, REG_XMM0)
+        let fw: u32 = if cname == "_finitef" { 32u32 } else { 64u32 }
+        let a = r.arena.ext(x0, 0u32, fw)
+        let exp_mask_val: u64 = if fw == 32u32 { 0x7f800000u64 } else { 0x7ff0000000000000u64 }
+        let exp_mask = r.arena.const_u64(exp_mask_val, fw)
+        let exp_bits = r.arena.bitwise(BOP_AND, a, exp_mask)
+        let is_non_finite = r.arena.same(exp_bits, exp_mask)
+        let is_fin = r.arena.no(is_non_finite)
+        let fin64 = r.arena.zext(is_fin, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, fin64)
         return true
     }
     if cname == "_isnan" || cname == "_isnanf" {
         let x0 = s.get_reg(mut r.arena, REG_XMM0)
         let fw: u32 = if cname == "_isnanf" { 32u32 } else { 64u32 }
         let a = r.arena.ext(x0, 0u32, fw)
-        let margs = Vec.new<u32>()
-        margs.push(a)
-        let mk = Vec.new<str>()
-        mk.push(if fw == 64u32 { "f64" } else { "f32" })
-        s.calls.push(CallRecord { cond: NODE_ONE, name: ">MSVCR120!${cname}", args: margs, arg_kinds: mk })
         let nan_b = r.arena.raw_node(1u32, ExprOp.Unary { op: UOP_NAN, a: a })
         let nan64 = r.arena.zext(nan_b, 64u32)
         s.set_reg(mut r.arena, REG_RAX, nan64)
@@ -3391,7 +3389,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     }
     if ((cname == "UPrimalInventoryComponent::NotifyClientsItemStatus"
             || cname == "APrimalCharacter::SetSleeping"
-            || cname == "APrimalTargetableActor::AdjustDamage") && r.call_depth >= 3u32)
+            || cname == "APrimalTargetableActor::AdjustDamage"
+            || cname == "FAttachedInstancedHarvestingElement::ReceiveComponentDamage") && r.call_depth >= 3u32)
         || (cname == "UPrimalItem::RemoveItemFromInventory" && r.call_depth >= 2u32) {
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))

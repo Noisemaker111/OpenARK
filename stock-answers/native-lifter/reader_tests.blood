@@ -500,3 +500,23 @@ test "TRefCountPtr operator=, AddInternal, and deep IsAllowedToBuild" {
     r.call_depth = 2u32
     assert(r.try_intrinsic(pe, syms, mut pl, "APrimalStructure::IsAllowedToBuild", mut s) catch { _ => false })
 }
+
+test "_isnan and _finite are pure IEEE-754 intrinsics with no observer calls" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    let syms = SymbolTable.empty()
+    let pl = Places.empty()
+    let s = SymState.new()
+    let one_f32 = r.arena.const_u64(0x3f800000u64, 128u32)
+    s.set_reg(mut r.arena, REG_XMM0, one_f32)
+    assert(r.try_intrinsic(pe, syms, mut pl, "_finitef", mut s) catch { _ => false })
+    assert(r.arena.is_const_val(s.get_reg(mut r.arena, REG_RAX), 1u64))
+    assert(r.try_intrinsic(pe, syms, mut pl, "_isnanf", mut s) catch { _ => false })
+    assert(s.calls.len() == 0u64)
+
+    let inf_f32 = r.arena.const_u64(0x7f800000u64, 128u32)
+    s.set_reg(mut r.arena, REG_XMM0, inf_f32)
+    assert(r.try_intrinsic(pe, syms, mut pl, "_finitef", mut s) catch { _ => false })
+    assert(r.arena.is_const_val(s.get_reg(mut r.arena, REG_RAX), 0u64))
+    assert(s.calls.len() == 0u64)
+}
