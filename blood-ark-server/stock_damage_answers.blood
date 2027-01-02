@@ -154,9 +154,14 @@ fn AskedDamage.walking_prevented(mut d: AskedDamage, roots: ArkMapRoots, pkg: st
     blocked
 }
 
-/// Runs `OverrideRandomWanderLocation` / `OverrideFinalWanderLocation` via `blood-ark-bpvm` when defined on `pkg`.
-fn AskedDamage.override_wander(mut d: AskedDamage, roots: ArkMapRoots, pkg: str, at: Vec3, goal: Vec3) -> Vec3 needs { std.sys.Fs } {
-    if pkg.is_empty() { return goal }
+/// Runs `APrimalDinoAIController::GetRandomWanderDestination` with `OverrideRandomWanderLocation` /
+/// `OverrideFinalWanderLocation` sharing `rt.host.dice` when defined on `pkg`.
+/// @derived ShooterGameServer.pdb APrimalDinoAIController::GetRandomWanderDestination (0x0058ed80)
+fn AskedDamage.wander_with_bp(mut d: AskedDamage, roots: ArkMapRoots, pkg: str, seed: i64, w: CollisionWorld, at: Vec3, half_height: f32, fixed: f32, random: f32) -> Vec3 needs { std.sys.Fs } {
+    let dice = dice_of(seed, 64u64)
+    let fallback_rolls = [0.0f32; 12]
+    for k in 0..12u64 { fallback_rolls[k] = dice[k].to_f32() / 32767.0f32 }
+    if pkg.is_empty() { return w.wander_place(at, half_height, fixed, random, fallback_rolls) ?? Vec3.new(0.0f32, 0.0f32, 0.0f32) }
     let has = match d.wander_has_bp_cache.lookup(pkg) {
         .Some(v) => v
         .None => {
@@ -165,19 +170,72 @@ fn AskedDamage.override_wander(mut d: AskedDamage, roots: ArkMapRoots, pkg: str,
             found
         }
     }
-    if !has { return goal }
+    if !has { return w.wander_place(at, half_height, fixed, random, fallback_rolls) ?? Vec3.new(0.0f32, 0.0f32, 0.0f32) }
     d.ensure_server(roots)
-    let .Some(srv) = std.mem.take(mut d.srv) else { return goal }
+    let .Some(srv) = std.mem.take(mut d.srv) else { return w.wander_place(at, half_height, fixed, random, fallback_rolls) ?? Vec3.new(0.0f32, 0.0f32, 0.0f32) }
     let rt = srv.script_runtime()
     rt.host.world_time = 1000.0
     load_class_for_damage(mut rt, roots, pkg, false)
+    let saved_dice = std.mem.take(mut rt.host.dice)
+    let rev = dice.clone()
+    rev.reverse()
+    rt.host.dice = move rev
     let victim = rt.spawn_bp_actor(class_name_of(pkg), at, .None)
-    let to = rt.host.creature_strolls_to(victim, blood_ark_bpvm.Vec3.new(goal.x, goal.y, goal.z))
+    let top = at.z + GROUND_REACH
+    let bottom = at.z - GROUND_REACH - 2.0f32 * half_height
+    let chosen: Option<Vec3> = .None
+    for _ in 0..WANDER_TRIES {
+        let r0 = rt.host.roll() / 32767.0f32
+        let r1 = rt.host.roll() / 32767.0f32
+        let r2 = rt.host.roll() / 32767.0f32
+        let dx = 2.0f32 * r1 - 1.0f32
+        let dy = 2.0f32 * r2 - 1.0f32
+        let length = std.f32.sqrt(dx * dx + dy * dy)
+        if length <= 0.0f32 { continue }
+        let distance = fixed + r0 * random
+        let cx = at.x + dx / length * distance
+        let cy = at.y + dy / length * distance
+        let cand = blood_ark_bpvm.Vec3.new(cx, cy, at.z)
+        let after_rand = match rt.host.raise_whole(victim, "OverrideRandomWanderLocation", [.Vector(cand), .Vector(cand)]) {
+            .Some(said) => match said.out_params.lookup("inVec") { .Some(.Vector(to)) => to, _ => cand }
+            .None => cand
+        }
+        let x = after_rand.x
+        let y = after_rand.y
+        if x == 0.0f32 && y == 0.0f32 && after_rand.z == 0.0f32 { continue }
+        let .Some(ground) = w.ground_between(x, y, x, y, top, bottom) else { continue }
+        let east = x + GROUND_SPREAD
+        let held = true
+        for k in 0..9 {
+            if k == 4 { continue }
+            let px = x + ((k % 3).to_f32() - 1.0f32) * GROUND_SPREAD
+            let py = y + ((k / 3).to_f32() - 1.0f32) * GROUND_SPREAD
+            if w.ground_between(px, py, east, y, top, bottom) is .None { held = false; break }
+        }
+        if !held { continue }
+        let from = Vec3.new(x, y, ground + half_height)
+        if w.raycast(from, at.sub(from), 1.0f32) is .Some(_) { continue }
+        let settled = w.ground_between(x, y, x, y, ground + 1000.0f32, ground - 1000.0f32) ?? ground
+        chosen = .Some(Vec3.new(x, y, settled))
+        break
+    }
+    let goal = chosen ?? Vec3.new(0.0f32, 0.0f32, 0.0f32)
+    let dest = blood_ark_bpvm.Vec3.new(goal.x, goal.y, goal.z)
+    let final_to = match rt.host.raise_whole(victim, "OverrideFinalWanderLocation", [.Vector(dest)]) {
+        .Some(said) => if !said.return_value.as_bool() {
+            match said.out_params.lookup("outVec") {
+                .Some(.Vector(to)) => if to.x != 0.0f32 || to.y != 0.0f32 || to.z != 0.0f32 { to } else { dest }
+                _ => dest
+            }
+        } else { dest }
+        .None => dest
+    }
+    rt.host.dice = move saved_dice
     rt.host.destroy_actor(victim)
     let _ = rt.host.flush_pending_kill()
     srv.creature_scripts.rt = .Some(move rt)
     d.srv = .Some(move srv)
-    Vec3.new(to.x, to.y, to.z)
+    Vec3.new(final_to.x, final_to.y, final_to.z)
 }
 
 /// Runs `APrimalDinoCharacter::BPGetTargetingDesirability(Attacker)` via `blood-ark-bpvm` when `bUseBPGetTargetingDesirability` is set on `prey`.

@@ -67,7 +67,7 @@ fn CollisionWorld.wander_attempt(w: CollisionWorld, at: Vec3, half_height: f32, 
 /// The height the line from `(x, y, top)` to `(end_x, end_y, bottom)` first meets the world at.
 /// @derived ShooterGameServer.pdb UWorld::LineTraceSingle
 @budget(max_heap_allocs: 0)
-priv fn CollisionWorld.ground_between(w: CollisionWorld, x: f32, y: f32, end_x: f32, end_y: f32, top: f32, bottom: f32) -> Option<f32> {
+fn CollisionWorld.ground_between(w: CollisionWorld, x: f32, y: f32, end_x: f32, end_y: f32, top: f32, bottom: f32) -> Option<f32> {
     let from = Vec3.new(x, y, top)
     match w.raycast(from, Vec3.new(end_x, end_y, bottom).sub(from), 1.0f32) {
         .Some(hit) => .Some(hit.impact_point.z)

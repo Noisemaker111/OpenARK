@@ -90,12 +90,8 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mi
         for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
         if n[10] != 0.0f32 { return .Some([0.0f32, 0.0f32, 0.0f32]) }
         let w = sloping_ground(n[4], n[5], n[7], n[8], n[9], 50000.0f32)
-        let dice = dice_of(answer_int(q.inputs[0]), 12u64)
-        let rolls = [0.0f32; 12]
-        for k in 0..12u64 { rolls[k] = dice[k].to_f32() / 32767.0f32 }
         let at = Vec3.new(n[4], n[5], n[6])
-        let goal = w.wander_place(at, n[3], n[1], n[2], rolls) ?? Vec3.new(0.0f32, 0.0f32, 0.0f32)
-        let to = c.damage.override_wander(c.roots, q.subject, at, goal)
+        let to = c.damage.wander_with_bp(c.roots, q.subject, answer_int(q.inputs[0]), w, at, n[3], n[1], n[2])
         return .Some([to.x, to.y, to.z])
     }
     if function == TARGET_WISH || function == ATTACK_CHOICE || function == IN_REACH || function == MAY_LAND { return if c.available() { .Some(c.hunters.answer(mut c.damage, c.roots, function, q)) } else { .None } }
