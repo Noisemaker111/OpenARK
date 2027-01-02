@@ -1887,6 +1887,76 @@ pub fn native_item_weight(
     )
 }
 
+/// Evaluates `UPrimalItem::GetItemStatModifier` directly through `LiveObjectTable`.
+pub fn native_item_stat_modifier(stat: u8, value: u16, initial: f32, mult: f32, scale: f32, max_val: f32) -> f32 {
+    let objs = LiveObjectTable.new()
+    let actors: Map<u64, blood_ark_server_functions.AActor> = Map.new()
+    let buffs: Map<u64, blood_ark_server_functions.APrimalBuff> = Map.new()
+    let chars: Map<u64, blood_ark_server_functions.APrimalCharacter> = Map.new()
+    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
+    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
+    let item = blood_ark_server_functions.UPrimalItem {
+        owner_inventory_object_index: -1i32,
+        owner_inventory_object_serial_number: 0i32,
+        b_prevent_modify_armor_value: true,
+    }
+    if stat == 0u8 {
+        item.item_stat_infos_0_initial_value_constant = initial
+        item.item_stat_infos_0_randomizer_range_multiplier = mult
+        item.item_stat_infos_0_state_modifier_scale = scale
+        item.item_stat_infos_0_absolute_max_value = max_val
+        item.item_stat_values_0 = value
+    } else if stat == 1u8 {
+        item.item_stat_infos_1_initial_value_constant = initial
+        item.item_stat_infos_1_randomizer_range_multiplier = mult
+        item.item_stat_infos_1_state_modifier_scale = scale
+        item.item_stat_infos_1_absolute_max_value = max_val
+        item.item_stat_values_1 = value
+    } else if stat == 2u8 {
+        item.item_stat_infos_2_initial_value_constant = initial
+        item.item_stat_infos_2_randomizer_range_multiplier = mult
+        item.item_stat_infos_2_state_modifier_scale = scale
+        item.item_stat_infos_2_absolute_max_value = max_val
+        item.item_stat_values_2 = value
+    } else if stat == 3u8 {
+        item.item_stat_infos_3_initial_value_constant = initial
+        item.item_stat_infos_3_randomizer_range_multiplier = mult
+        item.item_stat_infos_3_state_modifier_scale = scale
+        item.item_stat_infos_3_absolute_max_value = max_val
+        item.item_stat_values_3 = value
+    } else if stat == 4u8 {
+        item.item_stat_infos_4_initial_value_constant = initial
+        item.item_stat_infos_4_randomizer_range_multiplier = mult
+        item.item_stat_infos_4_state_modifier_scale = scale
+        item.item_stat_infos_4_absolute_max_value = max_val
+        item.item_stat_values_4 = value
+    } else if stat == 5u8 {
+        item.item_stat_infos_5_initial_value_constant = initial
+        item.item_stat_infos_5_randomizer_range_multiplier = mult
+        item.item_stat_infos_5_state_modifier_scale = scale
+        item.item_stat_infos_5_absolute_max_value = max_val
+        item.item_stat_values_5 = value
+    } else if stat == 6u8 {
+        item.item_stat_infos_6_initial_value_constant = initial
+        item.item_stat_infos_6_randomizer_range_multiplier = mult
+        item.item_stat_infos_6_state_modifier_scale = scale
+        item.item_stat_infos_6_absolute_max_value = max_val
+        item.item_stat_values_6 = value
+    } else {
+        item.item_stat_infos_7_initial_value_constant = initial
+        item.item_stat_infos_7_randomizer_range_multiplier = mult
+        item.item_stat_infos_7_state_modifier_scale = scale
+        item.item_stat_infos_7_absolute_max_value = max_val
+        item.item_stat_values_7 = value
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.UPrimalItem.get_item_stat_modifier(
+        item, stat.to_u32(), actors, buffs, chars, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard,
+    )
+}
+
 /// Evaluates `APrimalCharacter::CanIgnoreImmobilizationTrap` flags, returning `(ignores, force_trigger)`.
 pub fn native_character_can_ignore_trap(ignore_all: bool, prevent_immob: bool, force_trigger: bool, trap_pkg: str) -> Option<(bool, bool)> {
     let frame = "member|@class $trap_pkg;|F|.bIgnoreAllImmobilizationTraps=${if ignore_all { "T" } else { "F" }}|.bForceTriggerIgnoredTraps=${if force_trigger { "T" } else { "F" }}|.bPreventImmobilization=${if prevent_immob { "T" } else { "F" }}|.ImmobilizationTrapsToIgnore#num=0"

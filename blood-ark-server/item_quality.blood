@@ -35,7 +35,10 @@ pub fn cooked_item_stat(kind: u16, stat: u8) -> Option<StatRule> {
 
 /// What one stat of an item is worth, used or not: ARK asks every item the same way.
 /// @derived ShooterGameServer.pdb UPrimalItem::GetItemStatModifier (0x007ff510)
-fn item_stat_value(kind: u16, roll: ItemRoll, stat: u8) -> f32 { item_stat_rule(kind, stat).modifier(roll.stats[stat.to_u64()]) }
+fn item_stat_value(kind: u16, roll: ItemRoll, stat: u8) -> f32 {
+    let r = item_stat_rule(kind, stat)
+    native_item_stat_modifier(stat, roll.stats[stat.to_u64()], r.initial, r.mult, r.scale, r.max)
+}
 
 /// The rule one element of `ItemStatInfos` stands for.
 /// @derived ShooterGameServer.pdb FItemStatInfo::GetItemStatModifier (0x00837db0), FItemStatInfo::GetRandomValue (0x00837f10)
