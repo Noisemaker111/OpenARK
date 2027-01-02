@@ -51,3 +51,27 @@ test "take_pick dispatches BPInterceptUseAction and BPHandleUseButtonPress witho
     assert host.take_pick(dino, pc, 0i32)
     assert host.script_faults.is_empty()
 }
+
+test "timeline playback thunks persist position, play rate, direction, and playing state" {
+    let host = ArkNativeHost.new()
+    let tl = host.memory.spawn_object("TL_W59", "TimelineComponent")
+    host.keep(tl, "Length", .Float(4.0f32))
+    let no_args: Vec<Value> = []
+    let _ = host.call_native(.Some(tl), .Some("TimelineComponent"), "PlayFromStart", mut no_args) catch { _ => .None }
+    assert host.held_flag(tl, "bIsPlaying")
+    assert !host.held_flag(tl, "bReversePlayback")
+    assert host.held(tl, "Position").as_f32() == 0.0f32
+    let rate_args: Vec<Value> = [.Float(2.5f32)]
+    let _ = host.call_native(.Some(tl), .Some("TimelineComponent"), "SetPlayRate", mut rate_args) catch { _ => .None }
+    assert host.held(tl, "PlayRate").as_f32() == 2.5f32
+    let time_args: Vec<Value> = [.Float(1.5f32)]
+    let _ = host.call_native(.Some(tl), .Some("TimelineComponent"), "SetNewTime", mut time_args) catch { _ => .None }
+    assert host.held(tl, "Position").as_f32() == 1.5f32
+    let _ = host.call_native(.Some(tl), .Some("TimelineComponent"), "Reverse", mut no_args) catch { _ => .None }
+    assert host.held_flag(tl, "bIsPlaying")
+    assert host.held_flag(tl, "bReversePlayback")
+    let _ = host.call_native(.Some(tl), .Some("TimelineComponent"), "ReverseFromEnd", mut no_args) catch { _ => .None }
+    assert host.held(tl, "Position").as_f32() == 4.0f32
+    let _ = host.call_native(.Some(tl), .Some("TimelineComponent"), "Stop", mut no_args) catch { _ => .None }
+    assert !host.held_flag(tl, "bIsPlaying")
+}

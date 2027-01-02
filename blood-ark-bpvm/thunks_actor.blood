@@ -1034,18 +1034,55 @@ pub fn route_actor(
         "setskeletalmesh" | "setmasterposecomponent"
         | "settextureparametervalue" | "settemplate" | "setvectorparameter" | "setfloatparameter" | "setcolorparameter"
         | "fadein" | "fadeout"
-        | "setsound" | "setlightcolor" | "playfromstart" | "reverse"
-        | "reversefromend" | "setplayrate" | "setnewtime" | "setposition"
+        | "setsound" | "setlightcolor"
         | "bpdrawtextcentered" | "setdrawcolor" => .None
-        // AMatineeActor::Play / Stop toggle bIsPlaying.
+        // UTimelineComponent::PlayFromStart, Reverse, ReverseFromEnd, SetPlayRate, SetNewTime, SetPosition
+        "playfromstart" => {
+            if target is .Some(id) {
+                host.keep(id, "Position", .Float(0.0f32))
+                host.keep(id, "bReversePlayback", .Bool(false))
+                host.keep(id, "bIsPlaying", .Bool(true))
+            }
+            .None
+        }
+        "reverse" => {
+            if target is .Some(id) {
+                host.keep(id, "bReversePlayback", .Bool(true))
+                host.keep(id, "bIsPlaying", .Bool(true))
+            }
+            .None
+        }
+        "reversefromend" => {
+            if target is .Some(id) {
+                let len = host.held(id, "Length").as_f32()
+                host.keep(id, "Position", .Float(len))
+                host.keep(id, "bReversePlayback", .Bool(true))
+                host.keep(id, "bIsPlaying", .Bool(true))
+            }
+            .None
+        }
+        "setplayrate" => {
+            if target is .Some(id) {
+                host.keep(id, "PlayRate", .Float(arg_at(args, 0).as_f32()))
+            }
+            .None
+        }
+        "setnewtime" | "setposition" => {
+            if target is .Some(id) {
+                host.keep(id, "Position", .Float(arg_at(args, 0).as_f32()))
+            }
+            .None
+        }
+        // AMatineeActor::Play / Stop and UTimelineComponent::Play / Stop toggle bIsPlaying.
         "play" => {
-            if target is .Some(id) && host.is_a(id, "MatineeActor") {
+            if target is .Some(id) && (host.is_a(id, "MatineeActor") || host.is_a(id, "TimelineComponent")) {
+                host.keep(id, "bReversePlayback", .Bool(false))
                 host.keep(id, "bIsPlaying", .Bool(true))
             }
             .None
         }
         "stop" => {
-            if target is .Some(id) && host.is_a(id, "MatineeActor") {
+            if target is .Some(id) && (host.is_a(id, "MatineeActor") || host.is_a(id, "TimelineComponent")) {
                 host.keep(id, "bIsPlaying", .Bool(false))
             }
             .None
