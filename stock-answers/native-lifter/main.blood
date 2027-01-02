@@ -128,7 +128,7 @@ fn lift_function_with_fallback(pe: PeImage, syms: SymbolTable, mut pl: Places, s
     r.max_insns = 100000u64
     let first: Result<LiftedFunction, LiftError> = try {
         let lifted = r.lift_function_full(pe, syms, mut pl, true, sig.clone(), emit_name.clone(), code, start)?
-        if r.arena.nodes.len() > 262144u64 {
+        if r.arena.nodes.len() > 524288u64 {
             fail LiftError.NotPlain { reason: "arena node guard exceeded" }
         }
         .Ok(lifted)
@@ -144,7 +144,7 @@ fn lift_function_with_fallback(pe: PeImage, syms: SymbolTable, mut pl: Places, s
                 r2.no_dynamic = true
                 let second: Result<LiftedFunction, LiftError> = try {
                     let lifted2 = r2.lift_function_full(pe, syms, mut pl, true, sig.clone(), emit_name.clone(), code, start)?
-                    if r2.arena.nodes.len() > 262144u64 {
+                    if r2.arena.nodes.len() > 524288u64 {
                         fail LiftError.NotPlain { reason: "arena node guard exceeded" }
                     }
                     .Ok(lifted2)

@@ -1352,7 +1352,7 @@ pub fn SymReader.step(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
     if r.insns_executed > r.max_insns {
         fail .NotPlain { reason: "instruction budget exceeded" }
     }
-    if r.arena.nodes.len() > 262144u64 {
+    if r.arena.nodes.len() > 524288u64 {
         fail .NotPlain { reason: "arena node budget exceeded at ${format_hex_u64(insn.addr)} (cd=${r.call_depth})" }
     }
     let name = insn.mnem.clone()
@@ -5083,7 +5083,7 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
         if r.insns_executed > r.max_insns {
             fail .NotPlain { reason: "instruction budget exceeded" }
         }
-        if r.arena.nodes.len() > 262144u64 {
+        if r.arena.nodes.len() > 524288u64 {
             fail .NotPlain { reason: "arena node budget exceeded at ${format_hex_u64(at)} (cd=${r.call_depth})" }
         }
         if stop is .Some(st) {
