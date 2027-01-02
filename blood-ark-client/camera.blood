@@ -3005,3 +3005,61 @@ pub fn render_misc_proxy_and_policy_queries(
     let hash = blood_ark_functions.FMeshDrawingPolicy { material_render_proxy: mat_proxy_ptr }.get_type_hash()
     (cpu_skin.have_valid_dynamic_data(), cpu_skin.get_lod(dyn_data), sm_tex, hash)
 }
+
+/// Extracts spotlight shader parameters via lifted `ShooterGame.exe`
+/// `FSpotLightSceneProxy::GetParameters`.
+/// @derived ShooterGame.exe FSpotLightSceneProxy::GetParameters
+@budget(max_heap_allocs: 0)
+pub fn spot_light_shader_params(
+    px: f32, py: f32, pz: f32, inv_radius: f32,
+    r: f32, g: f32, b: f32, falloff: f32,
+    cos_outer: f32, inv_cos_diff: f32,
+    src_r: f32, src_l: f32, min_roughness: f32,
+) -> (f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32, f32) {
+    let proxy = blood_ark_functions.FSpotLightSceneProxy {
+        light_to_world_m_12: px, light_to_world_m_13: py, light_to_world_m_14: pz,
+        inv_radius,
+        color_r: r, color_g: g, color_b: b, falloff_exponent: falloff,
+        cos_outer_cone: cos_outer, inv_cos_cone_difference: inv_cos_diff,
+        source_radius: src_r, source_length: src_l, min_roughness,
+    }
+    let pos = blood_ark_functions.FVector4 {}
+    let col = blood_ark_functions.FVector4 {}
+    let dir = blood_ark_functions.FVector {}
+    let spot = blood_ark_functions.FVector2D {}
+    let out_sr = 0.0f32
+    let out_sl = 0.0f32
+    let out_r = 0.0f32
+    proxy.get_parameters(mut pos, mut col, mut dir, mut spot, mut out_sr, mut out_sl, mut out_r)
+    (pos.x, pos.y, pos.z, pos.w, col.x, col.y, col.z, col.w, spot.x, spot.y, out_sr, out_sl, out_r)
+}
+
+/// Increments a pooled render target ref count and queries static mesh landscape mask, uniform
+/// shadow caster flag, and material usage opt-out/control flags via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FPooledRenderTarget::AddRef
+@budget(max_heap_allocs: 0)
+pub fn render_target_and_material_usage_queries(
+    initial_refs: i32,
+    landscape_mask: i32,
+    other_lods: i32,
+    cast_shadow: bool,
+    mat_opt_out: bool,
+    mi_can_control: bool,
+    mi_opt_out: bool,
+) -> (u32, i32, bool, bool, bool, bool) {
+    let rt = blood_ark_functions.FPooledRenderTarget { num_refs: initial_refs }
+    let refs = rt.add_ref()
+    let mask = blood_ark_functions.FStaticMeshSceneProxy { landscape_info_mask: landscape_mask }.get_landscape_info_mask()
+    let uni_shadow = blood_ark_functions.FStaticMeshStaticLightingMesh {
+        other_lo_ds_count: other_lods,
+        b_cast_shadow: cast_shadow,
+    }.is_uniform_shadow_caster()
+    let m_opt = blood_ark_functions.UMaterial {
+        b_opt_out_of_material_used_with_flag_optimizations: mat_opt_out,
+    }.get_used_with_flag_optimizations_opt_out_internal()
+    let mi = blood_ark_functions.UMaterialInstance {
+        b_override_used_with_flags: mi_can_control,
+        b_opt_out_of_material_used_with_flag_optimizations: mi_opt_out,
+    }
+    (refs, mask, uni_shadow, m_opt, mi.can_control_usage(), mi.get_used_with_flag_optimizations_opt_out_internal())
+}

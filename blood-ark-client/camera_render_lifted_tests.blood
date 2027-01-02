@@ -338,3 +338,25 @@ test "directional and point light shader params, material relevance, and misc pr
     let (ok0, lod0, _, h2) = render_misc_proxy_and_policy_queries(0u64, 2i32, 0u64, 0x2000u64)
     assert !ok0 && lod0 == 0i32 && h1 != h2
 }
+
+test "spot light shader params, pooled render target add_ref, uniform shadow caster, and material usage flags" {
+    let (px, py, pz, pir, pr, pg, pb, pf, co, icd, sr, sl, mr) = spot_light_shader_params(
+        1.0f32, 2.0f32, 3.0f32, 0.1f32,
+        0.9f32, 0.8f32, 0.7f32, 2.5f32,
+        0.5f32, 2.0f32,
+        0.25f32, 0.5f32, 0.1f32,
+    )
+    assert px == 1.0f32 && py == 2.0f32 && pz == 3.0f32 && std.f32.abs(pir - 0.1f32) < 1.0e-5f32
+    assert std.f32.abs(pr - 0.9f32) < 1.0e-5f32 && std.f32.abs(pg - 0.8f32) < 1.0e-5f32 && std.f32.abs(pb - 0.7f32) < 1.0e-5f32
+    assert std.f32.abs(pf - 2.5f32) < 1.0e-5f32 && std.f32.abs(co - 0.5f32) < 1.0e-5f32 && std.f32.abs(icd - 2.0f32) < 1.0e-5f32
+    assert std.f32.abs(sr - 0.25f32) < 1.0e-5f32 && std.f32.abs(sl - 0.5f32) < 1.0e-5f32 && std.f32.abs(mr - 0.1f32) < 1.0e-5f32
+
+    let (refs, mask, uni, m_opt, mi_ctrl, mi_opt) = render_target_and_material_usage_queries(
+        2i32, 0x0fu8.to_i32(), 0i32, true, true, true, false,
+    )
+    assert refs == 3u32 && mask == 15i32 && uni && m_opt && mi_ctrl && !mi_opt
+    let (refs0, _, uni0, m_opt0, mi_ctrl0, mi_opt0) = render_target_and_material_usage_queries(
+        0i32, 0i32, 2i32, true, false, false, true,
+    )
+    assert refs0 == 1u32 && !uni0 && !m_opt0 && !mi_ctrl0 && mi_opt0
+}
