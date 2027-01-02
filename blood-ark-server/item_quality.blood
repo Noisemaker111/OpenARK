@@ -146,9 +146,9 @@ fn item_from_dice(kind: u16, quality: f32, min_random: f32, dice: [f32; 8]) -> I
 pub fn item_stat_factor(kind: u16, roll: ItemRoll, stat: u8) -> f32 {
     let value = roll.stats[stat.to_u64()]
     if value == 0u16 { return 1.0f32 }
-    let .Some(rule) = cooked_item_stat(kind, stat) else { return 1.0f32 }
-    let plain = rule.modifier(0u16)
-    if plain == 0.0f32 { 1.0f32 } else { rule.modifier(value) / plain }
+    if cooked_item_stat(kind, stat).is_none() { return 1.0f32 }
+    let plain = item_stat_value(kind, ItemRoll.none(), stat)
+    if plain == 0.0f32 { 1.0f32 } else { item_stat_value(kind, roll, stat) / plain }
 }
 
 /// What crafting from a blueprint with `roll` costs: each cooked ingredient grown by the rating and

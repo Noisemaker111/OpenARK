@@ -98,7 +98,12 @@ pub fn SurvivalItemGuidRegistry.full_durability(reg: SurvivalItemGuidRegistry, k
         return if kind == ITEM_CRYOPOD { CRYOPOD_MAX_DURABILITY } else { item_stat_value(kind, roll, ITEM_STAT_DURABILITY) }
     }
     let i = (kind - MAX_ITEM_KIND - 1u16).to_u64()
-    if i < reg.loaded.len() { reg.loaded[i].durability.modifier(roll.stats[ITEM_STAT_DURABILITY.to_u64()]) } else { 0.0f32 }
+    if i < reg.loaded.len() {
+        let r = reg.loaded[i].durability
+        native_item_stat_modifier(ITEM_STAT_DURABILITY, roll.stats[ITEM_STAT_DURABILITY.to_u64()], r.initial, r.mult, r.scale, r.max)
+    } else {
+        0.0f32
+    }
 }
 
 /// The kind of `class_name`, reading its cooked class the first time it is met.

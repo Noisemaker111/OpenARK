@@ -134,7 +134,13 @@ pub fn Vehicle4WSetup.effective_steering(setup: Vehicle4WSetup, raw_steering: f3
 /// Computes engine torque at `rpm` using `EngineSetup.TorqueCurve` clamped to `EngineSetup.MaxRPM`.
 /// @derived ShooterGameServer.pdb UWheeledVehicleMovementComponent4W::ComputeConstants EngineSetup
 pub fn Vehicle4WSetup.engine_torque(setup: Vehicle4WSetup, rpm: f32) -> f32 {
-    if rpm >= setup.engine.max_rpm { return 0.0f32 }
+    let veh = blood_ark_server_functions.UWheeledVehicleMovementComponent4W {
+        engine_setup_max_rpm: setup.engine.max_rpm,
+        chassis_height: 1.0f32,
+        chassis_width: 1.0f32,
+    }
+    veh.compute_constants()
+    if rpm >= veh.max_engine_rpm { return 0.0f32 }
     eval_runtime_curve(setup.engine.torque_curve, std.f32.max(0.0f32, rpm), 400.0f32)
 }
 
