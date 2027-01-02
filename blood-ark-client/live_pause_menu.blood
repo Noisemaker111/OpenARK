@@ -1292,8 +1292,9 @@ pub fn CraftQueueState.sync_from_replicated_at(
     runtime: CraftProgressRuntime,
 ) {
     let g = CraftRuntimeGraph.new()
-    g.sync(runtime, 0u32)
-    q.sync_from_replicated_with_graph(entries, items, mut g, 0u32)
+    let local_key = 1u32
+    g.sync(runtime, local_key)
+    q.sync_from_replicated_with_graph(entries, items, mut g, local_key)
 }
 
 pub fn CraftQueueState.enqueue(mut q: CraftQueueState, count: u32, duration_s: f32) {

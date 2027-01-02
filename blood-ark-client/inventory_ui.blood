@@ -520,11 +520,11 @@ pub fn build_inventory_ui_state(
     hovered_scope: str,
     time_of_day_hours: f32,
 ) -> InventoryUiState {
-    let runtime = CraftProgressRuntime.from_events(status.clone(), rpc_events)
-    let remote_runtime = runtime.for_structure_owner()
-    let graph = rpc_events.craft_graph.clone()
     let own_guid = rpc_events.own_inventory_guid
     let remote_guid = rpc_events.remote_inventory_guid
+    let runtime = CraftProgressRuntime.from_events_for_inventory(status.clone(), rpc_events, own_guid, true)
+    let remote_runtime = CraftProgressRuntime.from_events_for_inventory(status.clone(), rpc_events, remote_guid, false)
+    let graph = rpc_events.craft_graph.clone()
     graph.sync(runtime, own_guid)
     let items = build_data_list_from_replicated(rpc_events.inventory_items.view_of(), INVENTORY_DATA_LIST_LOCAL)
     apply_craft_progress_to_grid(mut items, rpc_events.inventory_items.view_of(), mut graph, own_guid)

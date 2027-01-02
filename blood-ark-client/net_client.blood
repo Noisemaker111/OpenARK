@@ -1319,13 +1319,40 @@ pub fn decode_actor_channel_bunch_full_into(
                     player_status.inventory_comp_guid = own
                 }
             } else if !is_actor && b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
-                if player_status.move_comp_guid == 0u32 && target_guid != 0u32 {
-                    player_status.move_comp_guid = target_guid
+                let sub_name = guid_cache.path_of(target_guid)
+                let is_own_inv = target_guid != 0u32 && (
+                    target_guid == rpc_events.own_inventory_guid
+                    || target_guid == player_status.inventory_comp_guid
+                    || sub_name == "PrimalInventory1"
+                )
+                if is_own_inv {
+                    if player_status.inventory_comp_guid == 0u32 {
+                        player_status.inventory_comp_guid = target_guid
+                    }
+                    rpc_events.note_own_inventory(target_guid)
+                    let n_inv = decode_inventory_subobject_rpc_block(target_guid, mut pr, pbuf, mut rpc_events) catch {
+                        ClientNetError { .. } => 0u64
+                    }
+                    sub_props += n_inv
+                } else {
+                    if player_status.move_comp_guid == 0u32 && target_guid != 0u32 {
+                        player_status.move_comp_guid = target_guid
+                    }
+                    let n_mv = decode_movement_subobject_rpc_block(mut pr, pbuf, mut rpc_events) catch {
+                        ClientNetError { .. } => 0u64
+                    }
+                    sub_props += n_mv
                 }
-                let n_mv = decode_movement_subobject_rpc_block(mut pr, pbuf, mut rpc_events) catch {
+            } else if !is_actor && target_guid != 0u32 && (is_structure_ch || structures.contains(actor_guid)) {
+                if structures.lookup(actor_guid) is .Some(st) && st.inv_comp_guid == 0u32 {
+                    let holds = st.clone()
+                    holds.inv_comp_guid = target_guid
+                    structures.insert(actor_guid, holds)
+                }
+                let n_inv = decode_inventory_subobject_rpc_block(target_guid, mut pr, pbuf, mut rpc_events) catch {
                     ClientNetError { .. } => 0u64
                 }
-                sub_props += n_mv
+                sub_props += n_inv
             }
             if is_actor && guid_cache.made.lookup(actor_guid) is .Some(made) && made.starts_with("/Game/") {
                 calls.push(.Call(actor_guid, payload_bits, move payload_bytes))

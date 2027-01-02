@@ -122,13 +122,45 @@ pub struct CraftProgressRuntime {
     pub crop_growth_speed_multiplier: f32 = 1.0f32
 }
 
-/// Builds progress runtime from replicated survivor status and `LiveRpcEvents` settings while
-/// reusing the generated crafting-speed modifier.
-/// Note: `AGameMode::CropGrowthSpeedMultiplier` is server-only in UE4 and `ClientUpdateFreeCraftingMode`
-/// is an inventory-component subobject RPC; both carry their client defaults until replicated.
-pub fn CraftProgressRuntime.from_events(
+/// Resolves `UPrimalInventoryComponent::CraftingItemSpeed` from a cooked client Blueprint class.
+/// Returns `.None` when the package is not mounted or does not define an explicit override.
+pub fn resolve_inventory_crafting_speed(content_root: str, class_path: str) -> Option<f32> needs { std.sys.Fs } {
+    let path = class_path.clone()
+    if path.contains("'") {
+        let quoted = path.split("'")
+        if quoted.len() < 2u64 { return .None }
+        path = quoted[1].clone()
+    }
+    if !path.starts_with("/Game/") { return .None }
+    let last = path.split("/")
+    let parts = last[last.len() - 1u64].split(".")
+    if parts.len() != 2u64 || !parts[1].ends_with("_C") { return .None }
+    let package = drop_object_path(path)
+    let content = drop_content(content_root)
+    let first = match drop_dump(content, package) {
+        .Ok(value) => value.clone()
+        .Err(_) => return .None
+    }
+    let chain = match drop_chain(content, package) {
+        .Ok(parents) => parents
+        .Err(_) => {
+            let own = Vec.new<DropDump>()
+            own.push(first)
+            move own
+        }
+    }
+    let val = drop_class_value(chain, "CraftingItemSpeed")
+    if val.is_some() { .Some(drop_num(val, inventory_crafting_item_speed_default())) } else { .None }
+}
+
+/// Builds progress runtime for a specific inventory component from replicated survivor status and
+/// `LiveRpcEvents` settings while reusing the generated crafting-speed modifier.
+/// Per-inventory `CraftingItemSpeed` and `bFreeCraftingMode` are isolated by `inv_guid`.
+pub fn CraftProgressRuntime.from_events_for_inventory(
     status: ReplicatedPlayerStatus,
     ev: LiveRpcEvents,
+    inv_guid: u32,
+    owner_is_character: bool,
 ) -> CraftProgressRuntime {
     let comp = blood_ark_functions.UPrimalCharacterStatusComponent {
         current_status_values_11: status.current_status_crafting,
@@ -139,12 +171,22 @@ pub fn CraftProgressRuntime.from_events(
         current_status_crafting: status.current_status_crafting,
         additional_status_crafting: status.additional_status_crafting,
         status_speed_modifier: comp.get_crafting_speed_modifier(),
-        inventory_crafting_speed: ev.inventory_crafting_speed,
-        owner_is_character: true,
+        inventory_crafting_speed: ev.inventory_crafting_speed_for(inv_guid),
+        owner_is_character,
         use_singleplayer_settings: ev.use_singleplayer_settings,
-        free_crafting_mode: ev.free_crafting_mode,
+        free_crafting_mode: ev.inventory_free_crafting_for(inv_guid),
         crop_growth_speed_multiplier: ev.crop_growth_speed_multiplier,
     }
+}
+
+/// Builds progress runtime from replicated survivor status and `LiveRpcEvents` settings while
+/// reusing the generated crafting-speed modifier.
+/// Note: `AGameMode::CropGrowthSpeedMultiplier` is server-only in UE4 and not replicated.
+pub fn CraftProgressRuntime.from_events(
+    status: ReplicatedPlayerStatus,
+    ev: LiveRpcEvents,
+) -> CraftProgressRuntime {
+    CraftProgressRuntime.from_events_for_inventory(status, ev, ev.own_inventory_guid, true)
 }
 
 /// Builds progress runtime from replicated survivor status and game-state values while reusing
@@ -251,28 +293,28 @@ pub fn CraftRuntimeGraph.new() -> CraftRuntimeGraph {
     graph
 }
 
-/// Ensures an inventory component with real network `inv_guid` has a persistent `FUObjectArray`
-/// slot and returns `(object_index, serial_number)`.
-fn CraftRuntimeGraph.ensure_inventory(mut g: CraftRuntimeGraph, inv_guid: u32) -> (i32, i32) {
-    let key = if inv_guid != 0u32 { inv_guid } else { 1u32 }
-    if g.inv_slots.lookup(key) is .Some(existing) {
-        return (existing, key.to_i32())
+/// Ensures an inventory component with real non-zero network `inv_guid` has a persistent
+/// `FUObjectArray` slot and returns `Some((object_index, serial_number))`.
+/// Never aliases `0` to a real inventory identity.
+fn CraftRuntimeGraph.ensure_inventory(mut g: CraftRuntimeGraph, inv_guid: u32) -> Option<(i32, i32)> {
+    if inv_guid == 0u32 { return .None }
+    if g.inv_slots.lookup(inv_guid) is .Some(existing) {
+        return .Some((existing, inv_guid.to_i32()))
     }
     let slot = g.inv_slots.len().to_i32()
-    g.inv_slots.insert(key, slot)
+    g.inv_slots.insert(inv_guid, slot)
     let fu_slot = CRAFT_OBJECT_ARRAY_CHUNK_BASE.wrapping_add(slot.to_i64().to_u64() << 4u64)
     g.every_fu_object_item.insert(fu_slot, blood_ark_functions.FUObjectItem {
-        object: key.to_u64(),
-        serial_number: key.to_i32(),
+        object: inv_guid.to_u64(),
+        serial_number: inv_guid.to_i32(),
     })
     g.program.gu_object_array_obj_objects_num_elements = g.inv_slots.len().to_i32()
-    (slot, key.to_i32())
+    .Some((slot, inv_guid.to_i32()))
 }
 
 /// Updates the persistent world/game-state/status/inventory records in place.
+/// When `inv_guid == 0`, no stand-in inventory slot is created.
 pub fn CraftRuntimeGraph.sync(mut g: CraftRuntimeGraph, runtime: CraftProgressRuntime, inv_guid: u32) {
-    let key = if inv_guid != 0u32 { inv_guid } else { 1u32 }
-    let _ = g.ensure_inventory(key)
     g.every_a_shooter_game_state.insert(g.gs_key, blood_ark_functions.AShooterGameState {
         network_time: runtime.network_time,
     })
@@ -282,24 +324,26 @@ pub fn CraftRuntimeGraph.sync(mut g: CraftRuntimeGraph, runtime: CraftProgressRu
     g.every_a_game_mode.insert(g.gm_key, blood_ark_functions.AShooterGameMode {
         crop_growth_speed_multiplier: runtime.crop_growth_speed_multiplier,
     })
-    g.every_u_primal_inventory_component.insert(key.to_u64(), blood_ark_functions.UPrimalInventoryComponent {
-        b_has_cached_owner: true,
-        cached_owner: if runtime.owner_is_character { g.owner_key } else { 0u64 },
-        world: g.world_key,
-        b_free_crafting_mode: runtime.free_crafting_mode,
-        crafting_item_speed: runtime.inventory_crafting_speed,
-    })
     if runtime.owner_is_character {
         g.every_u_primal_character_status_component.insert(g.status_key, blood_ark_functions.UPrimalCharacterStatusComponent {
             current_status_values_11: runtime.current_status_crafting,
             additional_status_values_11: runtime.additional_status_crafting,
         })
     }
+    if g.ensure_inventory(inv_guid).is_some() {
+        g.every_u_primal_inventory_component.insert(inv_guid.to_u64(), blood_ark_functions.UPrimalInventoryComponent {
+            b_has_cached_owner: true,
+            cached_owner: if runtime.owner_is_character { g.owner_key } else { 0u64 },
+            world: g.world_key,
+            b_free_crafting_mode: runtime.free_crafting_mode,
+            crafting_item_speed: runtime.inventory_crafting_speed,
+        })
+    }
 }
 
 /// Evaluates crafting progress against the persistent graph using the original generated
 /// `blood_ark_functions.UPrimalItem.get_crafting_percent`. Returns `0.0` when item metadata is
-/// absent (unmounted class package) instead of fabricating defaults.
+/// absent (unmounted class package) or `inv_guid == 0` (invalid weak pointer).
 /// @derived ShooterGame.exe UPrimalItem::GetCraftingPercent
 pub fn CraftRuntimeGraph.eval_item_percent(
     mut g: CraftRuntimeGraph,
@@ -310,7 +354,10 @@ pub fn CraftRuntimeGraph.eval_item_percent(
         .Some(m) => m
         .None => return 0.0f32
     }
-    let (slot, serial) = g.ensure_inventory(inv_guid)
+    let (slot, serial) = match g.ensure_inventory(inv_guid) {
+        .Some(pair) => pair
+        .None => (-1i32, 0i32)
+    }
     let this = blood_ark_functions.UPrimalItem {
         b_divide_time_to_craft_by_global_crop_growth_speed: meta.divide_time_to_craft_by_global_crop_growth_speed,
         crafting_min_level_requirement: meta.crafting_min_level_requirement,
@@ -341,12 +388,14 @@ pub fn CraftRuntimeGraph.eval_item_percent(
 }
 
 /// Evaluates crafting progress for standalone callers without a persistent `CraftRuntimeGraph`.
-/// Production UI and HUD paths call `CraftRuntimeGraph.sync` + `eval_item_percent` directly.
+/// Uses a non-zero standalone owner key only inside this local helper; production UI and HUD
+/// paths always pass the real replicated inventory GUID to `CraftRuntimeGraph`.
 /// @derived ShooterGame.exe UPrimalItem::GetCraftingPercent
 pub fn craft_progress_percent(item: ReplicatedInventoryItem, runtime: CraftProgressRuntime) -> f32 {
     let g = CraftRuntimeGraph.new()
-    g.sync(runtime, 0u32)
-    g.eval_item_percent(item, 0u32)
+    let local_key = 1u32
+    g.sync(runtime, local_key)
+    g.eval_item_percent(item, local_key)
 }
 
 /// Reuses the generated `UDataListEntryButton_PrimalItem::IsCraftingBarVisible` predicate.

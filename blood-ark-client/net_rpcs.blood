@@ -158,6 +158,27 @@ pub fn decode_movement_subobject_rpc_block(
     }
 }
 
+/// Decodes replicated `UPrimalInventoryComponent` subobject RPCs (`ClientUpdateFreeCraftingMode`).
+/// Updates only the targeted inventory GUID so separate stations remain isolated.
+/// @derived ShooterGame.pdb UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation
+pub fn decode_inventory_subobject_rpc_block(
+    inv_guid: u32,
+    mut pr: ClientBitReader,
+    pbuf: [u8],
+    mut events: LiveRpcEvents,
+) -> u64 fails { ClientNetError } {
+    if inv_guid == 0u32 { return 0u64 }
+    let .Some(h) = wire_hear("UPrimalInventoryComponent", mut pr, pbuf, mut events.items_known)? else { return 0u64 }
+    match h.call.name {
+        "ClientUpdateFreeCraftingMode" => {
+            let enabled = h.word("bNewFreeCraftingModeValue").n != 0u64
+            events.set_inventory_free_crafting(inv_guid, enabled)
+            1u64
+        }
+        _ => 0u64
+    }
+}
+
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerMultiUse` / `ServerRequestMount`
 /// (RPC 283) for mounting (`use_index = 100`) or dismounting (`use_index = 101`) a replicated dino.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerMultiUse_Implementation
@@ -229,6 +250,38 @@ priv fn clear_received_item_group(mut items: Vec<ReplicatedInventoryItem>, equip
         }
     }
     changed
+}
+
+/// Records `UPrimalInventoryComponent::bFreeCraftingMode` for one inventory NetGUID.
+pub fn LiveRpcEvents.set_inventory_free_crafting(mut events: LiveRpcEvents, inv_guid: u32, enabled: bool) {
+    if inv_guid == 0u32 { return }
+    events.inventory_free_crafting.insert(inv_guid, enabled)
+    if inv_guid == events.own_inventory_guid { events.free_crafting_mode = enabled }
+}
+
+/// Returns `bFreeCraftingMode` strictly for `inv_guid` (defaults to `false` when unseen).
+pub fn LiveRpcEvents.inventory_free_crafting_for(events: LiveRpcEvents, inv_guid: u32) -> bool {
+    if inv_guid == 0u32 { return false }
+    if events.inventory_free_crafting.lookup(inv_guid) is .Some(v) {
+        return v
+    }
+    if inv_guid == events.own_inventory_guid { events.free_crafting_mode } else { false }
+}
+
+/// Records `UPrimalInventoryComponent::CraftingItemSpeed` for one inventory NetGUID.
+pub fn LiveRpcEvents.set_inventory_crafting_speed(mut events: LiveRpcEvents, inv_guid: u32, speed: f32) {
+    if inv_guid == 0u32 { return }
+    events.inventory_crafting_speeds.insert(inv_guid, speed)
+    if inv_guid == events.own_inventory_guid { events.inventory_crafting_speed = speed }
+}
+
+/// Returns `CraftingItemSpeed` strictly for `inv_guid` (defaults to client constructor `1.0`).
+pub fn LiveRpcEvents.inventory_crafting_speed_for(events: LiveRpcEvents, inv_guid: u32) -> f32 {
+    if inv_guid == 0u32 { return inventory_crafting_item_speed_default() }
+    if events.inventory_crafting_speeds.lookup(inv_guid) is .Some(v) {
+        return v
+    }
+    if inv_guid == events.own_inventory_guid { events.inventory_crafting_speed } else { inventory_crafting_item_speed_default() }
 }
 
 /// Once an own inventory session is established (by `ClientStartReceivingActorItems` or the
@@ -545,12 +598,16 @@ pub struct LiveRpcEvents {
     pub network_time: f64 = 0.0f64
     /// `AShooterGameState::bUseSingleplayerSettings`.
     pub use_singleplayer_settings: bool = false
-    /// `UPrimalInventoryComponent::bFreeCraftingMode` (default `false`; updated via subobject RPC when routed).
+    /// `UPrimalInventoryComponent::bFreeCraftingMode` for the survivor's own inventory.
     pub free_crafting_mode: bool = false
-    /// `UPrimalInventoryComponent::CraftingItemSpeed` (client constructor default `1.0` @ `0x83ca64`).
+    /// `UPrimalInventoryComponent::CraftingItemSpeed` for the survivor's own inventory.
     pub inventory_crafting_speed: f32 = 1.0f32
     /// `AGameMode::CropGrowthSpeedMultiplier` (server-only in UE4, not replicated to clients).
     pub crop_growth_speed_multiplier: f32 = 1.0f32
+    /// Per-inventory `bFreeCraftingMode` flags keyed by real network GUID.
+    pub inventory_free_crafting: Map<u32, bool>
+    /// Per-inventory `CraftingItemSpeed` values keyed by real network GUID.
+    pub inventory_crafting_speeds: Map<u32, f32>
     /// Persistent object graph backing generated `UPrimalItem::get_crafting_percent`.
     pub craft_graph: CraftRuntimeGraph
 }
@@ -613,6 +670,8 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         free_crafting_mode: false,
         inventory_crafting_speed: 1.0f32,
         crop_growth_speed_multiplier: 1.0f32,
+        inventory_free_crafting: Map.new(),
+        inventory_crafting_speeds: Map.new(),
         craft_graph: CraftRuntimeGraph.new(),
     }
 }

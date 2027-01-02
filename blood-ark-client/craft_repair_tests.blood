@@ -337,11 +337,93 @@ test "persistent CraftRuntimeGraph reuses real inventory GUID slots across world
 
     // Advancing NetworkTime and toggling free-crafting updates the existing slot in place.
     ev.network_time = 1004.875f64
-    ev.free_crafting_mode = true
+    ev.set_inventory_free_crafting(ev.own_inventory_guid, true)
     let rt2 = CraftProgressRuntime.from_events(status, ev)
     ev.craft_graph.sync(rt2, ev.own_inventory_guid)
     assert ev.craft_graph.inv_slots.len() == 1u64
     assert rep_abs_close(ev.craft_graph.eval_item_percent(item, ev.own_inventory_guid), 0.5f32)
+
+    // Zero GUID must never alias to a real slot or evaluate as valid inventory.
+    let slots_before = ev.craft_graph.inv_slots.len()
+    ev.craft_graph.sync(rt2, 0u32)
+    assert ev.craft_graph.inv_slots.len() == slots_before
+    assert rep_abs_close(ev.craft_graph.eval_item_percent(item.clone(), 0u32), 0.0f32)
+}
+
+test "ClientUpdateFreeCraftingMode routes via subobject RPC and isolates two crafting stations" {
+    let guid_cache = ClientNetGuidCache.new()
+    guid_cache.paths.insert(7693u32, "PrimalInventory1")
+    guid_cache.outers.insert(7693u32, 10u32)
+    let ch_actors = Map.new<u32, u32>()
+    ch_actors.insert(CLIENT_CH_SHOOTER_CHARACTER, 10u32)
+    ch_actors.insert(CLIENT_CH_FIRST_STRUCTURE, 200u32)
+    let status = ReplicatedPlayerStatus.default_empty()
+    status.current_status_crafting = 3.0f32
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    structures.insert(200u32, ReplicatedStructureState {
+        actor_guid: 200u32, inv_comp_guid: 9101u32, structure_id: 1u32, kind: 17u16, class_name: "",
+        px: 0.0f32, py: 0.0f32, pz: 0.0f32, yaw_deg: 0.0f32, health: 1000.0f32, max_health: 1000.0f32,
+        tribe_id: 0i32, bed_id: 0i32, is_door_open: false, is_activated: false, hidden: false,
+        owner_name: "", tribe_name: "",
+    })
+    let day_t: Option<f32> = .None
+    let dino_channels = Map.new<u32, u32>()
+    let ev = LiveRpcEvents.empty()
+    ev.note_own_inventory(7693u32)
+    ev.network_time = 1003.0f64
+
+    // Send ClientUpdateFreeCraftingMode(true) on structure station A (9101) through real net_client routing.
+    let body = ClientBitWriter.new()
+    body.write_bit(false)
+    body.write_bit(false)
+    body.write_u32(9101u32)
+    body.write_bit(true)
+    body.write_bit(false)
+    body.write_call("UPrimalInventoryComponent", "ClientUpdateFreeCraftingMode", [wire_bit(true)])
+    let bunch = ClientBunch {
+        ch_index: CLIENT_CH_FIRST_STRUCTURE, ch_type: NET_CH_ACTOR, open: false, close: false,
+        has_guids: false, has_must_be_mapped_guids: false,
+        num_bits: body.num_bits, data: move body.buf,
+    }
+    let (_, sub_props, _, _) = decode_actor_channel_bunch_full_into(
+        bunch, mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev,
+    )?
+    assert sub_props == 1u64
+    assert ev.inventory_free_crafting_for(9101u32)
+    assert !ev.inventory_free_crafting_for(9102u32)
+    assert !ev.inventory_free_crafting_for(7693u32)
+
+    // Speed-2 non-character station A (9102, free_craft=false) vs station B (9101, free_craft=true).
+    ev.set_inventory_crafting_speed(9102u32, 2.0f32)
+    ev.set_inventory_crafting_speed(9101u32, 1.0f32)
+    let meta = ItemCraftMetadata.client_default()
+    let item = ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 5u32, archetype_guid: 323u32, quantity: 1u32,
+        slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C",
+        is_blueprint: true, allow_removal_from_inventory: true,
+        craft_queue: 1u16, next_craft_completion_time: 1005.0f64, craft_metadata: .Some(meta),
+    }
+    ev.remote_inventory_guid = 9102u32
+    ev.remote_inventory_items.push(item.clone())
+    let ui_a = build_inventory_ui_state(
+        "Survivor", "TheIsland", true, status, ev, [], 1u32, 0u64, .None, "", 12.0f32,
+    )
+    assert ui_a.remote_blueprints.len() == 1u64
+    assert rep_abs_close(ui_a.remote_blueprints[0].craft_percent, 0.2f32)
+
+    // Station B (9101) with free-craft enabled evaluates independently in the same persistent graph.
+    ev.network_time = 1004.875f64
+    let rt_a = CraftProgressRuntime.from_events_for_inventory(status, ev, 9102u32, false)
+    let rt_b = CraftProgressRuntime.from_events_for_inventory(status, ev, 9101u32, false)
+    ev.craft_graph.sync(rt_a, 9102u32)
+    ev.craft_graph.sync(rt_b, 9101u32)
+    assert ev.craft_graph.inv_slots.len() == 2u64
+    assert rep_abs_close(ev.craft_graph.eval_item_percent(item.clone(), 9101u32), 0.5f32)
+    ev.network_time = 1003.0f64
+    let rt_a2 = CraftProgressRuntime.from_events_for_inventory(status, ev, 9102u32, false)
+    ev.craft_graph.sync(rt_a2, 9102u32)
+    assert rep_abs_close(ev.craft_graph.eval_item_percent(item, 9102u32), 0.2f32)
 }
 
 @tag("game-files")
