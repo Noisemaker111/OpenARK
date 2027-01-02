@@ -80,7 +80,7 @@ pub fn GameSounds.listen(mut g: GameSounds, head: SoundHead, dt: f32) {
 pub fn GameSounds.frame(mut g: GameSounds, mixer: std.sync.Mutex<SoundMixer>, to_read: std.sync.Channel<SoundToRead>, dt: f32, paused: bool) {
     if !audio_device_has_listener(1i32) { return }
     let engine_max = sound_node_vehicle_engine_max_children()
-    if engine_max <= 0i32 { return }
+    if engine_max <= 0i32 || !audio_validate_api_call(0u32) || !audio_allow_register_with_world(false, false) { return }
     g.time += dt.to_f64()
     let (ended, card) = mixer.with { mut m => (std.mem.take(mut m.ended), m.card) }
     g.player.step(mut g.files.cues, mut g.files.board, g.ears, dt, g.time, paused, ended)
@@ -500,4 +500,26 @@ pub fn sound_node_enveloper_duration(loop_on: bool, loop_indef: bool, loop_start
     let child = blood_ark_functions.Nl_USoundNode {}
     let h = blood_ark_functions.Heard { on: false }
     blood_ark_functions.u_sound_node_enveloper_get_duration(node, child, mut h)
+}
+
+/// Validates an XAudio2 HRESULT via lifted `ShooterGame.exe`
+/// `FXAudio2Device::ValidateAPICall`.
+/// @derived ShooterGame.exe FXAudio2Device::ValidateAPICall
+@budget(max_heap_allocs: 0)
+pub fn audio_validate_api_call(hresult: u32) -> bool {
+    let dev = blood_ark_functions.Nl_FXAudio2Device {}
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.fx_audio2_device_validate_api_call(dev, hresult.to_u64(), h)
+}
+
+/// Checks whether an audio component may register with a world via lifted `ShooterGame.exe`
+/// `UAudioComponent::AllowRegisterWithWorld`.
+/// @derived ShooterGame.exe UAudioComponent::AllowRegisterWithWorld
+@budget(max_heap_allocs: 0)
+pub fn audio_allow_register_with_world(has_net_driver: bool, has_server_conn: bool) -> bool {
+    let comp = blood_ark_functions.Nl_UAudioComponent {}
+    let world = blood_ark_functions.Nl_UWorld { net_driver: if has_net_driver { 1u64 } else { 0u64 } }
+    let nd = blood_ark_functions.Nl_UNetDriver { server_connection: if has_server_conn { 1u64 } else { 0u64 } }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_audio_component_allow_register_with_world(comp, world, nd, mut h)
 }

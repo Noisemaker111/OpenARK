@@ -177,6 +177,17 @@ pub fn sky_light_instance_data_type() -> u64 {
     blood_ark_functions.USkyLightComponent {}.get_component_instance_data_type()
 }
 
+/// Returns the draw-rectangle uniform buffer parameter binding via lifted `ShooterGame.exe`
+/// `FShader::GetUniformBufferParameter<FDrawRectangleParameters>`.
+/// @derived ShooterGame.exe FShader::GetUniformBufferParameter<FDrawRectangleParameters>
+@budget(max_heap_allocs: 0)
+pub fn sky_draw_rect_uniform_param(param_count: i32, param_handle: u64) -> u64 {
+    let sh = blood_ark_functions.Nl_FShader { uniform_buffer_parameter_structs_count: param_count }
+    let p = blood_ark_functions.Nl_FShaderUniformBufferParameter { value: param_handle }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_shader_get_uniform_buffer_parameter_f_draw_rectangle_parameters(sh, p, h)
+}
+
 /// @derived ShooterGame.pdb FInterpCurve<float>::Eval
 @budget(max_heap_allocs: 0)
 pub fn eval_curve_f32(keys: [CurveKeyF32], t: f32) -> Option<f32> {

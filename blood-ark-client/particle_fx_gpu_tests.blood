@@ -222,4 +222,8 @@ test "fx_system_active_and_materials and fx_proxy_has_custom_occlusion match UE4
     assert lp == 0x1234u64 && dp == 1u64 && ev_ok && cs == 8u32 && co == 8u32
     let (_, dp0, ev_no, cs0, _) = fx_emitter_instance_and_module_checks(0u64, 0i32, 80i32, 2u8, 1u32, 0i32)
     assert dp0 == 0u64 && !ev_no && cs0 == 0u32
+    let (lt, ep, bp, s1, s2) = fx_module_prep_and_trail_sources(2.5f32, 1u64, 0x99u64)
+    assert std.f32.abs(lt - 2.5f32) < 1.0e-4f32 && ep == 0u32 && bp == 0u32 && s1 == 0x99u64 && s2 == 0x99u64
+    let (_, ep0, bp0, _, _) = fx_module_prep_and_trail_sources(1.0f32, 0u64, 0u64)
+    assert ep0 == 0xffffffffu32 && bp0 == 0xffffffffu32
 }

@@ -1711,7 +1711,8 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     let (sm_occ, _, _, _) = static_mesh_proxy_flags(false, 1.0e6f32, 0.0f32, false, false)
     let expr_h = material_expression_height(0i32)
     let (clutter_draw, lm_tex, max_scale, sprite_occ, vert_decl, view_key, ctx_sm, vis_mask, feat_lvl) = drawing_scene_queries(true, 1u64, 2u64, 2.0f32, 3.0f32, 4.0f32, 7u32, 1i32, 3u32)
-    let scene_ok = clutter_draw && lm_tex == 2u64 && max_scale >= 1.0f32 && sprite_occ && vert_decl != 0u64 && view_key == 7u32 && ctx_sm != 0u64 && vis_mask == 1u64 && feat_lvl == 3u32
+    let (model_occ, shaft_z, line_main, prim_main, console_shown) = drawing_proxy_and_shaft_queries(false, sun.x, sun.y, sun.z, 0u64)
+    let scene_ok = clutter_draw && lm_tex == 2u64 && max_scale >= 1.0f32 && sprite_occ && vert_decl != 0u64 && view_key == 7u32 && ctx_sm != 0u64 && vis_mask == 1u64 && feat_lvl == 3u32 && model_occ && std.f32.is_finite(shaft_z) && line_main && prim_main && !console_shown
     let shadow_ready = (df_pen > 0.0f32 && dyn_sh && sun_vis && prim_shadow && whole_dir_shadow && csm_max > 0.0f32 && csm_trans >= 0.0f32 && csm_cascades > 0i32 && clutter_r >= 0.0f32 && wind_w >= 0.0f32 && ao_arr > 0u32 && ao_clr >= 0u32 && dpg_v == 0u8 && sm_sx > 0.0f32 && sm_ptr != 0u64 && sm_occ && expr_h >= 130i32 && scene_ok) || def_occ
     let (occ_on, occ_dark, _occ_rng) = directional_light_shaft_occlusion(shadow_ready, df_pen, cam.z_far)
     write_f32_le(mut out, 256u64, dl_r)
@@ -1725,8 +1726,9 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     )
     let (_, _) = sky_light_set_capture_dirty(true, true, false)
     let sl_type = sky_light_instance_data_type()
+    let sky_ub = sky_draw_rect_uniform_param(1i32, 0x10u64)
     let sky_reset_ok = !sky_light_destroy_render_state(true) && !atmo_fog_destroy_render_state(true)
-    let amb_mult = directional_light_ambient_shadow_mult(sky_light_component_brightness(sky.ambient_scale, if atmo_ok && sky_reset_ok && sl_type != 0u64 { 1.0f32 } else { 0.0f32 }))
+    let amb_mult = directional_light_ambient_shadow_mult(sky_light_component_brightness(sky.ambient_scale, if atmo_ok && sky_reset_ok && sl_type != 0u64 && sky_ub != 0u64 { 1.0f32 } else { 0.0f32 }))
     write_f32_le(mut out, 272u64, sky.time_of_day_hours)
     write_f32_le(mut out, 276u64, sky.mie_strength)
     write_f32_le(mut out, 280u64, sky.rayleigh_strength)
@@ -3668,4 +3670,23 @@ pub fn drawing_scene_queries(
     let fl = blood_ark_functions.FSceneInterface {}.get_feature_level(prog)
 
     (can_draw, lm_tex, max_scale, sprite_occ, vdecl, vkey, sm, vis_mask, fl)
+}
+
+/// Evaluates additional pure lifted `ShooterGame.exe` drawing proxy/light-shaft queries.
+/// @derived ShooterGame.exe FModelSceneProxy::CanBeOccluded, FLightSceneProxy::GetLightPositionForLightShafts
+@budget(max_heap_allocs: 0)
+pub fn drawing_proxy_and_shaft_queries(
+    disable_depth_test: bool,
+    lx: f32,
+    ly: f32,
+    lz: f32,
+    console_handle: u64,
+) -> (bool, f32, bool, bool, bool) {
+    let model_occ = blood_ark_functions.FModelSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }.can_be_occluded()
+    let lp = blood_ark_functions.FLightSceneProxy { position_x: lx, position_y: ly, position_z: lz }
+    let shaft = lp.get_light_position_for_light_shafts(blood_ark_functions.FVector {})
+    let line_rel = blood_ark_functions.FLineBatcherSceneProxy { view_relevance_b_render_in_main_pass: true }.get_view_relevance(0u64)
+    let prim_rel = blood_ark_functions.FPrimitiveSceneProxy {}.get_view_relevance(0u64)
+    let shown = blood_ark_functions.FOutputDeviceConsoleWindows { console_handle }.is_shown()
+    (model_occ, shaft.z, line_rel.b_render_in_main_pass, prim_rel.b_render_in_main_pass, shown)
 }

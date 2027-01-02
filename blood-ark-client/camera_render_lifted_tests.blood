@@ -471,4 +471,9 @@ test "drawing_scene_queries matches lifted UE4 clutter, lightmap, scale, proxy, 
     assert vm == 0xfu64 && fl == 3u32
     let (cd_no, _, _, _, _, _, _, vm0, _) = drawing_scene_queries(false, 10u64, 20u64, 1.0f32, 1.0f32, 1.0f32, 1u32, 0i32, 3u32)
     assert !cd_no && vm0 == 0u64
+    assert sky_draw_rect_uniform_param(1i32, 0x77u64) == 0x77u64
+    let (m_occ, sz, lm_mp, pm_mp, cs_on) = drawing_proxy_and_shaft_queries(false, 1.0f32, 2.0f32, 3.0f32, 0u64)
+    assert m_occ && std.f32.abs(sz - 3.0f32) < 1.0e-4f32 && lm_mp && pm_mp && !cs_on
+    let (m_occ2, _, _, _, cs_on2) = drawing_proxy_and_shaft_queries(true, 0.0f32, 0.0f32, 0.0f32, 1u64)
+    assert !m_occ2 && cs_on2
 }

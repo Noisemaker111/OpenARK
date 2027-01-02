@@ -160,4 +160,8 @@ test "sound_wave_duration and audio_device_has_listener match lifted UE4 audio f
     assert std.f32.abs(sound_node_delay_duration(1.25f32) - 1.25f32) < 1.0e-4f32
     assert sound_wave_is_localized(2i32) && !sound_wave_is_localized(0i32)
     assert std.f32.abs(sound_node_enveloper_duration(true, false, 0.5f32, 1.5f32, 2i32, 0.25f32) - 2.75f32) < 1.0e-4f32
+    assert audio_validate_api_call(0u32) && !audio_validate_api_call(1u32)
+    assert audio_allow_register_with_world(false, false)
+    assert !audio_allow_register_with_world(true, false)
+    assert audio_allow_register_with_world(true, true)
 }

@@ -830,7 +830,8 @@ pub fn fx_upload_to_slot(slot: u32, data: FxMeshData, opacity: f32, emissive_boo
     let has_custom_occ = fx_proxy_has_custom_occlusion(false)
     let (lod_ptr, direct_ptr, will_ev, col_seed_b, cam_off_b) = fx_emitter_instance_and_module_checks(1u64, data.vertex_count.to_i32(), 80i32, 0u8, 0u32, 0i32)
     let (mod_cam, _, _, _, _, _, _) = fx_module_bytes_and_pivot_offset(0i32, 0i32, 0i32, 0.5f32, 0.5f32)
-    if !fx_system_should_activate(false, false, false) || active_p <= 0i32 || num_mats <= 0i32 || has_custom_occ || lod_ptr == 0u64 || direct_ptr == 0u64 || !will_ev || col_seed_b != 0u32 || cam_off_b == 0u32 || mod_cam == 0u32 || beam_b <= 0i32 || mesh_b <= 0i32 || rib_b <= 0i32 || spr_b <= 0i32 || trail_cur <= 0i32 || spr_vf == 0u64 || mesh_vf == 0u64 {
+    let (lt_val, ev_prep, bs_prep, tr_src, tr_src_d) = fx_module_prep_and_trail_sources(1.0f32, 1u64, 0x10u64)
+    if !fx_system_should_activate(false, false, false) || active_p <= 0i32 || num_mats <= 0i32 || has_custom_occ || lod_ptr == 0u64 || direct_ptr == 0u64 || !will_ev || col_seed_b != 0u32 || cam_off_b == 0u32 || mod_cam == 0u32 || lt_val <= 0.0f32 || ev_prep != 0u32 || bs_prep != 0u32 || tr_src == 0u64 || tr_src_d == 0u64 || beam_b <= 0i32 || mesh_b <= 0i32 || rib_b <= 0i32 || spr_b <= 0i32 || trail_cur <= 0i32 || spr_vf == 0u64 || mesh_vf == 0u64 {
         return false
     }
     if ArkWgpuHost.upload_mesh_slot(slot, data.pos_verts_64b.view_of(), data.index_bytes.view_of(), data.index_count) != 0i32 {
@@ -1037,5 +1038,36 @@ pub fn fx_emitter_instance_and_module_checks(
         recv.will_process_particle_event(event_type),
         col.required_bytes_per_instance(0u64),
         cam.required_bytes(0u64, inst),
+    )
+}
+
+/// Checks lifetime value, per-instance block prep flags, and dynamic trail source handles via
+/// lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UParticleModuleLifetimeBase::GetLifetimeValue, FDynamicTrailsEmitterData::GetSource
+@budget(max_heap_allocs: 0)
+pub fn fx_module_prep_and_trail_sources(lifetime: f32, emitter_ptr: u64, source_ptr: u64) -> (f32, u32, u32, u64, u64) {
+    let h = blood_ark_functions.Heard { on: false }
+    let lt = blood_ark_functions.u_particle_module_lifetime_base_get_lifetime_value(
+        blood_ark_functions.Nl_UParticleModuleLifetimeBase {},
+        std.f32.to_bits(lifetime).to_u64(),
+        h,
+    )
+    let ev_p = blood_ark_functions.u_particle_module_event_generator_prep_per_instance_block(
+        blood_ark_functions.Nl_UParticleModuleEventGenerator {},
+        emitter_ptr,
+        h,
+    )
+    let bs_p = blood_ark_functions.u_particle_module_location_bone_socket_prep_per_instance_block(
+        blood_ark_functions.Nl_UParticleModuleLocationBoneSocket {},
+        emitter_ptr,
+        h,
+    )
+    let tr = blood_ark_functions.Nl_FDynamicTrailsEmitterData { source_pointer: source_ptr }
+    (
+        lt,
+        ev_p,
+        bs_p,
+        blood_ark_functions.f_dynamic_trails_emitter_data_get_source(tr, h),
+        blood_ark_functions.f_dynamic_trails_emitter_data_get_source_data(tr, h),
     )
 }
