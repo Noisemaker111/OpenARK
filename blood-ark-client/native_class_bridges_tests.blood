@@ -102,4 +102,15 @@ test "extended client UI/world/component bridges populate live UE4 fields" {
 
     let climb = client_bridge_to_weapon_climb(0u64, 2u8, true, 88.5f32)
     assert(climb.climbing_mode == 2u8 && climb.b_climbing_left_arm)
+
+    let hud = HudUiState.new(SurvivorStats.healthy_default(), false, false, 99u32)
+    let sync = b.sync_live_state(0u64, 42.5, 0.016f32, 1i32, hud, 0.0f32, 0.0f32, 0.0f32, 400.0f32, 1u8, 7i32, 2i32, 300.0f32)
+    assert(sync.world_time_s == 42.5)
+    assert(sync.player_count == 1i32)
+    assert(sync.can_crouch)
+    assert(sync.inventory_items == 7i32)
+    let sync_air = b.sync_live_state(0u64, 42.6, 0.016f32, 1i32, hud, 0.0f32, 0.0f32, 0.0f32, 400.0f32, 2u8, 7i32, 2i32, 300.0f32)
+    assert(sync_air.can_crouch)
+    let sync_swim = b.sync_live_state(0u64, 42.7, 0.016f32, 1i32, hud, 0.0f32, 0.0f32, 0.0f32, 400.0f32, 3u8, 7i32, 2i32, 300.0f32)
+    assert(!sync_swim.can_crouch)
 }

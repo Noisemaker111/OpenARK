@@ -238,7 +238,13 @@ pub fn AnimBody.finish(mut b: AnimBody, book: AnimBook, dt: f32) -> Vec<(AnimTur
             i += 1u64
             continue
         }
-        b.told.push(MontageTold { over: true, interrupted: b.montages[i].interrupted })
+        let inst = blood_ark_functions.Nl_FAnimMontageInstance {
+            montage: picture.wrapping_add(1u64),
+            b_interrupted: b.montages[i].interrupted,
+        }
+        let heard = blood_ark_functions.Heard { on: false }
+        blood_ark_functions.f_anim_montage_instance_terminate(mut inst, mut heard)
+        b.told.push(MontageTold { over: true, interrupted: inst.b_interrupted })
         let _ = try b.montages.remove(i)
     }
     b.moments.play(book, dt)

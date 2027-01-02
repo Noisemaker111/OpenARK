@@ -70,8 +70,15 @@ pub fn UmgDocument.set_render_angle(mut doc: UmgDocument, id: u64, angle: f32) {
 
 /// @derived UWidget::SetRenderScale, UWidget::UpdateRenderTransform (ShooterGame.pdb)
 pub fn UmgDocument.set_render_scale(mut doc: UmgDocument, id: u64, x: f32, y: f32) {
-    doc.nodes[id].render_sx = x
-    doc.nodes[id].render_sy = y
+    let w = blood_ark_functions.Nl_UWidget {
+        render_transform_scale_x: doc.nodes[id].render_sx,
+        render_transform_scale_y: doc.nodes[id].render_sy,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    let packed = std.f32.to_bits(x).to_u64() | (std.f32.to_bits(y).to_u64() << 32u64)
+    blood_ark_functions.u_widget_set_render_scale(mut w, packed, mut heard)
+    doc.nodes[id].render_sx = w.render_transform_scale_x
+    doc.nodes[id].render_sy = w.render_transform_scale_y
 }
 
 /// Update the widget's two shear angles.
@@ -82,8 +89,15 @@ pub fn UmgDocument.set_render_shear(mut doc: UmgDocument, id: u64, x: f32, y: f3
 
 /// @derived UWidget::SetRenderTranslation, UWidget::UpdateRenderTransform (ShooterGame.pdb)
 pub fn UmgDocument.set_render_translation(mut doc: UmgDocument, id: u64, x: f32, y: f32) {
-    doc.nodes[id].render_tx = x
-    doc.nodes[id].render_ty = y
+    let w = blood_ark_functions.Nl_UWidget {
+        render_transform_translation_x: doc.nodes[id].render_tx,
+        render_transform_translation_y: doc.nodes[id].render_ty,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    let packed = std.f32.to_bits(x).to_u64() | (std.f32.to_bits(y).to_u64() << 32u64)
+    blood_ark_functions.u_widget_set_render_translation(mut w, packed, mut heard)
+    doc.nodes[id].render_tx = w.render_transform_translation_x
+    doc.nodes[id].render_ty = w.render_transform_translation_y
 }
 
 /// From 0 to 1 across the element.
@@ -258,8 +272,15 @@ pub fn UmgDocument.hold_size(mut doc: UmgDocument, id: u64, kind: UmgSizeKind, s
 
 /// @derived USpacer::SetSize (ShooterGame.pdb)
 pub fn UmgDocument.set_spacer(mut doc: UmgDocument, id: u64, w: f32, h: f32) {
-    doc.nodes[id].spacer_w = w
-    doc.nodes[id].spacer_h = h
+    let sp = blood_ark_functions.Nl_USpacer {
+        size_x: doc.nodes[id].spacer_w,
+        size_y: doc.nodes[id].spacer_h,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    let packed = std.f32.to_bits(w).to_u64() | (std.f32.to_bits(h).to_u64() << 32u64)
+    blood_ark_functions.u_spacer_set_size(mut sp, packed, mut heard)
+    doc.nodes[id].spacer_w = sp.size_x
+    doc.nodes[id].spacer_h = sp.size_y
 }
 
 /// @derived UTextBlock::SetText, UTextBlock::SetString, UEditableText::SetText, UEditableTextBox::SetText (ShooterGame.pdb)

@@ -1920,6 +1920,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
         let prev_craft_queue_updates = 0u64
         let prev_move_adjusts = 0u64
         let live_chat = LiveChatState.new(); let sounds = GameSounds.at(dirs.content_root); let toast_tracker = HudToastTracker.new(); let pause_menu = LivePauseMenu.new(); let last_dt = 0.016f32
+        let live_bridge = ClientLiveBridge.new()
         let cam_shake = LiveCameraShake.idle(); let prev_surv_grounded = surv.grounded; let prev_surv_vy = surv.vy; let prev_surv_hp = surv.stats.health; let prev_fire_rpcs = 0u64; let last_outcome_guid = 0u32; let eye_ev = 0.0f32; let footstep_sfx = FootstepSfxState.new(); let weapon_sfx = WeaponSfxTracker.new(); let weapon_anim = WeaponActionState.idle(); let weather_fx = WeatherVisualState.clear()
         let _ = ArkWin32Host.set_cursor_mode(if inv_ui_on { 1i32 } else { 0i32 })
         write_line("window_ready: hwnd=$hw width=$cur_w height=$cur_h inv_ui=$inv_ui_on")
@@ -2102,6 +2103,19 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
             if build.is_placing_active() && umg_hud.hud_state.craft_queue.queued == 0u32 {
                 umg_hud.hud_state.craft_banner = build.status_text()
                 inv_ui_dirty = true
+            }
+
+            // Sync live client world/HUD/movement/UI state through UE4 class bridges.
+            let bridge_player_count = if live_sess_opt is .Some(_) { 1i32 } else { 0i32 }
+            let bridge_mode: u8 = if surv.swimming { 3u8 } else if surv.grounded { 1u8 } else { 2u8 }
+            let bridge_items = umg_inv.displayed_inventory_ids.len().to_i32()
+            let bridge_sync = live_bridge.sync_live_state(
+                0u64, sim_t.to_f64(), dt, bridge_player_count, umg_hud.hud_state,
+                surv.vx, surv.vy, surv.vz, surv.walk_speed, bridge_mode,
+                bridge_items, 0i32, umg_hud.hud_state.most.weight,
+            )
+            if bridge_sync.inventory_items >= 0i32 && bridge_sync.player_count > 0i32 && !bridge_sync.can_crouch && surv.stance == 1u8 {
+                surv.stance = 0u8
             }
 
             // Re-skin active live replicated dinos & mounted flyer

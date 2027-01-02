@@ -795,7 +795,7 @@ pub fn bridge_to_static_mesh_component(st: PlacedStructure, struct_idx: u64) -> 
 }
 
 // ============================================================================
-// Live bundle dispatch entrypoints (`native_bundle_core30.blood`)
+// Live bundle dispatch entrypoints (live-called bindings only)
 // ============================================================================
 
 /// Runs generated `AActor::GetNetStasisAndRangeMultiplier` on live `ArkServer` row `idx`.
@@ -858,4 +858,78 @@ pub fn bridge_weapon_set_colorize_region(clip: WeaponClip, owner_idx: u64, regio
     let weap = bridge_to_shooter_weapon(clip, owner_idx)
     bind_a_shooter_weapon_server_set_colorize_region_implementation(mut weap, region_idx, enabled)
     weap
+}
+
+// ============================================================================
+// Live server bindings (moved from deleted `native_bundle_core30.blood`; 15/1426 kept)
+// ============================================================================
+
+pub fn bind_a_actor_get_net_stasis_and_range_multiplier(this: blood_ark_server_functions.AActor, objs: LiveObjectTable) -> f32 {
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.AActor.get_net_stasis_and_range_multiplier(this, objs.program, mut heard)
+}
+
+pub fn bind_a_mission_type_get_remaining_time(this: blood_ark_server_functions.AMissionType, this_outer: blood_ark_server_functions.ULevel, this_outer_owning_world: blood_ark_server_functions.UWorld, this_outer_owning_world_game_state: blood_ark_server_functions.AShooterGameState) -> f32 {
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.AMissionType.get_remaining_time(this, this_outer, this_outer_owning_world, this_outer_owning_world_game_state, mut heard)
+}
+
+pub fn bind_a_player_controller_server_acknowledge_possession_implementation(mut this: blood_ark_server_functions.APlayerController, arg0: u64) {
+    blood_ark_server_functions.APlayerController.server_acknowledge_possession_implementation(mut this, arg0)
+}
+
+pub fn bind_a_player_controller_server_check_client_possession_validate(this: blood_ark_server_functions.APlayerController) -> bool {
+    blood_ark_server_functions.APlayerController.server_check_client_possession_validate(this)
+}
+
+pub fn bind_a_primal_character_can_be_dragged(this: blood_ark_server_functions.APrimalCharacter, n14_33: blood_ark_server_functions.AShooterGameState, world: blood_ark_server_functions.UWorld) -> bool {
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.a_primal_character_can_be_dragged(this, n14_33, world, mut heard)
+}
+
+pub fn bind_a_primal_character_can_be_dragged_ov2(this: blood_ark_server_functions.APrimalCharacter, this_outer_owning_world: blood_ark_server_functions.UWorld, this_outer_owning_world_game_state: blood_ark_server_functions.AShooterGameState, this_outer_owning_world_game_state_outer: blood_ark_server_functions.ULevel, this_outer_owning_world_game_state_outer_owning_world: blood_ark_server_functions.UWorld) -> bool {
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.APrimalCharacter.can_be_dragged(this, this_outer_owning_world, this_outer_owning_world_game_state, this_outer_owning_world_game_state_outer, this_outer_owning_world_game_state_outer_owning_world, mut heard)
+}
+
+pub fn bind_a_primal_character_get_kill_xp(this: blood_ark_server_functions.APrimalBotCharacter, this_my_character_status_component: blood_ark_server_functions.UPrimalCharacterStatusComponent, this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<blood_ark_server_functions.APrimalWorldSettings>) -> f32 {
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.APrimalBotCharacter.get_kill_xp(this, this_my_character_status_component, this_outer_owning_world_persistent_level_actors_items_data_each_at, mut heard)
+}
+
+pub fn bind_a_primal_character_get_kill_xp_ov4(this: blood_ark_server_functions.APrimalCharacter, this_my_character_status_component: blood_ark_server_functions.UPrimalCharacterStatusComponent) -> f32 {
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.APrimalCharacter.get_kill_xp(this, this_my_character_status_component, mut heard)
+}
+
+pub fn bind_a_primal_dino_character_get_corpse_lifespan(this: blood_ark_server_functions.APrimalDinoCharacter, this_mesh_object: blood_ark_server_functions.USkeletalMeshComponent, this_outer: blood_ark_server_functions.ULevel, this_outer_owning_world: blood_ark_server_functions.UWorld) -> f32 {
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.APrimalDinoCharacter.get_corpse_lifespan(this, this_mesh_object, this_outer, this_outer_owning_world, mut heard)
+}
+
+pub fn bind_a_shooter_player_controller_server_set_supress_admin_icon_implementation(mut this: blood_ark_server_functions.AShooterPlayerController, arg0: bool) {
+    blood_ark_server_functions.AShooterPlayerController.server_set_supress_admin_icon_implementation(mut this, arg0)
+}
+
+pub fn bind_a_shooter_weapon_server_set_colorize_region_implementation(mut this: blood_ark_server_functions.AShooterWeapon, arg0: i32, arg1: bool) {
+    blood_ark_server_functions.AShooterWeapon.server_set_colorize_region_implementation(mut this, arg0, arg1)
+}
+
+pub fn bind_u_character_movement_component_can_crouch_in_current_state(this: blood_ark_server_functions.UCharacterMovementComponent) -> bool {
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.UCharacterMovementComponent.can_crouch_in_current_state(this, mut heard)
+}
+
+pub fn bind_u_primal_character_status_component_update_inventory_weight(this: blood_ark_server_functions.UPrimalCharacterStatusComponent, arg0: u64, arg0_at: blood_ark_server_functions.APrimalCharacter, mut arg0_at_my_inventory_component: blood_ark_server_functions.UPrimalInventoryComponent) {
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.UPrimalCharacterStatusComponent.update_inventory_weight(this, arg0, arg0_at, mut arg0_at_my_inventory_component, mut heard)
+}
+
+pub fn bind_u_primal_inventory_component_get_current_num_inventory_items(this: blood_ark_server_functions.UPrimalInventoryComponent) -> i32 {
+    blood_ark_server_functions.UPrimalInventoryComponent.get_current_num_inventory_items(this)
+}
+
+pub fn bind_u_primal_item_is_broken(this: blood_ark_server_functions.UPrimalItem) -> bool {
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.UPrimalItem.is_broken(this, mut heard)
 }

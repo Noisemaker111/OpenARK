@@ -262,13 +262,17 @@ priv fn particle_brought(given: f32, mode: u8, from_low: f32, from_high: f32, to
 }
 
 /// Makes the axes that follow another the same as it.
+/// @derived ShooterGame.exe UDistributionVectorConstant::GetValue
 @budget(max_heap_allocs: 0)
 fn particle_locked(v: ParticleVec, lock: u8) -> ParticleVec {
-    if lock == 1u8 { return ParticleVec { x: v.x, y: v.x, z: v.z } }
-    if lock == 2u8 { return ParticleVec { x: v.x, y: v.y, z: v.x } }
-    if lock == 3u8 { return ParticleVec { x: v.x, y: v.y, z: v.y } }
-    if lock == 4u8 { return ParticleVec { x: v.x, y: v.x, z: v.x } }
-    v
+    let dist = blood_ark_functions.UDistributionVectorConstant {
+        constant_x: v.x,
+        constant_y: v.y,
+        constant_z: v.z,
+        locked_axes: lock,
+    }
+    let out = dist.get_value(0.0f32, 0u64, 0i32, 0u64)
+    ParticleVec { x: out.x, y: out.y, z: out.z }
 }
 
 @budget(max_heap_allocs: 0)

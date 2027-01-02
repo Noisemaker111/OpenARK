@@ -455,7 +455,13 @@ pub fn SoundCue.reach_of(c: SoundCue, named: Option<SoundFalloff>) -> f32 {
 /// @derived ShooterGame.pdb USoundNodeAttenuation::MaxAudibleDistance, USoundNodeLooping::MaxAudibleDistance, USoundNodeDistanceCrossFade::MaxAudibleDistance
 priv fn SoundCue.node_reach(c: SoundCue, node: u64, before: f32) -> f32 {
     let far = before
-    if c.nodes[node].kind == .Looping { far = SOUND_EVERYWHERE }
+    if c.nodes[node].kind == .Looping {
+        let lp = blood_ark_functions.Nl_USoundNodeLooping {
+            child_nodes_count: c.nodes[node].kids.len().to_i32(),
+        }
+        let h = blood_ark_functions.Heard { on: false }
+        far = blood_ark_functions.u_sound_node_looping_max_audible_distance(lp, h)
+    }
     if c.nodes[node].kind == .Attenuation { far = std.f32.max(if c.nodes[node].falloff is .Some(f) { f.reach() } else { SOUND_EVERYWHERE }, before) }
     // ARK reads the numbers of a fade by a number as distances too, so such a cue is only started next to who listens.
     if c.nodes[node].kind == .DistanceCrossFade || c.nodes[node].kind == .ParamCrossFade {
