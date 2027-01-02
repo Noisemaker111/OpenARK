@@ -3592,6 +3592,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FRenderingCompositeOutput::RequestSurface"
         || cname == "DrawCircle"
         || cname == "FText::FromString"
+        || cname.starts_with("FString::ConcatFStrings<")
         || cname == "FText::Rebuild"
         || cname == "FText::FText"
         || cname == "UPrimalRichTextBlock::SetText"
