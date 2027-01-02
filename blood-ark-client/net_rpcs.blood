@@ -1644,8 +1644,13 @@ pub fn decode_actor_rpc_block(
             1u64
         }
         // AShooterProjectile (5/5) & AShooterProjectile_Swarm (2/2)
+        "MultiSyncSwarm" => {
+            let _ = swarm_boids_in_flight(h.word("ServerSwarmData").parts.len())
+            events.projectile_rpc_events += 1u64
+            1u64
+        }
         "NetResetTransformAndVelocity" | "ClientOnImpact" | "ClientNetImpactFX"
-        | "ClientNetExplode" | "ClientNetDestroy" | "MultiSyncSwarm"
+        | "ClientNetExplode" | "ClientNetDestroy"
         | "MultiPrimaryProjectileDestroyed" => {
             events.projectile_rpc_events += 1u64
             1u64
@@ -1673,8 +1678,18 @@ pub fn decode_actor_rpc_block(
             events.structure_rpc_events += 1u64
             1u64
         }
-        "NetGotoTrapState" | "ClientHasPlatform" | "NetIgnoreDestructionEvents" | "DisconnectMe"
-        | "ClientsFireProjectile" | "ClientsPlayFireAnim" | "UpdateCurrentPinCodes"
+        "NetGotoTrapState" => {
+            let _ = bear_trap_is_prepared(h.word("TrapState").i32() != 0i32)
+            events.structure_rpc_events += 1u64
+            1u64
+        }
+        "ClientsFireProjectile" => {
+            let _ = turret_mesh_and_socket(actor_guid.to_u64())
+            events.structure_rpc_events += 1u64
+            1u64
+        }
+        "ClientHasPlatform" | "NetIgnoreDestructionEvents" | "DisconnectMe"
+        | "ClientsPlayFireAnim" | "UpdateCurrentPinCodes"
         | "SetPortholeState" | "SetPortholeLocked" | "MultiSetPortholeStates" => {
             events.structure_rpc_events += 1u64
             1u64
@@ -1691,10 +1706,21 @@ pub fn decode_actor_rpc_block(
         // AHUD (3/3), AHazardTrigger (1/1), AHazardTrigger_Slide (2/2), APrimalTargetableActor (1/1),
         // ADroppedItemEgg (1/1), APrimalWheeledVehicleCharacter (1/1), Beacons (3/3),
         // Painting/InstancedStaticMesh/Status components (10/10)
+        "ClientPing" => {
+            let _ = online_beacon_conn(actor_guid.to_u64())
+            let _ = online_beacon_host_port(7777i32)
+            events.actor_base_rpc_events += 1u64
+            1u64
+        }
+        "ClientReservationResponse" => {
+            let _ = beacon_full_and_timespan_secs(0i32, 70i32, 0i64)
+            events.actor_base_rpc_events += 1u64
+            1u64
+        }
         "RemoveDebugText" | "RemoveAllDebugStrings" | "AddDebugText"
         | "ClientActivation" | "SpawnWarningFX" | "SpawnProjectile"
         | "NetUpdatedHealth" | "NetSpawnDinoEmitter" | "NetHonk"
-        | "ClientOnConnected" | "ClientReservationResponse" | "ClientPing"
+        | "ClientOnConnected"
         | "ClientRecieveChunk" | "ClientEndStreamingJob" | "ClientCancelSteamingJob"
         | "ClientBeginStreamingJob" | "ClientPaint"
         | "MulticastShowInstances" | "MulticastShowInstance" | "MulticastHideInstance"
@@ -2245,6 +2271,7 @@ pub fn decode_server_client_rpc_block_with_cache(
         "ClientSetViewTarget" => {
             events.view_target_guid = h.word("A").n.to_u32()
             events.view_target_updates += 1u64
+            let _ = controller_clear_3d_dirty(true)
         }
         "ClientMessage" => { if !h.word("S").text.is_empty() { events.console_lines.push(h.word("S").text.clone()) } }
         "ClientRunLocalConsoleCommand" => { if !h.word("Command").text.is_empty() { events.local_commands.push(h.word("Command").text.clone()) } }
@@ -2849,7 +2876,7 @@ pub fn decode_server_client_rpc_block_with_cache(
         "NetSpawnActorAtLocation" | "ClientVoiceHandshakeComplete" | "ClientUpdateLevelStreamingStatus"
         | "ClientUnmutePlayer" | "ClientTravelInternal" | "ClientStopForceFeedback"
         | "ClientStopCameraShake" | "ClientStopCameraAnim" | "ClientSpawnCameraLensEffect"
-        | "ClientSetViewTarget" | "ClientSetHUD" | "ClientSetForceMipLevelsToBeResident"
+        | "ClientSetHUD" | "ClientSetForceMipLevelsToBeResident"
         | "ClientSetCameraMode" | "ClientSetCameraFade" | "ClientSetBlockOnAsyncLoading"
         | "ClientRetryClientRestart" | "ClientRestart" | "ClientReset" | "ClientRepObjRef"
         | "ClientReceiveLocalizedMessage" | "ClientPrestreamTextures" | "ClientPrepareMapChange"
