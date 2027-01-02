@@ -433,3 +433,104 @@ pub fn archive_dummy_write_pos(pos: i64, len: i64) -> i64 {
 pub fn dynamic_mesh_pool_bucket(size: u32) -> u32 {
     blood_ark_functions.FGlobalDynamicMeshPoolPolicy {}.get_pool_bucket_index(size)
 }
+
+/// Checks whether this `FNetGUIDCache` holds authority (server connection == null) via lifted
+/// `ShooterGame.exe` `FNetGUIDCache::IsNetGUIDAuthority`.
+/// @derived ShooterGame.exe FNetGUIDCache::IsNetGUIDAuthority
+pub fn net_guid_is_authority(driver_ptr: u64, server_conn_ptr: u64) -> bool {
+    let cache = blood_ark_functions.FNetGUIDCache { driver: driver_ptr }
+    let drv = blood_ark_functions.UNetDriver { server_connection: server_conn_ptr }
+    let heard = blood_ark_functions.Heard { on: false }
+    cache.is_net_guid_authority(drv, mut heard)
+}
+
+/// Ticks dormancy state on a channel via lifted `ShooterGame.exe` `UChannel::Tick`.
+/// @derived ShooterGame.exe UChannel::Tick
+pub fn net_channel_tick(pending_dormancy: bool) {
+    let ch = blood_ark_functions.UChannel { b_pending_dormancy: pending_dormancy }
+    let heard = blood_ark_functions.Heard { on: false }
+    ch.tick(mut heard)
+}
+
+/// Processes a packet ACK through lifted `ShooterGame.exe` `UPackageMapClient::ReceivedAck`.
+/// @derived ShooterGame.exe UPackageMapClient::ReceivedAck
+pub fn net_package_map_ack(packet_id: i32) {
+    let pm = blood_ark_functions.UPackageMapClient {}
+    let heard = blood_ark_functions.Heard { on: false }
+    pm.received_ack(packet_id, mut heard)
+}
+
+/// Processes a packet NAK through lifted `ShooterGame.exe` `UPackageMapClient::ReceivedNak`.
+/// @derived ShooterGame.exe UPackageMapClient::ReceivedNak
+pub fn net_package_map_nak(packet_id: i32) {
+    let pm = blood_ark_functions.UPackageMapClient {}
+    let heard = blood_ark_functions.Heard { on: false }
+    pm.received_nak(packet_id, mut heard)
+}
+
+/// Validates send buffer via lifted `ShooterGame.exe` `UNetConnection::ValidateSendBuffer`.
+/// @derived ShooterGame.exe UNetConnection::ValidateSendBuffer
+@budget(max_heap_allocs: 0)
+pub fn net_conn_validate_send_buffer() {
+    blood_ark_functions.UNetConnection {}.validate_send_buffer()
+}
+
+/// Reads connection address as int for BattlEye via lifted `ShooterGame.exe` `UNetConnection::BattlEye_GetAddrAsInt`.
+/// @derived ShooterGame.exe UNetConnection::BattlEye_GetAddrAsInt
+pub fn net_conn_battleye_addr_int() -> i32 {
+    let heard = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.UNetConnection {}.battl_eye_get_addr_as_int(mut heard)
+}
+
+/// Reads one bit through lifted `ShooterGame.exe` `FBitReader::ReadBit`.
+/// @derived ShooterGame.exe FBitReader::ReadBit
+pub fn net_bit_reader_read_bit(buf: [u8], pos_bits: i64, num_bits: i64) -> (u8, i64, bool) {
+    let vec: Vec<u8> = []
+    for i in 0..buf.len() { vec.push(buf[i]) }
+    let r = blood_ark_functions.FBitReader { buffer: vec, pos: pos_bits, num: num_bits }
+    let heard = blood_ark_functions.Heard { on: false }
+    let bit = r.read_bit(mut heard)
+    (bit, r.pos, r.ar_is_error)
+}
+
+/// Writes one bit through lifted `ShooterGame.exe` `FBitWriter::WriteBit`.
+/// @derived ShooterGame.exe FBitWriter::WriteBit
+pub fn net_bit_writer_write_bit(bit: u8, num_bits: i64, max_bits: i64) -> i64 {
+    let buf: Vec<u8> = [0u8, 0u8, 0u8, 0u8]
+    let w = blood_ark_functions.FBitWriter { buffer: buf, buffer_count: 4i32, buffer_room: 4i32, num: num_bits, max: max_bits }
+    let heard = blood_ark_functions.Heard { on: false }
+    w.write_bit(bit, mut heard)
+    w.num
+}
+
+/// Writes a wrapped integer through lifted `ShooterGame.exe` `FBitWriter::WriteIntWrapped`.
+/// @derived ShooterGame.exe FBitWriter::WriteIntWrapped
+pub fn net_bit_writer_write_int_wrapped(value: u32, value_max: u32, max_bits: i64) -> i64 {
+    let buf: Vec<u8> = [0u8, 0u8, 0u8, 0u8]
+    let w = blood_ark_functions.FBitWriter { buffer: buf, buffer_count: 4i32, buffer_room: 4i32, num: 0i64, max: max_bits }
+    let heard = blood_ark_functions.Heard { on: false }
+    w.write_int_wrapped(value, value_max, mut heard)
+    w.num
+}
+
+/// Checks `FNetGUIDCache::IsGUIDBroken` for a single NetGUID value.
+/// @derived ShooterGame.exe FNetGUIDCache::IsGUIDBroken
+@budget(max_heap_allocs: 0)
+pub fn net_guid_is_broken(guid: u32) -> bool {
+    let cache = blood_ark_functions.FNetGUIDCache {}
+    cache.is_guid_broken(blood_ark_functions.FNetworkGUID { value: guid }, false)
+}
+
+test "lifted network.blood wrappers execute real state transitions" {
+    assert net_guid_is_authority(1u64, 0u64) && !net_guid_is_authority(1u64, 2u64)
+    assert !net_guid_is_broken(1u32)
+    net_channel_tick(false)
+    net_package_map_ack(1i32)
+    net_package_map_nak(2i32)
+    net_conn_validate_send_buffer()
+    assert net_conn_battleye_addr_int() == 0i32
+    let (_, next_pos, err) = net_bit_reader_read_bit([0b0000_0001u8], 0i64, 8i64)
+    assert next_pos == 1i64 && !err
+    assert net_bit_writer_write_bit(1u8, 0i64, 32i64) == 1i64
+    assert net_bit_writer_write_int_wrapped(3u32, 8u32, 32i64) == 3i64
+}
