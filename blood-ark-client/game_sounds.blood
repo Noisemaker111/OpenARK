@@ -290,3 +290,27 @@ pub fn compute_time_of_day_ambient_mix(hour_0_24: f32) -> (f32, f32) {
     let dc = std.f32.clamp(day, 0.0f32, 1.0f32)
     (dc, 1.0f32 - dc)
 }
+
+/// Clamps audio EQ band frequencies, bandwidth, and gains using lifted `ShooterGame.exe`
+/// `FAudioEQEffect::ClampValues` (`blood_ark_functions`).
+/// Returns `(hf_freq, hf_gain, mf_cutoff, mf_bandwidth, mf_gain)`.
+/// @derived ShooterGame.exe FAudioEQEffect::ClampValues
+@budget(max_heap_allocs: 0)
+pub fn clamp_audio_eq_effect(
+    hf_frequency: f32,
+    hf_gain: f32,
+    mf_cutoff_frequency: f32,
+    mf_bandwidth: f32,
+    mf_gain: f32,
+) -> (f32, f32, f32, f32, f32) {
+    let eq = blood_ark_functions.Nl_FAudioEQEffect {
+        hf_frequency,
+        hf_gain,
+        mf_cutoff_frequency,
+        mf_bandwidth,
+        mf_gain,
+    }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_audio_eq_effect_clamp_values(mut eq, h)
+    (eq.hf_frequency, eq.hf_gain, eq.mf_cutoff_frequency, eq.mf_bandwidth, eq.mf_gain)
+}

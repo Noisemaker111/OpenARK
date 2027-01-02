@@ -2314,3 +2314,130 @@ pub fn step_eye_adaptation(current_ev: f32, target_ev: f32, dt: f32) -> f32 {
     let alpha = std.f32.clamp(dt * rate, 0.0f32, 1.0f32)
     cur + (target_ev - cur) * alpha
 }
+
+/// Finds a LUT texture index in `FFinalPostProcessSettings` via lifted `ShooterGame.exe` `FindIndex`.
+/// Returns `0xffffffff` when absent.
+/// @derived ShooterGame.exe FFinalPostProcessSettings::FindIndex
+pub fn final_post_process_find_lut_index(luts: Vec<u64>, target_lut: u64) -> u32 {
+    let entries: Vec<blood_ark_functions.FFinalPostProcessSettings_FLUTBlenderEntry> = []
+    for i in 0u64..luts.len() {
+        entries.push(blood_ark_functions.FFinalPostProcessSettings_FLUTBlenderEntry { lut_texture: luts[i] })
+    }
+    let fpp = blood_ark_functions.FFinalPostProcessSettings {
+        contributing_lu_ts_count: entries.len().to_i32(),
+        contributing_lu_ts: entries,
+    }
+    fpp.find_index(target_lut)
+}
+
+/// Compares two view targets for equality via lifted `ShooterGame.exe` `FTViewTarget::Equal`.
+/// @derived ShooterGame.exe FTViewTarget::Equal
+pub fn view_target_equal(
+    target_a: u64, ps_a: u64, pos_a: math.Vec3, fov_a: f32,
+    target_b: u64, ps_b: u64, pos_b: math.Vec3, fov_b: f32,
+) -> bool {
+    let a = blood_ark_functions.FTViewTarget {
+        target: target_a,
+        player_state: ps_a,
+        pov_location_x: pos_a.x,
+        pov_location_y: pos_a.y,
+        pov_location_z: pos_a.z,
+        pov_fov: fov_a,
+    }
+    let b = blood_ark_functions.FTViewTarget {
+        target: target_b,
+        player_state: ps_b,
+        pov_location_x: pos_b.x,
+        pov_location_y: pos_b.y,
+        pov_location_z: pos_b.z,
+        pov_fov: fov_b,
+    }
+    let h = blood_ark_functions.Heard { on: false }
+    a.equal(b, mut h)
+}
+
+/// Steps a camera modifier's pending-disable transition via lifted `ShooterGame.exe` `UCameraModifier::ModifyCamera`.
+/// Returns `(b_pending_disable, b_disabled)`.
+/// @derived ShooterGame.exe UCameraModifier::ModifyCamera
+pub fn camera_modifier_step_disable(alpha: f32, pending_disable: bool, disabled: bool) -> (bool, bool) {
+    let cm = blood_ark_functions.UCameraModifier {
+        alpha,
+        b_pending_disable: pending_disable,
+        b_disabled: disabled,
+    }
+    let pov = blood_ark_functions.FMinimalViewInfo {}
+    let h = blood_ark_functions.Heard { on: false }
+    let _ = cm.modify_camera(0u64, 0.0f32, pov, false, mut h)
+    (cm.b_pending_disable, cm.b_disabled)
+}
+
+/// Interpolates between two UE4 rotators via lifted `ShooterGame.exe` `UVictoryCore::RLerp`.
+/// @derived ShooterGame.exe UVictoryCore::RLerp
+pub fn rotator_r_lerp(
+    pitch_a: f32, yaw_a: f32, roll_a: f32,
+    pitch_b: f32, yaw_b: f32, roll_b: f32,
+    alpha: f32, shortest_path: bool,
+) -> (f32, f32, f32) {
+    let a = blood_ark_functions.FRotator { pitch: pitch_a, yaw: yaw_a, roll: roll_a }
+    let b = blood_ark_functions.FRotator { pitch: pitch_b, yaw: yaw_b, roll: roll_b }
+    let h = blood_ark_functions.Heard { on: false }
+    let r = blood_ark_functions.UVictoryCore.r_lerp(a, b, alpha, shortest_path, mut h)
+    (r.pitch, r.yaw, r.roll)
+}
+
+/// Queries a point light's radius, source radius, sort priority, and bounds intersection via lifted
+/// `ShooterGame.exe` `FPointLightSceneProxyBase`.
+/// @derived ShooterGame.exe FPointLightSceneProxyBase::AffectsBounds
+@budget(max_heap_allocs: 0)
+pub fn point_light_proxy_bounds_query(
+    light_pos: math.Vec3,
+    light_radius: f32,
+    source_radius: f32,
+    bounds_origin: math.Vec3,
+    bounds_sphere_radius: f32,
+    sort_ref: math.Vec3,
+) -> (f32, f32, bool, f32) {
+    let pl = blood_ark_functions.FPointLightSceneProxyBase {
+        radius: light_radius,
+        source_radius,
+        light_to_world_m_12: light_pos.x,
+        light_to_world_m_13: light_pos.y,
+        light_to_world_m_14: light_pos.z,
+    }
+    let bsb = blood_ark_functions.FBoxSphereBounds {
+        origin_x: bounds_origin.x,
+        origin_y: bounds_origin.y,
+        origin_z: bounds_origin.z,
+        sphere_radius: bounds_sphere_radius,
+    }
+    let ref_v = blood_ark_functions.FVector { x: sort_ref.x, y: sort_ref.y, z: sort_ref.z }
+    (pl.get_radius(), pl.get_source_radius(), pl.affects_bounds(bsb), pl.get_sort_priority(ref_v))
+}
+
+/// Computes the diagonal of the transpose-adjoint matrix via lifted `ShooterGame.exe` `FMatrix::TransposeAdjoint`.
+/// @derived ShooterGame.exe FMatrix::TransposeAdjoint
+@budget(max_heap_allocs: 0)
+pub fn matrix_transpose_adjoint_diag(sx: f32, sy: f32, sz: f32) -> (f32, f32, f32) {
+    let m = blood_ark_functions.FMatrix { m_0: sx, m_5: sy, m_10: sz, m_15: 1.0f32 }
+    let ta = m.transpose_adjoint()
+    (ta.m_0, ta.m_5, ta.m_10)
+}
+
+/// Returns default directional wind parameters via lifted `ShooterGame.exe` `FNULLSceneInterface::GetDirectionalWindParameters`.
+/// @derived ShooterGame.exe FNULLSceneInterface::GetDirectionalWindParameters
+@budget(max_heap_allocs: 0)
+pub fn null_scene_directional_wind() -> (f32, f32, f32, f32) {
+    let w = blood_ark_functions.FNULLSceneInterface {}.get_directional_wind_parameters()
+    (w.x, w.y, w.z, w.w)
+}
+
+/// Checks whether a material requires scene textures via lifted `ShooterGame.exe` `FMaterial::NeedsSceneTextures`.
+/// @derived ShooterGame.exe FMaterial::NeedsSceneTextures
+@budget(max_heap_allocs: 0)
+pub fn material_needs_scene_textures(shader_map_ptr: u64, needs_textures: bool) -> bool {
+    let mat = blood_ark_functions.FMaterial { rendering_thread_shader_map: shader_map_ptr }
+    let sm = blood_ark_functions.FMaterialShaderMap {
+        material_compilation_output_b_needs_scene_textures: needs_textures,
+    }
+    mat.needs_scene_textures(sm)
+}

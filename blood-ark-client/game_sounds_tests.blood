@@ -113,3 +113,29 @@ test "compute_time_of_day_ambient_mix crossfades day and night smoothly across d
     let (d_dawn, n_dawn) = compute_time_of_day_ambient_mix(6.0f32)
     assert(std.f32.abs(d_dawn - 0.5f32) < 1.0e-4f32 && std.f32.abs(n_dawn - 0.5f32) < 1.0e-4f32)
 }
+
+test "clamp_audio_eq_effect enforces lifted UE4 FAudioEQEffect frequency, bandwidth, and gain limits" {
+    // Below minimum values clamp up to 20 Hz, 0.126 gain, 0.1 bandwidth.
+    let (hf_lo, hg_lo, mf_lo, mb_lo, mg_lo) = clamp_audio_eq_effect(1.0f32, 0.01f32, 5.0f32, 0.01f32, 0.01f32)
+    assert std.f32.abs(hf_lo - 20.0f32) < 0.01f32
+    assert std.f32.abs(hg_lo - 0.126f32) < 0.001f32
+    assert std.f32.abs(mf_lo - 20.0f32) < 0.01f32
+    assert std.f32.abs(mb_lo - 0.1f32) < 0.001f32
+    assert std.f32.abs(mg_lo - 0.126f32) < 0.001f32
+
+    // Above maximum values clamp down to 20000 Hz, 7.94 gain, 2.0 bandwidth.
+    let (hf_hi, hg_hi, mf_hi, mb_hi, mg_hi) = clamp_audio_eq_effect(50000.0f32, 20.0f32, 99999.0f32, 10.0f32, 20.0f32)
+    assert std.f32.abs(hf_hi - 20000.0f32) < 1.0f32
+    assert std.f32.abs(hg_hi - 7.94f32) < 0.01f32
+    assert std.f32.abs(mf_hi - 20000.0f32) < 1.0f32
+    assert std.f32.abs(mb_hi - 2.0f32) < 0.001f32
+    assert std.f32.abs(mg_hi - 7.94f32) < 0.01f32
+
+    // In-range values pass through unchanged.
+    let (hf_ok, hg_ok, mf_ok, mb_ok, mg_ok) = clamp_audio_eq_effect(8000.0f32, 1.5f32, 1000.0f32, 0.7f32, 2.0f32)
+    assert std.f32.abs(hf_ok - 8000.0f32) < 0.01f32
+    assert std.f32.abs(hg_ok - 1.5f32) < 0.001f32
+    assert std.f32.abs(mf_ok - 1000.0f32) < 0.01f32
+    assert std.f32.abs(mb_ok - 0.7f32) < 0.001f32
+    assert std.f32.abs(mg_ok - 2.0f32) < 0.001f32
+}

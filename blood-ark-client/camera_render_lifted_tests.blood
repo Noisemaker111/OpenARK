@@ -1,0 +1,103 @@
+/// Offline unit tests for lifted camera, lighting, material, matrix, and particle helpers.
+namespace blood_ark_client
+
+test "final_post_process_find_lut_index locates entries and returns u32::MAX when absent" {
+    let luts: Vec<u64> = [0x101u64, 0x202u64, 0x303u64]
+    assert final_post_process_find_lut_index(luts.clone(), 0x101u64) == 0u32
+    assert final_post_process_find_lut_index(luts.clone(), 0x303u64) == 2u32
+    assert final_post_process_find_lut_index(luts, 0x999u64) == 0xffffffffu32
+    assert final_post_process_find_lut_index([], 0x101u64) == 0xffffffffu32
+}
+
+test "view_target_equal checks target, player state, location, and FOV" {
+    let p0 = math.Vec3.new(10.0f32, 20.0f32, 30.0f32)
+    let p1 = math.Vec3.new(10.0f32, 20.0f32, 31.0f32)
+    assert view_target_equal(1u64, 2u64, p0, 90.0f32, 1u64, 2u64, p0, 90.0f32)
+    assert !view_target_equal(1u64, 2u64, p0, 90.0f32, 9u64, 2u64, p0, 90.0f32)
+    assert !view_target_equal(1u64, 2u64, p0, 90.0f32, 1u64, 8u64, p0, 90.0f32)
+    assert !view_target_equal(1u64, 2u64, p0, 90.0f32, 1u64, 2u64, p1, 90.0f32)
+    assert !view_target_equal(1u64, 2u64, p0, 90.0f32, 1u64, 2u64, p0, 75.0f32)
+}
+
+test "camera_modifier_step_disable disables only when pending and alpha <= 0" {
+    let (p1, d1) = camera_modifier_step_disable(0.0f32, true, false)
+    assert !p1 && d1
+    let (p2, d2) = camera_modifier_step_disable(0.5f32, true, false)
+    assert p2 && !d2
+    let (p3, d3) = camera_modifier_step_disable(0.0f32, false, false)
+    assert !p3 && !d3
+}
+
+priv fn angle_close_deg(a: f32, b: f32, tol: f32) -> bool {
+    let d = a - b
+    while d > 180.0f32 { d -= 360.0f32 }
+    while d < -180.0f32 { d += 360.0f32 }
+    std.f32.abs(d) < tol
+}
+
+test "rotator_r_lerp hits endpoints and midpoint" {
+    let (p0, y0, r0) = rotator_r_lerp(0.0f32, 0.0f32, 0.0f32, 0.0f32, 90.0f32, 0.0f32, 0.0f32, true)
+    assert angle_close_deg(p0, 0.0f32, 0.01f32) && angle_close_deg(y0, 0.0f32, 0.01f32) && angle_close_deg(r0, 0.0f32, 0.01f32)
+    let (p1, y1, r1) = rotator_r_lerp(0.0f32, 0.0f32, 0.0f32, 0.0f32, 90.0f32, 0.0f32, 1.0f32, true)
+    assert angle_close_deg(p1, 0.0f32, 0.01f32) && angle_close_deg(y1, 90.0f32, 0.05f32) && angle_close_deg(r1, 0.0f32, 0.01f32)
+    let (_, ym, _) = rotator_r_lerp(0.0f32, 0.0f32, 0.0f32, 0.0f32, 90.0f32, 0.0f32, 0.5f32, true)
+    assert angle_close_deg(ym, 45.0f32, 0.1f32)
+}
+
+test "point_light_proxy_bounds_query checks radius, affects_bounds, and sort priority" {
+    let light_pos = math.Vec3.new(0.0f32, 0.0f32, 0.0f32)
+    let (rad, src, hit_near, prio_near) = point_light_proxy_bounds_query(
+        light_pos, 10.0f32, 1.5f32,
+        math.Vec3.new(8.0f32, 0.0f32, 0.0f32), 3.0f32,
+        math.Vec3.new(3.0f32, 4.0f32, 0.0f32),
+    )
+    assert std.f32.abs(rad - 10.0f32) < 1.0e-5f32
+    assert std.f32.abs(src - 1.5f32) < 1.0e-5f32
+    assert hit_near
+    assert std.f32.abs(prio_near - 75.0f32) < 1.0e-4f32
+
+    let (_, _, hit_far, _) = point_light_proxy_bounds_query(
+        light_pos, 10.0f32, 1.5f32,
+        math.Vec3.new(20.0f32, 0.0f32, 0.0f32), 3.0f32,
+        light_pos,
+    )
+    assert !hit_far
+}
+
+test "matrix_transpose_adjoint_diag, null_scene_directional_wind, and material_needs_scene_textures" {
+    let (d0, d1, d2) = matrix_transpose_adjoint_diag(2.0f32, 3.0f32, 4.0f32)
+    assert std.f32.abs(d0 - 12.0f32) < 1.0e-5f32
+    assert std.f32.abs(d1 - 8.0f32) < 1.0e-5f32
+    assert std.f32.abs(d2 - 6.0f32) < 1.0e-5f32
+
+    let (wx, wy, wz, ww) = null_scene_directional_wind()
+    assert wx == 0.0f32 && wy == 0.0f32 && wz == 1.0f32 && ww == 0.0f32
+
+    assert !material_needs_scene_textures(0u64, true)
+    assert material_needs_scene_textures(1u64, true)
+    assert !material_needs_scene_textures(1u64, false)
+}
+
+test "fx_proxy_custom_occlusion_bounds and fx_mesh_and_ribbon_flags match UE4 math" {
+    let (has_c, orig, ext, rad) = fx_proxy_custom_occlusion_bounds(
+        true,
+        (1.0f32, 2.0f32, 3.0f32),
+        (2.0f32, 3.0f32, 4.0f32),
+        5.0f32,
+        (2.0f32, 3.0f32, 4.0f32),
+        (10.0f32, 20.0f32, 30.0f32),
+    )
+    assert has_c
+    assert std.f32.abs(orig.0 - 12.0f32) < 1.0e-4f32
+    assert std.f32.abs(orig.1 - 26.0f32) < 1.0e-4f32
+    assert std.f32.abs(orig.2 - 42.0f32) < 1.0e-4f32
+    assert std.f32.abs(ext.0 - 4.0f32) < 1.0e-4f32
+    assert std.f32.abs(ext.1 - 9.0f32) < 1.0e-4f32
+    assert std.f32.abs(ext.2 - 16.0f32) < 1.0e-4f32
+    assert std.f32.abs(rad - 20.0f32) < 1.0e-4f32
+
+    let (off0, act0, pre0) = fx_mesh_and_ribbon_flags(48i32, true, 0u8)
+    assert off0 == 48i32 && act0 && !pre0
+    let (off1, act1, pre1) = fx_mesh_and_ribbon_flags(0i32, false, 2u8)
+    assert off1 == 0i32 && !act1 && pre1
+}

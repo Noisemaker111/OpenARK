@@ -450,6 +450,55 @@ pub fn fx_proxy_can_be_occluded() -> bool {
     proxy.can_be_occluded()
 }
 
+/// Checks custom occlusion bounds flag and transforms occlusion bounds via lifted `ShooterGame.exe`
+/// `FParticleSystemOcclusionSceneProxy`.
+/// @derived ShooterGame.exe FParticleSystemOcclusionSceneProxy::GetCustomOcclusionBounds
+pub fn fx_proxy_custom_occlusion_bounds(
+    has_custom: bool,
+    origin: (f32, f32, f32),
+    extent: (f32, f32, f32),
+    radius: f32,
+    scale: (f32, f32, f32),
+    tx: (f32, f32, f32),
+) -> (bool, (f32, f32, f32), (f32, f32, f32), f32) {
+    let proxy = blood_ark_functions.FParticleSystemOcclusionSceneProxy {
+        b_has_custom_occlusion_bounds: has_custom,
+        occlusion_bounds_origin_x: origin.0,
+        occlusion_bounds_origin_y: origin.1,
+        occlusion_bounds_origin_z: origin.2,
+        occlusion_bounds_box_extent_x: extent.0,
+        occlusion_bounds_box_extent_y: extent.1,
+        occlusion_bounds_box_extent_z: extent.2,
+        occlusion_bounds_sphere_radius: radius,
+        local_to_world_m_0: scale.0,
+        local_to_world_m_5: scale.1,
+        local_to_world_m_10: scale.2,
+        local_to_world_m_12: tx.0,
+        local_to_world_m_13: tx.1,
+        local_to_world_m_14: tx.2,
+    }
+    let h = blood_ark_functions.Heard { on: false }
+    let b = proxy.get_custom_occlusion_bounds(mut h)
+    (
+        proxy.has_custom_occlusion_bounds(),
+        (b.origin_x, b.origin_y, b.origin_z),
+        (b.box_extent_x, b.box_extent_y, b.box_extent_z),
+        b.sphere_radius,
+    )
+}
+
+/// Queries mesh particle rotation offset/active flag and ribbon prerender view flag via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FParticleMeshEmitterInstance::IsMeshRotationActive
+@budget(max_heap_allocs: 0)
+pub fn fx_mesh_and_ribbon_flags(rot_offset: i32, rot_active: bool, render_axis_option: u8) -> (i32, bool, bool) {
+    let mesh = blood_ark_functions.FParticleMeshEmitterInstance {
+        mesh_rotation_offset: rot_offset,
+        mesh_rotation_active: rot_active,
+    }
+    let rib = blood_ark_functions.FDynamicRibbonEmitterData { render_axis_option }
+    (mesh.get_mesh_rotation_offset(), mesh.is_mesh_rotation_active(), rib.should_use_prerender_view())
+}
+
 /// Returns the dynamic vertex stride for a mesh emitter via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FDynamicMeshEmitterData::GetDynamicVertexStride
 @budget(max_heap_allocs: 0)
