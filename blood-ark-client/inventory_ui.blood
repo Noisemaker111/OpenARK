@@ -85,7 +85,6 @@ pub struct InventoryGridItem {
     /// Original-client crafting progress bound from synchronized world time and crafting speed.
     pub craft_percent: f32 = 0.0f32
     pub craft_bar_visible: bool = false
-    pub craft_duration_s: f32 = 0.0f32
 }
 
 /// One resolved craft queue row (`FItemCraftQueueEntry`) for the survivor's own inventory.
@@ -107,7 +106,6 @@ pub struct InventoryCraftQueueItem {
     pub repair_speed_multiplier: f32 = 0.0f32
     pub craft_percent: f32 = 0.0f32
     pub craft_bar_visible: bool = false
-    pub craft_duration_s: f32 = 0.0f32
 }
 
 /// One craftable `UPrimalItem` engram entry decoded from real cooked `.uasset` metadata for `CraftingDataList`.
@@ -295,7 +293,8 @@ priv fn build_grid_items_from_replicated(src: [ReplicatedInventoryItem]) -> Vec<
 priv fn build_craft_queue_items(
     entries: [ReplicatedCraftQueueEntry],
     items: [ReplicatedInventoryItem],
-    runtime: CraftProgressRuntime,
+    mut graph: CraftRuntimeGraph,
+    inv_guid: u32,
 ) -> Vec<InventoryCraftQueueItem> {
     let out = Vec.new<InventoryCraftQueueItem>()
     for ei in 0..entries.len() {
@@ -308,7 +307,6 @@ priv fn build_craft_queue_items(
         let next_craft = 0.0f64
         let craft_percent = 0.0f32
         let bar_vis = false
-        let craft_duration_s = 0.0f32
         let matched = false
         for ri in 0..items.len() {
             let rep = items[ri]
@@ -322,7 +320,7 @@ priv fn build_craft_queue_items(
                 next_craft = rep.next_craft_completion_time
                 bar_vis = craft_bar_visible(rep.craft_queue)
                 if rep.craft_queue > 0u16 {
-                    craft_percent = craft_progress_percent(rep, runtime)
+                    craft_percent = graph.eval_item_percent(rep, inv_guid)
                 }
                 matched = true
                 break
@@ -346,7 +344,6 @@ priv fn build_craft_queue_items(
             repair_speed_multiplier: e.repair_speed_multiplier,
             craft_percent,
             craft_bar_visible: bar_vis,
-            craft_duration_s,
         })
     }
     out
@@ -357,15 +354,15 @@ priv fn build_craft_queue_items(
 priv fn apply_craft_progress_to_grid(
     mut items: Vec<InventoryGridItem>,
     src: [ReplicatedInventoryItem],
-    runtime: CraftProgressRuntime,
+    mut graph: CraftRuntimeGraph,
+    inv_guid: u32,
 ) {
     for i in 0..items.len() {
         for j in 0..src.len() {
             let rep = src[j]
             if rep.item_id1 == items[i].item_id1 && rep.item_id2 == items[i].item_id2 {
                 items[i].craft_bar_visible = craft_bar_visible(rep.craft_queue)
-                items[i].craft_duration_s = 0.0f32
-                items[i].craft_percent = craft_progress_percent(rep, runtime)
+                items[i].craft_percent = graph.eval_item_percent(rep, inv_guid)
                 break
             }
         }
@@ -523,25 +520,27 @@ pub fn build_inventory_ui_state(
     hovered_scope: str,
     time_of_day_hours: f32,
 ) -> InventoryUiState {
-    let runtime = CraftProgressRuntime.from_status(
-        status.clone(),
-        rpc_events.network_time,
-        rpc_events.use_singleplayer_settings,
-    )
+    let runtime = CraftProgressRuntime.from_events(status.clone(), rpc_events)
     let remote_runtime = runtime.for_structure_owner()
+    let graph = rpc_events.craft_graph.clone()
+    let own_guid = rpc_events.own_inventory_guid
+    let remote_guid = rpc_events.remote_inventory_guid
+    graph.sync(runtime, own_guid)
     let items = build_data_list_from_replicated(rpc_events.inventory_items.view_of(), INVENTORY_DATA_LIST_LOCAL)
-    apply_craft_progress_to_grid(mut items, rpc_events.inventory_items.view_of(), runtime)
+    apply_craft_progress_to_grid(mut items, rpc_events.inventory_items.view_of(), mut graph, own_guid)
     let blueprints = build_data_list_from_replicated(rpc_events.inventory_items.view_of(), INVENTORY_DATA_LIST_LOCAL_BLUEPRINTS)
-    apply_craft_progress_to_grid(mut blueprints, rpc_events.inventory_items.view_of(), runtime)
-    let remote_items = build_data_list_from_replicated(rpc_events.remote_inventory_items.view_of(), INVENTORY_DATA_LIST_REMOTE)
-    apply_craft_progress_to_grid(mut remote_items, rpc_events.remote_inventory_items.view_of(), remote_runtime)
-    let remote_blueprints = build_data_list_from_replicated(rpc_events.remote_inventory_items.view_of(), INVENTORY_DATA_LIST_REMOTE_BLUEPRINTS)
-    apply_craft_progress_to_grid(mut remote_blueprints, rpc_events.remote_inventory_items.view_of(), remote_runtime)
+    apply_craft_progress_to_grid(mut blueprints, rpc_events.inventory_items.view_of(), mut graph, own_guid)
     let craft_queue = build_craft_queue_items(
         rpc_events.craft_queue_entries.view_of(),
         rpc_events.inventory_items.view_of(),
-        runtime,
+        mut graph,
+        own_guid,
     )
+    graph.sync(remote_runtime, remote_guid)
+    let remote_items = build_data_list_from_replicated(rpc_events.remote_inventory_items.view_of(), INVENTORY_DATA_LIST_REMOTE)
+    apply_craft_progress_to_grid(mut remote_items, rpc_events.remote_inventory_items.view_of(), mut graph, remote_guid)
+    let remote_blueprints = build_data_list_from_replicated(rpc_events.remote_inventory_items.view_of(), INVENTORY_DATA_LIST_REMOTE_BLUEPRINTS)
+    apply_craft_progress_to_grid(mut remote_blueprints, rpc_events.remote_inventory_items.view_of(), mut graph, remote_guid)
 
     let rec_vec = Vec.with_capacity<CraftingRecipeEntry>(recipes.len())
     for i in 0..recipes.len() {

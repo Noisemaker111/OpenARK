@@ -289,12 +289,59 @@ test "frozen rejoin snapshot keeps new own GUID against stale old-GUID item upda
         assert rejoin.events.item_qty_updates == qty_before
         assert rejoin.events.craft_queue_updates == queue_before
 
-        // A genuinely higher new component GUID is still adopted normally.
-        let new_add = craft_add_item_payload(7777u32, 65537u32, 20u32, 323u32, 0i32, 0i32, false, false, false, true, false)?
-        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, new_add)? == 1u64
-        assert rejoin.events.own_inventory_guid == 7777u32 && rejoin.events.inventory_items.len() == 1u64
-        assert rejoin.events.inventory_items[0].item_id2 == 20u32
+        // A bare foreign incremental add with a higher GUID (7777) must NOT wipe the active session.
+        let foreign_hi_add = craft_add_item_payload(7777u32, 65537u32, 20u32, 323u32, 0i32, 0i32, false, false, false, true, false)?
+        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, foreign_hi_add)? == 1u64
+        assert rejoin.events.own_inventory_guid == 7693u32 && rejoin.events.inventory_items.len() == 9u64
+        assert rejoin.events.inventory_revision == rev_before
+
+        // A bare foreign queue update with a higher GUID must NOT wipe the active session either.
+        let foreign_hi_q = craft_queue_payload(7777u32, stale_entries)?
+        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, foreign_hi_q)? == 1u64
+        assert rejoin.events.own_inventory_guid == 7693u32 && rejoin.events.craft_queue_entries.is_empty()
+
+        // A legitimate fresh session started by ClientStartReceivingActorItems switches even to a lower GUID.
+        let start_low = craft_rpc_payload("ClientStartReceivingActorItems", [wire_object(5000u32), wire_bit(false)], WireItems.none())?
+        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, start_low)? == 1u64
+        assert rejoin.events.own_inventory_guid == 5000u32 && rejoin.events.inventory_items.is_empty()
+        let low_add = craft_add_item_payload(5000u32, 65537u32, 21u32, 323u32, 0i32, 0i32, false, false, false, true, false)?
+        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, low_add)? == 1u64
+        assert rejoin.events.inventory_items.len() == 1u64 && rejoin.events.inventory_items[0].item_id2 == 21u32
+
+        // A legitimate fresh session started by ClientStartReceivingActorItems also switches to a higher GUID.
+        let start_hi = craft_rpc_payload("ClientStartReceivingActorItems", [wire_object(7777u32), wire_bit(false)], WireItems.none())?
+        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, start_hi)? == 1u64
+        assert rejoin.events.own_inventory_guid == 7777u32 && rejoin.events.inventory_items.is_empty()
+        assert craft_decode(mut rejoin.events, cache, CLIENT_CH_PLAYER_CONTROLLER, foreign_hi_add)? == 1u64
+        assert rejoin.events.inventory_items.len() == 1u64 && rejoin.events.inventory_items[0].item_id2 == 20u32
     }
+}
+
+test "persistent CraftRuntimeGraph reuses real inventory GUID slots across world time and owner updates" {
+    let status = ReplicatedPlayerStatus.default_empty()
+    let ev = LiveRpcEvents.empty()
+    ev.note_own_inventory(7693u32)
+    ev.network_time = 1001.0f64
+    ev.free_crafting_mode = false
+    let meta = ItemCraftMetadata.client_default()
+    let item = ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 5u32, archetype_guid: 323u32, quantity: 1u32,
+        slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C",
+        is_blueprint: true, allow_removal_from_inventory: true,
+        craft_queue: 1u16, next_craft_completion_time: 1005.0f64, craft_metadata: .Some(meta),
+    }
+    let rt1 = CraftProgressRuntime.from_events(status, ev)
+    ev.craft_graph.sync(rt1, ev.own_inventory_guid)
+    assert ev.craft_graph.inv_slots.len() == 1u64
+    assert rep_abs_close(ev.craft_graph.eval_item_percent(item.clone(), ev.own_inventory_guid), 0.2f32)
+
+    // Advancing NetworkTime and toggling free-crafting updates the existing slot in place.
+    ev.network_time = 1004.875f64
+    ev.free_crafting_mode = true
+    let rt2 = CraftProgressRuntime.from_events(status, ev)
+    ev.craft_graph.sync(rt2, ev.own_inventory_guid)
+    assert ev.craft_graph.inv_slots.len() == 1u64
+    assert rep_abs_close(ev.craft_graph.eval_item_percent(item, ev.own_inventory_guid), 0.5f32)
 }
 
 @tag("game-files")

@@ -261,15 +261,14 @@ pub fn handle_pause_and_craft_progress(
     // Server-replicated crafting queue/progress & open Campfire/Forge cooking/smelting state
     let banner = ""
     if live_sess_opt is .Some(ls) {
-        let craft_runtime = CraftProgressRuntime.from_status(
-            ls.player_status,
-            ls.rpc_events.network_time,
-            ls.rpc_events.use_singleplayer_settings,
-        )
-        umg_hud.hud_state.craft_queue.sync_from_replicated_at(
+        let craft_runtime = CraftProgressRuntime.from_events(ls.player_status, ls.rpc_events)
+        let graph = ls.rpc_events.craft_graph.clone()
+        graph.sync(craft_runtime, ls.rpc_events.own_inventory_guid)
+        umg_hud.hud_state.craft_queue.sync_from_replicated_with_graph(
             ls.rpc_events.craft_queue_entries.view_of(),
             ls.rpc_events.inventory_items.view_of(),
-            craft_runtime,
+            mut graph,
+            ls.rpc_events.own_inventory_guid,
         )
         let _done_n = umg_hud.hud_state.craft_queue.step(dt)
         let q_banner = umg_hud.hud_state.craft_queue.banner_text()
@@ -1190,14 +1189,13 @@ pub fn CraftQueueState.sync_from_replicated(
     q.server_driven = true
 }
 
-/// Synchronizes the HUD queue with synchronized world time, survivor crafting speed and item metadata.
-/// Unlike the two-argument legacy helper, `NextCraftCompletionTime` is an absolute world time and
-/// duration comes from `BlueprintTimeToCraft`, speed and class overrides as in `UPrimalItem::GetCraftingPercent`.
-pub fn CraftQueueState.sync_from_replicated_at(
+/// Synchronizes the HUD queue using the persistent `CraftRuntimeGraph` and real inventory GUID.
+pub fn CraftQueueState.sync_from_replicated_with_graph(
     mut q: CraftQueueState,
     entries: [ReplicatedCraftQueueEntry],
     items: [ReplicatedInventoryItem],
-    runtime: CraftProgressRuntime,
+    mut graph: CraftRuntimeGraph,
+    inv_guid: u32,
 ) {
     let total = 0u32
     let waiting_total = 0u32
@@ -1232,7 +1230,7 @@ pub fn CraftQueueState.sync_from_replicated_at(
                     }
                     if it.craft_queue > 0u16 { rep_progress = true }
                     if rep_progress {
-                        percent = craft_progress_percent(it, runtime)
+                        percent = graph.eval_item_percent(it, inv_guid)
                     }
                     break
                 }
@@ -1282,6 +1280,20 @@ pub fn CraftQueueState.sync_from_replicated_at(
     }
     q.server_driven = true
     q.has_runtime_progress = true
+}
+
+/// Synchronizes the HUD queue with synchronized world time, survivor crafting speed and item metadata.
+/// Unlike the two-argument legacy helper, `NextCraftCompletionTime` is an absolute world time and
+/// duration comes from `BlueprintTimeToCraft`, speed and class overrides as in `UPrimalItem::GetCraftingPercent`.
+pub fn CraftQueueState.sync_from_replicated_at(
+    mut q: CraftQueueState,
+    entries: [ReplicatedCraftQueueEntry],
+    items: [ReplicatedInventoryItem],
+    runtime: CraftProgressRuntime,
+) {
+    let g = CraftRuntimeGraph.new()
+    g.sync(runtime, 0u32)
+    q.sync_from_replicated_with_graph(entries, items, mut g, 0u32)
 }
 
 pub fn CraftQueueState.enqueue(mut q: CraftQueueState, count: u32, duration_s: f32) {

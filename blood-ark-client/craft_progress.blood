@@ -122,6 +122,31 @@ pub struct CraftProgressRuntime {
     pub crop_growth_speed_multiplier: f32 = 1.0f32
 }
 
+/// Builds progress runtime from replicated survivor status and `LiveRpcEvents` settings while
+/// reusing the generated crafting-speed modifier.
+/// Note: `AGameMode::CropGrowthSpeedMultiplier` is server-only in UE4 and `ClientUpdateFreeCraftingMode`
+/// is an inventory-component subobject RPC; both carry their client defaults until replicated.
+pub fn CraftProgressRuntime.from_events(
+    status: ReplicatedPlayerStatus,
+    ev: LiveRpcEvents,
+) -> CraftProgressRuntime {
+    let comp = blood_ark_functions.UPrimalCharacterStatusComponent {
+        current_status_values_11: status.current_status_crafting,
+        additional_status_values_11: status.additional_status_crafting,
+    }
+    CraftProgressRuntime {
+        network_time: ev.network_time,
+        current_status_crafting: status.current_status_crafting,
+        additional_status_crafting: status.additional_status_crafting,
+        status_speed_modifier: comp.get_crafting_speed_modifier(),
+        inventory_crafting_speed: ev.inventory_crafting_speed,
+        owner_is_character: true,
+        use_singleplayer_settings: ev.use_singleplayer_settings,
+        free_crafting_mode: ev.free_crafting_mode,
+        crop_growth_speed_multiplier: ev.crop_growth_speed_multiplier,
+    }
+}
+
 /// Builds progress runtime from replicated survivor status and game-state values while reusing
 /// the generated crafting-speed modifier.
 pub fn CraftProgressRuntime.from_status(
@@ -156,92 +181,172 @@ pub fn CraftProgressRuntime.for_structure_owner(r: CraftProgressRuntime) -> Craf
 /// (`things.blood:678`, also used by `player.blood:56633` via `ark_place(5, 16)`).
 const GENERATED_CLASS_APRIMAL_CHARACTER: i64 = 16i64
 
-/// Evaluates crafting progress by calling the original generated
-/// `blood_ark_functions.UPrimalItem.get_crafting_percent` directly with the item's cooked metadata
-/// and runtime world/owner/status relationships. Returns `0.0` when item metadata is absent
-/// (unmounted class package) instead of fabricating defaults.
+/// Base table offset for chunk 0 of `FUObjectArray::ObjObjects` (must be non-zero because
+/// `UPrimalItem::get_crafting_percent` treats slot address `0` as an invalid weak pointer).
+const CRAFT_OBJECT_ARRAY_CHUNK_BASE: u64 = 16u64
+
+/// Persistent client runtime object graph fed directly into generated
+/// `blood_ark_functions.UPrimalItem.get_crafting_percent`.
+/// Inventories are registered once under their real network GUID and updated in place instead of
+/// rebuilding ephemeral maps per item.
 /// @derived ShooterGame.exe UPrimalItem::GetCraftingPercent
-pub fn craft_progress_percent(item: ReplicatedInventoryItem, runtime: CraftProgressRuntime) -> f32 {
+pub struct CraftRuntimeGraph {
+    every_a_actor: Map<u64, blood_ark_functions.AActor>
+    every_a_game_mode: Map<u64, blood_ark_functions.AShooterGameMode>
+    every_a_game_state: Map<u64, blood_ark_functions.AShooterGameState>
+    every_a_primal_character: Map<u64, blood_ark_functions.APrimalCharacter>
+    every_a_shooter_game_state: Map<u64, blood_ark_functions.AShooterGameState>
+    every_fu_object_item: Map<u64, blood_ark_functions.FUObjectItem>
+    every_u_level: Map<u64, blood_ark_functions.ULevel>
+    every_u_object: Map<u64, blood_ark_functions.UObject>
+    every_u_primal_character_status_component: Map<u64, blood_ark_functions.UPrimalCharacterStatusComponent>
+    every_u_primal_inventory_component: Map<u64, blood_ark_functions.UPrimalInventoryComponent>
+    every_u_world: Map<u64, blood_ark_functions.UWorld>
+    program: blood_ark_functions.ArkProgram
+    heard: blood_ark_functions.Heard
+    pub inv_slots: Map<u32, i32>
+    world_key: u64
+    gs_key: u64
+    gm_key: u64
+    owner_key: u64
+    status_key: u64
+}
+
+pub fn CraftRuntimeGraph.new() -> CraftRuntimeGraph {
+    let chunks: Vec<u64> = [CRAFT_OBJECT_ARRAY_CHUNK_BASE]
+    let graph = CraftRuntimeGraph {
+        every_a_actor: Map.new(),
+        every_a_game_mode: Map.new(),
+        every_a_game_state: Map.new(),
+        every_a_primal_character: Map.new(),
+        every_a_shooter_game_state: Map.new(),
+        every_fu_object_item: Map.new(),
+        every_u_level: Map.new(),
+        every_u_object: Map.new(),
+        every_u_primal_character_status_component: Map.new(),
+        every_u_primal_inventory_component: Map.new(),
+        every_u_world: Map.new(),
+        program: blood_ark_functions.ArkProgram {
+            gu_object_array_obj_objects_objects: chunks,
+            gu_object_array_obj_objects_num_elements: 0i32,
+        },
+        heard: blood_ark_functions.Heard { on: false },
+        inv_slots: Map.new(),
+        world_key: 1u64,
+        gs_key: 2u64,
+        gm_key: 3u64,
+        owner_key: 4u64,
+        status_key: 5u64,
+    }
+    graph.every_u_world.insert(graph.world_key, blood_ark_functions.UWorld {
+        game_state: graph.gs_key,
+        authority_game_mode: graph.gm_key,
+    })
+    graph.every_a_actor.insert(graph.owner_key, blood_ark_functions.AActor {
+        class: blood_ark_functions.ark_place(5u64, GENERATED_CLASS_APRIMAL_CHARACTER),
+    })
+    graph.every_a_primal_character.insert(graph.owner_key, blood_ark_functions.APrimalCharacter {
+        my_character_status_component: graph.status_key,
+    })
+    graph
+}
+
+/// Ensures an inventory component with real network `inv_guid` has a persistent `FUObjectArray`
+/// slot and returns `(object_index, serial_number)`.
+fn CraftRuntimeGraph.ensure_inventory(mut g: CraftRuntimeGraph, inv_guid: u32) -> (i32, i32) {
+    let key = if inv_guid != 0u32 { inv_guid } else { 1u32 }
+    if g.inv_slots.lookup(key) is .Some(existing) {
+        return (existing, key.to_i32())
+    }
+    let slot = g.inv_slots.len().to_i32()
+    g.inv_slots.insert(key, slot)
+    let fu_slot = CRAFT_OBJECT_ARRAY_CHUNK_BASE.wrapping_add(slot.to_i64().to_u64() << 4u64)
+    g.every_fu_object_item.insert(fu_slot, blood_ark_functions.FUObjectItem {
+        object: key.to_u64(),
+        serial_number: key.to_i32(),
+    })
+    g.program.gu_object_array_obj_objects_num_elements = g.inv_slots.len().to_i32()
+    (slot, key.to_i32())
+}
+
+/// Updates the persistent world/game-state/status/inventory records in place.
+pub fn CraftRuntimeGraph.sync(mut g: CraftRuntimeGraph, runtime: CraftProgressRuntime, inv_guid: u32) {
+    let key = if inv_guid != 0u32 { inv_guid } else { 1u32 }
+    let _ = g.ensure_inventory(key)
+    g.every_a_shooter_game_state.insert(g.gs_key, blood_ark_functions.AShooterGameState {
+        network_time: runtime.network_time,
+    })
+    g.every_a_game_state.insert(g.gs_key, blood_ark_functions.AShooterGameState {
+        b_use_singleplayer_settings: runtime.use_singleplayer_settings,
+    })
+    g.every_a_game_mode.insert(g.gm_key, blood_ark_functions.AShooterGameMode {
+        crop_growth_speed_multiplier: runtime.crop_growth_speed_multiplier,
+    })
+    g.every_u_primal_inventory_component.insert(key.to_u64(), blood_ark_functions.UPrimalInventoryComponent {
+        b_has_cached_owner: true,
+        cached_owner: if runtime.owner_is_character { g.owner_key } else { 0u64 },
+        world: g.world_key,
+        b_free_crafting_mode: runtime.free_crafting_mode,
+        crafting_item_speed: runtime.inventory_crafting_speed,
+    })
+    if runtime.owner_is_character {
+        g.every_u_primal_character_status_component.insert(g.status_key, blood_ark_functions.UPrimalCharacterStatusComponent {
+            current_status_values_11: runtime.current_status_crafting,
+            additional_status_values_11: runtime.additional_status_crafting,
+        })
+    }
+}
+
+/// Evaluates crafting progress against the persistent graph using the original generated
+/// `blood_ark_functions.UPrimalItem.get_crafting_percent`. Returns `0.0` when item metadata is
+/// absent (unmounted class package) instead of fabricating defaults.
+/// @derived ShooterGame.exe UPrimalItem::GetCraftingPercent
+pub fn CraftRuntimeGraph.eval_item_percent(
+    mut g: CraftRuntimeGraph,
+    item: ReplicatedInventoryItem,
+    inv_guid: u32,
+) -> f32 {
     let meta = match item.craft_metadata {
         .Some(m) => m
         .None => return 0.0f32
     }
-    let fu_slot = 16u64
-    let inv_id = 1u64
-    let world_id = 2u64
-    let gs_id = 3u64
-    let gm_id = 4u64
-    let owner_id = 5u64
-    let status_id = 6u64
+    let (slot, serial) = g.ensure_inventory(inv_guid)
     let this = blood_ark_functions.UPrimalItem {
         b_divide_time_to_craft_by_global_crop_growth_speed: meta.divide_time_to_craft_by_global_crop_growth_speed,
         crafting_min_level_requirement: meta.crafting_min_level_requirement,
         craft_queue: item.craft_queue,
         next_craft_completion_time: item.next_craft_completion_time,
-        owner_inventory_object_index: 0i32,
-        owner_inventory_object_serial_number: 1i32,
+        owner_inventory_object_index: slot,
+        owner_inventory_object_serial_number: serial,
         blueprint_time_to_craft: meta.blueprint_time_to_craft,
         min_blueprint_time_to_craft: meta.min_blueprint_time_to_craft,
         single_player_crafting_speed_multiplier: meta.single_player_crafting_speed_multiplier,
     }
-    let every_a_actor: Map<u64, blood_ark_functions.AActor> = Map.new()
-    let every_a_game_mode: Map<u64, blood_ark_functions.AShooterGameMode> = Map.new()
-    let every_a_game_state: Map<u64, blood_ark_functions.AShooterGameState> = Map.new()
-    let every_a_primal_character: Map<u64, blood_ark_functions.APrimalCharacter> = Map.new()
-    let every_a_shooter_game_state: Map<u64, blood_ark_functions.AShooterGameState> = Map.new()
-    let every_fu_object_item: Map<u64, blood_ark_functions.FUObjectItem> = Map.new()
-    let every_u_level: Map<u64, blood_ark_functions.ULevel> = Map.new()
-    let every_u_object: Map<u64, blood_ark_functions.UObject> = Map.new()
-    let every_u_primal_character_status_component: Map<u64, blood_ark_functions.UPrimalCharacterStatusComponent> = Map.new()
-    let every_u_primal_inventory_component: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
-    let every_u_world: Map<u64, blood_ark_functions.UWorld> = Map.new()
-
-    every_fu_object_item.insert(fu_slot, blood_ark_functions.FUObjectItem { object: inv_id, serial_number: 1i32 })
-    every_u_world.insert(world_id, blood_ark_functions.UWorld { game_state: gs_id, authority_game_mode: gm_id })
-    every_a_shooter_game_state.insert(gs_id, blood_ark_functions.AShooterGameState { network_time: runtime.network_time })
-    every_a_game_state.insert(gs_id, blood_ark_functions.AShooterGameState { b_use_singleplayer_settings: runtime.use_singleplayer_settings })
-    every_a_game_mode.insert(gm_id, blood_ark_functions.AShooterGameMode { crop_growth_speed_multiplier: runtime.crop_growth_speed_multiplier })
-    every_u_primal_inventory_component.insert(inv_id, blood_ark_functions.UPrimalInventoryComponent {
-        b_has_cached_owner: true,
-        cached_owner: if runtime.owner_is_character { owner_id } else { 0u64 },
-        world: world_id,
-        b_free_crafting_mode: runtime.free_crafting_mode,
-        crafting_item_speed: runtime.inventory_crafting_speed,
-    })
-    if runtime.owner_is_character {
-        every_a_actor.insert(owner_id, blood_ark_functions.AActor {
-            class: blood_ark_functions.ark_place(5u64, GENERATED_CLASS_APRIMAL_CHARACTER),
-        })
-        every_a_primal_character.insert(owner_id, blood_ark_functions.APrimalCharacter {
-            my_character_status_component: status_id,
-        })
-        every_u_primal_character_status_component.insert(status_id, blood_ark_functions.UPrimalCharacterStatusComponent {
-            current_status_values_11: runtime.current_status_crafting,
-            additional_status_values_11: runtime.additional_status_crafting,
-        })
-    }
-    let chunks: Vec<u64> = [fu_slot]
-    let program = blood_ark_functions.ArkProgram {
-        gu_object_array_obj_objects_objects: chunks,
-        gu_object_array_obj_objects_num_elements: 1i32,
-    }
-    let heard = blood_ark_functions.Heard { on: false }
     blood_ark_functions.UPrimalItem.get_crafting_percent(
         this,
-        every_a_actor,
-        every_a_game_mode,
-        every_a_game_state,
-        every_a_primal_character,
-        every_a_shooter_game_state,
-        every_fu_object_item,
-        every_u_level,
-        every_u_object,
-        every_u_primal_character_status_component,
-        mut every_u_primal_inventory_component,
-        every_u_world,
-        program,
-        mut heard,
+        g.every_a_actor,
+        g.every_a_game_mode,
+        g.every_a_game_state,
+        g.every_a_primal_character,
+        g.every_a_shooter_game_state,
+        g.every_fu_object_item,
+        g.every_u_level,
+        g.every_u_object,
+        g.every_u_primal_character_status_component,
+        mut g.every_u_primal_inventory_component,
+        g.every_u_world,
+        g.program,
+        mut g.heard,
     )
+}
+
+/// Evaluates crafting progress for standalone callers without a persistent `CraftRuntimeGraph`.
+/// Production UI and HUD paths call `CraftRuntimeGraph.sync` + `eval_item_percent` directly.
+/// @derived ShooterGame.exe UPrimalItem::GetCraftingPercent
+pub fn craft_progress_percent(item: ReplicatedInventoryItem, runtime: CraftProgressRuntime) -> f32 {
+    let g = CraftRuntimeGraph.new()
+    g.sync(runtime, 0u32)
+    g.eval_item_percent(item, 0u32)
 }
 
 /// Reuses the generated `UDataListEntryButton_PrimalItem::IsCraftingBarVisible` predicate.

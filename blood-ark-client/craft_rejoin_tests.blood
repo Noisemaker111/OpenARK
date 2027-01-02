@@ -303,13 +303,22 @@ test "own inventory snapshots fence completion and clear stale items when the co
     assert ev.remote_sync_count == 1u64 && !ev.remote_sync_active && ev.remote_sync_complete
     assert ev.own_sync_count == 1u64 && ev.own_sync_complete
 
-    // A later item RPC naming a new own inventory GUID also drops stale own items and sync state.
+    // A bare foreign item RPC naming a higher own inventory GUID must NOT wipe the active session.
     let rev_keep = ev.inventory_revision
     let new_owner = craft_add_item_payload(888u32, 65537u32, 20u32, 323u32, 0i32, 0i32, false, false, false, true, false)?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, new_owner)? == 1u64
-    assert ev.own_inventory_guid == 888u32
+    assert ev.own_inventory_guid == 777u32
+    assert ev.inventory_items.len() == 2u64
+    assert ev.own_sync_complete && ev.inventory_revision == rev_keep
+    assert ev.remote_inventory_items.len() == 2u64 && ev.remote_sync_complete
+
+    // A fresh ClientStartReceivingActorItems for the new GUID switches the session and clears stale items.
+    let start_owner = craft_rpc_payload("ClientStartReceivingActorItems", [wire_object(888u32), wire_bit(false)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, start_owner)? == 1u64
+    assert ev.own_inventory_guid == 888u32 && ev.inventory_items.is_empty()
+    assert ev.own_sync_active && !ev.own_sync_complete && ev.inventory_revision > rev_keep
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, new_owner)? == 1u64
     assert ev.inventory_items.len() == 1u64 && ev.inventory_items[0].item_id2 == 20u32
-    assert !ev.own_sync_active && !ev.own_sync_complete && ev.inventory_revision > rev_keep
     assert ev.remote_inventory_items.len() == 2u64 && ev.remote_sync_complete
 }
 

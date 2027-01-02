@@ -231,10 +231,12 @@ priv fn clear_received_item_group(mut items: Vec<ReplicatedInventoryItem>, equip
     changed
 }
 
-/// An older own inventory component number belongs to a previous session snapshot; it cannot
-/// replace or mutate the survivor's current inventory. Server component GUIDs grow over time.
-pub fn LiveRpcEvents.is_stale_own_inventory(events: LiveRpcEvents, inv_guid: u32) -> bool {
-    events.own_inventory_guid != 0u32 && inv_guid != 0u32 && inv_guid != events.own_inventory_guid && inv_guid < events.own_inventory_guid
+/// Once an own inventory session is established (by `ClientStartReceivingActorItems` or the
+/// first item/queue RPC), incremental packets belonging to any other component GUID (higher OR
+/// lower) cannot wipe or mutate the active inventory. Only `ClientStartReceivingActorItems` starts
+/// a fresh session and may switch to a lower or higher GUID.
+pub fn LiveRpcEvents.is_foreign_own_inventory(events: LiveRpcEvents, inv_guid: u32) -> bool {
+    events.own_inventory_guid != 0u32 && inv_guid != 0u32 && inv_guid != events.own_inventory_guid
 }
 
 /// The survivor's own inventory can gain a new component GUID on rejoin; stale items do not follow it.
@@ -337,10 +339,11 @@ pub fn decode_server_client_rpc_block_with_cache(
                 events.craft_queue_updates += 1u64
                 events.inventory_revision += 1u64
             } else {
-                // A queue update for an older own inventory component is stale and cannot replace
-                // the current survivor's queue; the first queue update may establish the GUID.
-                if events.is_stale_own_inventory(inv_guid) { return 1u64 }
-                events.note_own_inventory(inv_guid)
+                // A queue update for a different own inventory component (higher or lower) cannot
+                // replace the current session's queue; only the first update or
+                // `ClientStartReceivingActorItems` establishes the GUID.
+                if events.is_foreign_own_inventory(inv_guid) { return 1u64 }
+                if events.own_inventory_guid == 0u32 { events.note_own_inventory(inv_guid) }
                 events.craft_queue_entries = move decoded
                 events.craft_queue_updates += 1u64
                 events.inventory_revision += 1u64
@@ -375,9 +378,9 @@ pub fn decode_server_client_rpc_block_with_cache(
                 let _ = set_replicated_item_craft(mut events.remote_inventory_items, id1, id2, worn, craft_queue, next_craft)
             } else {
                 let inv_guid = inventory.n.to_u32()
-                if events.is_stale_own_inventory(inv_guid) { return 1u64 }
+                if events.is_foreign_own_inventory(inv_guid) { return 1u64 }
                 events.items_received += 1u64
-                events.note_own_inventory(inv_guid)
+                if events.own_inventory_guid == 0u32 { events.note_own_inventory(inv_guid) }
                 upsert_replicated_inventory_item(mut events.inventory_items, id1, id2, class, qty, slot, worn, name)
                 set_replicated_item_flags(mut events.inventory_items, id1, id2, worn, blueprint, engram, hidden, allow_removal)
                 let _ = set_replicated_item_details(mut events.inventory_items, id1, id2, .Some(worn), ammo, .Some(slot))
@@ -390,14 +393,14 @@ pub fn decode_server_client_rpc_block_with_cache(
             let left = h.word("ItemQuantity").n.to_u32().to_i32()
             let qty = if left > 0i32 { left.to_u32() } else { 0u32 }
             let inventory = h.word("forInventory")
-            if !events.is_remote(inventory) && events.is_stale_own_inventory(inventory.n.to_u32()) { return 1u64 }
+            if !events.is_remote(inventory) && events.is_foreign_own_inventory(inventory.n.to_u32()) { return 1u64 }
             events.items_received += 1u64
             events.item_qty_updates += 1u64
             if id1 == 0u32 && id2 == 0u32 { return 1u64 }
             if events.is_remote(inventory) {
                 let _ = update_replicated_item_quantity(mut events.remote_inventory_items, id1, id2, qty)
             } else {
-                events.note_own_inventory(inventory.n.to_u32())
+                if events.own_inventory_guid == 0u32 { events.note_own_inventory(inventory.n.to_u32()) }
                 let _ = update_replicated_item_quantity(mut events.inventory_items, id1, id2, qty)
             }
         }
@@ -407,12 +410,12 @@ pub fn decode_server_client_rpc_block_with_cache(
             let id = h.word("ItemID")
             let (id1, id2) = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
             if id1 == 0u32 && id2 == 0u32 { return 1u64 }
-            if !events.is_remote(inventory) && events.is_stale_own_inventory(inventory.n.to_u32()) { return 1u64 }
+            if !events.is_remote(inventory) && events.is_foreign_own_inventory(inventory.n.to_u32()) { return 1u64 }
             let ammo = h.word("ammo").n.to_u32()
             let changed = if events.is_remote(inventory) {
                 set_replicated_item_details(mut events.remote_inventory_items, id1, id2, .None, ammo, .None)
             } else {
-                events.note_own_inventory(inventory.n.to_u32())
+                if events.own_inventory_guid == 0u32 { events.note_own_inventory(inventory.n.to_u32()) }
                 set_replicated_item_details(mut events.inventory_items, id1, id2, .None, ammo, .None)
             }
             if changed { events.items_received += 1u64 }
@@ -422,11 +425,11 @@ pub fn decode_server_client_rpc_block_with_cache(
             let (id1, id2) = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
             if id1 == 0u32 && id2 == 0u32 { return 1u64 }
             let inventory = h.word("forInventory")
-            if !events.is_remote(inventory) && events.is_stale_own_inventory(inventory.n.to_u32()) { return 1u64 }
+            if !events.is_remote(inventory) && events.is_foreign_own_inventory(inventory.n.to_u32()) { return 1u64 }
             if events.is_remote(inventory) {
                 let _ = remove_replicated_inventory_item(mut events.remote_inventory_items, id1, id2)
             } else {
-                events.note_own_inventory(inventory.n.to_u32())
+                if events.own_inventory_guid == 0u32 { events.note_own_inventory(inventory.n.to_u32()) }
                 let _ = remove_replicated_inventory_item(mut events.inventory_items, id1, id2)
             }
             events.item_qty_updates += 1u64
@@ -475,7 +478,6 @@ pub fn decode_server_client_rpc_block_with_cache(
 fn LiveRpcEvents.is_remote(e: LiveRpcEvents, inventory: WireValue) -> bool { inventory.n != 0u64 && inventory.n.to_u32() == e.remote_inventory_guid }
 
 /// Live Server -> Client RPC telemetry collected by `LiveUdpSession` (movement, combat, harvesting, crafting, mounting, chat).
-@derive(Eq, Show)
 pub struct LiveRpcEvents {
     pub harvest_anims_received: u64
     pub items_received: u64
@@ -543,6 +545,14 @@ pub struct LiveRpcEvents {
     pub network_time: f64 = 0.0f64
     /// `AShooterGameState::bUseSingleplayerSettings`.
     pub use_singleplayer_settings: bool = false
+    /// `UPrimalInventoryComponent::bFreeCraftingMode` (default `false`; updated via subobject RPC when routed).
+    pub free_crafting_mode: bool = false
+    /// `UPrimalInventoryComponent::CraftingItemSpeed` (client constructor default `1.0` @ `0x83ca64`).
+    pub inventory_crafting_speed: f32 = 1.0f32
+    /// `AGameMode::CropGrowthSpeedMultiplier` (server-only in UE4, not replicated to clients).
+    pub crop_growth_speed_multiplier: f32 = 1.0f32
+    /// Persistent object graph backing generated `UPrimalItem::get_crafting_percent`.
+    pub craft_graph: CraftRuntimeGraph
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::ClientAddActorItem_Implementation (nothing received yet)
@@ -600,6 +610,10 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         server_day_number: 1i32,
         network_time: 0.0f64,
         use_singleplayer_settings: false,
+        free_crafting_mode: false,
+        inventory_crafting_speed: 1.0f32,
+        crop_growth_speed_multiplier: 1.0f32,
+        craft_graph: CraftRuntimeGraph.new(),
     }
 }
 
