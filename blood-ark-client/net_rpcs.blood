@@ -672,6 +672,94 @@ pub fn decode_server_client_rpc_block_with_cache(
                 bold: h.word("bIsBold").n != 0u64,
             })
         }
+        "ClientServerNotification" | "ClientServerNotificationSingle" => {
+            let color = h.word("MessageColor")
+            let type_id = if h.call.name == "ClientServerNotificationSingle" {
+                h.word("MessageTypeID").i32()
+            } else {
+                0i32
+            }
+            events.server_notifications.push(ReceivedServerNotification {
+                message_text: h.word("MessageText").text.clone(),
+                color_bits: [color.parts[0u64].n.to_u32(), color.parts[1u64].n.to_u32(), color.parts[2u64].n.to_u32(), color.parts[3u64].n.to_u32()],
+                display_scale: h.word("DisplayScale").f32(),
+                display_time: h.word("DisplayTime").f32(),
+                icon_guid: h.word("MessageIcon").n.to_u32(),
+                sound_guid: h.word("SoundToPlay").n.to_u32(),
+                message_type_id: type_id,
+            })
+        }
+        "ClientDisplayNotificationDialog" => {
+            events.last_dialog = .Some(ReceivedNotificationDialog {
+                message: h.word("Message").text.clone(),
+                title: h.word("Title").text.clone(),
+                is_error: h.word("bIsError").n != 0u64,
+                on_ok_main_menu: h.word("OnOkGoToMainMenu").n != 0u64,
+                auto_close: h.word("bAutoClose").n != 0u64,
+                can_be_top: h.word("bCanBeTop").n != 0u64,
+                hide_xbox_footer: h.word("bHideXBoxFooter").n != 0u64,
+            })
+        }
+        "ClientNotifyMessageOfTheDay" => {
+            events.motd_text = h.word("Message").text.clone()
+            events.motd_display_time = h.word("timeToDisplay").f32()
+        }
+        "ClientGetMessageOfTheDay" => {
+            events.motd_text = h.word("Message").text.clone()
+        }
+        "ClientStartReceivingTribeLog" => {
+            events.tribe_log_lines.clear()
+            events.tribe_log_receiving = true
+        }
+        "ClientReceiveTribeLog" => {
+            events.tribe_log_lines.push(h.word("LogString").text.clone())
+        }
+        "ClientEndReceivingTribeLog" => {
+            events.tribe_log_receiving = false
+        }
+        "ClientReceiveMyTribeOnlineList" => {
+            let ids = Vec.new<u32>()
+            for v in h.word("OnlinePlayerIDs").parts {
+                ids.push(v.n.to_u32())
+            }
+            events.tribe_online_player_ids = move ids
+        }
+        "ClientNotifyTribeXP" => {
+            events.tribe_xp_gained += h.word("HowMuch").f32()
+            events.tribe_xp_events += 1u64
+        }
+        "ClientNotifyLevelUp" => {
+            events.last_level_up_char = h.word("forChar").n.to_u32()
+            events.last_level_up_value = h.word("NewLevel").i32()
+        }
+        "ClientNotifyAdmin" => { events.is_admin_notified = true }
+        "ClientNotifyTorpidityIncrease" => { events.torpidity_warnings += 1u64 }
+        "ClientNotifyHitHarvest" => { events.harvest_hits += 1u64 }
+        "ClientNotifyCantHitHarvest" => { events.harvest_misses += 1u64 }
+        "ClientNotifyCantHarvest" => { events.harvest_blocked += 1u64 }
+        "ClientUnlockExplorerNote" => {
+            let idx = h.word("ExplorerNoteIndex").i32()
+            if !events.unlocked_explorer_notes.contains(idx) {
+                events.unlocked_explorer_notes.push(idx)
+            }
+            events.last_explorer_note_force_ui = h.word("forceShowExplorerNoteUI").n != 0u64
+        }
+        "ClientSetPersonalDinoTameCount" => {
+            events.personal_dino_tame_count = h.word("NewPersonalDinoTameCount").i32()
+        }
+        "ClientSetArkTributeLimits" => {
+            events.tribute_limits = ReplicatedTributeLimits {
+                limit_items: h.word("LimitItems").n != 0u64,
+                limit_dinos: h.word("LimitDinos").n != 0u64,
+                limit_characters: h.word("LimitCharacters").n != 0u64,
+                max_items: h.word("MaxItems").i32(),
+                max_dinos: h.word("MaxDinos").i32(),
+                max_characters: h.word("MaxCharacters").i32(),
+            }
+        }
+        "ClientNotifyPlayerDeathReason" => {
+            events.last_death_reason = h.word("ReasonString").text.clone()
+        }
         _ => { if !client_command(h.call.name) { return 0u64 } }
     }
     1u64
@@ -744,6 +832,41 @@ priv fn move_replicated_item_after(mut items: Vec<ReplicatedInventoryItem>, id1:
     let moved = items.remove(src) catch { std.NotFound { .. } => return }
     let insert_at = if src < dst { dst } else { dst + 1u64 }
     items.insert(insert_at, moved) catch { std.NotFound { .. } => return }
+}
+
+/// One server notification banner (`ClientServerNotification` / `ClientServerNotificationSingle`).
+@derive(Eq, Show)
+pub struct ReceivedServerNotification {
+    pub message_text: str
+    pub color_bits: [u32; 4] = [0u32, 0u32, 0u32, 0u32]
+    pub display_scale: f32 = 1.0f32
+    pub display_time: f32 = 0.0f32
+    pub icon_guid: u32 = 0u32
+    pub sound_guid: u32 = 0u32
+    pub message_type_id: i32 = 0i32
+}
+
+/// One modal dialog notice (`ClientDisplayNotificationDialog`).
+@derive(Eq, Show)
+pub struct ReceivedNotificationDialog {
+    pub message: str
+    pub title: str
+    pub is_error: bool = false
+    pub on_ok_main_menu: bool = false
+    pub auto_close: bool = false
+    pub can_be_top: bool = false
+    pub hide_xbox_footer: bool = false
+}
+
+/// Replicated ARK tribute upload/download limits (`ClientSetArkTributeLimits`).
+@derive(Copy, Eq, Show)
+pub struct ReplicatedTributeLimits {
+    pub limit_items: bool = false
+    pub limit_dinos: bool = false
+    pub limit_characters: bool = false
+    pub max_items: i32 = 0i32
+    pub max_dinos: i32 = 0i32
+    pub max_characters: i32 = 0i32
 }
 
 /// Live Server -> Client RPC telemetry collected by `LiveUdpSession` (movement, combat, harvesting, crafting, mounting, chat).
@@ -835,6 +958,39 @@ pub struct LiveRpcEvents {
     pub inventory_speed_checked: Set<u32>
     /// Newly seen inventory GUIDs queued for `resolve_inventory_crafting_speeds`.
     pub inventory_pending_speed_guids: Vec<u32>
+    /// Server notification banners (`ClientServerNotification` / `ClientServerNotificationSingle`).
+    pub server_notifications: Vec<ReceivedServerNotification>
+    /// Most recent modal dialog (`ClientDisplayNotificationDialog`).
+    pub last_dialog: Option<ReceivedNotificationDialog>
+    /// Message of the Day (`ClientNotifyMessageOfTheDay` / `ClientGetMessageOfTheDay`).
+    pub motd_text: str
+    pub motd_display_time: f32
+    /// Tribe log streaming state (`ClientStartReceivingTribeLog` / `ClientReceiveTribeLog` / `ClientEndReceivingTribeLog`).
+    pub tribe_log_receiving: bool
+    pub tribe_log_lines: Vec<str>
+    /// Online tribe member IDs (`ClientReceiveMyTribeOnlineList`).
+    pub tribe_online_player_ids: Vec<u32>
+    /// Tribe XP (`ClientNotifyTribeXP`).
+    pub tribe_xp_gained: f32
+    pub tribe_xp_events: u64
+    /// Most recent level-up notice (`ClientNotifyLevelUp`).
+    pub last_level_up_char: u32
+    pub last_level_up_value: i32
+    /// Admin/torpidity/harvest feedback notices.
+    pub is_admin_notified: bool
+    pub torpidity_warnings: u64
+    pub harvest_hits: u64
+    pub harvest_misses: u64
+    pub harvest_blocked: u64
+    /// Explorer notes (`ClientUnlockExplorerNote`).
+    pub unlocked_explorer_notes: Vec<i32>
+    pub last_explorer_note_force_ui: bool
+    /// Personal dino tame count (`ClientSetPersonalDinoTameCount`).
+    pub personal_dino_tame_count: i32
+    /// Tribute limits (`ClientSetArkTributeLimits`).
+    pub tribute_limits: ReplicatedTributeLimits
+    /// Most recent death reason (`ClientNotifyPlayerDeathReason`).
+    pub last_death_reason: str
     /// Persistent object graph backing generated `UPrimalItem::get_crafting_percent`.
     pub craft_graph: CraftRuntimeGraph
 }
@@ -907,6 +1063,27 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         inventory_class_paths: Map.new(),
         inventory_speed_checked: Set.new(),
         inventory_pending_speed_guids: Vec.new<u32>(),
+        server_notifications: Vec.new<ReceivedServerNotification>(),
+        last_dialog: .None,
+        motd_text: "",
+        motd_display_time: 0.0f32,
+        tribe_log_receiving: false,
+        tribe_log_lines: Vec.new<str>(),
+        tribe_online_player_ids: Vec.new<u32>(),
+        tribe_xp_gained: 0.0f32,
+        tribe_xp_events: 0u64,
+        last_level_up_char: 0u32,
+        last_level_up_value: 0i32,
+        is_admin_notified: false,
+        torpidity_warnings: 0u64,
+        harvest_hits: 0u64,
+        harvest_misses: 0u64,
+        harvest_blocked: 0u64,
+        unlocked_explorer_notes: Vec.new<i32>(),
+        last_explorer_note_force_ui: false,
+        personal_dino_tame_count: 0i32,
+        tribute_limits: ReplicatedTributeLimits {},
+        last_death_reason: "",
         craft_graph: CraftRuntimeGraph.new(),
     }
 }

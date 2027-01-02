@@ -1,0 +1,108 @@
+/// Focused offline regression tests for the 20-RPC `AShooterPlayerController` client family:
+/// notifications, dialogs, MOTD, tribe log/online/XP, level up, admin, torpidity, harvest feedback,
+/// explorer notes, tame count, tribute limits, and death reason.
+namespace blood_ark_client
+
+test "notifications, dialogs, and MOTD RPCs decode into LiveRpcEvents" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    let col = wire_type("{LinearColor}").nothing()
+    col.parts[0] = wire_float(1.0f32)
+    col.parts[1] = wire_float(0.5f32)
+    col.parts[2] = wire_float(0.25f32)
+    col.parts[3] = wire_float(1.0f32)
+
+    let n0 = craft_rpc_payload("ClientServerNotification", [
+        wire_text("Welcome survivor"), col.clone(), wire_float(1.25f32), wire_float(6.0f32), wire_object(11u32), wire_object(12u32),
+    ], WireItems.none())?
+    let n1 = craft_rpc_payload("ClientServerNotificationSingle", [
+        wire_text("Unique notice"), col, wire_float(1.0f32), wire_float(4.0f32), wire_object(0u32), wire_object(0u32), wire_whole(7i32),
+    ], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, n0)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, n1)? == 1u64
+    assert ev.server_notifications.len() == 2u64
+    assert ev.server_notifications[0].message_text == "Welcome survivor"
+    assert ev.server_notifications[0].icon_guid == 11u32 && ev.server_notifications[0].sound_guid == 12u32
+    assert ev.server_notifications[1].message_type_id == 7i32
+
+    let dlg = craft_rpc_payload("ClientDisplayNotificationDialog", [
+        wire_text("Body"), wire_text("Alert"), wire_bit(true), wire_bit(false), wire_bit(true), wire_bit(true), wire_bit(false),
+    ], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, dlg)? == 1u64
+    assert ev.last_dialog is .Some(d) && d.title == "Alert" && d.message == "Body" && d.is_error && d.auto_close && d.can_be_top
+
+    let motd1 = craft_rpc_payload("ClientNotifyMessageOfTheDay", [wire_text("Server Rules"), wire_float(10.0f32)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, motd1)? == 1u64
+    assert ev.motd_text == "Server Rules" && ev.motd_display_time == 10.0f32
+    let motd2 = craft_rpc_payload("ClientGetMessageOfTheDay", [wire_text("Updated MOTD")], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, motd2)? == 1u64
+    assert ev.motd_text == "Updated MOTD"
+}
+
+test "tribe log, online list, tribe XP, level up, admin, harvest, explorer notes, tame count, tribute limits, and death reason" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+
+    let tl_start = craft_rpc_payload("ClientStartReceivingTribeLog", [], WireItems.none())?
+    let tl_line1 = craft_rpc_payload("ClientReceiveTribeLog", [wire_text("Tamed a Dodo")], WireItems.none())?
+    let tl_line2 = craft_rpc_payload("ClientReceiveTribeLog", [wire_text("Built a wall")], WireItems.none())?
+    let tl_end = craft_rpc_payload("ClientEndReceivingTribeLog", [], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, tl_start)? == 1u64
+    assert ev.tribe_log_receiving
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, tl_line1)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, tl_line2)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, tl_end)? == 1u64
+    assert !ev.tribe_log_receiving && ev.tribe_log_lines.len() == 2u64
+    assert ev.tribe_log_lines[0] == "Tamed a Dodo" && ev.tribe_log_lines[1] == "Built a wall"
+
+    // Starting a new tribe log stream clears previous lines.
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, tl_start)? == 1u64
+    assert ev.tribe_log_receiving && ev.tribe_log_lines.is_empty()
+
+    let online = craft_rpc_payload("ClientReceiveMyTribeOnlineList", [wire_group([wire_whole(101i32), wire_whole(202i32)])], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, online)? == 1u64
+    assert ev.tribe_online_player_ids.len() == 2u64
+    assert ev.tribe_online_player_ids[0] == 101u32 && ev.tribe_online_player_ids[1] == 202u32
+
+    let xp = craft_rpc_payload("ClientNotifyTribeXP", [wire_float(12.5f32)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, xp)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, xp)? == 1u64
+    assert ev.tribe_xp_events == 2u64 && rep_abs_close(ev.tribe_xp_gained, 25.0f32)
+
+    let lvl = craft_rpc_payload("ClientNotifyLevelUp", [wire_object(42u32), wire_whole(15i32)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, lvl)? == 1u64
+    assert ev.last_level_up_char == 42u32 && ev.last_level_up_value == 15i32
+
+    let adm = craft_rpc_payload("ClientNotifyAdmin", [], WireItems.none())?
+    let torp = craft_rpc_payload("ClientNotifyTorpidityIncrease", [], WireItems.none())?
+    let hit = craft_rpc_payload("ClientNotifyHitHarvest", [], WireItems.none())?
+    let miss = craft_rpc_payload("ClientNotifyCantHitHarvest", [], WireItems.none())?
+    let blocked = craft_rpc_payload("ClientNotifyCantHarvest", [], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, adm)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, torp)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, hit)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, miss)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, blocked)? == 1u64
+    assert ev.is_admin_notified && ev.torpidity_warnings == 1u64
+    assert ev.harvest_hits == 1u64 && ev.harvest_misses == 1u64 && ev.harvest_blocked == 1u64
+
+    let note = craft_rpc_payload("ClientUnlockExplorerNote", [wire_whole(17i32), wire_bit(true)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, note)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, note)? == 1u64
+    assert ev.unlocked_explorer_notes.len() == 1u64 && ev.unlocked_explorer_notes[0] == 17i32 && ev.last_explorer_note_force_ui
+
+    let tames = craft_rpc_payload("ClientSetPersonalDinoTameCount", [wire_whole(9i32)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, tames)? == 1u64
+    assert ev.personal_dino_tame_count == 9i32
+
+    let lim = craft_rpc_payload("ClientSetArkTributeLimits", [
+        wire_bit(true), wire_bit(true), wire_bit(false), wire_whole(50i32), wire_whole(20i32), wire_whole(1i32),
+    ], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, lim)? == 1u64
+    assert ev.tribute_limits.limit_items && ev.tribute_limits.limit_dinos && !ev.tribute_limits.limit_characters
+    assert ev.tribute_limits.max_items == 50i32 && ev.tribute_limits.max_dinos == 20i32 && ev.tribute_limits.max_characters == 1i32
+
+    let death = craft_rpc_payload("ClientNotifyPlayerDeathReason", [wire_text("Killed by Raptor")], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, death)? == 1u64
+    assert ev.last_death_reason == "Killed by Raptor"
+}
