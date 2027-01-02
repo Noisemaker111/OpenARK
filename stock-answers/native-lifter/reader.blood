@@ -2650,6 +2650,18 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                 return
             }
         }
+        // Case C4g: UE4 `FUObjectCreateListener::NotifyUObjectCreated(const UObjectBase*, int32)` (`slot=0x8`).
+        if slot == 0x8i64 && r.arena.nodes[rcx.to_u64()].op.clone() is .Leaf { leaf_id, .. } {
+            if leaf_id.to_u64() < r.leaf_meta.len() && r.leaf_meta[leaf_id.to_u64()].obj_class.contains("FUObjectCreateListener") {
+                let args = Vec.new<u32>()
+                args.push(rcx)
+                args.push(s.get_reg(mut r.arena, REG_RDX))
+                s.calls.push(CallRecord.simple(">FUObjectArray::FUObjectCreateListener::NotifyUObjectCreated", args))
+                let z = r.arena.const_u64(0u64, 64u32)
+                s.set_reg(mut r.arena, REG_RAX, z)
+                return
+            }
+        }
         // Case C5: `TAutoConsoleVariable<T>` global `.data`/`.bss` pointer dereferenced through
         // `IConsoleVariable::GetInt()` (`0x60`) or `IConsoleVariable::GetFloat()` (`0x68`).
         if slot == 0x60i64 || slot == 0x68i64 {
@@ -3405,9 +3417,9 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if ((cname == "UPrimalInventoryComponent::NotifyClientsItemStatus"
             || cname == "APrimalCharacter::SetSleeping"
             || cname == "APrimalTargetableActor::AdjustDamage"
-            || cname == "APrimalTargetableActor::TakeDamage"
-            || cname == "FAttachedInstancedHarvestingElement::ReceiveComponentDamage") && r.call_depth >= 3u32)
-        || (cname == "UPrimalItem::RemoveItemFromInventory" && r.call_depth >= 2u32) {
+            || cname == "FAttachedInstancedHarvestingElement::ReceiveComponentDamage") && r.call_depth >= 2u32)
+        || (cname == "APrimalTargetableActor::TakeDamage" && r.call_depth >= 1u32)
+        || (cname == "UPrimalItem::RemoveItemFromInventory" && r.call_depth >= 1u32) {
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
         args.push(s.get_reg(mut r.arena, REG_RDX))
@@ -3492,9 +3504,14 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if cname == "FMulticastDelegateBase<FWeakObjectPtr>::AddInternal"
         || cname == "FPrimitiveSceneProxy::SetCollisionEnabled_RenderThread"
         || cname == "FMaterialParameterCollectionInstanceResource::UpdateContents"
+        || cname == "USkinnedMeshComponent::InvalidateCachedBounds"
+        || cname == "USkeletalMeshComponent::SetMorphTarget"
+        || cname == "FRWBuffer::Release"
+        || cname == "UObject::SetLinker"
+        || (cname.starts_with("TGraphTask<") && cname.ends_with(">::SetupPrereqs"))
         || cname == "UObject::Serialize"
-        || (cname == "UPrimalUI::Tick_Implementation" && r.call_depth >= 2u32)
-        || (cname == "APrimalStructure::IsAllowedToBuild" && r.call_depth >= 2u32) {
+        || (cname == "UPrimalUI::Tick_Implementation" && r.call_depth >= 1u32)
+        || (cname == "APrimalStructure::IsAllowedToBuild" && r.call_depth >= 1u32) {
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
         args.push(s.get_reg(mut r.arena, REG_RDX))
