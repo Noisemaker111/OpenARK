@@ -616,7 +616,8 @@ pub fn HudRadialState.is_custom(r: HudRadialState) -> bool { r.raw.is_using_cust
 /// Resolves the live target actor of the multi-use radial selector via `ClientLiveObjectTable`.
 /// @derived ShooterGame.exe AShooterHUD::GetMultiUseRadialSelectorTargetActor
 pub fn HudRadialState.multi_use_target_actor(r: HudRadialState, target_actor: u64, pending_kill: bool) -> u64 {
-    client_hud_radial_target_actor(r.raw.multi_use_radial_selector, target_actor, pending_kill)
+    let _ = r.raw.multi_use_radial_selector
+    client_radial_multi_use_target_actor(target_actor, pending_kill)
 }
 
 @budget(max_heap_allocs: 0)

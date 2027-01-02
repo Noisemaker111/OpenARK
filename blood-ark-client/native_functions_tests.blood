@@ -34,4 +34,24 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert client_dino_seat_index_for_passenger(seats.clone(), 0x6002u64) == 2i32
     assert client_dino_seat_index_for_passenger(seats.clone(), 0x9999u64) == -1i32
     assert client_dino_seat_index_for_passenger(seats, 0u64) == -1i32
+
+    assert client_item_can_spoil(false, 60.0f32)
+    assert !client_item_can_spoil(true, 60.0f32)
+    assert !client_item_can_spoil(false, 0.0f32)
+
+    assert client_item_can_drop(true, false, false, false, false)
+    assert !client_item_can_drop(false, false, false, false, false)
+    assert !client_item_can_drop(true, true, false, false, false)
+
+    assert client_item_can_repair(true, true, false, 50.0f32, 100.0f32)
+    assert !client_item_can_repair(true, true, false, 100.0f32, 100.0f32)
+    assert !client_item_can_repair(false, true, false, 50.0f32, 100.0f32)
+
+    assert client_item_valid_for_crafting(true, false, 0.5f32, false, 60.0f32, 100.0f32)
+    assert !client_item_valid_for_crafting(true, false, 0.5f32, false, 40.0f32, 100.0f32)
+    assert !client_item_valid_for_crafting(false, false, 0.0f32, false, 100.0f32, 100.0f32)
+
+    assert client_radial_multi_use_target_actor(0x7000u64, false) == 0x7000u64
+    assert client_radial_multi_use_target_actor(0x7000u64, true) == 0u64
+    assert client_radial_multi_use_target_actor(0u64, false) == 0u64
 }

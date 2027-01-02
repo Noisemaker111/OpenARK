@@ -224,3 +224,126 @@ pub fn client_dino_seat_index_for_passenger(seats: Vec<u64>, passenger_ptr: u64)
     let passenger = blood_ark_functions.APrimalCharacter { object_flags: 0u32, internal_index: passenger_idx }
     dino.get_seat_index_for_passenger(passenger_ptr, chars, objs.items, passenger, mut objs.program, mut heard)
 }
+
+/// Evaluates `UPrimalItem::CanSpoil` directly through `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe UPrimalItem::CanSpoil
+pub fn client_item_can_spoil(is_blueprint: bool, spoiling_time: f32) -> bool {
+    let objs = ClientLiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent { object_flags: 0u32 })
+    let item = blood_ark_functions.UPrimalItem {
+        b_is_blueprint: is_blueprint,
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        spoiling_time,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    item.can_spoil(objs.items, invs, objs.program, mut heard)
+}
+
+/// Evaluates `UPrimalItem::CanDrop` directly through `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe UPrimalItem::CanDrop
+pub fn client_item_can_drop(allow_removal: bool, is_engram: bool, hide_inv: bool, hide_remote: bool, equipped: bool) -> bool {
+    let objs = ClientLiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent { object_flags: 0u32, b_has_cached_owner: true, cached_owner: 0u64 })
+    let item = blood_ark_functions.UPrimalItem {
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        b_allow_removal_from_inventory: allow_removal,
+        b_is_engram: is_engram,
+        b_hide_from_inventory_display: hide_inv,
+        b_hide_from_remote_inventory_display: hide_remote,
+        b_equipped_item: equipped,
+        b_only_equip_when_unconscious: false,
+        b_is_egg: false,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    item.can_drop(objs.items, uobjs, mut invs, objs.program, mut heard)
+}
+
+/// Evaluates `UPrimalItem::CanRepair` directly through `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe UPrimalItem::CanRepair
+pub fn client_item_can_repair(uses_durability: bool, allow_repair: bool, is_blueprint: bool, durability: f32, full: f32) -> bool {
+    let objs = ClientLiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let classes: Map<u64, blood_ark_functions.UClass> = Map.new()
+    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+        object_flags: 0u32,
+        b_has_cached_owner: true,
+        cached_owner: 0u64,
+        b_repairing_enabled: true,
+    })
+    let item = blood_ark_functions.UPrimalItem {
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        b_use_item_durability: uses_durability,
+        b_allow_repair: allow_repair,
+        b_is_blueprint: is_blueprint,
+        b_use_bp_get_item_durability_percentage: false,
+        crafting_resource_requirements_count: 1i32,
+        crafting_requires_inventory_component_count: 0i32,
+        item_durability: durability,
+        max_durabiltiy_override: full,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    item.can_repair(true, objs.items, classes, uobjs, mut invs, objs.program, mut heard)
+}
+
+/// Evaluates `UPrimalItem::IsValidForCrafting` directly through `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe UPrimalItem::IsValidForCrafting
+pub fn client_item_valid_for_crafting(counts: bool, any_charge: bool, least: f32, kept_full: bool, durability: f32, full: f32) -> bool {
+    let objs = ClientLiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_functions.UPrimalInventoryComponent {
+        object_flags: 0u32,
+        b_has_cached_owner: true,
+        cached_owner: 0u64,
+        b_override_crafting_min_durability_requirement: any_charge,
+        b_use_parent_structure_is_valid_crafting_resource: false,
+    })
+    let item = blood_ark_functions.UPrimalItem {
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        b_valid_crafting_resource: counts,
+        b_use_item_durability: full > 0.0f32,
+        b_prevent_native_item_broken: false,
+        b_use_bp_get_item_durability_percentage: false,
+        b_prevent_crafting_resource_at_full_durability: kept_full,
+        min_durability_for_crafting_resource: least,
+        item_durability: durability,
+        max_durabiltiy_override: full,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    item.is_valid_for_crafting(objs.items, uobjs, mut invs, objs.program, mut heard)
+}
+
+/// Evaluates `URadialSelectorHUD_MultiUse::GetTargetActor` directly through `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe URadialSelectorHUD_MultiUse::GetTargetActor
+pub fn client_radial_multi_use_target_actor(target_actor: u64, pending_kill: bool) -> u64 {
+    let objs = ClientLiveObjectTable.new()
+    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
+    let (idx, sn) = if target_actor != 0u64 {
+        actors.insert(target_actor, blood_ark_functions.AActor { object_flags: if pending_kill { 0x100u32 } else { 0u32 } })
+        objs.register(target_actor, 1i32)
+    } else {
+        (-1i32, 0i32)
+    }
+    let sel = blood_ark_functions.URadialSelectorHUD_MultiUse {
+        target_actor_object_index: idx,
+        target_actor_object_serial_number: sn,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    sel.get_target_actor(actors, objs.items, objs.program, mut heard)
+}
