@@ -426,6 +426,67 @@ test "ClientUpdateFreeCraftingMode routes via subobject RPC and isolates two cra
     assert rep_abs_close(ev.craft_graph.eval_item_percent(item, 9102u32), 0.2f32)
 }
 
+test "same-name foreign PrimalInventory1 RPC cannot clear established own session" {
+    let guid_cache = ClientNetGuidCache.new()
+    guid_cache.paths.insert(7693u32, "PrimalInventory1")
+    guid_cache.outers.insert(7693u32, 10u32)
+    guid_cache.paths.insert(7800u32, "PrimalInventory1")
+    guid_cache.outers.insert(7800u32, 10u32)
+    let ch_actors = Map.new<u32, u32>()
+    ch_actors.insert(CLIENT_CH_SHOOTER_CHARACTER, 10u32)
+    let status = ReplicatedPlayerStatus.default_empty()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let day_t: Option<f32> = .None
+    let dino_channels = Map.new<u32, u32>()
+    let ev = LiveRpcEvents.empty()
+    ev.note_own_inventory(7693u32)
+    ev.inventory_items.push(ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 5u32, archetype_guid: 323u32, quantity: 1u32,
+        slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C",
+        is_blueprint: true, allow_removal_from_inventory: true,
+    })
+
+    // Foreign subobject RPC masquerading under "PrimalInventory1" with GUID 7800.
+    let body = ClientBitWriter.new()
+    body.write_bit(false)
+    body.write_bit(false)
+    body.write_u32(7800u32)
+    body.write_bit(true)
+    body.write_bit(false)
+    body.write_call("UPrimalInventoryComponent", "ClientUpdateFreeCraftingMode", [wire_bit(true)])
+    let bunch = ClientBunch {
+        ch_index: CLIENT_CH_SHOOTER_CHARACTER, ch_type: NET_CH_ACTOR, open: false, close: false,
+        has_guids: false, has_must_be_mapped_guids: false,
+        num_bits: body.num_bits, data: move body.buf,
+    }
+    let (_, sub_props, _, _) = decode_actor_channel_bunch_full_into(
+        bunch, mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev,
+    )?
+    assert sub_props == 0u64
+    assert ev.own_inventory_guid == 7693u32
+    assert ev.inventory_items.len() == 1u64
+    assert !ev.inventory_free_crafting_for(7693u32)
+    assert !ev.inventory_free_crafting_for(7800u32)
+}
+
+@tag("game-files")
+test "resolve_inventory_crafting_speeds drains queued classes without fabricating missing client CDO overrides" {
+    provide { std.sys.Host } {
+        let client = std.sys.Env.var("OPENARK_ITEM_CLIENT_CONTENT") ?? ""
+        if client.is_empty() { return }
+        let ev = LiveRpcEvents.empty()
+        ev.note_inventory_class(9201u32, "/Game/PrimalEarth/CoreBlueprints/Inventories/PrimalInventoryBP_ChemBench.PrimalInventoryBP_ChemBench_C:PrimalInventory1")
+        assert ev.inventory_pending_speed_guids.len() == 1u64
+        resolve_inventory_crafting_speeds(client, mut ev)
+        assert ev.inventory_pending_speed_guids.is_empty()
+        assert ev.inventory_speed_checked.contains(9201u32)
+        // Client score bundle has 0 *PrimalInventory* assets; no override is fabricated.
+        assert !ev.inventory_crafting_speeds.contains(9201u32)
+        assert rep_abs_close(ev.inventory_crafting_speed_for(9201u32), 1.0f32)
+    }
+}
+
 @tag("game-files")
 test "frozen legacy three-field queue packets decode and live item metadata resolves from cooked client data" {
     provide { std.sys.Host } {

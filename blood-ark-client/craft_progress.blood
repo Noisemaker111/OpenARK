@@ -131,6 +131,10 @@ pub fn resolve_inventory_crafting_speed(content_root: str, class_path: str) -> O
         if quoted.len() < 2u64 { return .None }
         path = quoted[1].clone()
     }
+    if path.contains(":") {
+        let colon = path.split(":")
+        path = colon[0].clone()
+    }
     if !path.starts_with("/Game/") { return .None }
     let last = path.split("/")
     let parts = last[last.len() - 1u64].split(".")
@@ -151,6 +155,23 @@ pub fn resolve_inventory_crafting_speed(content_root: str, class_path: str) -> O
     }
     let val = drop_class_value(chain, "CraftingItemSpeed")
     if val.is_some() { .Some(drop_num(val, inventory_crafting_item_speed_default())) } else { .None }
+}
+
+/// Resolves `CraftingItemSpeed` for every newly replicated inventory subobject queued via
+/// `LiveRpcEvents.note_inventory_class`. Unmounted packages or classes without an override are
+/// marked checked and keep the client constructor default (`1.0`) without fabricating overrides.
+pub fn resolve_inventory_crafting_speeds(content_root: str, mut events: LiveRpcEvents) needs { std.sys.Fs } {
+    let pending = events.inventory_pending_speed_guids.clone()
+    events.inventory_pending_speed_guids.clear()
+    for inv_guid in pending {
+        if events.inventory_speed_checked.contains(inv_guid) { continue }
+        let class_path = events.inventory_class_paths.lookup(inv_guid) ?? ""
+        if class_path.is_empty() { continue }
+        if resolve_inventory_crafting_speed(content_root, class_path) is .Some(speed) {
+            events.set_inventory_crafting_speed(inv_guid, speed)
+        }
+        events.inventory_speed_checked.insert(inv_guid)
+    }
 }
 
 /// Builds progress runtime for a specific inventory component from replicated survivor status and

@@ -1320,20 +1320,31 @@ pub fn decode_actor_channel_bunch_full_into(
                 }
             } else if !is_actor && b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
                 let sub_name = guid_cache.path_of(target_guid)
+                // Only match a foreign "PrimalInventory1" name when no own inventory GUID is established yet.
                 let is_own_inv = target_guid != 0u32 && (
                     target_guid == rpc_events.own_inventory_guid
-                    || target_guid == player_status.inventory_comp_guid
-                    || sub_name == "PrimalInventory1"
+                    || (rpc_events.own_inventory_guid == 0u32 && (
+                        target_guid == player_status.inventory_comp_guid
+                        || sub_name == "PrimalInventory1"
+                    ))
                 )
+                let is_foreign_own_name = target_guid != 0u32
+                    && rpc_events.own_inventory_guid != 0u32
+                    && target_guid != rpc_events.own_inventory_guid
+                    && sub_name == "PrimalInventory1"
                 if is_own_inv {
                     if player_status.inventory_comp_guid == 0u32 {
                         player_status.inventory_comp_guid = target_guid
                     }
-                    rpc_events.note_own_inventory(target_guid)
+                    if rpc_events.own_inventory_guid == 0u32 {
+                        rpc_events.note_own_inventory(target_guid)
+                    }
                     let n_inv = decode_inventory_subobject_rpc_block(target_guid, mut pr, pbuf, mut rpc_events) catch {
                         ClientNetError { .. } => 0u64
                     }
                     sub_props += n_inv
+                } else if is_foreign_own_name {
+                    // Ignore foreign subobject RPCs masquerading under "PrimalInventory1".
                 } else {
                     if player_status.move_comp_guid == 0u32 && target_guid != 0u32 {
                         player_status.move_comp_guid = target_guid
@@ -1396,6 +1407,7 @@ pub fn decode_actor_channel_bunch_full_into(
             } else if sub_name == "PrimalInventory1" {
                 player_status.inventory_comp_guid = target_guid
                 rpc_events.note_own_inventory(target_guid)
+                if !made.is_empty() { rpc_events.note_inventory_class(target_guid, made.clone()) }
                 for n in news {
                     player_status.received_subobject = true
                     if n.name == "MaxInventoryWeight" { player_status.max_inventory_weight = n.v.f32() }
@@ -1406,7 +1418,10 @@ pub fn decode_actor_channel_bunch_full_into(
                 sub_props += 1u64
             }
         } else if is_structure && !is_actor {
-            // Capture the structure's replicated `PrimalInventoryComponent` subobject NetGUID
+            // Capture the structure's replicated `PrimalInventoryComponent` subobject NetGUID and class path
+            if target_guid != 0u32 && !made.is_empty() {
+                rpc_events.note_inventory_class(target_guid, made.clone())
+            }
             if target_guid != 0u32 && built is .Some(st) {
                 let holds = st.clone()
                 holds.inv_comp_guid = target_guid

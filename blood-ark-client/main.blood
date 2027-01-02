@@ -1633,6 +1633,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                     for issue in resolve_item_presentations(dirs.content_root, mut sess.rpc_events.remote_inventory_items) { write_line("item_presentation: $issue") }
                     resolve_item_craft_metadata(dirs.content_root, mut sess.rpc_events.inventory_items)
                     resolve_item_craft_metadata(dirs.content_root, mut sess.rpc_events.remote_inventory_items)
+                    resolve_inventory_crafting_speeds(dirs.content_root, mut sess.rpc_events)
                     let hst = sess.player_status.to_hud_stats()
                     if sess.player_status.received_subobject {
                         let _ = sync_hud_from_live_session(mut umg_hud, sess.player_status, sess.rpc_events.inventory_items.view_of())
@@ -2208,6 +2209,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                             for issue in resolve_item_presentations(dirs.content_root, mut sess.rpc_events.remote_inventory_items) { write_line("item_presentation: $issue") }
                             resolve_item_craft_metadata(dirs.content_root, mut sess.rpc_events.inventory_items)
                             resolve_item_craft_metadata(dirs.content_root, mut sess.rpc_events.remote_inventory_items)
+                            resolve_inventory_crafting_speeds(dirs.content_root, mut sess.rpc_events)
                             let inv_log = ""
                             for li in 0..sess.rpc_events.inventory_items.len() {
                                 let lit = sess.rpc_events.inventory_items[li]

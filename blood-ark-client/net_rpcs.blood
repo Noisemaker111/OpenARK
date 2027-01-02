@@ -284,6 +284,18 @@ pub fn LiveRpcEvents.inventory_crafting_speed_for(events: LiveRpcEvents, inv_gui
     if inv_guid == events.own_inventory_guid { events.inventory_crafting_speed } else { inventory_crafting_item_speed_default() }
 }
 
+/// Records the replicated class path for an inventory component subobject so
+/// `resolve_inventory_crafting_speeds` can load `CraftingItemSpeed` from mounted client assets.
+pub fn LiveRpcEvents.note_inventory_class(mut events: LiveRpcEvents, inv_guid: u32, class_path: str) {
+    if inv_guid == 0u32 || class_path.is_empty() { return }
+    if events.inventory_class_paths.lookup(inv_guid) is .Some(existing) && existing == class_path {
+        return
+    }
+    events.inventory_class_paths.insert(inv_guid, class_path.clone())
+    let _ = events.inventory_speed_checked.remove(inv_guid)
+    events.inventory_pending_speed_guids.push(inv_guid)
+}
+
 /// Once an own inventory session is established (by `ClientStartReceivingActorItems` or the
 /// first item/queue RPC), incremental packets belonging to any other component GUID (higher OR
 /// lower) cannot wipe or mutate the active inventory. Only `ClientStartReceivingActorItems` starts
@@ -608,6 +620,12 @@ pub struct LiveRpcEvents {
     pub inventory_free_crafting: Map<u32, bool>
     /// Per-inventory `CraftingItemSpeed` values keyed by real network GUID.
     pub inventory_crafting_speeds: Map<u32, f32>
+    /// Replicated class paths for inventory subobjects keyed by real network GUID.
+    pub inventory_class_paths: Map<u32, str>
+    /// Inventory GUIDs already queried against mounted client CDO assets.
+    pub inventory_speed_checked: Set<u32>
+    /// Newly seen inventory GUIDs queued for `resolve_inventory_crafting_speeds`.
+    pub inventory_pending_speed_guids: Vec<u32>
     /// Persistent object graph backing generated `UPrimalItem::get_crafting_percent`.
     pub craft_graph: CraftRuntimeGraph
 }
@@ -672,6 +690,9 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         crop_growth_speed_multiplier: 1.0f32,
         inventory_free_crafting: Map.new(),
         inventory_crafting_speeds: Map.new(),
+        inventory_class_paths: Map.new(),
+        inventory_speed_checked: Set.new(),
+        inventory_pending_speed_guids: Vec.new<u32>(),
         craft_graph: CraftRuntimeGraph.new(),
     }
 }
