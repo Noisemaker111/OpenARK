@@ -499,6 +499,96 @@ pub fn fx_mesh_and_ribbon_flags(rot_offset: i32, rot_active: bool, render_axis_o
     (mesh.get_mesh_rotation_offset(), mesh.is_mesh_rotation_active(), rib.should_use_prerender_view())
 }
 
+/// Evaluates whether a particle system component should activate via lifted `ShooterGame.exe`
+/// `UParticleSystemComponent::ShouldActivate`.
+/// @derived ShooterGame.exe UParticleSystemComponent::ShouldActivate
+@budget(max_heap_allocs: 0)
+pub fn fx_system_should_activate(is_active: bool, was_deactivated: bool, was_completed: bool) -> bool {
+    let psc = blood_ark_functions.UParticleSystemComponent {
+        b_is_active: is_active,
+        b_was_deactivated: was_deactivated,
+        b_was_completed: was_completed,
+    }
+    psc.should_activate()
+}
+
+/// Queries particle system material count and LOD/event module filtering via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UParticleSystemComponent::GetNumMaterials
+@budget(max_heap_allocs: 0)
+pub fn fx_system_materials_and_module_filters(
+    has_template: bool,
+    emitter_count: i32,
+    lod_validity: u8,
+    lod_index: i32,
+    event_gen_type: u8,
+    event_type: u32,
+) -> (i32, bool, bool) {
+    let psc = blood_ark_functions.UParticleSystemComponent {
+        template: if has_template { 1u64 } else { 0u64 },
+    }
+    let ps = blood_ark_functions.UParticleSystem { emitters_count: emitter_count }
+    let pm = blood_ark_functions.UParticleModule { lod_validity }
+    let ev = blood_ark_functions.UParticleModuleEventReceiverBase { event_generator_type: event_gen_type }
+    (
+        psc.get_num_materials(ps),
+        pm.is_used_in_lod_level(lod_index),
+        ev.will_process_particle_event(event_type),
+    )
+}
+
+/// Sums active particles across emitter instances via lifted `ShooterGame.exe`
+/// `UParticleSystemComponent::GetNumActiveParticles`.
+/// @derived ShooterGame.exe UParticleSystemComponent::GetNumActiveParticles
+pub fn fx_system_total_active_particles(counts: Vec<i32>) -> i32 {
+    let ptrs: Vec<u64> = []
+    let insts: Vec<blood_ark_functions.FParticleEmitterInstance> = []
+    for i in 0u64..counts.len() {
+        ptrs.push(if counts[i] >= 0i32 { i + 1u64 } else { 0u64 })
+        insts.push(blood_ark_functions.FParticleEmitterInstance { active_particles: counts[i] })
+    }
+    let psc = blood_ark_functions.UParticleSystemComponent {
+        emitter_instances_count: counts.len().to_i32(),
+        emitter_instances___: ptrs,
+    }
+    psc.get_num_active_particles(insts)
+}
+
+/// Evaluates constant vector distribution locking and range via lifted `ShooterGame.exe`
+/// `UDistributionVectorConstant`.
+/// @derived ShooterGame.exe UDistributionVectorConstant::GetValue
+@budget(max_heap_allocs: 0)
+pub fn fx_distribution_vector_constant(
+    cx: f32, cy: f32, cz: f32,
+    locked_axes: u8,
+) -> ((f32, f32, f32), (f32, f32, f32), (f32, f32, f32)) {
+    let d = blood_ark_functions.UDistributionVectorConstant {
+        constant_x: cx,
+        constant_y: cy,
+        constant_z: cz,
+        locked_axes,
+    }
+    let val = d.get_value(0.0f32, 0u64, 0i32, 0u64)
+    let lo = blood_ark_functions.FVector {}
+    let hi = blood_ark_functions.FVector {}
+    d.get_range(mut lo, mut hi)
+    ((val.x, val.y, val.z), (lo.x, lo.y, lo.z), (hi.x, hi.y, hi.z))
+}
+
+/// Queries particle light module type and spawn module max burst count via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UParticleModuleSpawn::GetMaximumBurstCount
+pub fn fx_module_light_type_and_max_burst(burst_counts: Vec<i32>) -> (u32, i32) {
+    let bursts: Vec<blood_ark_functions.FParticleBurst> = []
+    for i in 0u64..burst_counts.len() {
+        bursts.push(blood_ark_functions.FParticleBurst { count: burst_counts[i] })
+    }
+    let sp = blood_ark_functions.UParticleModuleSpawn {
+        burst_list_count: bursts.len().to_i32(),
+        burst_list: bursts,
+    }
+    let lt = blood_ark_functions.UParticleModuleLight {}.get_module_type()
+    (lt, sp.get_maximum_burst_count())
+}
+
 /// Returns the dynamic vertex stride for a mesh emitter via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FDynamicMeshEmitterData::GetDynamicVertexStride
 @budget(max_heap_allocs: 0)

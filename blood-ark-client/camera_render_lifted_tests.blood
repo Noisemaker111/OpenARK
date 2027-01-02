@@ -154,3 +154,132 @@ test "static_mesh_proxy_flags, scene_renderer_should_render_translucency, ao_pas
     assert std.f32.abs(sky_light_component_brightness(2.5f32, 4.0f32) - 10.0f32) < 1.0e-4f32
     assert sky_light_component_brightness(0.0f32, 4.0f32) == 0.0f32
 }
+
+test "wind_source_parameters evaluates directional and point wind sources" {
+    let (d_on, dx, dy, dz, dsp, dg) = wind_source_parameters(
+        false,
+        math.Vec3.new(0.0f32, 0.0f32, 0.0f32),
+        math.Vec3.new(1.0f32, 0.0f32, 0.0f32),
+        0.0f32, 2.0f32, 5.0f32,
+        math.Vec3.new(100.0f32, 0.0f32, 0.0f32),
+    )
+    assert d_on && std.f32.abs(dx - 2.0f32) < 1.0e-4f32 && dy == 0.0f32 && dz == 0.0f32
+    assert std.f32.abs(dsp - 5.0f32) < 1.0e-4f32 && std.f32.abs(dg - 2.0f32) < 1.0e-4f32
+
+    let (p_out, px, _, _, _, _) = wind_source_parameters(
+        true,
+        math.Vec3.new(0.0f32, 0.0f32, 0.0f32),
+        math.Vec3.new(0.0f32, 0.0f32, 0.0f32),
+        10.0f32, 2.0f32, 3.0f32,
+        math.Vec3.new(20.0f32, 0.0f32, 0.0f32),
+    )
+    assert !p_out && px == 0.0f32
+
+    let (p_in, ix, _, _, isp, _) = wind_source_parameters(
+        true,
+        math.Vec3.new(0.0f32, 0.0f32, 0.0f32),
+        math.Vec3.new(0.0f32, 0.0f32, 0.0f32),
+        10.0f32, 2.0f32, 3.0f32,
+        math.Vec3.new(5.0f32, 0.0f32, 0.0f32),
+    )
+    assert p_in && std.f32.abs(ix - 1.5f32) < 1.0e-4f32 && std.f32.abs(isp - 3.0f32) < 1.0e-4f32
+}
+
+test "reflection_capture_influence_radii, material_property_active_and_flags, and material_instance_base_overrides" {
+    let (box_r, plane_r) = reflection_capture_influence_radii(2.0f32, 3.0f32, 4.0f32, 1.0f32, 2.0f32)
+    assert std.f32.abs(box_r - std.f32.sqrt(50.0f32)) < 1.0e-4f32
+    assert std.f32.abs(plane_r - 10.0f32) < 1.0e-4f32
+
+    let (op_emissive, masked, two_sided) = material_property_active_and_flags(0u8, 1u8, 1u8, true, true, 0u32)
+    assert op_emissive && masked && two_sided
+    let (pp_active, _, _) = material_property_active_and_flags(3u8, 0u8, 0u8, false, false, 1u32)
+    assert !pp_active
+
+    let (hm, mv, ht, tv) = material_instance_base_overrides(true, 1u8, true, true)
+    assert hm && mv && ht && tv
+    let (hm0, _, ht0, _) = material_instance_base_overrides(false, 1u8, true, true)
+    assert !hm0 && !ht0
+
+    let cam = Camera.look_at(
+        math.Vec3.new(10.0f32, 5.0f32, 20.0f32),
+        math.Vec3.new(0.0f32, 2.0f32, 0.0f32),
+        1920u32, 1080u32, 0.8f32, 1000.0f32,
+    )
+    let (m12, m13, m14, m15) = view_rotation_proj_translation_zeroed(cam)
+    assert m12 == 0.0f32 && m13 == 0.0f32 && std.f32.abs(m14) > 0.0f32 && m15 == 0.0f32
+}
+
+test "scene_component, static_mesh_light_map, skinned_mesh, and texture surface lifted helpers" {
+    let (loc, vis) = scene_component_world_location_and_visible(math.Vec3.new(3.0f32, 4.0f32, 5.0f32), false, true)
+    assert loc.x == 3.0f32 && loc.y == 4.0f32 && loc.z == 5.0f32 && vis
+    let (_, hid) = scene_component_world_location_and_visible(math.Vec3.new(0.0f32, 0.0f32, 0.0f32), true, true)
+    assert !hid
+
+    let (ok0, w0, h0) = static_mesh_light_map_resolution(false, true, 128i32, 64i32)
+    assert !ok0 && w0 == 0i32 && h0 == 0i32
+    let (ok1, w1, h1) = static_mesh_light_map_resolution(true, true, 128i32, 64i32)
+    assert ok1 && w1 == 128i32 && h1 == 128i32
+    let (ok2, w2, h2) = static_mesh_light_map_resolution(true, false, 128i32, 64i32)
+    assert ok2 && w2 == 64i32 && h2 == 64i32
+
+    let (mats, socks) = skinned_mesh_materials_and_sockets(true, 4i32, 2i32)
+    assert mats == 4i32 && socks
+    let (mats0, socks0) = skinned_mesh_materials_and_sockets(false, 4i32, 2i32)
+    assert mats0 == 0i32 && !socks0
+
+    let (rw, rh, dw, dh) = texture_surface_dimensions(512i32, 256i32, 128i32, 64i32)
+    assert rw == 512.0f32 && rh == 256.0f32 && dw == 128.0f32 && dh == 64.0f32
+}
+
+test "particle system activation, material count, active total, LOD, and event filters" {
+    assert fx_system_should_activate(false, false, false)
+    assert !fx_system_should_activate(true, false, false)
+    assert fx_system_should_activate(true, true, false)
+    assert fx_system_should_activate(true, false, true)
+
+    let (mc, in_lod, ev_ok) = fx_system_materials_and_module_filters(true, 5i32, 0b0000_0101u8, 2i32, 2u8, 2u32)
+    assert mc == 5i32 && in_lod && ev_ok
+    let (mc0, out_lod, ev_no) = fx_system_materials_and_module_filters(false, 5i32, 0b0000_0101u8, 1i32, 2u8, 3u32)
+    assert mc0 == 0i32 && !out_lod && !ev_no
+
+    let counts: Vec<i32> = [10i32, -1i32, 25i32, 7i32]
+    assert fx_system_total_active_particles(counts) == 42i32
+    assert fx_system_total_active_particles([]) == 0i32
+}
+
+test "scene lights, wind summary, material interface, proxy occlusion, and distance field flags" {
+    let (has_l, fl, fog, wx, wy, wz, ww) = scene_lights_and_wind_summary(
+        0i32, true, 3u32, 0x42u64,
+        2.0f32, 4.0f32, math.Vec3.new(1.0f32, 0.0f32, 0.0f32),
+    )
+    assert has_l && fl == 3u32 && fog == 0x42u64
+    assert std.f32.abs(wx - 2.0f32) < 1.0e-4f32 && wy == 0.0f32 && wz == 0.0f32 && std.f32.abs(ww - 4.0f32) < 1.0e-4f32
+
+    let (no_l, _, _, _, _, wz0, _) = scene_lights_and_wind_summary(
+        0i32, false, 3u32, 0u64,
+        0.0f32, 0.0f32, math.Vec3.new(0.0f32, 0.0f32, 0.0f32),
+    )
+    assert !no_l && wz0 == 1.0f32
+
+    let (db, es, rm_occ, sk_occ) = material_interface_and_proxy_occlusion(1.5f32, 2.0f32, false)
+    assert std.f32.abs(db - 1.5f32) < 1.0e-5f32 && std.f32.abs(es - 2.0f32) < 1.0e-5f32 && rm_occ && sk_occ
+    let (_, _, rm_no, sk_no) = material_interface_and_proxy_occlusion(1.0f32, 1.0f32, true)
+    assert !rm_no && !sk_no
+
+    assert static_mesh_has_distance_field(true, true, false, 8i32, 8i32, 8i32)
+    assert !static_mesh_has_distance_field(false, true, true, 8i32, 8i32, 8i32)
+    assert !static_mesh_has_distance_field(true, true, false, 0i32, 0i32, 0i32)
+}
+
+test "particle distribution vector constant locking and light/spawn module helpers" {
+    let (v0, lo0, hi0) = fx_distribution_vector_constant(1.0f32, 2.0f32, 3.0f32, 0u8)
+    assert v0.0 == 1.0f32 && v0.1 == 2.0f32 && v0.2 == 3.0f32
+    assert lo0.0 == 1.0f32 && hi0.2 == 3.0f32
+
+    let (v_lock, _, _) = fx_distribution_vector_constant(4.0f32, 9.0f32, 12.0f32, 4u8)
+    assert v_lock.0 == 4.0f32 && v_lock.1 == 4.0f32 && v_lock.2 == 4.0f32
+
+    let bursts: Vec<i32> = [5i32, 12i32, 3i32]
+    let (lt, max_b) = fx_module_light_type_and_max_burst(bursts)
+    assert lt == 7u32 && max_b == 20i32
+}
