@@ -48,7 +48,7 @@ fn set_up_item(c: ClassSettings, asked_as_blueprint: bool) -> ItemSetup {
         weapon: c.text("WeaponTemplate"),
         takes_colours: c.on("bAllowCustomColors"),
         coloured,
-        slots: !is_blueprint && !bare_skin && (c.allow_slotting(0u64, false) ?? c.on("bCanSlot")),
+        slots: c.on("bCanSlot") && !is_blueprint && !bare_skin,
         equips: c.on("bAllowEquppingItem") && !is_blueprint && (!bare_skin || trophy),
         spoils_in: c.number("SpoilingTime"),
         never_ground: c.on("bForcePreventGrinding") || class_name_of(c.package).contains("PrimalItemSkin_TT"),

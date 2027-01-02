@@ -104,8 +104,8 @@ pub fn read_dino_anims(roots: ArkMapRoots, package: str) -> Option<DinoAnimFacts
 
 /// What it plays when it has gained a level.
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetDinoLevelUpAnimation_Implementation (0x006d9270)
-fn DinoAnimFacts.cheer(f: DinoAnimFacts, swims: bool) -> str {
-    if !f.level_up_own.is_empty() { f.level_up_own.clone() } else if swims && !f.cuddled_swimming.is_empty() { f.cuddled_swimming.clone() } else { f.cuddled.clone() }
+fn DinoAnimFacts.cheer(f: DinoAnimFacts, _swims: bool) -> str {
+    if !f.level_up_own.is_empty() { f.level_up_own.clone() } else { f.cuddled.clone() }
 }
 
 /// Each montage in `AnimationsPreventInput` with the seconds it holds its creature: until only its blend-out is left.
