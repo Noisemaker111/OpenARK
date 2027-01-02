@@ -6,6 +6,9 @@ struct AskedDamage {
     book: ClassBook = ClassBook.new()
     type_has_bp: Map<str, bool> = Map.new<str, bool>()
     own_has_bp: Map<str, bool> = Map.new<str, bool>()
+    controller_allows_target: Map<str, bool> = Map.new<str, bool>()
+    walk_prevented_cache: Map<str, bool> = Map.new<str, bool>()
+    wander_has_bp_cache: Map<str, bool> = Map.new<str, bool>()
     hides: Map<str, Hide> = Map.new<str, Hide>()
     types: Map<str, WeaponDamage> = Map.new<str, WeaponDamage>()
     max_healths: Map<str, f32> = Map.new<str, f32>()
@@ -66,6 +69,116 @@ priv fn AskedDamage.ensure_server(mut d: AskedDamage, roots: ArkMapRoots) needs 
     d.srv = .Some(move srv)
 }
 
+priv fn chain_has_fn(roots: ArkMapRoots, pkg: str, fn_name: str) -> bool needs { std.sys.Fs } {
+    if pkg.is_empty() { return false }
+    let target = ascii_lower_str(fn_name)
+    let line = blueprint_line(roots, pkg)
+    let found = false
+    for k in 0..line.len() {
+        let _ = roots.with_open_package(line[k]) { _, p =>
+            for i in 0..p.exports.len() {
+                if p.class_of(p.exports[i]) == "Function" && ascii_lower_str(p.name(p.exports[i].object_name)) == target { found = true; break }
+            }
+        }
+        if found { return true }
+    }
+    false
+}
+
+/// Matches `script_targets.blood::best_by_script`: when the creature's AIController sets
+/// `bUseBPUpdateBestTarget`, stock invokes `BPUpdateBestTarget` (whose native placeholder returns null).
+fn AskedDamage.find_target_allows(mut d: AskedDamage, roots: ArkMapRoots, pkg: str) -> bool needs { std.sys.Fs } {
+    if pkg.is_empty() { return true }
+    if d.controller_allows_target.lookup(pkg) is .Some(v) { return v }
+    let brain = mind_of(roots, pkg)
+    let allowed = true
+    if !brain.is_empty() && (read_cooked_class_bool(roots, brain.clone(), "bUseBPUpdateBestTarget") ?? false) {
+        if !chain_has_fn(roots, brain, "BPUpdateBestTarget") {
+            allowed = false
+        } else {
+            d.ensure_server(roots)
+            if std.mem.take(mut d.srv) is .Some(srv) {
+                let rt = srv.script_runtime()
+                rt.host.world_time = 1000.0
+                load_class_for_damage(mut rt, roots, brain, false)
+                let brain_class = class_name_of(brain)
+                if !rt.has_script(brain_class, "BPUpdateBestTarget") {
+                    allowed = false
+                } else {
+                    let ctrl = rt.spawn_bp_actor(brain_class, Vec3.zero(), .None)
+                    let target = rt.spawn_bp_actor("ShooterCharacter", Vec3.zero(), .None)
+                    let said = rt.host.raise_whole(ctrl, "BPUpdateBestTarget", [.Object(.Some(target)), .Bool(false), .Bool(false)])
+                    allowed = match said {
+                        .Some(res) => res.return_value.as_object().is_some()
+                        .None => false
+                    }
+                    rt.host.destroy_actor(target)
+                    rt.host.destroy_actor(ctrl)
+                    let _ = rt.host.flush_pending_kill()
+                }
+                srv.creature_scripts.rt = .Some(move rt)
+                d.srv = .Some(move srv)
+            }
+        }
+    }
+    d.controller_allows_target.insert(pkg.clone(), allowed)
+    allowed
+}
+
+/// Matches `APrimalCharacter::AllowMovementMode(MOVE_Walking, 0)` calling `ACharacter::BP_PreventMovementMode`.
+fn AskedDamage.walking_prevented(mut d: AskedDamage, roots: ArkMapRoots, pkg: str) -> bool needs { std.sys.Fs } {
+    if pkg.is_empty() { return false }
+    if d.walk_prevented_cache.lookup(pkg) is .Some(v) { return v }
+    let blocked = false
+    if chain_has_fn(roots, pkg, "BP_PreventMovementMode") {
+        d.ensure_server(roots)
+        if std.mem.take(mut d.srv) is .Some(srv) {
+            let rt = srv.script_runtime()
+            rt.host.world_time = 1000.0
+            load_class_for_damage(mut rt, roots, pkg, false)
+            let cls = class_name_of(pkg)
+            if rt.has_script(cls, "BP_PreventMovementMode") {
+                let victim = rt.spawn_bp_actor(cls, Vec3.zero(), .None)
+                if rt.host.raise(victim, "BP_PreventMovementMode", [.Byte(1u8), .Byte(0u8)]) is .Some(v) {
+                    blocked = v.as_bool()
+                }
+                rt.host.destroy_actor(victim)
+                let _ = rt.host.flush_pending_kill()
+            }
+            srv.creature_scripts.rt = .Some(move rt)
+            d.srv = .Some(move srv)
+        }
+    }
+    d.walk_prevented_cache.insert(pkg.clone(), blocked)
+    blocked
+}
+
+/// Runs `OverrideRandomWanderLocation` / `OverrideFinalWanderLocation` via `blood-ark-bpvm` when defined on `pkg`.
+fn AskedDamage.override_wander(mut d: AskedDamage, roots: ArkMapRoots, pkg: str, at: Vec3, goal: Vec3) -> Vec3 needs { std.sys.Fs } {
+    if pkg.is_empty() { return goal }
+    let has = match d.wander_has_bp_cache.lookup(pkg) {
+        .Some(v) => v
+        .None => {
+            let found = chain_has_fn(roots, pkg, "OverrideRandomWanderLocation") || chain_has_fn(roots, pkg, "OverrideFinalWanderLocation")
+            d.wander_has_bp_cache.insert(pkg.clone(), found)
+            found
+        }
+    }
+    if !has { return goal }
+    d.ensure_server(roots)
+    let .Some(srv) = std.mem.take(mut d.srv) else { return goal }
+    let rt = srv.script_runtime()
+    rt.host.world_time = 1000.0
+    load_class_for_damage(mut rt, roots, pkg, false)
+    let victim = rt.spawn_bp_actor(class_name_of(pkg), at, .None)
+    let to = rt.host.creature_strolls_to(victim, blood_ark_bpvm.Vec3.new(goal.x, goal.y, goal.z))
+    rt.host.destroy_actor(victim)
+    let _ = rt.host.flush_pending_kill()
+    srv.creature_scripts.rt = .Some(move rt)
+    d.srv = .Some(move srv)
+    Vec3.new(to.x, to.y, to.z)
+}
+
 fn AskedDamage.answer(mut d: AskedDamage, roots: ArkMapRoots, function: str, q: StockAnswer, facts: Map<str, str>) -> Vec<f32> needs { std.sys.Fs } {
     let n = Vec.new<f32>()
     for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
@@ -111,7 +224,7 @@ fn AskedDamage.answer(mut d: AskedDamage, roots: ArkMapRoots, function: str, q: 
         let rt = srv.script_runtime()
         rt.host.world_time = 1000.0
         load_class_for_damage(mut rt, roots, hide_pkg, false)
-        if has_type { load_class_for_damage(mut rt, roots, type_pkg, true) }
+        if has_type || has_own { load_class_for_damage(mut rt, roots, type_pkg, has_type) }
         let victim = rt.spawn_bp_actor(class_name_of(hide_pkg), Vec3.zero(), .None)
         let _ = rt.host.memory.try_set_property(victim, "MyCharacterStatusComponent", .Object(.Some(victim)))
         let v_team = if its { 1000001i32 } else { 50i32 }

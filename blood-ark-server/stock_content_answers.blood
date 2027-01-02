@@ -71,7 +71,33 @@ fn AskedContent.answer(mut c: AskedContent, function: str, q: StockAnswer, of_mi
     if asks_of_node(function) { return if c.available() { .Some(c.node.answer(c.roots, function, q)) } else { .None } }
     if of_settings { return if c.available() { .Some(c.settings.answer(c.roots, q, facts)) } else { .None } }
     if function == "ANPCZoneManager::SpawnFromEntries" { return if c.available() { .Some(c.spawned(q)) } else { .None } }
-    if function == FIND_TARGET && c.available() && (c.hunters.of(c.roots, q.subject).traits.marks & TRAIT_NEVER_WANTED) != 0u32 { return .Some([0.0f32]) }
+    if function == FIND_TARGET && c.available() && ((c.hunters.of(c.roots, q.subject).traits.marks & TRAIT_NEVER_WANTED) != 0u32 || !c.damage.find_target_allows(c.roots, q.subject)) { return .Some([0.0f32]) }
+    if (function == "UCharacterMovementComponent::FindFloor" || function == "UCharacterMovementComponent::AdjustFloorHeight") && c.available() {
+        let n = Vec.new<f32>()
+        for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
+        if n[10] != 0.0f32 && c.damage.walking_prevented(c.roots, q.subject) {
+            let reach = f32_max(n[2] + FLOOR_REACH, FLOOR_GAP_MAX)
+            if function == "UCharacterMovementComponent::FindFloor" { return .Some([0.0f32, reach]) }
+            let shape = CharacterCollisionShape { half_height: n[0], radius: n[1], step_height: n[2], floor_z: n[3], tamed_floor_z: n[3] }
+            let w = sloping_ground(n[4], n[5], n[7], n[8], n[9], 20000.0f32)
+            let look = w.look_below(Vec3.new(n[4], n[5], n[6]), shape, n[3])
+            let blocked = FloorLook { floor: .None, distance: reach, touches: look.touches }
+            return .Some([n[6] - blocked.lowering()])
+        }
+    }
+    if function == "APrimalDinoAIController::GetRandomWanderDestination" && c.available() {
+        let n = Vec.new<f32>()
+        for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
+        if n[10] != 0.0f32 { return .Some([0.0f32, 0.0f32, 0.0f32]) }
+        let w = sloping_ground(n[4], n[5], n[7], n[8], n[9], 50000.0f32)
+        let dice = dice_of(answer_int(q.inputs[0]), 12u64)
+        let rolls = [0.0f32; 12]
+        for k in 0..12u64 { rolls[k] = dice[k].to_f32() / 32767.0f32 }
+        let at = Vec3.new(n[4], n[5], n[6])
+        let goal = w.wander_place(at, n[3], n[1], n[2], rolls) ?? Vec3.new(0.0f32, 0.0f32, 0.0f32)
+        let to = c.damage.override_wander(c.roots, q.subject, at, goal)
+        return .Some([to.x, to.y, to.z])
+    }
     if function == TARGET_WISH || function == ATTACK_CHOICE || function == IN_REACH || function == MAY_LAND { return if c.available() { .Some(c.hunters.answer(c.roots, function, q)) } else { .None } }
     if asks_what_a_creature_is(function) || function == "APrimalCharacter::GetKillXP" && q.inputs[1].len() == 8u64 { return if c.available() { .Some(c.creature_is(function, q)) } else { .None } }
     if asks_a_creature_class(function) { return if c.available() { .Some(c.answer_creature_class(function, q)) } else { .None } }
