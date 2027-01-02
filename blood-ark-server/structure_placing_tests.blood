@@ -150,3 +150,27 @@ test "ServerRequestPlaceStructure refuses dead, unconscious, and out-of-range pl
         assert srv.inventories[0].find_by_id(item_id).is_none()
     }
 }
+
+test "placement encroachment and floor check refuse obstructed and floating ground placements" {
+    let sw = StructureWorld.new()
+    let col = CollisionWorld.empty()
+    let cache = NetGuidCache.new()
+    let req = PlaceStructureRequest {
+        kind: STRUCT_STORAGE_BOX, build_location: Vec3.new(0.0f32, 0.0f32, 0.0f32), build_yaw: 0.0f32,
+        parent_guid: NetworkGuid.invalid(), snap_point_cycle: 0i32, want_snap: false,
+        owner_tribe_id: 1i32, owner_steam_id: 1u64,
+    }
+    assert sw.place_structure(req, "Builder", "", col, mut cache) is .Placed { .. }
+    let sset = native_settings("PrimalStructure")
+    let placed_guid = sw.structures[0].actor_guid
+    // Same spot is blocked unless ignored as parent.
+    assert placement_encroachment_blocked(sw, sset, Vec3.new(0.0f32, 0.0f32, 0.0f32), 0.0f32, NetworkGuid.invalid())
+    assert !placement_encroachment_blocked(sw, sset, Vec3.new(0.0f32, 0.0f32, 0.0f32), 0.0f32, placed_guid)
+    assert !placement_encroachment_blocked(sw, sset, Vec3.new(200.0f32, 0.0f32, 0.0f32), 0.0f32, NetworkGuid.invalid())
+    // With floor geometry at z=0, z=10 passes while floating z=200 fails PlacementFloorCheckZExtent (40*2=80).
+    let tris = Vec.new<WorldTri>()
+    tris.push(WorldTri.new(Vec3.new(-500.0f32, -500.0f32, 0.0f32), Vec3.new(500.0f32, -500.0f32, 0.0f32), Vec3.new(0.0f32, 500.0f32, 0.0f32), 0u32, 0u16))
+    col.static_bvh = TriMeshBvh.build(move tris, 4u64, true)
+    assert placement_floor_ok(sw, col, sset, Vec3.new(100.0f32, 0.0f32, 10.0f32))
+    assert !placement_floor_ok(sw, col, sset, Vec3.new(100.0f32, 0.0f32, 200.0f32))
+}

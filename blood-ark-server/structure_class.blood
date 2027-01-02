@@ -210,3 +210,41 @@ pub fn placement_in_range(s: ClassSettings, builder: Vec3, target: Vec3) -> bool
     if lim.max_z_above_player > 0.0f32 && dz > lim.max_z_above_player { return false }
     true
 }
+
+/// Whether a live non-destroyed structure encroaches inside `s`'s cooked placement box at `origin`/`yaw`.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild PlacementEncroachmentCheckOffset, PlacementEncroachmentBoxExtent, PlacementTraceScale
+pub fn placement_encroachment_blocked(
+    sw: StructureWorld,
+    s: ClassSettings,
+    origin: Vec3,
+    yaw: f32,
+    ignore_guid: NetworkGuid,
+) -> bool {
+    if !s.on("bUsePlacementCollisionCheck") { return false }
+    let (center, extent) = placement_encroachment_box(s, origin, yaw)
+    if extent.x <= 0.0f32 && extent.y <= 0.0f32 && extent.z <= 0.0f32 { return false }
+    for i in 0..sw.structures.len() {
+        let other = sw.structures[i]
+        if other.destroyed { continue }
+        if ignore_guid.is_valid() && other.actor_guid == ignore_guid { continue }
+        let dx = std.f32.abs(other.x - center.x)
+        let dy = std.f32.abs(other.y - center.y)
+        let dz = std.f32.abs(other.z - center.z)
+        if dx < extent.x && dy < extent.y && dz < extent.z { return true }
+    }
+    false
+}
+
+/// Whether a ground-placed piece has terrain or a supporting floor within `PlacementFloorCheckZExtent`
+/// when collision geometry is loaded.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild bForcePlacingOnGround, PlacementFloorCheckZExtent
+pub fn placement_floor_ok(sw: StructureWorld, col: CollisionWorld, s: ClassSettings, origin: Vec3) -> bool {
+    if !s.on("bForcePlacingOnGround") || col.static_bvh.tris.is_empty() { return true }
+    let lim = placement_limits(s)
+    let z_ext = if lim.floor_check_z_extent > 0.0f32 { lim.floor_check_z_extent } else { 40.0f32 }
+    if sw.surface_z_at(origin.x, origin.y, origin.z + z_ext) is .Some(fz) {
+        if std.f32.abs(origin.z - fz) <= z_ext * 2.0f32 { return true }
+    }
+    let gz = col.ground_z_at(origin.x, origin.y, origin.z + z_ext, origin.z - z_ext * 10.0f32)
+    std.f32.abs(origin.z - gz) <= z_ext * 2.0f32
+}

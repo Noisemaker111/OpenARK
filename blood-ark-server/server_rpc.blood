@@ -185,9 +185,18 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
                 return
             }
             if !pargs.is_cheat {
+                let sset = srv.structure_settings(skind)
                 let builder = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
-                if !placement_in_range(srv.structure_settings(skind), builder, pargs.build_location) {
+                if !placement_in_range(sset, builder, pargs.build_location) {
                     srv.log_net("[net-place] pi=$pi skind=$skind refused: out of placement range")
+                    return
+                }
+                if !pargs.snapped && placement_encroachment_blocked(srv.structures, sset, pargs.build_location, pargs.build_rotation.yaw, pargs.parent_structure) {
+                    srv.log_net("[net-place] pi=$pi skind=$skind refused: encroaches existing structure")
+                    return
+                }
+                if !pargs.snapped && !pargs.parent_structure.is_valid() && !placement_floor_ok(srv.structures, srv.collision, sset, pargs.build_location) {
+                    srv.log_net("[net-place] pi=$pi skind=$skind refused: no floor within PlacementFloorCheckZExtent")
                     return
                 }
             }
