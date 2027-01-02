@@ -168,8 +168,7 @@ fn CookedIngredient.can_use(ing: CookedIngredient, it: InventoryItem, any_charge
         if !own.counts { return false }
         let full = item_rolled_durability(it.kind, it.roll)
         if full <= 0.0f32 { return true }
-        let left = it.durability / full
-        return if any_charge { !own.kept_full || left < 1.0f32 } else { left >= own.least }
+        return native_item_valid_for_crafting(own.counts, any_charge, own.least, own.kept_full, it.durability, full)
     }
     true
 }
