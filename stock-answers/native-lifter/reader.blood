@@ -2880,7 +2880,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
     if cname == "FMemory::Realloc" { r.handle_allocator("Realloc", cname, mut s)?; return true }
-    if cname == "FMemory::Free" || cname == "operator delete" || cname == "operator delete[]" {
+    if cname == "FMemory::Free" || cname == "operator delete" || cname == "operator delete[]" || cname.ends_with("::operator delete") {
         r.handle_allocator("Free", cname, mut s)?
         return true
     }
@@ -3198,7 +3198,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, ce64)
         return true
     }
-    if cname == "UPrimalInventoryComponent::FindItem" {
+    if cname == "UPrimalInventoryComponent::FindItem" || cname == "UPrimalInventoryComponent::FindInventoryStackableItemCompareQuantity" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let rdx = s.get_reg(mut r.arena, REG_RDX)
         let r8 = r.arena.ext(s.get_reg(mut r.arena, REG_R8), 0u32, 1u32)
