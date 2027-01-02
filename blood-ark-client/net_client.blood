@@ -1836,47 +1836,25 @@ pub fn LiveUdpSession.send_recipe_craft_rpc(mut sess: LiveUdpSession, recipe_ite
 /// Sends a live reliable `ServerEquipPawnItem` (RPC 269) to equip a replicated hotbar/inventory item.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerEquipPawnItem_Implementation (0x00e56aa0)
 pub fn LiveUdpSession.send_equip_item_rpc(mut sess: LiveUdpSession, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
-    let body = build_server_equip_pawn_item_rpc_bunch(item_id1, item_id2)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    if item_id1 == 0u32 && item_id2 == 0u32 { return false }
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_equip_pawn_item_rpc_bunch(item_id1, item_id2))
 }
 
 /// Sends a live reliable `ServerRequestInventoryUseItem` (RPC 308) to use/consume or toggle-equip an item.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestInventoryUseItem_Implementation (0x00e56fc0)
 pub fn LiveUdpSession.send_use_item_rpc(mut sess: LiveUdpSession, item_id1: u32, item_id2: u32) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
-    let body = build_server_use_item_rpc_bunch(sess.player_status.inventory_comp_guid, item_id1, item_id2)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    if item_id1 == 0u32 && item_id2 == 0u32 { return false }
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_use_item_rpc_bunch(sess.player_status.inventory_comp_guid, item_id1, item_id2))
 }
 
 /// Sends a live reliable `ServerStartWeaponAltFire` (RPC 342) to harvest a nearby resource node.
 pub fn LiveUdpSession.send_harvest_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 { return false }
-    let body = build_harvest_alt_fire_rpc_bunch()
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_harvest_alt_fire_rpc_bunch())
 }
 
 /// Sends a live reliable `ServerStartWeaponFire` (RPC 343) for Tek Rifle / primary weapon fire & hit replication.
 pub fn LiveUdpSession.send_weapon_fire_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 { return false }
-    let body = build_weapon_fire_rpc_bunch(0u32)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    if sent > 0u64 {
+    if sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_weapon_fire_rpc_bunch(0u32)) {
         sess.rpc_events.weapon_fire_rpcs_sent += 1u64
         true
     } else {
@@ -1950,33 +1928,21 @@ pub fn LiveUdpSession.send_view_remote_inventory_rpc(mut sess: LiveUdpSession, r
     sess.rpc_events.remote_inventory_guid = remote_inv_guid
     sess.rpc_events.remote_inventory_items.clear()
     sess.rpc_events.remote_craft_queue_entries.clear()
-    let body = build_server_view_remote_inventory_rpc_bunch(remote_inv_guid, false)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    let req_body = build_server_request_actor_items_rpc_bunch(remote_inv_guid, true, false)
-    let req_pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, req_body)
-    let _ = std.sys.Net.send_to(sess.fd, sess.game_addr, req_pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    let sent = sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_view_remote_inventory_rpc_bunch(remote_inv_guid, false))
+    let _ = sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_request_actor_items_rpc_bunch(remote_inv_guid, true, false))
+    sent
 }
 
 /// Sends live `ServerActorCloseRemoteInventory` (RPC 244) and clears active remote inventory view.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerActorCloseRemoteInventory
 pub fn LiveUdpSession.send_close_remote_inventory_rpc(mut sess: LiveUdpSession, remote_inv_guid: u32) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || remote_inv_guid == 0u32 { return false }
-    let body = build_server_view_remote_inventory_rpc_bunch(remote_inv_guid, true)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    if sess.rpc_events.remote_inventory_guid == remote_inv_guid {
+    if remote_inv_guid == 0u32 { return false }
+    let sent = sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_view_remote_inventory_rpc_bunch(remote_inv_guid, true))
+    if sess.stage == 4u8 && sess.rpc_events.remote_inventory_guid == remote_inv_guid {
         sess.rpc_events.remote_inventory_guid = 0u32
         sess.rpc_events.remote_craft_queue_entries.clear()
     }
-    sent > 0u64
+    sent
 }
 
 /// Sends live `ServerTransferToRemoteInventory` (RPC 354) to move an item stack from player inventory
@@ -1990,13 +1956,8 @@ pub fn LiveUdpSession.send_transfer_to_remote_rpc(
     equip_item: bool,
     requested_qty: i32,
 ) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || remote_inv_guid == 0u32 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
-    let body = build_server_transfer_to_remote_rpc_bunch(remote_inv_guid, item_id1, item_id2, equip_item, requested_qty)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    if remote_inv_guid == 0u32 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_transfer_to_remote_rpc_bunch(remote_inv_guid, item_id1, item_id2, equip_item, requested_qty))
 }
 
 /// Sends live `ServerTransferFromRemoteInventory` (RPC 352) to move an item stack from a replicated
@@ -2011,13 +1972,8 @@ pub fn LiveUdpSession.send_transfer_from_remote_rpc(
     to_slot_index: i32,
     equip_item: bool,
 ) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || remote_inv_guid == 0u32 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
-    let body = build_server_transfer_from_remote_rpc_bunch(remote_inv_guid, item_id1, item_id2, requested_qty, to_slot_index, equip_item)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    if remote_inv_guid == 0u32 || (item_id1 == 0u32 && item_id2 == 0u32) { return false }
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_transfer_from_remote_rpc_bunch(remote_inv_guid, item_id1, item_id2, requested_qty, to_slot_index, equip_item))
 }
 
 /// Maps a UI `CharacterStatsPanel` row index (`0..9`) to UE 4.5 `EPrimalCharacterStatusValue`.
@@ -2039,25 +1995,14 @@ pub fn ui_stat_row_to_ue4_status_value(row: u32) -> Option<u8> {
 /// Sends live `AShooterPlayerController::ServerRequestLevelUp` for `EPrimalCharacterStatusValue`.
 /// @derived ShooterGame.exe AShooterPlayerController::ServerRequestLevelUp
 pub fn LiveUdpSession.send_level_up_rpc(mut sess: LiveUdpSession, stat_value: u8) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 { return false }
-    let body = build_server_request_level_up_rpc_bunch(stat_value)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_CONTROLLER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_request_level_up_rpc_bunch(stat_value))
 }
 
 /// Sends live `AShooterPlayerState::ServerRequestApplyEngramPoints` to learn an engram by class path.
 /// @derived ShooterGame.exe AShooterPlayerState::ServerRequestApplyEngramPoints
 pub fn LiveUdpSession.send_learn_engram_rpc(mut sess: LiveUdpSession, class_path: str) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || class_path.is_empty() { return false }
-    let body = build_server_apply_engram_points_rpc_bunch(class_path)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_STATE, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    if class_path.is_empty() { return false }
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_STATE, build_server_apply_engram_points_rpc_bunch(class_path))
 }
 
 /// Sends live `ServerMultiUse` (RPC 283) with `MULTI_USE_TOGGLE_CONTAINER = 600` to ignite or

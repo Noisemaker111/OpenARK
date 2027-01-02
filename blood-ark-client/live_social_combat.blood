@@ -25,11 +25,8 @@ pub fn LiveUdpSession.send_split_item_stack_rpc(
     item_id2: u32,
     amount: i32,
 ) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || sess.player_status.inventory_comp_guid == 0u32 { return false }
-    let body = build_split_item_stack_rpc_bunch(sess.player_status.inventory_comp_guid, item_id1, item_id2, amount)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_SHOOTER_CHARACTER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch { std.sys.IoError { .. } => 0u64 }
-    sent > 0u64
+    if sess.player_status.inventory_comp_guid == 0u32 { return false }
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_split_item_stack_rpc_bunch(sess.player_status.inventory_comp_guid, item_id1, item_id2, amount))
 }
 
 /// Sends `ServerMultiUse(target_char_guid, 800)` to invite another survivor into our tribe.
@@ -433,10 +430,5 @@ pub fn encode_social_action_rpc(action: SocialOrOrderAction, dino_ch: u32) -> Op
 pub fn LiveUdpSession.send_social_action(mut sess: LiveUdpSession, action: SocialOrOrderAction, dino_guid: u32) -> bool needs { std.sys.Net } {
     let dino_ch = sess.dino_channels.lookup(dino_guid) ?? CLIENT_CH_FIRST_DINO
     let .Some((ch, body)) = encode_social_action_rpc(action, dino_ch) else { return false }
-    if sess.stage != 4u8 { return false }
-    let pkt = sess.conn.frame_actor_rpc_packet(ch, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    sess.send_framed_rpc(ch, body)
 }
