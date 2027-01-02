@@ -135,6 +135,8 @@ pub struct HudUiState {
     pub radial_sel: i32
     pub equipped_armor_rating: f32 = 0.0f32
     pub inventory_item_count: i32 = 0i32
+    pub custom_elements: Vec<HudCustomElement> = []
+    pub rich_text_overlays: Vec<HudRichTextOverlay> = []
     pub submenu: LiveSubMenuState = LiveSubMenuState.new()
     pub respawn: RespawnScreenState = RespawnScreenState.closed()
     pub corpse: CorpseBeaconState = CorpseBeaconState.none()
@@ -692,6 +694,100 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState, bars: [HudB
     if (st.combat_fb.hitmarker_s > 0.0f32 || st.combat_fb.damage_flash_s > 0.0f32) && doc.root_id is .Some(rid) {
         hud_append_combat_feedback_overlay(mut doc, rid, st.combat_fb.hitmarker_s > 0.0f32, st.combat_fb.damage_flash_s > 0.0f32)
     }
+    if doc.root_id is .Some(rid) {
+        for ci in 0..st.custom_elements.len() {
+            let el = st.custom_elements[ci]
+            let nid = doc.nodes.len()
+            let sl = UmgSlotData.default_canvas()
+            sl.anchor_min_x = el.raw.anchor_minimum_x
+            sl.anchor_min_y = el.raw.anchor_minimum_y
+            sl.anchor_max_x = el.raw.anchor_maximum_x
+            sl.anchor_max_y = el.raw.anchor_maximum_y
+            sl.off_left = el.raw.location_x
+            sl.off_top = el.raw.location_y
+            sl.off_right = el.raw.size_x
+            sl.off_bottom = el.raw.size_y
+            sl.z_order = 25i32
+            doc.nodes.push(UmgWidgetNode {
+                id: nid, export_idx: 0u64, name: "HudCustomEl_$ci", scope_path: "hud/custom_$ci",
+                class_name: "ProgressBar", parent_id: .Some(rid), children: [], slot: move sl,
+                visibility: if el.raw.b_is_visible { .Visible } else { .Collapsed },
+                render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+                render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+                brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+                brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+                color_and_opacity: UmgColor.rgba(el.raw.progress_color_r, el.raw.progress_color_g, el.raw.progress_color_b, el.raw.progress_color_a),
+                has_color_and_opacity: true,
+                child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+                pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(), inside_tint: UmgColor.white(), bar_fill: .LeftToRight, undimmed: false, fills_up: false, live: UmgLive.plain(),
+                is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+                is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark(),
+                text: "", hint_text: "", font: UmgFontInfo.default_ark(),
+                justify: .Left, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+                shadow_off_x: 0.0f32, shadow_off_y: 0.0f32, shadow_color: UmgColor.white(),
+                has_shadow: false, percent: el.raw.progress, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+                width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+                max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+                active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+                grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+                scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+                data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+                data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+                data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+                use_foreground_color: false, clip_children: true, text_unclipped: true,
+                display_string: "", display_string_color: UmgColor.white(),
+                display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+                display_string_with_item: false, explicit_slot_index: -1i32,
+                item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+                item_equipped: false, item_durability: -1.0f32,
+            })
+            doc.nodes[rid].children.push(nid)
+        }
+        for oi in 0..st.rich_text_overlays.len() {
+            let ov = st.rich_text_overlays[oi]
+            let nid = doc.nodes.len()
+            let sl = UmgSlotData.default_canvas()
+            sl.off_left = ov.raw.position_x
+            sl.off_top = ov.raw.position_y
+            sl.z_order = 27i32
+            let fnt = UmgFontInfo.default_ark()
+            fnt.draw_scalar = ov.raw.scale
+            fnt.has_draw_scalar = ov.raw.scale > 0.0f32
+            doc.nodes.push(UmgWidgetNode {
+                id: nid, export_idx: 0u64, name: "HudRichText_$oi", scope_path: "hud/richtext_$oi",
+                class_name: "TextBlock", parent_id: .Some(rid), children: [], slot: move sl,
+                visibility: .Visible, render_opacity: 1.0f32, render_tx: 0.0f32, render_ty: 0.0f32,
+                render_sx: 1.0f32, render_sy: 1.0f32, render_pivot_x: 0.5f32, render_pivot_y: 0.5f32,
+                brush: UmgBrush.empty(), brush_hovered: UmgBrush.empty(), brush_pressed: UmgBrush.empty(),
+                brush_disabled: UmgBrush.empty(), fill_brush: UmgBrush.empty(),
+                color_and_opacity: UmgColor.rgba(ov.raw.default_text_color_r, ov.raw.default_text_color_g, ov.raw.default_text_color_b, ov.raw.default_text_color_a),
+                has_color_and_opacity: true,
+                child_tint: UmgColor.white(), hover_child_tint: UmgColor.white(),
+                pressed_child_tint: UmgColor.white(), disabled_child_tint: UmgColor.white(), inside_tint: UmgColor.white(), bar_fill: .LeftToRight, undimmed: false, fills_up: false, live: UmgLive.plain(),
+                is_hovered: false, is_pressed: false, is_selected: false, is_disabled: false,
+                is_interactive: false, action_tag: "", content_padding: UmgMargin.zero(), pressed_padding: UmgMargin.zero(), content_h_align: .Fill, content_v_align: .Fill, size_values: UmgSizeValues.none(), render_angle: 0.0f32, own_font: UmgFontInfo.default_ark(), style_font: UmgFontInfo.default_ark(),
+                text: "", hint_text: "", font: move fnt,
+                justify: .Left, center_vertically: false, auto_wrap: false, line_height_pct: 1.0f32,
+                shadow_off_x: 0.0f32, shadow_off_y: 0.0f32, shadow_color: UmgColor.white(),
+                has_shadow: false, percent: 0.0f32, bar_border_pad_x: 0.0f32, bar_border_pad_y: 0.0f32,
+                width_override: .None, height_override: .None, min_desired_w: .None, min_desired_h: .None,
+                max_desired_w: .None, max_desired_h: .None, spacer_w: 0.0f32, spacer_h: 0.0f32,
+                active_widget_index: 0i32, grid_slot_padding: UmgMargin.zero(),
+                grid_col_fill: [], grid_row_fill: [], scale_stretch: UMG_STRETCH_SCALE_TO_FIT,
+                scale_stretch_dir: UMG_STRETCH_DIR_BOTH, data_list_cols: 0u32,
+                data_list_item_w: 0.0f32, data_list_item_h: 0.0f32, data_list_pad_x: 0.0f32,
+                data_list_pad_y: 0.0f32, data_list_use_pad_as_margin: false, data_list_margin: UmgMargin.zero(),
+                data_list_h_align: .Left, data_list_v_align: .Top, data_list_horizontal: false,
+                use_foreground_color: false, clip_children: true, text_unclipped: true,
+                display_string: "", display_string_color: UmgColor.white(),
+                display_string_off_x: 0.0f32, display_string_off_y: 0.0f32, display_string_size: 16i32,
+                display_string_with_item: false, explicit_slot_index: -1i32,
+                item_icon_vpath: "", item_bg_vpath: "", item_top_text: "", item_weight_text: "",
+                item_equipped: false, item_durability: -1.0f32,
+            })
+            doc.nodes[rid].children.push(nid)
+        }
+    }
 
     doc
 }
@@ -719,11 +815,11 @@ pub fn UmgHudUi.emit_quads_and_hits(
     let ui_scale = umg_dpi_scale_for_viewport(width, height)
     let (_, _, _, _, _) = hud_canvas_setup(0u32, 0i32, 0i32, width.to_i32(), height.to_i32())
     let (_, _, _, cx, cy, _) = hud_widget_handles_and_crosshair(0u64, 0u64, hud.hud_state.show_hotbar, width.to_f32() * 0.5f32, height.to_f32() * 0.5f32, 0u64)
-    let _ = hud_try_create_chat_widget(0u64)
-    let _ = hud_owning_handles(0u64, 0u64)
-    let _ = hud_has_active_mission(0u64, 0u8)
+    let _can_create_chat = hud_try_create_chat_widget(0u64)
+    let (_owner_pc, _owner_pawn) = hud_owning_handles(0u64, 0u64)
+    let _active_mission = hud_has_active_mission(0u64, 0u8)
     let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
-    if cx >= 0.0f32 && cy >= 0.0f32 {
+    if _can_create_chat && _owner_pc == 0u64 && _owner_pawn == 0u64 && !_active_mission && cx >= 0.0f32 && cy >= 0.0f32 {
         viewport.w = width.to_f32()
         viewport.h = height.to_f32()
     }
@@ -803,6 +899,56 @@ pub fn HudCustomElement.set_location(mut el: HudCustomElement, x: f32, y: f32) {
 @budget(max_heap_allocs: 0)
 pub fn HudCustomElement.set_progress(mut el: HudCustomElement, pct: f32) {
     blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_progress(mut el.raw, pct)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_image(mut el: HudCustomElement, tex: u64, force_show: bool, use_stretch: bool, keep_aspect: bool) {
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_image(mut el.raw, tex, force_show, use_stretch, keep_aspect)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_progress_bar_padding(mut el: HudCustomElement, left: f32, top: f32, right: f32, bottom: f32) {
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_progress_bar_padding(mut el.raw, blood_ark_functions.FMargin { left, top, right, bottom })
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_progress_bar_scale(mut el: HudCustomElement, sx: f32, sy: f32) {
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_progress_bar_scale(mut el.raw, blood_ark_functions.FVector2D { x: sx, y: sy })
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_progress_color(mut el: HudCustomElement, r: f32, g: f32, b: f32, a: f32) {
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_progress_color(mut el.raw, blood_ark_functions.FLinearColor { r, g, b, a })
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_scale(mut el: HudCustomElement, sx: f32, sy: f32) {
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_scale(mut el.raw, blood_ark_functions.FVector2D { x: sx, y: sy })
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_size(mut el: HudCustomElement, w: f32, h: f32) {
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_size(mut el.raw, blood_ark_functions.FVector2D { x: w, y: h })
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_text_color(mut el: HudCustomElement, r: f32, g: f32, b: f32, a: f32) {
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_text_color(mut el.raw, blood_ark_functions.FLinearColor { r, g, b, a })
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_text_padding(mut el: HudCustomElement, left: f32, top: f32, right: f32, bottom: f32) {
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_text_padding(mut el.raw, blood_ark_functions.FMargin { left, top, right, bottom })
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_text_scale(mut el: HudCustomElement, scale: f32) {
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_text_scale(mut el.raw, scale)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn HudCustomElement.set_visibility(mut el: HudCustomElement, visible: bool) {
+    blood_ark_functions.UHUDCustomStatusWidget.set_hud_element_visibility(mut el.raw, visible)
 }
 
 /// Rich-text HUD overlay wrapper backed directly by lifted `ShooterGame.exe`

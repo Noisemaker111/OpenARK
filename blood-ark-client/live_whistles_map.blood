@@ -449,6 +449,7 @@ pub fn gps_map_state(show_map: bool, show_gps: bool, zoom_map: bool, zoom_gps: b
 /// Appends the 5-slice whistle radial wheel overlay (`'` key) centered on `PlayerHUDNew_C`.
 /// @derived URadialSelectorHUD::DrawWidget (ShooterGame.pdb)
 pub fn hud_append_radial_overlay(mut doc: UmgDocument, root_id: u64, radial: HudRadialState, sel: i32) {
+    if radial.is_emote() || radial.is_inventory() || radial.is_player_action() || radial.is_custom() { return }
     if !radial.is_whistle() { return }
     let offsets: [(f32, f32); 5] = [
         (0.0f32, -130.0f32),
