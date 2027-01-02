@@ -117,6 +117,12 @@ pub fn lift_natural_loop(
     let _ = r.active_loops.remove(head)
     r.loop_depth -= 1u32
 
+    // A symbolic loop can only return through its single primary exit here. Multi-exit
+    // loops need each exit's condition joined; emitting one exit silently drops the others.
+    if exits.len() > 1u64 {
+        fail .NotPlain { reason: "symbolic loop has ${exits.len()} exits; multi-exit symbolic loops are not joined" }
+    }
+
     // Symbolic loop lifting: create loop-carried Var nodes for registers modified on the first round.
     let lid = r.next_loop_id
     r.next_loop_id += 1u32
