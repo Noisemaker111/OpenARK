@@ -3167,6 +3167,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "USkeletalMeshComponent::ClearAnimScriptInstance"
         || cname == "UPrimitiveComponent::CreatePhysicsState"
         || cname == "USkeletalMeshComponent::DestroyPhysicsState"
+        || cname == "APrimalCharacter::ForceSleepRagdoll"
         || cname == "UPrimitiveComponent::SetCollisionEnabled"
         || cname == "UPrimitiveComponent::OnRegister"
         || cname == "USceneComponent::AttachTo"
@@ -3923,6 +3924,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     }
     if cname.starts_with("DefaultCalculateSlack<") || cname.ends_with("::CalculateSlack")
         || cname == "CheckVA"
+        || cname == "FVector::FVector"
         || cname == "towupper" || cname == "toupper" || cname == "towlower" || cname == "tolower" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         s.set_reg(mut r.arena, REG_RAX, rcx)
