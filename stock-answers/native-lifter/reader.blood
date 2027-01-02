@@ -2433,12 +2433,12 @@ fn SymReader.try_dynamic_virtual(mut r: SymReader, pe: PeImage, syms: SymbolTabl
             let lid = std.num.parse_u64(symname[last + 1u64..symname.len()].clone()) catch { _ => 0xffffffffffffffffu64 }
             if lid < r.leaf_meta.len() {
                 let ps = r.arena.sym_str(r.leaf_meta[lid].obj_sym)
-                if ps == "arg0" || ps == "arg1" || ps == "arg2" || ps == "arg3" || ps == "arg4" || ps == "arg5" || ps == "arg6" || ps == "arg7" {
+                if is_arg_sym_name(ps) {
                     direct = true
                 }
             }
         }
-    } else if symname == "arg1" || symname == "arg2" || symname == "arg3" || symname == "arg4" || symname == "arg5" || symname == "arg6" || symname == "arg7" {
+    } else if is_nonzero_arg_sym_name(symname.clone()) {
         direct = true
     }
     if !direct { return .None }
@@ -3214,6 +3214,18 @@ fn boundary_sret_reg(syms: SymbolTable, cname: str) -> Option<u8> {
     resolved
 }
 
+fn is_arg_sym_name(s: str) -> bool {
+    if !s.starts_with("arg") || s.len() <= 3u64 { return false }
+    let idx = std.num.parse_u64(s[3u64..s.len()].clone()) catch { _ => return false }
+    idx <= 15u64
+}
+
+fn is_nonzero_arg_sym_name(s: str) -> bool {
+    if !s.starts_with("arg") || s.len() <= 3u64 { return false }
+    let idx = std.num.parse_u64(s[3u64..s.len()].clone()) catch { _ => return false }
+    idx >= 1u64 && idx <= 15u64
+}
+
 fn is_msvc_ctor_name(cname: str) -> bool {
     if !cname.contains("::") { return false }
     let parts = cname.split("::")
@@ -3256,14 +3268,22 @@ fn split_cpp_member(cname: str) -> Option<(str, str)> {
 /// `TArray`, `TMap`/`TMapBase`/`TMultiMap`, `TSet`, `TSparseArray`, `TBitArray`,
 /// `TSizedHeapAllocator`/`TSizedInlineAllocator`, `FString`, `FName`, and `TSharedPtr`/`TSharedRef`/`TWeakPtr`.
 fn SymReader.try_ue4_container_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cname: str, mut s: SymState) -> bool fails { LiftError } {
+    r.try_ue4_container_intrinsic_at(pe, syms, mut pl, cname, 0u64, mut s)?
+}
+
+fn SymReader.try_ue4_container_intrinsic_at(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cname: str, call_rva: u64, mut s: SymState) -> bool fails { LiftError } {
     let .Some(pair) = split_cpp_member(cname.clone()) else { return false }
     let (owner, method) = pair
     let rcx = s.get_reg(mut r.arena, REG_RCX)
     let rdx = s.get_reg(mut r.arena, REG_RDX)
     let z64 = r.arena.const_u64(0u64, 64u32)
-    let entry_rva = 0u64
+    let entry_rva = call_rva
     let entry_size = 0u64
-    if syms.by_name.lookup(cname.clone()) is .Some(ents) && !ents.is_empty() {
+    if call_rva != 0u64 {
+        if syms.lookup_rva(call_rva) is .Some(ent) {
+            entry_size = ent.size
+        }
+    } else if syms.by_name.lookup(cname.clone()) is .Some(ents) && !ents.is_empty() {
         entry_rva = ents[0u64].rva
         entry_size = ents[0u64].size
     }
@@ -3528,6 +3548,10 @@ fn SymReader.try_ue4_container_intrinsic(mut r: SymReader, pe: PeImage, syms: Sy
 }
 
 fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cname: str, mut s: SymState) -> bool fails { LiftError } {
+    r.try_intrinsic_at(pe, syms, mut pl, cname, 0u64, mut s)?
+}
+
+fn SymReader.try_intrinsic_at(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cname: str, call_rva: u64, mut s: SymState) -> bool fails { LiftError } {
     // 0. MSVC CRT stack-cookie / probe / critical-section / logging helpers (no-ops in pure symbolic execution)
     if cname.starts_with("__security_") || cname == "__report_gsfailure" || cname == "__chkstk" || cname == "_chkstk"
         || cname == "InitializeCriticalSection" || cname == "EnterCriticalSection"
@@ -5397,7 +5421,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, sret)
         return true
     }
-    if cname == "UActorComponent::GetOwner" {
+    if cname == "UActorComponent::GetOwner" && !r.in_process_event {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let g_args = Vec.new<u32>()
         g_args.push(rcx)
@@ -5657,7 +5681,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_XMM0, z128)
         return true
     }
-    if r.try_ue4_container_intrinsic(pe, syms, mut pl, cname.clone(), mut s)? {
+    if r.try_ue4_container_intrinsic_at(pe, syms, mut pl, cname.clone(), call_rva, mut s)? {
         return true
     }
     false
@@ -5774,7 +5798,7 @@ fn SymReader.call_rva(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
             return
         }
     }
-    if r.try_intrinsic(pe, syms, mut pl, cname.clone(), mut s)? {
+    if r.try_intrinsic_at(pe, syms, mut pl, cname.clone(), rva, mut s)? {
         return
     }
 
@@ -6616,10 +6640,10 @@ pub fn SymReader.lift_function_full(mut r: SymReader, pe: PeImage, syms: SymbolT
     s.set_reg(mut r.arena, REG_XMM0 + 1u8, n_x1)
     s.set_reg(mut r.arena, REG_XMM0 + 2u8, n_x2)
     s.set_reg(mut r.arena, REG_XMM0 + 3u8, n_x3)
-    // Pre-populate Windows x64 stack arguments (`[rsp+0x28]`..`[rsp+0x40]` -> `arg4..arg7`)
+    // Pre-populate Windows x64 stack arguments (`[rsp+0x28]`..`[rsp+0x80]` -> `arg4..arg15`)
     let stack_sym = r.arena.intern_sym("stack")
     let sa = 0u64
-    while sa < 4u64 {
+    while sa < 12u64 {
         let n_sa = r.arena.named(64u32, "arg${4u64 + sa}")
         let _ = s.store_bytes(mut r.arena, r.allocs, stack_sym, 0x28i64 + (sa * 8u64).to_i64(), n_sa) catch { _ => () }
         sa += 1u64

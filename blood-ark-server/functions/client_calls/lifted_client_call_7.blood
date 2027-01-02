@@ -2377,12 +2377,12 @@ pub fn a_shooter_weapon_activated_server_pre_fire(this: blood_ark_server_core.AS
 }
 
 /// @derived pure-blood AShooterWeapon_Activated::ServerPreFire_Implementation
-pub fn a_shooter_weapon_activated_server_pre_fire_implementation(this: blood_ark_server_core.AShooterWeapon_Activated, arg1_obj: blood_ark_server_core.FVector, arg2_obj: blood_ark_server_core.FVector, pred_is_first_person_121: u64, n1_12: blood_ark_server_core.ULevel, n21_14: blood_ark_server_core.UWorld, n22_15: blood_ark_server_core.ULevel, mut heard: blood_ark_server_core.Heard) {
-    let (b1, b2, v3, b4, b5, b6) = ((this.my_pawn == 0u64), (pred_is_first_person_121.to_u8() == 0u8), 0x80000278u64, ((((this.object_flags & 0x10u32) != 0u32) || (((n1_12.object_flags & 0x100u32) != 0u32) || ((n1_12.object_flags & 0x8000u32) != 0u32))) || (n1_12.owning_world == 0u64)), (n21_14.persistent_level == 0u64), (n22_15.actors_items_data_count == 0i32))
+pub fn a_shooter_weapon_activated_server_pre_fire_implementation(this: blood_ark_server_core.AShooterWeapon_Activated, arg1_obj: blood_ark_server_core.FVector, arg2_obj: blood_ark_server_core.FVector, pred_is_first_person_193: u64, n1_12: blood_ark_server_core.ULevel, n29_14: blood_ark_server_core.UWorld, n30_15: blood_ark_server_core.ULevel, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, v3, b4, b5, b6) = ((this.my_pawn == 0u64), (pred_is_first_person_193.to_u8() == 0u8), 0x80000278u64, ((((this.object_flags & 0x10u32) != 0u32) || (((n1_12.object_flags & 0x100u32) != 0u32) || ((n1_12.object_flags & 0x8000u32) != 0u32))) || (n1_12.owning_world == 0u64)), (n29_14.persistent_level == 0u64), (n30_15.actors_items_data_count == 0i32))
     let (b7, b8) = ((b1 || b2), !b4)
-    let (b9, b10) = ((b8 && (n21_14.persistent_level != 0u64)), (b8 && b5))
-    let (b11, b12) = ((b9 && (n22_15.actors_items_data_count != 0i32)), (b9 && b6))
-    let (b13, b14, b15) = ((b11 && n21_14.b_actors_initialized), (b10 || b12), (b11 && !n21_14.b_actors_initialized))
+    let (b9, b10) = ((b8 && (n29_14.persistent_level != 0u64)), (b8 && b5))
+    let (b11, b12) = ((b9 && (n30_15.actors_items_data_count != 0i32)), (b9 && b6))
+    let (b13, b14, b15) = ((b11 && n29_14.b_actors_initialized), (b10 || b12), (b11 && !n29_14.b_actors_initialized))
     let b16 = (b14 || b15)
     let b17 = (b4 || b16)
     let b18 = (b17 && ((this.object_flags & 0x10u32) != 0u32))

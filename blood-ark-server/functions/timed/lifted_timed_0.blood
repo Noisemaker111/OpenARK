@@ -1346,12 +1346,12 @@ pub fn a_controller_tick_actor(this: blood_ark_server_core.AController, arg2: u6
 }
 
 /// @derived pure-blood ADamageVolumeBase::Tick
-pub fn a_damage_volume_base_tick(this: blood_ark_server_core.ADamageVolumeBase, arg2: u64, xmm1: u64, n1_34: blood_ark_server_core.ULevel, n17_36: blood_ark_server_core.UWorld, n18_37: blood_ark_server_core.ULevel, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
-    let (b1, b2, b3) = (((((this.object_flags & 0x10u32) != 0u32) || (((n1_34.object_flags & 0x100u32) != 0u32) || ((n1_34.object_flags & 0x8000u32) != 0u32))) || (n1_34.owning_world == 0u64)), (n17_36.persistent_level == 0u64), (n18_37.actors_items_data_count == 0i32))
+pub fn a_damage_volume_base_tick(this: blood_ark_server_core.ADamageVolumeBase, arg2: u64, xmm1: u64, n1_34: blood_ark_server_core.ULevel, n25_36: blood_ark_server_core.UWorld, n26_37: blood_ark_server_core.ULevel, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3) = (((((this.object_flags & 0x10u32) != 0u32) || (((n1_34.object_flags & 0x100u32) != 0u32) || ((n1_34.object_flags & 0x8000u32) != 0u32))) || (n1_34.owning_world == 0u64)), (n25_36.persistent_level == 0u64), (n26_37.actors_items_data_count == 0i32))
     let b4 = !b1
-    let (b5, b6) = ((b4 && (n17_36.persistent_level != 0u64)), (b4 && b2))
-    let (b7, b8) = ((b5 && (n18_37.actors_items_data_count != 0i32)), (b5 && b3))
-    let (b9, b10, b11) = ((b7 && n17_36.b_actors_initialized), (b6 || b8), (b7 && !n17_36.b_actors_initialized))
+    let (b5, b6) = ((b4 && (n25_36.persistent_level != 0u64)), (b4 && b2))
+    let (b7, b8) = ((b5 && (n26_37.actors_items_data_count != 0i32)), (b5 && b3))
+    let (b9, b10, b11) = ((b7 && n25_36.b_actors_initialized), (b6 || b8), (b7 && !n25_36.b_actors_initialized))
     let b12 = (b10 || b11)
     let b13 = (b1 || b12)
     let b14 = (b13 && ((this.object_flags & 0x10u32) != 0u32))
@@ -1916,12 +1916,12 @@ pub fn a_dynamic_capture_manager_force_update_all(this: blood_ark_server_core.AD
 }
 
 /// @derived pure-blood ADynamicCaptureManager::Tick
-pub fn a_dynamic_capture_manager_tick(this: blood_ark_server_core.ADynamicCaptureManager, arg2: u64, xmm1: u64, n1_34: blood_ark_server_core.ULevel, n17_36: blood_ark_server_core.UWorld, n18_37: blood_ark_server_core.ULevel, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
-    let (b1, b2, b3) = (((((this.object_flags & 0x10u32) != 0u32) || (((n1_34.object_flags & 0x100u32) != 0u32) || ((n1_34.object_flags & 0x8000u32) != 0u32))) || (n1_34.owning_world == 0u64)), (n17_36.persistent_level == 0u64), (n18_37.actors_items_data_count == 0i32))
+pub fn a_dynamic_capture_manager_tick(this: blood_ark_server_core.ADynamicCaptureManager, arg2: u64, xmm1: u64, n1_34: blood_ark_server_core.ULevel, n25_36: blood_ark_server_core.UWorld, n26_37: blood_ark_server_core.ULevel, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3) = (((((this.object_flags & 0x10u32) != 0u32) || (((n1_34.object_flags & 0x100u32) != 0u32) || ((n1_34.object_flags & 0x8000u32) != 0u32))) || (n1_34.owning_world == 0u64)), (n25_36.persistent_level == 0u64), (n26_37.actors_items_data_count == 0i32))
     let b4 = !b1
-    let (b5, b6) = ((b4 && (n17_36.persistent_level != 0u64)), (b4 && b2))
-    let (b7, b8) = ((b5 && (n18_37.actors_items_data_count != 0i32)), (b5 && b3))
-    let (b9, b10, b11) = ((b7 && n17_36.b_actors_initialized), (b6 || b8), (b7 && !n17_36.b_actors_initialized))
+    let (b5, b6) = ((b4 && (n25_36.persistent_level != 0u64)), (b4 && b2))
+    let (b7, b8) = ((b5 && (n26_37.actors_items_data_count != 0i32)), (b5 && b3))
+    let (b9, b10, b11) = ((b7 && n25_36.b_actors_initialized), (b6 || b8), (b7 && !n25_36.b_actors_initialized))
     let b12 = (b10 || b11)
     let b13 = (b1 || b12)
     let b14 = (b13 && ((this.object_flags & 0x10u32) != 0u32))

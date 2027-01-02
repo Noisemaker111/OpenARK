@@ -3610,13 +3610,13 @@ pub fn a_shooter_player_controller_save_profile(this: blood_ark_server_core.ASho
 }
 
 /// @derived pure-blood AShooterPlayerController::ServerRequestTamingInfoList
-pub fn a_shooter_player_controller_server_request_taming_info_list(mut this: blood_ark_server_core.AShooterPlayerController, arg2: u64, n1_2: blood_ark_server_core.ULevel, n17_4: blood_ark_server_core.UWorld, n18_5: blood_ark_server_core.ULevel, n18_16: blood_ark_server_core.AShooterGameMode, n1_20: blood_ark_server_core.UNetConnection, n25_21: blood_ark_server_core.UNetDriver, engine: blood_ark_server_core.UEngine, ui_scene_ptr: u64, mut heard: blood_ark_server_core.Heard) {
-    let (b1, b2, b3, v4, b5, b6, b7, b8, v9, v10, v11, b12, v13, b14, b15) = (((((this.object_flags & 0x10u32) != 0u32) || (((n1_2.object_flags & 0x100u32) != 0u32) || ((n1_2.object_flags & 0x8000u32) != 0u32))) || (n1_2.owning_world == 0u64)), (n17_4.persistent_level == 0u64), (n18_5.actors_items_data_count == 0i32), (if this.b_sync_taming_without_ui { 1u8 } else { 0u8 }), ((n17_4.authority_game_mode != 0u64) && heard.is_a(n17_4.authority_game_mode, "AShooterGameMode")), (this.role == 3u8), (this.player == 0u64), heard.is_a(this.player, "ULocalPlayer"), this.active_waypoints_pairs_elements_data_count.to_u32().wrapping_sub(this.active_waypoints_pairs_elements_num_free_indices.to_u32()), 0x8000039bu64, blood_ark_server_core.ark_place(5, 26), !((this.object_flags & 0x4000u32) != 0u32), 0x80000219u64, (n1_20.driver == 0u64), (n25_21.world == 0u64))
+pub fn a_shooter_player_controller_server_request_taming_info_list(mut this: blood_ark_server_core.AShooterPlayerController, arg2: u64, n1_2: blood_ark_server_core.ULevel, n25_4: blood_ark_server_core.UWorld, n26_5: blood_ark_server_core.ULevel, n26_16: blood_ark_server_core.AShooterGameMode, n1_20: blood_ark_server_core.UNetConnection, n33_21: blood_ark_server_core.UNetDriver, engine: blood_ark_server_core.UEngine, ui_scene_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3, v4, b5, b6, b7, b8, v9, v10, v11, b12, v13, b14, b15) = (((((this.object_flags & 0x10u32) != 0u32) || (((n1_2.object_flags & 0x100u32) != 0u32) || ((n1_2.object_flags & 0x8000u32) != 0u32))) || (n1_2.owning_world == 0u64)), (n25_4.persistent_level == 0u64), (n26_5.actors_items_data_count == 0i32), (if this.b_sync_taming_without_ui { 1u8 } else { 0u8 }), ((n25_4.authority_game_mode != 0u64) && heard.is_a(n25_4.authority_game_mode, "AShooterGameMode")), (this.role == 3u8), (this.player == 0u64), heard.is_a(this.player, "ULocalPlayer"), this.active_waypoints_pairs_elements_data_count.to_u32().wrapping_sub(this.active_waypoints_pairs_elements_num_free_indices.to_u32()), 0x8000039bu64, blood_ark_server_core.ark_place(5, 26), !((this.object_flags & 0x4000u32) != 0u32), 0x80000219u64, (n1_20.driver == 0u64), (n33_21.world == 0u64))
     let (b16, b17, b18, b19) = (!b1, (b7 || (this.net_connection == 0u64)), ((v9 == 0u32) || ((v9 & 0x80000000u32) != 0u32)), (this.role != 3u8))
-    let (b20, b21, b22, b23, b24, b25, b26) = ((b16 && (n17_4.persistent_level != 0u64)), (b16 && b2), (b16 && b6), (!this.b_sync_taming_without_ui || b18), (b12 && b16), (b16 && b19), ((b1 || b19) || b17))
-    let (b27, b28, b29, b30, b31) = ((b20 && (n18_5.actors_items_data_count != 0i32)), (b20 && b3), (b22 && b17), (b22 && !b17), (b26 || b14))
-    let (b32, b33, b34, b35, b36, b37, b38) = ((b27 && n17_4.b_actors_initialized), (b21 || b28), (b27 && !n17_4.b_actors_initialized), (b29 && (this.player != 0u64)), (b30 && b14), (b30 && (n1_20.driver != 0u64)), (b31 || b15))
-    let (b39, b40, b41, b42, b43) = ((b33 || b34), (b35 && b8), (b37 && b15), (b35 && !b8), (b37 && (n25_21.world != 0u64)))
+    let (b20, b21, b22, b23, b24, b25, b26) = ((b16 && (n25_4.persistent_level != 0u64)), (b16 && b2), (b16 && b6), (!this.b_sync_taming_without_ui || b18), (b12 && b16), (b16 && b19), ((b1 || b19) || b17))
+    let (b27, b28, b29, b30, b31) = ((b20 && (n26_5.actors_items_data_count != 0i32)), (b20 && b3), (b22 && b17), (b22 && !b17), (b26 || b14))
+    let (b32, b33, b34, b35, b36, b37, b38) = ((b27 && n25_4.b_actors_initialized), (b21 || b28), (b27 && !n25_4.b_actors_initialized), (b29 && (this.player != 0u64)), (b30 && b14), (b30 && (n1_20.driver != 0u64)), (b31 || b15))
+    let (b39, b40, b41, b42, b43) = ((b33 || b34), (b35 && b8), (b37 && b15), (b35 && !b8), (b37 && (n33_21.world != 0u64)))
     let (b44, b45, b46, b47, b48, b49, b50) = ((b1 || b39), (b1 || b40), (b16 && b40), !b40, (b36 || b41), (b25 || b42), (b38 && b42))
     let (b51, v52, b53, b54, b55, b56, b57, b58, b59) = ((b44 && ((this.object_flags & 0x10u32) != 0u32)), (if b45 { (if b23 { 0u8 } else { 1u8 }) } else { v4 }), (b12 && b46), (b47 && b48), !b48, (b49 || b43), (b12 && b45), (b45 && b23), (b45 && (this.b_sync_taming_without_ui && !b18)))
     let (b60, v61, b62, b63, b64, b65, b66, b67, b68, b69, b70, b71) = ((b32 || b51), (if ((this.object_flags & 0x4000u32) != 0u32) { v4 } else { v52 }), (b51 && b39), !b51, (b16 && b54), (b56 && b43), (b56 && b50), (b55 && b56), !b56, (b56 && (this.remote_role != 0u8)), (b12 && b58), (b12 && b59))
@@ -3667,13 +3667,13 @@ pub fn a_shooter_player_controller_server_request_taming_info_list(mut this: blo
         heard.call(">AShooterPlayerController::execServerRequestTamingInfoList(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65848;,@no result;)")
         heard.call(">AShooterPlayerController::ServerRequestTamingInfoList_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
         heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
-        heard.call(">Cast<AShooterGameMode%3e(${heard.thing(n17_4.authority_game_mode)})")
+        heard.call(">Cast<AShooterGameMode%3e(${heard.thing(n25_4.authority_game_mode)})")
     }
     if heard.on && (b78) {
         heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FName%2cTSizedDefaultAllocator<32%3e %3e/+47%5d()")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -4616))},${(0u32).to_i32()},${(n18_16.actively_taming_dinos_count.to_u32()).to_i32()},${8u64})")
-        heard.call(">MSVCR120%21memcpy(${heard.thing((if (n18_16.actively_taming_dinos_count == 0i32) { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }))},${heard.thing(n18_16.actively_taming_dinos_data)},${((n18_16.actively_taming_dinos_count.to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)})")
-        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(blood_ark_server_core.ark_place(4, -4512))},${(n18_16.actively_taming_dinos_count.to_u32().to_u64() << 3u64)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -4616))},${(0u32).to_i32()},${(n26_16.actively_taming_dinos_count.to_u32()).to_i32()},${8u64})")
+        heard.call(">MSVCR120%21memcpy(${heard.thing((if (n26_16.actively_taming_dinos_count == 0i32) { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }))},${heard.thing(n26_16.actively_taming_dinos_data)},${((n26_16.actively_taming_dinos_count.to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(blood_ark_server_core.ark_place(4, -4512))},${(n26_16.actively_taming_dinos_count.to_u32().to_u64() << 3u64)})")
         heard.call(">AShooterPlayerController::ClientReceiveTamingInfoList(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -4512))})")
         heard.call(">TArray<FTamingDinoInfo%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -4688))},${heard.thing(blood_ark_server_core.ark_place(4, -4512))})")
         heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v13)})")
@@ -3766,7 +3766,7 @@ pub fn a_shooter_player_controller_server_request_taming_info_list(mut this: blo
         heard.call(">folded%5bTScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e/+63%5d(${heard.thing(blood_ark_server_core.ark_place(4, -8712))})")
         heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -8712))},${0u64})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::GetUObject(${heard.thing(blood_ark_server_core.ark_place(4, -8944))},${0u64})")
-        heard.call(">FTimerManager::InternalClearTimer(${heard.thing(n17_4.timer_manager)},${heard.thing(blood_ark_server_core.ark_place(4, -8720))})")
+        heard.call(">FTimerManager::InternalClearTimer(${heard.thing(n25_4.timer_manager)},${heard.thing(blood_ark_server_core.ark_place(4, -8720))})")
     }
     if heard.on && (b139) {
         heard.call(">rand()")
@@ -3784,7 +3784,7 @@ pub fn a_shooter_player_controller_server_request_taming_info_list(mut this: blo
         heard.call(">folded%5bTScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e/+63%5d(${heard.thing(blood_ark_server_core.ark_place(4, -8744))})")
         heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -8744))},${0u64})")
         heard.call(">FDelegateBase<FWeakObjectPtr%3e::GetUObject(${heard.thing(blood_ark_server_core.ark_place(4, -8912))},${0u64})")
-        heard.call(">FTimerManager::InternalSetTimer(${heard.thing(n17_4.timer_manager)},${heard.thing(blood_ark_server_core.ark_place(4, -8752))})")
+        heard.call(">FTimerManager::InternalSetTimer(${heard.thing(n25_4.timer_manager)},${heard.thing(blood_ark_server_core.ark_place(4, -8752))})")
     }
     if heard.on && (b137) {
         heard.call(">__security_check_cookie(@symbol __security_cookie;)")
@@ -5132,12 +5132,12 @@ pub fn a_shooter_projectile_update_target_physics(mut this: blood_ark_server_cor
 }
 
 /// @derived pure-blood AShooterProjectile_Swarm::DoSwarmSync
-pub fn a_shooter_projectile_swarm_do_swarm_sync(this: blood_ark_server_core.AShooterProjectile_Swarm, n1_5: blood_ark_server_core.ULevel, n18_7: blood_ark_server_core.UWorld, n19_8: blood_ark_server_core.ULevel, mut heard: blood_ark_server_core.Heard) {
-    let (b1, v2, v3, b4, b5, b6, b7, b8, v9) = ((this.role == 3u8), 0x80000371u64, this.swarm_data_count.to_u32().to_u64(), ((((this.object_flags & 0x10u32) != 0u32) || (((n1_5.object_flags & 0x100u32) != 0u32) || ((n1_5.object_flags & 0x8000u32) != 0u32))) || (n1_5.owning_world == 0u64)), (n18_7.persistent_level == 0u64), (n19_8.actors_items_data_count == 0i32), !((this.object_flags & 0x4000u32) != 0u32), (this.remote_role == 0u8), blood_ark_server_core.ark_place(3, 267))
+pub fn a_shooter_projectile_swarm_do_swarm_sync(this: blood_ark_server_core.AShooterProjectile_Swarm, n1_5: blood_ark_server_core.ULevel, n26_7: blood_ark_server_core.UWorld, n27_8: blood_ark_server_core.ULevel, mut heard: blood_ark_server_core.Heard) {
+    let (b1, v2, v3, b4, b5, b6, b7, b8, v9) = ((this.role == 3u8), 0x80000371u64, this.swarm_data_count.to_u32().to_u64(), ((((this.object_flags & 0x10u32) != 0u32) || (((n1_5.object_flags & 0x100u32) != 0u32) || ((n1_5.object_flags & 0x8000u32) != 0u32))) || (n1_5.owning_world == 0u64)), (n26_7.persistent_level == 0u64), (n27_8.actors_items_data_count == 0i32), !((this.object_flags & 0x4000u32) != 0u32), (this.remote_role == 0u8), blood_ark_server_core.ark_place(3, 267))
     let b10 = !b4
-    let (b11, b12, b13, b14, b15) = ((b10 && (n18_7.persistent_level != 0u64)), (b10 && b5), (b7 && b10), (b10 && (this.remote_role != 0u8)), (b10 && b8))
-    let (b16, b17, b18) = ((b11 && (n19_8.actors_items_data_count != 0i32)), (b11 && b6), (b15 && this.b_force_allow_net_multicast))
-    let (b19, b20, b21, b22) = ((b16 && n18_7.b_actors_initialized), (b12 || b17), (b16 && !n18_7.b_actors_initialized), (b14 || b18))
+    let (b11, b12, b13, b14, b15) = ((b10 && (n26_7.persistent_level != 0u64)), (b10 && b5), (b7 && b10), (b10 && (this.remote_role != 0u8)), (b10 && b8))
+    let (b16, b17, b18) = ((b11 && (n27_8.actors_items_data_count != 0i32)), (b11 && b6), (b15 && this.b_force_allow_net_multicast))
+    let (b19, b20, b21, b22) = ((b16 && n26_7.b_actors_initialized), (b12 || b17), (b16 && !n26_7.b_actors_initialized), (b14 || b18))
     let (b23, b24) = ((b20 || b21), (b10 && b22))
     let (b25, b26) = ((b4 || b23), (b7 && b24))
     let b27 = (b25 && ((this.object_flags & 0x10u32) != 0u32))

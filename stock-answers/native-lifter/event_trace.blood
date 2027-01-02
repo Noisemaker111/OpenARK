@@ -1111,12 +1111,22 @@ pub fn SymReader.try_process_event(
         }
         let .Some(blk_arg) = r.build_event_block(mut pl, s, ef.clone(), given_v) else { return false }
         let saved_rsp = s.get_reg(mut r.arena, REG_RSP)
+        let saved_in_pe = r.in_process_event
+        r.in_process_event = true
         if r.stack_rsp_off(s) is .Some(ro) {
             let p_ro = r.arena.ptr("stack", ro - 8i64)
             s.set_reg(mut r.arena, REG_RSP, p_ro)
         }
-        r.run_event_ran(pe, syms, mut pl, this_v, what_v, ef, given_v, blk_arg, mut s, depth)?
+        let ran_res: Result<(), LiftError> = try {
+            r.run_event_ran(pe, syms, mut pl, this_v, what_v, ef, given_v, blk_arg, mut s, depth)?
+            .Ok(())
+        } catch { e => .Err(e) }
+        r.in_process_event = saved_in_pe
         s.set_reg(mut r.arena, REG_RSP, saved_rsp)
+        match ran_res {
+            .Ok(_) => {}
+            .Err(e) => fail e
+        }
         return true
     }
 

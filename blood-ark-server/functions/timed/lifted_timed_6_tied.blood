@@ -242,12 +242,12 @@ pub fn lifted_timed_6_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             let this = blood_ark_server_core.UNewMissionModuleBase { object_flags: f.number(["this.ObjectFlags"]).to_u32(), module_ended_before: f.bool(["this.ModuleEndedBefore"]), currently_delayed: f.bool(["this.CurrentlyDelayed"]), travel_struct_delay_before_module: f.f32(["this.TravelStruct.DelayBeforeModule"]), is_sub_module: f.bool(["this.IsSubModule"]), my_outer: f.thing(["this.MyOuter"]) }
             let arg2 = f.number(["arg1"])
             let n1_10 = blood_ark_server_core.AMissionType_ModularMissionBase { server_cached_world_indicators_count: f.number(["this.MyOuter.ServerCachedWorldIndicators#num"]).to_i32(), role: f.number(["this.MyOuter.Role"]).to_u8(), object_flags: f.number(["this.MyOuter.ObjectFlags"]).to_u32() }
-            let n25_15 = blood_ark_server_core.ULevel { object_flags: f.number(["this.MyOuter.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyOuter.Outer.OwningWorld"]) }
-            let n29_17 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.MyOuter.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.MyOuter.Outer.OwningWorld.bActorsInitialized"]) }
-            let n30_18 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.MyOuter.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n33_15 = blood_ark_server_core.ULevel { object_flags: f.number(["this.MyOuter.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyOuter.Outer.OwningWorld"]) }
+            let n37_17 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.MyOuter.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.MyOuter.Outer.OwningWorld.bActorsInitialized"]) }
+            let n38_18 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.MyOuter.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let world = blood_ark_server_core.UWorld { timer_manager: f.thing(["world.TimerManager"]) }
             let world_ptr = f.thing(["program.GWorld.World"])
-            u_new_mission_module_base_trigger_handle_mission_module_begin(mut this, arg2, mut n1_10, n25_15, n29_17, n30_18, world, world_ptr, mut f.heard)
+            u_new_mission_module_base_trigger_handle_mission_module_begin(mut this, arg2, mut n1_10, n33_15, n37_17, n38_18, world, world_ptr, mut f.heard)
             f.put(["this.ModuleEndedBefore"], if this.module_ended_before { "T" } else { "F" })
             f.put(["this.CurrentlyDelayed"], if this.currently_delayed { "T" } else { "F" })
             f.put(["this.MyOuter.ServerCachedWorldIndicators#num"], "${n1_10.server_cached_world_indicators_count}")

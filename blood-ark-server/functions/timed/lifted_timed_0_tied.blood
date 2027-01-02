@@ -123,10 +123,10 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
             let n1_34 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let n17_36 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let n18_37 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n25_36 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n26_37 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let world_ptr = f.thing(["program.GWorld.World"])
-            a_damage_volume_base_tick(this, arg2, xmm1, n1_34, n17_36, n18_37, world_ptr, mut f.heard)
+            a_damage_volume_base_tick(this, arg2, xmm1, n1_34, n25_36, n26_37, world_ptr, mut f.heard)
             f.give("-")
         }
         "ADamageVolumeSwamp::Tick" => {
@@ -186,10 +186,10 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
             let n1_34 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let n17_36 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let n18_37 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n25_36 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n26_37 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let world_ptr = f.thing(["program.GWorld.World"])
-            a_dynamic_capture_manager_tick(this, arg2, xmm1, n1_34, n17_36, n18_37, world_ptr, mut f.heard)
+            a_dynamic_capture_manager_tick(this, arg2, xmm1, n1_34, n25_36, n26_37, world_ptr, mut f.heard)
             f.give("-")
         }
         "AFadingDestructibleActor::Tick" => {

@@ -175,14 +175,14 @@ pub fn lifted_timed_5_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_sync_taming_without_ui: f.bool(["this.bSyncTamingWithoutUI"]), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), active_waypoints_pairs_elements_data_count: f.number(["this.ActiveWaypoints.Pairs.Elements.Data#num"]).to_i32(), active_waypoints_pairs_elements_num_free_indices: f.number(["this.ActiveWaypoints.Pairs.Elements.NumFreeIndices"]).to_i32(), remote_role: f.number(["this.RemoteRole"]).to_u8() }
             let arg2 = f.number(["arg1"])
             let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]), authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]), timer_manager: f.thing(["this.Outer.OwningWorld.TimerManager"]) }
-            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            let n18_16 = blood_ark_server_core.AShooterGameMode { actively_taming_dinos_count: f.number(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#num"]).to_i32(), actively_taming_dinos_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#data"]) }
+            let n25_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]), authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]), timer_manager: f.thing(["this.Outer.OwningWorld.TimerManager"]) }
+            let n26_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n26_16 = blood_ark_server_core.AShooterGameMode { actively_taming_dinos_count: f.number(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#num"]).to_i32(), actively_taming_dinos_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#data"]) }
             let n1_20 = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
-            let n25_21 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let n33_21 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
             let engine = blood_ark_server_core.UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
             let ui_scene_ptr = f.thing(["ui_scene"])
-            a_shooter_player_controller_server_request_taming_info_list(mut this, arg2, n1_2, n17_4, n18_5, n18_16, n1_20, n25_21, engine, ui_scene_ptr, mut f.heard)
+            a_shooter_player_controller_server_request_taming_info_list(mut this, arg2, n1_2, n25_4, n26_5, n26_16, n1_20, n33_21, engine, ui_scene_ptr, mut f.heard)
             f.put(["this.bSyncTamingWithoutUI"], if this.b_sync_taming_without_ui { "T" } else { "F" })
             f.give("-")
         }
@@ -252,9 +252,9 @@ pub fn lifted_timed_5_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
         "AShooterProjectile_Swarm::DoSwarmSync" => {
             let this = blood_ark_server_core.AShooterProjectile_Swarm { role: f.number(["this.Role"]).to_u8(), swarm_data_count: f.number(["this.SwarmData#num"]).to_i32(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]) }
             let n1_5 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let n18_7 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let n19_8 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            a_shooter_projectile_swarm_do_swarm_sync(this, n1_5, n18_7, n19_8, mut f.heard)
+            let n26_7 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n27_8 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            a_shooter_projectile_swarm_do_swarm_sync(this, n1_5, n26_7, n27_8, mut f.heard)
             f.give("-")
         }
         "AShooterProjectile_Swarm::SpawnSwarm" => {

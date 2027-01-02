@@ -413,6 +413,17 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
         }
         .Ext { src, lo } => {
             let sw = arena.width(src)
+            if sw > 64u32 && lo == 0u32 {
+                if arena.nodes[src.to_u64()].op.clone() is .Named { sym } {
+                    let v3 = turned(arena.sym_str(sym), "u64", t)
+                    if nw == w {
+                        return v3
+                    } else {
+                        let mask = mask_u64(nw)
+                        return "(${v3} & ${format_hex_u64(mask)}${t})"
+                    }
+                }
+            }
             if lo >= wide(sw) {
                 fail .NotPlain { reason: "bit extract beyond scalar width" }
             }

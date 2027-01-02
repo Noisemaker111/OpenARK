@@ -180,11 +180,11 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
             let this = blood_ark_server_core.AShooterWeapon_Activated { my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg1_obj = blood_ark_server_core.FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let arg2_obj = blood_ark_server_core.FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
-            let pred_is_first_person_121 = f.number(["pred_is_first_person_121"])
+            let pred_is_first_person_193 = f.number(["pred_is_first_person_193"])
             let n1_12 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
-            let n21_14 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
-            let n22_15 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
-            a_shooter_weapon_activated_server_pre_fire_implementation(this, arg1_obj, arg2_obj, pred_is_first_person_121, n1_12, n21_14, n22_15, mut f.heard)
+            let n29_14 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n30_15 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            a_shooter_weapon_activated_server_pre_fire_implementation(this, arg1_obj, arg2_obj, pred_is_first_person_193, n1_12, n29_14, n30_15, mut f.heard)
             f.give("-")
         }
         "AShooterWeapon_ChainSaw::ServerHit" => {

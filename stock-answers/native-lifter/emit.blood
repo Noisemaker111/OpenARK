@@ -536,19 +536,29 @@ fn emit_call_stmts_full(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallReco
     stmts
 }
 
+fn parse_arg_idx(s: str) -> Option<u64> {
+    if !s.starts_with("arg") || s.len() <= 3u64 { return .None }
+    let idx = std.num.parse_u64(s[3u64..s.len()].clone()) catch { _ => return .None }
+    if idx >= 1u64 && idx <= 15u64 { .Some(idx) } else { .None }
+}
+
+fn is_stack_arg_name(s: str) -> bool {
+    match parse_arg_idx(s) {
+        .Some(idx) => idx >= 4u64
+        .None => false
+    }
+}
+
 /// Resolves a symbolic base pointer (including nested pointer dereferences `*<parent>_<leaf_id>`)
 /// into its canonical Frame path (e.g. `this.CharacterOwner`, `this.Pawn`, `this.Outer.OwningWorld`).
 fn resolve_cpp_root(arena: ExprArena, leaf_meta: Vec<LeafMeta>, sig: FnSig, obj_sym: u32, depth: u32) -> str {
     let obj_name = arena.sym_str(obj_sym)
     if obj_name == "arg0" { return "this" }
-    if obj_name == "arg1" && sig.is_member {
-        return if !sig.param_is_ptr.is_empty() && sig.param_is_ptr[0u64] { "arg0*" } else { "arg0" }
-    }
-    if obj_name == "arg2" && sig.is_member {
-        return if sig.param_is_ptr.len() >= 2u64 && sig.param_is_ptr[1u64] { "arg1*" } else { "arg1" }
-    }
-    if obj_name == "arg3" && sig.is_member {
-        return if sig.param_is_ptr.len() >= 3u64 && sig.param_is_ptr[2u64] { "arg2*" } else { "arg2" }
+    if sig.is_member {
+        if parse_arg_idx(obj_name.clone()) is .Some(aidx) {
+            let ci = aidx - 1u64
+            return if ci < sig.param_is_ptr.len() && sig.param_is_ptr[ci] { "arg${ci}*" } else { "arg${ci}" }
+        }
     }
     if obj_name == "world" || obj_name == "engine" {
         return obj_name
@@ -702,7 +712,7 @@ pub fn emit_typed_fn(
             if nstr == "arg1" || nstr == "arg2" || nstr == "arg3"
                 || nstr == "xmm0" || nstr == "xmm1" || nstr == "xmm2" || nstr == "xmm3" {
                 let _ = used_reg_args.insert(nstr.clone())
-            } else if (nstr == "arg4" || nstr == "arg5" || nstr == "arg6" || nstr == "arg7") && !extra_seen.contains(nstr.clone()) {
+            } else if is_stack_arg_name(nstr.clone()) && !extra_seen.contains(nstr.clone()) {
                 let _ = extra_seen.insert(nstr.clone())
                 extra_params.push((nstr, "u64"))
             } else if nstr.starts_with("pred_") && !extra_seen.contains(nstr.clone()) {
@@ -755,7 +765,7 @@ pub fn emit_typed_fn(
                 && arena.nodes[i].w == 8u32
             if leaf_id >= 0x80000000u32 || legacy_raw {
                 let raw_off = if leaf_id >= 0x80000000u32 { (leaf_id & 0x7fffffffu32).to_i64() } else { leaf_id.to_i64() }
-                let rprefix = if symname == "arg0" { "this" } else if symname == "arg1" || symname == "arg2" || symname == "arg3" || symname == "arg4" || symname == "arg5" || symname == "arg6" || symname == "arg7" { "${symname}_obj" } else { snake(symname) }
+                let rprefix = if symname == "arg0" { "this" } else if parse_arg_idx(symname.clone()) is .Some(_) { "${symname}_obj" } else { snake(symname) }
                 let rclass = if symname == "arg0" {
                     this_kind.clone()
                 } else {
@@ -886,8 +896,7 @@ pub fn emit_typed_fn(
                     let obj_name = arena.sym_str(lm.obj_sym)
                     let prefix = if obj_name == "arg0" {
                         "this"
-                    } else if obj_name == "arg1" || obj_name == "arg2" || obj_name == "arg3"
-                        || obj_name == "arg4" || obj_name == "arg5" || obj_name == "arg6" || obj_name == "arg7" {
+                    } else if parse_arg_idx(obj_name.clone()) is .Some(_) {
                         "${obj_name}_obj"
                     } else {
                         snake(obj_name)
@@ -1247,7 +1256,7 @@ pub fn emit_typed_fn(
                 if leaf_id >= 0x80000000u32 && !w.raw_leaf_names.contains(nid) {
                     let raw_off = (leaf_id & 0x7fffffffu32).to_i64()
                     let symname = arena.sym_str(obj)
-                    let rprefix = if symname == "arg0" { "this" } else if symname == "arg1" || symname == "arg2" || symname == "arg3" || symname == "arg4" || symname == "arg5" || symname == "arg6" || symname == "arg7" { "${symname}_obj" } else { snake(symname) }
+                    let rprefix = if symname == "arg0" { "this" } else if parse_arg_idx(symname.clone()) is .Some(_) { "${symname}_obj" } else { snake(symname) }
                     let rclass = if symname == "arg0" { this_kind.clone() } else { extra_classes.lookup(rprefix.clone()) ?? "" }
                     let raw_w = arena.nodes[nid.to_u64()].w
                     let rw = wide(raw_w)
@@ -2121,11 +2130,10 @@ pub fn emit_frame_binding_full(
             lines.push("let ${epn}: ${ept} = []")
         } else if ept == "u64" {
             let cpp_idx_opt: Option<u64> = if sig.is_member {
-                if epn == "arg4" { .Some(3u64) }
-                else if epn == "arg5" { .Some(4u64) }
-                else if epn == "arg6" { .Some(5u64) }
-                else if epn == "arg7" { .Some(6u64) }
-                else { .None }
+                match parse_arg_idx(epn.clone()) {
+                    .Some(aidx) => if aidx >= 4u64 { .Some(aidx - 1u64) } else { .None }
+                    .None => .None
+                }
             } else { .None }
             match cpp_idx_opt {
                 .Some(ci) => {
