@@ -412,3 +412,24 @@ test "GetCollisionEnabled uses symbolic boundary only at deep call depth" {
     assert(r.try_intrinsic(pe, syms, mut pl, "FBodyInstance::GetCollisionEnabled", mut s) catch { _ => false })
     assert(s.calls.len() == 1u64 && s.calls[0u64].name == ">FBodyInstance::GetCollisionEnabled")
 }
+
+test "TSparseArray::AddUninitialized allocates heap slot when Data is null" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    let syms = SymbolTable.empty()
+    let pl = Places.empty()
+    let s = SymState.new()
+    let arr_sym = r.arena.intern_sym("arr")
+    let arr_ptr = r.arena.ptr_sym(arr_sym, 0i64)
+    let out_sym = r.arena.intern_sym("out")
+    let out_ptr = r.arena.ptr_sym(out_sym, 0i64)
+    let z64 = r.arena.const_u64(0u64, 64u32)
+    let _ = try { r.store_mem(mut pl, arr_ptr, z64, mut s)? } catch { _ => {} }
+    s.set_reg(mut r.arena, REG_RCX, arr_ptr)
+    s.set_reg(mut r.arena, REG_RDX, out_ptr)
+    assert(r.try_intrinsic(pe, syms, mut pl, "TSparseArray<int,FDefaultSparseArrayAllocator>::AddUninitialized", mut s) catch { _ => false })
+    assert(s.get_reg(mut r.arena, REG_RAX) == out_ptr)
+    let ptr_addr = r.arena.add(out_ptr, r.arena.const_u64(8u64, 64u32))
+    let elem_ptr = r.fetch_mem(pe, syms, mut pl, ptr_addr, 8u32, s) catch { _ => z64 }
+    assert(!r.arena.is_const_val(elem_ptr, 0u64))
+}

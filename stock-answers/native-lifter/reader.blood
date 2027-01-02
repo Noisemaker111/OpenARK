@@ -211,6 +211,67 @@ fn SymReader.weak_ptr_class_in(r: SymReader, nid: u32, depth: u32) -> str {
     }
 }
 
+fn SymReader.is_actor_ptr(mut r: SymReader, mut pl: Places, node: u32, depth: u32) -> bool {
+    if depth >= 4u32 { return false }
+    match r.arena.nodes[node.to_u64()].op.clone() {
+        .Ite { t, f, .. } => {
+            let t_zero = r.arena.is_const_val(t, 0u64)
+            let f_zero = r.arena.is_const_val(f, 0u64)
+            let t_ok = t_zero || r.is_actor_ptr(mut pl, t, depth + 1u32)
+            let f_ok = f_zero || r.is_actor_ptr(mut pl, f, depth + 1u32)
+            t_ok && f_ok && !(t_zero && f_zero)
+        }
+        .Cat { parts } => {
+            if parts.len() < 2u64 { return false }
+            let t_parts = Vec.with_capacity<u32>(parts.len())
+            let f_parts = Vec.with_capacity<u32>(parts.len())
+            let common_c: Option<u32> = .None
+            let ok = true
+            let pi = 0u64
+            while pi < parts.len() {
+                match r.arena.nodes[parts[pi].to_u64()].op.clone() {
+                    .Ite { cond, t, f } => {
+                        match common_c {
+                            .None => { common_c = .Some(cond) }
+                            .Some(cc) => { if cc != cond { ok = false; break } }
+                        }
+                        t_parts.push(t)
+                        f_parts.push(f)
+                    }
+                    _ => { ok = false; break }
+                }
+                pi += 1u64
+            }
+            if !ok { return false }
+            let t_all = r.arena.cat(t_parts)
+            let f_all = r.arena.cat(f_parts)
+            let t_zero = r.arena.is_const_val(t_all, 0u64)
+            let f_zero = r.arena.is_const_val(f_all, 0u64)
+            let t_ok = t_zero || r.is_actor_ptr(mut pl, t_all, depth + 1u32)
+            let f_ok = f_zero || r.is_actor_ptr(mut pl, f_all, depth + 1u32)
+            t_ok && f_ok && !(t_zero && f_zero)
+        }
+        _ => {
+            match r.resolve_ptr(node) {
+                .Some(tp) => {
+                    let bk = r.base_kinds.lookup(tp.0) ?? ""
+                    let found = bk == "AActor"
+                    if !found && !bk.is_empty() {
+                        let bases = pl.all_bases(bk.clone())
+                        let bi = 0u64
+                        while bi < bases.len() {
+                            if bases[bi].1 == "AActor" { found = true; break }
+                            bi += 1u64
+                        }
+                    }
+                    found
+                }
+                .None => false
+            }
+        }
+    }
+}
+
 fn SymReader.resolve_ptr(mut r: SymReader, addr: u32) -> Option<(u32, i64)> {
     match r.arena.nodes[addr.to_u64()].op.clone() {
         .Ptr { base_sym, off } => .Some((base_sym, off))
@@ -2510,6 +2571,26 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
             s.set_reg(mut r.arena, REG_RAX, wptr)
             return
         }
+        // Case C4b: UE4 `AActor::Destroy(bool bNetForce, bool bShouldModifyLevel)` is virtual slot `0x510`.
+        if slot == 0x510i64 {
+            let is_actor = r.is_actor_ptr(mut pl, rcx, 0u32)
+            if is_actor {
+                let rdx_b = r.arena.ext(s.get_reg(mut r.arena, REG_RDX), 0u32, 1u32)
+                let r8_b = r.arena.ext(s.get_reg(mut r.arena, REG_R8), 0u32, 1u32)
+                let args = Vec.new<u32>()
+                args.push(rcx)
+                args.push(rdx_b)
+                args.push(r8_b)
+                let kinds = Vec.new<str>()
+                kinds.push("thing")
+                kinds.push("bool")
+                kinds.push("bool")
+                s.calls.push(CallRecord { cond: NODE_ONE, name: ">AActor::Destroy", args: args, arg_kinds: kinds })
+                let z = r.arena.const_u64(0u64, 64u32)
+                s.set_reg(mut r.arena, REG_RAX, z)
+                return
+            }
+        }
         // Case C5: `TAutoConsoleVariable<T>` global `.data`/`.bss` pointer dereferenced through
         // `IConsoleVariable::GetInt()` (`0x60`) or `IConsoleVariable::GetFloat()` (`0x68`).
         if slot == 0x60i64 || slot == 0x68i64 {
@@ -2548,7 +2629,19 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
             .Table { .. } => "table"
             _ => "other"
         }
-        fail .NotPlain { reason: "indirect call (${fn_tag}, slot=${format_hex_u64(slot.to_u64())}) at ${format_hex_u64(insn.addr)}" }
+        let rcx_tag = match r.arena.nodes[rcx.to_u64()].op.clone() {
+            .Const { lo, .. } => "const_${format_hex_u64(lo)}"
+            .Ptr { base_sym, .. } => "ptr_${r.base_kinds.lookup(base_sym) ?? r.arena.sym_str(base_sym)}"
+            .Leaf { leaf_id, .. } => {
+                if leaf_id.to_u64() < r.leaf_meta.len() {
+                    "leaf_${r.leaf_meta[leaf_id.to_u64()].obj_class}"
+                } else { "leaf" }
+            }
+            .Ite { .. } => "ite"
+            .Cat { .. } => "cat"
+            _ => "other"
+        }
+        fail .NotPlain { reason: "indirect call (${fn_tag}, rcx=${rcx_tag}, slot=${format_hex_u64(slot.to_u64())}) at ${format_hex_u64(insn.addr)}" }
     }
     let target_va = insn.op0.imm.to_u64()
     if pe.image_size == 0u64 || target_va < pe.image_base || target_va >= pe.image_base + pe.image_size {
@@ -3168,6 +3261,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UPrimitiveComponent::CreatePhysicsState"
         || cname == "USkeletalMeshComponent::DestroyPhysicsState"
         || cname == "APrimalCharacter::ForceSleepRagdoll"
+        || cname == "AActor::Destroy"
         || cname == "UPrimitiveComponent::SetCollisionEnabled"
         || cname == "UPrimitiveComponent::OnRegister"
         || cname == "USceneComponent::AttachTo"
@@ -3201,6 +3295,20 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, ce64)
         return true
     }
+    if (cname == "APrimalCharacter::Unstasis"
+        || cname == "APrimalCharacter::EnableIK"
+        || cname == "APrimalCharacter::OnRep_RagdollPositions"
+        || cname == "APrimalCharacter::InitRagdollReplication"
+        || cname == "APrimalCharacter::ClearRagdollPhysics"
+        || cname == "UPrimalCharacterStatusComponent::ModifyCurrentStatusValue"
+        || cname == "UVictoryCore::OverlappingActors") && r.call_depth >= 4u32 {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
     if cname == "UPrimalInventoryComponent::FindItem" || cname == "UPrimalInventoryComponent::FindInventoryStackableItemCompareQuantity" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let rdx = s.get_reg(mut r.arena, REG_RDX)
@@ -3230,6 +3338,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
     if cname == "USkinnedMeshComponent::ShouldUpdateTransform"
+        || cname == "USkeletalMeshComponent::ShouldUpdateTransform"
         || cname == "APawn::IsLocallyControlledByPlayer"
         || cname == "APlayerController::IsLocalPlayerController"
         || cname == "APlayerController::IsLocalController"
@@ -3239,7 +3348,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         args.push(rcx)
         s.calls.push(CallRecord.simple(">${cname}", args))
         let id_num = r.arena.nodes.len()
-        let p_name = if cname == "USkinnedMeshComponent::ShouldUpdateTransform" {
+        let p_name = if cname == "USkinnedMeshComponent::ShouldUpdateTransform" || cname == "USkeletalMeshComponent::ShouldUpdateTransform" {
             "pred_should_update_transform_${id_num}"
         } else {
             "pred_is_local_${id_num}"
@@ -3431,6 +3540,16 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, z)
         return true
     }
+    if cname.starts_with("TEnumAsByte<") && cname.ends_with(">::operator==") {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let rdx = s.get_reg(mut r.arena, REG_RDX)
+        let byte_v = r.fetch_mem(pe, syms, mut pl, rcx, 1u32, s)?
+        let rdx8 = r.arena.ext(rdx, 0u32, 8u32)
+        let eq_b = r.arena.same(byte_v, rdx8)
+        let eq64 = r.arena.zext(eq_b, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, eq64)
+        return true
+    }
     if cname == "FClassMapKey::IsValid" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let args = Vec.new<u32>()
@@ -3468,6 +3587,36 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let _ = try { r.store_mem(mut pl, num_addr, next_num, mut s)? } catch { _ => {} }
         let ret_v = r.arena.zext(cur_num, 64u32)
         s.set_reg(mut r.arena, REG_RAX, ret_v)
+        return true
+    }
+    if cname.starts_with("TSparseArray<") && cname.ends_with("::AddUninitialized") {
+        // Hidden sret FAllocationInfo* in RDX: +0x00 Index (i32), +0x08 Pointer (void*).
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let rdx = s.get_reg(mut r.arena, REG_RDX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        args.push(rdx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let num_addr = r.arena.add(rcx, r.arena.const_u64(0x20u64, 64u32))
+        let cur_num = r.fetch_mem(pe, syms, mut pl, num_addr, 4u32, s) catch { _ => r.arena.const_u64(0u64, 32u32) }
+        let next_num = r.arena.add(cur_num, r.arena.const_u64(1u64, 32u32))
+        let _ = try { r.store_mem(mut pl, num_addr, next_num, mut s)? } catch { _ => {} }
+        let raw_data = r.fetch_mem(pe, syms, mut pl, rcx, 8u32, s) catch { _ => r.arena.const_u64(0u64, 64u32) }
+        let data_ptr = if r.arena.is_const_val(raw_data, 0u64) {
+            let hsym = r.arena.intern_sym("heap_sparse_${r.arena.nodes.len()}")
+            let hp = r.arena.ptr_sym(hsym, 0i64)
+            let _ = try { r.store_mem(mut pl, rcx, hp, mut s)? } catch { _ => {} }
+            hp
+        } else {
+            raw_data
+        }
+        let idx64 = r.arena.zext(cur_num, 64u32)
+        let elem_addr = r.arena.add(data_ptr, r.arena.mul(idx64, r.arena.const_u64(16u64, 64u32)))
+        let _ = try {
+            r.store_mem(mut pl, rdx, cur_num, mut s)?
+            r.store_mem(mut pl, r.arena.add(rdx, r.arena.const_u64(8u64, 64u32)), elem_addr, mut s)?
+        } catch { _ => {} }
+        s.set_reg(mut r.arena, REG_RAX, rdx)
         return true
     }
     if cname.starts_with("TSparseArray<") && cname.ends_with("::operator[]") {
